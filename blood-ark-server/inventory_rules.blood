@@ -18,7 +18,7 @@ fn ActorInventory.stacks_carried(inv: ActorInventory) -> u64 {
 fn ArkServer.bag_carrier(srv: ArkServer, at: InventoryRef) -> str {
     match at {
         .Actor { i } => if i < srv.actors.len() && srv.actors.kind[i] == KIND_PLAYER { SURVIVOR_PACKAGE.clone() } else { srv.character_package(i) }
-        .Structure { i } => package_of_class_path(structure_spec(srv.structures.structures[i].kind).blueprint_path)
+        .Structure { i } => srv.structure_package(srv.structures.structures[i].kind)
         // Until it rots away, what holds a dead survivor's things is still their body.
         .Bag { i } => if srv.structures.death_bags[i].body_secs > 0.0f32 { SURVIVOR_PACKAGE.clone() } else { DEATH_CACHE_PACKAGE.clone() }
         .Crate { i } => srv.world_events.crates[i].package.clone()
@@ -114,7 +114,7 @@ fn ArkServer.stacks_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) 
 /// The most the inventory at `at` may weigh, for one that has a limit.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxInventoryWeight, UPrimalCharacterStatusComponent::UpdateInventoryWeight (0x0056cdf0) bMaxInventoryWeightUseCharacterStatus
 priv fn ArkServer.weight_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) -> f32 {
-    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.len() { return srv.gameplay.max_weight[i] }
+    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.is_dead.len() { return if i < srv.inventories.len() { srv.inventories[i].max_weight } else { srv.gameplay.max_weight[i] } }
     s.number("MaxInventoryWeight")
 }
 
@@ -140,7 +140,7 @@ fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inven
         let onto = for i in 0..inv.items.len() { if inv.items[i].kind == it.kind && !inv.items[i].is_blueprint && inv.items[i].quantity < size { break true } } else { false }
         if !stacks || it.is_blueprint || size < 2u32 || !onto { return 0u32 }
     }
-    let carried = if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] } else { inv.total_weight_modded(srv.workshop_mods) }
+    let carried = srv.load_of(at, inv)
     let each = if it.is_blueprint { srv.class_book.classes[c].number("BlueprintWeight") } else { srv.workshop_mods.effective_item_weight(it.kind) }
     let some = fits_under(srv.weight_allowed(s, at), carried, each, it.quantity, want)
     if some == 0u32 { return 0u32 }
@@ -164,7 +164,7 @@ fn ArkServer.may_take_out(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inv
     if own.whole("AbsoluteMaxInventoryItems") <= inv.stacks_carried().to_i32() { return 0u32 }
     if !it.is_blueprint && srv.most_of_class(own, inv, it.kind) is .Some((most, held)) && held >= most { return 0u32 }
     let each = srv.workshop_mods.effective_item_weight(it.kind)
-    fits_under(srv.weight_allowed(own, .Actor { i: ai }) * 2.0f32, srv.gameplay.weight[ai], each, it.quantity, want)
+    fits_under(srv.weight_allowed(own, .Actor { i: ai }) * 2.0f32, srv.load_of(.Actor { i: ai }, inv), each, it.quantity, want)
 }
 
 /// Whether the inventory at `at` can make item `kind`: it makes things, this one among them, and the item asks for no
@@ -200,6 +200,34 @@ fn ArkServer.may_make_for(mut srv: ArkServer, ai: u64, at: InventoryRef, kind: u
     if srv.bag_settings(at).on("bOnlyOneCraftQueueItem") && srv.copy_inventory(at) is .Some(inv) && !inv.craft_queue.is_empty() { return false }
     srv.set_bench(at)
     true
+}
+
+/// Whether survivor `ai` knows the engram of item `kind`. Some items nobody has to learn: element, its shards and dust, tributes.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::HasEngram (0x00f09be0) bAlwaysLearnedEngram
+fn ArkServer.knows_engram(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
+    if ai < srv.inventories.len() && srv.inventories[ai].has_engram(kind) { return true }
+    let c = srv.item_class(kind)
+    srv.class_book.classes[c].on("bAlwaysLearnedEngram")
+}
+
+/// Whether survivor `ai` has the level item `kind` asks for.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements (0x007f8710) CraftingMinLevelRequirement
+fn ArkServer.old_enough_for(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
+    let c = srv.item_class(kind)
+    let least = srv.class_book.classes[c].whole("CraftingMinLevelRequirement")
+    least <= 0i32 || ai < srv.gameplay.is_dead.len() && srv.survivor_level(ai) >= least
+}
+
+/// Whether survivor `ai` may make item `kind` at a bench: old enough, and knowing its engram or the one it names instead.
+/// A found blueprint needs no engram.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements (0x007f8710) bIsEngram, EngramRequirementItemClassOverride
+fn ArkServer.may_craft(mut srv: ArkServer, ai: u64, kind: u16, from_blueprint: bool) -> bool needs { std.sys.Fs } {
+    if !srv.old_enough_for(ai, kind) { return false }
+    if from_blueprint { return true }
+    let c = srv.item_class(kind)
+    let instead = srv.class_book.classes[c].text("EngramRequirementItemClassOverride")
+    let asked = if instead.is_empty() { kind } else { srv.load_item_class(class_name_of(package_of_class_path(instead))) }
+    asked != ITEM_NONE && srv.knows_engram(ai, asked)
 }
 
 /// Fills in what the class at `at` says of making things, before the first thing is made there.

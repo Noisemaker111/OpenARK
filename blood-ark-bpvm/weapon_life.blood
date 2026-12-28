@@ -1,0 +1,226 @@
+/// The life of a held weapon as its own scripts see it: made and taken in hand, asked whether it may fire, told it fired, swung,
+/// reloaded, aimed, put away. What a shot or a swing does is the server's; what a class adds to that is asked here, in ARK's order.
+namespace blood_ark_bpvm
+
+/// The events a weapon's script can have that a server raises.
+const WEAPON_EVENTS: [str; 34] = [
+    "UserConstructionScript", "BPPostInitializeComponents", "ReceiveBeginPlay", "ReceiveTick", "ReceiveDestroyed", "ReceiveEndPlay", "BPAppliedPrimalItemToWeapon",
+    "OnAttachedToPawn", "BPStartEquippedNotify", "StartUnequipEvent", "BPRemainEquipped", "BPLostController", "OnInstigatorPlayDyingEvent", "BPCanEquip", "AllowUnequip",
+    "BPWeaponCanFire", "BPFiredWeapon", "BPGlobalFireWeapon", "BPAdjustAmmoPerShot", "BPOnBurstStarted", "BPOnBurstFinished", "BPOnSpawnedProjectile",
+    "BPHandleMeleeAttack", "BPStopMeleeAttack", "BPShouldDealDamage", "BPWeaponDealDamage", "StartSecondaryActionEvent", "BPCanToggleAccessory", "BPToggleAccessory",
+    "BPToggleAccessoryFailed", "BPOnStartTargeting", "BPOnStopTargeting", "BP_OnReloadNotify", "BPOnWeaponAnimPlayedNotify",
+]
+
+/// @derived ShooterGameServer.pdb EWeaponState
+pub const WEAPON_IDLE: u8 = 0u8
+pub const WEAPON_FIRING: u8 = 1u8
+pub const WEAPON_RELOADING: u8 = 2u8
+priv const WEAPON_UNEQUIPPING: u8 = 4u8
+
+/// Whether a weapon of `class` has any script a server runs.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.weapon_has_scripts(host: ArkNativeHost, class: str) -> bool {
+    for i in 0..WEAPON_EVENTS.len() { if host.class_has_script(class, WEAPON_EVENTS[i]) { return true } }
+    false
+}
+
+pub fn ArkNativeHost.class_has_script(host: ArkNativeHost, class: str, event: str) -> bool { host.memory.resolve_function(.None, .Some(class.clone()), event) is .Some(.Blueprint(_)) }
+
+/// Whether a weapon of `class` has anything to do on every tick.
+/// @derived ShooterGameServer.pdb AShooterWeapon::Tick (0x00f68e50) bUseBPRemainEquipped, AActor::Tick bAllowReceiveTickEventOnDedicatedServer
+pub fn ArkNativeHost.weapon_ticks(host: ArkNativeHost, weapon: ObjectId) -> bool {
+    host.held_flag(weapon, "bAllowReceiveTickEventOnDedicatedServer") || host.held_flag(weapon, "bUseBPRemainEquipped")
+}
+
+/// Makes the weapon of `class` that `item` is, in the hands of `by`, and lets its scripts start.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, AShooterWeapon::ApplyPrimalItemSettingsToWeapon, AShooterWeapon::OnEquip (0x00f414b0) bUseBPStartEquippedNotify
+/// @runs AShooterWeapon::UserConstructionScript AShooterWeapon::BPPostInitializeComponents AShooterWeapon::ReceiveBeginPlay
+/// @runs AShooterWeapon::BPAppliedPrimalItemToWeapon AShooterWeapon::OnAttachedToPawn AShooterWeapon::BPStartEquippedNotify
+pub fn ArkNativeHost.wield_weapon(mut host: ArkNativeHost, class: str, at: Vec3, by: ObjectId, item: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
+    let weapon = host.spawn_actor_at(class, at, .Some(by))
+    host.keep(weapon, "Instigator", .Object(.Some(by)))
+    host.keep(weapon, "MyPawn", .Object(.Some(by)))
+    host.keep(weapon, "AssociatedPrimalItem", .Object(.Some(item)))
+    host.keep(weapon, "Role", .Byte(3u8))
+    host.keep(weapon, "TargetingTeam", host.held(by, "TargetingTeam"))
+    host.keep(weapon, "CurrentState", .Byte(WEAPON_IDLE))
+    host.keep(item, "AssociatedWeapon", .Object(.Some(weapon)))
+    host.show_weapon(weapon, facts)
+    let _ = host.raise(weapon, "UserConstructionScript", [])
+    let _ = host.raise_if(weapon, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+    let _ = host.raise(weapon, "ReceiveBeginPlay", [])
+    let _ = host.raise(weapon, "BPAppliedPrimalItemToWeapon", [])
+    host.keep(by, "CurrentWeapon", .Object(.Some(weapon)))
+    let _ = host.raise(weapon, "OnAttachedToPawn", [])
+    host.keep(weapon, "bIsEquipped", .Bool(true))
+    let _ = host.raise_if(weapon, "bUseBPStartEquippedNotify", "BPStartEquippedNotify", [])
+    weapon
+}
+
+/// Puts on a weapon or its item what the server knows of it.
+pub fn ArkNativeHost.show_weapon(mut host: ArkNativeHost, object: ObjectId, facts: Vec<PropertyEntry>) { for i in 0..facts.len() { host.keep(object, facts[i].name, facts[i].val.clone()) } }
+
+/// Whether a survivor may take a weapon of `class` in hand: its class is asked, before there is a weapon.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse, AShooterCharacter::GivePrimalItemWeapon BPCanEquip on the class's default object
+/// @runs AShooterWeapon::BPCanEquip
+pub fn ArkNativeHost.weapon_may_be_held(mut host: ArkNativeHost, class: str, by: ObjectId) -> bool {
+    if !host.class_has_script(class, "BPCanEquip") { return true }
+    let asked = host.memory.spawn_object("Default__$class", class)
+    let may = match host.raise(asked, "BPCanEquip", [.Object(.Some(by))]) { .Some(v) => v.as_bool(), .None => true }
+    host.destroy_actor(asked)
+    may
+}
+
+/// Whether the weapon lets another take its place.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon AllowUnequip
+/// @runs AShooterWeapon::AllowUnequip
+pub fn ArkNativeHost.weapon_lets_go(mut host: ArkNativeHost, weapon: ObjectId) -> bool { match host.raise(weapon, "AllowUnequip", []) { .Some(v) => v.as_bool(), .None => true } }
+
+/// Lets the weapon's script act on `dt` seconds. False when it is to leave the hand.
+/// @derived ShooterGameServer.pdb AShooterWeapon::Tick (0x00f68e50) bUseBPRemainEquipped
+/// @runs AShooterWeapon::ReceiveTick AShooterWeapon::BPRemainEquipped
+pub fn ArkNativeHost.tick_weapon(mut host: ArkNativeHost, weapon: ObjectId, dt: f32) -> bool {
+    let _ = host.raise_if(weapon, "bAllowReceiveTickEventOnDedicatedServer", "ReceiveTick", [.Float(dt)])
+    if !host.is_valid_object(weapon) { return false }
+    match host.raise_if(weapon, "bUseBPRemainEquipped", "BPRemainEquipped", []) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether the weapon's script lets it fire.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) bBPUseWeaponCanFire
+/// @runs AShooterWeapon::BPWeaponCanFire
+pub fn ArkNativeHost.weapon_may_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool { match host.raise_if(weapon, "bBPUseWeaponCanFire", "BPWeaponCanFire", []) { .Some(v) => v.as_bool(), .None => true } }
+
+/// How many rounds the next shot takes, where its class would take `usual`.
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) bUseBPAdjustAmmoPerShot, never under 1
+/// @runs AShooterWeapon::BPAdjustAmmoPerShot
+pub fn ArkNativeHost.weapon_rounds_per_shot(mut host: ArkNativeHost, weapon: ObjectId, usual: i32) -> i32 {
+    let asked = match host.raise_if(weapon, "bUseBPAdjustAmmoPerShot", "BPAdjustAmmoPerShot", []) { .Some(v) => v.as_i32(), .None => usual }
+    if asked < 1i32 { 1i32 } else { asked }
+}
+
+/// Tells the weapon it fired.
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20)
+/// @runs AShooterWeapon::BPFiredWeapon AShooterWeapon::BPGlobalFireWeapon
+pub fn ArkNativeHost.weapon_fired(mut host: ArkNativeHost, weapon: ObjectId) {
+    host.keep(weapon, "LastFireTime", .Double(host.world_time))
+    let _ = host.raise(weapon, "BPFiredWeapon", [])
+    let _ = host.raise(weapon, "BPGlobalFireWeapon", [])
+}
+
+/// Tells the weapon what it is doing now: it starts firing, or stops.
+/// @derived ShooterGameServer.pdb AShooterWeapon::SetWeaponState (0x00f4d950), OnBurstStarted (0x00f4db70), OnBurstFinished
+/// @runs AShooterWeapon::BPOnBurstStarted AShooterWeapon::BPOnBurstFinished
+pub fn ArkNativeHost.set_weapon_state(mut host: ArkNativeHost, weapon: ObjectId, state: u8) {
+    let was = host.held(weapon, "CurrentState").as_u8()
+    if was == WEAPON_FIRING && state != WEAPON_FIRING { let _ = host.raise_if(weapon, "bUseBPOnBurstFinished", "BPOnBurstFinished", []) }
+    host.keep(weapon, "CurrentState", .Byte(state))
+    if was != WEAPON_FIRING && state == WEAPON_FIRING { let _ = host.raise_if(weapon, "bUseBPOnBurstStarted", "BPOnBurstStarted", []) }
+}
+
+/// The trigger is pulled and the weapon may fire. One that does not go on by itself is done at once.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartFire (0x00f45d00) bWantsToFire, bAutoRefire
+pub fn ArkNativeHost.pull_weapon_trigger(mut host: ArkNativeHost, weapon: ObjectId) {
+    if host.held(weapon, "CurrentState").as_u8() != WEAPON_IDLE || !host.weapon_may_fire(weapon) { return }
+    host.keep(weapon, "bWantsToFire", .Bool(true))
+    host.set_weapon_state(weapon, WEAPON_FIRING)
+    if !host.held_flag(weapon, "bAutoRefire") { host.release_weapon_trigger(weapon) }
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::StopFire bWantsToFire, DetermineWeaponState
+pub fn ArkNativeHost.release_weapon_trigger(mut host: ArkNativeHost, weapon: ObjectId) {
+    host.keep(weapon, "bWantsToFire", .Bool(false))
+    if host.held(weapon, "CurrentState").as_u8() == WEAPON_FIRING { host.set_weapon_state(weapon, WEAPON_IDLE) }
+}
+
+/// Tells the weapon about the projectile it just fired.
+/// @derived ShooterGameServer.pdb AShooterProjectile::BeginPlay BPOnSpawnedProjectile
+/// @runs AShooterWeapon_Projectile::BPOnSpawnedProjectile
+pub fn ArkNativeHost.weapon_sees_shot(mut host: ArkNativeHost, weapon: ObjectId, shot: ObjectId) { let _ = host.raise(weapon, "BPOnSpawnedProjectile", [.Object(.Some(shot))]) }
+
+/// Lets the weapon's script do its own swing. False when it has none, and swings as any weapon does.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CheckForMeleeAttack (0x00f4a460) bBPHandleMeleeAttack
+/// @runs AShooterWeapon::BPHandleMeleeAttack
+pub fn ArkNativeHost.weapon_swings_itself(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    if !host.held_flag(weapon, "bBPHandleMeleeAttack") { return false }
+    let _ = host.raise(weapon, "BPHandleMeleeAttack", [])
+    true
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::StopCheckForMeleeAttack (0x00f4a5e0) bBPHandleMeleeAttack
+/// @runs AShooterWeapon::BPStopMeleeAttack
+pub fn ArkNativeHost.weapon_stops_swinging(mut host: ArkNativeHost, weapon: ObjectId) { let _ = host.raise_if(weapon, "bBPHandleMeleeAttack", "BPStopMeleeAttack", []) }
+
+/// What the weapon does to `victim`, where it would do `usual`; nothing when its script spares them.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ShouldDealDamage (0x00f5de20) bUseBPShouldDealDamage, AShooterWeapon::DealDamage bUseBPWeaponDealDamage: whole points
+/// @runs AShooterWeapon::BPShouldDealDamage AShooterWeapon::BPWeaponDealDamage
+pub fn ArkNativeHost.weapon_damage(mut host: ArkNativeHost, weapon: ObjectId, victim: ObjectId, hit: PhysicsHitResult, way: Vec3, usual: f32, kind: str, impulse: f32) -> Option<f32> {
+    if host.raise_if(weapon, "bUseBPShouldDealDamage", "BPShouldDealDamage", [.Object(.Some(victim))]) is .Some(v) { if !v.as_bool() { return .None } }
+    let asked: Vec<Value> = [make_hit_result_value(hit, .Some(victim)), .Vector(way), .Int(usual.to_i32()), .Class(.Some(kind.clone())), .Float(impulse)]
+    .Some(match host.raise_if(weapon, "bUseBPWeaponDealDamage", "BPWeaponDealDamage", move asked) { .Some(v) => v.as_i32().to_f32(), .None => usual })
+}
+
+/// The weapon's second button.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartSecondaryAction (0x00f46ef0) bSecondaryActionStopsFire
+/// @runs AShooterWeapon::StartSecondaryActionEvent
+pub fn ArkNativeHost.weapon_second_action(mut host: ArkNativeHost, weapon: ObjectId) {
+    let _ = host.raise(weapon, "StartSecondaryActionEvent", [])
+    if host.held_flag(weapon, "bSecondaryActionStopsFire") { host.release_weapon_trigger(weapon) }
+}
+
+/// Whether the weapon's script lets its light, laser or scope be switched.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanToggleAccessory bUseBPCanToggleAccessory, AShooterWeapon::ToggleAccessory (0x00f47130)
+/// @runs AShooterWeapon::BPCanToggleAccessory AShooterWeapon::BPToggleAccessoryFailed
+pub fn ArkNativeHost.weapon_may_switch_accessory(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    let may = match host.raise_if(weapon, "bUseBPCanToggleAccessory", "BPCanToggleAccessory", []) { .Some(v) => v.as_bool(), .None => true }
+    if !may { let _ = host.raise(weapon, "BPToggleAccessoryFailed", []) }
+    may
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::ToggleAccessory (0x00f47130) bIsAccessoryActive
+/// @runs AShooterWeapon::BPToggleAccessory
+pub fn ArkNativeHost.weapon_accessory_switched(mut host: ArkNativeHost, weapon: ObjectId, on: bool) {
+    host.keep(weapon, "bIsAccessoryActive", .Bool(on))
+    let _ = host.raise(weapon, "BPToggleAccessory", [])
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnStartTargeting (0x00f46f50), OnStopTargeting bBPUseTargetingEvents
+/// @runs AShooterWeapon::BPOnStartTargeting AShooterWeapon::BPOnStopTargeting
+pub fn ArkNativeHost.weapon_aimed(mut host: ArkNativeHost, weapon: ObjectId, aims: bool) { let _ = host.raise_if(weapon, "bBPUseTargetingEvents", if aims { "BPOnStartTargeting" } else { "BPOnStopTargeting" }, [.Bool(false)]) }
+
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartReload (0x00f4a600)
+/// @runs AShooterWeapon::BP_OnReloadNotify
+pub fn ArkNativeHost.weapon_reloads(mut host: ArkNativeHost, weapon: ObjectId) {
+    host.set_weapon_state(weapon, WEAPON_RELOADING)
+    let _ = host.raise(weapon, "BP_OnReloadNotify", [])
+}
+
+/// The weapon starts to leave the hand.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartUnequip_Implementation (0x00f41e70)
+/// @runs AShooterWeapon::StartUnequipEvent
+pub fn ArkNativeHost.weapon_put_away(mut host: ArkNativeHost, weapon: ObjectId) {
+    host.keep(weapon, "bUnequipping", .Bool(true))
+    host.release_weapon_trigger(weapon)
+    host.set_weapon_state(weapon, WEAPON_UNEQUIPPING)
+    let _ = host.raise(weapon, "StartUnequipEvent", [])
+}
+
+/// Nobody plays its holder any more, or its holder dies.
+/// @derived ShooterGameServer.pdb AShooterWeapon::Tick (0x00f68e50) bForceTickWithNoController, AShooterWeapon::OwnerDied (0x00f6aa50)
+/// @runs AShooterWeapon::BPLostController AShooterWeapon::OnInstigatorPlayDyingEvent
+pub fn ArkNativeHost.weapon_left_alone(mut host: ArkNativeHost, weapon: ObjectId, died: bool) {
+    if !died && host.held_flag(weapon, "bForceTickWithNoController") { return }
+    let _ = host.raise(weapon, if died { "OnInstigatorPlayDyingEvent" } else { "BPLostController" }, [])
+}
+
+/// The weapon is gone, and so is what stood for its item.
+/// @derived ShooterGameServer.pdb AActor::Destroyed, AActor::EndPlay EEndPlayReason::Destroyed
+/// @runs AShooterWeapon::ReceiveDestroyed AShooterWeapon::ReceiveEndPlay
+pub fn ArkNativeHost.end_weapon(mut host: ArkNativeHost, weapon: ObjectId, item: ObjectId) {
+    if host.held(weapon, "MyPawn").as_object() is .Some(by) { if host.held(by, "CurrentWeapon").as_object() is .Some(now) { if now.id == weapon.id { host.keep(by, "CurrentWeapon", .Object(.None)) } } }
+    if host.is_valid_object(weapon) {
+        let _ = host.raise(weapon, "ReceiveDestroyed", [])
+        let _ = host.raise(weapon, "ReceiveEndPlay", [.Byte(0u8)])
+        host.destroy_actor(weapon)
+    }
+    host.destroy_actor(item)
+}

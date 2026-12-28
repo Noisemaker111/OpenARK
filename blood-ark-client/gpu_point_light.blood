@@ -73,7 +73,7 @@ pub fn gpu_pt_init() -> GpuPointLightState needs { std.sys.Env, std.sys.Fs, Wgpu
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_pt_dxbc",
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((pwgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return st }
+    let .Some(pwgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return st }
     let sh = Vec.filled(192u64, 0u8)
     if ArkWgpuHost.get_shared_handles(mut sh.items.slice_mut(0u64, 192u64)) != 0i32 { return st }
     let sb = sh.view_of()

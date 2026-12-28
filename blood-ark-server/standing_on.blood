@@ -149,7 +149,7 @@ pub const SEAT_UNNAMED: u8 = 3u8
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking (0x024cac60), FindFloor (0x024d1500), AdjustFloorHeight (0x024ccc90), StartFalling (0x024ca800), APrimalDinoCharacter::WalkingAllowCheckFall (0x006db3d0)
 fn ArkServer.seat_woken_creatures(mut srv: ArkServer, dt: f32) {
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.gameplay.seat[i] != SEAT_WAITS || srv.gameplay.stasis[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.seat[i] != SEAT_WAITS || srv.gameplay.stasis[i] != 0u8 { continue }
         srv.gameplay.still_for[i] = srv.gameplay.still_for[i] - dt
         if srv.gameplay.still_for[i] > 0.0f32 { continue }
         srv.gameplay.seat[i] = SEAT_WALKS

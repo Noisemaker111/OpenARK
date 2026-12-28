@@ -1,0 +1,96 @@
+/// What an item becomes on the ground and how long it lies, what "Pickup All Nearby" takes, how an egg fares, and
+/// what preserving salt does to the food beside it.
+namespace blood_ark_server
+
+fn dropped(mut srv: ArkServer, kind: u16, away: f32) -> u64 needs { std.sys.Fs } {
+    let holder = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+    holder.next_item_seq = srv.structures.next_ground_id
+    let _ = holder.add_item(kind, 1u32, -1i32)
+    srv.drop_on_ground(holder.items[0], Vec3.new(srv.actors.px[0] + away, srv.actors.py[0], srv.actors.pz[0]), "User")
+    srv.structures.ground.len() - 1u64
+}
+
+@tag("game-files")
+test "an item on the ground is the actor its class names and lies as long as that and the owner's setting say" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Drops")
+        let egg = item_kind_from_blueprint_name("PrimalItemConsumable_Egg_Argent_Fertilized_C")
+        let dung = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopSmall")
+        assert egg != ITEM_NONE && dung != ITEM_NONE
+        let stone = dropped(mut srv, ITEM_STONE, 100.0f32)
+        assert srv.structures.ground[stone].package == "/Game/PrimalEarth/Test/DroppedItemGeneric" && srv.structures.ground[stone].seconds_left == 120.0f32
+        assert !srv.structures.ground[stone].rules.is_egg && srv.structures.ground[stone].rules.seen_sq == 20250000.0f32
+        let lying = dropped(mut srv, egg, 100.0f32)
+        assert srv.structures.ground[lying].package == "/Game/PrimalEarth/Test/DroppedItemGeneric_FertilizedEgg"
+        assert srv.structures.ground[lying].rules.is_egg && srv.structures.ground[lying].seconds_left == LIES_FOREVER
+        assert srv.structures.ground[lying].rules.seen_sq == 30375000.0f32
+        // The owner's setting stretches both a class's own time and the plain one.
+        for i in 0..srv.game_rules.len() { if srv.game_rules[i].key == "GlobalItemDecompositionTimeMultiplier" { srv.game_rules[i].held = 3.0f32 } }
+        let more = dropped(mut srv, ITEM_STONE, 100.0f32)
+        assert srv.structures.ground[more].seconds_left == 360.0f32
+        let heap = dropped(mut srv, dung, 100.0f32)
+        assert srv.structures.ground[heap].seconds_left == 180.0f32
+        srv.step_ground_items(121.0f32)
+        assert srv.structures.ground.len() == 3u64 && srv.structures.ground[0].rules.is_egg
+    }
+}
+
+@tag("game-files")
+test "pick up all takes what lies near the item and the survivor, but not what fell just now or is far off" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Gathers")
+        let first = dropped(mut srv, ITEM_STONE, 50.0f32)
+        let _ = dropped(mut srv, ITEM_WOOD, 150.0f32)
+        let _ = dropped(mut srv, ITEM_THATCH, 290.0f32)
+        srv.step_ground_items(1.0f32)
+        let _ = dropped(mut srv, ITEM_FLINT, 60.0f32)
+        srv.actors.pz[0] = srv.structures.ground[first].z
+        let near = srv.lying_near(0u64, first)
+        assert near.len() == 1u64 && near[0] == srv.structures.ground[1].actor_guid
+        // Out of the survivor's own reach it takes no neighbour.
+        srv.actors.pz[0] += 280.0f32
+        assert srv.lying_near(0u64, first).is_empty()
+    }
+}
+
+@tag("game-files")
+test "an egg is sheltered by its own class's numbers" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let egg = package_of_class_path(item_spec(item_kind_from_blueprint_name("PrimalItemConsumable_Egg_Argent_Fertilized_C")).blueprint_path)
+        assert egg_shelter_of(roots, egg) == EggShelter { indoors_cold: 50.0f32, indoors_heat: 30.0f32, degrees: 0.06f32 }
+        assert egg_shelter_of(roots, "/Game/PrimalEarth/Test/DroppedItemGeneric") == EggShelter.native()
+    }
+}
+
+@tag("game-files")
+test "preserving salt makes the food beside it last twice as long, once however much there is, until it is gone" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let book = load_spoil_book(roots)
+        let salt = item_kind_from_blueprint_name("PrimalItemResource_PreservingSalt_C")
+        let mods = WorkshopModState.empty()
+        let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
+        let (meat, _, _) = inv.add_item(ITEM_RAW_MEAT, 1u32, -1i32)
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods)
+        assert inv.items[inv.find_by_id(meat) ?? 9u64].next_spoil == 1600.0
+        // Halfway through, two stacks of salt come: what is left of its time doubles.
+        let (one, _, _) = inv.add_item(salt, 6u32, -1i32)
+        let (two, _, _) = inv.add_item(salt, 6u32, -1i32)
+        assert one != two
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1300.0, mods)
+        assert inv.items[inv.find_by_id(meat) ?? 9u64].next_spoil == 1900.0
+        // One stack leaving changes nothing, the last one takes it back.
+        let _ = inv.remove_by_id(one, 6u32)
+        assert !inv.refresh_spoiling(book, SpoilProfile.none(), true, 1300.0, mods)
+        let _ = inv.remove_by_id(two, 6u32)
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1300.0, mods)
+        assert inv.items[inv.find_by_id(meat) ?? 9u64].next_spoil == 1600.0
+        // On top of what the container does, and not at all while a container that must run is off.
+        let bin = read_cooked_spoil_profile(roots, structure_spec(STRUCT_PRESERVING_BIN).blueprint_path)
+        let _ = inv.add_item(salt, 1u32, -1i32)
+        let .Some(both) = book.salted(inv, bin) else { assert false; return }
+        assert book.multiplier(ITEM_RAW_MEAT, both, true) == 20.0f32 && book.multiplier(ITEM_RAW_MEAT, both, false) == 1.0f32
+        assert book.multiplier(ITEM_STONE, both, true) == 1.0f32 && book.multiplier(salt, both, true) == 1.0f32
+    }
+}

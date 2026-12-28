@@ -14,7 +14,7 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         let dname = srv.peers[pi].handshake.player_name.clone()
         let dxp = srv.peers[pi].profile_xp
         srv.tell_left(pi)
-        if srv.peers[pi].player_actor_idx is .Some(ai) { srv.tell_buffs_unpossessed(ai) }
+        if srv.peers[pi].player_actor_idx is .Some(ai) { srv.tell_buffs_unpossessed(ai); srv.tell_weapon(pi, ai, .LeftAlone); srv.unwield(ai) }
         srv.forget_gone_tribe(pi)
         srv.save_peer_profile(dsid, dname, dxp)
         let _ = srv.flush_pending_profile_saves()

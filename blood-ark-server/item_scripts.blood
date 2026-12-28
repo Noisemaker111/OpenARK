@@ -1,0 +1,194 @@
+/// Items whose class has scripts of its own: what using, putting on and taking off does, whether it may be used, and what
+/// stands in the way of making it. A worn item keeps its script object while it is worn, however it came on or goes off.
+namespace blood_ark_server
+
+struct WornScript {
+    holder: u64
+    id: ItemNetId
+    /// Its wearer's script object: a new one has nothing on yet.
+    by: blood_ark_bpvm.ObjectId
+    item: blood_ark_bpvm.ObjectId
+}
+
+/// Which item scripts have been loaded, by package, with whether a use has anything to run; and what is worn.
+pub struct ItemScripts {
+    known: Map<str, bool>
+    worn: Vec<WornScript>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::UWorld: nobody wears anything yet
+fn ItemScripts.none() -> ItemScripts { ItemScripts { known: Map.new<str, bool>(), worn: Vec.new<WornScript>() } }
+
+/// The package of an item kind's class, its scripts loaded; and whether using it runs one.
+/// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport
+priv fn ArkServer.item_mind(mut srv: ArkServer, kind: u16) -> Option<(str, bool)> needs { std.sys.Fs } {
+    let package = package_of_class_path(srv.item_guids.class_path_of(kind))
+    if package.is_empty() { return .None }
+    if srv.item_scripts.known.lookup(package) is .Some(runs) { return .Some((package, runs)) }
+    let class = class_name_of(package)
+    let roots = srv.dino_registry.roots.clone()
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    rt.take_settings(srv.script_settings)
+    let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+    rt.know_native_base(class)
+    let runs = failed is .None && (rt.host.class_has_script(class, "BlueprintUsed") || rt.host.class_has_script(class, "BPPreUseItem"))
+    srv.creature_scripts.rt = .Some(move rt)
+    srv.item_scripts.known.insert(package.clone(), runs)
+    .Some((package, runs))
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem ItemQuantity, ItemDurability, SlotIndex, WeaponClipAmmo, ItemRating
+priv fn item_facts(it: InventoryItem) -> Vec<blood_ark_bpvm.PropertyEntry> {
+    [
+        blood_ark_bpvm.PropertyEntry { name: "ItemQuantity", val: .Int(it.quantity.to_i32()) }, blood_ark_bpvm.PropertyEntry { name: "ItemDurability", val: .Float(it.durability) },
+        blood_ark_bpvm.PropertyEntry { name: "SlotIndex", val: .Int(it.slot_index) }, blood_ark_bpvm.PropertyEntry { name: "WeaponClipAmmo", val: .Int(it.clip.rounds.to_i32()) },
+        blood_ark_bpvm.PropertyEntry { name: "bIsBlueprint", val: .Bool(it.is_blueprint) }, blood_ark_bpvm.PropertyEntry { name: "bIsEngram", val: .Bool(it.is_engram) },
+    ]
+}
+
+/// What `owner` carries and what they have on, as scripts see it. Recipes and blueprints are not things carried.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems, UPrimalItem bIsEngram bIsBlueprint
+priv fn ArkServer.bag_for_scripts(srv: ArkServer, owner: u64) -> (Vec<blood_ark_bpvm.PrimalItemEntry>, Vec<blood_ark_bpvm.PrimalItemEntry>) {
+    let (loose, worn) = (Vec.new<blood_ark_bpvm.PrimalItemEntry>(), Vec.new<blood_ark_bpvm.PrimalItemEntry>())
+    for i in 0..srv.inventories[owner].items.len() {
+        let it = srv.inventories[owner].items[i]
+        if it.is_engram || it.is_blueprint { continue }
+        let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(it.kind)))
+        let e = blood_ark_bpvm.PrimalItemEntry.resource(blood_ark_bpvm.combine_item_id(it.id.item_id1, it.id.item_id2), class, it.quantity, srv.workshop_mods.effective_max_stack(it.kind), item_spec(it.kind).weight_each)
+        e.durability = it.durability
+        e.max_durability = srv.item_guids.full_durability(it.kind, it.roll)
+        if it.equipped { e.equip_slot = worn_slot(it.kind); worn.push(move e) } else { loose.push(move e) }
+    }
+    (move loose, move worn)
+}
+
+/// Does to the world what scripts did to the bag they were lent: what is gone or fewer is taken, what is more or new is given.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem, IncrementItemTemplateQuantity, UPrimalItem::AddNewItem
+priv fn ArkServer.take_bag_changes(mut srv: ArkServer, owner: u64, left: Vec<blood_ark_bpvm.PrimalItemEntry>) needs { std.sys.Fs } {
+    let had = srv.inventories[owner].items.clone()
+    let spent = Vec.new<(ItemNetId, u32)>()
+    let more = Vec.new<(u16, u32)>()
+    for i in 0..had.len() {
+        if had[i].is_engram || had[i].is_blueprint { continue }
+        let key = blood_ark_bpvm.combine_item_id(had[i].id.item_id1, had[i].id.item_id2)
+        let now = for n in 0..left.len() { if left[n].id == key { break left[n].quantity } } else { 0u32 }
+        if now > had[i].quantity { more.push((had[i].kind, now - had[i].quantity)) }
+        if now < had[i].quantity && srv.inventories[owner].remove_by_id(had[i].id, had[i].quantity - now) is .Some(took) { spent.push((had[i].id, took.1)) }
+    }
+    for n in 0..left.len() {
+        if left[n].id < blood_ark_bpvm.FIRST_NEW_ITEM { continue }
+        let kind = srv.load_item_class(left[n].class_name)
+        if kind == ITEM_NONE { srv.not_1to1("bp:item", "a script made ${left[n].class_name}, which is no item here") } else { more.push((kind, left[n].quantity)) }
+    }
+    if !spent.is_empty() { srv.weigh(owner); srv.tell_spent(.Actor { i: owner }, spent, true) }
+    for i in 0..more.len() {
+        if srv.peer_of(owner) is .Some(pi) { srv.grant_item(pi, owner, more[i].0, more[i].1, false) } else { let _ = srv.inventories[owner].add_item_modded(more[i].0, more[i].1, -1i32, srv.workshop_mods); srv.weigh(owner) }
+    }
+}
+
+/// A moment of an item its scripts are told or asked.
+enum ItemMoment { MayUse { ignores_wait: bool }, Before, Used }
+
+/// Tells or asks the class of an item of `owner`; what it did to them, and to the item's wear, is done to the world. The answer
+/// to a question; true otherwise.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0), Use (0x007d0d40), Used (0x00812be0)
+priv fn ArkServer.item_moment(mut srv: ArkServer, owner: u64, it: InventoryItem, moment: ItemMoment) -> bool needs { std.sys.Fs } {
+    let .Some((package, runs)) = srv.item_mind(it.kind) else { return true }
+    if !(moment is .MayUse { .. }) && !runs { return true }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let at = srv.script_body(mut rt, owner)
+    let body = srv.creature_scripts.bodies[at].object
+    let item = rt.host.hand_item(class_name_of(package), (it.id.item_id1, it.id.item_id2), body, item_facts(it))
+    let (loose, worn) = srv.bag_for_scripts(owner)
+    rt.host.lend_bag(item, body, move loose, move worn)
+    let yes = match moment {
+        .MayUse { ignores_wait } => rt.host.item_may_be_used(item, ignores_wait)
+        .Before => { rt.host.item_about_to_be_used(item); true }
+        .Used => { rt.host.item_used(item); true }
+    }
+    let left = rt.host.held(item, "ItemDurability").as_f32()
+    let bag = rt.host.take_bag_back(item, body)
+    rt.host.put_item_away(item)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    srv.take_bag_changes(owner, bag)
+    if left != it.durability { let _ = srv.wear_item(owner, it.id, left - it.durability) }
+    yes
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) bBPCanUse
+fn ArkServer.item_class_allows_use(mut srv: ArkServer, owner: u64, it: InventoryItem, s: ClassSettings, ignores_wait: bool) -> bool needs { std.sys.Fs } { !s.on("bBPCanUse") || srv.item_moment(owner, it, .MayUse { ignores_wait }) }
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40)
+fn ArkServer.item_script_before_use(mut srv: ArkServer, owner: u64, it: InventoryItem) needs { std.sys.Fs } { let _ = srv.item_moment(owner, it, .Before) }
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0)
+fn ArkServer.item_script_used(mut srv: ArkServer, owner: u64, it: InventoryItem) needs { std.sys.Fs } { let _ = srv.item_moment(owner, it, .Used) }
+
+/// Tells the scripts of what survivor `ai` put on or took off since they last knew.
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, UnequippedItem bUseBlueprintEquippedNotifications
+fn ArkServer.tell_worn(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
+    let holder = srv.script_key(ai)
+    let on = Vec.new<InventoryItem>()
+    if srv.gameplay.is_dead[ai] == 0u8 {
+        for i in 0..srv.inventories[ai].items.len() {
+            let it = srv.inventories[ai].items[i]
+            if !it.equipped && srv.inventories[ai].equipped_item_id != .Some(it.id) || it.is_blueprint || it.is_engram { continue }
+            let c = srv.item_class(it.kind)
+            if srv.class_book.classes[c].on("bUseBlueprintEquippedNotifications") { on.push(it) }
+        }
+    }
+    let known = for n in 0..srv.item_scripts.worn.len() { if srv.item_scripts.worn[n].holder == holder { break true } } else { false }
+    if on.is_empty() && !known { return }
+    for i in 0..on.len() { let _ = srv.item_mind(on[i].kind) }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    let by = srv.creature_scripts.bodies[at].object
+    let kept = Vec.new<WornScript>()
+    let old = std.mem.replace(mut srv.item_scripts.worn, Vec.new<WornScript>())
+    for n in 0..old.len() {
+        let w = old[n]
+        let still = w.holder != holder && rt.host.is_valid_object(w.by) || w.holder == holder && w.by == by && (for i in 0..on.len() { if on[i].id == w.id { break true } } else { false })
+        if still { kept.push(WornScript { holder: w.holder, id: w.id, by: w.by, item: w.item }); continue }
+        if w.by == by {
+            let (loose, worn) = srv.bag_for_scripts(ai)
+            rt.host.lend_bag(w.item, by, move loose, move worn)
+            rt.host.item_comes_off(w.item)
+            let bag = rt.host.take_bag_back(w.item, by)
+            srv.take_bag_changes(ai, bag)
+        }
+        rt.host.put_item_away(w.item)
+    }
+    for i in 0..on.len() {
+        let there = for n in 0..kept.len() { if kept[n].holder == holder && kept[n].id == on[i].id { break true } } else { false }
+        if there { continue }
+        let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(on[i].kind)))
+        let item = rt.host.hand_item(class, (on[i].id.item_id1, on[i].id.item_id2), by, item_facts(on[i]))
+        let (loose, worn) = srv.bag_for_scripts(ai)
+        rt.host.lend_bag(item, by, move loose, move worn)
+        rt.host.item_goes_on(item, false)
+        let bag = rt.host.take_bag_back(item, by)
+        srv.take_bag_changes(ai, bag)
+        kept.push(WornScript { holder, id: on[i].id, by, item })
+    }
+    srv.item_scripts.worn = move kept
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Whether the class of `kind` lets survivor `ai` make it; told why when not.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting, AShooterPlayerController::ClientServerNotification
+fn ArkServer.item_class_allows_craft(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
+    if kind == ITEM_NONE || !srv.item_settings(kind).on("bCheckBPAllowCrafting") { return true }
+    let .Some((package, _)) = srv.item_mind(kind) else { return true }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let at = srv.script_body(mut rt, ai)
+    let item = rt.host.hand_item(class_name_of(package), (0u32, 0u32), srv.creature_scripts.bodies[at].object, Vec.new<blood_ark_bpvm.PropertyEntry>())
+    let why = rt.host.item_not_made_because(item, srv.creature_scripts.bodies[at].controller)
+    rt.host.put_item_away(item)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    if why.is_empty() { return true }
+    let yellow: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 1.0f32 }, .Float { v: 0.0f32 }, .Float { v: 1.0f32 }].to_vec() }
+    let _ = srv.send_pc_rpc(pi, "ClientServerNotification", [RepPropValue.Str { v: why }, yellow, .Float { v: 1.25f32 }, .Float { v: 3.0f32 }, .Object { v: NetworkGuid.invalid() }, .Object { v: NetworkGuid.invalid() }].to_vec())
+    false
+}

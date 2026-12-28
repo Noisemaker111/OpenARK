@@ -521,13 +521,15 @@ pub struct PlacedStructure {
     pub tek_turret_shots_fired: u64
     pub bp_fuel_mult_override: f32
     /// Painted colours, five bits a region (`paint.blood`).
-    pub dyes: u32
+    pub colors: ItemColors
     pub bp_object_id: u64
     pub save_object_index: i64
     pub inventory: Option<ActorInventory>
     pub processor: ContainerProcessState
     /// `bHasWater` of a pipe or cable: whether water or current runs through it.
     pub carries: bool
+    /// A bear trap that has closed.
+    pub sprung: bool
     pub turret: TurretState
     pub crop: CropState
     /// Ids of the pieces it was joined to since the world was loaded.
@@ -544,6 +546,8 @@ pub struct PlacedStructure {
     pub open_rank: u8
     /// `CurrentVariant`: which of its class's looks it wears, -1 for its own.
     pub look: i32
+    /// What its class's scripts made of its own values since the world was loaded (`structure_bodies.blood`).
+    pub scripted: Vec<ScriptedValue> = []
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1363,7 +1367,7 @@ pub fn StructureWorld.commit_placement(
         tek_turret_shots_fired: 0u64,
         bp_fuel_mult_override: 0.0f32,
         bp_object_id: 0u64,
-        dyes: 0u32,
+        colors: ItemColors.none(),
         save_object_index: -1i64,
         inventory: move inv_opt,
         last_ally_secs: 0.0,
@@ -1373,6 +1377,7 @@ pub fn StructureWorld.commit_placement(
         pin_locked: false,
         processor: ContainerProcessState.empty(),
         carries: false,
+        sprung: false,
         turret: TurretState.new(),
         crop: CropState.bare(),
         new_links: Vec.new<u32>(),

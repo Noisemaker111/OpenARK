@@ -1,5 +1,5 @@
-/// What using a food, drink or medicine does, read from its cooked
-/// `UseItemAddCharacterStatusValues`: amounts arrive over time, one use at a time per status.
+/// Status values that change over time, one change at a time per status: what a food, drink or medicine gives
+/// (`UseItemAddCharacterStatusValues`), and what a blow leaves behind, such as a dart's torpor (`slow_blows.blood`).
 namespace blood_ark_server
 
 /// `EPrimalCharacterStatusValue` in stock order.
@@ -34,7 +34,7 @@ pub struct UseValue {
     pub stop_near: u8
 }
 
-/// A use still being absorbed by actor `actor`.
+/// A change still under way in actor `actor`.
 /// @derived ShooterGameServer.pdb FPrimalCharacterStatusValueModifier
 @derive(Copy)
 pub struct PendingUse {
@@ -43,6 +43,12 @@ pub struct PendingUse {
     pub left: f32
     pub speed: f32
     pub stop_near: u8
+    /// Who caused it, or -1.
+    pub by: i32
+    /// Goes on when the status is full or empty.
+    pub keeps_on: bool
+    /// `StatusValueModifierDescriptionIndex`: changes of one kind can be limited together.
+    pub label: i32
 }
 
 /// Uses in progress, and each item kind's cooked values once it has been looked up.
@@ -50,11 +56,12 @@ pub struct PendingUse {
 pub struct Consumption {
     pub pending: Vec<PendingUse>
     pub cooked: Vec<(u16, Vec<UseValue>)>
+    pub blows: Map<str, Vec<SlowChange>>
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent
 pub fn Consumption.empty() -> Consumption {
-    Consumption { pending: Vec.new<PendingUse>(), cooked: Vec.new<(u16, Vec<UseValue>)>() }
+    Consumption { pending: Vec.new<PendingUse>(), cooked: Vec.new<(u16, Vec<UseValue>)>(), blows: Map.new<str, Vec<SlowChange>>() }
 }
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue names
@@ -151,7 +158,7 @@ pub fn ArkServer.absorb(mut srv: ArkServer, ai: u64, values: Vec<UseValue>) {
     for k in 0..values.len() {
         let v = values[k]
         if v.speed > 0.0f32 {
-            srv.consumption.pending.push(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near })
+            srv.consumption.pending.push(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near, by: -1i32, keeps_on: false, label: 0i32 })
         } else {
             srv.add_status(ai, v.status, v.amount)
         }
@@ -167,7 +174,7 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
     let moved = Vec.new<(u64, u8)>()
     for k in 0..waiting.len() {
         let u = waiting[k]
-        if u.actor >= srv.gameplay.len() || u.actor >= srv.actors.len() || srv.gameplay.is_dead[u.actor] != 0u8 { continue }
+        if u.actor >= srv.gameplay.is_dead.len() || u.actor >= srv.actors.len() || srv.gameplay.is_dead[u.actor] != 0u8 { continue }
         let busy = false
         for m in 0..moved.len() {
             let (actor, status) = moved[m]
@@ -180,14 +187,24 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
         moved.push((u.actor, u.status))
         let share = std.f32.min(std.f32.abs(u.left), u.speed * dt)
         let step = if u.left > 0.0f32 { share } else { -share }
-        srv.add_status(u.actor, u.status, step)
+        let s = srv.gameplay.shared[u.actor]
+        let told = s.told_all(srv.actors, srv.gameplay, u.actor)
+        let slept = srv.gameplay.unconscious[u.actor]
+        if u.status == STATUS_TORPOR && step > 0.0f32 {
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, u.actor, u.by, 0.0f32, step)
+        } else {
+            srv.add_status(u.actor, u.status, step)
+        }
+        // Clients hear of it with the next copy, not at once; falling asleep is told at once.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470) bManualModificationDontFlushReplication
+        if told && srv.gameplay.unconscious[u.actor] == slept { note_left(srv.actors, mut srv.gameplay, u.actor) }
         let left = u.left - step
         let (now, most) = srv.status_of(u.actor, u.status)
-        let done = std.f32.abs(left) <= 0.0001f32 || (step > 0.0f32 && now >= most) || (step < 0.0f32 && now <= 0.0f32)
+        let done = std.f32.abs(left) <= 0.0001f32 || (!u.keeps_on && ((step > 0.0f32 && now >= most) || (step < 0.0f32 && now <= 0.0f32)))
         if !done && u.stop_near != STATUS_NONE {
             let (held, full) = srv.status_of(u.actor, u.stop_near)
             done = held > full * NEAR_MAX
         }
-        if !done { srv.consumption.pending.push(PendingUse { actor: u.actor, status: u.status, left, speed: u.speed, stop_near: u.stop_near }) }
+        if !done { srv.consumption.pending.push(PendingUse { left, ..u }) }
     }
 }

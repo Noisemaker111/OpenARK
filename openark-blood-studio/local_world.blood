@@ -167,6 +167,21 @@ priv fn world_swaps(log: str) -> Vec<str> needs { std.sys.Fs } {
     said.lines().filter { l => l.contains("MOD-SWAP") }
 }
 
+/// The most memory each program has held, as Linux keeps it; other systems keep it elsewhere and this says so.
+priv fn world_memory(server: u32, client: u32) -> str needs { std.sys.Fs } {
+    let held = Vec.new<u64>()
+    for pid in [server, client] {
+        let said = std.sys.Fs.read_text("/proc/$pid/status") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        for line in said.lines() {
+            if !line.starts_with("VmHWM:") { continue }
+            let kb = line.replace("VmHWM:", "").replace("kB", "")
+            held.push(std.num.parse_u64(kb.trim()) catch { std.Malformed { .. } => 0, std.Overflow => 0 })
+        }
+    }
+    if held.len() != 2 { return "is only measured on Linux" }
+    "${(held[0] + held[1]) / 1024} MB at most: server ${held[0] / 1024}, client ${held[1] / 1024}"
+}
+
 /// Builds those of `programs`, and the mod's own code, whose sources changed since the last time, all at once.
 priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let kids = Vec.new_linear<std.sys.IoChild>()
@@ -179,8 +194,11 @@ priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str>
         let stale = made == 0i64 || world_newer(name, made)
             || (name == "blood-ark-server" && (world_newer("blood-ark-core", made) || world_newer("blood-ark-bpvm", made)))
         if !stale { continue }
-        let args = ["build", ".", "--dev", "-o", exe]
-        let .Some(kid) = world_spawn("blood", args.to_vec(), name, "$home/build-$name.log") else { return .Err("could not run `blood` to build $name") }
+        // A start waits for the client, which optimised takes half as long; the server is up long before and would only
+        // build twice as long.
+        let args = ["build", ".", "--dev", "-o", exe].to_vec()
+        if name == "blood-ark-client" { args.push("--opt"); args.push("2") }
+        let .Some(kid) = world_spawn("blood", args, name, "$home/build-$name.log") else { return .Err("could not run `blood` to build $name") }
         kids.push_linear(move kid)
         names.push(name.clone())
     }
@@ -415,6 +433,7 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
         }
     } else {
         code = world_do(steps)
+        write_line("MEMORY ${world_memory(kids[0].pid(), kids[1].pid())}")
         let _ = world_do(["quit"])
     }
     // The server saves nothing here; it ends when the client's `quit` reaches it.

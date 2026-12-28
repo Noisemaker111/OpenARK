@@ -61,9 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
-   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
-   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
@@ -349,6 +348,40 @@ explosions on creatures, survivors and structures. Guns, launchers, ammunition a
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 
+A creature whose class has scripts for what becomes of it is told (`creature_moments.blood`, `blood-ark-bpvm/creature_life.blood`):
+ridden and let go of, tamed, asleep and awake, moving another way, out of everyone's sight and back, making an attack, dead,
+gone; its own timer rings; and it is asked before someone rides it, puts it in a cryopod or makes it attack from the saddle.
+Missing: `ReceiveTick` for a class that sends no values of its own, a saddle a script gives (`GiveSaddle`), the mind a script
+gives back (`SpawnDefaultController`), passengers, orders, carried characters and what a script changes in a blow or a harvest.
+A structure whose class has scripts for its use menu gets a script object the first time someone uses one of its own picks
+(`structure_bodies.blood`): the scripts offer the pick or not, and what they make of the structure's own values goes to everyone who
+has it open and to the save. What a script did crosses to the world afterwards, all of it or, when it stopped or did something
+that cannot cross yet, none, and the log says why. Missing: picks that move items, take the structure down or change one of its
+engine values other than its lock; actors a script spawns and messages it shows; commands a mod's own window sends back; and
+the script hearing of a pick the engine handles itself (switching on, locking).
+
+An item whose class has scripts is asked and told (`item_scripts.blood`, `blood-ark-bpvm/item_life.blood`): whether it may be used,
+what using it does, what putting it on and taking it off does, and what stands in the way of making it. Its scripts see what the
+survivor or creature carries, and what they take, give or wear down there is done to the real inventory. Mutagen raises a tame
+once (`mutagen.blood`). Missing: items that make a creature or a vehicle (`CanSpawnCustomDino`, `SpawnCustomDino`,
+`SetDinoSetupPointsPerStat`: the Mek, the Exosuit, the hover sail and skiff), looking at what the user aims at (`GetAimedActor`:
+the Sanguine Elixir), Miracle-Gro's regrowth, the question when a structure rather than a person makes the thing, what an item's
+script sends to or hears from its owner's game, and being made, spoiled or used on another item. Blueprints and recipes are not
+in the bag a script sees.
+
+A held weapon whose class has scripts gets a script object while it is in hand (`script_weapons.blood`,
+`blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
+and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its
+script makes to and from players' games (the Tek bow's choice of arrow, the glow stick's), another projectile chosen by script,
+what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
+outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
+
+A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
+scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
+turn it, let it pass, bounce, explode and end it. Missing: what those scripts spawn (oil slicks, clusters' fragments) is not in
+the world yet, the struck structure is not named to them, its timelines do not run, and each part other than its movement
+(its sphere, sounds and lights) is nothing to them.
+
 Ballista, catapult, minigun and rocket turrets work (`manned_turrets.blood`): a tribe member takes
 the seat from the "use" menu, fires what the turret's own inventory holds, switches ammunition and
 gets off; projectiles and damage come from each turret's cooked data. Missing: the reload wait
@@ -402,8 +435,9 @@ Also the Chemistry Bench, Industrial Forge, Grill and Cooker, Beer Barrel, firep
 trough, bookshelf, large storage box, tree tap, trophy bases, lamps, double doors and doorframes,
 giant trapdoors, wood cage, large walls, fence supports, spike walls, flags, table, gravestone,
 painting canvas, war map and tree platforms; every engram item and ingredient is in the catalog.
+Bear traps close on whoever steps in, hold them and wear out (`bear_traps.blood`).
 Tames eat from their tribe's or an ally's feeding trough (babies from a tenth grown).
-Missing: elevators, seats, war drums, Modern and Tek beds, bear traps, sea mine, cannon, water
+Missing: elevators, seats, war drums, Modern and Tek beds, sea mine, cannon, water
 tanks, flex pipes and wires; spikes do no damage, the tree tap
 and beer barrel make nothing, trophies and paintings show nothing, and tree platforms only stand.
 A survivor stands on every placed piece but doors at the height of the collision its own mesh cooks

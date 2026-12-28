@@ -101,7 +101,7 @@ priv fn bloom_filter_wgsl(gsc: str, n: u32, combine: u32) -> Option<str> needs {
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs",
         use_explicit_bindings: false, preserve_cb_layout: false,
     }
-    let .Some((ps, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return .None }
+    let .Some(ps) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return .None }
     let .Some(st) = bloom_find_sub(ps, "struct DxbcIn {", 0u64) else { return .None }
     let .Some(st_end) = bloom_find_sub(ps, "};", st) else { return .None }
     let out = std.bytes.Bytes.with_capacity(ps.len() + 2048u64)

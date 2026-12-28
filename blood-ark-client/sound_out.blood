@@ -1,0 +1,240 @@
+/// The player's sound card. The mixer runs beside the game, as ARK's does, so a slow picture does not break the sound; what it
+/// makes goes straight to Windows' own mixer, through the interface that XAudio2 uses too. When the card is taken away or
+/// another one becomes the player's, it goes on there.
+namespace blood_ark_client
+
+/// Windows' functions. Elsewhere there is no card, and nothing is heard.
+pub shareable extern service SoundOutSys {
+    @target(os = "windows")
+    fn start_com(reserved: u64, model: u32) -> i32 = "CoInitializeEx"
+    @target(os = "windows")
+    fn make(@ptr class: [u8], outer: u64, context: u32, @ptr kind: [u8], mut object: SoundAddress) -> i32 = "CoCreateInstance"
+    @target(os = "windows")
+    fn free(address: u64) = "CoTaskMemFree"
+    @target(os = "windows")
+    fn event(security: u64, by_hand: i32, set: i32, name: u64) -> u64 = "CreateEventW"
+    @target(os = "windows")
+    fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    @target(os = "windows")
+    fn close(handle: u64) -> i32 = "CloseHandle"
+    @target(os = "windows")
+    fn read(@ptr mut into: [u8], from: u64, bytes: u64) = "RtlMoveMemory"
+    @target(os = "windows")
+    fn write(to: u64, @ptr from: [f32], bytes: u64) = "memmove"
+}
+
+// Each call stands behind the question which system this is, so that a program for another one holds none of them.
+priv fn windows_start_com(reserved: u64, model: u32) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.start_com(reserved, model), _ => -1i32 }
+}
+priv fn windows_make(class: [u8], outer: u64, context: u32, kind: [u8], mut object: SoundAddress) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.make(class, outer, context, kind, mut object), _ => -1i32 }
+}
+priv fn windows_free(address: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.free(address), _ => {} }
+}
+priv fn windows_event(security: u64, by_hand: i32, set: i32, name: u64) -> u64 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.event(security, by_hand, set, name), _ => 0u64 }
+}
+priv fn windows_wait(handle: u64, ms: u32) -> u32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.wait(handle, ms), _ => 0u32 }
+}
+priv fn windows_close(handle: u64) -> i32 needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.close(handle), _ => 0i32 }
+}
+priv fn windows_read(mut into: [u8], from: u64, bytes: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.read(mut into, from, bytes), _ => {} }
+}
+priv fn windows_write(to: u64, from: [f32], bytes: u64) needs { SoundOutSys } {
+    match std.os.target() { .Windows => SoundOutSys.write(to, from, bytes), _ => {} }
+}
+
+/// The methods of Windows' sound objects, called by their address.
+pub shareable extern service SoundOutCalls {
+    @indirect
+    fn release(at: u64, this: u64) -> u32
+    @indirect
+    fn default_card(at: u64, this: u64, flow: u32, role: u32, mut card: SoundAddress) -> i32
+    @indirect
+    fn activate(at: u64, this: u64, @ptr kind: [u8], context: u32, params: u64, mut client: SoundAddress) -> i32
+    @indirect
+    fn begin(at: u64, this: u64, shared: u32, flags: u32, long: i64, period: i64, @ptr format: [u8], session: u64) -> i32
+    @indirect
+    fn number(at: u64, this: u64, mut n: SoundNumber) -> i32
+    @indirect
+    fn address(at: u64, this: u64, mut a: SoundAddress) -> i32
+    @indirect
+    fn plain(at: u64, this: u64) -> i32
+    @indirect
+    fn take(at: u64, this: u64, value: u64) -> i32
+    @indirect
+    fn service_of(at: u64, this: u64, @ptr kind: [u8], mut service_: SoundAddress) -> i32
+    @indirect
+    fn room(at: u64, this: u64, moments: u32, mut bytes: SoundAddress) -> i32
+    @indirect
+    fn filled(at: u64, this: u64, moments: u32, flags: u32) -> i32
+}
+
+@repr(C)
+@derive(Copy)
+pub struct SoundAddress { pub value: u64 = 0u64 }
+
+@repr(C)
+@derive(Copy)
+pub struct SoundNumber { pub value: u32 = 0u32 }
+
+/// The card the player hears, open. All fields are addresses of Windows.
+priv struct SoundOut {
+    client: u64 = 0u64
+    render: u64 = 0u64
+    event: u64 = 0u64
+    /// How many moments the card's buffer holds.
+    holds: u32 = 0u32
+    rate: u32 = 0u32
+    card: SoundCard = SoundCard {}
+}
+
+// MMDeviceEnumerator, IMMDeviceEnumerator, IAudioClient, IAudioRenderClient.
+priv const SOUND_CARDS_CLASS: [u8; 16] = [0x95, 0x03, 0xde, 0xbc, 0x2f, 0xe5, 0x7c, 0x46, 0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e]
+priv const SOUND_CARDS: [u8; 16] = [0xd2, 0x64, 0x56, 0xa9, 0x14, 0x96, 0x35, 0x4f, 0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6]
+priv const SOUND_CLIENT: [u8; 16] = [0x4c, 0xad, 0xb9, 0x1c, 0xfa, 0xdb, 0x32, 0x4c, 0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2]
+priv const SOUND_RENDER: [u8; 16] = [0xfc, 0xac, 0x94, 0xf2, 0x46, 0x31, 0x83, 0x44, 0xa7, 0xbf, 0xad, 0xdc, 0xa7, 0xc2, 0x60, 0xe2]
+
+priv fn sound_address_at(from: u64) -> u64 needs { SoundOutSys } {
+    let raw = std.bytes.Bytes.zeroed(8u64)
+    windows_read(mut raw.slice_mut(0u64, 8u64), from, 8u64)
+    std.bytes.load_u64_le(raw.view_of(), 0u64)
+}
+
+/// Where the method `slot` of a Windows object is.
+priv fn sound_method(object: u64, slot: u64) -> u64 needs { SoundOutSys } { sound_address_at(sound_address_at(object) + slot * 8u64) }
+
+priv fn sound_release(object: u64) needs { SoundOutSys, SoundOutCalls } {
+    if object != 0u64 { let _ = SoundOutCalls.release(sound_method(object, 2u64), object) }
+}
+
+/// The card's own format in the numbers ARK mixes in: how many speakers, which, and at most 48000 moments a second.
+/// @derived ShooterGame.pdb FXAudio2Device::InitializeHardware
+fn sound_out_format(own: [u8]) -> (u32, SoundCard, std.bytes.Bytes) {
+    let channels = std.bytes.load_u16_le(own, 2u64).to_u32()
+    let rate = std.num.min(std.bytes.load_u32_le(own, 4u64), 48000u32)
+    // Only the long form (0xfffe) says which speakers they are.
+    let long = own.len() >= 40u64 && std.bytes.load_u16_le(own, 0u64) == 0xfffeu16
+    let speakers = if long { std.bytes.load_u32_le(own, 20u64) } else if channels == 1u32 { 4u32 } else { 3u32 }
+    let f = std.bytes.Bytes.with_capacity(40u64)
+    f.push_u16_le(0xfffeu16)
+    f.push_u16_le(channels.to_u16())
+    f.push_u32_le(rate)
+    f.push_u32_le(rate * channels * 4u32)
+    f.push_u16_le((channels * 4u32).to_u16())
+    f.push_u16_le(32u16)
+    f.push_u16_le(22u16)
+    f.push_u16_le(32u16)
+    f.push_u32_le(speakers)
+    // Numbers with a point.
+    f.push_u32_le(3u32)
+    f.push_bytes([0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71])
+    (rate, SoundCard { channels, speakers }, f)
+}
+
+/// Opens the card the player has chosen in Windows; `.None` when there is none.
+priv fn SoundOut.open() -> Option<SoundOut> needs { SoundOutSys, SoundOutCalls } {
+    let (cards, card, client) = (SoundAddress {}, SoundAddress {}, SoundAddress {})
+    if windows_make(SOUND_CARDS_CLASS[..], 0u64, 23u32, SOUND_CARDS[..], mut cards) < 0i32 { return .None }
+    let found = SoundOutCalls.default_card(sound_method(cards.value, 4u64), cards.value, 0u32, 0u32, mut card)
+    sound_release(cards.value)
+    if found < 0i32 { return .None }
+    let given = SoundOutCalls.activate(sound_method(card.value, 3u64), card.value, SOUND_CLIENT[..], 23u32, 0u64, mut client)
+    sound_release(card.value)
+    if given < 0i32 { return .None }
+    let out = SoundOut { client: client.value, event: windows_event(0u64, 0i32, 0i32, 0u64) }
+    if out.start() { return .Some(out) }
+    out.shut()
+    .None
+}
+
+priv fn SoundOut.start(mut o: SoundOut) -> bool needs { SoundOutSys, SoundOutCalls } {
+    let own = SoundAddress {}
+    if SoundOutCalls.address(sound_method(o.client, 8u64), o.client, mut own) < 0i32 { return false }
+    let head = std.bytes.Bytes.zeroed(18u64)
+    windows_read(mut head.slice_mut(0u64, 18u64), own.value, 18u64)
+    let size = 18u64 + std.bytes.load_u16_le(head.view_of(), 16u64).to_u64()
+    let all = std.bytes.Bytes.zeroed(size)
+    windows_read(mut all.slice_mut(0u64, size), own.value, size)
+    windows_free(own.value)
+    let (rate, card, format) = sound_out_format(all.view_of())
+    o.rate = rate
+    o.card = card
+    // Windows tells us when it wants more, and brings our rate to the card's. The buffer holds 30 ms.
+    if SoundOutCalls.begin(sound_method(o.client, 3u64), o.client, 0u32, 0x8804_0000u32, 300000i64, 0i64, format.view_of(), 0u64) < 0i32 { return false }
+    if SoundOutCalls.take(sound_method(o.client, 13u64), o.client, o.event) < 0i32 { return false }
+    let (holds, render) = (SoundNumber {}, SoundAddress {})
+    if SoundOutCalls.number(sound_method(o.client, 4u64), o.client, mut holds) < 0i32 { return false }
+    if SoundOutCalls.service_of(sound_method(o.client, 14u64), o.client, SOUND_RENDER[..], mut render) < 0i32 { return false }
+    o.holds = holds.value
+    o.render = render.value
+    SoundOutCalls.plain(sound_method(o.client, 10u64), o.client) >= 0i32
+}
+
+priv fn SoundOut.shut(o: SoundOut) needs { SoundOutSys, SoundOutCalls } {
+    let _ = SoundOutCalls.plain(sound_method(o.client, 11u64), o.client)
+    sound_release(o.render)
+    sound_release(o.client)
+    if o.event != 0u64 { let _ = windows_close(o.event) }
+}
+
+/// Waits until the card wants more and gives it; `false` when the card is gone.
+priv fn SoundOut.feed(o: SoundOut, mixer: std.sync.Mutex<SoundMixer>, mut piece: Vec<f32>) -> bool needs { SoundOutSys, SoundOutCalls } {
+    let _ = windows_wait(o.event, 100u32)
+    let (waiting, bytes) = (SoundNumber {}, SoundAddress {})
+    if SoundOutCalls.number(sound_method(o.client, 6u64), o.client, mut waiting) < 0i32 { return false }
+    let moments = o.holds - std.num.min(waiting.value, o.holds)
+    if moments == 0u32 { return true }
+    if SoundOutCalls.room(sound_method(o.render, 3u64), o.render, moments, mut bytes) < 0i32 { return false }
+    let numbers = mixer.with { mut m => sound_piece(mut m, moments.to_u64(), mut piece) }
+    // A card nobody knows is mixed for as if it had two speakers, and its others stay silent.
+    let per = o.card.channels.to_u64()
+    if numbers != moments.to_u64() * per { sound_spread(mut piece, moments.to_u64(), per) }
+    windows_write(bytes.value, piece.view_of(), moments.to_u64() * per * 4u64)
+    SoundOutCalls.filled(sound_method(o.render, 4u64), o.render, moments, 0u32) >= 0i32
+}
+
+/// Mixes so many moments into `piece`, and gives how many numbers that are.
+priv fn sound_piece(mut m: SoundMixer, moments: u64, mut piece: Vec<f32>) -> u64 {
+    let n = moments * m.speakers()
+    if piece.len() != n { piece = Vec.filled(n, 0.0f32) }
+    m.mix(mut piece.items.slice_mut(0u64, n))
+    n
+}
+
+fn sound_spread(mut piece: Vec<f32>, moments: u64, per: u64) {
+    let two = piece.len() / std.num.max(moments, 1u64)
+    let wide = Vec.filled(moments * per, 0.0f32)
+    for t in 0..moments { for c in 0..std.num.min(two, per) { wide[t * per + c] = piece[t * two + c] } }
+    piece = wide
+}
+
+/// Plays what the game told the mixer until the game is `over`. Without a card the sounds go on unheard, and one plugged in later is found.
+pub fn play_sounds(mixer: std.sync.Mutex<SoundMixer>, over: std.sync.Atomic<bool>) needs { SoundOutSys, SoundOutCalls, std.sys.Clock } {
+    let piece: Vec<f32> = []
+    match std.os.target() { .Windows => { let _ = windows_start_com(0u64, 0u32) }, _ => {} }
+    while !over.load(.Acquire) {
+        let played = match std.os.target() { .Windows => play_on_card(mixer, over, mut piece), _ => false }
+        if played { continue }
+        // Half a second later it looks again.
+        for _ in 0..50 {
+            if over.load(.Acquire) { return }
+            let _ = mixer.with { mut m => sound_piece(mut m, m.rate.to_u64() / 100u64, mut piece) }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+    }
+}
+
+/// Plays on the player's card until the game is over or the card is gone; `false` when there is no card.
+priv fn play_on_card(mixer: std.sync.Mutex<SoundMixer>, over: std.sync.Atomic<bool>, mut piece: Vec<f32>) -> bool needs { SoundOutSys, SoundOutCalls } {
+    let .Some(out) = SoundOut.open() else { return false }
+    mixer.with { mut m => m.plays_on(out.rate, out.card) }
+    while !over.load(.Acquire) && out.feed(mixer, mut piece) {}
+    out.shut()
+    true
+}

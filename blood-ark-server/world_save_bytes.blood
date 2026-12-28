@@ -138,13 +138,12 @@ fn ws_item_id(save: ArkSave, obj: SaveObject) -> Option<ItemNetId> {
     .Some(ItemNetId { item_id1: id1.to_u32(), item_id2: id2.to_u32() })
 }
 
-/// The ammunition the real server saved as loaded in a weapon item.
-/// @derived ShooterGameServer.pdb UPrimalItem::ItemCustomClass save property (PrimalItemAmmo_* on a weapon)
-priv fn saved_ammo_kind(save: ArkSave, item: SaveObject, items: SurvivalItemGuidRegistry) -> u16 {
-    match ws_find_prop(save, item, "ItemCustomClass", 0i32) {
-        .Some(.ObjPath { path }) => if path.contains("PrimalItemAmmo_") { items.kind_of_class(after_last_dot(path)) } else { ITEM_NONE }
-        _ => ITEM_NONE
-    }
+/// The item class a saved item names in `prop`; our older saves gave a number in `old`.
+/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemSkinTemplate, ItemCustomClass
+priv fn saved_worn_kind(save: ArkSave, item: SaveObject, items: SurvivalItemGuidRegistry, prop: str, old: str) -> u16 {
+    let number = ws_read_u64(save, item, old, 0i32) ?? 0u64
+    if number != 0u64 && number <= MAX_ITEM_KIND.to_u64() { return number.to_u16() }
+    if ws_find_prop(save, item, prop, 0i32) is .Some(.ObjPath { path }) { items.kind_of_class(after_last_dot(path)) } else { ITEM_NONE }
 }
 
 /// Hydrates an actor's inventory from its `MyInventoryComponent` (or directly from the actor
@@ -226,6 +225,9 @@ fn hydrate_inventory_from_save_object(
             .Some(share) => share * items.full_durability(kind_u16, roll)
             .None => 0.0f32
         }
+        // Ammunition and an attachment are named in one place.
+        let chosen = saved_worn_kind(save, item_obj, items, "ItemCustomClass", "BloodClipAmmoKind")
+        let accessory = saved_worn_kind(save, item_obj, items, if items.attachments.contains(chosen) { "ItemCustomClass" } else { "" }, "BloodItemAccessory")
         let eq = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
         inv.items.push(InventoryItem {
             id: iid,
@@ -244,11 +246,12 @@ fn hydrate_inventory_from_save_object(
             last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
             clip: WeaponClip {
                 rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
-                ammo_kind: (ws_read_u64(save, item_obj, "BloodClipAmmoKind", 0i32) ?? saved_ammo_kind(save, item_obj, items).to_u64()).to_u16(),
+                ammo_kind: if accessory == ITEM_NONE { chosen } else { ITEM_NONE },
             },
-            skin: (ws_read_u64(save, item_obj, "BloodItemSkin", 0i32) ?? 0u64).to_u16(),
-            accessory: (ws_read_u64(save, item_obj, "BloodItemAccessory", 0i32) ?? 0u64).to_u16(),
-            dyes: (ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) ?? 0u64).to_u32(),
+            skin: saved_worn_kind(save, item_obj, items, "ItemSkinTemplate", "BloodItemSkin"),
+            accessory,
+            colors: if ws_read_u64(save, item_obj, "BloodItemDyes", 0i32) is .Some(old) && old != 0u64 { colors_of_dyes(old.to_u32()) } else { read_colors(save, item_obj, "ItemColorID") },
+            own_colors: read_colors(save, item_obj, "PreSkinItemColorID"),
             roll,
             egg: (ws_read_u64(save, item_obj, "BloodItemEgg", 0i32) ?? 0u64).to_u32(),
             pod: (ws_read_u64(save, item_obj, "BloodItemPod", 0i32) ?? 0u64).to_u32(),

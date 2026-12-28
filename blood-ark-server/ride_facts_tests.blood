@@ -29,7 +29,7 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
         assert srv.gameplay.ride_tag[di] == "Stego"
         let prof = ride_of(srv.gameplay, di)
         assert prof.rideable && prof.walk_speed == 170.0f32 && prof.sprint_speed == 170.0f32 * 2.75f32
-        assert prof.sprint_stamina_per_sec > 0.0f32
+        assert prof.jump_stamina_cost > 0.0f32
 
         let inv = ActorInventory.new(di, NetworkGuid.invalid(), 500.0f32)
         let (wrong, _, _) = inv.add_item(raptor, 1u32, -1i32)
@@ -57,7 +57,7 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
         let x0 = srv.actors.px[di]
         let _ = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, mv, FIXED_DT_30HZ)
         assert srv.actors.px[di] > x0
-        srv.gameplay.weight[ai] = srv.gameplay.max_weight[di] + 1.0f32
+        srv.gameplay.weight[di] = srv.gameplay.max_weight[di] + 1.0f32
         let x1 = srv.actors.px[di]
         let pushed = mv
         pushed.client_loc = Vec3.new(x1 + 10.0f32, srv.actors.py[di], srv.actors.pz[di])

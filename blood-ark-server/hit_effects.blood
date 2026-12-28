@@ -64,16 +64,16 @@ fn ArkServer.creature_blow(srv: ArkServer, by: u64, slot: u64, victim: u64, aske
 }
 
 /// One `FHitResult`; where it met the body is told from the body itself.
-/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) HitInfo.Location -= GetActorLocation
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) HitInfo.Location -= GetActorLocation; FDamageEvent::FDamageEvent (0x0055e0c0) InstanceBodyIndex -1
 priv fn hit_result(b: Blow, body: Vec3, victim: NetworkGuid) -> RepPropValue {
     let way = b.at.sub(b.from)
     let far = std.f32.sqrt(way.len_sq())
     let back = if far > 0.001f32 { way.scale(-1.0f32 / far) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
     let bone: NetName = if b.bone.is_empty() { .Hardcoded { index: 0u32 } } else { .Dynamic { text: b.bone.clone(), number: 0i32 } }
     .Struct { fields: [
-        RepPropValue.Bool { v: true }, .Bool { v: false }, .Float { v: 1.0f32 },
+        RepPropValue.Bool { v: true }, .Bool { v: false }, .Float { v: 0.0f32 },
         .Vector { v: b.at.sub(body) }, .Vector { v: back }, .Vector { v: b.at }, .Vector { v: back }, .Vector { v: b.from }, .Vector { v: b.at },
-        .Float { v: 0.0f32 }, .Int32 { v: 0i32 }, .Object { v: NetworkGuid.invalid() }, .Object { v: victim },
+        .Float { v: 0.0f32 }, .Int32 { v: -1i32 }, .Object { v: NetworkGuid.invalid() }, .Object { v: victim },
         .Name { v: bone }, .Int32 { v: 0i32 },
     ].to_vec() }
 }
@@ -82,7 +82,7 @@ priv fn hit_result(b: Blow, body: Vec3, victim: NetworkGuid) -> RepPropValue {
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayHitEffectPoint (0x01384a50), PlayDyingPoint DamageTaken, DamageEvent, PawnInstigator, DamageCauser
 priv fn ArkServer.blow_args(mut srv: ArkServer, q: u64, b: Blow) -> Vec<RepPropValue> {
     let kind = if b.kind.is_empty() { NetworkGuid.invalid() } else { srv.group_class_guid(b.kind.clone()) }
-    let event = [RepPropValue.Float { v: b.impulse }, .Float { v: b.asked }, .Int32 { v: 0i32 }, .Object { v: kind }].to_vec()
+    let event = [RepPropValue.Float { v: b.impulse }, .Float { v: b.asked }, .Int32 { v: -1i32 }, .Object { v: kind }].to_vec()
     let (body, _) = srv.body_of(b.victim)
     let hit = hit_result(b, body, srv.shown_guid(q, b.victim))
     match b.way {
@@ -125,7 +125,7 @@ priv fn ArkServer.show_blow(mut srv: ArkServer, b: Blow, what: str) {
 /// Shows every blow of this tick, those a creature's own Blueprint has just let through included.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) PlayHitEffectPoint, PlayHitEffectRadial, PlayHitEffectGeneric
 fn ArkServer.show_blows(mut srv: ArkServer) {
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         let hurt = srv.gameplay.hurt[i]
         if !(hurt > 0.0f32) { continue }
@@ -152,4 +152,10 @@ fn ArkServer.show_dying(mut srv: ArkServer, i: u64) {
     let last = Blow { victim: i, by: -1i32, asked: 0.0f32, dealt: 0.0f32, kind: "", impulse: 0.0f32, way: .Plain, from: Vec3.zero(), at: Vec3.zero(), bone: "" }
     for k in 0..srv.blows.len() { if srv.blows[k].victim == i { last = srv.blows[k].clone() } }
     srv.show_blow(last, "PlayDying")
+}
+
+test "a blow names no body part and no item, as ARK's own do" {
+    let b = Blow { victim: 0u64, by: -1i32, asked: 5.0f32, dealt: 5.0f32, kind: "", impulse: 0.0f32, way: .Point, from: Vec3.zero(), at: Vec3.new(100.0f32, 0.0f32, 0.0f32), bone: "" }
+    let .Struct { fields } = hit_result(b, Vec3.zero(), NetworkGuid.invalid()) else { assert false; return }
+    assert fields.len() == 15u64 && fields[2] == .Float { v: 0.0f32 } && fields[10] == .Int32 { v: -1i32 }
 }

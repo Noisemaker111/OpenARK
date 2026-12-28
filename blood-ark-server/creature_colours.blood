@@ -48,7 +48,7 @@ priv fn region_numbers(set: Vec<ChainLink>, part: i32, field: str) -> Vec<f32> {
 }
 
 /// @derived UE4.5 UPrimalColorSet::ColorSetDefinitions[6] ColorEntryNames, RandomWeights, MinLevel, MaxLevel
-priv fn load_colour_set(roots: ArkMapRoots, path: str, open: [u8; 6]) -> Vec<Vec<ColourChoice>> needs { std.sys.Fs } {
+fn load_colour_set(roots: ArkMapRoots, path: str, open: [u8; 6]) -> Vec<Vec<ColourChoice>> needs { std.sys.Fs } {
     let set = Vec.new<ChainLink>()
     push_class_chain(roots, path, mut set)
     let out = Vec.new<Vec<ColourChoice>>()

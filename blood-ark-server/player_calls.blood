@@ -147,7 +147,7 @@ priv fn ArkServer.is_female_survivor(srv: ArkServer, pi: u64) -> bool {
 
 /// One changed property of a survivor, sent to everyone who has them, themselves included.
 /// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
-priv fn ArkServer.multicast_survivor_value(mut srv: ArkServer, survivor: NetworkGuid, name: str, value: Vec<u8>) {
+fn ArkServer.multicast_survivor_value(mut srv: ArkServer, survivor: NetworkGuid, name: str, value: Vec<u8>) {
     for q in 0..srv.peers.len() {
         if srv.peers[q].blood_compat || srv.peers[q].handshake.state != .Joined { continue }
         let has = srv.peers[q].char_guid == survivor || (for k in 0..srv.peers[q].view.pawns.len() {
@@ -240,7 +240,7 @@ fn ArkServer.handle_survivor_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return true }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return true }
     let (reach, talking) = srv.player_calls.voice.lookup(ai) ?? (0u32, false)
     if name == "PlayEmoteAnimation" {
         if rpc.args.len() == 1u64 && rpc.args[0] is .Byte { v } { srv.play_emote(pi, ai, v) }
@@ -298,6 +298,12 @@ priv fn ArkServer.set_mute(mut srv: ArkServer, pi: u64, other: u64, mute: bool) 
 priv fn ArkServer.change_account_name(mut srv: ArkServer, pi: u64, name: str) {
     if name.is_empty() || !srv.admin.admins.contains(pi) { return }
     srv.peers[pi].handshake.player_name = name.clone()
+    srv.tell_player_state(pi, "PlayerName", .Str { v: name.clone() })
+}
+
+/// One changed value of a player's state, told to everyone who has it.
+/// @derived ShooterGameServer.pdb AActor::ForceNetUpdate of the APlayerState, bAlwaysRelevant
+fn ArkServer.tell_player_state(mut srv: ArkServer, pi: u64, name: str, move value: RepPropValue) {
     let state = srv.peers[pi].ps_guid
     for q in 0..srv.peers.len() {
         if srv.peers[q].handshake.state != .Joined { continue }
@@ -306,7 +312,7 @@ priv fn ArkServer.change_account_name(mut srv: ArkServer, pi: u64, name: str) {
         } else { .None } }
         if q != pi && at.is_none() { continue }
         let vals = if at is .Some(k) { srv.peers[q].view.players[k].rep_state.values.clone() } else { srv.peers[q].ps_channel.rep_state.values.clone() }
-        let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
+        let _ = srv.layout_ps.set_by_name(mut vals, name, value.clone())
         let spawn = ActorSpawnHeader.stably_named(state)
         let flags = ReplicationFlags { net_initial: false, net_owner: q == pi, net_simulated: q != pi, rep_physics: false }
         if (try {
@@ -315,7 +321,7 @@ priv fn ArkServer.change_account_name(mut srv: ArkServer, pi: u64, name: str) {
             } else {
                 srv.peers[q].ps_channel.replicate_properties(spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags, mut srv.peers[q].package_map, srv.guid_cache)?
             }
-        } catch { NetError { detail } => { srv.not_1to1("account-name-not-sent", detail); .None } }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
+        } catch { NetError { detail } => { srv.not_1to1("player-state-not-told:$name", detail); .None } }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
     }
 }
 
@@ -421,7 +427,7 @@ fn ArkServer.handle_controller_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc
         if rpc.args[0] is .Bool { v: hidden } { if hidden { let _ = srv.player_calls.badge_shown.remove(me) } else { srv.player_calls.badge_shown.insert(me) } }
     } else if name == "ServerRequestStructuresPlacedOnFloor" {
         if rpc.args[0] is .Array { items } { srv.tell_structures_on_floors(pi, items) }
-    } else if name == "ServerGrindItemInRemoteInventory" && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
+    } else if name == "ServerGrindItemInRemoteInventory" && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.is_dead.len() {
         srv.grind_in_station(pi, ai, rpc.args)
     }
     true

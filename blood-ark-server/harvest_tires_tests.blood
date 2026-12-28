@@ -1,0 +1,39 @@
+namespace blood_ark_server
+
+test "a node emptied again soon after it came back stays away longer, and rests" {
+    let rule = HarvestRespawn { replenishes: true, min_secs: 100.0f32, max_secs: 100.0f32, player_distance: 0.0f32, structure_distance: 0.0f32, other_structure_distance: 0.0f32, tires_within: 600.0f32, tires_by: 50.0f32, tires_power: 1.0f32, rests: 0.0f32 }
+    let first = rule.tired_when_emptied(.None, 1000.0)
+    assert first.effect == 0.0f32 && rule.tired_wait(100.0f32, first.effect) == 100.0f32
+    let back = rule.rested_when_grown(first, 1100.0)
+    let second = rule.tired_when_emptied(.Some(back), 1200.0)
+    assert second.effect == 50.0f32 && rule.tired_wait(100.0f32, second.effect) == 150.0f32
+    // The third time it tires by 50 times what it was tired before.
+    let third = rule.tired_when_emptied(.Some(rule.rested_when_grown(second, 1350.0)), 1400.0)
+    assert third.effect == 2550.0f32
+    // Left alone long enough it does not tire further.
+    assert rule.tired_when_emptied(.Some(back), 1700.0).effect == 0.0f32
+}
+
+test "a node that rests comes back when ARK's own question first says yes" {
+    let rule = HarvestRespawn { replenishes: true, min_secs: 0.0f32, max_secs: 0.0f32, player_distance: 0.0f32, structure_distance: 0.0f32, other_structure_distance: 0.0f32, tires_within: 600.0f32, rests: 0.5f32 }
+    for effect in [0.0f32, 10.0f32, 49.0f32, 51.0f32, 400.0f32] {
+        let wait = rule.tired_wait(100.0f32, effect)
+        assert wait + 0.01f32 > 100.0f32 + std.f32.max(effect - (wait + 0.01f32) * rule.rests, 0.0f32)
+        assert !(wait - 0.01f32 > 100.0f32 + std.f32.max(effect - (wait - 0.01f32) * rule.rests, 0.0f32))
+    }
+    assert rule.rested_when_grown(TiredNode { effect: 10.0f32, emptied_at: 0.0, grown_at: 0.0 }, 100.0).effect == 0.0f32
+}
+
+@tag("game-files")
+test "a bush's use sphere and priority, and how nodes tire, are read from their own classes" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let folder = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents"
+        let seeds = load_harvest_class(roots, "$folder/SeedHarvestComponent")
+        let trunk = load_harvest_class(roots, "$folder/WoodHarvestComponent_LessWood_Pickable")
+        if seeds is .Some(s) && trunk is .Some(t) { assert s.usable && s.use_sphere == 50.0f32 && s.priority == 5.0f32 && t.usable && t.use_sphere == 80.0f32 } else { assert false }
+        for name in ["AttackHarvestComponent_Base", "UseHarvestComponent_Base"] {
+            if load_harvest_respawn(roots, "$folder/$name") is .Some(rule) { assert rule.tires_within == 240.0f32 && rule.tires_by == 60.0f32 && rule.rests == 0.5f32 } else { assert false }
+        }
+    }
+}

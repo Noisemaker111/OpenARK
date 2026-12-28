@@ -105,6 +105,7 @@ fn ArkServer.piece_built(mut srv: ArkServer, si: u64, snapped: bool) needs { std
     let roots = srv.dino_registry.roots.clone()
     let id = srv.structures.structures[si].structure_id
     let package = srv.structure_package(srv.structures.structures[si].kind)
+    srv.set_trap(si, true)
     if srv.structures.structures[si].inventory.is_some() {
         if read_cooked_class_bool(roots.clone(), package.clone(), "bAutoActivateContainer") ?? false { srv.set_container_active(si, true) }
         if srv.structure_scripts.locking.contains(srv.structures.structures[si].kind) { srv.structures.structures[si].locked = true }
@@ -260,8 +261,10 @@ fn ArkServer.end_take_back(mut srv: ArkServer, si: u64) {
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790) UseIndex 0xcb, AllowPickupForItem (0x0095ea40), PickupStructure (0x0097a630), APrimalStructure::Destroyed (0x00956950) PlayDying
 fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: NetworkGuid) needs { std.sys.Fs } {
     let .Some(si) = srv.structures.find_by_guid(guid) else { return }
-    if ai >= srv.gameplay.len() || ai >= srv.metadata.len() || srv.structures.structures[si].destroyed { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.metadata.len() || srv.structures.structures[si].destroyed { return }
     if srv.structures.structures[si].owner_tribe_id != srv.gameplay.targeting_team[ai] { return }
+    // @derived ShooterGameServer.pdb APrimalStructureBearTrap::AllowPickupForItem CurrentTrapState
+    if srv.structures.structures[si].sprung { return }
     if srv.structures.structures[si].owner_steam_id != srv.metadata[ai].steam_id && !srv.rank_allows_demolish(pi) { return }
     let kind = srv.structures.structures[si].kind
     let roots = srv.dino_registry.roots.clone()

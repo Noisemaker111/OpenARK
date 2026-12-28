@@ -1,0 +1,24 @@
+/// Rooms and their echoes: ARK's own answers in this repository, and which echo wins.
+namespace blood_ark_client
+
+test "rooms and echoes change what is heard as ARK's do" {
+    provide { std.sys.Host } {
+        let (asked, wrong) = sound_answers_wrong("rooms.tsv")
+        assert(asked == 30u64)
+        assert(wrong == 0u64)
+    }
+}
+
+test "a script's echo wins over a room that is less important, and over none" {
+    let r = SoundRooms { echoes: [SoundEcho { decay_s: 2.0f32 }, SoundEcho { decay_s: 5.0f32 }] }
+    r.rooms.push(SoundRoom { rank: 3.0f32, asks: SoundEchoAsk { echo: .Some(0u64), fade_s: 0.0f32 } })
+    r.switch_on("cave", SoundEchoAsk { echo: .Some(1u64), fade_s: 0.0f32 }, 1.0f32)
+    r.step(.Room(0u64), 10.0f64)
+    assert(r.echo.decay_s == 2.0f32)
+    r.step(.Outside, 11.0f64)
+    assert(r.echo.decay_s == 5.0f32)
+    r.step(.Room(0u64), 12.0f64)
+    r.switch_on("CAVE", SoundEchoAsk { echo: .Some(1u64), fade_s: 0.0f32 }, 4.0f32)
+    r.step(.Room(0u64), 13.0f64)
+    assert(r.echo.decay_s == 5.0f32)
+}

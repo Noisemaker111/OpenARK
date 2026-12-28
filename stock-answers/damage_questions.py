@@ -7,7 +7,7 @@ from cooked import CONTENT, class_package
 from ground import Ground
 from nearby import Nearby
 from place_questions import Body
-from questions import family
+from questions import Scripts, family
 from target_questions import PLAYER_TEAM, cast, wild_team
 from world import DINO
 
@@ -15,6 +15,9 @@ HURT = "APrimalDinoCharacter::AdjustDamage"
 STRUCK = "APrimalTargetableActor::AdjustDamage"
 WHO_FROM = {"bIgnoreMultiplierIfWildDinoAttacker": "not_wild", "bIgnoreMultiplierIfTamedDinoAttacker": "not_tamed", "bOnlyUseMultiplierIfWildDinoAttacker": "only_wild",
             "bOnlyUseMultiplierIfTamedDinoAttacker": "only_tamed", "bOnlyUseMultiplierIfTamed": "if_tamed"}
+# How a damage type, and whoever is hit, has its script change the damage.
+SCRIPTS = [("UShooterDamageType::BPAdjustDamage", 2), ("APrimalCharacter::BPAdjustDamage", 1)]
+SAID = ["type_script_given", "type_script_said", "own_script_given", "own_script_said"]
 # Who hits whom: the attacker, whether it is tamed, and whether the creature hit is.
 HITS = [("Player", 1, 0), ("Player", 1, 1), ("Rex", 0, 0), ("Rex", 0, 1), ("Rex", 1, 0), ("Rex", 1, 1), ("nobody", 0, 0)]
 # Who strikes a structure, and whether they are in the tribe that owns it.
@@ -80,6 +83,7 @@ class Hit:
         a = w.ark
         self.w, self.rows, self.types = w, rows, kinds_of_damage(w)
         self.event, self.amount = a.alloc(a.layouts.size("FDamageEvent"), "FDamageEvent", keep=True), a.alloc(8, keep=True)
+        self.scripts = Scripts(a, numbers=SCRIPTS)
         a.write(self.event, struct.pack("<Q", BASE + a.by_mangled["??_7FDamageEvent@@6B@"]))
 
     def with_type(self, kind):
@@ -94,8 +98,12 @@ class Hit:
     def left(self, function, victim, attacker):
         a = self.w.ark
         a.write(self.amount, struct.pack("<f", 100.0))
+        self.scripts.fresh()
         a.call(function, victim, self.amount, self.event, 0, attacker.who if attacker else 0)
         return a.f32(self.amount)
+
+    def said(self):
+        return [v for name, _ in SCRIPTS for v in self.scripts.number(name)]
 
     def describe(self, package, listed, line):
         self.rows.given(f"damage {package}", " ".join(",".join((kind, repr(times), *marks)) for kind, times, marks in listed))
@@ -108,7 +116,7 @@ def hurt(w, rows):
     tell apart. The rows themselves are given in the file: `damage <creature>`, `type <damage type>`, `class <creature>`.
     `always <creature>` is what multiplies every hit on it, and `script` there or at a type says that a script decides last."""
     a = w.ark
-    rows.head(HURT, ["type", "attacker", "attacker_tamed", "tamed", "damage"], ["damage"])
+    rows.head(HURT, ["type", "attacker", "attacker_tamed", "tamed", "damage", "same_team", *SAID], ["damage"])
     ground = Ground(w)
     ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
     nearby = Nearby(w)
@@ -125,10 +133,13 @@ def hurt(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         settings = settings_of(w, package, "DinoSettingsClass")
         listed, line = adjusters(w, package, settings), line_of(w, package)
         hit.describe(package, listed, line)
         victim = Body(w, ground, DINO, package)
+        # A script may take a share of the health it has.
+        w.give_status(victim.who, package)
         always = [f"{field},{a.get(victim.who, DINO, field)!r}" for field in ("SinglePlayerIncomingDamageModifier", "ExtraReceiveDamageMultiplier")]
         rows.given(f"always {package}", " ".join(always + (["script"] if a.get(victim.who, DINO, "bUseBPAdjustDamage") else [])))
         if settings:
@@ -136,7 +147,7 @@ def hurt(w, rows):
         team = wild_team(w, victim.who)
         victim.put(0.0, 0.0, 0.0)
         scripted = a.get(victim.who, DINO, "bUseBPAdjustDamage")
-        mark = a.mark()
+        alone_with_it = a.between_questions(start, as_they_were)
 
         def hits(kind):
             """All of them where a row, the type or a script looks at who strikes whom; one where nothing does."""
@@ -147,18 +158,20 @@ def hurt(w, rows):
 
         def of(kind):
             hit.with_type(kind)
-            made = a.mark()
+            fresh = a.between_questions(start, as_they_were)
             for who, theirs, its in hits(kind):
                 a.set(victim.who, DINO, "TargetingTeam", PLAYER_TEAM if its else team)
                 attacker = others.get(who)
                 if who == "Rex":
                     a.set(attacker.who, DINO, "TargetingTeam", PLAYER_TEAM + 1 if theirs else wild_rex)
-                rows.add(HURT, package, [kind, who, theirs, its, 100.0], [hit.left(HURT, victim.who, attacker)])
-                a.release(made)
+                left = hit.left(HURT, victim.who, attacker)
+                same = int(attacker is not None and a.get(attacker.who, attacker.kind, "TargetingTeam") == a.get(victim.who, DINO, "TargetingTeam"))
+                rows.add(HURT, package, [kind, who, theirs, its, 100.0, same, *hit.said()], [left])
+                fresh()
 
         for kind in told_apart(hit.types, listed, line):
             rows.part(kind, lambda: of(kind))
-            a.release(mark)
+            alone_with_it()
 
     rows.each(w.creatures(), one)
 
@@ -168,7 +181,7 @@ def struck(w, rows):
     """What is left of 100 damage to a structure a tribe owns, for every structure an item builds. The rows are given as
     for creatures."""
     a = w.ark
-    rows.head(STRUCK, ["type", "attacker", "same_tribe", "damage"], ["damage"])
+    rows.head(STRUCK, ["type", "attacker", "same_tribe", "damage", *SAID], ["damage"])
     ground = Ground(w)
     ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
     others, as_they_were = cast(w, ground, Nearby(w), ["Player", "Rex"])
@@ -179,6 +192,7 @@ def struck(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         settings = settings_of(w, package, "StructureSettingsClass")
         listed, line = adjusters(w, package, settings), line_of(w, package)
         hit.describe(package, listed, line)
@@ -192,21 +206,22 @@ def struck(w, rows):
         a.set(victim, native, "MyStructureSettingsCDO", w.thing("UPrimalStructureSettings", settings) if settings else 0)
         a.set(victim, native, "TargetingTeam", PLAYER_TEAM)
         a.set(victim, native, "RootComponent", others["Player"].capsule)
-        mark = a.mark()
+        alone_with_it = a.between_questions(start, as_they_were)
 
         def of(kind):
             hit.with_type(kind)
-            made = a.mark()
+            fresh = a.between_questions(start, as_they_were)
             # Who strikes matters only to a script, and to a type that spares its own tribe.
             for who, same in STRIKES if scripted or hit.types[kind][2] else STRIKES[1:2]:
                 attacker = others.get(who)
                 if attacker:
                     a.set(attacker.who, attacker.kind, "TargetingTeam", PLAYER_TEAM if same else wild_rex if who == "Rex" else PLAYER_TEAM + 1)
-                rows.add(STRUCK, package, [kind, who, same, 100.0], [hit.left(STRUCK, victim, attacker)])
-                a.release(made)
+                left = hit.left(STRUCK, victim, attacker)
+                rows.add(STRUCK, package, [kind, who, same, 100.0, *hit.said()], [left])
+                fresh()
 
         for kind in told_apart(hit.types, listed, line, marked=True):
             rows.part(kind, lambda: of(kind))
-            a.release(mark)
+            alone_with_it()
 
     rows.each(w.structures(), one)

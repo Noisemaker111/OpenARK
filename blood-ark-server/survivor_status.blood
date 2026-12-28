@@ -235,7 +235,7 @@ priv fn ArkServer.body_clock(srv: ArkServer, ai: u64) -> BodyClock {
 /// Moves one value of survivor `ai`, with what that costs their other values.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), UpdatedCurrentStatusValue (0x0056ec70)
 pub fn ArkServer.change_body(mut srv: ArkServer, ai: u64, status: u8, amount: f32) {
-    if amount == 0.0f32 || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return }
+    if amount == 0.0f32 || ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 { return }
     let b = srv.environment.body
     let clock = srv.body_clock(ai)
     let now = srv.world_time_secs()
@@ -288,7 +288,7 @@ pub fn ArkServer.step_survivor_status(mut srv: ArkServer, dt: f32) {
     if !srv.environment.body.read || !(dt > 0.0f32) { return }
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
         srv.recover(ai, dt)
         srv.hurt_by_weather(ai, dt)
         srv.draw_breath(pi, ai, dt)
@@ -435,7 +435,7 @@ priv fn ArkServer.sleep_or_wake(mut srv: ArkServer, ai: u64) {
 /// The state each value of survivor `ai` is in, by the thresholds of their class: the first one passed counts.
 /// @derived cooked PlayerCharacterStatusComponent_BP StatusStateThresholds; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70), AShooterCharacter::IsCrafting (0x00b6f940) before Winded
 fn ArkServer.set_status_states(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: u64) {
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     let (cold, heat) = srv.insulation(ai)
     let crafting = ai < srv.inventories.len() && !srv.inventories[ai].craft_queue.is_empty()
     let encumbered = srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * ENCUMBERED_SHARE

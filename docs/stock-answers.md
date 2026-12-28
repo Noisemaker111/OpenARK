@@ -35,8 +35,11 @@ rows: `answer_like_ark` gets it by its name.
 the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
 `bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
-with its name, never a guess. Asking needs the server program with its symbols and the cooked content: `ARK_DIR` and
-`ARK_CONTENT` say where they are. Those files never go in git.
+with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
+the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
+answer must not depend on that.
 
 ## What the answers stand on
 
@@ -46,5 +49,7 @@ place or size in the question, or of the answer itself. There is no water, so sw
 are not asked about yet; other creatures and survivors are, where the question places them (`nearby.py` finds who is near).
 
 A creature's Blueprint has its say in an answer: its cooked script runs in ARK's own interpreter, inside the emulator
-(`blueprints.py`). For that, asking also builds the cooked file reader in `blood-ark-bpvm`. Where our answer differs only for
-creatures whose Blueprint decides, the C++ part is right and the script is what ours lacks.
+(`blueprints.py`). For that, asking also builds the cooked file reader in `blood-ark-bpvm`. Attacks and damage carry what
+the scripts said as inputs (`Scripts` in `questions.py`), so what differs there is ARK's own code; whether our interpreter
+says the same is for `script_answers_tests.blood`. Of the others, one that differs only for creatures whose Blueprint
+decides is right in its C++ part and lacks the script.

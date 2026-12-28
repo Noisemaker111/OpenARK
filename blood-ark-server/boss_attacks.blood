@@ -1,5 +1,5 @@
-/// The attack states a creature runs beside its swing: the Broodmother's web and acid sprays and
-/// egg-laid spiders, Megapithecus's thrown rock and called apes. Every number is the cooked attack
+/// The attack states a creature runs beside its swing: spits, breaths and thrown rocks, the
+/// Broodmother's web and acid sprays and egg-laid spiders, Megapithecus's called apes. Every number is the cooked attack
 /// state, montage and projectile.
 namespace blood_ark_server
 
@@ -235,14 +235,15 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
         let (profile, buff) = load_creature_profile(roots, 0x8000_0000u32 | (species.to_u32() << 8u32) | slot.to_u32(), projectile)
         if !profile.usable { return out }
         if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
+        profile.grows_with_shooter = chain_bool(state, "bScaleProjDamageByDinoDamage", false)
         out.profile = srv.ranged.profiles.len()
-        srv.ranged.profiles.push(move profile)
+        srv.keep_ranged_profile(move profile)
         out.spits = true
         out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, chain_f32(state, "SpawnProjectileInterval", 0i32, 0.0f32))
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
         out.spread_yaw = chain_f32(state, "SpreadOffset", 0i32, 0.0f32)
-        // A throw leads its target by its whole flight (`UVictoryCore::LeadTargetPosition`).
-        out.lead = chain_f32(state, "LeadTime", 0i32, if out.every > 0.0f32 { 0.0f32 } else { 1.0f32 })
+        // A state that leads its target (`bLeadTarget`) does so by the whole flight (`UVictoryCore::LeadTargetPosition`).
+        out.lead = chain_f32(state, "LeadTime", 0i32, if out.every == 0.0f32 && chain_bool(state, "bLeadTarget", false) { 1.0f32 } else { 0.0f32 })
         if chain_value(state, "CharacterTargetLocOffset", 0i32) is .Some((_, v)) {
             out.aim_lift = (cooked_vec3(v) ?? Vec3.zero()).z
         }
@@ -299,7 +300,7 @@ fn ArkServer.living_minions(srv: ArkServer, b: u64) -> u32 {
     let alive = 0u32
     for k in 0..srv.bosses.specials.broods[b].minions.len() {
         let m = srv.bosses.specials.broods[b].minions[k]
-        if m < srv.gameplay.len() && srv.gameplay.is_dead[m] == 0u8 { alive += 1u32 }
+        if m < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[m] == 0u8 { alive += 1u32 }
     }
     alive
 }
@@ -419,7 +420,7 @@ priv fn ArkServer.spit(mut srv: ArkServer, i: u64, s: u64, seed: u32) {
     srv.ranged.launched += 1u64
     srv.bosses.specials.sprayed += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.ranged.projectiles.push(LiveProjectile { owner: i, profile: p, pos: from, vel: dir.scale(stats.speed_max), left: stats.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.launch(LiveProjectile { owner: i, profile: p, pos: from, vel: dir.scale(stats.speed_max), left: stats.life_secs, guid, archetype, from_structure: 0u32 })
 }
 
 /// Starts the attack state the AI picked, unless its own rules refuse it now.
@@ -447,14 +448,14 @@ priv fn ArkServer.begin_cast(mut srv: ArkServer, i: u64) {
 /// Starts waiting attack states and runs the ones under way.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::TickAnimationState, UPrimalAIStateDinoSpiderMinions::EndAnimationState
 pub fn ArkServer.step_boss_attacks(mut srv: ArkServer, dt: f32) {
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.cast_slot[i] != 0u8 { srv.begin_cast(i) }
     }
     let running = std.mem.take(mut srv.bosses.specials.casts)
     for n in 0..running.len() {
         let cast = running[n]
         let i = cast.actor
-        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[i] != 0u8 { continue }
         cast.secs += dt
         let s = cast.attack
         srv.gameplay.cast_left[i] = std.f32.max(srv.bosses.specials.known[s].length - cast.secs, 0.0f32)
