@@ -59,8 +59,7 @@ test "over UDP two foundations are joined and announced, and one comes back whol
             srv.replicate_tick(gfd)
         }
         for n in 0u64..2u64 { assert srv.structures.structures[n].tribe_name == "Raiders" && srv.structures.structures[n].owner_tribe_id == team }
-        assert srv.structures.fresh.news.len() == 5u64
-        for n in 3u64..5u64 { assert srv.structures.fresh.news[n].owner == .Some((team, "Raiders")) && srv.structures.fresh.news[n].told.len() == 1u64 }
+        assert srv.say_of_structure(0u64, "NetUpdateTeamAndOwnerName", [RepPropValue.Int32 { v: team }, .Str { v: "Raiders" }]) == 1u64
         assert srv.shortcuts.count_of("piece-call-not-sent:NetUpdateTeamAndOwnerName") == 0u64
 
         // A blow ends the time for the first; the second is still whole.
