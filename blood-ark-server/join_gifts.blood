@@ -65,7 +65,7 @@ priv fn cooked_strings(v: blood_ark_core.PropertyValue) -> Vec<str> {
 }
 
 /// @derived UE4.5 UClassProperty import reference
-priv fn cooked_packages(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
+fn cooked_packages(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
     let out = Vec.new<str>()
     let .Array { items } = v else { return out }
     for i in 0..items.len() {

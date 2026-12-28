@@ -152,10 +152,25 @@ fn sounds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FAudioDevice::UpdateSoundClassProperties" { return .Some(classes_like_ark(n)) }
     if function == "FXAudio2Device::GetOutputMatrix" { return .Some(sound_card_mix(SoundCard { channels: n[0].to_u32(), speakers: n[1].to_u32() })) }
     if function == "FXAudio2SoundSource::Update" { return .Some(voice_like_ark(n)) }
+    if function == "FVorbisAudioInfo::ExpandFile" { return .Some(recording_like_ark(n)) }
     if function == "FAudioDevice::Update" { return .Some(player_like_ark(n)) }
     for i in 0..SOUND_CALLS.len() { if SOUND_CALLS[i] == function { return .Some(calls_like_ark(n)) } }
     if function != "FActiveSound::UpdateWaveInstances" { return .None }
     .Some(cue_like_ark(n, .None))
+}
+
+/// The samples of the stream in the question: how many bytes, then those two by two.
+priv fn recording_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let raw: Vec<u8> = []
+    for i in 1u64..n.len() {
+        let two = n[i].to_u32()
+        raw.push((two & 255u32).to_u8())
+        raw.push((two >> 8u32).to_u8())
+    }
+    let sound = match decode_vorbis(raw[0..n[0].to_u64()]) { .Ok(s) => s.clone(), .Err(_) => return [] }
+    let out = [sound.rate.to_f32(), sound.channels.to_f32()]
+    for i in 0..sound.samples.len() { out.push(sound.samples[i].to_f32()) }
+    out
 }
 
 /// The classes and mixes of a question through all that happens to them: after each step how loud every class is, and the

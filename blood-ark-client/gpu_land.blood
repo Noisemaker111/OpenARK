@@ -276,8 +276,8 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
     let desc = std.bytes.Bytes.with_capacity(400u64)
     wgpu_rpipe_push_hdr(mut desc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
         true, WGPU_FMT_DEPTH32_FLOAT_STENCIL8, true, WGPU_CMP_LESS, 0i32, 0.0f32, 1u32, 6u32, true)
-    desc.push_u32_le(96u32); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(6u32)
-    for loc in 0u32..6u32 { desc.push_u32_le(WGPU_VTX_FLOAT32X4); desc.push_u32_le(loc * 16u32); desc.push_u32_le(loc) }
+    desc.push_u32_le(LAND_VERTEX_BYTES.to_u32()); desc.push_u32_le(WGPU_STEP_VERTEX); desc.push_u32_le(6u32)
+    for loc in 0u64..6u64 { desc.push_u32_le(LAND_VERTEX[loc].0); desc.push_u32_le(LAND_VERTEX[loc].1); desc.push_u32_le(loc.to_u32()) }
     wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGB10A2_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     for _ in 2u32..6u32 { wgpu_rpipe_push_target(mut desc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) }
@@ -389,13 +389,21 @@ pub fn gpu_land_set_params(mut st: GpuLandState, uniform: [u8]) -> bool {
 }
 
 /// @derived FPackedNormal::operator= (ShooterGame.pdb)
-priv fn land_pack_n(x: f32) -> f32 {
+priv fn land_byte(x: f32) -> u8 {
     let s = x * 0.5f32 + 0.5f32
     let c = if s < 0.0f32 { 0.0f32 } else if s > 1.0f32 { 1.0f32 } else { s }
-    (c * 255.0f32).to_i32().to_f32() * (1.0f32 / 255.0f32)
+    (c * 255.0f32).to_u8()
 }
 
-/// Packs a 64B-vertex landscape tile into 96-byte UE4 `FLocalVertexFactory` VBO via `WgpuFfi`.
+/// How the ground's vertex is written: place, tangent, normal, then `(a, b, 0, 0, u, v)`, of which the fifth value reads
+/// the first four and the sixth the last four. The shader never reads the fourth, the vertex colour.
+const LAND_VERTEX_BYTES: u64 = 44u64
+const LAND_VERTEX: [(u32, u32); 6] = [
+    (WGPU_VTX_FLOAT32X3, 0u32), (WGPU_VTX_UNORM8X4, 12u32), (WGPU_VTX_UNORM8X4, 16u32),
+    (WGPU_VTX_FLOAT32X3, 0u32), (WGPU_VTX_FLOAT32X4, 20u32), (WGPU_VTX_FLOAT32X4, 28u32),
+]
+
+/// Packs a 64B-vertex landscape tile into the vertex UE4's `FLocalVertexFactory` shader reads.
 /// @derived FLandscapeVertexFactory / FLocalVertexFactory (ShooterGame.pdb)
 pub fn gpu_land_upload_vbo(st: GpuLandState, slot: u32, verts: [u8]) needs { WgpuFfi, ArkWgpuHost } {
     if verts.len() < 64u64 { return }
@@ -405,7 +413,7 @@ pub fn gpu_land_upload_vbo(st: GpuLandState, slot: u32, verts: [u8]) needs { Wgp
     let inv_q = 1.0f32 / quad_m
     let oqx = if st.has_params { st.params_f[2u64] } else { 0.0f32 }
     let oqy = if st.has_params { st.params_f[3u64] } else { 0.0f32 }
-    let out = std.bytes.Bytes.with_capacity(vcnt * 96u64)
+    let out = std.bytes.Bytes.with_capacity(vcnt * LAND_VERTEX_BYTES)
     for i in 0u64..vcnt {
         let base = i * 64u64
         let px = land_f32(verts, base); let py = land_f32(verts, base + 4u64); let pz = land_f32(verts, base + 8u64)
@@ -416,14 +424,13 @@ pub fn gpu_land_upload_vbo(st: GpuLandState, slot: u32, verts: [u8]) needs { Wgp
         let tx = ny; let tz = -nx
         let tl = std.f32.sqrt(tx * tx + tz * tz)
         if tl > 0.00001f32 { tx = tx / tl; tz = tz / tl } else { tx = 1.0f32; tz = 0.0f32 }
-        out.push_u32_le((px * 100.0f32).to_bits()); out.push_u32_le((pz * 100.0f32).to_bits()); out.push_u32_le((py * 100.0f32).to_bits()); out.push_u32_le(1.0f32.to_bits())
-        out.push_u32_le(land_pack_n(tx).to_bits()); out.push_u32_le(land_pack_n(0.0f32).to_bits()); out.push_u32_le(land_pack_n(tz).to_bits()); out.push_u32_le((127.0f32 / 255.0f32).to_bits())
-        out.push_u32_le(land_pack_n(nx).to_bits()); out.push_u32_le(land_pack_n(nz).to_bits()); out.push_u32_le(land_pack_n(ny).to_bits()); out.push_u32_le(1.0f32.to_bits())
-        for _ in 0u32..4u32 { out.push_u32_le(1.0f32.to_bits()) }
+        out.push_u32_le((px * 100.0f32).to_bits()); out.push_u32_le((pz * 100.0f32).to_bits()); out.push_u32_le((py * 100.0f32).to_bits())
+        out.push_byte(land_byte(tx)); out.push_byte(land_byte(0.0f32)); out.push_byte(land_byte(tz)); out.push_byte(127u8)
+        out.push_byte(land_byte(nx)); out.push_byte(land_byte(nz)); out.push_byte(land_byte(ny)); out.push_byte(255u8)
         out.push_u32_le((px * inv_q + oqx).to_bits()); out.push_u32_le((pz * inv_q + oqy).to_bits()); out.push_u32_le(0u32); out.push_u32_le(0u32)
-        out.push_u32_le(0u32); out.push_u32_le(0u32); out.push_u32_le(u.to_bits()); out.push_u32_le(v.to_bits())
+        out.push_u32_le(u.to_bits()); out.push_u32_le(v.to_bits())
     }
-    let vbo = WgpuFfi.create_buffer(vcnt * 96u64, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    let vbo = WgpuFfi.create_buffer(vcnt * LAND_VERTEX_BYTES, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
     if vbo != 0u64 {
         let _ = WgpuFfi.write_buffer(vbo, 0u64, out.view_of())
         let _ = ArkWgpuHost.set_slot_dxbc_vbo(slot, vbo)

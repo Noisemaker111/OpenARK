@@ -185,6 +185,7 @@ pub struct ArkServer {
     pub fallen_sleepers: Vec<FallenSleeper>
     pub explorer_notes: ExplorerNoteState
     pub join_gifts: JoinGifts
+    pub hexagon_store: HexagonStore
     pub day_number: i32
     pub day_time_secs: f32
     /// World time of the last save, 0 before the first.
@@ -341,6 +342,7 @@ pub struct ArkServer {
     pub weather: Weather
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
+    pub egg_weather: Vec<EggWeather>
     pub breeding: Vec<Option<BreedingFacts>>
     /// Blows landed since everyone was last shown them.
     pub blows: Vec<Blow>
@@ -357,6 +359,7 @@ pub struct ArkServer {
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
+    pub weapon_scripts: WeaponScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -512,6 +515,7 @@ pub fn ArkServer.new(
         fallen_sleepers: Vec.new<FallenSleeper>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
+        hexagon_store: HexagonStore.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         last_save_time: 0.0,
@@ -646,12 +650,14 @@ pub fn ArkServer.new(
         climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
+        egg_weather: Vec.new<EggWeather>(),
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
+        weapon_scripts: WeaponScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -1059,6 +1065,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_shelter(dt)
     srv.step_body_temperature()
     srv.step_survivor_status(dt)
+    srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
@@ -1120,8 +1127,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             }
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
+                srv.grow_by_taming(i)
                 srv.tell_tamed(i)
-                srv.keep_base_maximums(i)
                 srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32
             }

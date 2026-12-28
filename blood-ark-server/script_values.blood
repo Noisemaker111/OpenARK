@@ -263,6 +263,7 @@ fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.script_values.saved.clear()
     srv.creature_scripts.forget_world()
     srv.shot_scripts.live.clear()
+    srv.weapon_scripts.live.clear()
     for i in 0..srv.actors.len() {
         let at = srv.gameplay.save_object_index[i]
         let slot = srv.gameplay.species_id[i].to_u64()

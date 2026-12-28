@@ -76,11 +76,11 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
 
     if srv.gameplay.taming_affinity[di] >= srv.gameplay.required_tame_affinity[di] {
         let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
-        complete_tame(mut srv.actors, mut srv.gameplay, di, srv.multipliers, mut cnt)
+        complete_tame(mut srv.actors, mut srv.gameplay, di, mut cnt)
+        srv.grow_by_taming(di)
         if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(a) { srv.show_dino_anim(di, a.won_awake.clone(), false) }
         srv.name_tamer(di)
         srv.tell_tamed(di)
-        srv.keep_base_maximums(di)
         srv.tell_tame_maximums(di)
         srv.gameplay.taming_team_id[di] = 0i32
         srv.total_tames_completed += 1u64

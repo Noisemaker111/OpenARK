@@ -280,6 +280,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
         if kind != ITEM_NONE { srv.grant_item(pi, owner, kind, 1u32, false) }
     }
     srv.give_item_buff(owner, it.kind)
+    if !s.text("Supply Crate Item Sets Class").is_empty() || !s.text("Single Supply Crate Item Set Class").is_empty() { srv.open_loot_item(pi, owner, package_of_class_path(srv.item_guids.class_path_of(it.kind))) }
     let shown = s.text("PlayAnimationOnUse")
     if survivor && !shown.is_empty() { srv.play_montage(pi, package_of_class_path(shown)) }
     if s.on("bConsumeItemOnUse") {

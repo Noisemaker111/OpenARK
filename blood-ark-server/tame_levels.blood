@@ -68,6 +68,15 @@ fn ArkServer.keep_base_maximums(mut srv: ArkServer, i: u64) {
     for stat in 0u64..10u64 { srv.metadata[i].base_max_status[stat] = now[stat] }
 }
 
+/// What one more level of its owner's adds to the stat of slot `k`, which was `base` before any of those and is `now`.
+/// None when the stat has grown as far as it may.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x0057b820) MaxLevelUpMultiplier, ServerApplyLevelUp (0x0057be10)
+fn LevelRules.own_level(r: LevelRules, k: u64, base: f32, now: f32, limit: f32) -> Option<f32> {
+    if limit > 0.0f32 && now / base >= limit - 1.0f32 { return .None }
+    let each = r.tamed_gain[k] * (if k == POINT_HEALTH { r.extra_tamed_health_mult } else { 1.0f32 })
+    .Some(if r.percent[k] != 0u8 { each * base } else { each })
+}
+
 /// Puts one point of tame `i`'s own in `stat`. False when that stat takes none.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x0057b820), ServerApplyLevelUp (0x0057be10) AmountMaxGainedPerLevelUpValueTamed, PerLevelStatsMultiplier_DinoTamed, ExtraTamedHealthMultiplier
 pub fn ArkServer.apply_tame_level(mut srv: ArkServer, i: u64, stat: u8) -> bool {
@@ -75,15 +84,11 @@ pub fn ArkServer.apply_tame_level(mut srv: ArkServer, i: u64, stat: u8) -> bool 
     let slot: Option<u64> = for k in 0u64..7u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
     let .Some(k) = slot else { return false }
     let rules = srv.level_rules(srv.gameplay.species_id[i])
-    if rules.levelled[k] == 0u8 || srv.metadata[i].tamed_points[k] >= MOST_POINTS || srv.gameplay.wild_points[i][k] >= MOST_POINTS { return false }
+    if rules.levelled[k] == 0u8 || rules.unused[k] != 0u8 || srv.metadata[i].tamed_points[k] >= MOST_POINTS || srv.gameplay.wild_points[i][k] >= MOST_POINTS { return false }
     let n = stat.to_u64()
     if !(srv.metadata[i].base_max_status[0] > 0.0f32) { srv.keep_base_maximums(i) }
     let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
-    let base = srv.metadata[i].base_max_status[n] + one
-    let limit = srv.growth_rules(i).most_raised[k]
-    if limit > 0.0f32 && (srv.maximums(i)[n] + one) / base >= limit - 1.0f32 { return false }
-    let each = rules.tamed_gain[k] * (if k == POINT_HEALTH { rules.extra_tamed_health_mult } else { 1.0f32 })
-    let add = if rules.percent[k] != 0u8 { each * base } else { each }
+    let .Some(add) = rules.own_level(k, srv.metadata[i].base_max_status[n] + one, srv.maximums(i)[n] + one, srv.growth_rules(i).most_raised[k]) else { return false }
     if k == POINT_HEALTH {
         srv.actors.max_health[i] += add
     } else if k == POINT_STAMINA {

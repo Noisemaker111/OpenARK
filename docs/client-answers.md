@@ -62,6 +62,10 @@ Family `calls` asks what the game does with sounds (`blood-ark-client/sound_call
 After each frame both sides say which sounds are held and which play, and all a voice is told. What walls and doors do to a
 sound is left out there and is not asked yet.
 
+Family `recordings` asks for every sample of a recording: `FVorbisAudioInfo::ExpandFile` with the three Ogg Vorbis libraries
+the game ships, which `ask` fetches, on streams made for it: every rate and number of channels the game's have, coarse to
+fine (`blood-ark-client/vorbis.blood`). The game's own recordings are not public and not in the free server's files.
+
 Family `speakers` asks how loud each speaker plays each channel of a heard wave, with its pitch and low-pass filter, for
 every set of speakers ARK knows (`blood-ark-client/sound_speakers.blood`). The game leaves where a sound lies between two
 speakers to `X3DAudio1_7.dll`, a library of Microsoft's; `ask` fetches that and runs it beside the game.
