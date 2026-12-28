@@ -23,8 +23,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
    A creature whose Blueprint sets itself up (`BPDinoPostBeginPlay`, a Gacha's) runs that script when a survivor first sees it
    and its `ReceiveTick` while awake (`creature_scripts.blood`), every eighth server tick with the time that went by. Its class
-   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up and its rider's ticks
-   (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
+   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up, its rider's ticks,
+   its orders, its taming and the end of its charge, and says whether it must run, may rest and whom it calls on (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.

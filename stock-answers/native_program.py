@@ -82,11 +82,13 @@ class Program:
         self.a = ark
         self.funcs = defaultdict(list)
         self.names = {}
+        self.folded = set()
         for name, places in ark.by_name.items():
             for r, size, kind, symbol in places:
                 if kind == "func" and size:
                     self.funcs[name.replace(" ", "_")].append((r, size, symbol))
-                    self.names.setdefault(r, (name, symbol))
+                    if self.names.setdefault(r, (name, symbol)) != (name, symbol):
+                        self.folded.add(r)
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))

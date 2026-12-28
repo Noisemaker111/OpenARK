@@ -11,7 +11,7 @@ VIRTUAL, FINAL, INT, FLOAT, STRING, OBJECT, NAME, ROTATION, VECTOR, BYTE, ZERO, 
 NO_OBJECT, SMALL_INT, STRUCT, SET_ARRAY, WIDE, MEMBER, LET_MANY, LET_ONE, OUT, PUSH, POP, COMPUTED, POP_IF_NOT, INTERFACE = 0x2A, 0x2C, 0x2F, 0x31, 0x34, 0x42, 0x43, 0x44, 0x48, 0x4C, 0x4D, 0x4E, 0x4F, 0x51
 END, SKIP_TO, ADD_MANY, CLEAR_MANY, LET_OBJECT, LET_WEAK, BIND, REMOVE_MANY, CALL_MANY = 0x53, 0x5B, 0x5C, 0x5D, 0x5F, 0x60, 0x61, 0x62, 0x63
 LETS = (LET, LET_BOOL, LET_OBJECT, LET_WEAK, LET_ONE, LET_MANY)
-CAST = 0x2E
+CAST, NOTHING = 0x2E, 0x0B
 # Statements that change what their first operand names.
 CHANGES = (*LETS, SET_ARRAY, ADD_MANY, CLEAR_MANY, REMOVE_MANY, BIND)
 
@@ -33,6 +33,7 @@ class Node:
 
 class Code:
     """`places` are what the script names: `{offset: path}` for an object and `{offset: (number, text)}` for a name."""
+    server = True
 
     def __init__(self, code, places):
         self.code, self.places = code, dict(places)
@@ -137,6 +138,8 @@ class Code:
 
     def _always(self, n):
         """What a condition is on every dedicated server, or nothing: only what asks which kind of program it is in."""
+        if not self.server:
+            return None
         while n.op in (CONTEXT, CONTEXT_SILENT):
             n = n.subs[1]
         if n.op == LOCAL:

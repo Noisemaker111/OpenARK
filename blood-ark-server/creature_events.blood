@@ -78,3 +78,62 @@ fn ArkServer.step_strolls(mut srv: ArkServer) {
         srv.gameplay.goal_z[i] = to.z
     }
 }
+
+/// A plain yes-or-no its class is asked about itself.
+enum OwnQuestion { TamingTold, MustFlee, StaysAwake }
+
+/// What the class of `i` says; none when it has no script for `event`.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.ask_creature(mut srv: ArkServer, i: u64, event: str, what: OwnQuestion) -> Option<bool> {
+    if !srv.creature_hears(i, event) { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let own = srv.script_body(mut rt, i)
+    let who = srv.creature_scripts.bodies[own].object
+    let yes = match what { .TamingTold => rt.host.creature_taming_is_told(who), .MustFlee => rt.host.creature_must_flee(who), .StaysAwake => rt.host.creature_stays_awake(who) }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    .Some(yes)
+}
+
+/// Asks every wild creature that has an enemy, and whose class has a say in it, whether it must run.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee (0x005c9d80) BPShouldForceFlee
+fn ArkServer.step_frights(mut srv: ArkServer) {
+    if srv.creature_scripts.rt.is_none() { return }
+    for i in 0..srv.gameplay.is_dead.len() {
+        if srv.gameplay.target_actor_idx[i] < 0i32 || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER { continue }
+        let f = srv.gameplay.fear[i]
+        let must = srv.ask_creature(i, "BPShouldForceFlee", .MustFlee) ?? false
+        if f.told_to != must { f.told_to = must; srv.gameplay.fear[i] = f }
+    }
+}
+
+/// Lets every creature that was hit since the last time, and whose mind has a say in it, call on those near it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)
+fn ArkServer.step_ally_calls(mut srv: ArkServer) {
+    for i in 0..srv.gameplay.is_dead.len() {
+        let (attacker, amount) = srv.gameplay.calls_out[i]
+        if attacker < 0i32 { continue }
+        srv.gameplay.calls_out[i] = (-1i32, 0.0f32)
+        if attacker.to_u64() >= srv.actors.len() { continue }
+        let range = srv.gameplay.ai[i].notify_range
+        let rules = srv.gameplay.ai[i].anger
+        let team = srv.gameplay.targeting_team[i]
+        let meat = (srv.gameplay.ai[i].traits.marks & TRAIT_CARNIVORE) != 0u8
+        for j in 0..srv.gameplay.is_dead.len() {
+            if !may_hear_call(srv.actors, srv.gameplay, i, j, attacker.to_u64(), range) { continue }
+            let theirs = srv.gameplay.ai[j].anger
+            let usual = rules.calls_on(team, meat, theirs, srv.gameplay.targeting_team[j], (srv.gameplay.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8)
+            if !srv.mind_calls_on(i, j, rules.names(theirs), usual) { continue }
+            hears_call(srv.actors, mut srv.gameplay, i, j, attacker, amount, range)
+        }
+    }
+}
+
+priv fn ArkServer.mind_calls_on(mut srv: ArkServer, i: u64, j: u64, named: bool, usual: bool) -> bool {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return usual }
+    let (own, other) = (srv.script_body(mut rt, i), srv.script_body(mut rt, j))
+    let yes = rt.host.controller_calls_on(srv.creature_scripts.bodies[own].controller, srv.creature_scripts.bodies[other].object, named, usual)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    yes
+}
