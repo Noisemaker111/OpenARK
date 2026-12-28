@@ -71,6 +71,7 @@ pub struct PeerView {
     pub next_channel: u32
     pub free_channels: Vec<u32>
     pub dino_seen: Vec<u64>
+    pub dino_pace: Vec<CreaturePace>
     /// What this client last got of each open dino's status component, by dino slot.
     pub dino_status: Vec<RepState>
     pub structure_seen: Vec<u64>
@@ -110,6 +111,7 @@ pub fn PeerView.new() -> PeerView {
         next_channel: CH_IDX_FIRST_RELEVANT,
         free_channels: Vec.new<u32>(),
         dino_seen: Vec.new<u64>(),
+        dino_pace: Vec.new<CreaturePace>(),
         dino_status: Vec.new<RepState>(),
         structure_seen: Vec.new<u64>(),
         structure_sleep: StructureSleep.new(),
@@ -562,6 +564,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         srv.peers[pi].dino_guids.push(d_guid)
         srv.peers[pi].dino_inv_guids.push(d_inv_guid)
         srv.peers[pi].view.dino_seen.push(srv.tick_count)
+        srv.peers[pi].view.dino_pace.push(CreaturePace.starting(srv.tick_count, creature_state(srv.gameplay, ai)))
         srv.peers[pi].view.dino_status.push(move status_sent)
     } else {
         srv.peers[pi].dino_channels[slot] = move d_ch
@@ -569,6 +572,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         srv.peers[pi].dino_guids[slot] = d_guid
         srv.peers[pi].dino_inv_guids[slot] = d_inv_guid
         srv.peers[pi].view.dino_seen[slot] = srv.tick_count
+        srv.peers[pi].view.dino_pace[slot] = CreaturePace.starting(srv.tick_count, creature_state(srv.gameplay, ai))
         srv.peers[pi].view.dino_status[slot] = move status_sent
     }
     true

@@ -51,6 +51,9 @@ pub struct DinoAi {
     pub stasis_radius: f32
     /// `bPreventStasis`: awake wherever it is, as bosses are.
     pub never_sleeps: bool
+    /// `NetUpdateFrequency` and `ReplicationIntervalMultiplier`: how often clients hear of it.
+    pub net_updates: f32
+    pub word_spacing: f32
     /// `bUseNetworkSpatialization`: false (e.g. Titanosaur) uses `NetCullDistanceSquared` instead of the view box.
     pub spatialized: bool
     /// Cooked `NetCullDistanceSquared` used when `spatialized` is false.
@@ -117,6 +120,8 @@ pub fn DinoAi.unread() -> DinoAi {
         net_range: 0.0f32,
         stasis_radius: 0.0f32,
         never_sleeps: false,
+        net_updates: 7.0f32,
+        word_spacing: 1.0f32,
         spatialized: true,
         net_cull_sq: NET_CULL_DIST_SQ,
         replicate_pitch_while_swimming: false,
@@ -297,6 +302,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
         never_sleeps: read_cooked_class_bool(roots, dino.clone(), "bPreventStasis") ?? false,
+        // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7, AActor::AActor ReplicationIntervalMultiplier 1
+        net_updates: chain_f32(body, "NetUpdateFrequency", 0i32, 7.0f32),
+        word_spacing: chain_f32(body, "ReplicationIntervalMultiplier", 0i32, 1.0f32),
         net_range: chain_f32(body, "NetworkAndStasisRangeMultiplier", 0i32, 0.0f32),
         spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
         net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
