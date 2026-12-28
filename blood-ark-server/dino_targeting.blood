@@ -53,6 +53,10 @@ pub fn TargetTraits.plain() -> TargetTraits {
 /// @derived cooked PrimalEarth/CoreBlueprints/PlayerPawnTest LoggedOutTargetingDesirability
 const LOGGED_OUT_DESIRABILITY: f32 = 0.2f32
 
+/// @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0)
+const LYING_RANGE_LOSS: f32 = 0.4f32
+const LEAST_SEEN_RANGE: f32 = 105.0f32
+
 /// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
 /// its teams let it attack that target at all. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
@@ -125,6 +129,12 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                     let dy = actors.py[j] - actors.py[i]
                     let dz = actors.pz[j] - actors.pz[i]
                     let d2 = dx * dx + dy * dy + dz * dz
+                    // Someone lying asleep or out cold is only seen from nearer.
+                    // @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0) 1 - 0.4, at least 105
+                    if actors.kind[j] == KIND_PLAYER && gp.unconscious[j] != 0u8 {
+                        let seen = std.f32.max(gp.aggro_range[i] * (1.0f32 - LYING_RANGE_LOSS), LEAST_SEEN_RANGE)
+                        if d2 > seen * seen { continue }
+                    }
                     if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
                         // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
                         let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
