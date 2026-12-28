@@ -34,6 +34,27 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.find_component_by_class(this, arg0, every_u_class, this_owned_components_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "AActor::GetActorForwardVector" => {
+            let this = AActor { root_component: f.thing(["this.RootComponent"]) }
+            let program = ArkProgram {}
+            let this_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = AActor.get_actor_forward_vector(this, program, this_root_component)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "AActor::GetActorRightVector" => {
+            let this = AActor { root_component: f.thing(["this.RootComponent"]) }
+            let program = ArkProgram {}
+            let this_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = AActor.get_actor_right_vector(this, program, this_root_component)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "AActor::GetActorUpVector" => {
+            let this = AActor { root_component: f.thing(["this.RootComponent"]) }
+            let program = ArkProgram {}
+            let this_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let given = AActor.get_actor_up_vector(this, program, this_root_component)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "AActor::GetComponentByCustomTag" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.OwnedComponents") {
@@ -502,6 +523,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.get_tamed_dino_count_cost(this, this_outer_owning_world, this_outer_owning_world_authority_game_mode, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalDinoCharacter::HasBuffPreventingClearRiderOnDinoImmobilized" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -526,13 +554,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentAttackIndex"], "${this.current_attack_index}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalDinoCharacter::UpdateAttackTargets" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
             APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
@@ -1124,6 +1145,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.is_tribe_admin(this, this_player_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::OpenMapMarkers" => {
             let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_allow_game_actions: f.bool(["this.bAllowGameActions"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
@@ -1149,13 +1177,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bGodMode"], if this.b_god_mode { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::SetMissionWaypointVisible" => {
             let this = AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
             let arg0 = f.bool(["arg0"])
@@ -1371,10 +1392,38 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FBox.build_aabb(arg0, arg1)
             f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
         }
+        "FBox::TransformBy#1" => {
+            let this = FBox { min_x: f.f32(["this.Min.X"]), min_y: f.f32(["this.Min.Y"]), min_z: f.f32(["this.Min.Z"]), max_x: f.f32(["this.Max.X"]), max_y: f.f32(["this.Max.Y"]), max_z: f.f32(["this.Max.Z"]), is_valid: f.number(["this.IsValid"]).to_u8() }
+            let arg0 = FMatrix { m_0: f.f32(["arg0.M.0"]), m_1: f.f32(["arg0.M.1"]), m_2: f.f32(["arg0.M.2"]), m_4: f.f32(["arg0.M.4"]), m_5: f.f32(["arg0.M.5"]), m_6: f.f32(["arg0.M.6"]), m_8: f.f32(["arg0.M.8"]), m_9: f.f32(["arg0.M.9"]), m_10: f.f32(["arg0.M.10"]), m_12: f.f32(["arg0.M.12"]), m_13: f.f32(["arg0.M.13"]), m_14: f.f32(["arg0.M.14"]) }
+            let program = ArkProgram {}
+            let given = FBox.transform_by_1(this, arg0, program)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FBox::TransformBy#2" => {
+            let this = FBox { min_x: f.f32(["this.Min.X"]), min_y: f.f32(["this.Min.Y"]), min_z: f.f32(["this.Min.Z"]), max_x: f.f32(["this.Max.X"]), max_y: f.f32(["this.Max.Y"]), max_z: f.f32(["this.Max.Z"]), is_valid: f.number(["this.IsValid"]).to_u8() }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]) }
+            let program = ArkProgram {}
+            let given = FBox.transform_by_2(this, arg0, program, mut f.heard)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
         "FBoxSphereBounds::GetBox" => {
             let this = FBoxSphereBounds { origin_x: f.f32(["this.Origin.X"]), origin_y: f.f32(["this.Origin.Y"]), origin_z: f.f32(["this.Origin.Z"]), box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]) }
             let given = FBoxSphereBounds.get_box(this)
             f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FBoxSphereBounds::TransformBy#1" => {
+            let this = FBoxSphereBounds { origin_x: f.f32(["this.Origin.X"]), origin_y: f.f32(["this.Origin.Y"]), origin_z: f.f32(["this.Origin.Z"]), box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]), sphere_radius: f.f32(["this.SphereRadius"]) }
+            let arg0 = FMatrix { m_0: f.f32(["arg0.M.0"]), m_1: f.f32(["arg0.M.1"]), m_2: f.f32(["arg0.M.2"]), m_4: f.f32(["arg0.M.4"]), m_5: f.f32(["arg0.M.5"]), m_6: f.f32(["arg0.M.6"]), m_8: f.f32(["arg0.M.8"]), m_9: f.f32(["arg0.M.9"]), m_10: f.f32(["arg0.M.10"]), m_12: f.f32(["arg0.M.12"]), m_13: f.f32(["arg0.M.13"]), m_14: f.f32(["arg0.M.14"]) }
+            let program = ArkProgram {}
+            let given = FBoxSphereBounds.transform_by_1(this, arg0, program)
+            f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
+        }
+        "FBoxSphereBounds::TransformBy#2" => {
+            let this = FBoxSphereBounds { origin_x: f.f32(["this.Origin.X"]), origin_y: f.f32(["this.Origin.Y"]), origin_z: f.f32(["this.Origin.Z"]), box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]), sphere_radius: f.f32(["this.SphereRadius"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]) }
+            let program = ArkProgram {}
+            let given = FBoxSphereBounds.transform_by_2(this, arg0, program, mut f.heard)
+            f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
         "FBufferReader::AtEnd" => {
             let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64(), reader_size: f.number(["this.ReaderSize"]).to_i64() }
@@ -1667,6 +1716,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FFeedbackContextImportDefaults.get_context(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FGPUSkinVertexFactoryShaderParameters::GetSize" => {
             let this = FGPUSkinVertexFactoryShaderParameters {  }
             let given = FGPUSkinVertexFactoryShaderParameters.get_size(this)
@@ -1694,6 +1750,11 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FGenericPlatformString.is_valid_char_wchar_t(arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FGenericPlatformTime::GetSecondsPerCycle" => {
+            let program = ArkProgram {}
+            let given = FGenericPlatformTime.get_seconds_per_cycle(program)
+            f.give(f.heard.f64(given))
+        }
         "FGenericSaveGameSystem::GetSavedFiles" => {
             let this = FGenericSaveGameSystem {  }
             let arg0 = f.thing(["arg0"])
@@ -1707,13 +1768,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FGeometry.absolute_to_local(this, arg0)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FGeometry::GetAccumulatedRenderTransform" => {
             let this = FGeometry {  }
             let given = FGeometry.get_accumulated_render_transform(this)
@@ -1857,6 +1911,38 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u16()
             let given = FItemStatInfo.get_item_stat_modifier(this, arg0)
             f.give(f.heard.f32(given))
+        }
+        "FKBoxElem::CalcAABB" => {
+            let this = FKBoxElem { center_x: f.f32(["this.Center.X"]), center_y: f.f32(["this.Center.Y"]), center_z: f.f32(["this.Center.Z"]), orientation_x: f.f32(["this.Orientation.X"]), orientation_y: f.f32(["this.Orientation.Y"]), orientation_z: f.f32(["this.Orientation.Z"]), orientation_w: f.f32(["this.Orientation.W"]), x: f.f32(["this.X"]), y: f.f32(["this.Y"]), z: f.f32(["this.Z"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = f.f32(["arg1"])
+            let program = ArkProgram {}
+            let given = FKBoxElem.calc_aabb(this, arg0, arg1, program, mut f.heard)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FKConvexElem::CalcAABB" => {
+            let this = FKConvexElem { elem_box_min_x: f.f32(["this.ElemBox.Min.X"]), elem_box_min_y: f.f32(["this.ElemBox.Min.Y"]), elem_box_min_z: f.f32(["this.ElemBox.Min.Z"]), elem_box_max_x: f.f32(["this.ElemBox.Max.X"]), elem_box_max_y: f.f32(["this.ElemBox.Max.Y"]), elem_box_max_z: f.f32(["this.ElemBox.Max.Z"]), elem_box_is_valid: f.number(["this.ElemBox.IsValid"]).to_u8() }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let program = ArkProgram {}
+            let given = FKConvexElem.calc_aabb(this, arg0, arg1, program, mut f.heard)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FKSphereElem::CalcAABB" => {
+            let this = FKSphereElem { center_x: f.f32(["this.Center.X"]), center_y: f.f32(["this.Center.Y"]), center_z: f.f32(["this.Center.Z"]), radius: f.f32(["this.Radius"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = f.f32(["arg1"])
+            let program = ArkProgram {}
+            let given = FKSphereElem.calc_aabb(this, arg0, arg1, program)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FKSphylElem::CalcAABB" => {
+            let this = FKSphylElem { center_x: f.f32(["this.Center.X"]), center_y: f.f32(["this.Center.Y"]), center_z: f.f32(["this.Center.Z"]), orientation_x: f.f32(["this.Orientation.X"]), orientation_y: f.f32(["this.Orientation.Y"]), orientation_z: f.f32(["this.Orientation.Z"]), orientation_w: f.f32(["this.Orientation.W"]), radius: f.f32(["this.Radius"]), length: f.f32(["this.Length"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = f.f32(["arg1"])
+            let program = ArkProgram {}
+            let given = FKSphylElem.calc_aabb(this, arg0, arg1, program)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
         }
         "FLinearColor::IsAlmostBlack" => {
             let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
@@ -2100,6 +2186,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FOutputDevice.can_be_used_on_any_thread(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FOverlapInfo::UpdateCachedPtr" => {
             let this = FOverlapInfo { overlap_info_component_object_index: f.number(["this.OverlapInfo.Component.ObjectIndex"]).to_i32(), overlap_info_component_object_serial_number: f.number(["this.OverlapInfo.Component.ObjectSerialNumber"]).to_i32(), cached_comp_ptr: f.thing(["this.CachedCompPtr"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -2189,6 +2282,12 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPointerEvent.get_screen_space_position(this)
             f.give(f.heard.thing(given))
         }
+        "FPostConstructInitializeProperties::AssertIfInConstructor" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            FPostConstructInitializeProperties.assert_if_in_constructor(arg0, arg1)
+            f.give("-")
+        }
         "FPrecomputedVisibilityHandler::UpdateVisibilityStats" => {
             let this = FPrecomputedVisibilityHandler {  }
             let arg0 = f.bool(["arg0"])
@@ -2226,13 +2325,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPrimitiveSceneProxy.get_depth_priority_group(this, arg0, arg0_at, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FPrimitiveSceneProxy::GetDistanceFieldInstanceInfo" => {
             let this = FPrimitiveSceneProxy {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2294,6 +2386,46 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
         "FRenderCommand::GetSubsequentsMode" => {
             let given = FRenderCommand.get_subsequents_mode()
             f.give("${given}")
+        }
+        "FRootMotionMovementParams::Accumulate#1" => {
+            let this = FRootMotionMovementParams { b_has_root_motion: f.bool(["this.bHasRootMotion"]), root_motion_transform_rotation_x: f.f32(["this.RootMotionTransform.Rotation.X"]), root_motion_transform_rotation_y: f.f32(["this.RootMotionTransform.Rotation.Y"]), root_motion_transform_rotation_z: f.f32(["this.RootMotionTransform.Rotation.Z"]), root_motion_transform_rotation_w: f.f32(["this.RootMotionTransform.Rotation.W"]), root_motion_transform_translation_x: f.f32(["this.RootMotionTransform.Translation.X"]), root_motion_transform_translation_y: f.f32(["this.RootMotionTransform.Translation.Y"]), root_motion_transform_translation_z: f.f32(["this.RootMotionTransform.Translation.Z"]), root_motion_transform_translation_w: f.f32(["this.RootMotionTransform.Translation.W"]), root_motion_transform_scale3_d_x: f.f32(["this.RootMotionTransform.Scale3D.X"]), root_motion_transform_scale3_d_y: f.f32(["this.RootMotionTransform.Scale3D.Y"]), root_motion_transform_scale3_d_z: f.f32(["this.RootMotionTransform.Scale3D.Z"]), root_motion_transform_scale3_d_w: f.f32(["this.RootMotionTransform.Scale3D.W"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), translation_w: f.f32(["arg0.Translation.W"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let program = ArkProgram {}
+            FRootMotionMovementParams.accumulate_1(mut this, arg0, program)
+            f.put(["this.bHasRootMotion"], if this.b_has_root_motion { "T" } else { "F" })
+            f.put(["this.RootMotionTransform.Rotation.X"], f.heard.f32(this.root_motion_transform_rotation_x))
+            f.put(["this.RootMotionTransform.Rotation.Y"], f.heard.f32(this.root_motion_transform_rotation_y))
+            f.put(["this.RootMotionTransform.Rotation.Z"], f.heard.f32(this.root_motion_transform_rotation_z))
+            f.put(["this.RootMotionTransform.Rotation.W"], f.heard.f32(this.root_motion_transform_rotation_w))
+            f.put(["this.RootMotionTransform.Translation.X"], f.heard.f32(this.root_motion_transform_translation_x))
+            f.put(["this.RootMotionTransform.Translation.Y"], f.heard.f32(this.root_motion_transform_translation_y))
+            f.put(["this.RootMotionTransform.Translation.Z"], f.heard.f32(this.root_motion_transform_translation_z))
+            f.put(["this.RootMotionTransform.Translation.W"], f.heard.f32(this.root_motion_transform_translation_w))
+            f.put(["this.RootMotionTransform.Scale3D.X"], f.heard.f32(this.root_motion_transform_scale3_d_x))
+            f.put(["this.RootMotionTransform.Scale3D.Y"], f.heard.f32(this.root_motion_transform_scale3_d_y))
+            f.put(["this.RootMotionTransform.Scale3D.Z"], f.heard.f32(this.root_motion_transform_scale3_d_z))
+            f.put(["this.RootMotionTransform.Scale3D.W"], f.heard.f32(this.root_motion_transform_scale3_d_w))
+            f.give("-")
+        }
+        "FRootMotionMovementParams::Accumulate#2" => {
+            let this = FRootMotionMovementParams { b_has_root_motion: f.bool(["this.bHasRootMotion"]), root_motion_transform_rotation_x: f.f32(["this.RootMotionTransform.Rotation.X"]), root_motion_transform_rotation_y: f.f32(["this.RootMotionTransform.Rotation.Y"]), root_motion_transform_rotation_z: f.f32(["this.RootMotionTransform.Rotation.Z"]), root_motion_transform_rotation_w: f.f32(["this.RootMotionTransform.Rotation.W"]), root_motion_transform_translation_x: f.f32(["this.RootMotionTransform.Translation.X"]), root_motion_transform_translation_y: f.f32(["this.RootMotionTransform.Translation.Y"]), root_motion_transform_translation_z: f.f32(["this.RootMotionTransform.Translation.Z"]), root_motion_transform_translation_w: f.f32(["this.RootMotionTransform.Translation.W"]), root_motion_transform_scale3_d_x: f.f32(["this.RootMotionTransform.Scale3D.X"]), root_motion_transform_scale3_d_y: f.f32(["this.RootMotionTransform.Scale3D.Y"]), root_motion_transform_scale3_d_z: f.f32(["this.RootMotionTransform.Scale3D.Z"]), root_motion_transform_scale3_d_w: f.f32(["this.RootMotionTransform.Scale3D.W"]) }
+            let arg0 = FRootMotionMovementParams { b_has_root_motion: f.bool(["arg0.bHasRootMotion"]), root_motion_transform_rotation_x: f.f32(["arg0.RootMotionTransform.Rotation.X"]), root_motion_transform_rotation_y: f.f32(["arg0.RootMotionTransform.Rotation.Y"]), root_motion_transform_rotation_z: f.f32(["arg0.RootMotionTransform.Rotation.Z"]), root_motion_transform_rotation_w: f.f32(["arg0.RootMotionTransform.Rotation.W"]), root_motion_transform_translation_x: f.f32(["arg0.RootMotionTransform.Translation.X"]), root_motion_transform_translation_y: f.f32(["arg0.RootMotionTransform.Translation.Y"]), root_motion_transform_translation_z: f.f32(["arg0.RootMotionTransform.Translation.Z"]), root_motion_transform_translation_w: f.f32(["arg0.RootMotionTransform.Translation.W"]), root_motion_transform_scale3_d_x: f.f32(["arg0.RootMotionTransform.Scale3D.X"]), root_motion_transform_scale3_d_y: f.f32(["arg0.RootMotionTransform.Scale3D.Y"]), root_motion_transform_scale3_d_z: f.f32(["arg0.RootMotionTransform.Scale3D.Z"]), root_motion_transform_scale3_d_w: f.f32(["arg0.RootMotionTransform.Scale3D.W"]) }
+            let program = ArkProgram {}
+            FRootMotionMovementParams.accumulate_2(mut this, arg0, program, mut f.heard)
+            f.put(["this.bHasRootMotion"], if this.b_has_root_motion { "T" } else { "F" })
+            f.put(["this.RootMotionTransform.Rotation.X"], f.heard.f32(this.root_motion_transform_rotation_x))
+            f.put(["this.RootMotionTransform.Rotation.Y"], f.heard.f32(this.root_motion_transform_rotation_y))
+            f.put(["this.RootMotionTransform.Rotation.Z"], f.heard.f32(this.root_motion_transform_rotation_z))
+            f.put(["this.RootMotionTransform.Rotation.W"], f.heard.f32(this.root_motion_transform_rotation_w))
+            f.put(["this.RootMotionTransform.Translation.X"], f.heard.f32(this.root_motion_transform_translation_x))
+            f.put(["this.RootMotionTransform.Translation.Y"], f.heard.f32(this.root_motion_transform_translation_y))
+            f.put(["this.RootMotionTransform.Translation.Z"], f.heard.f32(this.root_motion_transform_translation_z))
+            f.put(["this.RootMotionTransform.Translation.W"], f.heard.f32(this.root_motion_transform_translation_w))
+            f.put(["this.RootMotionTransform.Scale3D.X"], f.heard.f32(this.root_motion_transform_scale3_d_x))
+            f.put(["this.RootMotionTransform.Scale3D.Y"], f.heard.f32(this.root_motion_transform_scale3_d_y))
+            f.put(["this.RootMotionTransform.Scale3D.Z"], f.heard.f32(this.root_motion_transform_scale3_d_z))
+            f.put(["this.RootMotionTransform.Scale3D.W"], f.heard.f32(this.root_motion_transform_scale3_d_w))
+            f.give("-")
         }
         "FRotationMatrix::MakeFromX" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -2475,6 +2607,20 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTransform2D.get_translation(this)
             f.give(f.heard.thing(given))
         }
+        "FTransform::ContainsNaN" => {
+            let this = FTransform { rotation_x: f.f32(["this.Rotation.X"]), rotation_y: f.f32(["this.Rotation.Y"]), rotation_z: f.f32(["this.Rotation.Z"]), rotation_w: f.f32(["this.Rotation.W"]), translation_x: f.f32(["this.Translation.X"]), translation_y: f.f32(["this.Translation.Y"]), translation_z: f.f32(["this.Translation.Z"]), translation_w: f.f32(["this.Translation.W"]), scale3_d_x: f.f32(["this.Scale3D.X"]), scale3_d_y: f.f32(["this.Scale3D.Y"]), scale3_d_z: f.f32(["this.Scale3D.Z"]), scale3_d_w: f.f32(["this.Scale3D.W"]) }
+            let program = ArkProgram {}
+            let given = FTransform.contains_na_n(this, program)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTransform::Equals" => {
+            let this = FTransform { rotation_x: f.f32(["this.Rotation.X"]), rotation_y: f.f32(["this.Rotation.Y"]), rotation_z: f.f32(["this.Rotation.Z"]), rotation_w: f.f32(["this.Rotation.W"]), translation_x: f.f32(["this.Translation.X"]), translation_y: f.f32(["this.Translation.Y"]), translation_z: f.f32(["this.Translation.Z"]), translation_w: f.f32(["this.Translation.W"]), scale3_d_x: f.f32(["this.Scale3D.X"]), scale3_d_y: f.f32(["this.Scale3D.Y"]), scale3_d_z: f.f32(["this.Scale3D.Z"]) }
+            let arg0 = FTransform { rotation_x: f.f32(["arg0.Rotation.X"]), rotation_y: f.f32(["arg0.Rotation.Y"]), rotation_z: f.f32(["arg0.Rotation.Z"]), rotation_w: f.f32(["arg0.Rotation.W"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]), translation_w: f.f32(["arg0.Translation.W"]), scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let program = ArkProgram {}
+            let given = FTransform.equals(this, arg0, arg1, program)
+            f.give(if given { "T" } else { "F" })
+        }
         "FTribeData::FindTribeAlliance" => {
             let row1: Vec<FTribeAlliance> = []
             for i in 0..f.count("this.TribeAlliances") {
@@ -2518,6 +2664,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTribeWar.is_currently_active(this, arg0, arg0_at, arg0_at_game_state)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FTribeWar::IsTribeWarOn" => {
             let this = FTribeWar { start_day_number: f.number(["this.StartDayNumber"]).to_i32(), end_day_number: f.number(["this.EndDayNumber"]).to_i32(), start_day_time: f.f32(["this.StartDayTime"]), end_day_time: f.f32(["this.EndDayTime"]), b_is_approved: f.bool(["this.bIsApproved"]) }
             let arg0 = f.thing(["arg0"])
@@ -2680,13 +2833,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_2(this, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "SColorThemesViewer::OnCurrentThemeChanged" => {
             let this = SColorThemesViewer {  }
             let given = SColorThemesViewer.on_current_theme_changed(this)
@@ -3008,6 +3154,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UGameViewportClient::GetViewportSize" => {
             let this = UGameViewportClient { viewport: f.thing(["this.Viewport"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -3031,6 +3184,12 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.name(["arg0"])
             let given = UInputComponent.get_axis_value(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
+        }
+        "ULightComponent::GetDirection" => {
+            let this = ULightComponent { component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]) }
+            let program = ArkProgram {}
+            let given = ULightComponent.get_direction(this, program)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "UMissionMetaTagInfo::GetMetaTagTypeFromID" => {
             let this = UMissionMetaTagInfo { meta_tag_info_0_meta_tag_enum_index: f.number(["this.MetaTagInfo.0.MetaTagEnumIndex"]).to_i32(), meta_tag_info_1_meta_tag_enum_index: f.number(["this.MetaTagInfo.1.MetaTagEnumIndex"]).to_i32(), meta_tag_info_2_meta_tag_enum_index: f.number(["this.MetaTagInfo.2.MetaTagEnumIndex"]).to_i32(), meta_tag_info_3_meta_tag_enum_index: f.number(["this.MetaTagInfo.3.MetaTagEnumIndex"]).to_i32(), meta_tag_info_4_meta_tag_enum_index: f.number(["this.MetaTagInfo.4.MetaTagEnumIndex"]).to_i32(), meta_tag_info_5_meta_tag_enum_index: f.number(["this.MetaTagInfo.5.MetaTagEnumIndex"]).to_i32(), meta_tag_info_6_meta_tag_enum_index: f.number(["this.MetaTagInfo.6.MetaTagEnumIndex"]).to_i32(), meta_tag_info_7_meta_tag_enum_index: f.number(["this.MetaTagInfo.7.MetaTagEnumIndex"]).to_i32(), meta_tag_info_8_meta_tag_enum_index: f.number(["this.MetaTagInfo.8.MetaTagEnumIndex"]).to_i32(), meta_tag_info_9_meta_tag_enum_index: f.number(["this.MetaTagInfo.9.MetaTagEnumIndex"]).to_i32(), meta_tag_info_10_meta_tag_enum_index: f.number(["this.MetaTagInfo.10.MetaTagEnumIndex"]).to_i32() }
@@ -3072,6 +3231,19 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UNavigationSystem.get_main_nav_data_1(this)
             f.give(f.heard.thing(given))
         }
+        "UObject::IsAsset" => {
+            let this = UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
+            let given = UObject.is_asset(this, every_u_class, program, this_outer, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UObjectBase::GetFName" => {
             let this = UObjectBase { name: f.name(["this.Name"]) }
             let given = UObjectBase.get_f_name(this)
@@ -3088,6 +3260,18 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = UObjectBase.is_valid_low_level(this, every_fu_object_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "UObjectBaseUtility::GetLinker" => {
+            let this = UObjectBaseUtility { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UObjectBaseUtility.get_linker(this, program)
+            f.give(f.heard.thing(given))
+        }
+        "UObjectBaseUtility::GetLinkerIndex" => {
+            let this = UObjectBaseUtility { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UObjectBaseUtility.get_linker_index(this, program)
+            f.give("${given}")
         }
         "UObjectBaseUtility::GetTypedOuter<AActor>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
@@ -3168,13 +3352,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.Texture"], f.heard.thing(this.texture))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPaintingTexture::GetSizeX" => {
             let this = UPaintingTexture { size_x: f.number(["this.SizeX"]).to_i32() }
             let given = UPaintingTexture.get_size_x(this)
@@ -3270,6 +3447,24 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let arg0_at_owning_game_instance = UShooterGameInstance { day_cycle_manager_object_index: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectIndex"]).to_i32(), day_cycle_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.DayCycleManager.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
             let given = UPrimalGlobals.get_day_cycle_manager(arg0, every_a_day_cycle_manager, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalGlobals::GetSOTFNotificationManager" => {
+            let arg0 = f.thing(["arg0"])
+            let every_asotf_notification: Map<u64, ASOTFNotification> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_asotf_notification.insert(f.thing(["$who"]), ASOTFNotification { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let arg0_at = UWorld { owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let arg0_at_owning_game_instance = UShooterGameInstance { sotf_notification_manager_object_index: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectIndex"]).to_i32(), sotf_notification_manager_object_serial_number: f.number(["arg0*.OwningGameInstance.SOTFNotificationManager.ObjectSerialNumber"]).to_i32() }
+            let program = ArkProgram {}
+            let given = UPrimalGlobals.get_sotf_notification_manager(arg0, every_asotf_notification, every_fu_object_item, arg0_at, arg0_at_owning_game_instance, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalItem_Radio::IsRadioActive" => {
@@ -3583,6 +3778,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UShooterGameInstance.get_initial_state(this)
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UShooterGameInstance::GetIsOnline" => {
             let this = UShooterGameInstance { b_is_online: f.bool(["this.bIsOnline"]) }
             let given = UShooterGameInstance.get_is_online(this)
@@ -3821,13 +4023,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_net_driver(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::GetNetMode" => {
             let this = UWorld { net_driver: f.thing(["this.NetDriver"]) }
             let program = ArkProgram {}

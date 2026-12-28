@@ -321,6 +321,12 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleSystemOcclusionSceneProxy.can_be_occluded(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds" => {
+            let this = FParticleSystemOcclusionSceneProxy { local_to_world_m_0: f.f32(["this.LocalToWorld.M.0"]), local_to_world_m_1: f.f32(["this.LocalToWorld.M.1"]), local_to_world_m_2: f.f32(["this.LocalToWorld.M.2"]), local_to_world_m_4: f.f32(["this.LocalToWorld.M.4"]), local_to_world_m_5: f.f32(["this.LocalToWorld.M.5"]), local_to_world_m_6: f.f32(["this.LocalToWorld.M.6"]), local_to_world_m_8: f.f32(["this.LocalToWorld.M.8"]), local_to_world_m_9: f.f32(["this.LocalToWorld.M.9"]), local_to_world_m_10: f.f32(["this.LocalToWorld.M.10"]), local_to_world_m_12: f.f32(["this.LocalToWorld.M.12"]), local_to_world_m_13: f.f32(["this.LocalToWorld.M.13"]), local_to_world_m_14: f.f32(["this.LocalToWorld.M.14"]), occlusion_bounds_origin_x: f.f32(["this.OcclusionBounds.Origin.X"]), occlusion_bounds_origin_y: f.f32(["this.OcclusionBounds.Origin.Y"]), occlusion_bounds_origin_z: f.f32(["this.OcclusionBounds.Origin.Z"]), occlusion_bounds_box_extent_x: f.f32(["this.OcclusionBounds.BoxExtent.X"]), occlusion_bounds_box_extent_y: f.f32(["this.OcclusionBounds.BoxExtent.Y"]), occlusion_bounds_box_extent_z: f.f32(["this.OcclusionBounds.BoxExtent.Z"]), occlusion_bounds_sphere_radius: f.f32(["this.OcclusionBounds.SphereRadius"]) }
+            let program = ArkProgram {}
+            let given = FParticleSystemOcclusionSceneProxy.get_custom_occlusion_bounds(this, program, mut f.heard)
+            f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
+        }
         "FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds" => {
             let this = FParticleSystemOcclusionSceneProxy { b_has_custom_occlusion_bounds: f.bool(["this.bHasCustomOcclusionBounds"]) }
             let given = FParticleSystemOcclusionSceneProxy.has_custom_occlusion_bounds(this)
@@ -500,11 +506,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLight.get_module_type(this)
             f.give("${given}")
         }
-        "UParticleModuleLight_Seeded::GetRandomSeedInfo" => {
-            let this = UParticleModuleLight_Seeded {  }
-            let given = UParticleModuleLight_Seeded.get_random_seed_info(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -512,6 +513,11 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UParticleModuleLight_Seeded::GetRandomSeedInfo" => {
+            let this = UParticleModuleLight_Seeded {  }
+            let given = UParticleModuleLight_Seeded.get_random_seed_info(this)
+            f.give(f.heard.thing(given))
+        }
         "UParticleModuleLight_Seeded::RequiredBytesPerInstance" => {
             let this = UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -639,6 +645,32 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             UParticleModuleVectorFieldGlobal.compile_module(this, mut arg0)
             f.put(["arg0.GlobalVectorFieldScale"], f.heard.f32(arg0.global_vector_field_scale))
             f.put(["arg0.GlobalVectorFieldTightness"], f.heard.f32(arg0.global_vector_field_tightness))
+            f.give("-")
+        }
+        "UParticleModuleVectorFieldLocal::CompileModule" => {
+            let this = UParticleModuleVectorFieldLocal { vector_field: f.thing(["this.VectorField"]), relative_translation_x: f.f32(["this.RelativeTranslation.X"]), relative_translation_y: f.f32(["this.RelativeTranslation.Y"]), relative_translation_z: f.f32(["this.RelativeTranslation.Z"]), relative_rotation_pitch: f.f32(["this.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["this.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.RelativeRotation.Roll"]), relative_scale3_d_x: f.f32(["this.RelativeScale3D.X"]), relative_scale3_d_y: f.f32(["this.RelativeScale3D.Y"]), relative_scale3_d_z: f.f32(["this.RelativeScale3D.Z"]), intensity: f.f32(["this.Intensity"]), tightness: f.f32(["this.Tightness"]), b_ignore_component_transform: f.bool(["this.bIgnoreComponentTransform"]), b_tile_x: f.bool(["this.bTileX"]), b_tile_y: f.bool(["this.bTileY"]), b_tile_z: f.bool(["this.bTileZ"]) }
+            let arg0 = FParticleEmitterBuildInfo { local_vector_field: f.thing(["arg0.LocalVectorField"]), local_vector_field_transform_rotation_x: f.f32(["arg0.LocalVectorFieldTransform.Rotation.X"]), local_vector_field_transform_rotation_y: f.f32(["arg0.LocalVectorFieldTransform.Rotation.Y"]), local_vector_field_transform_rotation_z: f.f32(["arg0.LocalVectorFieldTransform.Rotation.Z"]), local_vector_field_transform_rotation_w: f.f32(["arg0.LocalVectorFieldTransform.Rotation.W"]), local_vector_field_transform_translation_x: f.f32(["arg0.LocalVectorFieldTransform.Translation.X"]), local_vector_field_transform_translation_y: f.f32(["arg0.LocalVectorFieldTransform.Translation.Y"]), local_vector_field_transform_translation_z: f.f32(["arg0.LocalVectorFieldTransform.Translation.Z"]), local_vector_field_transform_translation_w: f.f32(["arg0.LocalVectorFieldTransform.Translation.W"]), local_vector_field_transform_scale3_d_x: f.f32(["arg0.LocalVectorFieldTransform.Scale3D.X"]), local_vector_field_transform_scale3_d_y: f.f32(["arg0.LocalVectorFieldTransform.Scale3D.Y"]), local_vector_field_transform_scale3_d_z: f.f32(["arg0.LocalVectorFieldTransform.Scale3D.Z"]), local_vector_field_transform_scale3_d_w: f.f32(["arg0.LocalVectorFieldTransform.Scale3D.W"]), local_vector_field_intensity: f.f32(["arg0.LocalVectorFieldIntensity"]), local_vector_field_tightness: f.f32(["arg0.LocalVectorFieldTightness"]), b_local_vector_field_ignore_component_transform: f.bool(["arg0.bLocalVectorFieldIgnoreComponentTransform"]), b_local_vector_field_tile_x: f.bool(["arg0.bLocalVectorFieldTileX"]), b_local_vector_field_tile_y: f.bool(["arg0.bLocalVectorFieldTileY"]), b_local_vector_field_tile_z: f.bool(["arg0.bLocalVectorFieldTileZ"]) }
+            let program = ArkProgram {}
+            UParticleModuleVectorFieldLocal.compile_module(this, mut arg0, program, mut f.heard)
+            f.put(["arg0.LocalVectorField"], f.heard.thing(arg0.local_vector_field))
+            f.put(["arg0.LocalVectorFieldTransform.Rotation.X"], f.heard.f32(arg0.local_vector_field_transform_rotation_x))
+            f.put(["arg0.LocalVectorFieldTransform.Rotation.Y"], f.heard.f32(arg0.local_vector_field_transform_rotation_y))
+            f.put(["arg0.LocalVectorFieldTransform.Rotation.Z"], f.heard.f32(arg0.local_vector_field_transform_rotation_z))
+            f.put(["arg0.LocalVectorFieldTransform.Rotation.W"], f.heard.f32(arg0.local_vector_field_transform_rotation_w))
+            f.put(["arg0.LocalVectorFieldTransform.Translation.X"], f.heard.f32(arg0.local_vector_field_transform_translation_x))
+            f.put(["arg0.LocalVectorFieldTransform.Translation.Y"], f.heard.f32(arg0.local_vector_field_transform_translation_y))
+            f.put(["arg0.LocalVectorFieldTransform.Translation.Z"], f.heard.f32(arg0.local_vector_field_transform_translation_z))
+            f.put(["arg0.LocalVectorFieldTransform.Translation.W"], f.heard.f32(arg0.local_vector_field_transform_translation_w))
+            f.put(["arg0.LocalVectorFieldTransform.Scale3D.X"], f.heard.f32(arg0.local_vector_field_transform_scale3_d_x))
+            f.put(["arg0.LocalVectorFieldTransform.Scale3D.Y"], f.heard.f32(arg0.local_vector_field_transform_scale3_d_y))
+            f.put(["arg0.LocalVectorFieldTransform.Scale3D.Z"], f.heard.f32(arg0.local_vector_field_transform_scale3_d_z))
+            f.put(["arg0.LocalVectorFieldTransform.Scale3D.W"], f.heard.f32(arg0.local_vector_field_transform_scale3_d_w))
+            f.put(["arg0.LocalVectorFieldIntensity"], f.heard.f32(arg0.local_vector_field_intensity))
+            f.put(["arg0.LocalVectorFieldTightness"], f.heard.f32(arg0.local_vector_field_tightness))
+            f.put(["arg0.bLocalVectorFieldIgnoreComponentTransform"], if arg0.b_local_vector_field_ignore_component_transform { "T" } else { "F" })
+            f.put(["arg0.bLocalVectorFieldTileX"], if arg0.b_local_vector_field_tile_x { "T" } else { "F" })
+            f.put(["arg0.bLocalVectorFieldTileY"], if arg0.b_local_vector_field_tile_y { "T" } else { "F" })
+            f.put(["arg0.bLocalVectorFieldTileZ"], if arg0.b_local_vector_field_tile_z { "T" } else { "F" })
             f.give("-")
         }
         "UParticleModuleVectorFieldRotation::CompileModule" => {

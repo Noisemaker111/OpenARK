@@ -310,6 +310,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDataListEntryEngramList.is_full(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UDataListEntryWidget::AllowDragging" => {
+            let this = UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
+            let given = UDataListEntryWidget.allow_dragging(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UDataListEntryWidget::DoesDataListPanelUseListWidgets" => {
             let this = UDataListEntryWidget { my_data_list_panel_object_index: f.number(["this.MyDataListPanel.ObjectIndex"]).to_i32(), my_data_list_panel_object_serial_number: f.number(["this.MyDataListPanel.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -436,11 +441,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_inventory_data_list(this)
             f.give(f.heard.thing(given))
         }
-        "UInventoryPanelWidget::GetParentPrimalUI" => {
-            let this = UInventoryPanelWidget { inventory_ui: f.thing(["this.InventoryUI"]) }
-            let given = UInventoryPanelWidget.get_parent_primal_ui(this)
-            f.give(f.heard.thing(given))
-        }
         _ => return false
     }
     true
@@ -448,6 +448,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "UInventoryPanelWidget::GetParentPrimalUI" => {
+            let this = UInventoryPanelWidget { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let given = UInventoryPanelWidget.get_parent_primal_ui(this)
+            f.give(f.heard.thing(given))
+        }
         "UInventoryPanelWidget::GetSearchTextBox" => {
             let this = UInventoryPanelWidget { search_text_box: f.thing(["this.SearchTextBox"]) }
             let given = UInventoryPanelWidget.get_search_text_box(this)
@@ -934,12 +939,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_Hub.get_button_for_sub_menu(this, arg0)
             f.give(f.heard.thing(given))
         }
-        "UUI_Hub::NotifyInventoryPrimalArkItemAdded" => {
-            let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
-            let this_active_sub_menu = UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            UUI_Hub.notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -947,6 +946,12 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "UUI_Hub::NotifyInventoryPrimalArkItemAdded" => {
+            let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
+            let this_active_sub_menu = UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
+            UUI_Hub.notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
+            f.give("-")
+        }
         "UUI_Hub::NotifyInventoryPrimalItemAdded" => {
             let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let arg0 = f.thing(["arg0"])

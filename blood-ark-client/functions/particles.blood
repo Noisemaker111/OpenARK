@@ -1255,6 +1255,16 @@ pub fn FParticleSystemOcclusionSceneProxy.can_be_occluded(this: FParticleSystemO
     !this.material_relevance_b_disable_depth_test
 }
 
+/// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds
+pub fn FParticleSystemOcclusionSceneProxy.get_custom_occlusion_bounds(this: FParticleSystemOcclusionSceneProxy, program: ArkProgram, mut heard: Heard) -> FBoxSphereBounds {
+    let v1 = ((this.local_to_world_m_6 * this.local_to_world_m_6) + (this.local_to_world_m_2 * this.local_to_world_m_2)) + (this.local_to_world_m_10 * this.local_to_world_m_10)
+    let v2 = ((this.local_to_world_m_5 * this.local_to_world_m_5) + (this.local_to_world_m_1 * this.local_to_world_m_1)) + (this.local_to_world_m_9 * this.local_to_world_m_9)
+    let v3 = ((this.local_to_world_m_4 * this.local_to_world_m_4) + (this.local_to_world_m_0 * this.local_to_world_m_0)) + (this.local_to_world_m_8 * this.local_to_world_m_8)
+    let v4 = if (v2 < v3) { v3 } else { v2 }
+    heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 924))},${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(1, 96))})")
+    FBoxSphereBounds { origin_x: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_4) + (this.occlusion_bounds_origin_x * this.local_to_world_m_0)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_8)) + this.local_to_world_m_12), origin_y: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_5) + (this.occlusion_bounds_origin_x * this.local_to_world_m_1)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_9)) + this.local_to_world_m_13), origin_z: ((((this.occlusion_bounds_origin_y * this.local_to_world_m_6) + (this.occlusion_bounds_origin_x * this.local_to_world_m_2)) + (this.occlusion_bounds_origin_z * this.local_to_world_m_10)) + this.local_to_world_m_14), box_extent_x: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_4)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_0))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_0) & std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_8))))), box_extent_y: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_5)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_1))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_1) & std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_9))))), box_extent_z: ((std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.occlusion_bounds_box_extent_y * this.local_to_world_m_6)))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.occlusion_bounds_box_extent_x * this.local_to_world_m_2))))) + std.f32.from_bits((std.f32.to_bits(program.sign_mask_m128_f32_2) & std.f32.to_bits((this.occlusion_bounds_box_extent_z * this.local_to_world_m_10))))), sphere_radius: (std.f32.sqrt((if (v1 < v4) { v4 } else { v1 })) * this.occlusion_bounds_sphere_radius) }
+}
+
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
 pub fn FParticleSystemOcclusionSceneProxy.has_custom_occlusion_bounds(this: FParticleSystemOcclusionSceneProxy) -> bool {
     this.b_has_custom_occlusion_bounds
@@ -1389,9 +1399,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
         } else {
             x1 = this_outer.class
             loop {
-                let v2 = x1 == ark_place(5, 31)
+                let v2 = x1 == ark_place(5, 32)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 31)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 32)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -1402,9 +1412,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v5 = x2 == ark_place(5, 32)
+                        let v5 = x2 == ark_place(5, 33)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 32)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 33)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v6
                     }
@@ -1802,6 +1812,62 @@ pub fn UParticleModuleSpawnPerUnit.compile_module(this: UParticleModuleSpawnPerU
 pub fn UParticleModuleVectorFieldGlobal.compile_module(this: UParticleModuleVectorFieldGlobal, mut arg0: FParticleEmitterBuildInfo) {
     arg0.global_vector_field_scale = this.global_vector_field_scale
     arg0.global_vector_field_tightness = this.global_vector_field_tightness
+}
+
+/// @derived ShooterGame.exe UParticleModuleVectorFieldLocal::CompileModule
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UParticleModuleVectorFieldLocal.compile_module(this: UParticleModuleVectorFieldLocal, mut arg0: FParticleEmitterBuildInfo, program: ArkProgram, mut heard: Heard) {
+    let v1 = program.divide_by_2 * this.relative_rotation_roll
+    let v2 = v1 * 0.15915494f32
+    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v4 = 1.5707964f32 < v3
+    let v5 = (-1.5707964f32) <= v3
+    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
+    let v7 = v6 * v6
+    let v8 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
+    let v9 = program.divide_by_2 * this.relative_rotation_pitch
+    let v10 = v9 * 0.15915494f32
+    let v11 = v9 - (ark_whole_32_32((if (0.0f32 <= v9) { (v10 + 0.5f32) } else { (v10 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v12 = 1.5707964f32 < v11
+    let v13 = (-1.5707964f32) <= v11
+    let v14 = if v12 { (3.1415927f32 - v11) } else { (if v13 { v11 } else { ((-3.1415927f32) - v11) }) }
+    let v15 = v14 * v14
+    let v16 = (((((((((0.0000027525562f32 - (v15 * 0.000000023889859f32)) * v15) - 0.00019840874f32) * v15) + 0.008333331f32) * v15) - 0.16666667f32) * v15) + 1.0f32) * v14
+    let v17 = v8 * v16
+    let v18 = program.divide_by_2 * this.relative_rotation_yaw
+    let v19 = v18 * 0.15915494f32
+    let v20 = v18 - (ark_whole_32_32((if (0.0f32 <= v18) { (v19 + 0.5f32) } else { (v19 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v21 = 1.5707964f32 < v20
+    let v22 = (-1.5707964f32) <= v20
+    let v23 = if v21 { (3.1415927f32 - v20) } else { (if v22 { v20 } else { ((-3.1415927f32) - v20) }) }
+    let v24 = v23 * v23
+    let v25 = (((((((((0.0000027525562f32 - (v24 * 0.000000023889859f32)) * v24) - 0.00019840874f32) * v24) + 0.008333331f32) * v24) - 0.16666667f32) * v24) + 1.0f32) * v23
+    let v26 = (((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6
+    let v27 = (((((((((0.000024760495f32 - (v15 * 0.00000026051615f32)) * v15) - 0.0013888378f32) * v15) + 0.041666638f32) * v15) - 0.5f32) * v15) + 1.0f32) * (if v12 { (-1.0f32) } else { (if v13 { 1.0f32 } else { (-1.0f32) }) })
+    let v28 = v26 * v27
+    let v29 = (((((((((0.000024760495f32 - (v24 * 0.00000026051615f32)) * v24) - 0.0013888378f32) * v24) + 0.041666638f32) * v24) - 0.5f32) * v24) + 1.0f32) * (if v21 { (-1.0f32) } else { (if v22 { 1.0f32 } else { (-1.0f32) }) })
+    let v30 = v8 * v27
+    let v31 = v26 * v16
+    heard.call(">FRotator::Quaternion(${heard.thing(ark_place(1, 68))},${"@stack65560;"})")
+    arg0.local_vector_field = this.vector_field
+    arg0.local_vector_field_transform_rotation_x = ((v17 * v25) - (v28 * v29))
+    arg0.local_vector_field_transform_rotation_y = (std.f32.from_bits(std.f32.to_bits((v17 * v29)) ^ 0x80000000u32) - (v28 * v25))
+    arg0.local_vector_field_transform_rotation_z = ((v30 * v25) - (v31 * v29))
+    arg0.local_vector_field_transform_rotation_w = ((v30 * v29) + (v31 * v25))
+    arg0.local_vector_field_transform_translation_x = this.relative_translation_x
+    arg0.local_vector_field_transform_translation_y = this.relative_translation_y
+    arg0.local_vector_field_transform_translation_z = this.relative_translation_z
+    arg0.local_vector_field_transform_translation_w = 0.0f32
+    arg0.local_vector_field_transform_scale3_d_x = this.relative_scale3_d_x
+    arg0.local_vector_field_transform_scale3_d_y = this.relative_scale3_d_y
+    arg0.local_vector_field_transform_scale3_d_z = this.relative_scale3_d_z
+    arg0.local_vector_field_transform_scale3_d_w = 0.0f32
+    arg0.local_vector_field_intensity = this.intensity
+    arg0.local_vector_field_tightness = this.tightness
+    arg0.b_local_vector_field_ignore_component_transform = this.b_ignore_component_transform
+    arg0.b_local_vector_field_tile_x = this.b_tile_x
+    arg0.b_local_vector_field_tile_y = this.b_tile_y
+    arg0.b_local_vector_field_tile_z = this.b_tile_z
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldRotation::CompileModule
