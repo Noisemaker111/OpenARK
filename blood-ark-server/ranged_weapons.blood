@@ -605,20 +605,20 @@ priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) needs {
     srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure)
 }
 
-/// Where a projectile's step first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
+/// Where the step of a projectile `girth` in radius first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
 /// its movement capsule; a lying (unconscious) one also answers on the capsule, as the reference pose
 /// is a standing one.
-/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-fn ArkServer.projectile_entry(srv: ArkServer, j: u64, start: Vec3, delta: Vec3) -> Option<f32> {
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70); cooked ProjArrow SphereComp "ProjectileBlockOnlyPawnMesh"
+fn ArkServer.projectile_entry(srv: ArkServer, j: u64, start: Vec3, delta: Vec3, girth: f32) -> Option<f32> {
     let (center, shape) = srv.body_of(j)
     // No creature's body reaches this far from its centre.
     let reach = std.f32.sqrt(delta.len_sq()) + 4000.0f32
     if center.sub(start).len_sq() > reach * reach { return .None }
-    let capsule = melee_capsule_contact(start, delta, center, shape, 0.0f32)
+    let capsule = melee_capsule_contact(start, delta, center, shape, girth)
     if srv.actors.kind[j] == KIND_PLAYER { return capsule }
     let .Some(row) = srv.creature_bodies(srv.gameplay.species_id[j]) else { return capsule }
     if srv.ranged.bodies[row].shapes.is_empty() { return capsule }
-    let body = hit_shapes_entry(srv.ranged.bodies[row].shapes, center, srv.actors.yaw[j], start, delta)
+    let body = hit_shapes_entry(srv.ranged.bodies[row].shapes, center, srv.actors.yaw[j], start, delta, girth)
     if srv.gameplay.unconscious[j] == 0u8 { return body }
     match (body, capsule) {
         (.Some(a), .Some(b)) => .Some(std.f32.min(a, b))
@@ -694,7 +694,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
             if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
-            if srv.projectile_entry(j, shot.pos, delta) is .Some(t) {
+            if srv.projectile_entry(j, shot.pos, delta, s.girth) is .Some(t) {
                 if t < best_t { best_t = t; actor = .Some(j) }
             }
         }

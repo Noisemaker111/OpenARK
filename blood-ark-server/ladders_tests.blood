@@ -1,0 +1,100 @@
+/// A survivor on a run of two ladders, as their client asks for it.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a survivor climbs a ladder with the weapon away, and gets off at the top with it back in hand" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Ladders", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let climber = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000811")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+
+        // Two wooden ladders, one on the other, a step in front of the survivor.
+        let ladder = structure_kind_from_class_name("LadderBP_C")
+        let (x, y) = (srv.actors.px[ai] + 90.0f32, srv.actors.py[ai])
+        let foot = srv.actors.pz[ai] - 88.0f32
+        // They only go on a snap point, which is not what is under test here.
+        if std.mem.take(mut srv.structures.snaps[ladder.to_u64()]) is .Some(facts) {
+            facts.needs_snap = false
+            srv.structures.snaps[ladder.to_u64()] = .Some(move facts)
+        }
+        for n in 0u64..2u64 {
+            let _ = srv.structures.place_structure(PlaceStructureRequest {
+                kind: ladder, build_location: Vec3.new(x, y, foot + n.to_f32() * 184.0f32), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.peers[0].handshake.steam_id,
+            }, "Ember", "", srv.collision, mut srv.guid_cache)
+        }
+        assert srv.structures.active_count() == 2u64
+        // The spot each stands on, whatever the ground of the test world did to it.
+        for n in 0u64..2u64 {
+            srv.structures.structures[n].x = x
+            srv.structures.structures[n].y = y
+            srv.structures.structures[n].z = foot + n.to_f32() * 184.0f32 + srv.structures.structures[n].lift
+        }
+        let (low, high) = (srv.structures.structures[0].structure_id, srv.structures.structures[1].structure_id)
+        srv.structures.linked_ids.insert(low, [high].to_vec())
+        srv.structures.linked_ids.insert(high, [low].to_vec())
+        let (pick, _, _) = srv.inventories[ai].add_item(ITEM_STONE_PICK, 1u32, -1i32)
+        let _ = srv.inventories[ai].equip_item(pick)
+        let held = srv.inventories[ai].equipped_item_id
+        assert held == .Some(pick)
+        let guid = srv.structures.structures[1].actor_guid
+        let polls = 10u64
+        let use = [RepPropValue.Object { v: guid }, .Int32 { v: 1400i32 }].to_vec()
+
+        climber.on_controller(one, game, "ServerMultiUse", use.clone())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        climber.listen(one)
+        assert srv.climbs.contains(ai) && srv.actors.mode[ai] == MODE_CLIMBING
+        // At the foot of the lower one, a body's width in front of it.
+        assert std.f32.abs(srv.actors.px[ai] - (x - 45.0f32)) < 0.1f32
+        assert std.f32.abs(srv.actors.pz[ai] - (foot + 88.0f32)) < 0.1f32
+        assert climber.last("AttachToLadder").is_some()
+        let vals = srv.build_char_props(ai, climber.pc, "Ember")
+        assert srv.layout_char.get_by_name(vals, "bIsClimbing") is .Some(.Bool { v: true })
+        assert srv.inventories[ai].equipped_item_id.is_none()
+
+        // Over the top: they come out three half heights over the upper ladder's foot, and are off.
+        climber.on_pawn(one, game, "ServerNetEndClimbingLadder", [RepPropValue.Bool { v: true }, .Vector { v: Vec3.zero() }, .Float { v: 0.0f32 }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        climber.listen(one)
+        assert !srv.climbs.contains(ai) && srv.actors.mode[ai] != MODE_CLIMBING
+        assert std.f32.abs(srv.actors.pz[ai] - (foot + 184.0f32 + 3.0f32 * half_height_in(POSTURE_STANDING))) < 0.1f32
+        assert climber.last("DetachFromLadder").is_some() && climber.last("ClientNetEndClimbingLadder").is_some()
+        assert srv.inventories[ai].equipped_item_id == held
+
+        // A ladder that is gone holds nobody, and one far away is out of reach.
+        srv.actors.px[ai] = x - 90.0f32
+        srv.actors.pz[ai] = foot + 88.0f32
+        let _ = srv.ladder_multi_use(0u64, ai, guid, 1400i32)
+        assert srv.climbs.contains(ai)
+        for n in 0u64..2u64 { srv.structures.structures[n].destroyed = true }
+        srv.step_ladders()
+        assert !srv.climbs.contains(ai)
+        for n in 0u64..2u64 { srv.structures.structures[n].destroyed = false }
+        srv.actors.px[ai] = x - 900.0f32
+        let _ = srv.ladder_multi_use(0u64, ai, guid, 1400i32)
+        assert !srv.climbs.contains(ai)
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

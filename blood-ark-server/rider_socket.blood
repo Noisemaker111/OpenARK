@@ -301,14 +301,14 @@ pub fn load_hit_shapes(roots: ArkMapRoots, dino: str) -> Vec<HitShape> needs { s
     out
 }
 
-/// The share of `delta` travelled from `start` before first touching the capsule.
+/// The share of `delta` a ball `girth` in radius travels from `start` before it first touches the capsule.
 /// @derived UE4.5 line versus FKSphylElem (LineCheck of a segment against a swept sphere)
-priv fn capsule_entry(start: Vec3, delta: Vec3, shape: HitShape) -> Option<f32> {
+priv fn capsule_entry(start: Vec3, delta: Vec3, shape: HitShape, girth: f32) -> Option<f32> {
     let ba = shape.b.sub(shape.a)
     let oa = start.sub(shape.a)
     let baba = ba.len_sq()
     let near = if baba > 0.0f32 { std.f32.min(std.f32.max(oa.dot(ba) / baba, 0.0f32), 1.0f32) } else { 0.0f32 }
-    let r2 = shape.radius * shape.radius
+    let r2 = (shape.radius + girth) * (shape.radius + girth)
     if oa.sub(ba.scale(near)).len_sq() <= r2 { return .Some(0.0f32) }
     let dd = delta.len_sq()
     if dd <= 0.0f32 { return .None }
@@ -336,9 +336,9 @@ priv fn capsule_entry(start: Vec3, delta: Vec3, shape: HitShape) -> Option<f32> 
     if best <= 1.0f32 { .Some(best) } else { .None }
 }
 
-/// The first body a segment touches on a creature standing at `at`, facing `yaw` degrees.
+/// The first body a ball `girth` in radius touches along a segment on a creature standing at `at`, facing `yaw` degrees.
 /// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70), a mesh physics body hit
-pub fn hit_shapes_entry(shapes: Vec<HitShape>, at: Vec3, yaw: f32, start: Vec3, delta: Vec3) -> Option<f32> {
+pub fn hit_shapes_entry(shapes: Vec<HitShape>, at: Vec3, yaw: f32, start: Vec3, delta: Vec3, girth: f32) -> Option<f32> {
     let rad = yaw * (std.f32.PI / 180.0f32)
     let c = std.f32.cos(rad)
     let s = std.f32.sin(rad)
@@ -347,7 +347,7 @@ pub fn hit_shapes_entry(shapes: Vec<HitShape>, at: Vec3, yaw: f32, start: Vec3, 
     let step = Vec3.new(delta.x * c + delta.y * s, delta.y * c - delta.x * s, delta.z)
     let best = 2.0f32
     for i in 0..shapes.len() {
-        if capsule_entry(from, step, shapes[i]) is .Some(t) && t < best { best = t }
+        if capsule_entry(from, step, shapes[i], girth) is .Some(t) && t < best { best = t }
     }
     if best <= 1.0f32 { .Some(best) } else { .None }
 }

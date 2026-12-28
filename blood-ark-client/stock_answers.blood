@@ -234,7 +234,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     let words = names[names.len() - 1u64].ends_with("...")
     let sizes = if words { names.len() - 1u64 } else { asked.len() }
     for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
-    // A last output `heard...` stands for all the answers that follow: as many as ARK gave, or it differs.
+    // A last output `heard...` stands for all the answers that follow.
     if answers.len() != ours.len() {
         s.differ[s.outputs.len() - 1u64] += 1u64
         line.push_str("\tARK gives ${answers.len()} numbers, ours ${ours.len()}")
@@ -287,7 +287,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let head = lines[h].split("\t")
             let function = head[0].replace("# ", "")
             if !function.contains(wanted) { continue }
-            let outputs = head[2].split(" ")
+            // `heard#1 heard#2 ...` are one thing told in as many numbers as it takes: a shorter answer ends in zeros.
+            let columns = head[2].split(" ")
+            let outputs = columns.filter { x => !x.contains("#") || x.ends_with("#1") }.map { x => x.replace("#1", "...") }
             let s = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: Vec.filled(outputs.len(), 0u64), rounded: Vec.filled(outputs.len(), 0u64), differ: Vec.filled(outputs.len(), 0u64), lines: [] }
             let names = head[1].split(" ")
             let asked = 0u64
@@ -301,6 +303,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let .Some(ours) = answer_like_ark(function, tables, n) else { break }
+                if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
                 numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
                 asked += 1u64
@@ -311,7 +314,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             // The game's own files that one question says all there is to say of.
             for i in 0..lines.len() {
                 let c = lines[i].split("\t")
-                if c.len() != 3u64 || c[0] != "= $function" || !answered.contains(c[1]) { continue }
+                if c.len() != 3u64 || c[0] != "%= $function" || !answered.contains(c[1]) { continue }
                 let packages = c[2].split(" ")
                 for k in 0..packages.len() { verdicts.push_str("${packages[k]}\twhole\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n") }
             }
