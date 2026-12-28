@@ -349,3 +349,61 @@ def curves(a, s):
     times = ([0.0], [0.0, 5.0], [-2.0, 0.5, 0.5, 4.0], [0.0, 3.0, 7.5, 12.0, 24.0])
     s.each([(name, t, [mode] * len(t)) for name in (scene, place, rich) for t in times for mode in range(3 if name == rich else 6)]
            + [(name, times[3], modes) for name in (scene, place, rich) for modes in ((0, 1, 2, 1, 0), (2, 1, 0, 2, 1))], ask)
+
+
+@family("weights")
+def weights(a, s):
+    """How much of each animation shows while one slides into another."""
+    tick, state = "FAnimationRuntime::TickBlendWeight", "FAnimNode_StateMachine::GetStateWeight"
+    s.function(tick, "seconds wanted weight left", "weight left")
+
+    def step(q):
+        weight, left = floats(a, q[2]), floats(a, q[3])
+        a.call(tick, q[0], q[1], weight, left)
+        s.add(tick, "step", list(q), read_floats(a, weight, 1) + read_floats(a, left, 1))
+    s.each([(seconds, wanted, weight, left) for seconds in (1 / 144, 1 / 60, 0.1, 0.5) for wanted in (0.0, 0.35, 1.0) for weight in (0.0, 0.2, 0.5, 0.99, 1.0)
+            for left in (0.0, 0.004, 0.15, 0.4)], step)
+
+    # Up to three slides at once, each from one of four states to another, with how far it is.
+    s.function(state, "state now from1 to1 part1 from2 to2 part2 from3 to3 part3", "weight")
+    entry, machine = "FAnimationActiveTransitionEntry", "FAnimNode_StateMachine"
+
+    def show(q):
+        now, slides = q
+        size = a.layouts.size(entry)
+        block = a.alloc(size * 3, entry)
+        for k, (from_, to, part) in enumerate(slides):
+            for field, value in (("PreviousState", from_), ("NextState", to), ("Alpha", part)):
+                a.set(block + size * k, entry, field, value)
+        at = a.alloc(a.layouts.size(machine), machine)
+        a.set(at, machine, "CurrentState", now)
+        a.set(at, machine, "ActiveTransitionArray", struct.pack("<Qii", block, len(slides), 3))
+        # A slide that is not there is -1.
+        shown = [float(v) for k in range(3) for v in (slides[k] if k < len(slides) else (-1, -1, 0.0))]
+        for which in range(4):
+            s.add(state, "graph", [float(which), float(now), *shown], [a.call(state, at, which, returns="float")])
+    slides = [[], [(0, 1, 0.0)], [(0, 1, 0.3)], [(1, 0, 1.0)], [(2, 2, 0.4)], [(0, 1, 0.8), (1, 2, 0.25)], [(0, 1, 0.5), (1, 0, 0.5)], [(3, 1, 0.9), (1, 2, 0.6), (2, 3, 0.1)],
+              [(0, 1, 0.7), (1, 0, 0.35), (0, 1, 0.05)], [(0, 1, 1.0), (1, 2, 1.0), (2, 3, 1.0)]]
+    s.each([(k[-1][1] if k else 2, k) for k in slides], show)
+
+
+@family("shadows")
+def shadows(a, s):
+    """The ball each of the sun's shadow maps covers, of the view between two depths: its size is how fine the shadow is."""
+    name, view, sun = "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange", "FSceneView", "FDirectionalLightSceneProxy"
+    s.function(name, "near far fov width height", "depth radius")
+
+    def ask(q):
+        near, far, (across, wide, high) = q
+        sx = 1 / math.tan(math.radians(across) / 2)
+        at = a.alloc(a.layouts.size(view), view)
+        matrices = at + a.layouts.field(view, "ShadowViewMatrices")[0]
+        for field, m in (("ProjMatrix", [sx, 0, 0, 0, 0, sx * wide / high, 0, 0, 0, 0, 0, 1, 0, 0, 10, 0]), ("ViewMatrix", [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])):
+            a.set(matrices, "FViewMatrices", field, struct.pack("<16f", *m))
+        light, out = a.alloc(a.layouts.size(sun), sun), a.alloc(16)
+        a.write(light + a.layouts.field(sun, "WorldToLight")[0], struct.pack("<16f", 0.6, 0, 0.8, 0, 0, 1, 0, 0, -0.8, 0, 0.6, 0, 0, 0, 0, 1))
+        a.call(name, light, out, at, floats(a, 0.0, 0.0, 0.0), near, far, 0)
+        x, _, _, radius = read_floats(a, out, 4)
+        s.add(name, "slice", [near, far, across, float(wide), float(high)], [x, radius])
+    s.each([(near, far, screen) for near, far in ((10.0, 300.0), (10.0, 1500.0), (800.0, 2400.0), (2300.0, 9500.0), (9000.0, 26000.0), (25000.0, 30000.0), (26000.0, 52000.0))
+            for screen in ((90.0, 1920, 1080), (70.0, 2560, 1440), (110.0, 3440, 1440), (100.0, 1280, 1024), (40.0, 1920, 1080))], ask)
