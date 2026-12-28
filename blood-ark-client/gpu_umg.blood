@@ -92,7 +92,7 @@ priv fn umg_compile_gsc_ps(gsc: str, name: str, entry: str) -> u64 needs { std.s
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     wgpu_create_shader_str(wgsl)
 }
 
@@ -130,7 +130,7 @@ pub fn gpu_umg_init(mut u: GpuUmgState, skip_ui: bool) needs { std.sys.Env, std.
             samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_umg_panel_bg",
             use_explicit_bindings: false, preserve_cb_layout: true,
         }
-        if dxbc_to_wgsl(dx.view_of(), bm) is .Some((wgsl, _info)) {
+        if dxbc_to_wgsl_cached(dx.view_of(), bm) is .Some(wgsl) {
             u.mod_pba = wgpu_create_shader_str(wgsl)
         }
     }

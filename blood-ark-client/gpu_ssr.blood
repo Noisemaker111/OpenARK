@@ -124,7 +124,7 @@ pub fn gpu_ssr_init() -> GpuSsrState needs { std.sys.Env, std.sys.Fs, WgpuFfi, A
             samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_ssr_dxbc",
             use_explicit_bindings: false, preserve_cb_layout: false,
         }
-        if dxbc_to_wgsl(dx.view_of(), bm) is .Some((wgsl, _info)) {
+        if dxbc_to_wgsl_cached(dx.view_of(), bm) is .Some(wgsl) {
             st.ssr_shader = wgpu_create_shader_str(wgsl)
             if st.ssr_shader != 0u64 {
                 let sbgl = std.bytes.Bytes.with_capacity(18u64 * 24u64)
