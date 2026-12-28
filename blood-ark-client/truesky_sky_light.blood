@@ -27,7 +27,7 @@ priv fn ts_scale(a: TsFloat4, s: f32) -> TsFloat4 { ts_f4(a.x * s, a.y * s, a.z 
 
 /// Exponential that is exactly zero below -10.
 /// @derived SimulSky_MD.dll FUN_18002eb50
-priv fn ts_exp_cut(v: f32) -> f32 { if v < -10.0f32 { 0.0f32 } else { std.f32.exp(v) } }
+fn ts_exp_cut(v: f32) -> f32 { if v < -10.0f32 { 0.0f32 } else { std.f32.exp(v) } }
 
 /// Exponential with its argument held to -10..10.
 /// @derived SimulSky_MD.dll simul::sky::Exp
@@ -121,14 +121,14 @@ priv fn ts_densities(air: TsSkyAir, t: TsLightTables, km: f32) -> (f32, f32) {
 }
 
 /// @derived SimulSky_MD.dll BaseSky::GetHazeFactorAtAltitude
-priv fn ts_haze_at(air: TsSkyAir, km: f32) -> f32 {
+fn ts_haze_at(air: TsSkyAir, km: f32) -> f32 {
     let at = if km < air.haze_base_km { air.haze_base_km } else { km }
     let v = ts_exp_cut((air.haze_base_km - at) / air.haze_scale_km)
     if v <= 1.0f32 { v } else { 1.0f32 }
 }
 
 /// @derived SimulSky_MD.dll Sky::GetHazeOpticalLength
-priv fn ts_haze_length(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
+fn ts_haze_length(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
     let planet = air.atmosphere.planet_km
     let scale = air.haze_scale_km
     let r = planet + (km - air.haze_base_km)
@@ -178,7 +178,7 @@ priv fn ts_moonlight(air: TsSkyAir, t: TsLightTables, km: f32) -> TsFloat4 {
 }
 
 /// @derived SimulSky_MD.dll BaseSky::GetDistanceToAltitude
-priv fn ts_to_space(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
+fn ts_to_space(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
     let planet = air.atmosphere.planet_km
     let r = planet + km
     let b = r * -2.0f32 * std.f32.cos(elevation + 1.5707964f32)
@@ -192,7 +192,7 @@ priv fn ts_to_space(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
 
 /// The overcast averaged over the altitudes between `from` and `to`.
 /// @derived SimulSky_MD.dll BaseSky::GetOvercastAtAltitudeRange
-priv fn ts_overcast_between(air: TsSkyAir, from: f32, to: f32) -> f32 {
+fn ts_overcast_between(air: TsSkyAir, from: f32, to: f32) -> f32 {
     let base = air.overcast_base_km
     let height = air.overcast_height_km
     let low = if from <= to { from } else { to }
@@ -281,7 +281,7 @@ priv fn ts_integrate_single(air: TsSkyAir, t: TsLightTables, km: f32, elevation:
 
 /// How bright scattering is at `cosine` to the light when `share` of it is haze.
 /// @derived SimulSky_MD.dll Sky::GetInscatterAngularMultiplier, Sky::HenyeyGreenstein
-priv fn ts_angular(air: TsSkyAir, cosine: f32, share: f32) -> TsFloat4 {
+fn ts_angular(air: TsSkyAir, cosine: f32, share: f32) -> TsFloat4 {
     let g = air.eccentricity
     let hg = (1.0f32 - g * g) / (std.f32.pow((g * g + 1.0f32) - g * 2.0f32 * cosine, 1.5f32) * 12.566371f32)
     let haze = ts_scale(air.mie, share)

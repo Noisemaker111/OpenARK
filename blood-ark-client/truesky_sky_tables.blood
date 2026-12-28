@@ -65,7 +65,7 @@ pub fn ts_temperature_k(a: TsAtmosphere, km: f32) -> f32 {
 pub fn ts_ozone(a: TsAtmosphere, km: f32) -> f32 {
     let layer = (km - a.ozone_km) / 5.0f32
     let ground = km / 2.0f32
-    0.1f32 + (1.0f32 - 0.1f32) * std.f32.exp(-layer * layer) + std.f32.exp(-ground * ground) * 0.2f32
+    0.1f32 + (1.0f32 - 0.1f32) * ts_exp_cut(-layer * layer) + ts_exp_cut(-ground * ground) * 0.2f32
 }
 
 /// `density_texture`: `size` x 1 RGBA32F from the ground to the top of the atmosphere.
