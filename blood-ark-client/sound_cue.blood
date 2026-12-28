@@ -22,6 +22,9 @@ pub struct SoundTurn {
     pub w: f32 = 1.0f32
 }
 
+/// Every kind, in the order the files and questions number them.
+priv const SOUND_NODE_KINDS: [SoundNodeKind; 17] = [.WavePlayer, .Modulator, .Random, .Mixer, .Delay, .Looping, .Concatenator, .Enveloper, .Attenuation, .ModulatorContinuous, .ParamCrossFade, .DistanceCrossFade, .Doppler, .LocalPlayer, .Branch, .VehicleEngine, .Oscillator]
+
 /// How a sound gets quieter and duller with distance.
 /// @derived ShooterGame.pdb FAttenuationSettings
 @derive(Copy, Eq)
@@ -414,8 +417,11 @@ priv fn SoundFade.volume_at(f: SoundFade, d: f32) -> f32 {
 @overflow(wrap)
 @budget(max_heap_allocs: 0)
 priv fn sound_place(parent: u64, child: u64, index: u64) -> u64 {
-    // A number of its own for each node, where ARK has the node's address.
-    (parent << (index & 63u64)) ^ ((child + 1u64) * 0x9e3779b97f4a7c15u64)
+    // A number of its own for each node, where ARK has the node's address: scrambled, or two places could come out the same.
+    let own = (child + 1u64) * 0x9e3779b97f4a7c15u64
+    own = (own ^ (own >> 30u64)) * 0xbf58476d1ce4e5b9u64
+    own = (own ^ (own >> 27u64)) * 0x94d049bb133111ebu64
+    (parent << (index & 63u64)) ^ own ^ (own >> 31u64)
 }
 
 /// The memory of the node at `place`, a new one the first time.
