@@ -147,7 +147,7 @@ priv fn ArkServer.is_female_survivor(srv: ArkServer, pi: u64) -> bool {
 
 /// One changed property of a survivor, sent to everyone who has them, themselves included.
 /// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
-priv fn ArkServer.multicast_survivor_value(mut srv: ArkServer, survivor: NetworkGuid, name: str, value: Vec<u8>) {
+fn ArkServer.multicast_survivor_value(mut srv: ArkServer, survivor: NetworkGuid, name: str, value: Vec<u8>) {
     for q in 0..srv.peers.len() {
         if srv.peers[q].blood_compat || srv.peers[q].handshake.state != .Joined { continue }
         let has = srv.peers[q].char_guid == survivor || (for k in 0..srv.peers[q].view.pawns.len() {

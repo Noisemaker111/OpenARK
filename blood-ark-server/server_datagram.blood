@@ -363,7 +363,7 @@ fn ArkServer.process_ue_datagram(
                                         }
                                     }
                                 }
-                            } else if rpc.function_name == "ServerJumpOutOfWater" || srv.handle_stance_rpc(pi, rpc.clone()) { // moves carry the hop
+                            } else if rpc.function_name == "ServerJumpOutOfWater" || srv.handle_stance_rpc(pi, rpc.clone()) || srv.handle_hexagon_rpc(pi, rpc) { // moves carry the hop
                                 continue
                             } else if rpc.function_name == "ServerClearSwitchingWeapon" {
                                 srv.total_gameplay_rpcs += 1u64

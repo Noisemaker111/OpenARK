@@ -185,6 +185,7 @@ pub struct ArkServer {
     pub fallen_sleepers: Vec<FallenSleeper>
     pub explorer_notes: ExplorerNoteState
     pub join_gifts: JoinGifts
+    pub hexagon_store: HexagonStore
     pub day_number: i32
     pub day_time_secs: f32
     /// World time of the last save, 0 before the first.
@@ -514,6 +515,7 @@ pub fn ArkServer.new(
         fallen_sleepers: Vec.new<FallenSleeper>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
+        hexagon_store: HexagonStore.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         last_save_time: 0.0,
