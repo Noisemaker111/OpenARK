@@ -52,10 +52,10 @@ fn AskedContent.answer_rules(mut c: AskedContent, function: str, q: StockAnswer)
         }
         if function == "UPrimalGameData::GetItemQualityIndex" { return [item_quality_index(answer_f32(q.inputs[0])).to_f32()] }
         if function == "UPrimalGameData::GetPlayerLevelEngramPoints" {
-            let at = answer_int(q.inputs[0])
+            let at = answer_int(q.inputs[0]).to_u64()
             return [if at < c.engrams.book.level_points.len() { c.engrams.book.level_points[at].to_f32() } else { -1.0f32 }]
         }
-        let kind = answer_int(q.inputs[0])
+        let kind = answer_int(q.inputs[0]).to_u64()
         return [if kind < c.engrams.book.ramps.len() { listed_or(c.engrams.book.ramps[kind], answer_int(q.inputs[1]).to_i32()) } else { -1.0f32 }]
     }
     c.open_rules(q.subject)
@@ -74,7 +74,7 @@ fn AskedContent.answer_rules(mut c: AskedContent, function: str, q: StockAnswer)
         return [after.x, after.y, after.z]
     }
     if function.starts_with("APrimalStructureItemContainer_SupplyCrate::") {
-        let .Some(r) = read_crate_rules(c.roots, q.subject) else { return [-1.0f32] }
+        let .Some(r) = read_crate_rules(c.roots, q.subject.clone()) else { return [-1.0f32] }
         if function == "APrimalStructureItemContainer_SupplyCrate::CanOpen" { return [one_if(level_within(answer_int(q.inputs[0]).to_i32(), r.min_level, r.max_level))] }
         if function == "APrimalStructureItemContainer_SupplyCrate::StartLosingHealth" { return [r.wear.every] }
         // Its first loss, of a crate as strong as the question's.
@@ -95,7 +95,7 @@ fn AskedContent.answer_rules(mut c: AskedContent, function: str, q: StockAnswer)
     if function == "UCharacterMovementComponent::SetDefaultMovementMode" { return [starts_moving(c.ruled.moves).to_f32()] }
     if function == "APrimalCharacter::CanJumpInternal_Implementation" { return [one_if(born_to_jump(c.ruled.own, c.ruled.moves))] }
     if function == "APrimalCharacter::CanIgnoreImmobilizationTrap" {
-        let trap = c.book.find(c.roots, TRAPS_ASKED[answer_int(q.inputs[0])])
+        let trap = c.book.find(c.roots, TRAPS_ASKED[answer_int(q.inputs[0]).to_u64()])
         let (shrugs, forces) = born_to_shrug_off(c.ruled.own, c.book.classes[trap])
         return [one_if(shrugs), one_if(forces)]
     }
