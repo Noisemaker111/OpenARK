@@ -26,9 +26,10 @@ pub fn gpu_light_fn_empty() -> GpuLightFn {
     }
 }
 
+/// @derived FLightFunctionPS::SetParameters (ShooterGame.pdb)
 priv const LF_CB_VEC4S: [u64; 5] = [12u64, 53u64, 4u64, 1u64, 7u64]
 
-/// The pixel shader of `LF_Caustics` and the parameters `LF_Caustics_Inst` gives it, both read
+/// The pixel shader and the parameters of `LF_Caustics_Inst`, both read
 /// from the island's cooked map, which holds them.
 /// @derived UMaterial LF_Caustics, UMaterialInstanceConstant LF_Caustics_Inst (SeekFree theisland.umap)
 priv fn lf_load_material(seekfree_root: str) -> (Vec<u8>, Vec<MicParameter>) needs { std.sys.Fs } {
@@ -43,11 +44,11 @@ priv fn lf_load_material(seekfree_root: str) -> (Vec<u8>, Vec<MicParameter>) nee
     match move opened {
         .Some((fd, pkg, _file_size)) => {
             defer std.sys.Fs.close_quiet(move fd)
+            // The instance has its own static-permutation resource, so stock runs the shaders
+            // cooked into `LF_Caustics_Inst`, not the parent material's.
             for ei in 0..pkg.exports.len() {
                 let ex = pkg.exports[ei]
-                let is_mat = str_eq_nocase(ex.object_name, "LF_Caustics")
-                let is_inst = str_eq_nocase(ex.object_name, "LF_Caustics_Inst")
-                if !is_mat && !is_inst { continue }
+                if !str_eq_nocase(ex.object_name, "LF_Caustics_Inst") { continue }
                 let raw: Option<Vec<u8>> = try {
                     .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
                 } catch {
@@ -55,11 +56,8 @@ priv fn lf_load_material(seekfree_root: str) -> (Vec<u8>, Vec<MicParameter>) nee
                 }
                 let .Some(d) = raw else { continue }
                 let dv = d.view_of()
-                if is_inst {
-                    let got = mic_parameters(pkg, dv)
-                    for i in 0u64..got.len() { params.push(got[i].clone()) }
-                    continue
-                }
+                let got = mic_parameters(pkg, dv)
+                for i in 0u64..got.len() { params.push(got[i].clone()) }
                 let at = 0u64
                 while at + 32u64 <= dv.len() && code.is_empty() {
                     let .Some(total) = dxbc_container_len_at(dv, at) else { at += 1u64; continue }
@@ -79,6 +77,7 @@ priv fn lf_load_material(seekfree_root: str) -> (Vec<u8>, Vec<MicParameter>) nee
     (move code, move params)
 }
 
+/// @derived FLightFunctionPS::SetParameters (ShooterGame.pdb)
 priv fn lf_scalar(params: Vec<MicParameter>, name: str) -> f32 {
     for i in 0u64..params.len() {
         if !params[i].is_vector && str_eq_nocase(params[i].name, name) { return params[i].r }
@@ -86,13 +85,15 @@ priv fn lf_scalar(params: Vec<MicParameter>, name: str) -> f32 {
     0.0f32
 }
 
-priv fn lf_texture(path: str) -> u64 needs { std.sys.Fs, WgpuFfi } {
+/// `srgb` follows the texture's cooked `SRGB` flag, which is on unless the asset turns it off.
+/// @derived UTexture2D::UpdateResource (ShooterGame.pdb)
+priv fn lf_texture(path: str, srgb: bool) -> u64 needs { std.sys.Fs, WgpuFfi } {
     let raw: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
     let .Some(bytes) = raw else { return 0u64 }
     let .Ok(tex) = try decode_texture2d_raw(bytes.view_of(), 2048u64) else { return 0u64 }
     let t = prepare_gpu_tex_for_cache(tex, WgpuFfi.has_bc() != 0u32)
-    let (_tex, view, _srgb) = gpu_tex_create_2d(t.fmt_code, t.width, t.height, t.bytes.view_of(), false, false)
-    view
+    let (_tex, view, srgb_view) = gpu_tex_create_2d(t.fmt_code, t.width, t.height, t.bytes.view_of(), false, srgb)
+    if srgb { srgb_view } else { view }
 }
 
 /// Builds the light-function pipeline, textures and constants and hands them to the renderer.
@@ -172,9 +173,9 @@ pub fn gpu_light_fn_init() needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost
     let _ = wgpu_write_f32s(st.cbs[4u64], cb4.view_of())
 
     let content = "$root/ShooterGame/Content"
-    st.views[0u64] = lf_texture("$content/PrimalEarth/Effects/Textures/Water/T_Caustics.uasset")
-    st.views[1u64] = lf_texture("$content/Effects/Textures/Noise/T_HeatTile3_N.uasset")
-    st.views[2u64] = lf_texture("$content/PrimalEarth/Environment/Water/CausticsMask_2k.uasset")
+    st.views[0u64] = lf_texture("$content/PrimalEarth/Effects/Textures/Water/T_Caustics.uasset", true)
+    st.views[1u64] = lf_texture("$content/Effects/Textures/Noise/T_HeatTile3_N.uasset", false)
+    st.views[2u64] = lf_texture("$content/PrimalEarth/Environment/Water/CausticsMask_2k.uasset", false)
     st.samps[0u64] = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
     st.samps[1u64] = st.samps[0u64]
     st.samps[2u64] = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
