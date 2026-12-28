@@ -152,8 +152,10 @@ unsafe extern "system" fn refresh_bones_detour(this: *mut c_void, tick_fn: *mut 
 
     // The held Dino Book mid-act is posed by its own keyframes; any other mesh costs one load.
     let book_act = crate::spell_book::held_mesh::act_for(this);
-    // Fast idle exit: ONE relaxed atomic load when disabled or no cast/discover is running!
-    if book_act.is_none() && !super::is_active() {
+    // The open map is held by the same arms, unless a book is in them.
+    let map = book_act.is_none() && crate::map::held::holds(this);
+    // Fast idle exit: a relaxed atomic load each for the map and for a running cast or discovery.
+    if book_act.is_none() && !map && !super::is_active() {
         return;
     }
     let Some(comp) = GamePtr::<c_void>::from_ptr(this) else { return };
@@ -194,6 +196,7 @@ unsafe extern "system" fn refresh_bones_detour(this: *mut c_void, tick_fn: *mut 
     let local_slice = unsafe { core::slice::from_raw_parts_mut(local_ptr.as_mut_ptr(), n) };
     let modified = match book_act {
         Some(act) => dino_motion::spell_book::pose_held_book(&cached.skel, &cached.rig, &cached.ref_cs, local_slice, act),
+        None if map => crate::map::held::pose_arms(&cached.skel, &cached.rig, &cached.ref_cs, local_slice),
         None => super::apply_to_survivor_atoms(
             owner_id,
             super::is_local_owner(owner_id),

@@ -121,6 +121,7 @@
             is_admin: true,
             inspect_rt_res: 0,
             known_notes: &HashSet::new(),
+            held: None,
             force_map_tile_tex: None,
         };
 
@@ -142,6 +143,43 @@
         assert!(ui.player_menu.open);
         assert_eq!(ui.player_menu.target.as_ref().unwrap().name, "Sam");
         assert!(wps.is_empty());
+    }
+
+    /// Held at an angle, the map is still used by what is seen: a click on a bed's mark on screen is
+    /// a click on the bed, and the cursor is drawn where the mouse is.
+    #[test]
+    fn a_click_on_the_held_sheet_lands_on_the_bed_seen_there() {
+        use ::ark_ui::paper_map::held::Held;
+        let mut ui = MapUiState { full_open: true, interactive: true, ..Default::default() };
+        let (snap, cfg, atlas) = (WorldHudSnapshot::default(), MapSettings::default(), crate::map::atlas::builtin_fallback_atlas("TheIsland"));
+        let beds = [MapBedPin { bed_id: 1, name: "Base".into(), world: [220_000.0, -260_000.0, 100.0], cooldown_s: 0.0, is_sleeping_bag: false, allowed: true }];
+        let flat = ui.sheet_rect([1920.0, 1080.0], &cfg);
+        let held = Held::new(flat, [[290.0, 120.0], [1630.0, 120.0], [1750.0, 1030.0], [170.0, 1030.0]], None, vec![]).unwrap();
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.cursor = held.to_paper(700.0, 300.0);
+        let extras = MapDrawExtras { beds: &beds, held: Some(&held), ..Default::default() };
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        let Some(crate::hud::draw_cmd::DrawCmd::Triangle { tris, .. }) = list.cmds.last() else { panic!("the cursor is drawn last") };
+        assert!((tris[1][0].x - 700.0).abs() < 1.5 && (tris[1][0].y - 300.0).abs() < 1.5, "{:?}", tris[1][0]);
+
+        let [u, v] = snap.gps.world_to_uv(220_000.0, -260_000.0);
+        let [x, y] = uv_to_fullmap_screen(u, v, ui.last_viewport);
+        let seen = held.to_screen(x, y);
+        assert!((seen[0] - x).hypot(seen[1] - y) > 5.0, "the held sheet is not where it was drawn");
+        let mut ev = UiEvent::LeftDown { x: seen[0], y: seen[1], shift: false };
+        let [ex, ey] = ev.position_mut().unwrap();
+        [*ex, *ey] = held.to_paper(*ex, *ey);
+        ui.handle_event(ev, &snap, &atlas, &mut Vec::new(), &mut Vec::new(), &beds, &[]);
+        assert!(ui.bed_modal.is_open());
+        ui.close_full_map();
+
+        // Going down it is drawn, and takes no clicks.
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(list.cmds.len() > 20 && ui.hit_boxes.is_empty() && !ui.is_cursor_active());
+        let mut away = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut away, &snap, &cfg, &atlas, &[], &[], &[], &[], &MapDrawExtras::default(), &|_| false);
+        assert!(away.cmds.len() < list.cmds.len());
     }
 
     #[test]

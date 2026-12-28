@@ -98,7 +98,8 @@ pub fn draw_suicide_modal(
         return None;
     }
     // Authentic `ConfirmationDialogGeneric` scrim
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x000000, 0.30));
+    // Past the edges of the screen: on the held map it lies at an angle.
+    list.fill_rect(-0.5 * list.clip_x, -0.5 * list.clip_y, 2.0 * list.clip_x, 2.0 * list.clip_y, Color::hex(0x000000, 0.30));
 
     let w = 456.0;
     let h = 210.0;
@@ -445,7 +446,8 @@ pub fn draw_bed_wake_modal_with_mode(
 ) -> Option<BedWakeModalHit> {
     let bed = state.target.as_ref()?;
 
-    list.fill_rect(0.0, 0.0, list.clip_x, list.clip_y, Color::hex(0x000000, 0.30));
+    // Past the edges of the screen: on the held map it lies at an angle.
+    list.fill_rect(-0.5 * list.clip_x, -0.5 * list.clip_y, 2.0 * list.clip_x, 2.0 * list.clip_y, Color::hex(0x000000, 0.30));
 
     let w = 432.0;
     let h = 204.0;
