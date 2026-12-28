@@ -1,21 +1,21 @@
 {
   "product": "OpenARK server",
-  "matched": 713,
+  "matched": 726,
   "total": 811,
   "parts": [
     {
       "name": "answers",
-      "matched": 127,
+      "matched": 129,
       "total": 141
     },
     {
       "name": "every",
-      "matched": 1,
+      "matched": 14,
       "total": 15
     },
     {
       "name": "joining",
-      "matched": 12,
+      "matched": 14,
       "total": 17
     },
     {
@@ -30,7 +30,7 @@
     },
     {
       "name": "sends",
-      "matched": 11,
+      "matched": 10,
       "total": 15
     },
     {
@@ -40,7 +40,7 @@
     },
     {
       "name": "state",
-      "matched": 435,
+      "matched": 432,
       "total": 478
     },
     {
@@ -2207,51 +2207,6 @@
   ],
   "missing": [
     {
-      "ids": [
-        "answers ServerActorCloseRemoteInventory (tame)",
-        "answers ServerActorViewRemoteInventory (tame)",
-        "answers ServerAddItemToSlot (building)",
-        "answers ServerFireProjectile (building)",
-        "answers ServerGiveDefaultWeapon (tame)",
-        "answers ServerMultiUse (tame)",
-        "answers ServerRequestInventoryUseItem (tame)",
-        "answers ServerSetViewingInventory (tame)",
-        "answers ServerStartFire (building)",
-        "answers ServerStartReload (building)",
-        "answers ServerStopAltFire (tame)",
-        "answers ServerStopFire (building)",
-        "answers ServerStopFire (tame)",
-        "answers ServerTransferToRemoteInventory (tame)",
-        "every request reaches its target (building)",
-        "every request reaches its target (crafting)",
-        "every request reaches its target (crossbow)",
-        "every request reaches its target (mods)",
-        "every request reaches its target (rejoin)",
-        "every request reaches its target (rejoin-after)",
-        "every request reaches its target (save)",
-        "every request reaches its target (save-after)",
-        "every request reaches its target (station)",
-        "every request reaches its target (stay)",
-        "every request reaches its target (storage)",
-        "every request reaches its target (tame)",
-        "every request reaches its target (tribe)",
-        "every request reaches its target (walk)",
-        "joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems",
-        "joining PlayerPawnTest_Male_C.NetDidLand",
-        "sends nothing unreadable (rejoin)",
-        "sends nothing unreadable (save)",
-        "sends nothing unreadable (tribe)",
-        "shows Turtle_Character_BP_C",
-        "shows no creature stock never shows (crossbow)",
-        "shows no creature stock never shows (tribe)",
-        "shows no creature stock never shows (walk)",
-        "state ShooterGameState.NumTamedDinos",
-        "state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1"
-      ],
-      "tracing": true,
-      "job": "server"
-    },
-    {
       "commit": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
       "pr": 587,
       "broken": true,
@@ -2273,6 +2228,38 @@
         "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
       ],
       "job": "game-files"
+    },
+    {
+      "ids": [
+        "answers ServerActorCloseRemoteInventory (tame)",
+        "answers ServerActorViewRemoteInventory (tame)",
+        "answers ServerCraftItem (station)",
+        "answers ServerGiveDefaultWeapon (tame)",
+        "answers ServerMultiUse (tame)",
+        "answers ServerRequestInventoryUseItem (tame)",
+        "answers ServerSetViewingInventory (tame)",
+        "answers ServerStopAltFire (tame)",
+        "answers ServerStopFire (tame)",
+        "answers ServerTransferFromRemoteInventory (station)",
+        "answers ServerTransferToRemoteInventory (station)",
+        "answers ServerTransferToRemoteInventory (tame)",
+        "every request reaches its target (tame)",
+        "sends nothing unreadable (rejoin)",
+        "sends nothing unreadable (rejoin-after)",
+        "sends nothing unreadable (save)",
+        "sends nothing unreadable (tribe)",
+        "shows Turtle_Character_BP_C",
+        "shows no creature stock never shows (crossbow)",
+        "shows no creature stock never shows (tribe)",
+        "shows no creature stock never shows (walk)",
+        "state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1",
+        "state PlayerPawnTest_Male_C.ReplicatedWeight",
+        "state PlayerPawnTest_Male_C/PlayerCharacterStatus.CurrentStatusStates",
+        "state ShooterGameState.NumTamedDinos",
+        "state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1"
+      ],
+      "tracing": true,
+      "job": "server"
     }
   ],
   "judged": {
@@ -2281,6 +2268,6 @@
     "rust": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6",
     "game-files": "4647cc4ae713bc863cdccaecde0b0b4e59f022d6"
   },
-  "commit": "5ba513d198e421eda2016ec899baa29074e84261",
-  "at": "2026-12-28T11:28:50.531Z"
+  "commit": "e89d58a34b8b701fd2a7227eed84be15b8d1e53d",
+  "at": "2026-12-28T11:28:58.865Z"
 }
