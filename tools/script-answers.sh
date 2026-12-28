@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Runs every script of ARK's list in ARK's own interpreter and in ours, from the same start on the same inputs, and says of
 # each whether all it does is the same (docs/script-answers.md):
-#   bash tools/script-answers.sh                       all of them: 20 minutes on 4 cores
-#   bash tools/script-answers.sh Dodo_Character_BP     the classes with this in their path
-#   bash tools/script-answers.sh "moving bodies"       every animation blueprint, with what only a player's own game runs
-#   bash tools/script-answers.sh --share 3 10          one part of 10, as GitHub does it (.github/workflows/scripts.yml)
-#   bash tools/script-answers.sh --ours                only our half again, on what ARK's half wrote last time
+#   bash tools/script-answers.sh                               all of them: 20 minutes on 4 cores
+#   bash tools/script-answers.sh Dodo_Character_BP             the classes with this in their path
+#   bash tools/script-answers.sh "moving bodies"               every animation blueprint, with what only a player's own game runs
+#   bash tools/script-answers.sh --share 3 20                  one part of 20 (legacy full run)
+#   bash tools/script-answers.sh --plan <folder> [all]         what the whole run on GitHub must ask (.github/workflows/scripts.yml)
+#   bash tools/script-answers.sh --part 3 <folder>             one part of that plan: only ARK's half, into the folder
+#   bash tools/script-answers.sh --kept <folder> [since] [all] our half on what changed since `since` (or all) + kept ARK answers
+#   bash tools/script-answers.sh --ours                        only our half again, on what ARK's half wrote last time
 # Verdicts go to stock-answers/script-verdicts.tsv; what differs, by the native function a fix would be in, is printed.
 # It starts no game: ARK's program runs in an emulator. What it lacks of ARK's files comes from the free server on Steam.
 set -euo pipefail
@@ -13,13 +16,58 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
 out=$cache/script-runs
-one=0 of=1 part="" ask=1
+one=0 of=1 part="" ask=1 plan="" kept="" number="" since="" all=""
 case "${1:-}" in
   --share) one=$2 of=$3 ;;
+  --plan) plan=$(realpath -m "$2") all=${3:-} ;;
+  --part) number=$2 folder=$(realpath "$3") ;;
+  --kept) kept=$(realpath "$2") since=${3:-} all=${4:-} ask="" ;;
   --ours) ask="" ;;
   *) part=${1:-} ;;
 esac
 mkdir -p "$cache/bin" "$out"
+
+want=$(mktemp)
+trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
+downloader() {
+  [ ! -x "$cache/steam/DepotDownloader" ] || return 0
+  mkdir -p "$cache/steam"
+  curl -fsSL --retry 6 --retry-all-errors -o "$cache/steam.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+  echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $cache/steam.zip" | sha256sum -c --quiet -
+  python3 -I -m zipfile -e "$cache/steam.zip" "$cache/steam"
+  chmod +x "$cache/steam/DepotDownloader"
+}
+steam() { # <windows|linux> <folder>: the files $want lists
+  (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
+}
+mod_ids=$(sed -nE 's/.*ARK_MODS:-([0-9 ]+)\}.*/\1/p' tools/runner-content.sh)
+workshop() { # the Workshop mods our server runs, as it installs them, into <folder>
+  local mods=$1 id waits=""
+  mkdir -p "$mods"
+  for id in $mod_ids; do
+    [ ! -e "$mods/$id/mod.info" ] || continue
+    { for try in 1 2 3; do (cd "$cache/steam" && ./DepotDownloader -app 346110 -pubfile "$id" -dir "$cache/mod-$id") >"$cache/mod-$id.log" 2>&1 && break; done
+      bun tools/workshop-unpack.ts "$cache/mod-$id" "$mods" "$id" || { tail -5 "$cache/mod-$id.log"; exit 1; }
+      rm -rf "$cache/mod-$id" "$cache/mod-$id.log"; } &
+    waits="$waits $!"
+  done
+  for id in $waits; do wait "$id"; done
+}
+
+if [ -n "$plan" ]; then
+  # Steam says what each of ARK's files hashes to and which version of a mod is out, without sending either.
+  downloader
+  mkdir -p "$plan"
+  rm -rf "$cache/listed"
+  (cd "$cache/steam" && ./DepotDownloader -app 376030 -os linux -dir "$cache/listed" -manifest-only) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
+  mv "$cache"/listed/manifest_376031_*.txt "$plan/manifest.txt"
+  asks=() n=0
+  for id in $mod_ids; do asks+=(--data "publishedfileids[$n]=$id") n=$((n + 1)); done
+  curl -fsSL --retry 6 --retry-all-errors --data "itemcount=$n" "${asks[@]}" https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ |
+    jq -er '.response.publishedfiledetails[] | "\(.publishedfileid) \(.hcontent_file // error("no version"))"' >"$plan/mods.txt"
+  python3 stock-answers/kept_answers.py plan "$plan" "$plan/last.tsv" "$plan/index.tsv" "$plan/manifest.txt" "$plan/mods.txt" $all
+  exit
+fi
 
 # Our own programs: the reader of scripts that is also our interpreter, the reader of cooked files and the one of symbols.
 if [ -z "${BPVM:-}" ]; then
@@ -37,39 +85,23 @@ if ! command -v binary-decompile >/dev/null; then
   (cd "$cache/binary-decompile" && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --release -o "$HOME/.local/bin/binary-decompile" >&2)
 fi
 
+if [ -n "$number" ]; then
+  export ONLY_SCRIPTS=$folder/only.tsv
+  awk -F'\t' -v part="$number" '$1 == part { print $2 "\t" $3 }' "$folder/ask.tsv" >"$ONLY_SCRIPTS"
+fi
 if [ -n "$ask" ]; then
   venv=$cache/venv
   [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
   if [ -z "${ARK_CONTENT:-}" ]; then
     export ARK_DIR=${ARK_DIR:-$cache/server} ARK_CONTENT=$cache/content/ShooterGame/Content
-    want=$(mktemp)
-    trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
-    steam() { # <windows|linux> <folder>: the files $want lists
-      (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
-    }
-    if [ ! -x "$cache/steam/DepotDownloader" ]; then
-      mkdir -p "$cache/steam"
-      curl -fsSL --retry 6 --retry-all-errors -o "$cache/steam.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
-      echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $cache/steam.zip" | sha256sum -c --quiet -
-      python3 -I -m zipfile -e "$cache/steam.zip" "$cache/steam"
-      chmod +x "$cache/steam/DepotDownloader"
-    fi
+    downloader
     if [ ! -e "$ARK_DIR/ShooterGame/Binaries/Win64/ShooterGameServer.pdb" ]; then
       echo 'regex:(?i)^ShooterGame[/\\]Binaries[/\\]Win64[/\\]ShooterGameServer\.(exe|pdb)$' >"$want"
       steam windows "$ARK_DIR"
     fi
-    # The Workshop mods our server runs, as it installs them, when a class of theirs is asked about.
+    # The Workshop mods, when a class of theirs is asked about.
     if "$venv/bin/python" stock-answers/script_questions.py files "$one" "$of" "$part" >"$want" && grep -q '^ShooterGame/Content/Mods/' "$want"; then
-      mods=$ARK_CONTENT/Mods waits=""
-      mkdir -p "$mods"
-      for id in $(sed -nE 's/.*ARK_MODS:-([0-9 ]+)\}.*/\1/p' tools/runner-content.sh); do
-        [ ! -e "$mods/$id/mod.info" ] || continue
-        { for try in 1 2 3; do (cd "$cache/steam" && ./DepotDownloader -app 346110 -pubfile "$id" -dir "$cache/mod-$id") >"$cache/mod-$id.log" 2>&1 && break; done
-          bun tools/workshop-unpack.ts "$cache/mod-$id" "$mods" "$id" || { tail -5 "$cache/mod-$id.log"; exit 1; }
-          rm -rf "$cache/mod-$id" "$cache/mod-$id.log"; } &
-        waits="$waits $!"
-      done
-      for each in $waits; do wait "$each"; done
+      workshop "$ARK_CONTENT/Mods"
     fi
     # A class's file names its parents and the classes its scripts speak of, so each round asks for what the last one named.
     : >"$want.before"
@@ -87,6 +119,63 @@ if [ -n "$ask" ]; then
     asked+=($!)
   done
   for each in "${asked[@]}"; do wait "$each"; done
+fi
+if [ -n "$number" ]; then
+  for k in $(seq 0 $((cores - 1))); do mv "$out/$k.gz" "$folder/part-$number-$k.gz"; done
+  exit
+fi
+if [ -n "$kept" ]; then
+  # ARK's half of every script, on sixteen shelves: what is kept of it is put together with what is new, and ours runs on
+  # what a change since `since` can reach (or all of it when `all` is passed).
+  export kept content=${ARK_CONTENT:-$cache/content/ShooterGame/Content} out
+  python3 stock-answers/kept_answers.py reach "$kept" "$kept/last.tsv" "$since" $all
+  rm -f "$out"/run-*.txt "$out"/need-*.txt "$out"/verdicts-*.tsv "$kept"/index-*.tsv
+  prepare_shelf() {
+    set -euo pipefail
+    local mode old=$out/old-$1.txt now=$out/now-$1.txt
+    mode=$(python3 stock-answers/kept_answers.py touch "$1" "$kept")
+    if [ "$mode" = skip ]; then
+      : >"$out/run-$1.txt"
+      : >"$out/need-$1.txt"
+      return 0
+    fi
+    if [ -e "$kept/$1.xz" ]; then xz -dc "$kept/$1.xz" >"$old"; else : >"$old"; fi
+    if [ "$mode" = write ]; then
+      python3 stock-answers/kept_answers.py shelve "$1" "$kept" "$old" "$out/run-$1.txt" "$out/need-$1.txt" $(find "$kept" -maxdepth 1 -name 'part-*.gz' | sort) >"$now"
+      xz -2 -c "$now" >"$kept/$1.xz.part" && mv "$kept/$1.xz.part" "$kept/$1.xz"
+      rm -f "$now"
+    else
+      python3 stock-answers/kept_answers.py shelve "$1" "$kept" "$old" "$out/run-$1.txt" "$out/need-$1.txt" >/dev/null
+    fi
+    rm -f "$old"
+  }
+  export -f prepare_shelf
+  seq 0 15 | xargs -P "$(nproc)" -I{} bash -c 'prepare_shelf {}'
+  if [ -z "${ARK_CONTENT:-}" ]; then
+    sort -u "$out"/need-*.txt >"$want.before"
+    grep -v '^MODS$' "$want.before" >"$want" || true
+    if [ -s "$want" ] || grep -qx 'MODS' "$want.before"; then
+      downloader
+      here=""
+      if [ -s "$want" ]; then steam linux "$cache/content" & here=$!; fi
+      if grep -qx 'MODS' "$want.before"; then workshop "$content/Mods"; fi
+      [ -z "$here" ] || wait "$here"
+    fi
+  fi
+  run_shelf() {
+    set -euo pipefail
+    if [ -s "$out/run-$1.txt" ]; then
+      "$BPVM" script-answers "$content" "$out/run-$1.txt" >"$out/verdicts-$1.tsv"
+    else
+      : >"$out/verdicts-$1.tsv"
+    fi
+    rm -f "$out/run-$1.txt" "$out/need-$1.txt"
+  }
+  export -f run_shelf
+  seq 0 15 | xargs -P "$(nproc)" -I{} bash -c 'run_shelf {}'
+  python3 stock-answers/kept_answers.py merge "$kept" "$kept/last.tsv" stock-answers/script-verdicts.tsv "$out"/verdicts-*.tsv
+  rm -f "$out"/verdicts-*.tsv "$kept"/part-*.gz
+  exit
 fi
 content=${ARK_CONTENT:-$cache/content/ShooterGame/Content}
 for each in "$out"/*.gz; do
