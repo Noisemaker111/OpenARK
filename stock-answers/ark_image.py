@@ -24,6 +24,8 @@ KEEP = Path(os.environ.get("STOCK_ANSWERS_CACHE", "/var/tmp/stock-answers"))
 BASE = 0x140000000
 HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
+# How many of the functions around it a stop names.
+TOLD_DEEP = 7
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
 # Beside the program: what an instruction names by its distance has to stay within two gigabytes of it.

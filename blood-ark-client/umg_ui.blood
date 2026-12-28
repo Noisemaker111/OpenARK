@@ -967,6 +967,16 @@ pub fn UmgBrush.engine(picture: str, margin: f32, alpha: f32) -> UmgBrush {
     b
 }
 
+/// @derived FCoreStyle::Create (ShooterGame.pdb)
+pub fn UmgBrush.engine_white() -> UmgBrush {
+    let b = UmgBrush.plain()
+    b.resource_path = "/Engine/Slate/Old/White.png"
+    b.resource_name = b.resource_path.clone()
+    b.image_w = 16.0f32
+    b.image_h = 16.0f32
+    b
+}
+
 pub fn UmgBrush.tinted(move b: UmgBrush, c: UmgColor) -> UmgBrush {
     b.tint = c
     b.has_tint = true
@@ -1610,10 +1620,10 @@ priv fn umg_parse_visibility(cls: str, props: UmgProps) -> UmgVisibility {
     if lo.contains("selfhittestinvisible") { return .SelfHitTestInvisible }
     if lo.contains("hittestinvisible") { return .HitTestInvisible }
     // What only shows or only arranges lets the pointer through unless its asset says otherwise.
-    // @derived UTextBlock::UTextBlock, UImage::UImage, UCanvasPanel::UCanvasPanel, UOverlay::UOverlay, UHorizontalBox::UHorizontalBox (ShooterGame.pdb)
+    // @derived UTextBlock::UTextBlock, UImage::UImage, UCanvasPanel::UCanvasPanel, UOverlay::UOverlay, UHorizontalBox::UHorizontalBox, UUserWidget::UUserWidget (ShooterGame.pdb)
     if raw.is_empty() {
         if slate_is_text(cls) || cls == "Image" { return .HitTestInvisible }
-        if umg_is_many(cls) { return .SelfHitTestInvisible }
+        if umg_is_many(cls) || cls.ends_with("_C") { return .SelfHitTestInvisible }
     }
     .Visible
 }

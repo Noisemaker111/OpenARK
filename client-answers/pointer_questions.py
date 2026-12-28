@@ -115,6 +115,8 @@ def fired(ark, s, log):
                 return
         log.append(["?", 0])
     ark.answer("TMulticastScriptDelegate<FWeakObjectPtr>::ProcessMulticastDelegate<UObject>", tell)
+    # A screen that told something while it was made has run the function already, and the processor keeps what it has run.
+    ark.uc.ctl_flush_tb()
 
 
 def events(ark, kind):
@@ -218,7 +220,46 @@ def session(package, most=8):
     return package, {"places": places, "rest": rows[0], "steps": [[*t, f] for t, f in zip(told, rows[1:])]}, time.time() - began
 
 
+def write(asked):
+    """answers/mouse.tsv, of the screens ours draws the same when nothing touches them. A subject is a screen with every place the
+    mouse goes to, one after the other; a step is one move, press or release there."""
+    import reached
+    good, under, drawn, clicks, most = reached.same_screens(), [], {}, [], 16
+    for package, r, _ in sorted(reached.lines_of(asked), key=lambda r: r[0]):
+        if package not in good or "stopped" in r:
+            continue
+        for x, y, path in r["places"]:
+            # One element is two of ARK's, one in the other.
+            path = [n for k, n in enumerate(path) if not k or n != path[k - 1]]
+            assert len(path) <= most, package
+            under.append((package, x, y, path))
+        if not r["steps"]:
+            continue
+        subject = " ".join([package, *(f"{t[1]},{t[2]}" for t in r["steps"][::3])])
+        for k, (what, _, _, _, said, rows) in enumerate(r["steps"]):
+            # One told of the element too is the same event.
+            # One nobody of this screen's own file sent came from a screen within it.
+            said = [("OnClicked" if name == "?" else name, at or -1) for name, at in said if not name.endswith("Object")]
+            clicks.append((subject, k, said))
+            drawn.setdefault(what, []).extend((subject, k, n, row) for n, row in enumerate(rows) if not n or n >= len(r["rest"]) or row != r["rest"][n] or len(rows) != len(r["rest"]))
+    number = q.number_text
+    out = ["# FHittestGrid::GetBubblePath\tx y\t" + " ".join(f"under#{k + 1}" for k in range(most))]
+    out += [f"FHittestGrid::GetBubblePath\t{package}\t{number(float(x))} {number(float(y))}\t{' '.join(map(str, path + [0] * (most - len(path))))}" for package, x, y, path in under]
+    for what, rows in sorted(drawn.items()):
+        out.append(f"# FSlateApplication::{what}\tstep number\t{q.TOLD}")
+        out += [f"FSlateApplication::{what}\t{subject}\t{k} {n}\t{row}" for subject, k, n, row in rows]
+    out.append("# UButton::SlateHandleClicked\tstep\tclicked")
+    out += [f"UButton::SlateHandleClicked\t{subject}\t{k}\t{next((at for name, at in said if name == 'OnClicked'), 0)}" for subject, k, said in clicks]
+    out.append("# SEditableText::OnFocusLost\tstep\tcommitted")
+    out += [f"SEditableText::OnFocusLost\t{subject}\t{k}\t{at}" for subject, k, said in clicks if (at := next((at for name, at in said if name == "OnTextCommitted"), 0))]
+    (q.HERE / "answers/mouse.tsv").write_text("\n".join(out) + "\n")
+    print(len(out), "lines")
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "write":
+        write(Path(sys.argv[2]))
+        sys.exit()
     out = Path(sys.argv[1])
     q.PLACED = q.load_placed()
     q.PLACED.image.TOLD_DEEP = 30

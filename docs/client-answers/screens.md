@@ -41,3 +41,15 @@ say all it can, and `… write <changes.jsonl> <says.jsonl>` writes the answers;
 Five still differ. The letters of a font file are the reason for `UMultiLineEditableTextBox::SetText`,
 `UPrimalRichTextBlock::SetText`, `UPrimalRichTextBlock::SetString` and `UWidget::GetDesiredSize`, as above;
 `UTextBlock::SetFontDrawScalar` differs for a size below nothing.
+
+## The mouse
+
+`client-answers/pointer_questions.py` puts a screen in a window of ARK's own `FSlateApplication`, which runs without Windows: what it
+asks the system is answered by name, everything else is its own code. The mouse is held over the middle of everything the screen
+has, and then moves to, presses and lets go up to eight different elements. The answers are what is under each place, what is drawn
+after each step (only the lines that are not as at rest) and which element's script hears a click or a text that is done. Ours is
+`umg_pointer.blood`, asked in `stock_answers_mouse.blood`; the client takes its clicks by the same rules. A click heard in a screen
+within the screen is -1: the element has no number in the outer screen's file.
+
+`python client-answers/pointer_questions.py <mouse.jsonl>` asks what is left (half an hour for all), `… write <mouse.jsonl>` writes
+`answers/mouse.tsv`, of the screens ours draws the same when nothing touches them.

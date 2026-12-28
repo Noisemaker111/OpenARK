@@ -4,6 +4,8 @@
     python client-answers/reached.py without <ran.jsonl> <out.jsonl>      paints a screen again with each of them made to do nothing
     python client-answers/reached.py write <ran.jsonl> <out.jsonl>        writes them down in answers/screens.tsv
 
+    python client-answers/reached.py ran-mouse|without-mouse|write-mouse … <mouse.jsonl>      the same while the mouse goes over it, in answers/mouse.tsv
+
 Each goes on where it was stopped.
 
 A function that can do nothing without a single number changing was not asked, whatever ran it. Nor is one without which ARK's code
@@ -49,6 +51,17 @@ def places(ark):
     return out
 
 
+def asked_of(package):
+    """What ARK says of a screen, as it stands or with the mouse over it."""
+    if MOUSE:
+        _, said, _ = pointer.session(package)
+        if "stopped" in said:
+            raise q.PLACED.Unanswered(said["stopped"])
+        return json.loads(json.dumps([said["places"], said["steps"]]))
+    found, _ = q.drawn(q.ARK, q.PLACED, SCREENS[package], q.CLASSES, b"")
+    return [" ".join(map(q.number_text, row)) for row in q.told(json.loads(json.dumps(found)))]
+
+
 def ran(package):
     import unicorn as U
     ark, seen = q.ARK, set()
@@ -57,7 +70,7 @@ def ran(package):
         ark.uc.hook_add(U.UC_HOOK_CODE, lambda uc, at, size, _: seen.add(at - BASE), begin=BASE + rva, end=BASE + rva)
     began = time.time()
     try:
-        q.drawn(ark, q.PLACED, SCREENS[package], q.CLASSES, b"")
+        asked_of(package)
     except (q.PLACED.Unanswered, KeyError, RecursionError) as e:
         return package, None, str(e)[:200], time.time() - began
     return package, sorted(n for rva in seen for n in PLACES[rva]), "", time.time() - began
@@ -72,8 +85,7 @@ def without(job):
             ark.uc.mem_write(BASE + rva, NOTHING[how])
     ark.uc.ctl_flush_tb()
     try:
-        found, _ = q.drawn(ark, q.PLACED, SCREENS[package], q.CLASSES, b"")
-        said = "same" if [" ".join(map(q.number_text, row)) for row in q.told(json.loads(json.dumps(found)))] == ANSWERS[package] else "other"
+        said = "same" if asked_of(package) == ANSWERS[package] else "other"
     except Exception as e:  # noqa: BLE001 - whatever stops it, ARK's own paints this screen
         said = "none: " + str(e)[:120]
     return name, package, how, said, time.time() - began
@@ -99,6 +111,34 @@ def same_screens():
     return set(answers()) - wrong
 
 
+def write_mouse(ran_file, without_file):
+    """The same for what only shows when the mouse is there. A function counts with the presses of the screens it ran in."""
+    sheet = q.HERE / "answers/mouse.tsv"
+    lines = [line for line in sheet.read_text().splitlines() if not line.startswith("%= ")]
+    subjects = {}
+    for line in lines:
+        cells = line.split("\t")
+        if cells[0] == MOUSE_STEP:
+            subjects[cells[1].split(" ")[0]] = cells[1]
+    asked = {name for name, _, _, said, _ in lines_of(without_file) if said == "other"}
+    rows = [f"%= {MOUSE_STEP}\t{subjects[package]}\t{' '.join(mine)}" for package, names, _, _ in sorted(lines_of(ran_file))
+            if package in subjects and (mine := [n for n in names or () if n in asked and " " not in n])]
+    sheet.write_text("\n".join(lines + rows) + "\n")
+    print(f"{len(asked)} functions asked on {len(rows)} screens")
+
+
+def known():
+    """The functions another answer already hangs on."""
+    out = set()
+    for sheet in (q.HERE / "answers").glob("*.tsv"):
+        for line in sheet.read_text().splitlines():
+            if line.startswith("%= "):
+                out.update(line.split("\t")[2].split(" "))
+            elif line.startswith("# "):
+                out.add(line[2:].split("\t")[0])
+    return out
+
+
 def write(ran_file, without_file):
     """A function some screen is drawn otherwise without: with every screen it runs in that ours draws the same. When one of them
     is drawn otherwise one day, the function is not proven any more."""
@@ -114,9 +154,14 @@ def write(ran_file, without_file):
 
 
 SHEET = q.HERE / "answers/screens.tsv"
+MOUSE_STEP = "FSlateApplication::OnMouseUp"
 
 if __name__ == "__main__":
-    mode = sys.argv[1]
+    mode, _, way = sys.argv[1].partition("-")
+    MOUSE = way == "mouse"
+    if mode == "write" and MOUSE:
+        write_mouse(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit()
     if mode == "write":
         write(Path(sys.argv[2]), Path(sys.argv[3]))
         sys.exit()
@@ -128,7 +173,10 @@ if __name__ == "__main__":
     objects = json.loads(keep.read_text())
     SCREENS = {p: objects[q.file_of(p)] for p in packages}
     q.CLASSES = {p.rsplit("/", 1)[1] + "_C": s for p, s in SCREENS.items()}
-    q.ARK = q.prepare(q.PLACED, SCREENS)
+    q.ARK = q.prepare(q.PLACED, SCREENS, mouse=MOUSE)
+    if MOUSE:
+        import pointer_questions as pointer
+        pointer.SCREENS, pointer.APP = SCREENS, pointer.application(q.ARK)
     PLACES = places(q.ARK)
     fork = multiprocessing.get_context("fork")
     if mode == "ran":
@@ -139,14 +187,18 @@ if __name__ == "__main__":
             for r in pool.imap_unordered(ran, jobs):
                 print(json.dumps(r), file=f, flush=True)
     else:
-        ANSWERS, good = answers(), same_screens()
-        # On one with hardly a thing on it hardly a function can show.
-        good = {p for p in good if len(ANSWERS[p]) >= 5}
+        if MOUSE:
+            ANSWERS = {p: [said["places"], said["steps"]] for p, said, _ in lines_of(Path(sys.argv[4])) if said.get("steps")}
+            before, good = known(), {line.split("\t")[1].split(" ")[0] for line in (q.HERE / "answers/mouse.tsv").read_text().splitlines() if line.startswith(MOUSE_STEP + "\t")}
+        else:
+            # On one with hardly a thing on it hardly a function can show.
+            ANSWERS, before = answers(), set()
+            good = {p for p in same_screens() if len(ANSWERS[p]) >= 5}
         took, runs = {}, {}
         for package, names, _, seconds in lines_of(Path(sys.argv[2])):
             took[package] = seconds
             for name in names or ():
-                if package in good:
+                if package in good and name not in before:
                     runs.setdefault(name, []).append(package)
         out = Path(sys.argv[3])
         tried = {}
