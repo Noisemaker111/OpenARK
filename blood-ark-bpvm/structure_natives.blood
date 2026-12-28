@@ -1,0 +1,43 @@
+/// What structures' own scripts ask the engine that nothing else here answers: who may use and open one, who runs their
+/// tribe, and how a number is written in a menu.
+namespace blood_ark_bpvm
+
+fn has_structure_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "precisionround" | "simplefloatstring" | "istribeadmin" | "remoteinventoryallowviewing" | "setfont" => true
+        _ => false
+    }
+}
+
+/// `%.1f` of a number.
+/// @derived ShooterGameServer.pdb FString::Printf<float>
+priv fn one_decimal(v: f32) -> str {
+    let tenths = std.f64.abs(v.to_f64() * 10.0)
+    let whole = std.f64.floor(tenths)
+    let left = tenths - whole
+    let n = whole.to_i64()
+    if left > 0.5 || left == 0.5 && n % 2i64 == 1i64 { n += 1i64 }
+    "${if v < 0.0f32 { "-" } else { "" }}${n / 10i64}.${n % 10i64}"
+}
+
+fn call_structure_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_structure_thunk(lower_name) { return .None }
+    let first = arg_at(args, 0)
+    .Some(match lower_name {
+        // @derived ShooterGameServer.pdb UVictoryCore::PrecisionRound (0x0129f350)
+        "precisionround" => {
+            let step = 1.0f32 / arg_at(args, 1).as_i32().to_f32()
+            .Some(.Float(std.f32.floor(first.as_f32() * step + 0.5f32) / step))
+        }
+        // The stray bracket is ARK's own.
+        // @derived ShooterGameServer.pdb UVictoryCore::SimpleFloatString (0x0129f300) L"%.1f)"
+        "simplefloatstring" => .Some(.Str("${one_decimal(first.as_f32())})"))
+        // @derived ShooterGameServer.pdb AShooterPlayerController::IsTribeAdmin (0x00eafe30), AShooterPlayerState::IsTribeAdmin (0x00efc120)
+        "istribeadmin" => .Some(.Bool(match target { .Some(id) => host.tribe_admins.contains(id.id), .None => false }))
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650)
+        "remoteinventoryallowviewing" => .Some(.Bool(match (target, first.as_object()) { (.Some(bag), .Some(player)) => host.let_in.lookup((bag.id << 32u32) | player.id) ?? false, _ => false }))
+        // @derived ShooterGameServer.pdb UTextRenderComponent::SetFont (0x026fcdf0)
+        "setfont" => { if target is .Some(id) { host.keep(id, "Font", first) }; .None }
+        _ => .None
+    })
+}

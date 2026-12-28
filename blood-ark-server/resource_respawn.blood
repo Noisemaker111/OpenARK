@@ -324,7 +324,7 @@ fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) 
     let body = character_collision_shape(srv.character_shapes, 0u16)
     for p in 0..srv.peers.len() {
         let .Some(a) = srv.peers[p].player_actor_idx else { continue }
-        if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
+        if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
         let stands = Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])
         if boxes_touch(at, rule.player_distance, stands, Vec3.new(body.radius, body.radius, body.half_height)) { return true }
     }

@@ -59,7 +59,7 @@ pub fn weight_speed_modifier(weight: f32, max_weight: f32, power: f32) -> f32 {
 /// Every multiplier on a walking survivor's speed, with the Movement Speed stat.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90)
 pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return 1.0f32 }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return 1.0f32 }
     let speed = srv.gameplay.speed_mult[ai]
     let modifier = if speed > 0.0f32 { speed } else { 1.0f32 }
     if !(srv.actors.stamina[ai] > 0.0f32) { modifier *= WINDED_SPEED_MODIFIER }

@@ -75,7 +75,7 @@ fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     if pick != MULTI_USE_CLIMB_LADDER { return false }
     let .Some(si) = srv.structures.find_by_guid(target) else { return false }
     if !srv.is_ladder(si) { return false }
-    if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
     if srv.gameplay.dragging[ai] >= 0i32 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
     let weapon = srv.held_package(ai)
     if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return true }

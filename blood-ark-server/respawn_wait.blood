@@ -44,7 +44,7 @@ priv fn ArkServer.enemy_deaths_wait(srv: ArkServer) -> bool {
 /// Wild creatures, their own tribe and its allies cost no wait.
 /// @derived ShooterGameServer.pdb AShooterCharacter::PlayDying (0x00b55320, +0x780) bServerPVE, TargetingTeam > 50000, AreTribesAllied; no cooked damage type sets bForceRespawnCooldown
 fn ArkServer.count_enemy_death(mut srv: ArkServer, pi: u64, ai: u64, by: i32) needs { std.sys.Fs } {
-    if by < 0i32 || by.to_u64() >= srv.gameplay.len() || srv.a2s_state.is_pve || !srv.enemy_deaths_wait() { return }
+    if by < 0i32 || by.to_u64() >= srv.gameplay.is_dead.len() || srv.a2s_state.is_pve || !srv.enemy_deaths_wait() { return }
     let (mine, theirs) = (srv.gameplay.targeting_team[ai], srv.gameplay.targeting_team[by.to_u64()])
     if theirs == mine || theirs <= FIRST_OWNED_TEAM || srv.tribes_allied(mine, theirs) { return }
     let next = srv.respawn_wait(pi).after_death(srv.world_time_secs(), srv.mode_number("IncreasePvPRespawnIntervalBaseAmount", 60.0f32),

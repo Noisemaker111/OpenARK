@@ -288,7 +288,7 @@ priv fn ArkServer.hand_over(mut srv: ArkServer, pi: u64, ai: u64, option: TradeO
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770)
 fn ArkServer.trade_hexagons(mut srv: ArkServer, pi: u64, index: i32, times: i32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
     if srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 || srv.actors.mode[ai] != MODE_WALKING { return }
     if times < 1i32 || times > MOST_AT_ONCE || index < 0i32 || index.to_u64() >= srv.hexagon_store.options.len() { return }
     let option = srv.hexagon_store.options[index.to_u64()].clone()

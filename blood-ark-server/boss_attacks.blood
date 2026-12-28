@@ -299,7 +299,7 @@ fn ArkServer.living_minions(srv: ArkServer, b: u64) -> u32 {
     let alive = 0u32
     for k in 0..srv.bosses.specials.broods[b].minions.len() {
         let m = srv.bosses.specials.broods[b].minions[k]
-        if m < srv.gameplay.len() && srv.gameplay.is_dead[m] == 0u8 { alive += 1u32 }
+        if m < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[m] == 0u8 { alive += 1u32 }
     }
     alive
 }
@@ -447,14 +447,14 @@ priv fn ArkServer.begin_cast(mut srv: ArkServer, i: u64) {
 /// Starts waiting attack states and runs the ones under way.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoRangedState::TickAnimationState, UPrimalAIStateDinoSpiderMinions::EndAnimationState
 pub fn ArkServer.step_boss_attacks(mut srv: ArkServer, dt: f32) {
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.cast_slot[i] != 0u8 { srv.begin_cast(i) }
     }
     let running = std.mem.take(mut srv.bosses.specials.casts)
     for n in 0..running.len() {
         let cast = running[n]
         let i = cast.actor
-        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[i] != 0u8 { continue }
         cast.secs += dt
         let s = cast.attack
         srv.gameplay.cast_left[i] = std.f32.max(srv.bosses.specials.known[s].length - cast.secs, 0.0f32)

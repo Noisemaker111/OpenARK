@@ -457,7 +457,7 @@ priv fn first_attack(roots: ArkMapRoots, body: Vec<ChainLink>) -> (f32, f32, boo
 priv fn assist_attacker(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: u64) {
     let who = if gp.rider_actor_idx[attacker] >= 0i32 { gp.rider_actor_idx[attacker].to_u64() } else { attacker }
     if who >= actors.len() || actors.kind[who] != KIND_PLAYER || gp.targeting_team[who] == gp.targeting_team[victim] { return }
-    for i in 0..gp.len() {
+    for i in 0..gp.is_dead.len() {
         if i >= actors.len() || i == victim || gp.stance[i] != STANCE_ATTACK_TARGET || gp.assist_idx[i] != who.to_i32() { continue }
         if gp.is_tamed[i] == 0u8 || gp.targeting_team[i] != gp.targeting_team[who] || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
         let dx = actors.px[victim] - actors.px[i]
@@ -481,7 +481,7 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
     let au = attacker.to_u64()
     let max_health = actors.max_health[victim]
     if au >= actors.len() || au == victim || gp.targeting_team[au] == gp.targeting_team[victim] || max_health <= 0.0f32 { return }
-    for i in 0..gp.len() {
+    for i in 0..gp.is_dead.len() {
         if i >= actors.len() || i == au || gp.is_tamed[i] == 0u8 || gp.is_dead[i] != 0u8 || gp.targeting_team[i] != gp.targeting_team[victim] { continue }
         let dx = actors.px[i] - actors.px[victim]
         let dy = actors.py[i] - actors.py[victim]
@@ -531,7 +531,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     let range2 = range * range
     start_reaction(actors, mut gp, victim, attacker)
     if range <= 0.0f32 { return }
-    for j in 0..gp.len() {
+    for j in 0..gp.is_dead.len() {
         if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
         if gp.species_id[j] != gp.species_id[victim] || gp.targeting_team[j] != gp.targeting_team[victim] { continue }
         if gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }

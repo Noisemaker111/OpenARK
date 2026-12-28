@@ -223,7 +223,7 @@ fn ArkServer.neglect(mut srv: ArkServer, di: u64, secs: f32) {
 pub fn ArkServer.step_care_walks(mut srv: ArkServer) {
     if srv.tick_count % 30u64 != 0u64 { return }
     let now = srv.world_time_secs()
-    for di in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) {
+    for di in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) {
         if srv.gameplay.is_baby[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.metadata[di].care.cuddle != CUDDLE_WALK { continue }
         let next = srv.metadata[di].care.next_cuddle
         let lead = srv.gameplay.follow_target_idx[di]

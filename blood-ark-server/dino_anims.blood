@@ -165,7 +165,7 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) needs { std.sys.Fs } {
     let dt = (now - srv.dino_anims.at).to_f32()
     if dt <= 0.0f32 { return }
     srv.dino_anims.at = now
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     while srv.dino_anims.rows.len() < n {
         srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER, graze_in: 0.0f32, asleep: false })
     }

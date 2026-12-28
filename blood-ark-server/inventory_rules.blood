@@ -114,7 +114,7 @@ fn ArkServer.stacks_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) 
 /// The most the inventory at `at` may weigh, for one that has a limit.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxInventoryWeight, UPrimalCharacterStatusComponent::UpdateInventoryWeight (0x0056cdf0) bMaxInventoryWeightUseCharacterStatus
 priv fn ArkServer.weight_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) -> f32 {
-    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.len() { return srv.gameplay.max_weight[i] }
+    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.is_dead.len() { return srv.gameplay.max_weight[i] }
     s.number("MaxInventoryWeight")
 }
 
@@ -140,7 +140,7 @@ fn ArkServer.may_put_in(mut srv: ArkServer, ai: u64, at: InventoryRef, it: Inven
         let onto = for i in 0..inv.items.len() { if inv.items[i].kind == it.kind && !inv.items[i].is_blueprint && inv.items[i].quantity < size { break true } } else { false }
         if !stacks || it.is_blueprint || size < 2u32 || !onto { return 0u32 }
     }
-    let carried = if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] } else { srv.load_of(at, inv) }
+    let carried = if at is .Actor { i } && i < srv.gameplay.is_dead.len() { srv.gameplay.weight[i] } else { srv.load_of(at, inv) }
     let each = if it.is_blueprint { srv.class_book.classes[c].number("BlueprintWeight") } else { srv.workshop_mods.effective_item_weight(it.kind) }
     let some = fits_under(srv.weight_allowed(s, at), carried, each, it.quantity, want)
     if some == 0u32 { return 0u32 }
@@ -215,7 +215,7 @@ fn ArkServer.knows_engram(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs 
 fn ArkServer.old_enough_for(mut srv: ArkServer, ai: u64, kind: u16) -> bool needs { std.sys.Fs } {
     let c = srv.item_class(kind)
     let least = srv.class_book.classes[c].whole("CraftingMinLevelRequirement")
-    least <= 0i32 || ai < srv.gameplay.len() && srv.survivor_level(ai) >= least
+    least <= 0i32 || ai < srv.gameplay.is_dead.len() && srv.survivor_level(ai) >= least
 }
 
 /// Whether survivor `ai` may make item `kind` at a bench: old enough, and knowing its engram or the one it names instead.

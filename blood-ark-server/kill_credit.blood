@@ -38,7 +38,7 @@ pub fn ArkServer.load_kill_worth(mut srv: ArkServer, roots: ArkMapRoots, species
 /// (`PlayerPawnTest` cooks `KillXPBase` 0).
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetKillXP (0x0051b260), UPrimalCharacterStatusComponent::KillXPMultiplierPerCharacterLevel (0.1)
 fn ArkServer.kill_experience(srv: ArkServer, victim: u64) -> f32 {
-    if victim >= srv.gameplay.len() || srv.actors.kind[victim] == KIND_PLAYER { return 0.0f32 }
+    if victim >= srv.gameplay.is_dead.len() || srv.actors.kind[victim] == KIND_PLAYER { return 0.0f32 }
     let slot = srv.gameplay.species_id[victim].to_u64()
     if slot >= srv.kill_worth.len() { return 0.0f32 }
     let level = srv.gameplay.base_level[victim] + srv.gameplay.extra_level[victim].to_i32()
@@ -50,7 +50,7 @@ fn ArkServer.kill_experience(srv: ArkServer, victim: u64) -> f32 {
 /// or tame, earns it, and their side is told.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) GetController()->GetPawn()->AddExperience(GetKillXP, XP_KILL), APrimalCharacter::PlayDying
 pub fn ArkServer.settle_kills(mut srv: ArkServer) {
-    for i in 0..std.num.min(srv.actors.len(), srv.gameplay.len()) {
+    for i in 0..std.num.min(srv.actors.len(), srv.gameplay.is_dead.len()) {
         if srv.gameplay.killed_by[i] == -1i32 { continue }
         if srv.gameplay.is_dead[i] == 0u8 {
             srv.gameplay.killed_by[i] = -1i32
@@ -63,7 +63,7 @@ pub fn ArkServer.settle_kills(mut srv: ArkServer) {
         srv.tell_death(i)
         if srv.gameplay.killed_by[i] < 0i32 { continue }
         let by = srv.gameplay.killed_by[i].to_u64()
-        if by >= srv.gameplay.len() || by == i { continue }
+        if by >= srv.gameplay.is_dead.len() || by == i { continue }
         srv.gameplay.tame_food_count[i] = 2u32
         let _ = srv.add_experience(by, srv.kill_experience(i), true, .Kill)
         srv.tell_kill(by, i)
@@ -85,7 +85,7 @@ priv fn ArkServer.tell_kill(mut srv: ArkServer, by: u64, victim: u64) {
     if !survivor && slot < srv.kill_worth.len() && srv.kill_worth[slot].quiet { return }
     for q in 0..srv.peers.len() {
         let .Some(who) = srv.peers[q].player_actor_idx else { continue }
-        if srv.peers[q].blood_compat || who >= srv.gameplay.len() || srv.gameplay.targeting_team[who] != team { continue }
+        if srv.peers[q].blood_compat || who >= srv.gameplay.is_dead.len() || srv.gameplay.targeting_team[who] != team { continue }
         let far = std.f32.abs(srv.actors.px[who] - srv.actors.px[victim]) > KILL_TOLD_CM
             || std.f32.abs(srv.actors.py[who] - srv.actors.py[victim]) > KILL_TOLD_CM
             || std.f32.abs(srv.actors.pz[who] - srv.actors.pz[victim]) > KILL_TOLD_CM

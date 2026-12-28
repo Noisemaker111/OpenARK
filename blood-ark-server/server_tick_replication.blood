@@ -41,20 +41,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         let svals = if compat {
             build_structure_rep_values(layout, st)
         } else {
-            let kind = st.kind.to_u64()
-            let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
-            build_stock_structure_values(layout, st, capacity)
-        }
-        if !compat {
-            srv.set_switch_values(layout, mut svals, si)
-            srv.set_turret_values(layout, mut svals, si)
-            srv.set_trap_values(layout, mut svals, si)
-            srv.set_option_values(layout, mut svals, si)
-            let owner = srv.bag_owner(st)
-            if owner != 0u32 {
-                let _ = layout.set_by_name(mut svals, "LinkedPlayerID", .UInt32 { v: owner })
-                let _ = layout.set_by_name(mut svals, "LinkedPlayerName", .Str { v: st.owner_name.clone() })
-            }
+            srv.native_structure_values(si, layout)
         }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {
@@ -161,7 +148,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         // 1. Replicate player's authoritative ShooterCharacter + PlayerCharacterStatus + PrimalInventory1 deltas
         if srv.peers[pi].player_actor_idx is .Some(ai) && !srv.departed.contains(ai) {
             let cid = srv.peers[pi].handshake.client_id
-            let target_team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + cid }
+            let target_team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + cid }
             let cvals = srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name.clone())
             let _ = srv.layout_char.set_by_name(mut cvals, "Instigator", .Object { v: srv.peers[pi].char_guid })
             let _ = srv.layout_char.set_by_name(mut cvals, "TargetingTeam", .Int32 { v: target_team })
@@ -174,7 +161,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 let _ = srv.layout_char.set_by_name(mut cvals, "CurrentWeapon", .Object { v: srv.peers[pi].weapon_guid })
             }
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].char_guid)
-            let status_vals = if ai < srv.gameplay.len() {
+            let status_vals = if ai < srv.gameplay.is_dead.len() {
                 let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, ai)
                 srv.set_status_states(mut sv, ai)
                 sv
