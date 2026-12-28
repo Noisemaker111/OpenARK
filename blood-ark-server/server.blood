@@ -139,7 +139,7 @@ pub struct ArkServer {
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
     pub consumption: Consumption
-    pub food_buffs: FoodBuffs
+    pub script_buffs: ScriptBuffs
     pub admin: AdminState
     pub cryo: CryoWorld
     pub laying: Laying
@@ -455,7 +455,7 @@ pub fn ArkServer.new(
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
-        food_buffs: FoodBuffs.empty(),
+        script_buffs: ScriptBuffs.empty(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
         laying: Laying.empty(),
@@ -1051,7 +1051,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_composters(dt)
     srv.step_breeding(dt)
     srv.step_bosses(dt)
-    srv.step_food_buffs(dt)
+    srv.step_script_buffs(dt)
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames

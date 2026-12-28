@@ -49,6 +49,9 @@ pub fn CreatureScripts.none() -> CreatureScripts {
     }
 }
 
+/// @derived ShooterGameServer.pdb UObject::GetPathName
+fn CreatureScripts.package_named(s: CreatureScripts, class: str) -> Option<str> { s.packages.lookup(class) }
+
 /// @derived ShooterGameServer.pdb UWorld::CleanupWorld
 fn CreatureScripts.forget_world(mut s: CreatureScripts) {
     s.bodies.clear()
@@ -228,6 +231,7 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     if srv.creature_scripts.bodies.is_empty() { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let timers: Option<str> = try { let _ = rt.vm.tick_world_events(mut rt.host, dt)?; .None } catch { e => .Some("$e") }
+    srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }
     if srv.tick_count % DROPS_EVERY == 0u64 { srv.drop_script_bodies(mut rt) }
     for at in 0..srv.creature_scripts.bodies.len() {

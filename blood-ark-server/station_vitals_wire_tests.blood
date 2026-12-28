@@ -209,14 +209,14 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     }
     let brawn = srv.gameplay.melee_damage_mult[ai]
     let (warmer, _) = srv.insulation(ai)
-    assert srv.food_buffs.active.len() == 2u64 && std.f32.abs(srv.buff_melee_factor(ai) - (brawn + 0.3f32) / brawn) < 0.001f32 && warmer > cold + 40.0f32
+    assert srv.script_buff_packages(ai).len() == 2u64 && std.f32.abs(srv.buff_melee_factor(ai) - (brawn + 0.3f32) / brawn) < 0.001f32 && warmer > cold + 40.0f32
     srv.replicate_observed_actors(0u64)
-    assert srv.food_buff_packages(ai).len() == 2u64 && srv.peers[0].view.observed.len() >= 2u64
-    srv.step_food_buffs(10.0f32)
+    assert srv.script_buff_packages(ai).len() == 2u64 && srv.peers[0].view.observed.len() >= 2u64
+    for _ in 0u64..300u64 { srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
     assert std.f32.abs(srv.actors.health[ai] - 52.0f32) < 0.1f32
-    srv.step_food_buffs(900.0f32)
+    for _ in 0u64..900u64 { srv.run_creature_scripts(1.0f32); srv.step_script_buffs(1.0f32) }
     let (after, _) = srv.insulation(ai)
-    assert srv.food_buffs.active.is_empty() && std.f32.abs(after - cold) < 0.001f32
+    assert srv.script_buff_packages(ai).is_empty() && std.f32.abs(after - cold) < 0.001f32
 
     // Gunpowder is on the Chemistry Bench's cooked list and in the catalog.
     let bench: u16 = for k in STRUCT_COOKED_STATION_FIRST..=STRUCT_COOKED_STATION_LAST {
