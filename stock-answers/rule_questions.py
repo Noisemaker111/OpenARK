@@ -16,6 +16,8 @@ ITEM, CRATE, DATA, BAG = "UPrimalItem", "APrimalStructureItemContainer_SupplyCra
 TRAPS = [f"/Game/PrimalEarth/Structures/{name}" for name in ("BaseBearTrap", "BearTrap", "BearTrapLarge")]
 # The game data in use is one object: these two of its parents say what is asked here.
 GAME_DATA = [f"/Game/PrimalEarth/CoreBlueprints/{name}_PrimalGameData_BP" for name in ("BASE", "COREMEDIA")]
+# How the world pulls at a shot.
+GRAVITY = -980.0
 # A roll of C's `rand`, whose highest is 32767.
 ROLLS = (0, 11111, 32767)
 
@@ -111,13 +113,13 @@ def step_rules(a, heard):
         return [three(a, t.obj + a.layouts.field(MOVES, "PendingImpulseToApply")[0])[0]]
 
     def starts(t):
-        heard["mode"] = -1
+        heard["mode"] = 0
         a.set(t.obj, MOVES, "MovementMode", 0)
         a.call(f"{MOVES}::SetDefaultMovementMode", t.obj)
         return [float(heard["mode"])]
 
     return [
-        Rule(f"{MOVES}::AddImpulse", ["by", "power"], ["speed"], (), (), [(by, power) for by in (200.0, 3000.0, 60000.0, 4000000.0) for power in (0.55, 1.0)], pushed),
+        Rule(f"{MOVES}::AddImpulse", ["by", "power"], ["speed"], (), (), [(by, power) for by in (200.0, 3000.0, 61000.0, 4000000.0) for power in (0.55, 1.0)], pushed),
         Rule(f"{MOVES}::GetJumpZVelocity", [], ["speed"], (), (), [()], lambda t: number(a, f"{MOVES}::GetJumpZVelocity", t.obj)),
         Rule(f"{MOVES}::SetDefaultMovementMode", [], ["mode"], (), (), [()], starts),
     ]
@@ -166,7 +168,7 @@ def shot_rules(a):
 
     def flies(t, x, z, seconds):
         out = a.alloc(12, note="its speed after")
-        a.call(f"{SHOT}::CalculateVelocity", t.obj, out, vector(a, x, 0.0, z), seconds, 0)
+        a.call(f"{SHOT}::CalculateVelocity", t.obj, out, vector(a, x, 0.0, z), seconds, 1)
         return three(a, out)
     return [
         Rule(f"{SHOT}::HandleImpact", ["x", "z", "normal.x", "normal.z"], ["x", "y", "z"], (), ("bTriggerBounceImpactNotification",), [(900.0, 0.0, -1.0, 0.0), (900.0, -300.0, 0.0, 1.0), (30.0, -20.0, 0.0, 1.0), (90000.0, -500.0, 0.0, 1.0)], hits),
@@ -234,8 +236,19 @@ def data_rules(a):
     ]
 
 
+@family("creature_rules")
+def creatures_ruled(w, rows):
+    """What a creature's own class and what moves it say."""
+    asked(w, rows, ("creature",))
+
+
 @family("rules")
-def rules(w, rows):
+def others_ruled(w, rows):
+    """What minds, status components, shots, items, crates and the game data say."""
+    asked(w, rows, ("creature mind", "creature stats", "projectile", "item", "structure"))
+
+
+def asked(w, rows, kinds):
     a, heard = w.ark, {"level": 1}
     # What moves a shot is built as ARK builds it: its constructor says how fast one flies whose class does not.
     a.built_parts = re.compile(BUILT_PARTS.pattern + "|UProjectileMovementComponent|USphereComponent|USceneComponent")
@@ -245,6 +258,9 @@ def rules(w, rows):
     def changed(a):
         heard["spent"] = a.farg(2)
     a.answer(f"{STATUS}::ModifyCurrentStatusValue", changed)
+    # Whom a bounce is told, its class says: that is asked of its scripts.
+    a.answer("FOnProjectileBounceDelegate_DelegateWrapper", lambda a: None)
+    a.answer("UMovementComponent::GetGravityZ", lambda a: GRAVITY)
     a.answer(f"{ITEM}::AddItemDurability", lambda a: heard.update(worn=a.farg(1)))
     a.answer("?InternalSetTimer@FTimerManager@@AEAAXAEBVFTimerUnifiedDelegate@@M_NM1@Z", lambda a: heard.update(every=a.farg(2)))
 
@@ -271,10 +287,10 @@ def rules(w, rows):
         yield Thing(package, who, DINO, again, {"moves": moves}), creature_rules(a, heard, traps)
         yield Thing(package, moves, MOVES, again, {}), step_rules(a, heard)
 
-    def plain(kind, asked):
+    def plain(kind, some):
         def one(native, package):
             obj = w.thing(native, package)
-            yield Thing(package, obj, kind, a.between_questions(obj), {}), asked
+            yield Thing(package, obj, kind, a.between_questions(obj), {}), some
         return one
 
     def shot(native, package):
@@ -294,16 +310,18 @@ def rules(w, rows):
     groups = {"creature": creature, "creature mind": plain(MIND, mind_rules(a, heard, thoughts)), "creature stats": plain(STATUS, stat_rules(a, heard)), "projectile": shot, "item": item,
               "structure": plain(CRATE, crate_rules(a, heard, player))}
     listed = [line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#")]
-    things = [(groups[r[0]], r[1], r[2]) for r in listed if r[0] in groups and not r[4] and (r[0] != "structure" or r[2] == CRATE)]
-    things += [(data, package, DATA) for package in GAME_DATA]
-    for rule in [*creature_rules(a, heard, traps), *step_rules(a, heard), *mind_rules(a, heard, thoughts), *stat_rules(a, heard), *shot_rules(a), *item_rules(a, heard, owner_bag), *crate_rules(a, heard, player), *data_rules(a)]:
+    things = [(groups[r[0]], r[1], r[2]) for r in listed if r[0] in kinds and not r[4] and r[2] == {"structure": CRATE, "creature mind": MIND}.get(r[0], r[2])]
+    if "item" in kinds:
+        things += [(data, package, DATA) for package in GAME_DATA]
+    own = [*creature_rules(a, heard, traps), *step_rules(a, heard)]
+    for rule in own if "creature" in kinds else [*mind_rules(a, heard, thoughts), *stat_rules(a, heard), *shot_rules(a), *item_rules(a, heard, owner_bag), *crate_rules(a, heard, player), *data_rules(a)]:
         rows.head(rule.function, rule.inputs, rule.outputs)
     w.cooked.read([package for _, package, _ in things[::rows.some]])
 
     def one(thing):
         make, package, native = thing
-        for of, asked in make(native, package):
-            for rule in asked:
+        for of, some in make(native, package):
+            for rule in some:
                 def ask():
                     with rows.reading(rule.function, package, of.obj, of.kind, marks=rule.marks, unsaid=rule.unsaid):
                         for inputs in rule.cases:

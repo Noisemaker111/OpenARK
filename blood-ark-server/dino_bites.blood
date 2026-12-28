@@ -38,7 +38,7 @@ struct Heft {
 /// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) bNoDamageImpulse, CharacterDamageImpulseMultiplier
 fn Heft.of(body: ClassSettings, moves: ClassSettings) -> Heft {
     Heft {
-        mass: moves.number("Mass"), top_speed: moves.number("MaxImpulseVelocityMagnitude"), least: moves.number("MinimumImpulseToApply"),
+        mass: moves.number("Mass"), top_speed: moves.number("MaxImpulseVelocityMagnitude"), least: if moves.on("bPreventAddingImpulse") { std.f32.INFINITY } else { moves.number("MinimumImpulseToApply") },
         share: if body.on("bNoDamageImpulse") { 0.0f32 } else { body.number("CharacterDamageImpulseMultiplier") },
     }
 }
@@ -191,7 +191,7 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
 priv fn pushed_speed(bite: BiteFacts, heft: Heft) -> f32 { if bite.impulse <= 3.0f32 { 0.0f32 } else { heft.pushed(bite.impulse * heft.share, bite.mass_power) } }
 
 /// How fast a push sends it off. Too small a push does nothing.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AddImpulse (0x024cf640) Mass, MaxImpulseVelocityMagnitude, MinimumImpulseToApply
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AddImpulse (0x024cf640) bPreventAddingImpulse, Mass, MaxImpulseVelocityMagnitude, MinimumImpulseToApply
 fn Heft.pushed(h: Heft, by: f32, mass_power: f32) -> f32 {
     if h.top_speed != 0.0f32 && h.top_speed <= 1.0f32 { return 0.0f32 }
     let speed = if h.mass > 1.0e-8f32 { by / (std.f32.pow(h.mass * 0.01f32, mass_power) * 100.0f32) } else { by }
