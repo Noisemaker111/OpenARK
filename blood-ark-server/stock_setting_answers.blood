@@ -48,7 +48,7 @@ fn AskedSettings.answer(mut s: AskedSettings, roots: ArkMapRoots, q: StockAnswer
         if !s.damage.contains(q.inputs[0]) { s.damage.insert(q.inputs[0].clone(), damage_of_type(roots, q.inputs[0], 1.0f32)) }
         let .Some(kind) = s.damage.get_view(q.inputs[0]) else { return [std.f32.NAN].to_vec() }
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(q.inputs[2] != "0") } else { .None }
-        let (before, after) = s.hide.shares(kind, by_dino, q.inputs[3] != "0", q.inputs[5] != "0")
+        let (before, after) = s.hide.shares(kind, by_dino, q.inputs[3] != "0", q.inputs[5] != "0", Standing {})
         let n = Vec.new<f32>()
         for i in 0..q.inputs.len() { n.push(if i < 6u64 { 0.0f32 } else { answer_f32(q.inputs[i]) }) }
         return [scripts_change(answer_f32(q.inputs[4]) * before * after, n, 6u64)].to_vec()

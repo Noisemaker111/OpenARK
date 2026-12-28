@@ -222,6 +222,7 @@ pub fn ArkServer.load_world_from_save_file(
         }
     }
     srv.load_script_values(parsed)
+    srv.tell_loaded()
     srv.world_save = .Some(move parsed)
     // Creatures stay at the height they were saved at, asleep, and look for their floor on the first step after they wake.
     // A submerged one swims. A survivor under the terrain is put on it.

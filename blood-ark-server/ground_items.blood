@@ -92,11 +92,14 @@ pub fn build_dropped_item_layout() -> RepLayout {
     let l = RepLayout.new("DroppedItem")
     add_stock_actor_base_1_to_16(mut l)
     l.add(17u16, "MyItemInfo", .Struct { kind: .ItemNetInfo }, .InitialOnly)
+    l.add(18u16, "bAssignedToTribePickupOnly", .Bool, .InitialOnly)
+    l.add(19u16, "AssignedToTribeID", .Int32, .InitialOnly)
     l.add(20u16, "DroppedByName", .Str, .InitialOnly)
     l.add(21u16, "DroppedItemDestructionTime", .Double, .InitialOnly)
     l.add(22u16, "NetDroppedMeshOverride", .Object, .InitialOnly)
     l.add(23u16, "NetDroppedMeshMaterialOverride", .Object, .InitialOnly)
     l.add(24u16, "NetDroppedMeshOverrideScale3D", .Vector, .InitialOnly)
+    l.add(25u16, "SpawnDropSoundTime", .Double, .InitialOnly)
     l
 }
 

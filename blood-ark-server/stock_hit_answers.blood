@@ -1,0 +1,35 @@
+/// What our own rules leave of a hit of each kind of damage, for `kinds_of_hit.tsv`.
+namespace blood_ark_server
+
+/// Those who are hit, each read once.
+struct AskedHit {
+    hides: Map<str, Hide> = Map.new<str, Hide>()
+    walls: Map<str, StructureProfile> = Map.new<str, StructureProfile>()
+}
+
+/// @derived stock-answers/damage_questions.py kinds_of_hit
+fn AskedHit.answer(mut a: AskedHit, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let kind = damage_of_type(roots, q.subject, 100.0f32)
+    let who = q.inputs[0]
+    let n = Vec.new<f32>()
+    for i in 0..q.inputs.len() { n.push(if i < 6u64 { 0.0f32 } else { answer_f32(q.inputs[i]) }) }
+    let friendly = q.inputs[5] != "0"
+    if function == "APrimalTargetableActor::AdjustDamage" {
+        if !a.walls.contains(who) {
+            let .Some(read) = load_structure_profile(roots, who) else { return [std.f32.NAN].to_vec() }
+            a.walls.insert(who.clone(), move read)
+        }
+        let .Some(wall) = a.walls.get_view(who) else { return [std.f32.NAN].to_vec() }
+        return [scripts_change(structure_damage_of(kind, wall, friendly), n, 6u64)].to_vec()
+    }
+    let survivor = function == "AShooterCharacter::AdjustDamage"
+    if !a.hides.contains(who) {
+        let read = load_hide(roots, who)
+        read.survivor = survivor
+        a.hides.insert(who.clone(), move read)
+    }
+    let .Some(hide) = a.hides.get_view(who) else { return [std.f32.NAN].to_vec() }
+    let now = Standing { mounted: q.inputs[2] != "0", turret_times: answer_f32(q.inputs[3]), since_last: answer_f32(q.inputs[4]).to_f64() }
+    let (before, after) = hide.shares(kind, .None, q.inputs[1] != "0", friendly, now)
+    [scripts_change(100.0f32 * before * after, n, 6u64)].to_vec()
+}
