@@ -414,9 +414,16 @@ pub struct DinoSnapshot {
     /// ARK's "uploaded from, tamed on" text.
     #[cfg_attr(feature = "serde", serde(default))]
     pub uploaded_from: String,
-    /// Orders, in records from before `kept`.
+    /// Orders, in records from before `kept`; unset beside it. This and the next three are written still: the book of
+    /// v0.1.26 to v0.4.11 shows no dino without them, and a release can be taken back.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub behavior: Option<DinoBehavior>,
+    pub behavior: DinoBehavior,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cuddle_food_class: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub light_pet_charge: f32,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub sheep_wool: f32,
     /// Every field the game writes to a world save but leaves out of a dino's own save bytes.
     #[cfg_attr(feature = "serde", serde(default))]
     pub kept: Vec<(String, KeptValue)>,
@@ -975,7 +982,10 @@ mod tests {
             mating_ready_unix_s: 0,
             tamed_unix_s: 0,
             uploaded_from: String::new(),
-            behavior: None,
+            behavior: DinoBehavior::default(),
+            cuddle_food_class: String::new(),
+            light_pet_charge: 0.0,
+            sheep_wool: 0.0,
             kept: Vec::new(),
             buffs: vec!["Buff_TekGlow_C".into()],
             items: vec![StoredItem {
@@ -995,6 +1005,23 @@ mod tests {
             name_in_map: "Rex_Character_BP_C_1".into(),
             captured_unix_s: 1_700_000_000,
         }
+    }
+
+    /// What the book of v0.1.26 to v0.4.11 asks of a record beyond today's fields.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_record_can_be_read_by_the_book_a_release_is_taken_back_to() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct Older {
+            cuddle_food_class: String,
+            light_pet_charge: f32,
+            sheep_wool: f32,
+            behavior: DinoBehavior,
+        }
+        let mut dino = sample_dino(1, 2, "Rex_Character_BP_C");
+        dino.kept = vec![("bIsInTurretMode".into(), KeptValue::Bool(true))];
+        serde_json::from_str::<Older>(&serde_json::to_string(&dino).unwrap()).unwrap();
     }
 
     #[test]

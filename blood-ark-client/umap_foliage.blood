@@ -232,7 +232,7 @@ priv fn transform_max_scale(tf: UeAffineTransform) -> f32 {
 
 /// Selects the appropriate cooked `FStaticMeshLODResources` index for a spatial prop cluster distance.
 /// @derived ShooterGame.pdb UHierarchicalInstancedStaticMeshComponent::GetStaticMeshLOD
-priv fn select_prop_cluster_lod(
+fn select_prop_cluster_lod(
     lods: [StaticMeshLod],
     mat_bboard: [bool],
     cluster_dist_m: f32,

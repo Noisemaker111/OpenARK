@@ -9,6 +9,7 @@ many of its basic blocks the questions went through and how many it has, then on
 ARK is written as its 32 bits, so nothing is rounded.
 """
 import re
+import importlib
 import struct
 import sys
 import time
@@ -94,11 +95,10 @@ def array(a, data, count):
 
 
 def main():
-    # Each adds its families.
-    if SKY:
-        import sky_questions  # noqa: F401
-    else:
-        import client_questions  # noqa: F401
+    # Each adds its families: the sky library's from its own file, the client's from every other `*_questions.py`.
+    for file in sorted(HERE.glob("*_questions.py")):
+        if (file.stem == "sky_questions") == bool(SKY):
+            importlib.import_module(file.stem)
     wanted = sys.argv[2 if SKY else 1:] or list(FAMILIES)
     ark = Ark()
     (HERE / "answers").mkdir(exist_ok=True)

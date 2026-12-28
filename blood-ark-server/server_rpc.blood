@@ -314,6 +314,13 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if known { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }]) }
                 return
             }
+            if srv.structures.find_by_guid(for_obj) is .Some(si) {
+                if srv.pick_structure_option(pi, ai, si, use_idx) {
+                    let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }])
+                    return
+                }
+                if !srv.rank_allows_structure(pi, si, srv.structures.structures[si].inv_guid.is_valid()) { return }
+            }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {
                 return
             }

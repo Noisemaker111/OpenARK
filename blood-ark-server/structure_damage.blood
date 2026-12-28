@@ -31,6 +31,8 @@ pub struct StructureProfile {
 /// What a survivor's melee weapon does to a structure.
 pub struct WeaponDamage {
     pub amount: f32
+    /// The damage type as its class was written.
+    pub type_package: str
     pub type_ancestry: Vec<str>
     pub no_friendly: bool
     /// Lowercased target class package and its multiplier (`TargetClassDamageScalers`).
@@ -149,8 +151,9 @@ pub fn damage_of_type(roots: ArkMapRoots, type_package: str, amount: f32) -> Wea
     }
     WeaponDamage {
         amount,
+        type_package: type_package.clone(),
         type_ancestry: cooked_class_ancestry(roots, type_package.clone()),
-        no_friendly: read_cooked_class_bool(roots, type_package, "bNoFriendlyDamage") ?? false,
+        no_friendly: read_cooked_class_bool(roots, type_package.clone(), "bNoFriendlyDamage") ?? false,
         target_scalers: move scalers,
     }
 }
@@ -206,37 +209,28 @@ pub fn StructureWorld.struck_by_swing(sw: StructureWorld, x: f32, y: f32, z: f32
 
 /// One survivor swing that found no creature: damages the structure ahead. True when it hit one.
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::Die
-pub fn ArkServer.swing_at_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, weapon_kind: u16) -> bool {
+pub fn ArkServer.swing_at_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, weapon_kind: u16) -> bool needs { std.sys.Fs } {
     let k = weapon_kind.to_u64()
     if k >= srv.weapon_damage.len() || actor_idx >= srv.gameplay.len() || pi >= srv.peers.len() { return false }
     let reach = srv.melee_traces[k].range + srv.melee_traces[k].radius
     let .Some(idx) = srv.structures.struck_by_swing(srv.actors.px[actor_idx], srv.actors.py[actor_idx], srv.actors.pz[actor_idx], srv.actors.yaw[actor_idx], reach) else { return false }
-    let kind = srv.structures.structures[idx].kind.to_u64()
-    if kind >= srv.structure_profiles.len() { return false }
-    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
-    let damage = 0.0f32
-    if srv.weapon_damage[k] is .Some(weapon) {
-        if srv.structure_profiles[kind] is .Some(profile) { damage = structure_damage_of(weapon, profile, friendly) }
-    }
-    if damage <= 0.0f32 { return false }
-    srv.damage_structure(idx, damage * srv.work_factor(actor_idx))
-    true
+    let .Some(weapon) = srv.weapon_damage[k].clone() else { return false }
+    let from = Vec3.new(srv.actors.px[actor_idx], srv.actors.py[actor_idx], srv.actors.pz[actor_idx])
+    let at = Vec3.new(srv.structures.structures[idx].x, srv.structures.structures[idx].y, srv.structures.structures[idx].z)
+    srv.strike_structure(idx, weapon, srv.work_factor(actor_idx), .Some(actor_idx), .Point { from, at }) > 0.0f32
 }
 
 /// Takes health from structure `idx`; at zero it breaks, what rested on it falls and containers
 /// leave their contents in a bag.
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalStructureItemContainer::PlayDying (0x009c1810)
-pub fn ArkServer.damage_structure(mut srv: ArkServer, idx: u64, damage: f32) {
+pub fn ArkServer.damage_structure(mut srv: ArkServer, idx: u64, damage: f32) needs { std.sys.Fs } {
     if idx >= srv.structures.structures.len() || srv.structures.structures[idx].destroyed { return }
     srv.end_take_back(idx)
     let left = srv.structures.structures[idx].health - damage
     srv.structures.structures[idx].health = std.f32.max(left, 0.0f32)
     srv.structures.rep_revision += 1u64
     if left > 0.0f32 { return }
-    let down = srv.structures.collapse(idx)
-    for k in 0..down.len() {
-        srv.spill_structure_inventory(down[k])
-    }
+    srv.bring_down(idx, false)
 }
 
 /// The Repair pick: pays the missing share of the cooked recipe and starts restoring health.
@@ -278,6 +272,7 @@ pub fn ArkServer.repair_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, g
         let used = srv.inventories[actor_idx].consume_kind(ingredient, need)
         srv.tell_spent(.Actor { i: actor_idx }, used, false)
     }
+    srv.multicast_structure_value(idx, "bIsRepairing", [1u8])
     srv.structures.repairs.push(StructureRepair { structure_id: id, remaining: full - health, timer: 0.0f32 })
 }
 
@@ -307,7 +302,10 @@ pub fn ArkServer.step_structure_repairs(mut srv: ArkServer, dt: f32) {
             srv.structures.structures[idx].health = health
             srv.structures.rep_revision += 1u64
             job.remaining -= step
-            if health >= full || job.remaining <= 0.0f32 { continue }
+            if health >= full || job.remaining <= 0.0f32 {
+                srv.multicast_structure_value(idx, "bIsRepairing", [0u8])
+                continue
+            }
         }
         still.push(job)
     }

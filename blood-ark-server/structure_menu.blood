@@ -1,0 +1,99 @@
+/// The rest of a structure's own menu: which tribe ranks may use and open it, which of its looks it wears, and washing its
+/// paint off. Every client that has the structure is told.
+namespace blood_ark_server
+
+/// `UseIndex` of the ranks, the looks and the soap.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790) 0x15b4e..0x15b58, 0x15aae + 1 + variant, 0xd9; UPrimalInventoryComponent::TryMultiUse (0x00767e20) 0x15b62..0x15b6c, 0x17df, 0x17e0
+const USE_RANK_FIRST: i32 = 0x15b4ei32
+const USE_RANK_LAST: i32 = 0x15b58i32
+const OPEN_RANK_FIRST: i32 = 0x15b62i32
+const OPEN_RANK_LAST: i32 = 0x15b6ci32
+const OPEN_RANK_UP: i32 = 0x17dfi32
+const OPEN_RANK_DOWN: i32 = 0x17e0i32
+const LOOK_FIRST: i32 = 0x15aafi32
+const WASH: i32 = 0xd9i32
+
+/// Takes one pick of the menu. False when the pick is none of these.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), UPrimalInventoryComponent::TryMultiUse (0x00767e20)
+fn ArkServer.pick_structure_option(mut srv: ArkServer, pi: u64, ai: u64, si: u64, pick: i32) -> bool needs { std.sys.Fs } {
+    let owned = srv.structures.structures[si].owner_tribe_id == srv.gameplay.targeting_team[ai]
+    if pick >= USE_RANK_FIRST && pick <= USE_RANK_LAST {
+        if !owned || !srv.structure_settings(srv.structures.structures[si].kind).on("bUseTribeGroupStructureRank") { return true }
+        let rank = (pick - USE_RANK_FIRST).to_u8()
+        srv.structures.structures[si].use_rank = rank
+        let _ = srv.say_of_structure(si, "UpdateTribeGroupStructureRank", [RepPropValue.Byte { v: rank }])
+        return true
+    }
+    if pick >= OPEN_RANK_FIRST && pick <= OPEN_RANK_LAST || pick == OPEN_RANK_UP || pick == OPEN_RANK_DOWN {
+        if !owned || srv.structures.structures[si].inventory.is_none() { return true }
+        let now = srv.structures.structures[si].open_rank.to_i32()
+        let rank = (if pick == OPEN_RANK_UP { now + 1i32 } else if pick == OPEN_RANK_DOWN { now + 255i32 } else { pick - OPEN_RANK_FIRST }) % 256i32
+        srv.structures.structures[si].open_rank = rank.to_u8()
+        srv.multicast_structure_value(si, "TribeGroupInventoryRank", [rank.to_u8()])
+        let _ = srv.say_of_structure(si, "UpdateTribeGroupInventoryRank", [RepPropValue.Byte { v: rank.to_u8() }])
+        return true
+    }
+    if pick == WASH {
+        let soap = srv.soap_kind()
+        if soap == ITEM_NONE || srv.inventories[ai].count_kind(soap) == 0u32 { return true }
+        let used = srv.inventories[ai].consume_kind(soap, 1u32)
+        srv.tell_spent(.Actor { i: ai }, used, false)
+        srv.structures.structures[si].dyes = 0u32
+        srv.structures.rep_revision += 1u64
+        let _ = srv.say_of_structure(si, "ClearCustomColors", Vec.new<RepPropValue>())
+        return true
+    }
+    let s = srv.structure_settings(srv.structures.structures[si].kind)
+    let looks = s.list("Variants").len().to_i32()
+    let look = pick - LOOK_FIRST
+    if looks == 0i32 || look < -1i32 || look >= looks { return false }
+    if look < 0i32 && s.on("bPreventDefaultVariant") { return true }
+    if look >= 0i32 && s.list("Variants")[look.to_u64()].field("bUseBPAllowSwitchToVariant").as_flag() {
+        srv.not_1to1("look-asks-blueprint:${srv.structure_package(srv.structures.structures[si].kind)}", "its Blueprint decides whether it may wear this look and is not asked, so it may not")
+        return true
+    }
+    srv.wear_look(si, look)
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::SetVariant (0x00980420) CurrentVariant, MultiRefreshVariantSettings
+fn ArkServer.wear_look(mut srv: ArkServer, si: u64, look: i32) needs { std.sys.Fs } {
+    if srv.structures.structures[si].look == look { return }
+    srv.structures.structures[si].look = look
+    srv.structures.rep_revision += 1u64
+    let _ = srv.say_of_structure(si, "MultiRefreshVariantSettings", [RepPropValue.Int32 { v: look }])
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::SoapItemTemplate
+priv fn ArkServer.soap_kind(mut srv: ArkServer) -> u16 needs { std.sys.Fs } {
+    let soap = srv.settings_of("/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP").text("SoapItemTemplate")
+    if soap.is_empty() { ITEM_NONE } else { srv.load_item_class(after_last_dot(soap)) }
+}
+
+/// Whether a tribe member's rank lets them use a structure, or open what it holds.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AllowTribeGroupPermission (0x00f10d80) STRUCTUREACTIVATE, INVENTORYACCESS
+fn ArkServer.rank_allows_structure(srv: ArkServer, pi: u64, si: u64, opening: bool) -> bool {
+    let s = srv.structures.structures[si]
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if srv.gameplay.targeting_team[ai] != s.owner_tribe_id { return true }
+    let .Some(g) = srv.limiting_rank(pi) else { return true }
+    if opening { s.open_rank <= g.values[RANK_INVENTORY] } else { s.use_rank <= g.values[RANK_ACTIVATION] }
+}
+
+/// What a structure tells of its ranks, its look and its repair.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0) TribeGroupStructureRank, CurrentVariant, bIsRepairing
+fn ArkServer.set_option_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
+    let s = srv.structures.structures[si]
+    if s.use_rank != 0u8 { let _ = layout.set_by_name(mut vals, "TribeGroupStructureRank", .Byte { v: s.use_rank }) }
+    if s.open_rank != 0u8 { let _ = layout.set_by_name(mut vals, "TribeGroupInventoryRank", .Byte { v: s.open_rank }) }
+    if s.look != -1i32 { let _ = layout.set_by_name(mut vals, "CurrentVariant", .Int32 { v: s.look }) }
+    let mending = for i in 0..srv.structures.repairs.len() { if srv.structures.repairs[i].structure_id == s.structure_id { break true } } else { false }
+    if mending { let _ = layout.set_by_name(mut vals, "bIsRepairing", .Bool { v: true }) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::TribeGroupStructureRank, CurrentVariant, UPrimalInventoryComponent::TribeGroupInventoryRank SaveGame
+fn save_structure_options(mut save: ArkSave, mut idx: SavePatchIndex, obj: u64, s: PlacedStructure) {
+    if s.use_rank != 0u8 || ws_find_prop(save, save.objects[obj], "TribeGroupStructureRank", 0i32).is_some() { ws_set_u8_at(mut save, mut idx, obj, "TribeGroupStructureRank", 0i32, s.use_rank) }
+    if s.open_rank != 0u8 || ws_find_prop(save, save.objects[obj], "TribeGroupInventoryRank", 0i32).is_some() { ws_set_u8_at(mut save, mut idx, obj, "TribeGroupInventoryRank", 0i32, s.open_rank) }
+    if s.look != -1i32 || ws_find_prop(save, save.objects[obj], "CurrentVariant", 0i32).is_some() { ws_set_i32(mut save, mut idx, obj, "CurrentVariant", 0i32, s.look) }
+}
