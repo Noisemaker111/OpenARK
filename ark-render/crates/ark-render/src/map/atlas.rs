@@ -1,7 +1,6 @@
 //! Built-in Dino & Resource Spawn Explorer atlas fetcher (`GET /api/map/<Map>/atlas.json`),
 //! disk cache, zero-dependency JSON parser, offline landmark fallback, and live search.
 
-use crate::hud::canvas::{Color, palette};
 use crate::map::coords::GpsConfig;
 use crate::map::tiles::{cache_dir_for, https_get, sanitize_map_slug};
 use std::collections::{HashMap, HashSet};
@@ -12,62 +11,10 @@ use std::time::{Duration, Instant};
 const MAX_ATLAS_BYTES: usize = 8 * 1024 * 1024;
 const FETCH_RETRY_COOLDOWN: Duration = Duration::from_secs(30);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpawnRarity {
-    Common,
-    Uncommon,
-    Rare,
-    VeryRare,
-}
-
-impl SpawnRarity {
-    pub fn parse(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "common" | "high" | "abundant" => Self::Common,
-            "uncommon" | "medium" | "moderate" => Self::Uncommon,
-            "rare" | "low" => Self::Rare,
-            "very_rare" | "very rare" | "veryrare" | "ultra" => Self::VeryRare,
-            _ => Self::Uncommon,
-        }
-    }
-
-    pub fn from_weight(weight: f32) -> Self {
-        if weight >= 0.20 {
-            Self::Common
-        } else if weight >= 0.08 {
-            Self::Uncommon
-        } else if weight >= 0.025 {
-            Self::Rare
-        } else {
-            Self::VeryRare
-        }
-    }
-
-    pub fn color(self, alpha: f32) -> Color {
-        let base = match self {
-            Self::Common => palette::RARITY_COMMON,
-            Self::Uncommon => palette::RARITY_UNCOMMON,
-            Self::Rare => palette::RARITY_RARE,
-            Self::VeryRare => palette::RARITY_VERY_RARE,
-        };
-        base.with_alpha(alpha)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct SpawnZoneBox {
-    pub lat_min: f32,
-    pub lon_min: f32,
-    pub lat_max: f32,
-    pub lon_max: f32,
-    pub rarity: SpawnRarity,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct DinoSpawnEntry {
     pub name: String,
     pub class_name: String,
-    pub wild_count: u32,
     pub max_level: u32,
     pub diet: String,
     pub rideable: bool,
@@ -76,7 +23,6 @@ pub struct DinoSpawnEntry {
     pub traps: String,
     pub egg_temp: String,
     pub taming_method: String,
-    pub zones: Vec<SpawnZoneBox>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -151,32 +97,6 @@ pub struct MapAtlas {
 }
 
 impl MapAtlas {
-    /// Case-insensitive species search sorted by prefix match then wild count descending.
-    pub fn search_dinos(&self, query: &str) -> Vec<usize> {
-        let q = query.trim().to_ascii_lowercase();
-        let mut hits: Vec<(bool, u32, usize)> = self
-            .dinos
-            .iter()
-            .enumerate()
-            .filter_map(|(i, d)| {
-                let nl = d.name.to_ascii_lowercase();
-                let cl = d.class_name.to_ascii_lowercase();
-                if q.is_empty() || nl.contains(&q) || cl.contains(&q) {
-                    let prefix = !q.is_empty() && nl.starts_with(&q);
-                    Some((prefix, d.wild_count, i))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        hits.sort_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| b.1.cmp(&a.1))
-                .then_with(|| self.dinos[a.2].name.cmp(&self.dinos[b.2].name))
-        });
-        hits.into_iter().map(|(_, _, i)| i).collect()
-    }
-
     /// Case-insensitive resource search.
     pub fn search_resources(&self, query: &str) -> Vec<usize> {
         let q = query.trim().to_ascii_lowercase();
@@ -374,7 +294,6 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
             DinoSpawnEntry {
                 name: "Argentavis".into(),
                 class_name: "Argent_Character_BP_C".into(),
-                wild_count: 0,
                 max_level: 150,
                 diet: "Carnivore".into(),
                 rideable: true,
@@ -383,15 +302,10 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
                 traps: "3 Dino Gates".into(),
                 egg_temp: "12-13.5 C".into(),
                 taming_method: "Knockout".into(),
-                zones: vec![
-                    SpawnZoneBox { lat_min: 14.0, lon_min: 18.0, lat_max: 42.0, lon_max: 78.0, rarity: SpawnRarity::Common },
-                    SpawnZoneBox { lat_min: 52.0, lon_min: 70.0, lat_max: 66.0, lon_max: 86.0, rarity: SpawnRarity::Uncommon },
-                ],
             },
             DinoSpawnEntry {
                 name: "Rex".into(),
                 class_name: "Rex_Character_BP_C".into(),
-                wild_count: 0,
                 max_level: 150,
                 diet: "Carnivore".into(),
                 rideable: true,
@@ -400,15 +314,10 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
                 traps: "Large Bear Trap + Gates".into(),
                 egg_temp: "32-34 C".into(),
                 taming_method: "Knockout".into(),
-                zones: vec![
-                    SpawnZoneBox { lat_min: 14.0, lon_min: 76.0, lat_max: 24.0, lon_max: 88.0, rarity: SpawnRarity::Common },
-                    SpawnZoneBox { lat_min: 20.0, lon_min: 30.0, lat_max: 52.0, lon_max: 72.0, rarity: SpawnRarity::Uncommon },
-                ],
             },
             DinoSpawnEntry {
                 name: "Pteranodon".into(),
                 class_name: "Ptero_Character_BP_C".into(),
-                wild_count: 0,
                 max_level: 150,
                 diet: "Carnivore".into(),
                 rideable: true,
@@ -417,12 +326,10 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
                 traps: "Bola".into(),
                 egg_temp: "29-32 C".into(),
                 taming_method: "Knockout".into(),
-                zones: vec![SpawnZoneBox { lat_min: 60.0, lon_min: 16.0, lat_max: 88.0, lon_max: 86.0, rarity: SpawnRarity::Common }],
             },
             DinoSpawnEntry {
                 name: "Giganotosaurus".into(),
                 class_name: "Gigant_Character_BP_C".into(),
-                wild_count: 0,
                 max_level: 150,
                 diet: "Carnivore".into(),
                 rideable: true,
@@ -431,9 +338,6 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
                 traps: "Metal Dino Gates + Large Bear Trap".into(),
                 egg_temp: "43-44 C".into(),
                 taming_method: "Knockout".into(),
-                zones: vec![
-                    SpawnZoneBox { lat_min: 20.0, lon_min: 20.0, lat_max: 44.0, lon_max: 72.0, rarity: SpawnRarity::VeryRare },
-                ],
             },
         ]);
     }
@@ -647,7 +551,7 @@ impl<'a> Parser<'a> {
 }
 
 /// Parses `https://gameservers.noisemakerjon.com/api/map/<Map>/atlas.json`.
-/// Supports both server v2 (`species`/`name`, `zones[{x,y,radius,weight,lat_min..lon_max,rarity}]`,
+/// Supports both server v2 (`species`/`name`,
 /// `resources[{id,label,name,color,total_nodes,hotspots}]`) and legacy cell-based formats.
 pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<MapAtlas> {
     let root = Parser::new(raw).parse_val(0)?;
@@ -701,7 +605,6 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
                 .and_then(JsonVal::as_str)
                 .unwrap_or("")
                 .to_string();
-            let wild_count = d.get("wild_count").or_else(|| d.get("count")).and_then(JsonVal::as_u32).unwrap_or(0);
             let max_level = d.get("max_level").and_then(JsonVal::as_u32).unwrap_or(150);
             let diet = d.get("diet").and_then(JsonVal::as_str).unwrap_or("").to_string();
             let rideable = d.get("rideable").and_then(JsonVal::as_bool).unwrap_or(false);
@@ -715,48 +618,9 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
             let egg_temp = d.get("egg_temp").and_then(JsonVal::as_str).unwrap_or("").to_string();
             let taming_method = d.get("taming_method").and_then(JsonVal::as_str).unwrap_or("").to_string();
 
-            let mut zones = Vec::new();
-            if let Some(zarr) = d.get("zones").or_else(|| d.get("spawns")).and_then(JsonVal::as_arr) {
-                for z in zarr {
-                    let rarity = z
-                        .get("rarity")
-                        .and_then(JsonVal::as_str)
-                        .map(SpawnRarity::parse)
-                        .or_else(|| z.get("weight").and_then(JsonVal::as_f32).map(SpawnRarity::from_weight))
-                        .unwrap_or(SpawnRarity::Uncommon);
-                    let lat_min = z.get("lat_min").or_else(|| z.get("y1")).and_then(JsonVal::as_f32);
-                    let lon_min = z.get("lon_min").or_else(|| z.get("x1")).and_then(JsonVal::as_f32);
-                    let lat_max = z.get("lat_max").or_else(|| z.get("y2")).and_then(JsonVal::as_f32);
-                    let lon_max = z.get("lon_max").or_else(|| z.get("x2")).and_then(JsonVal::as_f32);
-                    if let (Some(la1), Some(lo1), Some(la2), Some(lo2)) = (lat_min, lon_min, lat_max, lon_max) {
-                        zones.push(SpawnZoneBox {
-                            lat_min: la1.min(la2),
-                            lon_min: lo1.min(lo2),
-                            lat_max: la1.max(la2),
-                            lon_max: lo1.max(lo2),
-                            rarity,
-                        });
-                    } else if let (Some(wx), Some(wy)) =
-                        (z.get("x").and_then(JsonVal::as_f32), z.get("y").and_then(JsonVal::as_f32))
-                    {
-                        let (lat_c, lon_c) = gps.world_to_lat_lon(wx, wy);
-                        let radius = z.get("radius").and_then(JsonVal::as_f32).unwrap_or(8_000.0);
-                        let d_lat = (radius / lat_div).max(0.4);
-                        let d_lon = (radius / lon_div).max(0.4);
-                        zones.push(SpawnZoneBox {
-                            lat_min: (lat_c - d_lat).clamp(0.0, 100.0),
-                            lon_min: (lon_c - d_lon).clamp(0.0, 100.0),
-                            lat_max: (lat_c + d_lat).clamp(0.0, 100.0),
-                            lon_max: (lon_c + d_lon).clamp(0.0, 100.0),
-                            rarity,
-                        });
-                    }
-                }
-            }
             parsed.push(DinoSpawnEntry {
                 name,
                 class_name,
-                wild_count,
                 max_level,
                 diet,
                 rideable,
@@ -765,7 +629,6 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
                 traps,
                 egg_temp,
                 taming_method,
-                zones,
             });
         }
         if !parsed.is_empty() {
@@ -942,20 +805,12 @@ mod tests {
         assert!(atlas.loaded_from_server);
         assert_eq!(atlas.dinos.len(), 2);
         assert_eq!(atlas.dinos[0].name, "Argentavis");
-        assert_eq!(atlas.dinos[0].wild_count, 42);
-        assert_eq!(atlas.dinos[0].zones.len(), 2);
-        assert_eq!(atlas.dinos[0].zones[1].rarity, SpawnRarity::VeryRare);
         assert_eq!(atlas.resources.len(), 1);
         assert_eq!(atlas.resources[0].cells, vec![[76, 84, 5], [82, 114, 4]]);
         assert_eq!(atlas.landmarks.len(), 2);
         assert_eq!(atlas.landmarks[0].kind, LandmarkKind::Obelisk);
         assert_eq!(atlas.landmarks[1].kind, LandmarkKind::Cave);
 
-        let hits = atlas.search_dinos("arg");
-        assert_eq!(hits, vec![0]);
-        let all_a = atlas.search_dinos("a");
-        // Both start with 'A'; Argentavis has higher wild_count (42 > 18) so comes first.
-        assert_eq!(all_a, vec![0, 1]);
         assert_eq!(atlas.search_resources("met"), vec![0]);
     }
 
@@ -1006,15 +861,6 @@ mod tests {
         assert!(atlas.loaded_from_server);
         assert_eq!(atlas.dinos.len(), 1);
         assert_eq!(atlas.dinos[0].name, "Rex");
-        assert_eq!(atlas.dinos[0].wild_count, 37);
-        assert_eq!(atlas.dinos[0].zones.len(), 2);
-        // Zone 0: x=0 -> lon=50, y=-80000 -> lat=40, radius=16000 -> +-2 deg, weight=0.25 -> Common
-        let z0 = &atlas.dinos[0].zones[0];
-        assert_eq!(z0.rarity, SpawnRarity::Common);
-        assert!((z0.lat_min - 38.0).abs() < 1e-2 && (z0.lat_max - 42.0).abs() < 1e-2);
-        assert!((z0.lon_min - 48.0).abs() < 1e-2 && (z0.lon_max - 52.0).abs() < 1e-2);
-        assert_eq!(atlas.dinos[0].zones[1].rarity, SpawnRarity::VeryRare);
-
         assert_eq!(atlas.resources.len(), 1);
         let r0 = &atlas.resources[0];
         assert_eq!(r0.id, "rich_metal");

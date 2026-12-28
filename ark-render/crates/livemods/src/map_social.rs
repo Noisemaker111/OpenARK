@@ -8,6 +8,7 @@ use ark_contracts::paths::LIVE_SETTINGS_KV;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::ue::to_world;
 use std::path::Path;
+pub mod heat;
 pub mod tames;
 
 pub const MAP_POLICY_TXT: &str = "map-policy.txt";
@@ -416,6 +417,8 @@ pub enum SocialCmd {
     PhoneState,
     /// The phone called a tame: the same summon as `TameSummon`, answered on the phone.
     PhoneSummon { id: u64 },
+    /// The map's heatmap asked where the live wild dinos of `species` are (`*`: every species).
+    Heat { species: String },
 }
 
 pub fn is_social_command(text: &str) -> bool {
@@ -432,6 +435,7 @@ pub fn is_social_command(text: &str) -> bool {
         || t.starts_with("arkmods tamesummon ")
         || t == "arkmods phonestate"
         || t.starts_with("arkmods phonesummon ")
+        || t.starts_with("arkmods mapheat ")
 }
 
 pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
@@ -454,6 +458,9 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     }
     let (verb, arg) = rest.split_once(' ')?;
     let arg = arg.trim();
+    if verb == "mapheat" {
+        return ark_contracts::map_heat::parse_request(arg).map(|species| SocialCmd::Heat { species });
+    }
     if verb == "maptp_xy" {
         let mut it = arg.split_whitespace();
         let x = it.next()?.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
@@ -1443,6 +1450,7 @@ mod live {
                 eprintln!("livemods: map_social: {} phone: {state}", players::name(p));
                 players::send(p, &state);
             }
+            SocialCmd::Heat { species } => super::heat::request(p, species),
             SocialCmd::PhoneSummon { id } => {
                 let res = match super::tames::summon(gm, p, id) {
                     Ok(name) => format!("phone_res ok|{name}|{}", super::tames::SUMMON_COOLDOWN_MS / 1000),
@@ -1486,6 +1494,7 @@ mod live {
 
             poll_deaths(&mut l, gm, capable, now);
             super::tames::tick(gm, capable, now);
+            super::heat::tick(gm, capable, now);
 
             if !policy_changed && l.last_stream.is_some_and(|t| now.duration_since(t) < STREAM_INTERVAL) {
                 return;

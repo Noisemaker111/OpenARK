@@ -4,6 +4,7 @@
 
 pub mod atlas;
 pub mod coords;
+pub mod heat;
 pub mod protocol;
 pub mod regions;
 pub mod settings;
@@ -1376,6 +1377,9 @@ pub fn on_message(verb: &str, arg: &str) {
         "maptames" => {
             rt.tames.on_message(arg);
         }
+        "mapheat" => {
+            rt.ui.heat.on_message(arg, Instant::now());
+        }
         "death_wp" => {
             if let Some((id, world, bag_id, exp)) = decode_death_wp_msg(arg) {
                 rt.death_state.on_death(id, world, 0.0, bag_id, exp);
@@ -1744,6 +1748,10 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         &extras,
         &is_steam_friend,
     );
+    let showing = ui.heat_showing(&cfg);
+    if let Some(request) = ui.heat.poll(Instant::now(), showing) {
+        rt.outbox.push_back(request);
+    }
 
     // 3. Non-invasive top-center cluster & client patch activity pill (drawn even when full map is closed).
     if !rt.hotswap_pill_shown && crate::host::is_hotswap() {
@@ -1944,6 +1952,7 @@ pub fn forget() {
         rt.last_logged_friends_policy = None;
         rt.legacy_admin = false;
         rt.death_state.dismiss();
+        rt.ui.heat = Default::default();
         rt.ui.tracked_player_key = None;
         rt.ui.following_player_id = None;
         rt.ui.redo_strokes.clear();
