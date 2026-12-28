@@ -362,8 +362,7 @@ pub fn make_actor_gameplay_row(
     actor_id: u32,
 ) -> ActorGameplay {
     let lvl = if base_level < 1i32 { 1i32 } else { base_level }
-    let lvl_scale = 1.0f32 + (lvl - 1i32).to_f32() * st.torpor_increase_per_base_level
-    let max_torp = st.max_torpor * lvl_scale
+    let max_torp = st.torpor_at(lvl)
     let team = if is_player { TEAM_PLAYER_BASE + actor_id.to_i32() } else { st.team_in_the_wild() }
     ActorGameplay {
         species_id: st.species_id,
@@ -1093,7 +1092,8 @@ pub fn step_ai_and_status_tick(
                     gp.goal_y[i] = goal.y
                     gp.goal_z[i] = goal.z
                     gp.ai_state[i] = AI_STATE_WANDER
-                    gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
+                    // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTDecorator_TimeLimit_59 TimeLimit
+                    gp.ai_state_timer[i] = 30.0f32
                 } else {
                     gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 2.0f32
                 }
@@ -1104,7 +1104,9 @@ pub fn step_ai_and_status_tick(
             let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
             if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
                 gp.ai_state[i] = AI_STATE_IDLE
-                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
+                // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset RandomWait_TK_C_0 RandomWait 5.0, RandomPower 3.0
+                let roll = ai_hash_f32(tick_num.to_u32() ^ i.to_u32())
+                gp.ai_state_timer[i] = 5.0f32 * roll * roll * roll
                 gp.stuck_ticks[i] = 0u16
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32

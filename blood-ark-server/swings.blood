@@ -90,15 +90,16 @@ fn ArkServer.press_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) nee
 
 /// The fire button comes up. A swing already under way still lands; the client is told nothing.
 /// @derived ShooterGameServer.pdb AShooterWeapon::StopAltFire (0x00f49f90), AShooterWeapon::StopCheckForMeleeAttack (0x00f4a5e0)
-fn ArkServer.release_swing(mut srv: ArkServer, pi: u64, is_alt: bool) {
+fn ArkServer.release_swing(mut srv: ArkServer, pi: u64, is_alt: bool) needs { std.sys.Fs } {
     let .Some(state) = srv.harvest.swinging.lookup(pi) else { return }
     if state.held_alt != is_alt { return }
     state.held = false
     srv.harvest.swinging.insert(pi, state)
+    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.tell_weapon(pi, ai, .StopsSwinging) }
 }
 
-/// Starts the held swing unless the last is still playing, and shows it to everyone.
-/// @derived ShooterGameServer.pdb AShooterWeapon::CanMeleeAttack (0x00f475e0) NextAllowedMeleeTime - AllowMeleeTimeBeforeAnimationEnd, AShooterWeapon::DoMeleeAttack (0x00f47700) PlayWeaponAnimationEx, APrimalCharacter::PlayAnimEx ClientPlayAnimation
+/// Starts the held swing unless the last is still playing.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanMeleeAttack (0x00f475e0) NextAllowedMeleeTime - AllowMeleeTimeBeforeAnimationEnd
 priv fn ArkServer.start_swing(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     let .Some(state) = srv.harvest.swinging.lookup(pi) else { return }
     let kind = srv.inventories[ai].equipped_weapon_spec().kind
@@ -108,6 +109,17 @@ priv fn ArkServer.start_swing(mut srv: ArkServer, pi: u64, ai: u64) needs { std.
     if state.kind != kind { return srv.release_swing(pi, state.held_alt) }
     let .Some(t) = srv.weapon_tool(kind) else { return }
     if !(state.next_at - srv.harvest.tools[t].early.to_f64() < now) { return }
+    // A weapon with a swing of its own says itself when to strike.
+    if !srv.weapon_swings(pi, ai) { srv.swing_now(pi, ai) }
+}
+
+/// Swings what is in hand: shows it to everyone, and lands it when the animation gets there.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) PlayWeaponAnimationEx, APrimalCharacter::PlayAnimEx ClientPlayAnimation
+fn ArkServer.swing_now(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let kind = srv.inventories[ai].equipped_weapon_spec().kind
+    let now = srv.world_time_secs()
+    let state = srv.harvest.swinging.lookup(pi) ?? SwingState { held: false, held_alt: false, next_at: 0.0, lands_at: -1.0, kind, alt: false }
+    let .Some(t) = srv.weapon_tool(kind) else { return }
     let still = !srv.harvest.tools[t].still_swings.is_empty() && srv.swing_meets_solid(ai, srv.peers[pi].view_pitch, kind)
     let count = if still { srv.harvest.tools[t].still_swings.len() } else { srv.harvest.tools[t].swings.len() }
     if count == 0u64 {
@@ -225,14 +237,17 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         }
     }
     if best_dino >= 0i32 {
-        srv.wear_weapon(pi, ai, 1.0f32)
         let vi = best_dino.to_u64()
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
         let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
         let kind_of_blow = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { cooked.type_package.clone() } else { "" }
+        let shove = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { cooked.impulse } else { 0.0f32 }
+        let struck = srv.meets_body(srv.eye_of(ai), vi)
+        let .Some(blow) = srv.weapon_deals(ai, vi, struck, wspec.melee_damage * srv.inventories[ai].held_damage_factor(), kind_of_blow, shove) else { return }
+        srv.wear_weapon(pi, ai, 1.0f32)
         let power = reaches * attack_power(srv.actors, srv.gameplay, ai.to_i32(), eff_mults)
-        let dealt = armor_reduce(mut srv.gameplay, vi, wspec.melee_damage * power * srv.inventories[ai].held_damage_factor() * srv.buff_melee_factor(ai))
+        let dealt = armor_reduce(mut srv.gameplay, vi, blow * power * srv.buff_melee_factor(ai))
         let hit = srv.take_blow(vi, ai.to_i32(), dealt, 0.0f32, wspec.torpor_damage * power, kind_of_blow, .None)
         let what = ("", 0.0f32)
         if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) && !cooked.type_ancestry.is_empty() { what = (cooked.type_ancestry[0].clone(), cooked.impulse) }

@@ -1,0 +1,147 @@
+/// What this server says to the questions ARK's level functions were asked (`stock_answers.blood`), from the same cooked
+/// numbers: a creature's stats at a wild level, once tamed and with its owner's levels, and the level it is placed with.
+namespace blood_ark_server
+
+/// The numbers of `name` in a line of `<name>=<number>,<number>` words, zeros where it has none.
+fn numbers_named(text: str, name: str) -> [f32; 12] {
+    let out: [f32; 12] = [0.0f32; 12]
+    let words = text.split(" ")
+    for i in 0..words.len() {
+        let halves = words[i].split("=")
+        if halves.len() != 2u64 || halves[0] != name { continue }
+        let each = halves[1].split(",")
+        for k in 0..std.num.min(each.len(), 12u64) { out[k] = std.num.parse_f64(each[k]).to_f32() catch { std.Malformed { .. } => std.f32.NAN } }
+    }
+    out
+}
+
+/// Which column of points and maximums each point slot is, after the level.
+/// @derived stock-answers/level_questions.py COUNTED
+const SLOT_COLUMN: [u64; 7] = [0u64, 1u64, 4u64, 6u64, 7u64, 3u64, 8u64]
+
+priv fn level_rules_given(said: str) -> LevelRules {
+    let r = LevelRules.native()
+    let gain = numbers_named(said, "AmountMaxGainedPerLevelUpValue")
+    let tamed = numbers_named(said, "AmountMaxGainedPerLevelUpValueTamed")
+    let percent = numbers_named(said, "MaxGainedPerLevelUpValueIsPercent")
+    let can = numbers_named(said, "CanLevelUpValue")
+    let unused = numbers_named(said, "DontUseValue")
+    for slot in 0u64..7u64 {
+        let stat = status_index(slot).to_i64().to_u64()
+        r.gain[slot] = gain[stat]
+        r.tamed_gain[slot] = tamed[stat]
+        r.percent[slot] = if percent[stat] != 0.0f32 { 1u8 } else { 0u8 }
+        r.unused[slot] = if unused[stat] != 0.0f32 { 1u8 } else { 0u8 }
+        r.levelled[slot] = if can[stat] != 0.0f32 { 1u8 } else { 0u8 }
+    }
+    r.extra_tamed_health_mult = numbers_named(said, "ExtraTamedHealthMultiplier")[0]
+    r.scale(GameplayMultipliers.stock())
+    r
+}
+
+/// The species' level-1 values, as the species table holds them.
+priv fn species_given(said: str) -> SpeciesStats {
+    let start = numbers_named(said, "MaxStatusValues")
+    let st = SpeciesStatTable.stock().get_stats(SPECIES_REX)
+    st.max_health = start[0]
+    st.max_stamina = start[1]
+    st.max_torpor = start[2]
+    st.max_oxygen = start[3]
+    st.max_food = start[4]
+    st.max_water = start[5]
+    st.max_weight = start[7]
+    st.torpor_increase_per_base_level = numbers_named(said, "TheMaxTorporIncreasePerBaseLevel")[0]
+    st
+}
+
+/// How taming changes the species' stats, as `load_dino_rules` and `load_stat_growth` read it.
+priv fn taming_given(said: str) -> (TameParams, StatGrowth) {
+    let start = numbers_named(said, "MaxStatusValues")
+    let p = TameParams.native()
+    p.ineffectiveness_multiplier = numbers_named(said, "TamingIneffectivenessMultiplier")[0]
+    p.tamed_level_multiplier = numbers_named(said, "MaxTamingEffectivenessBaseLevelMultiplier")[0]
+    p.health_multiplier = numbers_named(said, "TamedBaseHealthMultiplier")[0] * numbers_named(said, "ExtraTamedBaseHealthMultiplier")[0]
+    p.torpor_per_level = numbers_named(said, "TheMaxTorporIncreasePerBaseLevel")[0]
+    let g = StatGrowth {
+        first_melee: start[8], first_speed: start[9], tame_add: numbers_named(said, "TamingMaxStatAdditions"), tame_share: numbers_named(said, "TamingMaxStatMultipliers"),
+        imprint: [0.0f32; 12], newborn_share: 0.0f32, newborn_hunger: 0.0f32, grown_hunger: 0.0f32, carrying_hunger: 0.0f32, starves: 0.0f32, newborn_starves: 0.0f32,
+    }
+    (p, g)
+}
+
+/// The nine stats the answers hold, in their order.
+priv fn counted(most: [f32; 12]) -> Vec<f32> {
+    [most[0], most[1], most[2], most[3], most[4], most[5], most[7], most[8], most[9]]
+}
+
+/// `n` is the question's inputs as numbers.
+fn level_like_ark(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str>) -> Option<Vec<f32>> {
+    if function == "APrimalDinoCharacter::GetRandomBaseLevel" {
+        let r = LevelRules.native()
+        let given = (facts.lookup("level entries ${q.subject}") ?? "").split(" ")
+        r.entries.clear()
+        for i in 0..given.len() {
+            let e = numbers_named("entry=${given[i]}", "entry")
+            if !given[i].is_empty() { r.entries.push(LevelEntry { weight: e[0], min: e[1], max: e[2] }) }
+        }
+        let dice = dice_of(n[0].to_i64(), 2u64)
+        return .Some([r.roll_level(dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32).to_f32()])
+    }
+    if function == "UPrimalCharacterStatusComponent::GetExperienceRequiredForNextLevelUp" {
+        let ramp = Vec.new<f32>()
+        let costs = (facts.lookup("ramp ${q.subject}") ?? "").split(",")
+        for i in 0..costs.len() { ramp.push(std.num.parse_f64(costs[i]).to_f32() catch { std.Malformed { .. } => std.f32.NAN }) }
+        return .Some([next_level_cost(ramp, n[0].to_u32().to_u16()) ?? std.f32.NAN])
+    }
+    let said = facts.lookup("stats ${q.subject}") ?? ""
+    let level = n[0].to_i32()
+    let born = points_at(n, 1u64)
+    let st = species_given(said)
+    let rules = level_rules_given(said)
+    let (p, grows) = taming_given(said)
+    let start = st.at_level_one()
+    start[8] = grows.first_melee
+    start[9] = grows.first_speed
+    let wild = rules.born_maximums(start, born)
+    wild[2] = st.torpor_at(level)
+    if function == "UPrimalCharacterStatusComponent::SetBaseLevel" { return .Some(counted(wild)) }
+
+    let effective = p.effectiveness(n[10])
+    let gained = points_at(n, 11u64)
+    let after = born
+    for k in 0u64..7u64 { after[k] += gained[k] }
+    let at = level + p.levels_gained(level, effective)
+    let tamed = tame_maximums(start, rules, p, grows, GameplayMultipliers.stock(), at, after, [0u16; 7], effective, 0.0f32)
+    if function == "UPrimalCharacterStatusComponent::SetTamed" {
+        let out: Vec<f32> = [at.to_f32()]
+        let each = counted(tamed.most)
+        for i in 0..each.len() { out.push(each[i]) }
+        let full = rules.born_maximums(start, after)
+        let slots: [u64; 4] = [POINT_HEALTH, POINT_STAMINA, POINT_OXYGEN, POINT_FOOD]
+        for k in 0u64..4u64 {
+            let stat = status_index(slots[k]).to_i64().to_u64()
+            out.push(std.f32.min(if gained[slots[k]] > 0u16 { full[stat] } else { wild[stat] * 0.5f32 }, tamed.most[stat]))
+        }
+        return .Some(out)
+    }
+    if function == "UPrimalCharacterStatusComponent::ServerApplyLevelUp" {
+        let stat = n[20].to_u64()
+        let .Some(k) = slot_of_stat(stat) else { return .Some([tamed.base[stat]]) }
+        let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
+        let limit = numbers_named(said, "MaxLevelUpMultiplier")[stat]
+        let now = tamed.base[stat]
+        for _ in 0..n[21].to_u64() {
+            if rules.levelled[k] == 0u8 || rules.unused[k] != 0u8 { break }
+            if rules.own_level(k, tamed.base[stat] + one, now + one, limit) is .Some(add) { now += add }
+        }
+        return .Some([now])
+    }
+    .None
+}
+
+/// The points of a question, whose nine columns start at `first`.
+priv fn points_at(n: Vec<f32>, first: u64) -> [u16; 7] {
+    let points: [u16; 7] = [0u16; 7]
+    for slot in 0u64..7u64 { points[slot] = n[first + SLOT_COLUMN[slot]].to_u32().to_u16() }
+    points
+}

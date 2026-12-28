@@ -219,7 +219,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         srv.actors.px[cock] = srv.actors.px[hen]; srv.actors.py[cock] = srv.actors.py[hen]; srv.actors.pz[cock] = srv.actors.pz[hen]
         let .Some(layer) = srv.laying.facts[argent.to_u64()] else { assert false; return }
         assert layer.eggs.len() == 1u64 && layer.dung_max > 0.0f32
-        let (egg, _, _) = layer.eggs[0]
+        let (egg, _) = layer.eggs[0]
         assert item_spec(egg).blueprint_path.contains("Egg_Argent") && !srv.use_values(egg).is_empty()
         srv.gameplay.poop_in[hen] = 0.0001f32
         let laid = 0u64

@@ -170,7 +170,7 @@ priv fn ArkServer.trap_bites(mut srv: ArkServer, ai: u64, amount: f32, trap: Cla
 
 /// Keeps `ai` where it stands. A climber comes off the ladder, and whoever drags a body lets go of it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bPreventImmobilization, EndClimbingLadder, DisableMovement, ImmobilizationActor
-priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSettings) {
+priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSettings) needs { std.sys.Fs } {
     srv.bear_traps.traps[t].held = .Some(ai)
     if body.on("bPreventImmobilization") { return }
     if srv.peer_of(ai) is .Some(pi) { srv.let_go_of_ladder(pi, ai) }

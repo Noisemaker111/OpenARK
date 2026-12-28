@@ -54,7 +54,8 @@ pub fn ArkServer.summon_tamed(mut srv: ArkServer, i: u64) {
     srv.gameplay.owner_actor_idx[i] = ai.to_i32()
     srv.gameplay.taming_team_id[i] = srv.gameplay.targeting_team[ai]
     let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
-    complete_tame(mut srv.actors, mut srv.gameplay, i, srv.multipliers, mut cnt)
+    complete_tame(mut srv.actors, mut srv.gameplay, i, mut cnt)
+    srv.grow_by_taming(i)
     srv.name_tamer(i)
     srv.gameplay.taming_team_id[i] = 0i32
     srv.total_tames_completed += 1u64

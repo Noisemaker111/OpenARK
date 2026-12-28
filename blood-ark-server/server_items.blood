@@ -109,6 +109,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     } catch { NetError { .. } => .None }) is .Some((wb, wex)) {
         if srv.queue_peer_bunch(pi, move wb, wex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
+    srv.wield(pi, actor_idx)
 }
 
 /// Publishes the new weapon on the open pawn channel.
