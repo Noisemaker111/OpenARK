@@ -4,19 +4,6 @@ namespace blood_ark_functions
 
 priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
     match function {
-        "ADayCycleManager::AdjustStructureItemInsulation" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let arg2 = f.number(["arg2"]).to_u32()
-            let arg3 = f.f32(["arg3"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.adjust_structure_item_insulation(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
         "ADayCycleManager::AdjustStructureItemInsulation_Implementation" => {
             let this = ADayCycleManager {  }
             let arg0 = f.thing(["arg0"])
@@ -24,49 +11,6 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.number(["arg2"]).to_u32()
             let arg3 = f.f32(["arg3"])
             let given = ADayCycleManager.adjust_structure_item_insulation_implementation(this, arg0, arg1, arg2, arg3)
-            f.give(f.heard.f32(given))
-        }
-        "ADayCycleManager::AllowStructureActivation" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.allow_structure_activation(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "ADayCycleManager::AllowWeaponFiring" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.allow_weapon_firing(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "ADayCycleManager::AttemptWeaponFiring" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.attempt_weapon_firing(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::BPAdjustTemperature" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.f32(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
-            let arg3 = f.thing(["arg3"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.bp_adjust_temperature(this, arg0, arg1, arg2, arg3, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "ADayCycleManager::BPAdjustTemperature_Implementation" => {
@@ -78,38 +22,6 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.bp_adjust_temperature_implementation(this, arg0, arg1, arg2, arg3)
             f.give(f.heard.f32(given))
         }
-        "ADayCycleManager::BPGetAdditionalMapMarkers" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.bp_get_additional_map_markers(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("${f.empty(given.count, "[]")}")
-        }
-        "ADayCycleManager::BPOnDCMCheat" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.name(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.bp_on_dcm_cheat(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::BPOverrideGameStateMatineePlayRate" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.bp_override_game_state_matinee_play_rate(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(f.heard.f32(given))
-        }
         "ADayCycleManager::BPOverrideGameStateMatineePlayRate_Implementation" => {
             let this = ADayCycleManager {  }
             let arg0 = f.thing(["arg0"])
@@ -117,71 +29,9 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.bp_override_game_state_matinee_play_rate_implementation(this, arg0, arg1)
             f.give(f.heard.f32(given))
         }
-        "ADayCycleManager::BPOverrideItemAutoDecreaseDurability" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.bp_override_item_auto_decrease_durability(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "ADayCycleManager::BPPostDrawSpawnMap" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let arg2 = FVector2D { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.bp_post_draw_spawn_map(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::GreaterRiftActivated" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.greater_rift_activated(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::GreaterRiftDeactivated" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.greater_rift_deactivated(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::GreaterRiftStartedCharging" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.greater_rift_started_charging(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
         "ADayCycleManager::IsDaytime" => {
             let this = ADayCycleManager { current_time: f.f32(["this.CurrentTime"]), day_time_start: f.f32(["this.DayTimeStart"]), day_time_end: f.f32(["this.DayTimeEnd"]), day_time_length_multiplier: f.f32(["this.DayTimeLengthMultiplier"]) }
             let given = ADayCycleManager.is_daytime(this)
-            f.give(if given { "T" } else { "F" })
-        }
-        "ADayCycleManager::IsRainingAtLocation" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_raining: f.bool(["this.bIsRaining"]) }
-            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.is_raining_at_location(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "ADayCycleManager::IsRainingAtLocation_Implementation" => {
@@ -190,51 +40,157 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADayCycleManager.is_raining_at_location_implementation(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        "ADayCycleManager::OnDCMCheat" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.name(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.on_dcm_cheat(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::OverrideItemAutoDecreaseDurability" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_override_item_auto_decrease_durability: f.bool(["this.bUseBPOverrideItemAutoDecreaseDurability"]) }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = ADayCycleManager.override_item_auto_decrease_durability(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+        "FAtmosphericFogPS::Serialize" => {
+            let this = FAtmosphericFogPS { scene_texture_parameters_scene_color_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"]).to_u16(), atmosphere_texture_parameters_transmittance_texture_base_index: f.number(["this.AtmosphereTextureParameters.TransmittanceTexture.BaseIndex"]).to_u16(), atmosphere_texture_parameters_transmittance_texture_num_resources: f.number(["this.AtmosphereTextureParameters.TransmittanceTexture.NumResources"]).to_u16(), atmosphere_texture_parameters_transmittance_texture_sampler_base_index: f.number(["this.AtmosphereTextureParameters.TransmittanceTextureSampler.BaseIndex"]).to_u16(), atmosphere_texture_parameters_transmittance_texture_sampler_num_resources: f.number(["this.AtmosphereTextureParameters.TransmittanceTextureSampler.NumResources"]).to_u16(), atmosphere_texture_parameters_irradiance_texture_base_index: f.number(["this.AtmosphereTextureParameters.IrradianceTexture.BaseIndex"]).to_u16(), atmosphere_texture_parameters_irradiance_texture_num_resources: f.number(["this.AtmosphereTextureParameters.IrradianceTexture.NumResources"]).to_u16(), atmosphere_texture_parameters_irradiance_texture_sampler_base_index: f.number(["this.AtmosphereTextureParameters.IrradianceTextureSampler.BaseIndex"]).to_u16(), atmosphere_texture_parameters_irradiance_texture_sampler_num_resources: f.number(["this.AtmosphereTextureParameters.IrradianceTextureSampler.NumResources"]).to_u16(), atmosphere_texture_parameters_inscatter_texture_base_index: f.number(["this.AtmosphereTextureParameters.InscatterTexture.BaseIndex"]).to_u16(), atmosphere_texture_parameters_inscatter_texture_num_resources: f.number(["this.AtmosphereTextureParameters.InscatterTexture.NumResources"]).to_u16(), atmosphere_texture_parameters_inscatter_texture_sampler_base_index: f.number(["this.AtmosphereTextureParameters.InscatterTextureSampler.BaseIndex"]).to_u16(), atmosphere_texture_parameters_inscatter_texture_sampler_num_resources: f.number(["this.AtmosphereTextureParameters.InscatterTextureSampler.NumResources"]).to_u16(), occlusion_texture_parameter_base_index: f.number(["this.OcclusionTextureParameter.BaseIndex"]).to_u16(), occlusion_texture_parameter_num_resources: f.number(["this.OcclusionTextureParameter.NumResources"]).to_u16(), occlusion_texture_sampler_parameter_base_index: f.number(["this.OcclusionTextureSamplerParameter.BaseIndex"]).to_u16(), occlusion_texture_sampler_parameter_num_resources: f.number(["this.OcclusionTextureSamplerParameter.NumResources"]).to_u16(), atmospheric_fog_intensity_parameter_buffer_index: f.number(["this.AtmosphericFogIntensityParameter.BufferIndex"]).to_u16(), atmospheric_fog_intensity_parameter_base_index: f.number(["this.AtmosphericFogIntensityParameter.BaseIndex"]).to_u16(), atmospheric_fog_intensity_parameter_num_bytes: f.number(["this.AtmosphericFogIntensityParameter.NumBytes"]).to_u16(), atmospheric_fog_multiplier_parameter_buffer_index: f.number(["this.AtmosphericFogMultiplierParameter.BufferIndex"]).to_u16(), atmospheric_fog_multiplier_parameter_base_index: f.number(["this.AtmosphericFogMultiplierParameter.BaseIndex"]).to_u16(), atmospheric_fog_multiplier_parameter_num_bytes: f.number(["this.AtmosphericFogMultiplierParameter.NumBytes"]).to_u16() }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let given = FAtmosphericFogPS.serialize(mut this, arg0, mut f.heard)
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_color_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.TransmittanceTexture.BaseIndex"], "${this.atmosphere_texture_parameters_transmittance_texture_base_index}")
+            f.put(["this.AtmosphereTextureParameters.TransmittanceTexture.NumResources"], "${this.atmosphere_texture_parameters_transmittance_texture_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.TransmittanceTextureSampler.BaseIndex"], "${this.atmosphere_texture_parameters_transmittance_texture_sampler_base_index}")
+            f.put(["this.AtmosphereTextureParameters.TransmittanceTextureSampler.NumResources"], "${this.atmosphere_texture_parameters_transmittance_texture_sampler_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.IrradianceTexture.BaseIndex"], "${this.atmosphere_texture_parameters_irradiance_texture_base_index}")
+            f.put(["this.AtmosphereTextureParameters.IrradianceTexture.NumResources"], "${this.atmosphere_texture_parameters_irradiance_texture_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.IrradianceTextureSampler.BaseIndex"], "${this.atmosphere_texture_parameters_irradiance_texture_sampler_base_index}")
+            f.put(["this.AtmosphereTextureParameters.IrradianceTextureSampler.NumResources"], "${this.atmosphere_texture_parameters_irradiance_texture_sampler_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.InscatterTexture.BaseIndex"], "${this.atmosphere_texture_parameters_inscatter_texture_base_index}")
+            f.put(["this.AtmosphereTextureParameters.InscatterTexture.NumResources"], "${this.atmosphere_texture_parameters_inscatter_texture_num_resources}")
+            f.put(["this.AtmosphereTextureParameters.InscatterTextureSampler.BaseIndex"], "${this.atmosphere_texture_parameters_inscatter_texture_sampler_base_index}")
+            f.put(["this.AtmosphereTextureParameters.InscatterTextureSampler.NumResources"], "${this.atmosphere_texture_parameters_inscatter_texture_sampler_num_resources}")
+            f.put(["this.OcclusionTextureParameter.BaseIndex"], "${this.occlusion_texture_parameter_base_index}")
+            f.put(["this.OcclusionTextureParameter.NumResources"], "${this.occlusion_texture_parameter_num_resources}")
+            f.put(["this.OcclusionTextureSamplerParameter.BaseIndex"], "${this.occlusion_texture_sampler_parameter_base_index}")
+            f.put(["this.OcclusionTextureSamplerParameter.NumResources"], "${this.occlusion_texture_sampler_parameter_num_resources}")
+            f.put(["this.AtmosphericFogIntensityParameter.BufferIndex"], "${this.atmospheric_fog_intensity_parameter_buffer_index}")
+            f.put(["this.AtmosphericFogIntensityParameter.BaseIndex"], "${this.atmospheric_fog_intensity_parameter_base_index}")
+            f.put(["this.AtmosphericFogIntensityParameter.NumBytes"], "${this.atmospheric_fog_intensity_parameter_num_bytes}")
+            f.put(["this.AtmosphericFogMultiplierParameter.BufferIndex"], "${this.atmospheric_fog_multiplier_parameter_buffer_index}")
+            f.put(["this.AtmosphericFogMultiplierParameter.BaseIndex"], "${this.atmospheric_fog_multiplier_parameter_base_index}")
+            f.put(["this.AtmosphericFogMultiplierParameter.NumBytes"], "${this.atmospheric_fog_multiplier_parameter_num_bytes}")
             f.give(if given { "T" } else { "F" })
-        }
-        "ADayCycleManager::ShooterCharacterPossessed" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.shooter_character_possessed(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
-        }
-        "ADayCycleManager::ShooterCharacterSpawned" => {
-            let this = ADayCycleManager { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.thing(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            ADayCycleManager.shooter_character_spawned(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give("-")
         }
         "FCullObjectsForShadowCS<1>::GetTypeSize" => {
             let this = FCullObjectsForShadowCS_1 {  }
             let given = FCullObjectsForShadowCS_1.get_type_size(this)
             f.give("${given}")
+        }
+        "FExponentialHeightFogPS<1>::Serialize" => {
+            let this = FExponentialHeightFogPS_1 { scene_texture_parameters_scene_color_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"]).to_u16(), occlusion_texture_base_index: f.number(["this.OcclusionTexture.BaseIndex"]).to_u16(), occlusion_texture_num_resources: f.number(["this.OcclusionTexture.NumResources"]).to_u16(), occlusion_sampler_base_index: f.number(["this.OcclusionSampler.BaseIndex"]).to_u16(), occlusion_sampler_num_resources: f.number(["this.OcclusionSampler.NumResources"]).to_u16(), exponential_parameters_exponential_fog_parameters_buffer_index: f.number(["this.ExponentialParameters.ExponentialFogParameters.BufferIndex"]).to_u16(), exponential_parameters_exponential_fog_parameters_base_index: f.number(["this.ExponentialParameters.ExponentialFogParameters.BaseIndex"]).to_u16(), exponential_parameters_exponential_fog_parameters_num_bytes: f.number(["this.ExponentialParameters.ExponentialFogParameters.NumBytes"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_buffer_index: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.BufferIndex"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_base_index: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.BaseIndex"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_num_bytes: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.NumBytes"]).to_u16(), exponential_parameters_inscattering_light_direction_buffer_index: f.number(["this.ExponentialParameters.InscatteringLightDirection.BufferIndex"]).to_u16(), exponential_parameters_inscattering_light_direction_base_index: f.number(["this.ExponentialParameters.InscatteringLightDirection.BaseIndex"]).to_u16(), exponential_parameters_inscattering_light_direction_num_bytes: f.number(["this.ExponentialParameters.InscatteringLightDirection.NumBytes"]).to_u16(), exponential_parameters_directional_inscattering_color_buffer_index: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.BufferIndex"]).to_u16(), exponential_parameters_directional_inscattering_color_base_index: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.BaseIndex"]).to_u16(), exponential_parameters_directional_inscattering_color_num_bytes: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.NumBytes"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_buffer_index: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_base_index: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_num_bytes: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"]).to_u16() }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let given = FExponentialHeightFogPS_1.serialize(mut this, arg0, mut f.heard)
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_color_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_num_resources}")
+            f.put(["this.OcclusionTexture.BaseIndex"], "${this.occlusion_texture_base_index}")
+            f.put(["this.OcclusionTexture.NumResources"], "${this.occlusion_texture_num_resources}")
+            f.put(["this.OcclusionSampler.BaseIndex"], "${this.occlusion_sampler_base_index}")
+            f.put(["this.OcclusionSampler.NumResources"], "${this.occlusion_sampler_num_resources}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.BufferIndex"], "${this.exponential_parameters_exponential_fog_parameters_buffer_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.BaseIndex"], "${this.exponential_parameters_exponential_fog_parameters_base_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.NumBytes"], "${this.exponential_parameters_exponential_fog_parameters_num_bytes}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.BufferIndex"], "${this.exponential_parameters_exponential_fog_color_parameter_buffer_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.BaseIndex"], "${this.exponential_parameters_exponential_fog_color_parameter_base_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.NumBytes"], "${this.exponential_parameters_exponential_fog_color_parameter_num_bytes}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.BufferIndex"], "${this.exponential_parameters_inscattering_light_direction_buffer_index}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.BaseIndex"], "${this.exponential_parameters_inscattering_light_direction_base_index}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.NumBytes"], "${this.exponential_parameters_inscattering_light_direction_num_bytes}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.BufferIndex"], "${this.exponential_parameters_directional_inscattering_color_buffer_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.BaseIndex"], "${this.exponential_parameters_directional_inscattering_color_base_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.NumBytes"], "${this.exponential_parameters_directional_inscattering_color_num_bytes}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"], "${this.exponential_parameters_directional_inscattering_start_distance_buffer_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"], "${this.exponential_parameters_directional_inscattering_start_distance_base_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"], "${this.exponential_parameters_directional_inscattering_start_distance_num_bytes}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "FExponentialHeightFogPS<2>::Serialize" => {
+            let this = FExponentialHeightFogPS_2 { scene_texture_parameters_scene_color_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"]).to_u16(), scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources: f.number(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_color_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_base_index: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_surface_parameter_num_resources: f.number(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_base_index: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"]).to_u16(), scene_texture_parameters_scene_depth_texture_non_ms_num_resources: f.number(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"]).to_u16(), occlusion_texture_base_index: f.number(["this.OcclusionTexture.BaseIndex"]).to_u16(), occlusion_texture_num_resources: f.number(["this.OcclusionTexture.NumResources"]).to_u16(), occlusion_sampler_base_index: f.number(["this.OcclusionSampler.BaseIndex"]).to_u16(), occlusion_sampler_num_resources: f.number(["this.OcclusionSampler.NumResources"]).to_u16(), exponential_parameters_exponential_fog_parameters_buffer_index: f.number(["this.ExponentialParameters.ExponentialFogParameters.BufferIndex"]).to_u16(), exponential_parameters_exponential_fog_parameters_base_index: f.number(["this.ExponentialParameters.ExponentialFogParameters.BaseIndex"]).to_u16(), exponential_parameters_exponential_fog_parameters_num_bytes: f.number(["this.ExponentialParameters.ExponentialFogParameters.NumBytes"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_buffer_index: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.BufferIndex"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_base_index: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.BaseIndex"]).to_u16(), exponential_parameters_exponential_fog_color_parameter_num_bytes: f.number(["this.ExponentialParameters.ExponentialFogColorParameter.NumBytes"]).to_u16(), exponential_parameters_inscattering_light_direction_buffer_index: f.number(["this.ExponentialParameters.InscatteringLightDirection.BufferIndex"]).to_u16(), exponential_parameters_inscattering_light_direction_base_index: f.number(["this.ExponentialParameters.InscatteringLightDirection.BaseIndex"]).to_u16(), exponential_parameters_inscattering_light_direction_num_bytes: f.number(["this.ExponentialParameters.InscatteringLightDirection.NumBytes"]).to_u16(), exponential_parameters_directional_inscattering_color_buffer_index: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.BufferIndex"]).to_u16(), exponential_parameters_directional_inscattering_color_base_index: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.BaseIndex"]).to_u16(), exponential_parameters_directional_inscattering_color_num_bytes: f.number(["this.ExponentialParameters.DirectionalInscatteringColor.NumBytes"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_buffer_index: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_base_index: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"]).to_u16(), exponential_parameters_directional_inscattering_start_distance_num_bytes: f.number(["this.ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"]).to_u16(), sec_exponential_parameters_exponential_fog_parameters_buffer_index: f.number(["this.Sec_ExponentialParameters.ExponentialFogParameters.BufferIndex"]).to_u16(), sec_exponential_parameters_exponential_fog_parameters_base_index: f.number(["this.Sec_ExponentialParameters.ExponentialFogParameters.BaseIndex"]).to_u16(), sec_exponential_parameters_exponential_fog_parameters_num_bytes: f.number(["this.Sec_ExponentialParameters.ExponentialFogParameters.NumBytes"]).to_u16(), sec_exponential_parameters_exponential_fog_color_parameter_buffer_index: f.number(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.BufferIndex"]).to_u16(), sec_exponential_parameters_exponential_fog_color_parameter_base_index: f.number(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.BaseIndex"]).to_u16(), sec_exponential_parameters_exponential_fog_color_parameter_num_bytes: f.number(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.NumBytes"]).to_u16(), sec_exponential_parameters_inscattering_light_direction_buffer_index: f.number(["this.Sec_ExponentialParameters.InscatteringLightDirection.BufferIndex"]).to_u16(), sec_exponential_parameters_inscattering_light_direction_base_index: f.number(["this.Sec_ExponentialParameters.InscatteringLightDirection.BaseIndex"]).to_u16(), sec_exponential_parameters_inscattering_light_direction_num_bytes: f.number(["this.Sec_ExponentialParameters.InscatteringLightDirection.NumBytes"]).to_u16(), sec_exponential_parameters_directional_inscattering_color_buffer_index: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.BufferIndex"]).to_u16(), sec_exponential_parameters_directional_inscattering_color_base_index: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.BaseIndex"]).to_u16(), sec_exponential_parameters_directional_inscattering_color_num_bytes: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.NumBytes"]).to_u16(), sec_exponential_parameters_directional_inscattering_start_distance_buffer_index: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"]).to_u16(), sec_exponential_parameters_directional_inscattering_start_distance_base_index: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"]).to_u16(), sec_exponential_parameters_directional_inscattering_start_distance_num_bytes: f.number(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"]).to_u16() }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let given = FExponentialHeightFogPS_2.serialize(mut this, arg0, mut f.heard)
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_color_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameter.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.BaseIndex"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_base_index}")
+            f.put(["this.SceneTextureParameters.SceneAlphaCopyTextureParameterSampler.NumResources"], "${this.scene_texture_parameters_scene_alpha_copy_texture_parameter_sampler_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_color_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneColorSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_color_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.BaseIndex"], "${this.scene_texture_parameters_scene_depth_surface_parameter_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthSurfaceParameter.NumResources"], "${this.scene_texture_parameters_scene_depth_surface_parameter_num_resources}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.BaseIndex"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_base_index}")
+            f.put(["this.SceneTextureParameters.SceneDepthTextureNonMS.NumResources"], "${this.scene_texture_parameters_scene_depth_texture_non_ms_num_resources}")
+            f.put(["this.OcclusionTexture.BaseIndex"], "${this.occlusion_texture_base_index}")
+            f.put(["this.OcclusionTexture.NumResources"], "${this.occlusion_texture_num_resources}")
+            f.put(["this.OcclusionSampler.BaseIndex"], "${this.occlusion_sampler_base_index}")
+            f.put(["this.OcclusionSampler.NumResources"], "${this.occlusion_sampler_num_resources}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.BufferIndex"], "${this.exponential_parameters_exponential_fog_parameters_buffer_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.BaseIndex"], "${this.exponential_parameters_exponential_fog_parameters_base_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogParameters.NumBytes"], "${this.exponential_parameters_exponential_fog_parameters_num_bytes}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.BufferIndex"], "${this.exponential_parameters_exponential_fog_color_parameter_buffer_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.BaseIndex"], "${this.exponential_parameters_exponential_fog_color_parameter_base_index}")
+            f.put(["this.ExponentialParameters.ExponentialFogColorParameter.NumBytes"], "${this.exponential_parameters_exponential_fog_color_parameter_num_bytes}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.BufferIndex"], "${this.exponential_parameters_inscattering_light_direction_buffer_index}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.BaseIndex"], "${this.exponential_parameters_inscattering_light_direction_base_index}")
+            f.put(["this.ExponentialParameters.InscatteringLightDirection.NumBytes"], "${this.exponential_parameters_inscattering_light_direction_num_bytes}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.BufferIndex"], "${this.exponential_parameters_directional_inscattering_color_buffer_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.BaseIndex"], "${this.exponential_parameters_directional_inscattering_color_base_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringColor.NumBytes"], "${this.exponential_parameters_directional_inscattering_color_num_bytes}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"], "${this.exponential_parameters_directional_inscattering_start_distance_buffer_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"], "${this.exponential_parameters_directional_inscattering_start_distance_base_index}")
+            f.put(["this.ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"], "${this.exponential_parameters_directional_inscattering_start_distance_num_bytes}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogParameters.BufferIndex"], "${this.sec_exponential_parameters_exponential_fog_parameters_buffer_index}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogParameters.BaseIndex"], "${this.sec_exponential_parameters_exponential_fog_parameters_base_index}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogParameters.NumBytes"], "${this.sec_exponential_parameters_exponential_fog_parameters_num_bytes}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.BufferIndex"], "${this.sec_exponential_parameters_exponential_fog_color_parameter_buffer_index}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.BaseIndex"], "${this.sec_exponential_parameters_exponential_fog_color_parameter_base_index}")
+            f.put(["this.Sec_ExponentialParameters.ExponentialFogColorParameter.NumBytes"], "${this.sec_exponential_parameters_exponential_fog_color_parameter_num_bytes}")
+            f.put(["this.Sec_ExponentialParameters.InscatteringLightDirection.BufferIndex"], "${this.sec_exponential_parameters_inscattering_light_direction_buffer_index}")
+            f.put(["this.Sec_ExponentialParameters.InscatteringLightDirection.BaseIndex"], "${this.sec_exponential_parameters_inscattering_light_direction_base_index}")
+            f.put(["this.Sec_ExponentialParameters.InscatteringLightDirection.NumBytes"], "${this.sec_exponential_parameters_inscattering_light_direction_num_bytes}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.BufferIndex"], "${this.sec_exponential_parameters_directional_inscattering_color_buffer_index}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.BaseIndex"], "${this.sec_exponential_parameters_directional_inscattering_color_base_index}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringColor.NumBytes"], "${this.sec_exponential_parameters_directional_inscattering_color_num_bytes}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.BufferIndex"], "${this.sec_exponential_parameters_directional_inscattering_start_distance_buffer_index}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.BaseIndex"], "${this.sec_exponential_parameters_directional_inscattering_start_distance_base_index}")
+            f.put(["this.Sec_ExponentialParameters.DirectionalInscatteringStartDistance.NumBytes"], "${this.sec_exponential_parameters_directional_inscattering_start_distance_num_bytes}")
+            f.give(if given { "T" } else { "F" })
         }
         "FShader::GetAllocatedSize" => {
             let this = FShader { uniform_buffer_parameter_structs_room: f.number(["this.UniformBufferParameterStructs#max"]).to_i32(), uniform_buffer_parameters_room: f.number(["this.UniformBufferParameters#max"]).to_i32() }
@@ -277,32 +233,6 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             FTrueSkyPlugin.set_rendering_enabled(mut this, arg0)
             f.put(["this.RenderingEnabled"], if this.rendering_enabled { "T" } else { "F" })
             f.give("-")
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FAtmosphereDayCycleBlendPS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_atmosphere_day_cycle_blend_ps(this, mut f.heard)
-            f.give(f.heard.thing(given))
-        }
-        "TShaderMap<FGlobalShaderType>::GetShader<FScreenVS>" => {
-            let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
-            for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
-                row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["this.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["this.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row2: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Shaders.Pairs.Hash.SecondaryData.Data") {
-                row2.push(FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this = TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = TShaderMap_FGlobalShaderType.get_shader_f_screen_vs(this, mut f.heard)
-            f.give(f.heard.thing(given))
         }
         "UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {  }

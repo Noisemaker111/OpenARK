@@ -20,8 +20,6 @@ const RULES_ASKED: [str; 26] = [
     "APrimalStructureItemContainer_SupplyCrate::CanOpen", "APrimalStructureItemContainer_SupplyCrate::LoseHealth", "APrimalStructureItemContainer_SupplyCrate::StartLosingHealth",
     "UPrimalGameData::GetNamedTargetingTeamIndex",
 ]
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::UpdateAggro (0x005b37a0) four times a second
-const AGGRO_STEP: f32 = 0.25f32
 const DATA_RULES_ASKED: [str; 3] = ["UPrimalGameData::GetPlayerLevelEngramPoints", "UPrimalGameData::GetLevelExperienceRamp", "UPrimalGameData::GetItemQualityIndex"]
 const TRAPS_ASKED: [str; 3] = ["/Game/PrimalEarth/Structures/BaseBearTrap", "/Game/PrimalEarth/Structures/BearTrap", "/Game/PrimalEarth/Structures/BearTrapLarge"]
 /// @derived ShooterGameServer.pdb AWorldSettings::AWorldSettings DefaultGravityZ of an offline world
@@ -86,8 +84,8 @@ fn AskedContent.answer_rules(mut c: AskedContent, function: str, q: StockAnswer)
         if function == "APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation" { return [t.calls_within] }
         if function == "APrimalDinoAIController::RunBehaviorTree" { return [t.flees_again, t.flees_for] }
         let list = AggroList.empty()
-        list.entries[0u64] = AggroEntry { who: 0i32, factor: answer_f32(q.inputs[0]), age: answer_f32(q.inputs[1]) - AGGRO_STEP }
-        if !t.keeps_none { list.fade(AGGRO_STEP, t.fade, t.grace) }
+        list.entries[0u64] = AggroEntry { who: 0i32, factor: answer_f32(q.inputs[0]), last_hit: 0.0 }
+        list.update(answer_f32(q.inputs[1]).to_f64(), !t.keeps_none, t.fade, t.grace)
         return [if list.entries[0u64].who < 0i32 { 0.0f32 } else { list.entries[0u64].factor }]
     }
     if function == "UCharacterMovementComponent::AddImpulse" { return [Heft.of(c.ruled.own, c.ruled.moves).pushed(answer_f32(q.inputs[0]), answer_f32(q.inputs[1]))] }
