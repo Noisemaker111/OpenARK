@@ -149,7 +149,7 @@ mod live {
             return Err("there is no clear ground beside the owner; stand in the open and try again".into());
         }
         let fed = feed_baby(creature);
-        let name = reflect::get_fstring(creature, "TamedName").unwrap_or_default();
+        let name = reflect::get_fstring(creature, "TamedName").filter(|n| !n.is_empty()).unwrap_or_else(|| "The creature".into());
         let fed = match fed {
             Ok(Some((was, full))) => format!("\nIt is a baby, so it came back with full food ({full:.0}, it had {was:.0}); it eats fast, so feed it now."),
             Ok(None) => String::new(),

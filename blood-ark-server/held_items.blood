@@ -51,8 +51,15 @@ fn ArkServer.held_weapon(mut srv: ArkServer, kind: u16) -> Option<u64> needs { s
         if srv.held.weapons[i].kind == kind { return .Some(i) }
     }
     let roots = srv.dino_registry.roots.clone()
-    if roots.content_root.is_empty() || !item_spec(kind).equippable { return .None }
-    let package = read_cooked_class_reference(roots.clone(), item_spec(kind).blueprint_path, "WeaponTemplate")
+    if roots.content_root.is_empty() || (kind <= MAX_ITEM_KIND && !item_spec(kind).equippable) { return .None }
+    let package = read_cooked_class_reference(roots, srv.item_guids.class_path_of(kind), "WeaponTemplate")
+    .Some(srv.add_held_weapon(kind, package))
+}
+
+/// Reads the facts of weapon class `package` for item `kind`; `ITEM_NONE` is the map, which no item gives.
+/// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Weapons class defaults
+fn ArkServer.add_held_weapon(mut srv: ArkServer, kind: u16, package: str) -> u64 needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
     let native = if package.is_empty() { "" } else { native_class_of(roots.clone(), package.clone()) }
     let views = Vec.new<str>()
     if native == GPS_NATIVE {
@@ -60,8 +67,8 @@ fn ArkServer.held_weapon(mut srv: ArkServer, kind: u16) -> Option<u64> needs { s
         push_class_chain(roots, package.clone(), mut chain)
         for i in 0..3 { views.push(chain_object(chain, GPS_VIEW_PROPS[i])) }
     }
-    srv.held.weapons.push(HeldWeapon { kind, package, native, views })
-    .Some(srv.held.weapons.len() - 1u64)
+    srv.held.weapons.push(HeldWeapon { kind, package: package.clone(), native, views })
+    srv.held.weapons.len() - 1u64
 }
 
 /// The actor class a held item spawns, for the items without a captured archetype of their own.
@@ -80,6 +87,9 @@ fn ArkServer.held_archetype(mut srv: ArkServer, kind: u16) -> Option<NetworkGuid
 /// @derived ShooterGameServer.pdb AShooterCharacter::GetCurrentWeapon
 fn ArkServer.held_entry(srv: ArkServer, ai: u64) -> Option<u64> {
     if ai >= srv.inventories.len() { return .None }
+    if srv.player_calls.map_held.contains(ai) {
+        return for i in 0..srv.held.weapons.len() { if srv.held.weapons[i].kind == ITEM_NONE { break .Some(i) } } else { .None }
+    }
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return .None }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return .None }
     let kind = srv.inventories[ai].items[slot].kind

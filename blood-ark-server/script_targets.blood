@@ -1,0 +1,82 @@
+/// Whom a creature hunts when its controller's own script has the last word: a Troodon leaves alone what is heavier than it
+/// can drag unless that stands close by, a Hesperornis hunts only the fish it can swallow. The real `BPGetTargetingDesire` is asked
+/// about every candidate the native rules let through.
+namespace blood_ark_server
+
+/// @runs APrimalDinoAIController::BPGetTargetingDesire
+const ASKS_TARGET: str = "BPGetTargetingDesire"
+
+/// How many times over the script wants `j` against what it is worth; under 0 is never.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls BPGetTargetingDesire when bUseBPTargetingDesire, before distance counts
+fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, j: u64) -> f32 {
+    srv.place_script_bodies(mut rt)
+    let target = srv.creature_scripts.bodies[srv.script_body(mut rt, j)].object
+    let mind = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].controller
+    let worth = traits_of(srv.actors, srv.gameplay, j).desirability
+    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
+    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => if v < 0.0f32 || worth <= 0.0f32 { v } else { v / worth }, _ => 1.0f32 }
+}
+
+/// Picks the targets of every awake creature whose script is asked, as often as `acquire_targets` does the others.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010)
+fn ArkServer.step_script_targets(mut srv: ArkServer) {
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let held: Option<ServerBpRuntime> = .None
+    for i in 0..n {
+        if ((srv.tick_count + i) & 7u64) != 0u64 || !srv.gameplay.ai[i].asks_script || srv.actors.kind[i] == KIND_PLAYER { continue }
+        if srv.gameplay.stasis[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 || srv.gameplay.rider_actor_idx[i] >= 0i32 { continue }
+        if held.is_none() { held = std.mem.take(mut srv.creature_scripts.rt) }
+        let .Some(rt) = std.mem.take(mut held) else { return }
+        srv.pick_script_target(mut rt, i, n)
+        held = .Some(move rt)
+    }
+    if held.is_some() { srv.creature_scripts.rt = move held }
+}
+
+priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, n: u64) {
+    let st = srv.gameplay.ai_state[i]
+    if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK {
+        let now = srv.gameplay.target_actor_idx[i]
+        let refused = 0u32
+        for k in 0..AGGRO_SLOTS {
+            let e = srv.gameplay.aggro[i].entries[k]
+            if e.who < 0i32 || e.factor <= 0.0f32 || e.who.to_u64() >= n || srv.gameplay.is_dead[e.who.to_u64()] != 0u8 { continue }
+            if srv.script_desire(mut rt, i, e.who.to_u64()) < 0.0f32 { refused = refused | (1u32 << k.to_u32()) }
+        }
+        let angriest = angriest_but(srv.actors, srv.gameplay, i, refused)
+        let keeps = now >= 0i32 && now.to_u64() < n && srv.gameplay.is_dead[now.to_u64()] == 0u8 && srv.script_desire(mut rt, i, now.to_u64()) >= 0.0f32
+        if angriest is .Some(t) && t != now && (!keeps || srv.gameplay.aggro[i].of(t) > srv.gameplay.aggro[i].of(now)) {
+            switch_target(mut srv.gameplay, i, t, 12.0f32)
+        } else if !keeps {
+            srv.gameplay.ai_state[i] = if srv.gameplay.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+            srv.gameplay.target_actor_idx[i] = -1i32
+            srv.gameplay.ai_state_timer[i] = 1.5f32
+        }
+        return
+    }
+    let calm = st == AI_STATE_IDLE || st == AI_STATE_WANDER
+    let wild = calm && seeks_prey(srv.gameplay, i)
+    let tame = (calm || st == AI_STATE_TAMED_FOLLOW) && srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.stance[i] != STANCE_PASSIVE
+    if !wild && !tame { return }
+    let reach = if tame { std.f32.max(srv.gameplay.aggro_range[i], 2400.0f32) } else { srv.gameplay.aggro_range[i] }
+    let best = -1i32
+    let best_desire = 0.0f32
+    for j in 0..n {
+        // A wild creature's search is a box, which `prey_desire` settles; a tame's is a ball.
+        let dx = srv.actors.px[j] - srv.actors.px[i]
+        if std.f32.abs(dx) > reach { continue }
+        let dy = srv.actors.py[j] - srv.actors.py[i]
+        if std.f32.abs(dy) > reach { continue }
+        let dz = srv.actors.pz[j] - srv.actors.pz[i]
+        let far = dx * dx + dy * dy + dz * dz
+        if !wild && far >= reach * reach { continue }
+        let own = if wild { prey_desire(srv.actors, srv.gameplay, i, j) } else if tame_turns_on(srv.actors, srv.gameplay, i, j) { 1.0f32 / (1.0f32 + std.f32.sqrt(far)) } else { -1.0f32 }
+        if own < 0.0f32 { continue }
+        let desire = own * srv.script_desire(mut rt, i, j)
+        if desire <= best_desire || (wild && !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, i, j)) { continue }
+        best_desire = desire
+        best = j.to_i32()
+    }
+    if best < 0i32 { return }
+    if wild { let _ = take_prey(mut srv.gameplay, i, best) } else { tame_attacks(mut srv.gameplay, i, best) }
+}

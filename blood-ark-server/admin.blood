@@ -3,41 +3,6 @@
 /// commands.
 namespace blood_ark_server
 
-/// Field indices among `ShooterPlayerController`'s net fields: after the parent's 117, its own net
-/// functions and replicated properties in name order.
-/// @derived ShooterGameServer.pdb UClass::Link (0x01f84aa0) NetFields, AShooterPlayerController::CheckCheatsPassword
-priv const FIELD_CHECK_CHEATS_PASSWORD: u32 = 117u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientNotifyAdmin
-priv const FIELD_CLIENT_NOTIFY_ADMIN: u32 = 148u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientGetMessageOfTheDay
-priv const FIELD_CLIENT_GET_MOTD: u32 = 142u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientNotifyMessageOfTheDay
-priv const FIELD_CLIENT_NOTIFY_MOTD: u32 = 158u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerChatDirectMessage
-priv const FIELD_CLIENT_DIRECT_MESSAGE: u32 = 200u32
-/// @derived ShooterGameServer.pdb APlayerController::ClientMessage
-priv const FIELD_CLIENT_MESSAGE: u32 = 45u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAllowPlayerToJoinNoCheck
-priv const FIELD_SERVER_ALLOW_JOIN: u32 = 250u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerBanPlayer
-priv const FIELD_SERVER_BAN: u32 = 252u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDisallowPlayerToJoinNoCheck
-priv const FIELD_SERVER_DISALLOW_JOIN: u32 = 264u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerGetMessageOfTheDay
-priv const FIELD_SERVER_GET_MOTD: u32 = 271u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerKickPlayer
-priv const FIELD_SERVER_KICK: u32 = 276u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerListPlayers
-priv const FIELD_SERVER_LIST: u32 = 277u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendDirectMessage
-priv const FIELD_SERVER_DIRECT_MESSAGE: u32 = 334u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSetMessageOfTheDay
-priv const FIELD_SERVER_SET_MOTD: u32 = 336u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerShowMessageOfTheDay
-priv const FIELD_SERVER_SHOW_MOTD: u32 = 340u32
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnbanPlayer
-priv const FIELD_SERVER_UNBAN: u32 = 355u32
-
 /// How long a kicked connection stays open so the reason reaches it.
 /// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer closes after sending the reason
 priv const KICK_CLOSE_MS: u64 = 500u64
@@ -58,29 +23,6 @@ pub struct AdminState {
 /// @derived ShooterGameServer.pdb AShooterGameMode BannedList
 pub fn AdminState.empty() -> AdminState {
     AdminState { password: "", admins: Vec.new<u64>(), motd: "", dir: "", leaving: Vec.new<(u64, u64)>() }
-}
-
-/// @derived ShooterGameServer.pdb Z_Construct_UFunction_AShooterPlayerController_ServerKickPlayer parameters
-pub fn add_admin_rpcs(mut c: ClassNetCache) {
-    let server = 0x0022_0CC0u32
-    let client = 0x0102_0CC0u32
-    let text = [RpcParamDef { name: "Message", ty: .Str }]
-    c.add_rpc(FIELD_CHECK_CHEATS_PASSWORD, "CheckCheatsPassword", server, [RpcParamDef { name: "pass", ty: .Str }].to_vec())
-    for (index, name) in [(FIELD_SERVER_KICK, "ServerKickPlayer"), (FIELD_SERVER_BAN, "ServerBanPlayer"), (FIELD_SERVER_UNBAN, "ServerUnbanPlayer")] {
-        c.add_rpc(index, name, server, [RpcParamDef { name: "PlayerSteamName", ty: .Str }, RpcParamDef { name: "PlayerSteamID", ty: .Str }].to_vec())
-    }
-    for (index, name) in [(FIELD_SERVER_ALLOW_JOIN, "ServerAllowPlayerToJoinNoCheck"), (FIELD_SERVER_DISALLOW_JOIN, "ServerDisallowPlayerToJoinNoCheck"), (FIELD_SERVER_SET_MOTD, "ServerSetMessageOfTheDay")] {
-        c.add_rpc(index, name, server, text.to_vec())
-    }
-    for (index, name) in [(FIELD_SERVER_GET_MOTD, "ServerGetMessageOfTheDay"), (FIELD_SERVER_SHOW_MOTD, "ServerShowMessageOfTheDay"), (FIELD_SERVER_LIST, "ServerListPlayers")] {
-        c.add_rpc(index, name, server, Vec.new<RpcParamDef>())
-    }
-    c.add_rpc(FIELD_SERVER_DIRECT_MESSAGE, "ServerSendDirectMessage", server, [RpcParamDef { name: "PlayerSteamID", ty: .Str }, RpcParamDef { name: "MessageText", ty: .Str }].to_vec())
-    c.add_rpc(FIELD_CLIENT_NOTIFY_ADMIN, "ClientNotifyAdmin", client, Vec.new<RpcParamDef>())
-    c.add_rpc(FIELD_CLIENT_GET_MOTD, "ClientGetMessageOfTheDay", client, text.to_vec())
-    c.add_rpc(FIELD_CLIENT_NOTIFY_MOTD, "ClientNotifyMessageOfTheDay", client, [RpcParamDef { name: "Message", ty: .Str }, RpcParamDef { name: "Duration", ty: .Float }].to_vec())
-    c.add_rpc(FIELD_CLIENT_DIRECT_MESSAGE, "ClientServerChatDirectMessage", client, [RpcParamDef { name: "MessageText", ty: .Str }, RpcParamDef { name: "MessageColor", ty: .Struct { kind: .LinearColor } }, RpcParamDef { name: "bIsBold", ty: .Bool }].to_vec())
-    c.add_rpc(FIELD_CLIENT_MESSAGE, "ClientMessage", client, [RpcParamDef { name: "S", ty: .Str }, RpcParamDef { name: "Type", ty: .Name }, RpcParamDef { name: "MsgLifeTime", ty: .Float }].to_vec())
 }
 
 /// Reads the ban list, the join-anyway list and the message of the day kept in `dir`.
@@ -261,6 +203,12 @@ pub fn ArkServer.handle_admin_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     let name = rpc.function_name.clone()
     let first = if rpc.args.len() > 0u64 && rpc.args[0] is .Str { v } { v.clone() } else { "" }
     let second = if rpc.args.len() > 1u64 && rpc.args[1] is .Str { v } { v.clone() } else { "" }
+    // A mod's own words to this server travel as a console command, which anyone may send it.
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ServerGlobalCommand_Implementation, ServerCheat_Implementation
+    if (name == "ServerCheat" || name == "ServerGlobalCommand") && first.starts_with("arkmods ") {
+        srv.mod_lines.push((pi, move first))
+        return true
+    }
     if name == "CheckCheatsPassword" {
         if !srv.admin.password.is_empty() && rcon_password_matches(srv.admin.password, first) {
             if !srv.admin.admins.contains(pi) { srv.admin.admins.push(pi) }

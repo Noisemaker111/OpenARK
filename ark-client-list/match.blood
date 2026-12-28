@@ -1,0 +1,77 @@
+/// Finds what the Blood client has, from its own source: the stock functions and shaders its code says it is made from,
+/// and the calls and values it names.
+namespace ark_client_list
+
+pub struct OurClient {
+    /// `Class::Function` a comment of shipped code cites, and where.
+    pub cites: Map<str, str>
+    /// Every other name in a comment or a text, and where: shaders are cited by theirs.
+    pub names: Map<str, str>
+    /// Every name in a text of the code itself, and where: the classes it reads cooked objects by.
+    pub texts: Map<str, str>
+    /// The names of the constants that number calls and values (`RPC_PC_CLIENT_NOTIFY_X`), where they are used, plain.
+    pub numbers: Map<str, str>
+}
+
+fn note(mut m: Map<str, str>, name: str, where_: str) { if !m.contains(name) { m.insert(name.clone(), where_.clone()) } }
+
+fn is_name(c: u8) -> bool { ark_server_list.is_word(c) || c == ':' || c == '<' || c == '>' || c == ',' || c == '~' }
+
+fn read_line(line: str, at: str, mut ours: OurClient) {
+    let comment = line.starts_with("//")
+    let i = 0u64
+    while i < line.len() {
+        if !is_name(line.byte(i)) { i += 1u64; continue }
+        let from = i
+        while i < line.len() && is_name(line.byte(i)) { i += 1u64 }
+        let end = i
+        while end > from && (line.byte(end - 1u64) == ':' || line.byte(end - 1u64) == ',') { end -= 1u64 }
+        if end < from + 4u64 { continue }
+        let word = line[from..end].clone()
+        if word.contains("::") { if comment { note(mut ours.cites, word, at) } }
+            else if comment { note(mut ours.names, word, at) }
+            else if line.contains("\"") { note(mut ours.names, word, at); note(mut ours.texts, word, at) }
+        if !comment && !line.contains("const ") && (word.starts_with("RPC_") || word.starts_with("HANDLE_")) {
+            let parts = word.split("_")
+            // With and without the owner's letters: `RPC_PC_CLIENT_X`, `RPC_CLIENT_X`.
+            for skip in 1..3u64 { if parts.len() > skip { note(mut ours.numbers, ark_server_list.plain_name(std.text.join(parts.slice(skip, parts.len()), "_")), at) } }
+        }
+    }
+}
+
+pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    let dir = std.path.join(repo, "blood-ark-client")
+    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
+    for k in 0..files.len() {
+        let name = files[k].name.clone()
+        // Tests and answers prove things and the audit only talks of them: neither is the client.
+        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name == "stock_answers.blood" || name == "package.blood" { continue }
+        let text = std.sys.Fs.read_text(std.path.join(dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let lines = text.lines()
+        for i in 0..lines.len() { read_line(lines[i].trim(), "blood-ark-client/$name:${i + 1u64}", mut ours) }
+    }
+    ours
+}
+
+/// Where our code has an entry, or nothing.
+pub fn OurClient.place(ours: OurClient, e: Entry) -> Option<str> {
+    if e.family == "shader" { return ours.names.lookup(e.key.split(" ")[0u64]) }
+    if e.key.starts_with("/") { return ours.reads(e.key) }
+    if ours.cites.lookup(e.key) is .Some(at) { return .Some(at.clone()) }
+    if ours.cites.lookup("${e.key}_Implementation") is .Some(at) { return .Some(at.clone()) }
+    if e.family != "call it answers" && e.family != "call it sends" && e.family != "value it takes in" { return .None }
+    let at = e.key.find("::") catch { NotFound => return .None }
+    let name = e.key[at + 2u64..e.key.len()].clone()
+    if ours.names.lookup(name) is .Some(p) { return .Some(p.clone()) }
+    ours.numbers.lookup(ark_server_list.plain_name(name))
+}
+
+/// A cooked package, `/Game/X (Material Texture2D)`, is there when our code reads every kind of thing in it.
+fn OurClient.reads(ours: OurClient, key: str) -> Option<str> {
+    let open = key.find(" (") catch { NotFound => return .None }
+    let kinds = key[open + 2u64..key.len() - 1u64].clone().split(" ")
+    let at: Option<str> = .None
+    for i in 0..kinds.len() { at = .Some((ours.texts.lookup(kinds[i]) ?? return .None).clone()) }
+    at
+}

@@ -78,7 +78,6 @@ Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.
 - `offset:scan` (`git merge-base HEAD origin/main` + `git diff -U0 --no-renames` with moved-line cancellation)
 - `rails:count`, `heuristics:count`
 - `fstring:scan` (exact 1,118 `.rs` files)
-- `capability-map` (`README.md` `"## What OpenARK does"` live path & command verification across `openark`, `vps`, `ark`, `OpenARK.exe`, `bun run`)
 - `have-map` (`tools/have-map.json` domain paths, Cargo crate names, and `startWith` commands)
 - `panel-dist` (`ark-render/crates/panel/static/dist` freshness via git status/log/ancestor check, with `mtime` fallback outside git)
 
@@ -155,7 +154,6 @@ Phases 1-4 above are a historical log; where they disagree with this section, th
 ### Still Missing
 
 1. **A mod change does not mount on a running map.** It is saved and applies at the map's next restart.
-2. **The old panel's background watchers:** automatic client payload feed (`client-feed` moves it by hand), boot-mods watcher, settings drift watcher and `@bob` chat watcher.
+2. **The old panel's background watchers:** boot-mods watcher, settings drift watcher and `@bob` chat watcher.
 3. **Website routes not ported:** `/api/diagnostics`, `/api/metrics/*`, `/api/analytics`, `/api/client-timeline`, `/api/login`, `/api/bob`, hub actions beyond the disabled overview, and the `pack.zip` / `jonspatch.zip` client packagers.
 4. **No recorded live proof** of the command routes against production, the Google OAuth round trip, a panel-driven map start/stop, a live settings apply or restoring a real backup. The command routes were driven by the real `ark` command against an isolated instance with fake maps, RCON and `systemctl`.
-5. **Restarting `ark-panel` while a job runs** signals the job's child processes too (the unit uses the default `KillMode`).

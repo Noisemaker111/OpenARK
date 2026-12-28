@@ -1,0 +1,432 @@
+/// The button that stands for one thing of a list: an engram, a folder, a painting, a player, a server's setting.
+namespace blood_ark_client
+
+/// The kinds that draw themselves on a canvas. A `PrimalItem` has parts of its own and is not one of them.
+/// @derived UDataListEntryButton (ShooterGame.pdb)
+pub fn umg_is_entry(cls: str) -> bool {
+    match cls {
+        "DataListEntryButton" | "DataListEntryButton_CustomOverlay" | "DataListEntryButton_PrimalFolder" => true
+        "AllPaintingsEntryButton" | "AllPlayersEntryButton" | "AdminPlayerInfoEntryButton" => true
+        "ServerInfoInfoEntryButton" | "CheatFunctionInfoEntryButton" => true
+        _ => false
+    }
+}
+
+/// A folder's pictures while it is chosen or not.
+/// @derived FFolderIconSet, UDataListEntryButton_PrimalFolder::DrawWidget_NewPath (ShooterGame.pdb)
+pub struct UmgFolderIcons {
+    pub back: UmgObjRef
+    pub normal: UmgObjRef
+    pub custom: UmgObjRef
+    /// A colour ARK keeps and never draws with.
+    pub text_color: UmgColor
+}
+
+/// What an asset says of an entry button, on top of the constructor's.
+/// @derived UDataListEntryButton::UDataListEntryButton (ShooterGame.pdb)
+pub struct UmgEntryStyle {
+    pub icon: UmgObjRef
+    pub background: UmgColor
+    pub use_selected_background: bool
+    pub selected_background: UmgColor
+    pub highlight: UmgObjRef
+    pub selected_icon: UmgObjRef
+    pub disabled_icon: UmgObjRef
+    pub allow_extra_icon: bool
+    pub disabled_color: UmgColor
+    pub override_tint: bool
+    pub tint_override: UmgColor
+    pub ignore_parent_alpha: bool
+    pub provider_color: bool
+    pub provider_text_color: bool
+    pub provider_enabled: bool
+    pub provider_text: bool
+    pub use_text: bool
+    pub text: str
+    pub text_color: UmgColor
+    pub text_selected_color: UmgColor
+    pub text_font: UmgObjRef
+    pub text_x: f32
+    pub text_y: f32
+    pub text_scale_x: f32
+    pub text_scale_y: f32
+    pub text_center_x: bool
+    pub text_center_y: bool
+    pub wrap_text: bool
+    pub wrap_x: f32
+    pub wrap_y: f32
+    pub clickable: bool
+    pub click_when_empty: bool
+    /// Two values ARK keeps and never looks at.
+    pub never_dragged: bool
+    pub name_offset: f32
+    pub text_clip: f32
+    pub folder_new_path: bool
+    pub folder_label: str
+    pub folder_name: str
+    pub folder_icon: UmgObjRef
+    pub folder_kind: u32
+    pub folder_font_scale: f32
+    pub folder_normal: UmgFolderIcons
+    pub folder_selected: UmgFolderIcons
+}
+
+pub const UMG_FOLDER_BACK: u32 = 0u32
+pub const UMG_FOLDER_NORMAL: u32 = 1u32
+pub const UMG_FOLDER_CUSTOM: u32 = 2u32
+
+/// @derived EFolderWidgetType (ShooterGame.pdb)
+priv fn umg_folder_kind(name: str) -> u32 {
+    let n = umg_ascii_lower(name)
+    if n.ends_with("fwt_folder") { UMG_FOLDER_NORMAL } else if n.ends_with("fwt_customfolder") { UMG_FOLDER_CUSTOM } else { UMG_FOLDER_BACK }
+}
+
+/// @derived FObjectProperty::SerializeItem (ShooterGame.pdb)
+priv fn umg_entry_obj(props: UmgProps, name: str) -> UmgObjRef {
+    props.obj_opt(name) ?? UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+}
+
+/// @derived FFolderIconSet (ShooterGame.pdb)
+priv fn umg_folder_icons(props: UmgProps, name: str) -> UmgFolderIcons {
+    let set = umg_struct_of(props, name)
+    UmgFolderIcons {
+        back: umg_entry_obj(set, "Back"), normal: umg_entry_obj(set, "NormalFolder"), custom: umg_entry_obj(set, "CustomFolder"),
+        text_color: umg_prop_linear_color(set, "TextColor") ?? UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32),
+    }
+}
+
+/// @derived UDataListEntryButton::UDataListEntryButton, UDataListEntryButton_PrimalFolder::UDataListEntryButton_PrimalFolder (ShooterGame.pdb)
+pub fn umg_entry_style(cls: str, props: UmgProps) -> UmgEntryStyle {
+    let none = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let (x, y, _) = props.vec_opt("DisplayStringOffset") ?? (0.0f32, 0.0f32, 0.0f32)
+    let (sx, sy, _) = props.vec_opt("DisplayStringScale") ?? (1.0f32, 1.0f32, 0.0f32)
+    let (wx, wy, _) = props.vec_opt("WrappedTextSpacingAdjust") ?? (0.0f32, -7.0f32, 0.0f32)
+    UmgEntryStyle {
+        icon: umg_entry_obj(props, "ItemIcon")
+        background: umg_prop_linear_color(props, "BackgroundColor") ?? UmgColor.white()
+        use_selected_background: props.bool_opt("bUseSelectedBackgroundColor") ?? false
+        selected_background: umg_prop_linear_color(props, "SelectedBackgroundColor") ?? none
+        highlight: umg_entry_obj(props, "AltHighlightBGTexture")
+        selected_icon: umg_entry_obj(props, "SelectedIcon")
+        disabled_icon: umg_entry_obj(props, "OverrideDisabledIcon")
+        allow_extra_icon: props.bool_opt("bAllowExtraIcon") ?? false
+        disabled_color: umg_prop_linear_color(props, "DisabledColor") ?? UmgColor.rgba(0.5f32, 0.5f32, 0.5f32, 1.0f32)
+        override_tint: props.bool_opt("bOverrideTintColor") ?? false
+        tint_override: umg_prop_linear_color(props, "TintColorOverride") ?? none
+        ignore_parent_alpha: props.bool_opt("bIgnoreParentAlpha") ?? false
+        provider_color: props.bool_opt("bUseDataProviderCustomColor") ?? false
+        provider_text_color: props.bool_opt("bUseCustomTextColor") ?? false
+        provider_enabled: props.bool_opt("bDataListAutomaticallyOverrideEnabled") ?? false
+        provider_text: props.bool_opt("bDataListAutomaticallyOverrideText") ?? false
+        use_text: props.bool_opt("bUseDisplayString") ?? false
+        text: props.text_opt("DisplayString") ?? ""
+        text_color: umg_prop_linear_color(props, "DisplayStringColor") ?? UmgColor.white()
+        text_selected_color: umg_prop_linear_color(props, "DisplayStringSelectedColor") ?? none
+        // Without a font of its own ARK takes the engine's small one.
+        text_font: props.obj_opt("DisplayStringFont") ?? UmgObjRef { package: "/Engine/EngineFonts/SmallFont", name: "SmallFont", class_name: "Font", export_idx: 0u64 }
+        text_x: x
+        text_y: y
+        text_scale_x: sx
+        text_scale_y: sy
+        text_center_x: props.bool_opt("bDisplayStringCenterX") ?? false
+        text_center_y: props.bool_opt("bDisplayStringCenterY") ?? false
+        wrap_text: props.bool_opt("bWrapText") ?? false
+        wrap_x: wx
+        wrap_y: wy
+        clickable: props.bool_opt("bClickable") ?? true
+        click_when_empty: props.bool_opt("bAllowClickingWhenNoEntry") ?? (cls == "DataListEntryButton_PrimalFolder")
+        never_dragged: props.bool_opt("bForceDraggingDisabled") ?? false
+        name_offset: props.float_opt("NameOffset") ?? 0.0f32
+        text_clip: props.float_opt(if cls == "DataListEntryButton_PrimalFolder" { "FolderNameTextClipOffset" } else { "TextClipOffset" }) ?? 0.0f32
+        folder_new_path: props.bool_opt("bUseNewRenderingPath") ?? false
+        folder_label: props.text_opt("TextLabelName") ?? ""
+        folder_name: props.text_opt("FolderName") ?? ""
+        folder_icon: umg_entry_obj(props, "FolderIcon")
+        folder_kind: umg_folder_kind(props.text_opt("FolderType") ?? "")
+        folder_font_scale: props.float_opt("FolderNameTextFontScale") ?? 0.9f32
+        folder_normal: umg_folder_icons(props, "IconsNormal")
+        folder_selected: umg_folder_icons(props, "IconsSelected")
+    }
+}
+
+/// The thing an entry button stands for, and what the list's keeper says of it.
+/// @derived IDataListEntryInterface, IDataListProviderInterface (ShooterGame.pdb)
+pub struct UmgEntryLive {
+    pub name: str
+    pub icon: str
+    pub extra_icons: Vec<str>
+    /// The keeper's text in place of the name, none when it is empty.
+    pub text: str
+    pub enabled: bool
+    /// The keeper's colours for the tile and the text.
+    pub colors: Option<(UmgColor, UmgColor)>
+    pub engram: Option<UmgEntryEngram>
+    /// The texts of a row, in ARK's order, and a player's tribe's colour.
+    pub columns: Vec<str>
+    pub team_color: UmgColor
+}
+
+/// @derived UDataListEntryButton::DrawWidget, AShooterPlayerState::GetEngramEntryCostTextOverride (ShooterGame.pdb)
+pub struct UmgEntryEngram {
+    pub learned: bool
+    pub affordable: bool
+    /// What it costs, empty where nothing is to be said of it.
+    pub cost: str
+    /// The map is under water, where the cost has another colour.
+    pub aquatica: bool
+}
+
+/// @derived IDataListEntryInterface (ShooterGame.pdb)
+pub fn UmgEntryLive.new(name: str, icon: str) -> UmgEntryLive {
+    UmgEntryLive {
+        name: name.clone(), icon: icon.clone(), extra_icons: [], text: "", enabled: true, colors: .None, engram: .None,
+        columns: [], team_color: UmgColor.white(),
+    }
+}
+
+/// How its keeper and its own style colour a button: what everything on it is multiplied with, and its text's colour.
+/// @derived UDataListEntryButton::GetTintColor (ShooterGame.pdb)
+pub fn umg_entry_tint(s: UmgEntryStyle, live: Option<UmgEntryLive>, enabled: bool, parent: UmgColor) -> (UmgColor, UmgColor) {
+    let from = parent
+    if s.ignore_parent_alpha { from.a = 1.0f32 }
+    let text = s.text_color
+    if s.provider_color {
+        let own = if enabled { UmgColor.white() } else { s.disabled_color }
+        if live is .Some(l) && l.colors is .Some((tile, words)) {
+            own = tile
+            if s.provider_text_color { text = words }
+        }
+        return (UmgColor.mul(from, own), text)
+    }
+    if s.override_tint { return (UmgColor.mul(from, s.tint_override), text) }
+    (if enabled { from } else { UmgColor.mul(from, s.disabled_color) }, text)
+}
+
+/// @derived UDataListEntryButton::CanBeClicked (ShooterGame.pdb)
+pub fn umg_entry_can_click(s: UmgEntryStyle, has_entry: bool) -> bool { s.clickable && (s.click_when_empty || has_entry) }
+
+/// Puts a thing in an entry button of `doc`, and a folder's name in the text beside it that shows it.
+/// @derived UDataListEntryWidget::SetDataListEntry, UDataListEntryButton_PrimalFolder::DrawWidget_NewPath (ShooterGame.pdb)
+pub fn umg_set_entry(mut doc: UmgDocument, root: u64, id: u64, live: UmgEntryLive) {
+    let .Some(s) = doc.nodes[id].entry else { return }
+    if s.provider_enabled { doc.nodes[id].is_disabled = !live.enabled }
+    if s.folder_new_path && doc.find_in_subtree(root, s.folder_label) is .Some(label) {
+        doc.nodes[label].text = if s.folder_kind == UMG_FOLDER_BACK { "" } else { live.name.clone() }
+    }
+    doc.nodes[id].entry_live = .Some(live.clone())
+}
+
+/// Everything an entry button is drawn with.
+/// @derived UCustomCanvasWidget::DrawWidget (ShooterGame.pdb)
+priv struct EntryPen {
+    canvas: UmgCanvas
+    z: i32
+    tint: UmgColor
+    text_color: UmgColor
+    font: Option<u64>
+}
+
+/// @derived FCanvas::DrawTile (ShooterGame.pdb)
+priv fn umg_entry_tile(mut quads: Vec<UmgDrawQuad>, pen: EntryPen, package: str, inset: f32, color: UmgColor, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+    let slot: Option<u32> = if package.is_empty() { .Some(bank.white_tex_slot) } else { bank.get_or_load_texture(content_root, package, false) }
+    let .Some(tex) = slot else { return }
+    let c = pen.canvas
+    umg_canvas_tile(mut quads, pen.z, c, tex, c.w * inset, c.h * inset, c.w * (1.0f32 - 2.0f32 * inset), c.h * (1.0f32 - 2.0f32 * inset), color)
+}
+
+/// @derived UCanvas::DrawTextA, UCanvas::DrawTextCentered (ShooterGame.pdb)
+priv fn umg_entry_line(x: f32, y: f32, scale_x: f32, scale_y: f32, center_x: bool, center_y: bool, shadow: bool) -> UmgCanvasText {
+    UmgCanvasText { x, y, width: .None, scale_x, scale_y, center_x, center_y, line_spacing: 0.0f32, shadow }
+}
+
+/// @derived UCanvas::DrawTextWrapped (ShooterGame.pdb)
+priv fn umg_entry_wrapped(s: UmgEntryStyle, c: UmgCanvas, x: f32, y: f32, scale_x: f32, scale_y: f32, center_x: bool, center_y: bool) -> UmgCanvasText {
+    UmgCanvasText { x, y, width: .Some(c.w), scale_x, scale_y, center_x, center_y, line_spacing: s.wrap_y, char_spacing: s.wrap_x }
+}
+
+/// @derived UDataListEntryButton::DrawWidget (ShooterGame.pdb)
+priv fn umg_entry_words(mut quads: Vec<UmgDrawQuad>, pen: EntryPen, text: str, at: UmgCanvasText, color: UmgColor, bank: UmgAssetBank) {
+    let .Some(fi) = pen.font else { return }
+    if text.is_empty() { return }
+    umg_canvas_text(mut quads, pen.z, pen.canvas, text, bank.fonts[fi], fi, bank, at, color)
+}
+
+/// The tile, the thing's picture and its name, and what marks the chosen one.
+/// @derived UDataListEntryButton::DrawWidget (ShooterGame.pdb)
+priv fn umg_draw_entry_base(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+    let c = pen.canvas
+    let ground = UmgColor.mul(pen.tint, if s.use_selected_background && n.is_selected { s.selected_background } else { s.background })
+    let icon_tint = pen.tint
+    let picture = s.icon.package.clone()
+    if n.entry_live is .Some(l) && l.engram is .Some(e) {
+        if ground.b == 0.0f32 { icon_tint.a = pen.tint.a * 0.6f32 }
+        if !s.highlight.package.is_empty() && ground.r > 1.0f32 { picture = s.highlight.package.clone() }
+        ground = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a)
+        if n.is_selected && e.learned { icon_tint = UmgColor.rgba(1.5f32, 1.5f32, 1.5f32, pen.tint.a) }
+    }
+    umg_entry_tile(mut quads, pen, picture, 0.0f32, ground, content_root, mut bank)
+    if n.entry_live is .Some(l) {
+        if n.is_disabled && !s.disabled_icon.package.is_empty() {
+            umg_entry_tile(mut quads, pen, s.disabled_icon.package, 0.0f32, icon_tint, content_root, mut bank)
+        } else if !l.icon.is_empty() {
+            umg_entry_tile(mut quads, pen, l.icon, if l.engram.is_some() { 0.1f32 } else { 0.0f32 }, icon_tint, content_root, mut bank)
+        }
+        if s.allow_extra_icon {
+            for i in 0u64..l.extra_icons.len() { umg_entry_tile(mut quads, pen, l.extra_icons[i], 0.0f32, icon_tint, content_root, mut bank) }
+        }
+        let color = pen.text_color
+        color.a *= pen.tint.a
+        let cost = ""
+        if l.engram is .Some(e) && !e.cost.is_empty() {
+            cost = e.cost.clone()
+            color = if !e.affordable {
+                UmgColor.rgba(0.28f32, 0.28f32, 0.28f32, color.a)
+            } else if e.aquatica {
+                UmgColor.rgba(0.484f32, 1.0f32, 0.694f32, color.a)
+            } else {
+                UmgColor.rgba(0.05f32, 0.9f32, 1.0f32, color.a)
+            }
+        }
+        let words = if s.provider_text && !l.text.is_empty() { l.text.clone() } else { l.name.clone() }
+        let (sx, sy) = (s.text_scale_x, s.text_scale_y)
+        if s.wrap_text {
+            umg_entry_words(mut quads, pen, words, umg_entry_wrapped(s, c, c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, !s.text_center_y), color, bank)
+            umg_entry_words(mut quads, pen, cost, umg_entry_wrapped(s, c, c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, !s.text_center_y), color, bank)
+        } else {
+            umg_entry_words(mut quads, pen, words, umg_entry_line(c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, false, false), color, bank)
+            umg_entry_words(mut quads, pen, cost, umg_entry_line(c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, false, false), color, bank)
+        }
+    } else if s.use_text {
+        let color = UmgColor.mul(pen.tint, pen.text_color)
+        let (sx, sy, cx, cy) = (s.text_scale_x, s.text_scale_y, s.text_center_x, s.text_center_y)
+        // ARK prints a wrapped text a second time, in one line.
+        if s.wrap_text { umg_entry_words(mut quads, pen, s.text, umg_entry_wrapped(s, c, s.text_x, s.text_y, sx, sy, cx, cy), color, bank) }
+        let at = if cx || cy { umg_entry_line(c.w * 0.5f32, c.h * 0.5f32, sx, sy, cx, cy, false) } else { umg_entry_line(s.text_x, s.text_y, sx, sy, false, false, false) }
+        umg_entry_words(mut quads, pen, s.text, at, color, bank)
+    }
+    if !n.is_selected { return }
+    let white = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a)
+    if !s.selected_icon.package.is_empty() {
+        umg_entry_tile(mut quads, pen, s.selected_icon.package, 0.0f32, white, content_root, mut bank)
+    } else if !s.use_selected_background && bank.get_or_load_font(content_root, "/Engine/EngineFonts/SmallFont") is .Some(fi) {
+        let at = umg_entry_line(0.0f32, 0.0f32, 1.2f32, 1.2f32, false, false, false)
+        umg_canvas_text(mut quads, pen.z, c, "SELECTED", bank.fonts[fi], fi, bank, at, white)
+    }
+}
+
+/// @derived UDataListEntryButton_PrimalFolder::DrawWidget_NewPath, UDataListEntryButton_PrimalFolder::DrawWidget_OldPath (ShooterGame.pdb)
+priv fn umg_draw_entry_folder(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+    let c = pen.canvas
+    let ground = UmgColor.mul(pen.tint, s.background)
+    if s.folder_new_path {
+        let set = if n.is_selected { s.folder_selected } else { s.folder_normal }
+        let package = match s.folder_kind {
+            UMG_FOLDER_BACK => set.back.package.clone()
+            UMG_FOLDER_NORMAL => set.normal.package.clone()
+            _ => set.custom.package.clone()
+        }
+        if !package.is_empty() { umg_entry_tile(mut quads, pen, package, 0.0f32, ground, content_root, mut bank) }
+        return
+    }
+    if !s.folder_icon.package.is_empty() { umg_entry_tile(mut quads, pen, s.folder_icon.package, 0.0f32, ground, content_root, mut bank) }
+    let name = if n.entry_live is .Some(l) { l.name.clone() } else { s.folder_name.clone() }
+    if s.folder_kind != UMG_FOLDER_BACK && pen.font is .Some(fi) {
+        let color = UmgColor.mul(pen.tint, pen.text_color)
+        let k = s.folder_font_scale
+        if s.folder_kind == UMG_FOLDER_NORMAL {
+            let font = bank.fonts[fi]
+            let (shown, _) = umg_canvas_fit(font, name, umg_canvas_line_width(font, name, 1.0f32), c.w + s.text_clip, k, 0u64)
+            umg_entry_words(mut quads, pen, shown, umg_entry_line(c.w * 0.5f32, c.h - 0.2f32 * c.h, k, k, true, true, false), color, bank)
+        } else {
+            umg_entry_words(mut quads, pen, name, umg_entry_wrapped(s, c, c.w * 0.5f32, c.h * 0.5f32, k, k, true, true), color, bank)
+        }
+    }
+    if n.is_selected && !s.selected_icon.package.is_empty() {
+        umg_entry_tile(mut quads, pen, s.selected_icon.package, 0.0f32, UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a), content_root, mut bank)
+    }
+}
+
+/// The texts of a row, on top of the button every entry has.
+/// @derived UAllPaintingsEntryButton::DrawWidget, UAllPlayersEntryButton::DrawWidget, UAdminPlayerInfoEntryButton::DrawWidget, UServerInfoInfoEntryButton::DrawWidget, UCheatFunctionInfoEntryButton::DrawWidget (ShooterGame.pdb)
+priv fn umg_draw_entry_row(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, bank: UmgAssetBank) {
+    let .Some(l) = n.entry_live else { return }
+    let .Some(fi) = pen.font else { return }
+    if l.columns.is_empty() { return }
+    let c = pen.canvas
+    let font = bank.fonts[fi]
+    let (sx, sy) = (s.text_scale_x, s.text_scale_y)
+    let color = UmgColor.mul(pen.tint, if n.is_selected && n.class_name != "ServerInfoInfoEntryButton" { s.text_selected_color } else { pen.text_color })
+    let first = l.columns[0u64]
+    let wide = umg_canvas_line_width(font, first, 1.0f32)
+    let y = c.h * 0.3f32
+    match n.class_name {
+        "AllPaintingsEntryButton" => umg_entry_words(mut quads, pen, first, umg_entry_line(c.w * 0.35f32, c.h * 0.5f32, sx, sy, true, true, false), color, bank)
+        "AllPlayersEntryButton" => {
+            let at = umg_entry_line(c.w * 0.3f32, std.f32.trunc(c.h * 0.5f32), sx, sy, true, true, false)
+            umg_entry_words(mut quads, pen, umg_entry_short(first, 33u64), at, l.team_color, bank)
+            at.x = c.w * 0.75f32
+            if l.columns.len() > 1u64 { umg_entry_words(mut quads, pen, umg_entry_short(l.columns[1u64], 25u64), at, l.team_color, bank) }
+        }
+        "AdminPlayerInfoEntryButton" => {
+            // The account's name, the survivor's and the number they are linked with.
+            let survivor = if l.columns.len() > 1u64 { l.columns[1u64].clone() } else { "" }
+            let number = if l.columns.len() > 2u64 { l.columns[2u64].clone() } else { "" }
+            let (account, left) = umg_canvas_fit(font, first, wide, std.f32.trunc(c.w * 0.5f32), 1.0f32, 19u64)
+            // ARK starts on the second name with the width it found for the first.
+            let (known, _) = umg_canvas_fit(font, survivor, left, std.f32.trunc(c.w / 3.0f32), 1.0f32, 10u64)
+            let k = if number.is_empty() { 1.0f32 } else { 0.8f32 }
+            let at = umg_entry_line(c.w * 0.05f32, y, sx * k, sy * k, false, false, true)
+            if !survivor.is_empty() {
+                umg_entry_words(mut quads, pen, known, at, color, bank)
+                at.x = c.w * (if number.is_empty() { 0.6f32 } else { 0.3f32 })
+            }
+            umg_entry_words(mut quads, pen, account, at, color, bank)
+            at.x = c.w * (if survivor.is_empty() { 0.3f32 } else { 0.8f32 })
+            umg_entry_words(mut quads, pen, number, at, color, bank)
+        }
+        "ServerInfoInfoEntryButton" => {
+            let (shown, _) = umg_canvas_fit(font, first, wide, c.w / 2.5f32 + s.text_clip, s.folder_font_scale, 0u64)
+            let at = umg_entry_line(c.w * 0.05f32, y, sx, sy, false, false, true)
+            umg_entry_words(mut quads, pen, shown, at, color, bank)
+            at.x = (0.8f32 - s.text_clip) * c.w
+            if l.columns.len() > 1u64 { umg_entry_words(mut quads, pen, l.columns[1u64], at, color, bank) }
+        }
+        _ => {
+            let (shown, _) = umg_canvas_fit(font, first, wide, std.f32.trunc(c.w / 3.0f32) + s.text_clip, s.folder_font_scale, 0u64)
+            umg_entry_words(mut quads, pen, shown, umg_entry_line(c.w * 0.05f32, y, sx, sy, false, false, true), color, bank)
+        }
+    }
+}
+
+/// @derived UAllPlayersEntryButton::DrawWidget (ShooterGame.pdb)
+priv fn umg_entry_short(text: str, most: u64) -> str {
+    let start = umg_canvas_start(text, most)
+    if start.len() < text.len() { "$start..." } else { start }
+}
+
+/// Draws an entry button. The pictures of its button style are never drawn: ARK's canvas takes their place.
+/// @derived SCustomCanvasWidget::OnPaint, UDataListEntryButton::DrawWidget (ShooterGame.pdb)
+pub fn umg_draw_entry(
+    n: UmgWidgetNode,
+    rect: UmgRect,
+    z: i32,
+    tint: UmgColor,
+    scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    clip: UmgRect,
+) needs { std.sys.Fs } {
+    let .Some(s) = n.entry else { return }
+    let (own, text_color) = umg_entry_tint(s, n.entry_live, !n.is_disabled, tint)
+    let pen = EntryPen {
+        canvas: umg_canvas(rect, scale, clip.intersect(rect)), z, tint: own, text_color,
+        font: bank.get_or_load_font(content_root, s.text_font.package),
+    }
+    if n.class_name == "DataListEntryButton_PrimalFolder" {
+        umg_draw_entry_folder(mut quads, n, s, pen, content_root, mut bank)
+        return
+    }
+    umg_draw_entry_base(mut quads, n, s, pen, content_root, mut bank)
+    if n.class_name.ends_with("EntryButton") { umg_draw_entry_row(mut quads, n, s, pen, bank) }
+}

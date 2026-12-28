@@ -70,6 +70,10 @@ export interface ModManifest {
     spawns?: Array<{ from: string; to: string }>;
     engrams?: Array<{ from: string; to: string }>;
   };
+  /** The crate this mod's actions run in, from the repo root, with its `actions.json`: `docs/mod-check.md`. */
+  code?: string;
+  /** The mod's code in Blood, a package that our own server and client load (docs/blood-mods.md). */
+  library?: string;
   /** Editor-only source folder (meshes/textures/materials/graphs) cooked via `mod.ts cook` when ARK Dev Kit is installed. */
   devKitModDir?: string;
   /** Automated checks run by `bun tools/mod/mod.ts test <dir>`. */
@@ -133,6 +137,11 @@ function wireStations(folder: string, assets: ModAssetManifest[]) {
     },
     rows: [...stationItems].map(([structure, additions]) => ({ forClass: parseAssetRef(structure), additions })),
   };
+}
+
+/** Says what the mod does to what players have, and stops here when it loses, changes or copies something it does not say (docs/mod-check.md). */
+function checkWhatItDoes(dir: string): boolean {
+  return spawnSync("bash", [resolve(import.meta.dir, "../../../tools/mod-check.sh"), "--mod", resolve(dir)], { stdio: "inherit" }).status === 0;
 }
 
 export function buildMod(dirPath: string): { id: string; folder: string; distDir: string; files: string[]; ms: number } {
@@ -350,6 +359,7 @@ function cmdNew(args: string[]) {
 function cmdBuild(args: string[]) {
   const dir = args[0];
   if (!dir) usage();
+  if (!checkWhatItDoes(dir)) process.exit(1);
   const res = buildMod(dir);
   console.log(`Built mod ${res.id} (${res.folder}) in ${res.ms} ms -> ${res.distDir}`);
   for (const f of res.files) console.log(`  ${f}`);
@@ -360,6 +370,7 @@ async function cmdTest(args: string[]) {
   if (!target) usage();
   const t0 = performance.now();
   if (existsSync(join(resolve(target), "mod.json"))) {
+    if (!checkWhatItDoes(target)) process.exit(1);
     const res = buildMod(target);
     console.log(`[build ${res.ms} ms] mod ${res.id} (${res.files.length} files)`);
   }
@@ -412,6 +423,7 @@ function cmdWatch(args: string[]) {
     const t0 = savedAt || performance.now();
     savedAt = 0;
     try {
+      if (!checkWhatItDoes(fullDir)) return;
       const res = buildMod(fullDir);
       console.log(`\n[watch] rebuilt mod ${res.id} in ${res.ms} ms`);
       if (!session.alive) session = new ModTestSession();
@@ -484,6 +496,8 @@ function cmdCook(args: string[]) {
   console.log(`[cook] invoking ARK Dev Kit: ${editor} ${cookArgs.join(" ")}`);
   const r = spawnSync(editor, cookArgs, { stdio: "inherit" });
   if (r.status !== 0) process.exit(r.status ?? 1);
+  // what the Dev Kit cooked is only known now; without its `.mod` file it is no mod yet
+  if (!checkWhatItDoes(dir)) process.exit(1);
   const pgdName = m.primalGameDataName || `PrimalGameData_BP_${folder}`;
   const guidHex = guidHexUpper(`arkmod:${m.id}:${folder}`);
   const modInfo = buildModInfo(folder, [folder]);

@@ -7,12 +7,13 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
 fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     if srv.peers[pi].weapon_guid.is_valid() { return }
+    if srv.peers[pi].player_actor_idx is .Some(survivor) { srv.drop_map(survivor) }
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
         // The client now holds fists, so a weapon still marked equipped from the last session must not
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
         // What is worn stays on.
         for item_ref in mut srv.inventories[ai].items {
-            if held_in_hand(item_ref.kind) { item_ref.equipped = false }
+            if item_ref.is_held() { item_ref.equipped = false; item_ref.in_hand = false }
         }
         srv.inventories[ai].equipped_item_id = .None
     }
@@ -71,7 +72,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
-    let w_arch = srv.ranged_archetype(actor_idx, weapon_item_kind) ?? srv.held_archetype(weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
+    let w_arch = srv.map_archetype(actor_idx) ?? srv.ranged_archetype(actor_idx, weapon_item_kind) ?? srv.held_archetype(weapon_item_kind) ?? srv.stock_guids.weapon_archetype_for_item_kind(weapon_item_kind)
     srv.peers[pi].view.weapon_archetype = w_arch
     let w_label = if weapon_item_kind == ITEM_NONE { "WeapFists_C" } else { "Weap_${item_name(weapon_item_kind)}_C" }
     let wg = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${w_label}_${cid}_$swap_seq")
@@ -187,7 +188,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
 /// Held weapons stay in `InventoryItems` (hotbar or bag); worn armor and saddles are `EquippedItems`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems
 fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
-    it.equipped && !held_in_hand(it.kind)
+    it.equipped && !it.is_held()
 }
 
 /// Stock fills the creation time only for a class that uses it, so within one list every other item goes
@@ -376,6 +377,7 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) needs {
             let guid = srv.structures.structures[si].inv_guid
             srv.refresh_container_viewers(guid, .None)
         }
+        srv.container_switched(si, was_active)
         if srv.structures.structures[si].processor.has_fuel != had_fuel { srv.multicast_structure_flag(si, "bHasFuel") }
     }
 }
@@ -433,7 +435,7 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
             srv.grant_player_item_and_replicate(pi, ai, ITEM_STONE, 2u32)
             srv.log_net("[net-harvest] pi=$pi beach_forage Narcoberryx3 Fiberx6 Stonex2")
         }
-        let _ = srv.award_player_xp(pi, ai, 3.0f32)
+        let _ = srv.add_experience(ai, 3.0f32, true, .Harvest)
     }
     let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
     let _ = srv.send_weapon_rpc(pi, "PlayUseHarvestAnimation", Vec.new<RepPropValue>())

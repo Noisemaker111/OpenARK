@@ -1,456 +1,168 @@
 #!/usr/bin/env bun
-// The one command that puts what is on trunk in front of players. Jon's word starts it; it runs from any checkout.
+// The one release, on Jon's word: everything on main live at once, under one version. The server, its settings and mods, the
+// website, the players' files and OpenARK.exe. GitHub builds it when no build holds it yet (.github/workflows/build.yml) and does the rest
+// (.github/workflows/release.yml, tools/release.ts); nothing runs here.
 //
-//   openark ship --dry-run          what would ship and why (reads git and the live box; changes nothing)
-//   openark ship [--skip-client]    ship it: only what differs from what is live, everything independent at once
-//   openark ship --app              also publish a new OpenARK.exe (without it an app change waits, and the plan says so)
-//
-// What is live is read from the box, the release tags and the site, never from a record on this PC. Each lane:
-//   mods     built-in mod files that differ from the server's       -> vps panel (~1 s)
-//   panel    blood/panel, or `ark` + `arkswarm`                     -> vps panel (builds only the one that changed)
-//   server   arkfix + livemods                                      -> vps live (offline verify, hot swap or handover)
-//   client   the signed payload, built-in mods included             -> app-release --payload-only, then `ark client-feed`
-//   app      OpenARK.exe and the site                               -> app-release --full (GitHub builds it)
-// Then, once players can get the client: running maps that show older mod files take the new ones in place, players on
-// (mod-reload.ts). A map that refuses says why and fails the ship; it is never restarted for it. A stopped map is never
-// started, and no step starts ARK to test anything.
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, watch } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { changedFiles, libsCommit, type LiveBuild, panelCommit, readLiveBuild } from "../ark-render/tools/vps/live-build.ts";
-import { reloadMods, staleMods } from "../ark-render/tools/vps/mod-reload.ts";
-import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
-import { lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+//   openark ship --dry-run   what players would get that they do not have, what was never tried in the real game, and each
+//                            program it sends. Changes nothing: this is the list to show Jon
+//   openark ship             releases main
+//   openark ship back        takes the last release back: the server and players' offers as they were before it
+//   openark ship vX.Y.Z      releases that build again
+import { resolve } from "node:path";
 import { versionCode } from "./release-version.ts";
-import { httpClient } from "./server-mcp.ts";
-import { type Lane, LANES, lanePaths } from "./ship-inputs.ts";
+import { type Build, COMPILED } from "./server-build.ts";
+import { DEFAULT_URL } from "./server-mcp.ts";
+import { type Lane, lanePaths, under } from "./ship-inputs.ts";
 
-export type Step = Lane | "client-feed" | "reload" | "health";
+const REPO = "Noisemaker111/OpenARK";
+const ROOT = resolve(import.meta.dir, "..");
 
-/** Why a lane ships: the commit that is live (null: unknown, so it ships) and the files that differ from it. */
-export interface Due { lane: Lane; base: string | null; files: string[] }
-
-export interface Facts {
-  live: LiveBuild;
-  /** Files that differ between what a lane has live and trunk; null when what is live is unknown. */
-  changed: Record<Exclude<Lane, "mods">, string[] | null>;
-  bases: Record<Exclude<Lane, "mods">, string | null>;
-  /** Trunk's built-in mod files: path under Content/Mods -> git blob. */
-  mods: Record<string, string>;
-  /** Version code of the newest published payload. */
-  published: number;
+/** The build an argument list asks for; null shows the plan. */
+export function askedBuild(args: string[]): string | null {
+  const [a] = args;
+  if (args.length <= 1) {
+    if (a === "--dry-run") return null;
+    if (a === undefined) return "newest";
+    if (a === "back" || /^v\d+\.\d+\.\d+$/.test(a)) return a;
+  }
+  throw new Error(`"${args.join(" ")}" is no release: nothing for all of main, back to undo the last one, vX.Y.Z for that build, or --dry-run`);
 }
 
-export interface Plan { due: Due[]; waits: Due | null; feed: boolean; reload: string[] }
+export interface Change { title: string; body: string; files: string[] }
+export interface Told { lane: Lane; title: string; says: string[]; untried: string | null }
 
-/** Mod files the box lacks, has in another version, or has too many of. */
-export function modsDiffer(want: Record<string, string>, have: LiveBuild["mods"]): string[] {
-  return [...new Set([...Object.keys(want), ...Object.keys(have)])].filter((f) => want[f] !== have[f]?.blob).sort();
+const plain = (s: string) => s.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+const paragraphs = (body: string) => body.split(/\n\s*\n/).map(plain);
+
+const UNTRIED = [/\b(never|not)( yet| here| been)* (tried|run|seen|proven|looked at)\b/i, /\bonly the real game\b/i, /\bneeds? a real (ARK|game|map|client)\b/i];
+/** What a change says was never tried in the real game, in its own words: from where it says so to the end of that paragraph. */
+export function untriedIn(body: string): string | null {
+  const found = paragraphs(body).flatMap((p) => {
+    if (!/\breal\b|\bin(-| )game\b|\bARK\b/i.test(p)) return [];
+    const sentences = p.replace(/^#+ /, "").split(/(?<=[.:;]) (?=[A-Z])/);
+    const at = sentences.findIndex((x) => UNTRIED.some((re) => re.test(x)));
+    return at < 0 ? [] : [sentences.slice(at).join(" ")];
+  });
+  return found.length ? found.join(" ") : null;
 }
 
-export function planShip(f: Facts, opts: { app?: boolean; skipClient?: boolean } = {}): Plan {
-  const mods = modsDiffer(f.mods, f.live.mods);
-  const all = LANES.map((lane): Due => (lane === "mods" ? { lane, base: "the box", files: mods } : { lane, base: f.bases[lane], files: f.changed[lane] ?? [] }));
-  const isDue = (d: Due) => d.files.length > 0 || d.base === null || (d.lane !== "mods" && f.changed[d.lane] === null);
-  const wanted = all.filter(isDue).filter((d) => !(opts.skipClient && (d.lane === "client" || d.lane === "app")));
-  const due = wanted.filter((d) => d.lane !== "app" || opts.app);
-  const client = due.some((d) => d.lane === "client" || d.lane === "app");
-  const loads = Object.keys(f.mods).some((p) => f.live.listed.includes(p.split(/[./]/)[0]!));
-  return {
-    due,
-    waits: opts.app ? null : wanted.find((d) => d.lane === "app") ?? null,
-    feed: client || (!opts.skipClient && f.live.payload < f.published),
-    reload: mods.length && loads ? f.live.maps.map((m) => m.map) : Object.keys(staleMods(f.live)),
-  };
+const ORDER: Lane[] = ["app", "mods", "server", "client", "panel"];
+/** The changes that reach the server or its players, each where it lands first; the rest ship nothing. */
+export function toldBy(changes: Change[], lanes: Record<Lane, string[]>): Told[] {
+  return changes.flatMap((c) => {
+    const lane = ORDER.find((l) => c.files.some((f) => lanes[l].some((p) => under(f, p))));
+    if (!lane) return [];
+    // One change can say several things, one line each.
+    const says = paragraphs(c.body).filter((p) => /^Users see:/i.test(p)).flatMap((p) => p.split(/Users see:/i).map((x) => x.trim()).filter(Boolean));
+    if (says.length && says.every((x) => /^nothing\b/i.test(x))) return [];
+    return [{ lane, title: c.title, says, untried: untriedIn(c.body) }];
+  });
 }
 
-const HOW: Record<Lane, string> = {
-  mods: "sync the files to the server",
-  server: "build arkfix + livemods off the box, verify offline, hot swap",
-  panel: "build only the binary that changed, restart the website (~1 s)",
-  client: "build and sign the payload, publish it",
-  app: "GitHub builds OpenARK.exe, publish it and the site",
-};
+const HEADS: Record<Lane, string> = { app: "The OpenARK app", mods: "Mods", server: "On the server", client: "In ARK on players' PCs", panel: "The website" };
 
-export function formatPlan(p: Plan): string {
-  const row = (d: Due) => `  ${d.lane.padEnd(7)} ${d.files.length ? `${d.files.length} file(s) differ from ${d.base?.slice(0, 12)}, e.g. ${d.files.slice(0, 2).join(", ")}` : "what is live matches no commit here"}`;
-  const out = p.due.map((d) => `${row(d)}\n          ${HOW[d.lane]}`);
-  if (p.feed) out.push("  feed    the maps ask for the newest payload");
-  if (p.reload.length) out.push(`  reload  ${p.reload.join(", ")}: new mod files in place, players stay on`);
-  if (!out.length) out.push("  nothing: trunk is live");
-  if (p.waits) out.push(`  WAITS   the app: ${p.waits.files.length} file(s) differ from ${p.waits.base}. Players get a new OpenARK.exe only with --app`);
+/** A change nobody wrote up for people: a step of a longer piece of work, or one of the native client, which is still being made. */
+const isStep = (t: Told) => !t.says.length && (!/\(#\d+\)$/.test(t.title) || /^(blood-ark-client|client): /.test(t.title));
+const named = (t: Told) => t.title.replace(/ \(#\d+\)$/, "");
+
+/** `newApp`: the app players have, when the released one is another program altogether. */
+export function planText(told: Told[], newApp: string | null = null): string {
+  const out: string[] = ["PLAYERS WOULD GET"];
+  for (const lane of ORDER) {
+    const here = told.filter((t) => t.lane === lane);
+    if (!here.length) continue;
+    out.push(`${HEADS[lane]}:`);
+    if (lane === "app" && newApp) out.push(`  - A new app altogether takes the place of ${newApp}; the old one offers it as its update.`);
+    const steps = here.filter(isStep).length;
+    for (const t of here) if (!isStep(t)) out.push(...(t.says.length ? t.says : [named(t)]).map((x) => `  - ${x}`));
+    if (steps) out.push(`  - and ${steps} smaller steps`);
+  }
+  if (!told.length) out.push("  nothing they do not have");
+  out.push("", "NEVER TRIED IN THE REAL GAME");
+  const untried = told.filter((t) => t.untried);
+  for (const t of untried) out.push(`  - ${named(t)}: ${t.untried}`);
+  const silent = told.filter((t) => !t.untried && !isStep(t));
+  if (silent.length) out.push(`  These do not say, so take them as never tried:`, ...silent.map((t) => `  - ${named(t)}`));
+  if (!told.length) out.push("  nothing new");
   return out.join("\n");
 }
 
-/** `vps panel` syncs the mods too; the maps show them last, in the reload step. Reuses the `ark` this run's `vps live` just built. */
-export const panelArgs = (panelBin: string | null) => ["vps", "panel", "--no-mod-reload", ...(panelBin ? ["--bin", panelBin] : [])];
-/** The payload alone unless the app was asked for: a full release replaces every player's OpenARK.exe. The app, the loader
- *  and the maps all read GitHub's latest release, so a payload needs no site deploy. */
-export const clientArgs = (app: boolean, bump: string) => ["app-release", ...(app ? ["--full"] : ["--payload-only", "--no-site"]), "--bump", bump];
-
-/** The host `ark` path from a `vps live` line `panel_bin: <path>`. */
-export function parsePanelBin(line: string): string | null {
-  return line.match(/(?:^|\s)panel_bin:\s*(\S+)/)?.[1] ?? null;
+/** Every program a build carries, and which of them are not what runs now. Without a build that runs, all are sent. */
+export function programsSent(next: Build["programs"], now: Build["programs"] | null): string[] {
+  return [...Object.keys(COMPILED), "OpenARK.exe"].map((name) => {
+    if (!next[name]) return `${name}  MISSING from this build`;
+    return `${name}  ${!now ? "sent" : !now[name] ? "new" : now[name] === next[name] ? "same as now" : "changed"}`;
+  });
 }
 
-/** Per-map health-wait cap: a wedged map fails loudly instead of hanging the ship. */
-export const HEALTH_WAIT_TIMEOUT_MS = 60_000;
-
-/** Rejects with `label` after `ms`; clears the timer when `p` settles first. */
-export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      p,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+async function out(...cmd: string[]): Promise<string> {
+  const p = Bun.spawn(cmd, { cwd: ROOT, stdout: "pipe", stderr: "pipe", windowsHide: true });
+  const [text, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  if (code !== 0) throw new Error(`${cmd.slice(0, 3).join(" ")}: ${err.trim().slice(-400)}`);
+  return text.trim();
 }
 
-/**
- * Env for train children. A Windows `CARGO_TARGET_DIR` (`C:\Users\<name>\...`) must never leak into the
- * Linux compute spawn (offbox strips it too, belt and braces): omit it when it is a Windows path.
- */
-export function trainChildEnv(root: string): Record<string, string> {
-  const env: Record<string, string> = { ARK_LIVE_MAIN_WS: "1" };
-  if (!/^[a-zA-Z]:[\\/]/.test(root) && !root.includes("\\")) {
-    env.CARGO_TARGET_DIR = `${root.replace(/\/+$/, "")}/target`;
-  }
-  return env;
+async function programsOf(version: string): Promise<Build["programs"]> {
+  const signed = JSON.parse(await out("gh", "release", "download", "server", "-R", REPO, "-p", `build-${version}.json`, "-O", "-")) as { build: string };
+  return (JSON.parse(signed.build) as Build).programs;
 }
 
-/**
- * Links the train worktree's `node_modules` to the main checkout's (junction on Windows) so
- * `wrangler` resolves from local `node_modules/.bin` instead of a cold `bunx` download (~30 s).
- * No-op when the main checkout has none or the worktree already has one. `git clean` excludes it.
- */
-export function linkTrainNodeModules(main: string, wt: string, say?: (s: string) => void): boolean {
-  const src = join(main, "node_modules");
-  const dest = join(wt, "node_modules");
-  if (!existsSync(src) || existsSync(dest)) return false;
-  try {
-    symlinkSync(src, dest, "junction");
-    say?.(`linked train worktree node_modules -> ${src}`);
-    return true;
-  } catch (e) {
-    say?.(`could not link node_modules (${(e as Error).message}); site deploy falls back to bunx wrangler`);
-    return false;
-  }
+async function changesBetween(from: string, to: string, paths: string[] = []): Promise<(Change & { id: string })[]> {
+  const log = await out("git", "log", "--format=%x00%H%x01%s%x01%b%x01", "--name-only", `${from}..${to}`, ...(paths.length ? ["--", ...paths] : []));
+  return log.split("\0").slice(1).map((c) => {
+    const [id, title, body, files] = c.split("\x01") as [string, string, string, string];
+    return { id, title, body, files: files.split("\n").filter(Boolean) };
+  });
 }
 
-export interface StageTiming {
-  name: string;
-  lane: "prep" | "server" | "client" | "maps";
-  ms: number;
-  ok: boolean;
-  detail?: string;
-}
+interface Running { live?: { version?: string; commit?: string } | null; refused?: { version?: string; why?: string } | null }
 
-/** Formats a clean per-stage timing summary table. */
-export function formatTimingTable(stages: StageTiming[], totalMs: number): string {
-  const rows = [
-    ["stage", "lane", "seconds", "status", "detail"],
-    ...stages.map((s) => [s.name, s.lane, `${(s.ms / 1000).toFixed(1)}s`, s.ok ? "ok" : "FAILED", s.detail ?? ""]),
-    ["TOTAL", "wall", `${(totalMs / 1000).toFixed(1)}s`, stages.every((s) => s.ok) ? "ok" : "FAILED", ""],
-  ];
-  const widths = [0, 1, 2, 3].map((i) => Math.max(...rows.map((r) => r[i]!.length)));
-  return rows.map((r) => `  ${r.slice(0, 4).map((x, i) => x.padEnd(widths[i]!)).join(" | ")}${r[4] ? ` | ${r[4]}` : ""}`).join("\n");
-}
-
-// ---------- git ----------
-
-const callerRoot = resolve(import.meta.dir, "..");
-
-function gitIn(cwd: string, args: string[], ok = false): string {
-  const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-  if (p.exitCode !== 0) {
-    if (ok) return "";
-    throw new Error(`git ${args.join(" ")} failed (${p.exitCode}): ${p.stderr.toString().trim()}`);
-  }
-  return p.stdout.toString().trim();
-}
-
-/** The primary repo root shared by main and every linked worktree (holds canonical target/train.jsonl and target/train.lock). */
-function canonicalRepoRoot(): string {
-  const common = gitIn(callerRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"], true);
-  if (common && basename(common) === ".git") return dirname(common);
-  return callerRoot;
-}
-
-const mainRoot = canonicalRepoRoot();
-const target = join(mainRoot, "target");
-const ledgerFile = join(target, "train.jsonl");
-const trainLock = join(target, "train.lock");
-const trainWorktreeDir = join(target, "train-worktree");
-
-const git = (args: string[], ok = false) => gitIn(callerRoot, args, ok);
-
-/**
- * Syncs `<mainRoot>/target/train-worktree` to detached `sha` so `train`
- * runs from ANY checkout without touching the caller's branch or moving local `main`.
- */
-function ensureTrainWorktree(sha: string, say: (s: string) => void): string {
-  mkdirSync(target, { recursive: true });
-  const gitFile = join(trainWorktreeDir, ".git");
-  if (existsSync(gitFile)) {
-    const cur = gitIn(trainWorktreeDir, ["rev-parse", "HEAD"], true);
-    if (cur) {
-      gitIn(trainWorktreeDir, ["reset", "--hard", "-q", sha]);
-      gitIn(trainWorktreeDir, ["clean", "-fdq", "-e", "target/", "-e", "site/target/", "-e", "node_modules"], true);
-      if (cur !== sha) gitIn(trainWorktreeDir, ["checkout", "--detach", "-q", sha]);
-      linkTrainNodeModules(mainRoot, trainWorktreeDir, say);
-      return trainWorktreeDir;
-    }
-    rmSync(trainWorktreeDir, { recursive: true, force: true });
-  }
-  gitIn(mainRoot, ["worktree", "prune"], true);
-  say(`creating detached train worktree at ${trainWorktreeDir}`);
-  gitIn(mainRoot, ["worktree", "add", "--detach", "-q", trainWorktreeDir, sha]);
-  linkTrainNodeModules(mainRoot, trainWorktreeDir, say);
-  return trainWorktreeDir;
-}
-
-/** Resolves once `lockPath` is free (or holder dies), or throws after `timeoutMs`. */
-async function waitForLockFree(lockPath: string, timeoutMs: number, label: string, say: (s: string) => void): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (existsSync(lockPath)) {
-    const holder = readLock(lockPath);
-    if (!holder || !pidAlive(holder.pid)) {
-      releaseLock(lockPath);
-      return;
-    }
-    if (Date.now() > deadline) throw new Error(`${label} held ${basename(lockPath)} for ${Math.round(timeoutMs / 60000)} min`);
-    say(`waiting for ${label} (pid ${holder.pid}, ${holder.run}) to finish`);
-    await new Promise<void>((done) => {
-      const w = watch(dirname(lockPath), (_e, f) => {
-        if (f === basename(lockPath) && !existsSync(lockPath)) finish();
-      });
-      const t = setInterval(() => {
-        if (!existsSync(lockPath) || !pidAlive(holder.pid) || Date.now() > deadline) finish();
-      }, 2_000); // watch-run: ok (fallback when a lock holder exits without an fs event)
-      function finish() {
-        w.close();
-        clearInterval(t);
-        done();
-      }
-    });
-  }
-}
-
-/** Resolves once target/train.lock is free and taken by this train (one train ships at a time), or rejects after `timeoutMs`. */
-async function holdTrainLock(run: string, timeoutMs: number, say: (s: string) => void): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  mkdirSync(target, { recursive: true });
-  for (;;) {
-    const r = takeLock(trainLock, { pid: process.pid, run: `train-${run}`, at: new Date().toISOString() });
-    if (r.ok) return;
-    if (Date.now() > deadline) throw new Error(`another train held target/train.lock for ${Math.round(timeoutMs / 60000)} min: ${r.why}`);
-    await waitForLockFree(trainLock, Math.max(1000, deadline - Date.now()), "running train", say);
-  }
-}
-
-/** Runs one train step, streaming every child line to console and logFile with lane tags and timestamps. */
-async function runStep(opts: {
-  name: Step;
-  lane: "server" | "client" | "maps";
-  sha: string;
-  run: string;
-  cwd: string;
-  cmd: string[] | (() => Promise<void>);
-  env?: Record<string, string>;
-  recordLedger: boolean;
-  say: (s: string) => void;
-  log: (s: string) => void;
-  timings: StageTiming[];
-  /** Called with every streamed output line (e.g. to capture `panel_bin:` from `vps live`). */
-  onLine?: (line: string) => void;
-  /** Wall-clock cap: the child is killed and the step fails loudly instead of hanging forever. */
-  timeoutMs?: number;
-}): Promise<boolean> {
-  const { name, lane, sha, run, cwd, cmd, env, recordLedger, say, log, timings, onLine, timeoutMs } = opts;
-  const t = performance.now();
-  say(`[${name}] start: ${typeof cmd === "function" ? "health check" : `openark ${cmd.slice(2).join(" ")}`}`);
-  let ok = true;
-  let why: string | undefined;
-  if (typeof cmd === "function") {
-    try {
-      await cmd();
-    } catch (e) {
-      ok = false;
-      why = (e as Error).message;
-    }
-  } else {
-    const p = Bun.spawn(cmd, { cwd, stdout: "pipe", stderr: "pipe", env: env ? { ...process.env, ...env } : undefined });
-    const pump = async (s: ReadableStream<Uint8Array>) => {
-      const dec = new TextDecoder();
-      let buf = "";
-      for await (const c of s) {
-        const text = dec.decode(c, { stream: true });
-        log(text);
-        buf += text;
-        let i: number;
-        while ((i = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, i).replace(/\r/g, "").trimEnd();
-          buf = buf.slice(i + 1);
-          if (line.trim()) {
-            say(`  [${name}] ${line}`);
-            onLine?.(line);
-          }
-        }
-      }
-      if (buf.trim()) {
-        say(`  [${name}] ${buf.trim()}`);
-        onLine?.(buf.trim());
-      }
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (timeoutMs) {
-      timer = setTimeout(() => {
-        try {
-          p.kill();
-        } catch {}
-      }, timeoutMs);
-    }
-    await Promise.all([pump(p.stdout), pump(p.stderr)]);
-    if (timer) clearTimeout(timer);
-    ok = (await p.exited) === 0;
-    if (!ok) why = timer && timeoutMs && performance.now() - t >= timeoutMs ? `timed out after ${Math.round(timeoutMs / 1000)}s (target/train/${run}.log)` : `exit ${p.exitCode} (target/train/${run}.log)`;
-  }
-  const ms = Math.round(performance.now() - t);
-  timings.push({ name, lane, ms, ok, detail: why });
-  if (recordLedger) {
-    appendFileSync(ledgerFile, JSON.stringify({ run, at: new Date().toISOString(), event: "step", step: name, sha, ok, ms, ...(why ? { why: why.slice(0, 300) } : {}) }) + "\n");
-  }
-  say(`[${name}] ${ok ? "ok" : "FAILED"} in ${(ms / 1000).toFixed(1)}s${why ? `: ${why}` : ""}`);
-  return ok;
-}
-
-/** Every enabled map is online; maps that are not get `ark wait <map> ready` (log events, no sleeps). */
-async function mapsHealthy(say: (s: string) => void): Promise<void> {
-  const client = httpClient();
-  type Status = { maps: { map: string; state: string; enabled?: boolean }[] };
-  const down = async () => ((await client.call("/api/v1/status", {})) as Status).maps.filter((m) => m.enabled !== false && m.state !== "online");
-  const waiting = await down();
-  // Parallel waits with a per-map cap: serial awaits stacked every map's boot time.
-  const settled = await Promise.allSettled(
-    waiting.map(async (m) => {
-      say(`  [health] ${m.map} is ${m.state}; waiting for it to be ready`);
-      await withTimeout(client.call("/api/v1/wait", { map: m.map, until: "ready" }) as Promise<unknown>, HEALTH_WAIT_TIMEOUT_MS, `health wait for ${m.map}`);
+async function plan(): Promise<void> {
+  const [box, assets, releases] = await Promise.all([
+    fetch(`${DEFAULT_URL}/api/server.json`, { signal: AbortSignal.timeout(20_000) }).then(async (r) => {
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      return (await r.json()) as Running;
     }),
-  );
-  const failed = settled.flatMap((r, i) => (r.status === "rejected" ? [`${waiting[i]!.map}: ${(r.reason as Error).message}`] : []));
-  if (failed.length) throw new Error(`health waits failed: ${failed.join("; ")}`);
-  const still = await down();
-  if (still.length) throw new Error(`not online: ${still.map((m) => `${m.map} (${m.state})`).join(", ")}`);
-}
-
-// ---------- what is live ----------
-
-async function readFacts(root: string, sha: string): Promise<Facts> {
-  const paths = lanePaths(root);
-  const dist = (p: string) => p.slice(p.indexOf("/dist/") + 6);
-  const newest = git(["tag", "--list", "payload-v*"]).split("\n").filter((t) => /^payload-v\d+\.\d+\.\d+$/.test(t))
-    .map((tag) => ({ tag, code: versionCode(tag.slice("payload-".length)) })).sort((a, b) => b.code - a.code)[0];
-  const [live, site] = await Promise.all([
-    readLiveBuild(paths.mods.map(dist)),
-    fetch("https://openark.noisemakerjon.com/version.json", { cache: "no-store" }).then((r) => r.json() as Promise<{ tag: string }>),
+    out("gh", "release", "view", "server", "-R", REPO, "--json", "assets", "--jq", ".assets[].name").catch((e: Error) => {
+      if (e.message.includes("not found")) return "";
+      throw e;
+    }),
+    out("gh", "release", "list", "-R", REPO, "--limit", "200", "--exclude-drafts", "--exclude-pre-releases", "--json", "tagName", "--jq", ".[].tagName"),
   ]);
-  const bases = { server: libsCommit(live), panel: panelCommit(live), client: newest?.tag ?? null, app: site.tag };
-  const [server, panel, client, app] = await Promise.all((["server", "panel", "client", "app"] as const).map((l) => changedFiles(root, bases[l], paths[l], sha)));
-  const mods = Object.fromEntries(git(["ls-tree", "-r", sha, "--", ...paths.mods]).split("\n").filter(Boolean).map((l) => {
-    const [meta, file] = l.split("\t");
-    return [dist(file!), meta!.split(" ")[2]!];
-  }));
-  return { live, bases, mods, published: newest?.code ?? 0, changed: { server: server!, panel: panel!, client: client!, app: app! } };
-}
+  const newest = assets.split("\n").flatMap((n) => /^build-(v\d+\.\d+\.\d+)\.json$/.exec(n)?.[1] ?? []).sort((a, b) => versionCode(b) - versionCode(a))[0];
+  const live = box?.live;
+  const top = (re: RegExp) => releases.split("\n").filter((t) => re.test(t)).sort((a, b) => versionCode(b.replace("payload-", "")) - versionCode(a.replace("payload-", "")))[0]!;
+  const files = top(/^payload-v\d+\.\d+\.\d+$/);
+  const app = top(/^v\d+\.\d+\.\d+$/);
+  // GitHub's own tags: this checkout may hold older ones of the same name.
+  const at = (tag: string) => `refs/released/${tag}`;
+  await out("git", "fetch", "-q", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main", ...[files, app].map((t) => `+refs/tags/${t}:${at(t)}`));
+  console.log(`players have ${files.replace("payload-", "")} in ARK and ${app} of the app`);
+  console.log(live?.version && live.commit ? `the server runs ${live.version}` : `the server runs something from before releases; counted from ${files}`);
+  if (box?.refused?.version) console.log(`it went back from ${box.refused.version}: ${box.refused.why}`);
+  if (!box || !("live" in box)) console.log("the server cannot take a release yet: ark-render/crates/panel/deploy/take-releases.sh sets that up once");
 
-// ---------- the command ----------
+  // Each part from what is out there of it now: the app was last released on its own.
+  const lanes = lanePaths(ROOT);
+  const seen = new Set<string>();
+  const changes = [...(await changesBetween(live?.commit || at(files), "origin/main")), ...(await changesBetween(at(app), "origin/main", lanes.app))].filter((c) => !seen.has(c.id) && seen.add(c.id));
+  const sameApp = Bun.spawnSync(["git", "cat-file", "-e", `${at(app)}:openark-blood-ui/package.blood`], { cwd: ROOT, stderr: "ignore" }).exitCode === 0;
+  console.log(`\n${planText(toldBy(changes, lanes), sameApp ? null : app)}`);
 
-async function ship(args: string[]): Promise<number> {
-  const dryRun = args.includes("--dry-run");
-  const app = args.includes("--app");
-  const skipClient = args.includes("--skip-client");
-  const bump = args.includes("--bump") ? args[args.indexOf("--bump") + 1]! : "patch";
-  const run = new Date().toISOString().replace(/[:.]/g, "-");
-  const t0 = performance.now();
-  mkdirSync(join(target, "train"), { recursive: true });
-  const logStream = dryRun ? null : createWriteStream(join(target, "train", `${run}.log`), { flags: "a" });
-  const log = (s: string) => void logStream?.write(s);
-  const say = (s: string) => {
-    const line = `[${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}s] ${s}`;
-    console.log(line);
-    log(line + "\n");
-  };
-  if (!dryRun) {
-    await holdTrainLock(run, 45 * 60_000, say);
-    process.on("exit", () => {
-      if (readLock(trainLock)?.pid === process.pid) releaseLock(trainLock);
-    });
-    for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
-  }
-
-  git(["fetch", "-q", "origin", "main", "--tags"]);
-  const sha = git(["rev-parse", "origin/main"]);
-  // A real ship runs from its own clean checkout of trunk; a dry run only reads, and must not move that one under a ship.
-  const root = dryRun ? callerRoot : ensureTrainWorktree(sha, say);
-  const facts = await readFacts(root, sha);
-  const plan = planShip(facts, { app, skipClient });
-  say(`trunk ${sha.slice(0, 10)} ${git(["log", "-1", "--format=%s", sha]).slice(0, 80)}\n${formatPlan(plan)}`);
-  const has = (l: Lane) => plan.due.some((d) => d.lane === l);
-  const client = has("client") || has("app");
-  if (!client) {
-    const locked = lockedOutBy(parseManifest(readFileSync(join(root, MANIFEST_FILE), "utf8")), facts.live.listed, facts.published);
-    if (locked.length) throw new Error(`players would be locked out of the maps: ${locked.join("; ")}`);
-  }
-  if (dryRun || (!plan.due.length && !plan.feed && !plan.reload.length)) {
-    say(dryRun ? "dry run: nothing changed" : "nothing to ship");
-    return 0;
-  }
-
-  const timings: StageTiming[] = [{ name: "plan", lane: "prep", ms: Math.round(performance.now() - t0), ok: true }];
-  const step = (name: Step, lane: "server" | "client" | "maps", cmd: string[] | (() => Promise<void>), more: { onLine?: (l: string) => void; timeoutMs?: number } = {}) =>
-    runStep({ name, lane, sha, run, cwd: root, cmd: Array.isArray(cmd) ? [process.execPath, join(root, "tools", "openark.ts"), ...cmd] : cmd, env: trainChildEnv(mainRoot), recordLedger: true, say, log, timings, ...more });
-
-  const box = async () => {
-    let panelBin: string | null = null;
-    if (has("server") && !(await step("server", "server", ["vps", "live", "--maps", "all"], { onLine: (l) => void (panelBin = parsePanelBin(l) ?? panelBin) }))) return false;
-    return !(has("panel") || has("mods")) || step(has("panel") ? "panel" : "mods", "server", panelArgs(panelBin));
-  };
-  const players = async () => (!client || (await step(has("app") ? "app" : "client", "client", clientArgs(has("app"), bump)))) && (!plan.feed || step("client-feed", "client", ["vps", "sh", "--cmd", "ark client-feed"], { timeoutMs: 120_000 }));
-  let ok = (await Promise.all([box(), players()])).every(Boolean);
-  // Last, and only when both passed: a map tells its players' clients to show the new files, and they need the payload that has them.
-  if (ok && plan.reload.length) {
-    ok = await step("reload", "maps", async () => {
-      const stale = staleMods(await readLiveBuild(lanePaths(root).mods.map((p) => p.slice(p.indexOf("/dist/") + 6))));
-      const done = await reloadMods(stale, (s) => say(`  [reload] ${s}`));
-      if (!done.length) say("  [reload] every running map already shows the new files");
-    });
-  }
-  if (ok) ok = await step("health", "maps", () => mapsHealthy(say));
-
-  const totalMs = Math.round(performance.now() - t0);
-  const table = formatTimingTable(timings, totalMs);
-  console.log(`\n${table}`);
-  log(`\n${table}\n`);
-  const why = ok ? "" : `${timings.filter((s) => !s.ok).map((s) => s.name).join(", ")} failed`;
-  appendFileSync(ledgerFile, JSON.stringify({ run, at: new Date().toISOString(), event: "ship", sha, lanes: plan.due.map((d) => d.lane), ok, why, ms: totalMs }) + "\n");
-  say(ok ? `live at ${sha.slice(0, 10)} in ${(totalMs / 1000).toFixed(1)}s` : `ship FAILED: ${why}`);
-  return ok ? 0 : 1;
+  if (!newest) return console.log("\nGitHub has no build yet; a release makes one first");
+  const now = live?.version && assets.includes(`build-${live.version}.json`) ? await programsOf(live.version) : null;
+  console.log(`\nPROGRAMS IN THE NEWEST BUILD, ${newest}\n${programsSent(await programsOf(newest), now).map((l) => `  ${l}`).join("\n")}`);
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const known = ["--dry-run", "--app", "--skip-client", "--bump", "patch", "minor"];
-  const odd = args.find((a) => !known.includes(a));
-  if (odd) {
-    console.log(readFileSync(import.meta.path, "utf8").split("\n").slice(1, 16).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
-    process.exit(/^(-h|--help|help)$/.test(odd) ? 0 : 2);
-  }
   try {
-    process.exit(await ship(args));
+    const ask = askedBuild(process.argv.slice(2));
+    if (!ask) await plan();
+    else {
+      await out("gh", "workflow", "run", "release.yml", "-R", REPO, "--ref", "main", "-f", `version=${ask}`);
+      console.log(`${ask === "back" ? "taking the last release back" : `releasing ${ask === "newest" ? "main" : ask}`}; follow it with: gh run list -R ${REPO} --workflow release.yml`);
+    }
   } catch (e) {
     console.error(`ship: ${(e as Error).message}`);
     process.exit(1);

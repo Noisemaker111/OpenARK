@@ -1,0 +1,58 @@
+/// What a call in a script leads to, found once: the class chain is walked and the engine functions are searched the first
+/// time a class calls a name, and looked up after that. A function being run is a copy taken from a shelf and put back, so
+/// a call copies no bytecode.
+namespace blood_ark_bpvm
+
+/// Where a call goes, and for an engine function its lower-case name and the family that answers it.
+pub struct KnownCall {
+    pub target: FunctionTarget
+    pub lower: str
+    pub family: u8
+}
+
+/// The key `class_hint`, or the object's own class, and the name make; the same call from the same class goes the same way.
+priv fn ArkNativeHost.call_key(host: ArkNativeHost, object: ObjectId, class_hint: Option<str>, func_name: str) -> str {
+    if class_hint is .Some(c) { return "=$c|$func_name" }
+    match host.memory.objects.get_view(object.id) { .Some(inst) => "${inst.class_name}|$func_name", .None => "|$func_name" }
+}
+
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over UClass::FuncMap
+fn ArkNativeHost.find_call(mut host: ArkNativeHost, object: ObjectId, class_hint: Option<str>, func_name: str) -> Option<(str, FunctionTarget)> {
+    // Another package loaded may answer what nothing did, or nearer.
+    if host.known_classes != host.memory.classes.len() || host.known_functions != host.memory.functions.len() {
+        host.known_calls = Map.new()
+        host.idle_functions = Map.new()
+        host.known_classes = host.memory.classes.len()
+        host.known_functions = host.memory.functions.len()
+    }
+    let key = host.call_key(object, class_hint, func_name)
+    if host.known_calls.get_view(key) is .Some(known) { return .Some((key, known.target.clone())) }
+    let .Some(target) = host.resolve_function(.Some(object), class_hint, func_name) else { return .None }
+    host.known_calls.insert(key.clone(), KnownCall { target: target.clone(), lower: ascii_lower(func_name), family: ANSWERED_NOWHERE })
+    .Some((key, target))
+}
+
+/// Calls the engine function `find_call` found under `key`.
+fn ArkNativeHost.call_known(mut host: ArkNativeHost, key: str, object: ObjectId, class_hint: Option<str>, func_name: str, mut args: Vec<Value>) -> Option<Value> fails { VmError } {
+    let (lower, family) = match host.known_calls.get_view(key) { .Some(k) => (k.lower.clone(), k.family), .None => (ascii_lower(func_name), ANSWERED_NOWHERE) }
+    let (answer, by) = host.call_native_in(.Some(object), class_hint, func_name, lower, family, mut args)?
+    if by != family { if host.known_calls.remove(key) is .Some(k) { host.known_calls.insert(key.clone(), KnownCall { target: k.target, lower: k.lower, family: by }) } }
+    answer
+}
+
+/// A copy of function `id` nobody is running; `put_function` gives it back.
+fn ArkNativeHost.take_function(mut host: ArkNativeHost, id: u64) -> CompiledFunction {
+    if host.idle_functions.remove(id) is .Some(spare) {
+        let one = spare.pop() catch { std.NotFound { .. } => host.memory.functions[id].clone() }
+        if !spare.is_empty() { host.idle_functions.insert(id, move spare) }
+        return one
+    }
+    host.memory.functions[id].clone()
+}
+
+fn ArkNativeHost.put_function(mut host: ArkNativeHost, id: u64, move func: CompiledFunction) {
+    if id >= host.memory.functions.len() || host.known_functions != host.memory.functions.len() { return }
+    let spare = host.idle_functions.remove(id) ?? Vec.new<CompiledFunction>()
+    spare.push(move func)
+    host.idle_functions.insert(id, move spare)
+}

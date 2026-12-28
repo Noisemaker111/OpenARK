@@ -22,6 +22,8 @@ Package {
         Dep { name: "blood_ark_bpvm", source: .Path { path: "../blood-ark-bpvm" } }
         Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
         Dep { name: "verify", source: .Blood }
+        Dep { name: "blood_mod", source: .Path { path: "../blood-mods/mod" }, allow_ffi: true }
+        Dep { name: "blood_mod_host", source: .Path { path: "../blood-mod-host" }, allow_ffi: true }
     ]
     ffi: Ffi {
         symbols: [
@@ -48,6 +50,12 @@ Package {
             "bp_aot_get_cdo_i32_cb",
             "bp_aot_fast_handle_cb",
             "bp_aot_fast_f32_cb",
+            "ark_mod_ask",
+            "fork",
+            "waitpid",
+            "prctl",
+            "_exit",
+            "raise",
         ]
         linux: Link {
             c_sources: ["c/bp_aot_bridge_link.c"]

@@ -6,6 +6,9 @@
 ///                               - spawn a fast ~300 ms 1:1 real-world slice of TheIsland via the
 ///                                 single shared `blood-ark-client` renderer (zero separate Mod Studio
 ///                                 renderer) so any mod/dino/structure tests in a real game area
+///   world <mod> [step...] | world do <step>... | world stop
+///                               - a small local world: our Blood server and client on one patch of The
+///                                 Island with the mod loaded, driven step by step without a screen
 ///   catalog [--ark-dir <dir>] [--mod-dir <dir>]... [--mod <file.mod>]... [--subtree <rel>] [--limit N]
 ///                               - discover and classify all renderable Blueprints, SkeletalMeshes,
 ///                                 StaticMeshes, Engrams, Items, and Textures in mounted mods or Content
@@ -1467,7 +1470,7 @@ priv fn cmd_validate_mod(
     print_json: bool,
     strict: bool,
     max_issues: u64,
-) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     if mod_id.is_empty() && mod_dir is .None && mod_file is .None {
         write_line("usage: openark-blood-studio validate-mod [--mod-id <id> | --mod-dir <path> | --mod <file.mod>] [--ark-dir <dir>] [--out <report.json>] [--json] [--strict] [--max-issues N]")
         return 2u8
@@ -1504,8 +1507,10 @@ priv fn cmd_validate_mod(
     }
 
     let ok = rep.passed(strict)
+    let does = blood_ark_core.judge_mod(rep.disk_dir)
     if print_json {
         write_line(json_str)
+        std.sys.Stdio.eprintln(does.words.trim())
     } else {
         let status_tag = if ok { "PASS" } else { "FAIL" }
         let secs = if rep.elapsed_ms > 0.001 { rep.elapsed_ms / 1000.0 } else { 0.001 }
@@ -1534,8 +1539,9 @@ priv fn cmd_validate_mod(
         if out_json is .Some(out_p) {
             write_line("  json:      $out_p (${json_str.len()} B)")
         }
+        write_line("\n${does.words.trim()}")
     }
-    if ok { 0u8 } else { 1u8 }
+    if ok && does.may_pack { 0u8 } else { 1u8 }
 }
 
 priv fn cmd_audit_pack(
@@ -3896,6 +3902,8 @@ pub fn main() -> u8 {
             return cmd_world_slice(pass_args)
         }
 
+        if sub == "world" { return cmd_local_world(args.view_of()) }
+
         if sub == "inspect-uasset" {
             let paths = Vec.new<str>()
             for i in 1..args.len() {
@@ -3914,7 +3922,7 @@ pub fn main() -> u8 {
         if sub == "inspect" {
             return cmd_inspect()
         }
-        write_line("usage: openark-blood-studio <catalog | search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim] | audit-pack --mods <id1,id2,...> [--json] | turntable-sheet <asset> --out <png> | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | inspect-ui <uasset> [--json] | render-ui <uasset> --out <png> | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
+        write_line("usage: openark-blood-studio <world <mod> [step...] | catalog | search-assets <query> [--mod-id <id>] [--kind mesh|bp|tex|anim] | audit-pack --mods <id1,id2,...> [--json] | turntable-sheet <asset> --out <png> | preview <asset> [--hud] | export-glb <asset> --out <file.glb> [--anim <clip> | --with-anim] | export-mod --mod-id <id> --out-dir <dir> [--limit N] | inspect-bp <asset> [--json] | diff-bp <base-bp> <override-bp> [--json] | inspect-ui <uasset> [--json] | render-ui <uasset> --out <png> | validate-mod --mod-id <id> | mod-gallery --mod-id <id> --out <png> | diorama --scene <file.json> [--hud] | turntable <asset> --frames N --out-dir <dir> | diff-uasset <a.uasset> <b.uasset> | proof-grid <a1> <a2> <a3> <a4> | inspect-props <asset> | export-patch <asset> --out <file.json> | render3d --asset <asset> | inspect-uasset <file>... | render [out_dir] | bench [iters] | inspect>")
         2u8
     }
 }

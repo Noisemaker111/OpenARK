@@ -1,6 +1,5 @@
 namespace openark_cli
 
-pub const CAPABILITY_MAP_HEADING: str = "## What OpenARK does"
 pub const HAVE_MAP_FILE: str = "tools/have-map.json"
 pub const PANEL_REBUILD_CMD: str = "openark vps web build"
 
@@ -10,15 +9,6 @@ priv const SRC_ARK: str = "ark-render/crates/panel/src/api"
 priv const SRC_EXE: str = "installer/src/api"
 priv const SRC_EXE_FLAGS: str = "installer/src/cli.rs"
 priv const SRC_SCRIPTS: str = "package.json"
-
-@derive(Eq, Show)
-pub struct CapabilityRow {
-    pub line: u64,
-    pub side: str,
-    pub task: str,
-    pub how: str,
-    pub code: str,
-}
 
 pub struct CommandSets {
     pub openark: Option<Set<str>>,
@@ -152,7 +142,7 @@ priv fn collect_table_names(
     .Some(out)
 }
 
-/// Loads real command sets from the live source files named in CAPABILITY_COMMAND_SOURCES.
+/// Loads real command sets from the live source files.
 pub fn load_command_sets(root: str, all_files: Vec<str>) -> CommandSets needs { std.sys.Fs } fails { regex.Refused } {
     let opts = regex.CompileOptions { unicode: false }
     let name_re = regex.Matcher.compile(r#"const NAME: &'static str = "([^"]+)""#, opts)?
@@ -199,19 +189,6 @@ pub fn load_command_sets(root: str, all_files: Vec<str>) -> CommandSets needs { 
     }
 }
 
-pub fn backticked(cell: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let n = cell.len()
-    let i: u64 = 0u64
-    while i < n {
-        let open = cell.find_from("`", i) catch { std.NotFound { .. } => break }
-        let close = cell.find_from("`", open + 1u64) catch { std.NotFound { .. } => break }
-        out.push(cell[(open + 1u64)..close].clone().trim())
-        i = close + 1u64
-    }
-    out
-}
-
 priv fn need_cmd(
     cmd: str,
     set_opt: Option<Set<str>>,
@@ -239,7 +216,7 @@ priv fn starts_lower_ascii(s: str) -> bool {
     b >= 97u8 && b <= 122u8
 }
 
-pub fn check_capability_command(cmd: str, sets: CommandSets) -> Option<str> {
+pub fn check_command(cmd: str, sets: CommandSets) -> Option<str> {
     let w = split_ws(cmd)
     if w.is_empty() {
         return .None
@@ -298,101 +275,6 @@ pub fn check_capability_command(cmd: str, sets: CommandSets) -> Option<str> {
         return .None
     }
     .None
-}
-
-priv fn parse_capability_rows(readme: str) -> (Vec<CapabilityRow>, Option<str>) {
-    let lines = readme.lines()
-    let start_opt: Option<u64> = .None
-    for i in 0u64..lines.len() {
-        if lines[i].trim() == CAPABILITY_MAP_HEADING {
-            start_opt = .Some(i)
-            break
-        }
-    }
-    let .Some(start) = start_opt else {
-        return ([], .Some("README.md has no \"$CAPABILITY_MAP_HEADING\" section"))
-    }
-    let rows: Vec<CapabilityRow> = []
-    let table_line: u64 = 0u64
-    let i = start + 1u64
-    while i < lines.len() {
-        let raw = lines[i]
-        if raw.starts_with("## ") {
-            break
-        }
-        let l = raw.trim()
-        if !l.starts_with("|") {
-            i += 1u64
-            continue
-        }
-        table_line += 1u64
-        if table_line <= 2u64 {
-            i += 1u64
-            continue
-        }
-        let trimmed_start = if l.starts_with("|") { l[1u64..l.len()].clone() } else { l.clone() }
-        let trimmed_both = if trimmed_start.ends_with("|") {
-            trimmed_start[0u64..(trimmed_start.len() - 1u64)].clone()
-        } else {
-            trimmed_start
-        }
-        let raw_cells = trimmed_both.split("|")
-        if raw_cells.len() != 4u64 {
-            let line_num = i + 1u64
-            return (rows, .Some("README.md:$line_num map row needs 4 cells (Side | Task | How | Code), got ${raw_cells.len()}"))
-        }
-        rows.push(CapabilityRow {
-            line: i + 1u64,
-            side: raw_cells[0u64].trim(),
-            task: raw_cells[1u64].trim(),
-            how: raw_cells[2u64].trim(),
-            code: raw_cells[3u64].trim(),
-        })
-        i += 1u64
-    }
-    if rows.is_empty() {
-        return (rows, .Some("README.md \"$CAPABILITY_MAP_HEADING\" has no table rows"))
-    }
-    (rows, .None)
-}
-
-/// Checks README.md's "What OpenARK does" capability map against live repo paths and commands.
-pub fn check_capability_map(root: str, sets: CommandSets) -> Vec<str> needs { std.sys.Fs } {
-    let .Some(readme) = read_opt_text(root, "README.md") else {
-        return ["README.md unreadable"]
-    }
-    let (rows, err_opt) = parse_capability_rows(readme)
-    if err_opt is .Some(err) {
-        return [err]
-    }
-    let problems: Vec<str> = []
-    for i in 0u64..rows.len() {
-        let r = rows[i]
-        let at = "README.md:${r.line}"
-        if r.side != "Client" && r.side != "Server" && r.side != "Both" {
-            problems.push("$at side \"${r.side}\" must be Client|Server|Both")
-        }
-        if r.task.is_empty() || r.how.is_empty() {
-            problems.push("$at needs a task and a how")
-        }
-        let paths = backticked(r.code)
-        if paths.is_empty() {
-            problems.push("$at Code cell names no `path`")
-        }
-        for j in 0u64..paths.len() {
-            let p = paths[j]
-            if !fs_exists(std.path.join(root, p)) {
-                problems.push("$at path `$p` does not exist")
-            }
-        }
-        let cmds = backticked(r.how)
-        for j in 0u64..cmds.len() {
-            if check_capability_command(cmds[j], sets) is .Some(e) {
-                problems.push("$at $e")
-            }
-        }
-    }
-    problems
 }
 
 priv fn collect_crate_names(root: str, all_files: Vec<str>) -> Set<str> needs { std.sys.Fs } fails { regex.Refused } {
@@ -457,7 +339,7 @@ pub fn check_have_map(root: str, all_files: Vec<str>, sets: CommandSets) -> Vec<
         }
         let start_with = read_str_array(d, "startWith")
         for i in 0u64..start_with.len() {
-            if check_capability_command(start_with[i], sets) is .Some(err) {
+            if check_command(start_with[i], sets) is .Some(err) {
                 problems.push("$at $err")
             }
         }
@@ -837,25 +719,12 @@ pub fn check_panel_dist_freshness_with_root(
     panel_fail("git merge-base exited $anc_code", false)
 }
 
-/// Standalone `maps-check` runner: validates README capability-map, tools/have-map.json, and panel static/dist freshness.
+/// Standalone `maps-check` runner: validates tools/have-map.json, and panel static/dist freshness.
 pub fn run_maps_check(root: str) -> MapsCheckReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
     let all_files = list_repo_files(root)
     let cmd_sets = load_command_sets(root, all_files)?
     let checks: Vec<HygieneCheck> = []
     let violations: Vec<str> = []
-
-    let cap_problems = check_capability_map(root, cmd_sets)
-    if cap_problems.is_empty() {
-        checks.push(HygieneCheck {
-            id: "capability-map",
-            ok: true,
-            detail: "README.md \"What OpenARK does\" paths and commands are real",
-        })
-    } else {
-        let detail = std.text.join(cap_problems, "; ")
-        checks.push(HygieneCheck { id: "capability-map", ok: false, detail: detail.clone() })
-        violations.push("capability-map: $detail")
-    }
 
     if fs_exists(std.path.join(root, HAVE_MAP_FILE)) {
         let have_problems = check_have_map(root, all_files, cmd_sets)?

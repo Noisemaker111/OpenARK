@@ -1,0 +1,397 @@
+"""Every call ARK's functions make that this program answers itself, by name. Anything not here stops the call."""
+import ctypes
+import math
+import re
+import struct
+
+from ark_image import BASE, Double, GoOn, Unanswered
+
+M = ctypes.CDLL("libm.so.6")
+# FMalloc's virtual functions, from the jumps of FMemory::Malloc, Realloc and Free.
+MALLOC_AT, REALLOC_AT, FREE_AT = 0x18, 0x20, 0x28
+
+
+# The flag FName::Init reads before it calls FName::StaticInit.
+NAMES_READY = 0x498A1B9
+OBJECT_SLOTS = 32768
+
+
+def _float(name, n=1):
+    f = getattr(M, name)
+    f.restype = ctypes.c_float
+    f.argtypes = [ctypes.c_float] * n
+    return (lambda a: f(a.farg(0))) if n == 1 else (lambda a: f(a.farg(0), a.farg(1)))
+
+
+def _double(name, n=1):
+    f = getattr(M, name)
+    f.restype = ctypes.c_double
+    f.argtypes = [ctypes.c_double] * n
+    return (lambda a: Double(f(a.darg(0)))) if n == 1 else (lambda a: Double(f(a.darg(0), a.darg(1))))
+
+
+def _memcpy(a):
+    to, source, n = a.arg(0), a.arg(1), a.arg(2)
+    if n:
+        a.write(to, a.read(source, n))
+    return to
+
+
+def _memset(a):
+    a.write(a.arg(0), bytes([a.arg(1) & 0xFF]) * a.arg(2))
+    return a.arg(0)
+
+
+def _memcmp(a):
+    x, y = a.read(a.arg(0), a.arg(2)), a.read(a.arg(1), a.arg(2))
+    return (x > y) - (x < y)
+
+
+def _strncpy(a):
+    to, source, n = a.arg(0), a.arg(1), a.arg(2)
+    a.write(to, a.text(source)[:n].ljust(n, b"\0"))
+    return to
+
+
+def _malloc(a, first=0):
+    return a.alloc(max(a.arg(first), 1), note="memory ARK allocated", zero=False)
+
+
+def _realloc(a, first=0):
+    old, size = a.arg(first), a.arg(first + 1)
+    if not size:
+        return 0
+    new = a.alloc(size, note="memory ARK allocated", zero=False)
+    if old:
+        had = next((s for start, s, *_ in reversed(a.objects) if start == old), 0)
+        n = min(had, size)
+        a.uc.mem_write(new, a.read(old, n))
+        h = 0x20000000
+        a.filled[new - h:new - h + n] = a.filled[old - h:old - h + n]
+    return new
+
+
+def name_index(a, text):
+    """The program's own name table is not loaded: a name is the place it has in this one, above every index the
+    program was built with."""
+    if not hasattr(a, "name_table"):
+        a.name_table, a.name_of_index = {"none": 0}, {0: "None"}
+    key = text.lower()
+    if key not in a.name_table:
+        a.name_table[key] = 100000 + len(a.name_table)
+        a.name_of_index[a.name_table[key]] = text
+    return a.name_table[key]
+
+
+def name_bytes(a, text, number=0, split=True):
+    """`FName`: the index of the text, and one more than the number after its last underscore."""
+    head, _, tail = text.rpartition("_")
+    if split and not number and head and tail.isdigit() and (tail == "0" or tail[0] != "0"):
+        text, number = head, int(tail) + 1
+    return struct.pack("<ii", name_index(a, text), number)
+
+
+def _name(wide):
+    """`FName::InitInternal_FindOrAddNameEntry(Name, FindType, Case, OutIndex)`"""
+    def make(a):
+        text = a.wide(a.arg(0)) if wide else a.read(a.arg(0), 256).split(b"\0")[0].decode()
+        a.write(a.arg(3), struct.pack("<i", name_index(a, text)))
+        return 1
+    return make
+
+
+def _dice(a):
+    """`rand() * (1/32767)` style rolls: the asker lists the results it wants, and both sides are given the same."""
+    if a.building:
+        return 0
+    if not a.rolls:
+        raise Unanswered(f"an unplanned random roll by {a.where()}")
+    return a.rolls.pop(0)
+
+
+def class_of(a, name, parent=None):
+    """The one `UClass` of a class, a C++ name or a Blueprint's package. Only what was set on it can be read: its parent,
+    from the symbol file or the Blueprint, and the default object when the asker made one."""
+    if name not in a.classes:
+        at = a.classes[name] = a.alloc(a.layouts.size("UClass"), "UClass", f"class {name}", zero=False, keep=True)
+        a.class_names[at] = name
+        # Classes stay for good, so they take their places from the list's end and objects from its start.
+        _list_object(a, at, OBJECT_SLOTS - len(a.classes))
+        # A loaded class: none of the marks of one being destroyed.
+        a.set(at, "UClass", "ObjectFlags", 0)
+        if name in a.class_flags:
+            a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
+        if name[0] in "UA" and "/" not in name:
+            # C++ helpers between two classes are no classes of the engine's.
+            bases = [b for offset, b in a.layouts.of(name)[2] if offset == 0 and b in a.class_flags]
+            parent = bases[0] if bases else None
+            above = class_of(a, parent) if parent else 0
+            a.set(at, "UClass", "SuperStruct", above)
+            if name in a.class_flags:
+                a.set(at, "UClass", "ClassCastFlags", a.class_flags[name][1] | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
+    if parent and "/" in name:
+        a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
+    return a.classes[name]
+
+
+def _static_class(m):
+    def make(a):
+        # Classes of the same shape share one body, and then the place to fill says which it is.
+        kind = a.class_kept_at.get(a.arg(2), m[1])
+        places = a.class_pointers.get(kind, ())
+        if len(places) != 1:
+            raise Unanswered(f"class {kind} is kept in {len(places)} globals")
+        for rva in places:
+            a.write(BASE + rva, struct.pack("<Q", class_of(a, kind)))
+    return make
+
+
+def _interface(a):
+    """`GetInterfaceAddress(Object, U<Name>)`: the part of the object whose functions are its class's own of `I<Name>`."""
+    obj, wanted = a.arg(0), a.class_names[a.arg(1)]
+    cls = a.u64(obj + 0x10)
+    while cls:
+        kind = a.class_names[cls]
+        table = a.by_mangled.get(f"??_7{kind}@@6BI{wanted[1:]}@@@")
+        if table:
+            pointer = struct.pack("<Q", BASE + (table if isinstance(table, int) else table[0]))
+            body = bytes(a.uc.mem_read(obj, a.layouts.size(kind)))
+            at = next((k for k in range(0, len(body), 8) if body[k:k + 8] == pointer), None)
+            if at is None:
+                raise Unanswered(f"no {wanted} in this {kind}")
+            return obj + at
+        cls = a.get(cls, "UClass", "SuperStruct")
+    return 0
+
+
+def constructor(name):
+    return f"??0{name}@@QEAA@AEBVFPostConstructInitializeProperties@@@Z"
+
+
+# Parts of an actor whose own numbers its functions use. Every other part (meshes, sounds, collision shapes) is there to
+# be pointed at: once its owner is built, a read of one is an error.
+BUILT_PARTS = re.compile(r"U(Shooter|Primal)?\w*(Movement|StatusComponent|InventoryComponent)")
+
+
+def _subobject(m):
+    """`CreateDefaultSubobject<Return, Class>(Outer, Name, ...)`: clear memory, then the class's own constructor."""
+    def make(a):
+        kind = a.subobject_classes.get(a.arg(2) & 0xFFFFFFFF, m[2])
+        obj = a.alloc(a.layouts.size(kind), kind)
+        a.set(obj, kind, "Outer", a.arg(1))
+        a.set(obj, kind, "Class", class_of(a, kind))
+        register(a, obj)
+        if not BUILT_PARTS.fullmatch(kind):
+            a.write(obj, struct.pack("<Q", a.parts))
+            a.sealed.append((obj, a.layouts.size(kind)))
+            return obj
+        a.set_args(obj, a.arg(0))
+        return GoOn(BASE + a.rva(constructor(kind)))
+    return make
+
+
+def _subobject_class(m):
+    """`SetDefaultSubobjectClass<Class>(Name)`: the most derived class, which asks first, wins."""
+    def make(a):
+        a.subobject_classes.setdefault(a.arg(1) & 0xFFFFFFFF, m[1])
+        return a.arg(0)
+    return make
+
+
+def register(a, obj):
+    """Gives an object its place in the engine's list of all objects, which is how weak pointers find it."""
+    index = a.registered = a.registered + 1
+    if index >= OBJECT_SLOTS - len(a.classes):
+        raise Unanswered("too many objects")
+    _list_object(a, obj, index)
+
+
+def weak(a, obj):
+    """A `TWeakObjectPtr` to a registered object: its place in the list and its serial number, which is the same here."""
+    index = a.u32(obj + 0xC)
+    return struct.pack("<ii", index, index)
+
+
+def _list_object(a, obj, index):
+    a.write(obj + 0xC, struct.pack("<i", index))
+    a.write(a.object_slots + 16 * index, struct.pack("<Qii", obj, index, 0))
+
+
+def _object_list(a):
+    a.object_slots = a.alloc(16 * OBJECT_SLOTS, note="the list of all objects", keep=True)
+    chunks = a.alloc(8, note="the list of all objects")
+    a.write(chunks, struct.pack("<Q", a.object_slots))
+    at = a.rva("GUObjectArray") + BASE + a.layouts.field("FUObjectArray", "ObjObjects")[0]
+    kind = "FChunkedFixedUObjectArray"
+    a.write(at, bytes(a.layouts.size(kind)))
+    a.set(at, kind, "Objects", chunks)
+    a.set(at, kind, "NumElements", OBJECT_SLOTS)
+    a.set(at, kind, "MaxElements", OBJECT_SLOTS)
+
+
+def construct(a, kind, more=0):
+    """A new object of a native class, as its own C++ constructor leaves it, with room behind it for `more` bytes of
+    Blueprint variables."""
+    a.subobject_classes, a.sealed = {}, []
+    obj = a.alloc(a.layouts.size(kind) + more, kind)
+    a.set(obj, kind, "Class", class_of(a, kind))
+    register(a, obj)
+    # What the engine hands a constructor: the object it is for, and lists it keeps for afterwards.
+    given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
+    a.building = True
+    a.set_global("GIsInConstructor", struct.pack("<I", 1))
+    try:
+        if constructor(kind) in a.by_mangled:
+            a.call(constructor(kind), obj, given)
+        else:
+            # The compiler put this constructor inside the function the engine makes such objects with.
+            a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
+            a.call(f"InternalConstructor<{kind}>", given)
+    finally:
+        a.building = False
+    for at, size in a.sealed:
+        a.unfill(at + 8, size - 8)
+    return obj
+
+
+def _allocator(a):
+    """`GMalloc`: an object whose virtual functions are the four below. `FMallocBinned` gives a size back as it is asked for."""
+    table = a.alloc(8 * 16, note="FMalloc's functions", zero=False)
+    for at, name, handler in ((0x10, "QuantizeSize", lambda a: a.arg(1)), (MALLOC_AT, "Malloc", lambda a: _malloc(a, 1)), (REALLOC_AT, "Realloc", lambda a: _realloc(a, 1)), (FREE_AT, "Free", lambda a: None)):
+        a.handlers[f"GMalloc->{name}"] = handler
+        a.write(table + at, struct.pack("<Q", a._slot(f"GMalloc->{name}")))
+    obj = a.alloc(16, note="GMalloc", zero=False)
+    a.write(obj, struct.pack("<Q", table))
+    a.set_global("GMalloc", struct.pack("<Q", obj))
+
+
+def _text(a):
+    """A line of the program's translated text: only its own key, as text is never compared."""
+    key = a.wide(a.arg(0)).encode("utf-16-le") + b"\0\0"
+    chars = a.alloc(len(key), note="text")
+    a.write(chars, key)
+    out = a.alloc(16, "FString", "text")
+    a.write(out, struct.pack("<Qii", chars, len(key) // 2, len(key) // 2))
+    return out
+
+
+def _part_function(a):
+    """A constructor sets its meshes and shapes up through their virtual functions. After that nobody may."""
+    if not a.building:
+        raise Unanswered(f"a virtual function of an engine part called by {a.where()}")
+    return 0
+
+
+def _asset(m):
+    """An asset a constructor names: something to point at. A Blueprint has no class yet, which a constructor looks for."""
+    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint")
+
+
+def _find_function(of_class):
+    """`FindFunctionByName(Name)` of a class and `FindFunctionChecked(Name)` of an object: the Blueprint's own function or
+    ARK's (`blueprints.py`). A name neither has code for is something to hand to `_event`, which then does nothing."""
+    def find(a):
+        kind = a.arg(0) if of_class else a.u64(a.arg(0) + 0x10)
+        index, number = struct.unpack("<iI", struct.pack("<Q", a.arg(1)))
+        name = a.name_of_index[index] + (f"_{number - 1}" if number else "")
+        found = a.find_function(kind, name)
+        if found:
+            return found
+        if name not in a.functions:
+            a.functions[name] = a.alloc(0x100, note=f"function {name}", zero=False, keep=True)
+            a.no_code.add(a.functions[name])
+        return a.functions[name]
+    return find
+
+
+def _event(a):
+    """`ProcessEvent(Function, Parameters)`: ARK's own, which runs a Blueprint's script with ARK's own interpreter. An event
+    nobody has code for does nothing."""
+    if a.arg(1) in a.no_code:
+        return None
+    return GoOn(a.process_event)
+
+
+def _no_text(a):
+    a.write(a.arg(0), bytes(a.layouts.size("FText")))
+    return a.arg(0)
+
+
+def _no_string(a):
+    a.write(a.arg(0), bytes(16))
+    return a.arg(0)
+
+
+def _new_year(a):
+    """`GetSystemTime`: Thursday 1 January 2026, midnight."""
+    a.write(a.arg(0), struct.pack("<8H", 2026, 1, 4, 1, 0, 0, 0, 0))
+
+
+def install(a):
+    a.classes, a.class_names, a.subobject_classes = {}, {}, {}
+    a.functions, a.no_code = {}, set()
+    a.find_function = lambda kind, name: 0
+    a.blueprint_class = lambda package: class_of(a, package)
+    a.answer("UObject::FindFunctionChecked", _find_function(False))
+    a.answer("UClass::FindFunctionByName", _find_function(True))
+    a.answer("UObject::ProcessEvent", _event)
+    a.process_event = a.original("UObject::ProcessEvent")
+    a.answer("AActor::ProcessEvent", _event)
+    a.answer_all(r"GetPrivateStaticClassBody<(\w+)>", _static_class)
+    a.answer("UObjectBaseUtility::GetInterfaceAddress", _interface)
+    a.answer("FPostConstructInitializeProperties::AssertIfSubobjectSetupIsNotAllowed", lambda a: None)
+    a.answer_all(r"FPostConstructInitializeProperties::CreateDefaultSubobject<(\w+),(\w+)>", _subobject)
+    a.answer_all(r"FPostConstructInitializeProperties::SetDefaultSubobjectClass<(\w+)>", _subobject_class)
+    a.answer_all(r"ConstructorHelpersInternal::FindOrLoadObject<(\w+)>", _asset)
+    _allocator(a)
+    _object_list(a)
+    for rva, *_ in a.by_name["LoadStringCacheProperty"]:
+        a._divert(rva, "LoadStringCacheProperty", _text)
+    a.answer("FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText", _no_text)
+    a.handlers["KERNEL32!GetSystemTime"] = _new_year
+    # Collision profiles come from an ini file and decide nothing a number is made of.
+    a.answer("FBodyInstance::LoadProfileData", lambda a: None)
+    a.answer("FBodyInstance::SetCollisionProfileName", lambda a: None)
+    a.answer_all(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", lambda m: lambda a: 1)
+    a.answer("UCollisionProfile::Get", lambda a: a.alloc(0x400, note="the collision profiles", zero=False))
+    a.answer_all(r"FPaths::(Game\w*Dir|EngineDir)", lambda m: _no_string)
+    # A fresh server's folders are empty.
+    a.answer_all(r"FFileHelper::LoadFileTo\w+", lambda m: lambda a: 0)
+    a.answer("atexit", lambda a: 0)
+    a.building = False
+    a.assets, a.unreadable = {}, {}
+    c = "MSVCR120"
+    for n in ("sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "sqrtf", "floorf", "expf", "logf", "log10f"):
+        a.handlers[f"{c}!{n}"] = _float(n)
+    for n in ("powf", "atan2f", "fmodf"):
+        a.handlers[f"{c}!{n}"] = _float(n, 2)
+    for n in ("sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "floor", "ceil", "exp", "log", "log10", "fabs"):
+        a.handlers[f"{c}!{n}"] = _double(n)
+    for n in ("pow", "atan2", "fmod"):
+        a.handlers[f"{c}!{n}"] = _double(n, 2)
+    a.handlers[f"{c}!memcpy"] = a.handlers[f"{c}!memmove"] = _memcpy
+    a.handlers[f"{c}!strncpy"] = _strncpy
+    a.handlers[f"{c}!strlen"] = lambda a: len(a.text(a.arg(0)))
+    a.handlers[f"{c}!wcslen"] = lambda a: len(a.wide(a.arg(0)))
+    a.handlers[f"{c}!memset"] = _memset
+    a.handlers[f"{c}!memcmp"] = _memcmp
+    a.handlers[f"{c}!rand"] = _dice
+    a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
+    a.handlers[f"{c}!_finite"] = lambda a: int(math.isfinite(a.darg(0)))
+    a.handlers["KERNEL32!GetCurrentThreadId"] = lambda a: 1
+    # Everything here runs on the game's own thread, as in a server.
+    a.set_global("GGameThreadId", struct.pack("<I", 1))
+    a.set_global("GIsGameThreadIdInitialized", b"\1")
+    for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
+        a.handlers[f"KERNEL32!{n}"] = lambda a: None
+    a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: 1
+    a.handlers[f"{c}!_onexit"] = lambda a: a.arg(0)
+    a.answer("FMemory::Malloc", _malloc)
+    a.answer("FMemory::Realloc", _realloc)
+    a.answer("FMemory::Free", lambda a: None)
+    a.answer("FName::InitInternal_FindOrAddNameEntry<wchar_t>", _name(True))
+    a.answer("FName::InitInternal_FindOrAddNameEntry<char>", _name(False))
+    a.write(BASE + NAMES_READY, b"\1")
+    a.parts = a.alloc(8 * 512, note="an engine part's functions")
+    a.write(a.parts, struct.pack("<Q", a._slot("a virtual function of an engine part")) * 512)
+    a.handlers["a virtual function of an engine part"] = _part_function

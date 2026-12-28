@@ -1,0 +1,323 @@
+/// Compares this client with what ARK's own functions answered (`client-answers/answers/*.tsv`, written by
+/// `bash tools/client-answers.sh ask`): the same question to the Blood function that does that job, number by number.
+/// To compare another ARK function, add it to `answer_like_ark`, or to the file of its subject (`stock_answers_detail.blood`).
+namespace blood_ark_client
+
+/// How the numbers of one ARK function compare.
+struct AnswerSheet {
+    function: str
+    outputs: Vec<str>
+    same: Vec<u64>
+    /// Equal to a millionth of the largest number in the question or its answer: the same sum in another order.
+    rounded: Vec<u64>
+    differ: Vec<u64>
+    /// Every input whose answer differs, both answers beside it, one tab-separated line each.
+    lines: Vec<str>
+}
+
+/// A number of the file: a float's 32 bits, or a whole number when it is not eight digits long.
+priv fn answer_number(cell: str) -> f32 {
+    if cell.len() != 8u64 { return (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32() }
+    let bits = 0u32
+    for i in 0..8u64 {
+        let c = cell.byte(i).to_u32()
+        bits = (bits << 4u32) | (if c >= 97u32 { c - 87u32 } else { c - 48u32 })
+    }
+    std.f32.from_bits(bits)
+}
+
+priv fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
+
+/// The bone whose ten numbers start at `at`.
+priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
+    SkelTransform {
+        rot_x: n[at], rot_y: n[at + 1u64], rot_z: n[at + 2u64], rot_w: n[at + 3u64],
+        pos_x: n[at + 4u64], pos_y: n[at + 5u64], pos_z: n[at + 6u64],
+        scale_x: n[at + 7u64], scale_y: n[at + 8u64], scale_z: n[at + 9u64],
+    }
+}
+
+/// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
+/// of ours does the function's job.
+priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FAnimationRuntime::TickBlendWeight" {
+        let (weight, left) = tick_blend_weight(n[0], n[1], n[2], n[3])
+        return .Some([weight, left])
+    }
+    if function == "FAnimNode_StateMachine::GetStateWeight" {
+        let graph = AnimStates { current: n[1].to_u64() }
+        for k in 0u64..3u64 {
+            let at = 2u64 + k * 3u64
+            if n[at] >= 0.0f32 { graph.fades.push(AnimFade { from: n[at].to_u64(), to: n[at + 1u64].to_u64(), whole_s: 1.0f32, alpha: n[at + 2u64] }) }
+        }
+        return .Some([graph.weight(n[0].to_u64())])
+    }
+    if function == "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange" {
+        let x = std.f32.tan(n[2] * 0.008726646f32)
+        let y = x * n[4] / n[3]
+        let (depth, radius) = gc_split_ball(n[0], n[1], x * x + y * y)
+        return .Some([depth, radius])
+    }
+    if function == "FRotator::Vector" {
+        let c = Camera.from_ue_pose(0.0f32, 0.0f32, 0.0f32, 0.0f32, n[1], n[0], 90.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1920u32, 1080u32, 1000.0f32)
+        // Ours has the height in the middle, and looks at a point 100 away.
+        return .Some([c.target.x / 100.0f32, c.target.z / 100.0f32, c.target.y / 100.0f32])
+    }
+    if function == "FRotator::Quaternion" {
+        let (x, y, z, w) = ue4_euler_to_quat(n[2], n[0], n[1])
+        return .Some([x, y, z, w])
+    }
+    if function == "FConvexVolume::IntersectSphere" || function == "FConvexVolume::IntersectBox" {
+        let f = extract_frustum_from_col_mat4(n.view_of()[0u64..16u64])
+        if function == "FConvexVolume::IntersectSphere" { return .Some([yes(frustum_accepts_sphere(f, n[16], n[17], n[18], n[19]))]) }
+        return .Some([yes(frustum_accepts_aabb(f, true, n[16] - n[19], n[17] - n[20], n[18] - n[21], n[16] + n[19], n[17] + n[20], n[18] + n[21]))])
+    }
+    if function == "FLinearColor::ToFColor" {
+        let out = Vec.new<f32>()
+        for i in 0..3u64 { out.push(std.f32.floor(umg_linear_to_srgb(n[i]) * 255.999f32)) }
+        return .Some(out)
+    }
+    if function == "FAnimationRuntime::LerpBoneTransforms" {
+        let r = lerp_bone_transforms([asked_bone(n.view_of(), 0u64)], [asked_bone(n.view_of(), 10u64)], n[20])[0]
+        return .Some([r.rot_x, r.rot_y, r.rot_z, r.rot_w, r.pos_x, r.pos_y, r.pos_z, r.scale_x, r.scale_y, r.scale_z])
+    }
+    if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    if function.contains("Curve") && function.ends_with("::Eval") { return curve_like_ark(function, n) }
+    // The size of a bone is decoded nowhere in the client yet.
+    if function == "FDirectionalLightSceneProxy::ComputeAccumulatedScale" { return .Some([gc_accumulated_scale(n[0], n[1].to_u32(), n[2].to_u32())]) }
+    if function == "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue" {
+        let settings = Vec.filled(80u64, 0.0f32)
+        settings[8] = n[0]
+        settings[9] = n[1]
+        settings[79] = n[2]
+        return .Some([exposure_scale_value(settings.view_of())])
+    }
+    if function == "FMatrix::Inverse" { return .Some(gp_mat4_inv(n.view_of())) }
+    if function == "FMatrix::GetMaximumAxisScale" {
+        // An instance in our buffers has its axes as columns.
+        let b = std.bytes.Bytes.new()
+        for r in 0..4u64 { for c in 0..4u64 { b.push_u32_le(n[c * 4u64 + r].to_bits()) } }
+        return .Some([ge_instance_scale(b.view_of())])
+    }
+    if function == "ABiomeZoneVolume::GetBiomeTemperature" {
+        let z = BiomeZone {
+            hulls: [], priority: 0i64, pre_multiplier: n[1], pre_exponent: n[2], pre_add: n[3], above_threshold: n[4], above_multiplier: n[5], above_exponent: n[6],
+            below_threshold: n[7], below_multiplier: n[8], below_exponent: n[9], final_multiplier: n[10], final_exponent: n[11], final_add: n[12],
+            override_temperature: n[13], hottest: n[14], coldest: n[15], max_multiplier: n[16],
+        }
+        return .Some([z.adjust(n[0])])
+    }
+    if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
+    // A subject of its own has a file of its own: `.None` from one asks the next.
+    if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
+    sky_like_ark(function, tables, n)
+}
+
+/// The value of a curve at `n[0]`, from the keys in the question.
+priv fn curve_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FInterpCurve<FVector>::Eval" {
+        let keys = Vec.new<CurveKeyVec3>()
+        loop (i: u64 = 1) {
+            if i + 11u64 > n.len() { break }
+            keys.push(CurveKeyVec3 { t: n[i], x: n[i + 1u64], y: n[i + 2u64], z: n[i + 3u64], arrive: [n[i + 4u64], n[i + 5u64], n[i + 6u64]], leave: [n[i + 7u64], n[i + 8u64], n[i + 9u64]], mode: n[i + 10u64].to_u8() })
+            continue(i + 11u64)
+        }
+        let (x, y, z) = eval_curve_vec3(keys.view_of(), n[0]) ?? return .None
+        return .Some([x, y, z])
+    }
+    let scene = Vec.new<CurveKeyF32>()
+    let rich = Vec.new<RichKey>()
+    loop (i: u64 = 1) {
+        if i + 5u64 > n.len() { break }
+        scene.push(CurveKeyF32 { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        rich.push(RichKey { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        continue(i + 5u64)
+    }
+    if function == "FInterpCurve<float>::Eval" { return .Some([eval_curve_f32(scene.view_of(), n[0]) ?? return .None]) }
+    if function == "FRichCurve::Eval" { return .Some([eval_rich_curve(rich.view_of(), n[0]) ?? return .None]) }
+    .None
+}
+
+/// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
+priv fn bone_like_ark(function: str, n: Vec<f32>) -> Vec<f32> {
+    let packed = function.starts_with("AEFPerTrack")
+    let stream = std.bytes.Bytes.new()
+    for i in (if packed { 2u64 } else { 3u64 })..n.len() { stream.push_u32_le(n[i].to_bits()) }
+    let frames = n[1].to_u64()
+    let turn = function.ends_with("Rotation")
+    let nothing = std.f32.from_bits(0x7FC0_0000u32)
+    let unread: Vec<f32> = Vec.filled(if turn { 4u64 } else { 3u64 }, nothing)
+    let open = function.find("<") catch { NotFound => 0u64 }
+    let format = if packed { 0u32 } else { (function.byte(open + 1u64) - '0').to_u32() }
+    let timed = function.contains("Variable")
+    if turn {
+        let keys = try { if packed { read_packed_rot_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_rot_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+        let .Some(q) = sample_anim_rot(keys.view_of(), n[0], packed) else { return unread }
+        return [q.x, q.y, q.z, q.w]
+    }
+    let keys = try { if packed { read_packed_pos_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_pos_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+    let .Some((x, y, z)) = sample_anim_pos(keys.view_of(), n[0]) else { return unread }
+    [x, y, z]
+}
+
+/// The same for the functions of the sky library, asked of a sky as its constructor makes it.
+priv fn sky_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
+    let made = TsAtmosphere {}
+    let none = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let air = TsSkyAir {
+        atmosphere: made.clone(), haze: 0.0f32, haze_base_km: 0.0f32, haze_scale_km: 1.0f32, eccentricity: 0.0f32, mie: none, rayleigh: none, ozone: none,
+        sun_irradiance: none, starlight: none, sun_dir: (0.0f32, 0.0f32, 1.0f32), moon_dir: (0.0f32, 0.0f32, 1.0f32),
+    }
+    if function == "Sky::GetTemperatureKelvins" { return .Some([ts_temperature_k(made, n[0])]) }
+    if function == "Sky::GetDensityFactorAtAltitude" { return .Some([ts_density_factor(n[0])]) }
+    if function == "Sky::GetOzoneAtAltitude" { return .Some([ts_ozone(made, n[0])]) }
+    if function == "Sky::GetOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).0]) }
+    if function == "Sky::GetOzoneOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).1]) }
+    if function == "Sky::Blackbody" { return .Some([ts_blackbody(n[0], n[1])]) }
+    if function == "BaseSky::GetDistanceToAltitude" { return .Some([ts_to_space(air, n[0], n[1])]) }
+    if function == "BaseSky::GetOvercastAtAltitudeRange" {
+        air.overcast = n[0]
+        air.overcast_base_km = n[1]
+        air.overcast_height_km = n[2]
+        return .Some([ts_overcast_between(air, n[3], n[4])])
+    }
+    if n.len() < 11u64 { return .None }
+    air.haze = n[0]
+    air.haze_base_km = n[1]
+    air.haze_scale_km = n[2]
+    air.eccentricity = n[3]
+    air.mie = ts_f4(n[4], n[5], n[6], 0.0f32)
+    air.rayleigh = ts_f4(n[7], n[8], n[9], 0.0f32)
+    if n.len() >= 27u64 {
+        // The ozone of the constructor, as the client's own keyframes have it.
+        let ozone = TsSkyMade {}
+        let much = ozone.ozone_strength
+        air.ozone = ts_f4(ozone.ozone_630nm * much, ozone.ozone_540nm * much, ozone.ozone_450nm * much, 0.0f32)
+        air.sun_irradiance = ts_f4(n[10], n[11], n[12], n[13])
+        air.starlight = ts_f4(n[14], n[15], n[16], 0.0f32)
+        air.sun_dir = (n[17], n[18], n[19])
+        air.moon_dir = (n[20], n[21], n[22])
+        air.overcast = n[23]
+        air.overcast_base_km = n[24]
+        air.overcast_height_km = n[25]
+        let .Some(v) = sky_light_like_ark(function, air, tables, n) else { return .None }
+        return .Some([v.x, v.y, v.z, v.w])
+    }
+    if function == "BaseSky::GetHazeFactorAtAltitude" { return .Some([ts_haze_at(air, n[10])]) }
+    if function == "Sky::GetHazeOpticalLength" { return .Some([ts_haze_length(air, n[10], n[11])]) }
+    if function == "Sky::GetInscatterAngularMultiplier" {
+        let v = ts_angular(air, n[10], n[11])
+        return .Some([v.x, v.y, v.z])
+    }
+    .None
+}
+
+/// The light of the sun, the moon and the sky at `n[26]` km; along a ray, its elevation, its end and its steps follow.
+priv fn sky_light_like_ark(function: str, air: TsSkyAir, t: TsLightTables, n: Vec<f32>) -> Option<TsFloat4> {
+    let km = n[26]
+    if function == "Sky::GetSunlightFactor" { return .Some(ts_light_factor(air, t, km, air.sun_dir)) }
+    if function == "BaseSky::GetSunlightColour" { return .Some(ts_sunlight(air, t, km)) }
+    if function == "BaseSky::GetLocalMoonIrradiance" { return .Some(ts_moonlight(air, t, km)) }
+    if function == "BaseSky::GetAmbientLight" { return .Some(ts_ambient(air, t, km)) }
+    if n.len() < 30u64 { return .None }
+    let bounced = function == "Sky::GetIsotropicInscatter"
+    if !bounced && function != "Sky::GetAnisotropicInscatterFactor" { return .None }
+    .Some(ts_integrate(air, t, bounced, km, n[27], n[28], n[29].to_u64().to_u32()))
+}
+
+priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
+    let line = std.bytes.Bytes.new()
+    let largest = 0.0f32
+    // A last name `track...` stands for all the numbers that follow: they are bytes, not sizes to round by.
+    let words = names[names.len() - 1u64].ends_with("...")
+    let sizes = if words { names.len() - 1u64 } else { asked.len() }
+    for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
+    for i in 0..s.outputs.len() {
+        let ark = answer_number(answers[i])
+        let mine = ours[i]
+        // Both "not a number" is the same answer too.
+        if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
+        // A yes or no, and a whole number, are the same or they are not.
+        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        s.differ[i] += 1u64
+        line.push_str("\t${s.outputs[i]}: ARK $ark, ours $mine")
+    }
+    if line.is_empty() { return }
+    let q = Vec.new<str>()
+    for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
+    s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
+}
+
+/// `stock-answers <answers folder> <folder for the full lists> [part of an ARK function's name]`
+pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { std.sys.Stdio.eprintln("stock-answers <answers folder> <folder for the full lists> [ARK function]"); return 2u8 }
+    let wanted = if args.len() > 3u64 { args[3].clone() } else { "" }
+    let done = try { compare_every(args[1], args[2], wanted)? } catch {
+        std.sys.IoError { .. } => 0u64
+        std.Malformed { .. } => 0u64
+    }
+    if done == 0u64 { std.sys.Stdio.eprintln("no answers from an ARK function called \"$wanted\""); return 1u8 }
+    0u8
+}
+
+/// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
+/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
+/// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
+priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let done = 0u64
+    let verdicts = std.bytes.Bytes.new()
+    let numbers = std.bytes.Bytes.new()
+    verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
+    // A sky's own light tables, made once as the client makes them.
+    let tables = ts_light_tables(TsAtmosphere {})
+    let files = std.sys.Fs.list(answers)?
+    for f in 0..files.len() {
+        if !files[f].name.ends_with(".tsv") { continue }
+        let lines = std.sys.Fs.read_text(std.path.join(answers, files[f].name))?.lines()
+        for h in 0..lines.len() {
+            if !lines[h].starts_with("# ") { continue }
+            let head = lines[h].split("\t")
+            let function = head[0].replace("# ", "")
+            if !function.contains(wanted) { continue }
+            let outputs = head[2].split(" ")
+            let s = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: Vec.filled(outputs.len(), 0u64), rounded: Vec.filled(outputs.len(), 0u64), differ: Vec.filled(outputs.len(), 0u64), lines: [] }
+            let names = head[1].split(" ")
+            let asked = 0u64
+            let blocks = "\t"
+            for i in 0..lines.len() {
+                let c = lines[i].split("\t")
+                if c.len() == 3u64 && c[0] == "% $function" { blocks = "${c[1]}\t${c[2]}" }
+                if c.len() != 4u64 || c[0] != function { continue }
+                let inputs = c[2].split(" ")
+                let n = Vec.new<f32>()
+                for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
+                let .Some(ours) = answer_like_ark(function, tables, n) else { break }
+                s.compare(c[1], names, n, c[3].split(" "), ours)
+                numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
+                asked += 1u64
+            }
+            let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
+            std.sys.write_text(list, std.text.join(s.lines, "\n"))?
+            std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
+            for i in 0..outputs.len() {
+                verdicts.push_str("$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t0\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n")
+            }
+            done += 1u64
+        }
+    }
+    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
+    if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
+    done
+}
+
+priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
+    let out = std.bytes.Bytes.new()
+    if asked == 0u64 { return "${s.function}: nothing of ours answers this yet\n" }
+    out.push_str("${s.function}: asked $asked times, ${s.lines.len()} answers differ\n")
+    for i in 0..s.outputs.len() { out.push_str("  ${s.outputs[i]}: ${s.same[i]} same, ${s.rounded[i]} same but for rounding, ${s.differ[i]} differ\n") }
+    // Spread over the list, so that they are of different kinds.
+    let shown = std.num.min(5u64, s.lines.len())
+    for k in 0..shown { out.push_str("  ${s.lines[k * s.lines.len() / shown].replace("\t", "\n      ")}\n") }
+    if s.lines.len() > shown { out.push_str("  all ${s.lines.len()}: $list\n") }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}

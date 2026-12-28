@@ -1,0 +1,112 @@
+/// A creature as `ark restore` carries it out of a save and the running map loads it again: the record is made by the
+/// restore command's own code, and read back here the way the game's loader fills the objects it makes.
+namespace openark_mod_check
+
+/// The request `ark restore creature` writes for creature `number` of a save. Every name somebody typed is the one
+/// `scene` has in its place, because the file is public, and what the scene leaves out (the recipes an Argentavis with a
+/// saddle works from, kept as hundreds of items) is left out here.
+pub fn restore_request_of(mut save: blood_ark_server.ArkSave, scene: Scene, number: u64) -> Vec<u8> fails { blood_ark_server.SaveError } {
+    let known: Map<str, str> = Map.new()
+    for o in scene.objects { for v in o.values { known.insert("${o.number} ${v.field} ${v.index}", v.text.clone()) } }
+    let there: Set<u64> = Set.new()
+    for o in scene.objects { let _ = there.insert(o.number) }
+    for i in 0..save.objects.len() {
+        if !there.contains(i) { continue }
+        for k in 0..save.objects[i].properties.len() {
+            let p = save.objects[i].properties[k].clone()
+            if p.tag is .Array { elem_type } && save.name_is(elem_type, "ObjectProperty") {
+                let kept = links_to(p.value, there)
+                save.objects[i].properties[k].size = kept.len().to_i32()
+                save.objects[i].properties[k].value = move kept
+            }
+            if save.name_of(p.ty) != "StrProperty" { continue }
+            let quoted = known.lookup("$i ${save.name_of(p.name)} ${p.index}") ?? "\"\""
+            let text = quoted[1..quoted.len() - 1].clone()
+            let b = std.bytes.Bytes.new()
+            b.push_u32_le(if text.is_empty() { 0 } else { text.len().to_u32() + 1 })
+            b.push_str(text)
+            if !text.is_empty() { b.push_byte(0) }
+            save.objects[i].properties[k].size = b.len().to_i32()
+            save.objects[i].properties[k].value = std.bytes.Bytes.into_vec(move b)
+        }
+    }
+    let .Some(sheet) = blood_ark_server.creature_sheet(save, number) else { return [] }
+    // the number its items are named after must be one nothing alive has
+    let record = blood_ark_server.restore_record(save, number, 2_000_000_000)?
+    blood_ark_server.restore_request("lost-1", sheet, save.game_time, record)
+}
+
+/// A saved list of links without those to things that are not `there`.
+priv fn links_to(value: Vec<u8>, there: Set<u64>) -> Vec<u8> {
+    let kept = std.bytes.Bytes.new()
+    let count = 0u32
+    let v = value.view_of()
+    for i in 0..(v.len() - 4) / 8 {
+        let to = std.bytes.load_i32_le(v, 8 + i * 8)
+        // a link of another kind is a name, and not as long: such a list is kept as it is
+        if std.bytes.load_i32_le(v, 4 + i * 8) != 0 { return value.clone() }
+        if to >= 0 && !there.contains(to.to_u64()) { continue }
+        kept.push_bytes(value.slice(4 + i * 8, 12 + i * 8).view_of())
+        count += 1
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(count)
+    out.push_bytes(kept.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// UObjectSerializer::DeSerializeObject: the record's first part is `actor`; its components are made in it and its items
+/// in the transient package, each with every value the record has. False when the record does not read to its end.
+pub fn Game.load_record(mut g: Game, actor: u64, record: [u8]) -> bool needs { std.Unsafe } {
+    let save = blood_ark_server.build_synthetic_save(0)
+    let placed = blood_ark_server.place_record(mut save, record) catch { blood_ark_server.SaveError { .. } => return false }
+    let made: Map<u64, u64> = Map.new()
+    let all: Set<u64> = Set.new()
+    for k in 0..placed.parts {
+        let i = placed.root + k
+        let o = save.objects[i]
+        let class_name = save.name_of(o.class_name)
+        if !g.knows(class_name) { g.note_unknown("the class $class_name"); return false }
+        let _ = all.insert(i)
+        made.insert(i, if k == 0 { actor } else { g.make(class_name, save.name_of(o.names[0]), if o.is_item != 0 { g.transient } else { actor }) })
+    }
+    let words = Cutter.as_written()
+    for k in 0..placed.parts {
+        let o = save.objects[placed.root + k]
+        for p in o.properties {
+            if words.scene_value(save, p, all) is .Some(v) { g.put_scene_value(made.lookup(placed.root + k) ?? 0, save.name_of(o.class_name), v, made) }
+        }
+    }
+    true
+}
+
+/// What each thing does once its values are in: UPrimalInventoryComponent::LoadedFromSaveGame. A creature's and an
+/// item's own do nothing here: they look for uploads, no-dino areas and retired kinds.
+pub fn Game.loaded_from_save(mut g: Game, object: u64) needs { std.Unsafe } {
+    if !g.is_a(object, "PrimalInventoryComponent") { return }
+    for item in g.list(object, "InventoryItems") {
+        let most = g.most_in_stack(item)
+        if g.whole(item, "ItemQuantity") > most { g.set(item, "ItemQuantity", "$most") }
+        g.settle_worn(item)
+    }
+    for item in g.list(object, "EquippedItems") { g.settle_worn(item) }
+}
+
+/// UPrimalItem::InitItemPostLoad: a save says how worn a thing is as a share of what it can take.
+pub fn Game.settle_worn(mut g: Game, item: u64) needs { std.Unsafe } {
+    if g.flag(item, "bUseItemDurability") { g.set(item, "ItemDurability", "${g.real(item, "SavedDurability") * g.quality_of(item, 2)}") }
+}
+
+/// APrimalDinoCharacter::BeginPlay.
+pub fn Game.begin_creature(mut g: Game, dino: u64) needs { std.Unsafe } {
+    g.set(dino, "LastEggSpawnChanceTime", "${g.time}")
+    g.set(dino, "LastInAllyRangeTime", "${g.time}")
+    g.set(dino, "UntamedPoopTimeCache", g.value_in(dino, "UntamedPoopTimeMinInterval"))
+}
+
+/// What holds for every creature that has come into the world, however it came.
+pub fn Game.settle_creature(mut g: Game, dino: u64) needs { std.Unsafe } {
+    let stats = g.get_pointer(dino, "MyCharacterStatusComponent")
+    if stats != 0 { g.wake_stats(stats) }
+    if g.slot(g.class_of(dino), "bServerInitializedDino") is .Some(s) { put8(dino + s.at, get8(dino + s.at) | s.mask) }
+}

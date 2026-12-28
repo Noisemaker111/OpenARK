@@ -1,0 +1,809 @@
+/// Puts a world in this process the way the server would, with the game's functions at their own addresses, and runs a
+/// mod's library in it.
+namespace openark_mod_check
+
+@repr(C, nopad) @derive(Copy)
+pub struct Code { priv _b: u8 }
+
+/// The answers a library reaches by address. Their work is in `engine_answers.blood`.
+pub extern service Answers {
+    @c_symbol("omc_free") fn free_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_realloc") fn realloc_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_name") fn name_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_weak_get") fn weak_get_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_weak_put") fn weak_put_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_world") fn world_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_run") fn run_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_run_text") fn run_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_find") fn find_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_load") fn load_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_destroy") fn destroy_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_remove_item") fn remove_item_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_new_item") fn new_item_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_count_kind") fn count_kind_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_give_to") fn give_to_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_take_from") fn take_from_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_teleport") fn teleport_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_trace") fn trace_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_ready") fn ready_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_die") fn die_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_id_text") fn id_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_respoil") fn respoil_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_set_mods") fn set_mods_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_strike") fn strike_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_rescale") fn rescale_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_most") fn most_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_split") fn split_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_put_text") fn put_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_spawn") fn spawn_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_load_record") fn load_record_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_yes") fn yes_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_loaded") fn loaded_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_begin") fn begin_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_ask") fn ask_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
+}
+
+/// The time of day on the stage, in billionths of a second.
+priv const CLOCK_AT: u64 = STAGE_AT + 8
+
+priv fn set_clock(g: Game) needs { std.Unsafe } { put64(CLOCK_AT, ((g.clock + g.time - g.started) * 1_000.0).to_u64() * 1_000_000) }
+
+priv fn game() -> Game needs { std.Unsafe } { std.hot.box_take<Game>(get64(STAGE_AT)) }
+priv fn keep(move g: Game) needs { std.Unsafe } { std.hot.box_put<Game>(get64(STAGE_AT), move g) }
+
+@c_fn("omc_free")
+pub fn omc_free(_at: u64) {}
+
+@c_fn("omc_realloc")
+pub fn omc_realloc(old: u64, size: u64, _align: u32) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let at = if size == 0 { 0 } else { g.heap.grow(old, size) }
+        keep(move g)
+        at
+    }
+}
+
+/// FName::FName(const char*).
+@c_fn("omc_name")
+pub fn omc_name(out: u64, text: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        let b = std.bytes.Bytes.new()
+        let i = 0u64
+        while get8(text + i) != 0 { b.push_byte(get8(text + i)); i += 1 }
+        g.put_name(out, b.to_str() ?? "")
+        keep(move g)
+    }
+}
+
+@c_fn("omc_weak_get")
+pub fn omc_weak_get(weak: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let to = g.weak_at(weak)
+        keep(move g)
+        to
+    }
+}
+
+@c_fn("omc_weak_put")
+pub fn omc_weak_put(weak: u64, object: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.put_weak(weak, object)
+        keep(move g)
+    }
+}
+
+@c_fn("omc_world")
+pub fn omc_world(_of: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let at = g.world
+        keep(move g)
+        at
+    }
+}
+
+@c_fn("omc_run")
+pub fn omc_run(object: u64, function: u64, block: u64) { provide { std.Unsafe } { provide { Jump } { run_function(object, function, block) } } }
+
+/// Where a function's record says its code is: here, or in a library that has put itself in between.
+priv const FUNCTION_CODE: u64 = 0xa8
+
+priv fn run_function(object: u64, function: u64, block: u64) needs { Jump, std.Unsafe } {
+    let g = game()
+    let code = get64(function + FUNCTION_CODE)
+    if code == g.own_code {
+        g.run(object, function, block)
+        keep(move g)
+        return
+    }
+    let _ = g.called.insert(g.class_named(function))
+    let frame = g.heap.take(0x80)
+    put64(frame + 0x10, function)
+    put64(frame + 0x18, object)
+    put64(frame + 0x28, block)
+    keep(move g)
+    Jump.hook(code, object, frame, block)
+}
+
+/// A function's own code, called by a library that stood in between.
+@c_fn("omc_exec")
+pub fn omc_exec(object: u64, frame: u64, _result: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.run(object, get64(frame + 0x10), get64(frame + 0x28))
+        keep(move g)
+    }
+}
+
+/// clock_gettime: the time of day at the start and the game's time since, so half a minute of play takes no time.
+@c_fn("omc_clock")
+pub fn omc_clock(which: i32, out: u64) -> i32 {
+    provide { std.Unsafe } {
+        // the library's own threads ask too, so this never touches the game itself
+        let now = get64(CLOCK_AT)
+        let whole = now / 1_000_000_000
+        put64(out, if which == 0 { whole } else { whole % 100_000_000 })
+        put64(out + 8, now % 1_000_000_000)
+        0
+    }
+}
+
+@c_fn("omc_run_text")
+pub fn omc_run_text(object: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let ok = g.run_text(object, text_at(text, 100_000))
+        keep(move g)
+        if ok { 1 } else { 0 }
+    }
+}
+
+/// StaticFindObject: what is loaded already.
+@c_fn("omc_find")
+pub fn omc_find(_base: u64, outer: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let path = text_at(text, 1000)
+        let name = class_in_path(path)
+        let at = if path == "/Engine/Transient" { g.transient } else if outer != 0 && outer != std.u64.MAX { g.named_in(outer, path) } else if g.knows(name) { g.class_at(name, "") } else { 0 }
+        keep(move g)
+        at
+    }
+}
+
+/// UWorld::SpawnActor.
+@c_fn("omc_spawn")
+pub fn omc_spawn(_world: u64, kind: u64, spot: u64, turn: u64, _how: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let class_name = g.class_named(kind)
+        let actor = g.make(class_name, "${class_name}_${g.objects.len()}", 0)
+        g.put_place(actor, place_at(spot, turn))
+        g.add_actor(actor)
+        keep(move g)
+        actor
+    }
+}
+
+/// UObjectSerializer::DeSerializeObject. The reader holds where the bytes are.
+@c_fn("omc_load_record")
+pub fn omc_load_record(reader: u64, _world: u64, actor: u64, _name: u64, _same: u64) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let bytes = get64(reader + READER_BYTES)
+        let record: Vec<u8> = [get8(get64(bytes) + i) for i in 0..get32(bytes + 8).to_u64()]
+        let done = g.load_record(actor, record)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// FObjectReader: its byte array.
+priv const READER_BYTES: u64 = 0x78
+
+/// UObject::AreAllOutersValid: nothing here stands inside something that is gone.
+@c_fn("omc_yes")
+pub fn omc_yes() -> u32 { 1 }
+
+/// UObject::LoadedFromSaveGame.
+@c_fn("omc_loaded")
+pub fn omc_loaded(object: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.loaded_from_save(object)
+        keep(move g)
+    }
+}
+
+/// AActor::BeginPlay.
+@c_fn("omc_begin")
+pub fn omc_begin(actor: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        if g.is_a(actor, "PrimalDinoCharacter") {
+            g.begin_creature(actor)
+            g.settle_creature(actor)
+        } else {
+            g.note_unknown("how a ${g.class_of(actor)} starts")
+        }
+        keep(move g)
+    }
+}
+
+/// StaticLoadClass: only a class the world here has a use for is on disk.
+@c_fn("omc_load")
+pub fn omc_load(_base: u64, _outer: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let path = text_at(text, 1000)
+        let name = class_in_path(path)
+        let at = if g.knows(name) && (g.paths.lookup(name) ?? path) == path { g.class_at(path, "") } else { 0 }
+        keep(move g)
+        at
+    }
+}
+
+@c_fn("omc_destroy")
+pub fn omc_destroy(_world: u64, actor: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        g.destroy(actor)
+        keep(move g)
+        1
+    }
+}
+
+@c_fn("omc_remove_item")
+pub fn omc_remove_item(inventory: u64, id: u64, _drop: u64, _second: u64, force: u64, force_worn: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let done = g.remove_from(inventory, get32(id), get32(id + 4), force & 255 != 0, force_worn & 255 != 0)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// UPrimalItem::AddNewItem.
+@c_fn("omc_new_item")
+pub fn omc_new_item(kind: u64, inventory: u64, worn: u32, dont_stack: u32, quality: f32, no_blueprint: u32, quantity: i32, force_blueprint: u32, _clamp: f32, _client: u32, _skin: u64, _luck: f32, _limit: u32, _past_most: u32) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let how = NewItem { quantity: quantity.to_i64(), worn: worn & 255 != 0, stack: dont_stack & 255 == 0, quality: quality.to_f64(), no_blueprint: no_blueprint & 255 != 0, force_blueprint: force_blueprint & 255 != 0 }
+        let item = g.new_item(inventory, g.class_named(kind), how)
+        keep(move g)
+        item
+    }
+}
+
+/// UPrimalInventoryComponent::GetItemTemplateQuantity.
+@c_fn("omc_count_kind")
+pub fn omc_count_kind(inventory: u64, kind: u64, but: u64, no_blueprints: u32, _crafting: u32, exact: u32, _dupes: u32) -> i32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let n = g.count_of_kind(inventory, g.class_named(kind), but, no_blueprints & 255 != 0, exact & 255 != 0)
+        keep(move g)
+        n.to_i32()
+    }
+}
+
+/// AShooterPlayerController::ServerTransferToRemoteInventory_Implementation.
+@c_fn("omc_give_to")
+pub fn omc_give_to(controller: u64, inventory: u64, id: u64, worn: u32, count: i32) {
+    provide { std.Unsafe } {
+        let g = game()
+        if worn & 255 != 0 { g.note_unknown("putting something straight on") }
+        g.move_item(controller, inventory, id, count.to_i64(), false)
+        keep(move g)
+    }
+}
+
+/// AShooterPlayerController::ServerTransferFromRemoteInventory_Implementation.
+@c_fn("omc_take_from")
+pub fn omc_take_from(controller: u64, inventory: u64, id: u64, count: i32, slot: i32, worn: u32) {
+    provide { std.Unsafe } {
+        let g = game()
+        if worn & 255 != 0 || slot >= 0 { g.note_unknown("taking something straight to the hotbar or on") }
+        g.move_item(controller, inventory, id, count.to_i64(), true)
+        keep(move g)
+    }
+}
+
+/// AActor::TeleportTo.
+@c_fn("omc_teleport")
+pub fn omc_teleport(actor: u64, spot: u64, turn: u64, _test: u32, _no_check: u32) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let done = g.move_to(actor, spot, turn)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// UWorld::LineTraceSingle: whether it hit, and where in the FHitResult.
+@c_fn("omc_trace")
+pub fn omc_trace(_world: u64, hit: u64, from: u64, to: u64, _channel: i32, _params: u64) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let ground = g.ground_under(from, to)
+        keep(move g)
+        let .Some(z) = ground else { return 0 }
+        put32(hit + HIT_IMPACT_POINT, get32(from))
+        put32(hit + HIT_IMPACT_POINT + 4, get32(from + 4))
+        put32(hit + HIT_IMPACT_POINT + 8, std.f32.to_bits(z.to_f32()))
+        1
+    }
+}
+
+priv const HIT_IMPACT_POINT: u64 = 0x20
+
+/// FCollisionQueryParams::FCollisionQueryParams: the answer to a trace here needs none of it.
+@c_fn("omc_ready")
+pub fn omc_ready(_params: u64) {}
+
+/// APrimalCharacter::Suicide.
+@c_fn("omc_die")
+pub fn omc_die(body: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.die(body)
+        keep(move g)
+    }
+}
+
+/// UPrimalItem::RecalcSpoilingTime.
+@c_fn("omc_respoil")
+pub fn omc_respoil(item: u64, now: f64, left: f32, inventory: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.set_spoiling(item, now, left.to_f64(), inventory)
+        keep(move g)
+    }
+}
+
+/// FPackageName::ActiveMods, and the size of one FModInfo.
+pub const ACTIVE_MODS: u64 = 0x595_7488
+pub const MOD_INFO: u64 = 0x30
+
+/// FPackageName::SetMods.
+@c_fn("omc_set_mods")
+pub fn omc_set_mods(list: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        let count = get32(list + 8)
+        let room = g.heap.take(count.to_u64() * MOD_INFO + 8)
+        copy_bytes(room, get64(list), count.to_u64() * MOD_INFO)
+        put64(ACTIVE_MODS, room)
+        put32(ACTIVE_MODS + 8, count)
+        put32(ACTIVE_MODS + 12, count)
+        keep(move g)
+    }
+}
+
+/// UGameplayStatics::ApplyPointDamage.
+@c_fn("omc_strike")
+pub fn omc_strike(actor: u64, amount: f32, _from: u64, _hit: u64, _by: u64, _with: u64, _type: u64, _push: f32, _sight: u32, _channel: u32) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.strike(actor, amount.to_f64())
+        keep(move g)
+    }
+}
+
+/// UPrimalCharacterStatusComponent::RescaleAllStats.
+@c_fn("omc_rescale")
+pub fn omc_rescale(stats: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.rescale_all(stats)
+        keep(move g)
+    }
+}
+
+/// UPrimalItem::GetMaxItemQuantity.
+@c_fn("omc_most")
+pub fn omc_most(item: u64, _world: u64) -> i32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let most = g.most_in_stack(item)
+        keep(move g)
+        most.to_i32()
+    }
+}
+
+/// UPrimalInventoryComponent::ServerSplitItemStack.
+@c_fn("omc_split")
+pub fn omc_split(inventory: u64, id: u64, amount: i32) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.split(inventory, id, amount.to_i64())
+        keep(move g)
+    }
+}
+
+/// UProperty::ImportText for one number or yes-or-no: what follows the text, or nothing when it is not one.
+@c_fn("omc_put_text")
+pub fn omc_put_text(field: u64, text: u64, at: u64, _flags: i32, _owner: u64, _errors: u64) -> u64 {
+    provide { std.Unsafe } {
+        let n: u64 = 0
+        let word = std.bytes.Bytes.new()
+        while get32(text + n * 4) != 0 { word.push_byte((get32(text + n * 4) & 0x7f).to_u8()); n += 1 }
+        let g = game()
+        let fine = g.put_number(field, at, word.to_str() ?? "")
+        keep(move g)
+        if fine { text + n * 4 } else { 0 }
+    }
+}
+
+/// A Blood mod's one way in: a question, answered into the room given. An empty question asks for the last answer again.
+@c_fn("omc_ask")
+pub fn omc_ask(folder: u64, question: [u8], mut answer: [u8]) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        if question.len() > 0 {
+            let said = match g.answer(c_text(folder), blood_mod.unpack_words(question) ?? []) {
+                .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
+                .Err(why) => ["no", why.clone()].to_vec()
+            }
+            g.answer = std.bytes.Bytes.into_vec(blood_mod.pack_words(said))
+        }
+        let size = g.answer.len()
+        if size <= answer.len() { for i in 0..size { answer[i] = g.answer[i] } }
+        keep(move g)
+        size
+    }
+}
+
+/// Called in place of a function nobody answers for.
+@c_fn("omc_unknown")
+pub fn omc_unknown(which: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let name = if which < VTABLE_SLOTS { "slot $which of an object's own functions" } else { "the function at $which" }
+        for f in g.addresses { if f.at == which { name = f.name.clone() } }
+        g.note_unknown(name)
+        keep(move g)
+        0
+    }
+}
+
+priv const VTABLE_SLOTS: u64 = 1024
+/// Places in an object's own list of functions that a load goes through. The last, FinalLoadedFromSaveGame, seats riders
+/// and gives what is worn its buffs: neither is in the small world.
+priv const OUTERS_VALID: u64 = 58
+priv const LOADED_FROM_SAVE: u64 = 59
+priv const ALL_LOADED: u64 = 112
+priv const BEGIN_PLAY: u64 = 143
+/// UProperty::ImportText_Internal, among a property's own functions.
+priv const IMPORT_TEXT: u64 = 79
+
+/// One of the program's functions: what a mod's library calls it, where it is, and how it begins.
+pub struct ProgramFunction { pub name: str, pub at: u64, pub first_bytes: Vec<u8> }
+
+/// Every address a library has written down, from its sources.
+pub fn read_addresses(source: str, mut out: Vec<ProgramFunction>) {
+    let starts: Map<str, Vec<u8>> = Map.new()
+    let from = out.len()
+    for part in source.split("const ") {
+        let colon = part.find(":") catch { NotFound => continue }
+        let name = part[0..colon].clone()
+        let equals = part.find("=") catch { NotFound => continue }
+        let end = part.find(";") catch { NotFound => continue }
+        if equals > end || equals < colon { continue }
+        let value = part[equals + 1..end].trim().clone()
+        if part[colon..equals].contains("usize") && value.starts_with("0x") && !value.contains(" ") {
+            let at = hex(value)
+            if at >= PROGRAM_START && at < 0x580_0000 { out.push(ProgramFunction { name: move name, at, first_bytes: [] }) }
+        } else if part[colon..equals].contains("[u8]") && name.ends_with("_PROLOGUE") {
+            let open = value.find("[") ?? 0
+            let bytes: Vec<u8> = []
+            let list = value[open + 1..value.len()].clone()
+            for word in list.split(",") { let digits = word.trim()
+                if digits.len() >= 4 && digits.starts_with("0x") { bytes.push((hex(digits[0..4]) & 255).to_u8()) } }
+            starts.insert(name[0..name.len() - 9].clone(), move bytes)
+        }
+    }
+    for i in from..out.len() {
+        // some are written down under the first words of the name
+        let named = out[i].name.clone()
+        loop {
+            if starts.lookup(named) is .Some(b) { out[i].first_bytes = b; break }
+            let cut = named.len()
+            while cut > 0 && named.byte(cut - 1) != '_' { cut -= 1 }
+            if cut < 8 { break }
+            named = named[0..cut - 1].clone()
+        }
+    }
+}
+
+/// Writes each function at its address: its real first bytes, then the way to its answer.
+priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
+    let answers: Map<str, u64> = Map.new()
+    answers.insert("FMEMORY_FREE", Answers.free_().raw())
+    answers.insert("FMEMORY_REALLOC", Answers.realloc_().raw())
+    answers.insert("WEAK_PTR_ASSIGN", Answers.weak_put_().raw())
+    answers.insert("PROCESS_EVENT", Answers.run_().raw())
+    answers.insert("CALL_BY_NAME", Answers.run_text_().raw())
+    answers.insert("STATIC_FIND_OBJECT", Answers.find_().raw())
+    answers.insert("STATIC_LOAD_CLASS", Answers.load_().raw())
+    answers.insert("DESTROY_ACTOR", Answers.destroy_().raw())
+    answers.insert("PRIMAL_INV_REMOVE_ITEM", Answers.remove_item_().raw())
+    answers.insert("PRIMAL_ITEM_ADD_NEW_ITEM", Answers.new_item_().raw())
+    answers.insert("PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY", Answers.count_kind_().raw())
+    answers.insert("SERVER_TRANSFER_TO_REMOTE_INV_IMPL", Answers.give_to_().raw())
+    answers.insert("SERVER_TRANSFER_FROM_REMOTE_INV_IMPL", Answers.take_from_().raw())
+    answers.insert("TELEPORT_TO", Answers.teleport_().raw())
+    answers.insert("LINUX_WORLD_LINE_TRACE_SINGLE", Answers.trace_().raw())
+    answers.insert("LINUX_QUERY_PARAMS_CTOR", Answers.ready_().raw())
+    answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
+    answers.insert("RECALC_SPOILING_TIME", Answers.respoil_().raw())
+    answers.insert("APPLY_POINT_DAMAGE", Answers.strike_().raw())
+    answers.insert("RESCALE_ALL_STATS", Answers.rescale_().raw())
+    answers.insert("GET_MAX_ITEM_QUANTITY", Answers.most_().raw())
+    answers.insert("SERVER_SPLIT_ITEM_STACK", Answers.split_().raw())
+    answers.insert("SET_MODS", Answers.set_mods_().raw())
+    answers.insert("SPAWN_ACTOR", Answers.spawn_().raw())
+    answers.insert("DESERIALIZE_OBJECT", Answers.load_record_().raw())
+    // what a record is read with is told by the record itself
+    answers.insert("ARCHIVE_CTOR", Answers.ready_().raw())
+    answers.insert("ARCHIVE_DTOR", Answers.ready_().raw())
+    let unknown = Answers.unknown_().raw()
+    // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
+    for turn in 0..3 {
+        for f in g.addresses {
+            let answered = answers.contains(f.name)
+            if turn != (if answered { 2 } else if f.first_bytes.is_empty() { 0 } else { 1 }) { continue }
+            let start = start_and_undo(f.first_bytes)
+            write_at(f.at, start)
+            write_at(f.at + start.len(), if answers.lookup(f.name) is .Some(to) { go_to(to) } else { go_to_with(unknown, f.at) })
+        }
+    }
+    // three small functions have no frame to undo: each goes on from where its first bytes lead
+    for f in g.addresses {
+        let end = f.at + f.first_bytes.len()
+        if f.name == "WEAK_PTR_GET" {
+            write_at(end, go_to(Answers.weak_get_().raw()))
+            write_at(end + 0x60, go_to(Answers.weak_get_().raw()))
+        }
+        // AActor::UpdateOverlaps: nothing here reaches into anything. Its first bytes end inside an instruction, and lead on
+        // to the root component, or past it when there is none
+        if f.name == "ACTOR_UPDATE_OVERLAPS" { write_at(end, [0xb6, 0xf6, 0xc3]); write_at(end + 8, [0xc3]) }
+        if f.name == "GET_GAME_WORLD" { write_at(end + 9, go_to(Answers.world_().raw())) }
+        if f.name == "FNAME_INIT_ANSI" { write_at(end, go_to(Answers.name_().raw())) }
+    }
+    g.vtable = g.heap.take(VTABLE_SLOTS * 8)
+    for i in 0..VTABLE_SLOTS {
+        let answer = if i == 34 { Answers.world_().raw() } else if i == IMPORT_TEXT { Answers.put_text_().raw() } else if i == OUTERS_VALID { Answers.yes_().raw() } else if i == LOADED_FROM_SAVE { Answers.loaded_().raw() } else if i == BEGIN_PLAY { Answers.begin_().raw() } else if i == ALL_LOADED { Answers.ready_().raw() } else { 0 }
+        let code = if answer != 0 { go_to(answer) } else { go_to_with(unknown, i) }
+        let at = g.code.here()
+        g.code.write(code)
+        put64(g.vtable + i * 8, at)
+    }
+    g.net_id_vtable = g.heap.take(16 * 8)
+    for i in 0..16 { put64(g.net_id_vtable + i * 8, if i == 6 { Answers.id_text_().raw() } else { get64(g.vtable + i * 8) }) }
+    g.own_code = g.code.here()
+    g.code.write(go_to(Answers.exec_().raw()))
+    for f in g.addresses { if f.name == "PROCESS_EVENT" { put64(g.vtable + 61 * 8, f.at) } }
+}
+
+priv fn write_at(at: u64, bytes: Vec<u8>) needs { std.Unsafe } { for i in 0..bytes.len() { put8(at + i, bytes[i]) } }
+
+/// The world around a scene's objects: the level they stand in, the game's rules, and one player awake in it, in the
+/// body of survivor `player` of the scene.
+priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64> needs { std.Unsafe } {
+    g.time = scene.time
+    g.started = scene.time
+    g.world = g.make("World", "TheIsland", 0)
+    g.transient = g.make("Package", "Transient", 0)
+    let level = g.make("Level", "PersistentLevel", g.world)
+    put64(g.world + 0xf8, level)
+    g.put_list(g.world + 0x270, [level])
+    put64(g.world + 0xad0, std.f64.to_bits(scene.time))
+    let made = g.load(scene)
+    let settings = g.make("PrimalWorldSettings", "PrimalWorldSettings_0", 0)
+    let actors: Vec<u64> = [settings]
+    for o in scene.objects {
+        if o.place.len() != 6 { continue }
+        if made.lookup(o.number) is .Some(at) { actors.push(at) }
+    }
+    g.put_list(level + LEVEL_ACTORS, actors)
+    // APrimalStructure::PostInitializeComponents: a building's number is its own only while the server runs
+    let numbered = 0u32
+    for actor in actors {
+        if g.is_a(actor, "PrimalStructure") && g.slot(g.class_of(actor), "StructureID") is .Some(s) { numbered += 1; put32(actor + s.at, numbered) }
+    }
+    for actor in actors { if g.is_a(actor, "PrimalStructureBed") { g.list_bed(actor) } }
+    for item in g.every("PrimalItem") { if g.holding(item) != 0 { g.settle_worn(item) } }
+    let body = made.lookup(player) ?? 0
+    let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
+    let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
+    g.game_mode = mode
+    put64(g.world + 0x250, mode)
+    put64(g.world + 0x128, state)
+    g.set_pointer(mode, "GameState", state)
+    // AShooterGameMode::AShooterGameMode
+    g.set(mode, "UseCorpseLifeSpanMultiplier", "1.0")
+    g.set(state, "NetworkTime", "${scene.time}")
+    g.set(mode, "BabyImprintingStatScaleMultiplier", "1.0")
+    for stats in g.every("PrimalCharacterStatusComponent") { g.wake_stats(stats) }
+    g.controller = g.log_in(body)
+    let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
+    let globals = g.make("PrimalGlobals", "PrimalGlobalsBlueprint_C_0", 0)
+    g.set_pointer(engine, "GameSingleton", globals)
+    g.set_pointer(globals, "PrimalGameData", g.default_of("PrimalGameData_BP_C"))
+    put64(ENGINE, engine)
+    made
+}
+
+/// A player awake in the body of a survivor: their controller.
+pub fn Game.log_in(mut g: Game, body: u64) -> u64 needs { std.Unsafe } {
+    let state = g.get_pointer(g.game_mode, "GameState")
+    let players = g.list(state, "PlayerArray")
+    let who = g.make("ShooterPlayerState", "ShooterPlayerState_${players.len()}", 0)
+    let controller = g.make("ShooterPlayerController", "ShooterPlayerController_${players.len()}", 0)
+    g.set_pointer(who, "Owner", controller)
+    g.set_pointer(controller, "PlayerState", who)
+    g.set_pointer(controller, "Pawn", body)
+    g.set_pointer(controller, "Character", body)
+    g.set_pointer(body, "Controller", controller)
+    g.set(body, "bIsSleeping", "false")
+    for (field, from) in [("TargetingTeam", "TargetingTeam"), ("PlayerName", "PlayerName"), ("TribeName", "TribeName")] {
+        if g.slot(g.class_of(body), from) is .Some(s) { g.set(who, field, g.text_of(body + s.at, s)) }
+    }
+    if g.slot(g.class_of(body), "LinkedPlayerDataID") is .Some(s) { g.set(controller, "LinkedPlayerID", g.text_of(body + s.at, s)) }
+    // the survivor's own record and tribe, as the save has them on the body
+    g.set(controller, "TargetingTeam", g.value_in(body, "TargetingTeam"))
+    if g.slot("ShooterPlayerState", "MyPlayerDataStruct") is .Some(own) {
+        if g.slot(g.class_of(body), "LinkedPlayerDataID") is .Some(s) { put64(who + own.at, get64(body + s.at)) }
+        g.put_string(who + own.at + g.place_in_struct("PrimalPlayerDataStruct", "PlayerName"), g.value_in(body, "PlayerName"))
+    }
+    let tribe_name = g.value_in(body, "TribeName")
+    if !tribe_name.is_empty() && g.slot("ShooterPlayerState", "MyTribeData") is .Some(tribe) {
+        g.put_string(who + tribe.at, tribe_name)
+        put32(who + tribe.at + g.place_in_struct("TribeData", "TribeID"), (std.num.parse_u64(g.value_in(body, "TargetingTeam")) ?? 0).to_u32())
+    }
+    // FUniqueNetIdSteamOrEOS: a Steam number nobody has
+    if g.slot("ShooterPlayerState", "UniqueId") is .Some(s) {
+        let id = g.heap.take(0x58)
+        put64(id, g.net_id_vtable)
+        put64(id + 0x50, FIRST_STEAM_ID + players.len())
+        put64(who + s.at, id)
+    }
+    players.push(who)
+    g.set_list(state, "PlayerArray", players)
+    controller
+}
+
+/// GEngine.
+pub const ENGINE: u64 = 0x599_58f8
+
+pub const FIRST_STEAM_ID: u64 = 76561197960265729
+
+/// FUniqueNetIdSteamOrEOS::ToString.
+@c_fn("omc_id_text")
+pub fn omc_id_text(out: u64, id: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.put_string(out, "${get64(id + 0x50)}")
+        keep(move g)
+    }
+}
+
+/// A library loaded in its world, ready to be told what a player does.
+pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, priv folder_text: u64, priv blood: Option<blood_mod_host.ModLibrary>, pub beside: str = "", pub made: Map<u64, u64> }
+
+pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
+    if !map_program() { fail StageError { why: "the game's addresses are taken in this process" } }
+    let g = Game.new(read_fields(fields))
+    // always the same time of day, so the same check gives the same answer
+    g.clock = 1_790_000_000.0
+    g.addresses = addresses.clone()
+    g.place_functions()
+    for c in defaults.classes { g.native.insert(c.name.clone(), c.values.clone()) }
+    g.start_records()
+    let made = g.build_world(scene, player)
+    let game_box = std.hot.box_new<Game>(move g)
+    put64(STAGE_AT, game_box)
+    let g = game()
+    set_clock(g)
+    let folder_text = g.heap.take(dir.len() + 1)
+    for i in 0..dir.len() { put8(folder_text + i, dir.byte(i)) }
+    keep(move g)
+    let at = Machine.dlopen(std.ffi.CStr.from_str(library) catch { std.Malformed { .. } => fail StageError { why: "a name with a zero in it" } }, 2)
+    if at == 0 { fail StageError { why: "the library does not load: ${c_text(Machine.dlerror())}" } }
+    if Machine.dlsym(at, c"mod_v1") != 0 {
+        // the library is loaded from a copy beside it: each case has its own
+        let own = std.path.join(dir, "mod.so")
+        std.sys.Fs.copy_file(library, own) catch { std.sys.IoError { .. } => fail StageError { why: "the library cannot be copied to the case's folder" } }
+        let mod_ = blood_mod_host.ModLibrary.open(own) catch { blood_mod_host.ModLoadError { why } => fail StageError { why: why.clone() } }
+        return Stage { tick_at: 0, command_at: 0, dir: dir.clone(), folder_text, blood: .Some(move mod_), made: move made }
+    }
+    let tick_at = Machine.dlsym(at, c"livemods_tick_v2")
+    let command_at = Machine.dlsym(at, c"livemods_command_v2")
+    if tick_at == 0 || command_at == 0 { fail StageError { why: "the library is not a set of live mods" } }
+    let maps = std.sys.Fs.read_text("/proc/self/maps") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    let base = loaded_at(maps, library)
+    if base == 0 || !redirect(base, "clock_gettime", Answers.clock_().raw()) { fail StageError { why: "the library's clock cannot be set" } }
+    Stage { tick_at, command_at, dir: dir.clone(), folder_text, blood: .None, made: move made }
+}
+
+pub struct StageError { pub why: str }
+
+priv fn c_text(at: u64) -> str needs { std.Unsafe } {
+    let b = std.bytes.Bytes.new()
+    let i = 0u64
+    while at != 0 && get8(at + i) != 0 { b.push_byte(get8(at + i)); i += 1 }
+    b.to_str() ?? ""
+}
+
+/// One tick of the server's game mode, `seconds` of the game's time after the last.
+pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena } {
+    let g = game()
+    g.time += seconds
+    set_clock(g)
+    put64(g.world + 0xad0, std.f64.to_bits(g.time))
+    put64(0x593_8be8, get64(0x593_8be8) + 1)
+    g.run_due()
+    let mode = g.game_mode
+    keep(move g)
+    if s.blood.is_some() { s.tell(["tick"]); return }
+    Jump.tick(s.tick_at, std.ffi.CStr.from_str(s.dir) catch { std.Malformed { .. } => return }, mode)
+}
+
+/// Tells a Blood mod something happened, and answers what it asks while it runs.
+priv fn Stage.tell(s: Stage, words: [str]) needs { Answers, blood_mod_host.ModCalls } {
+    if s.blood is .Some(m) { m.tell(Answers.ask_().raw(), s.folder_text, words) }
+}
+
+/// The player's game sends a line to the server.
+pub fn Stage.say(s: Stage, line: str) -> bool needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe } {
+    let g = game()
+    let text = g.heap.take(16)
+    g.put_string(text, line)
+    let who = g.controller
+    let id = g.player_number(who)
+    keep(move g)
+    if s.blood.is_some() { s.tell(["say", id, line.clone()]); return true }
+    Jump.command(s.command_at, who, text)
+}
+
+/// Looks at the game as it is now.
+pub fn Stage.with<T>(s: Stage, f: (mut Game) -> T) -> T needs { std.Unsafe } {
+    let g = game()
+    let out = f(mut g)
+    keep(move g)
+    out
+}
+
+/// A player's game asks the server to run one of its functions, `Name value value...`, on `object`.
+pub fn Stage.ask(s: Stage, object: u64, line: str) -> bool needs { Jump, std.Unsafe } {
+    let g = game()
+    let call = g.read_call(object, line)
+    keep(move g)
+    let .Some((function, block)) = call else { return false }
+    run_function(object, function, block)
+    true
+}
+
+/// An arrow of the server's own meets something, `hit`, or the ground: 4000 off, or at the player's feet.
+pub fn Stage.land(s: Stage, arrow: u64, hit: u64, feet: bool) needs { Jump, std.Unsafe } {
+    let g = game()
+    let near = if hit != 0 { hit } else { g.get_pointer(g.controller, "Pawn") }
+    let at = g.spot_of(near)
+    if hit == 0 && !feet { at[0] += 4000.0 }
+    g.put_place(arrow, [at[0], at[1], at[2], 0.0, 0.0, 0.0])
+    let call = g.read_call(arrow, "OnImpact")
+    let place = "{X=${at[0]},Y=${at[1]},Z=${at[2]}}"
+    if call is .Some((function, block)) && g.slot(g.class_named(function), "HitResult") is .Some(p) {
+        g.put_fields(block + p.at, "HitResult", "{bBlockingHit=true,Time=0.5,Location=$place,ImpactPoint=$place}")
+        if hit != 0 { g.put_weak(block + p.at + g.place_in_struct("HitResult", "Actor"), hit) }
+    }
+    keep(move g)
+    if call is .Some((function, block)) { run_function(arrow, function, block) }
+}

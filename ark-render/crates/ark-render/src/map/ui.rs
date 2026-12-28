@@ -3,11 +3,10 @@
 //! Skull Suicide 4-click modal, clickable Bed Wake-Up modal, live players + right-click context menu,
 //! Loadout & 3D Inspect panel, Spawn Explorer, and Settings drawer.
 
-use crate::hud::ark_ui::{
-    ArkBtnState, ArkUiTex, draw_ark_box, draw_ark_button, draw_ark_divider, draw_ark_panel, tex_ref,
-};
+use ::ark_ui::paper_map::held::Held;
+use ::ark_ui::paper_map::{self, INK, INK_FAINT, INK_SOFT, RED_INK};
 use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
-use crate::hud::canvas::{Color, FontKind, palette, solid_tri};
+use crate::hud::canvas::{Color, FontKind, solid_tri};
 use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::hud::esp::{
     FRIEND_DEAD_COLOR, FRIEND_OTHER_COLOR, FRIEND_SKY_COLOR, FRIEND_TRIBE_COLOR, LivePlayerEntry,
@@ -50,6 +49,8 @@ mod settings_drawer;
 mod tame_pins;
 #[cfg(test)]
 mod render_tests;
+#[cfg(test)]
+mod hands_preview;
 
 /// How close (pixels) a right-click must land to the hovered tame pin's center to open its menu.
 const TAME_PICK_PX: f32 = 18.0;
@@ -167,19 +168,6 @@ fn short_tag(s: &str, max_chars: usize) -> String {
     s.chars().take(max_chars).collect()
 }
 
-/// Draws a custom waypoint identically across minimap, glance map, and full map using the exact
-/// same `WaypointIcon::shape()` and `color_hex` rendered in 3D world (`hud/beacons.rs`).
-#[inline]
-fn draw_unified_waypoint_icon(ctx: &mut DrawList, sx: f32, sy: f32, wp: &Waypoint, radius: f32) {
-    let col = Color::from_hex(&wp.color_hex, 0.98);
-    if wp.icon == WaypointIcon::Pin {
-        let sz = (radius * 2.3).clamp(13.0, 22.0);
-        ctx.draw_ui_icon(sx - sz * 0.5, sy - sz * 0.5, sz, sz, col, ArkUiTex::IconMapMarker);
-    } else {
-        ctx.draw_marker_shape(sx, sy, radius, wp.icon.shape(), col, palette::OUTLINE);
-    }
-}
-
 #[inline]
 fn uv_to_fullmap_screen(u: f32, v: f32, vp: FullMapViewport) -> [f32; 2] {
     let uv_half = (0.5 / vp.zoom.max(1.0)).min(0.5);
@@ -245,13 +233,28 @@ pub enum UiEvent {
     CancelDrags,
 }
 
+impl UiEvent {
+    /// Where the mouse was, for an event that has a place.
+    pub fn position_mut(&mut self) -> Option<[&mut f32; 2]> {
+        match self {
+            Self::MouseMove { x, y }
+            | Self::LeftDown { x, y, .. }
+            | Self::LeftUp { x, y }
+            | Self::RightDown { x, y }
+            | Self::RightUp { x, y }
+            | Self::MiddleDown { x, y }
+            | Self::Wheel { x, y, .. } => Some([x, y]),
+            Self::Char(_) | Self::Backspace | Self::Enter | Self::KeyUndo | Self::KeyRedo | Self::CancelDrags => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     SendWire(String),
     PersistLocalData,
     QueueWorldPing([f32; 3]),
     CloseFullMap,
-    ToggleInteractive,
     DismissDeathWaypoint(String),
     ToggleDeathDisplay(String, u8),
     CloseInspect,
@@ -277,13 +280,9 @@ impl HitBox {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HitId {
     TopSuicide,
-    TopPlayersMode,
-    TopTerrain,
     TopDraw,
     TopSpawns,
     TopSettings,
-    TopUnlockMinimap,
-    TopInteractive,
     TopClose,
     DrawToolPen,
     DrawToolLine,
@@ -330,6 +329,7 @@ enum HitId {
     SetMinimapImagery,
     SetOpenLayersTab,
     SetFullmapToggle,
+    SetFullmapImagery,
     SetFullmapOpacityMinus,
     SetFullmapOpacityPlus,
     SetFullmapInteractiveDefault,
@@ -358,6 +358,8 @@ enum HitId {
 pub struct MapUiState {
     pub full_open: bool,
     pub glance_mode: bool,
+    /// Which map the sheet shows while it goes down.
+    last_was_glance: bool,
     pub interactive: bool,
     /// Runtime-only minimap edit mode (always starts `false` on launch).
     pub minimap_unlocked: bool,
@@ -398,7 +400,6 @@ pub struct MapUiState {
     /// Species behind each `HitId::SpawnItem` row of the Dinos tab, as last drawn.
     heat_rows: Vec<String>,
     pub active_resources: HashSet<String>,
-    pub pin_spawns_to_minimap: bool,
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
     /// Performance-tab choices cached in memory (loaded from disk at most once).
@@ -430,7 +431,10 @@ pub struct MapUiState {
     /// Tame pin under the cursor in the last full-map frame: its screen center and tames.
     hovered_tames: Option<([f32; 2], Vec<TameMenuEntry>)>,
     last_inspect_hit: Option<InspectPanelHit>,
+    /// The key's list as last drawn: the wheel scrolls it instead of the map.
     last_spawns_rect: [f32; 4],
+    /// Paper lying over the map as last drawn: clicks on it are not on the map.
+    slips: Vec<[f32; 4]>,
     last_server_policy: ServerPlayerVisibility,
     next_id_seq: u64,
 }
@@ -440,6 +444,7 @@ impl Default for MapUiState {
         Self {
             full_open: false,
             glance_mode: false,
+            last_was_glance: false,
             interactive: false,
             minimap_unlocked: false,
             dragging_minimap: false,
@@ -471,13 +476,12 @@ impl Default for MapUiState {
             erasing_drag: false,
             hovered_stroke_id: None,
             spawns_open: false,
-            spawn_tab: SpawnTab::Dinos,
+            spawn_tab: SpawnTab::Resources,
             spawn_search: String::new(),
             spawn_scroll: 0,
             heat: HeatView::default(),
             heat_rows: Vec::new(),
             active_resources: HashSet::new(),
-            pin_spawns_to_minimap: false,
             settings_open: false,
             settings_tab: SettingsTab::Map,
             perf_cache: None,
@@ -516,11 +520,14 @@ impl Default for MapUiState {
             hovered_tames: None,
             last_inspect_hit: None,
             last_spawns_rect: [0.0; 4],
+            slips: Vec::new(),
             last_server_policy: ServerPlayerVisibility::Tribe,
             next_id_seq: 1,
         }
     }
 }
+
+static NO_NOTES: std::sync::OnceLock<HashSet<i32>> = std::sync::OnceLock::new();
 
 /// Optional extra scene inputs passed into `draw_to_list` (kept grouped so call sites stay clean).
 pub struct MapDrawExtras<'a> {
@@ -529,6 +536,11 @@ pub struct MapDrawExtras<'a> {
     pub server_policy: ServerPlayerVisibility,
     pub is_admin: bool,
     pub inspect_rt_res: usize,
+    /// Numbers of the explorer notes the player already has.
+    pub known_notes: &'a HashSet<i32>,
+    /// Where the sheet is held; what is drawn on it is laid there. Still given while a closed map
+    /// goes down.
+    pub held: Option<&'a Held>,
     pub force_map_tile_tex: Option<TextureRef>,
 }
 
@@ -540,6 +552,8 @@ impl<'a> Default for MapDrawExtras<'a> {
             server_policy: ServerPlayerVisibility::Tribe,
             is_admin: false,
             inspect_rt_res: 0,
+            known_notes: NO_NOTES.get_or_init(HashSet::new),
+            held: None,
             force_map_tile_tex: None,
         }
     }
@@ -561,6 +575,15 @@ impl MapUiState {
         self.next_id_seq = self.next_id_seq.wrapping_add(1);
         let tail = steam_id % 100_000;
         format!("{prefix}_{tail:05}_{}", self.next_id_seq)
+    }
+
+    /// The sheet of the map that is open, or was last, as it is drawn flat.
+    pub fn sheet_rect(&self, clip: [f32; 2], cfg: &MapSettings) -> [f32; 4] {
+        if if self.full_open { self.glance_mode } else { self.last_was_glance } {
+            draw::glance_sheet(clip)
+        } else {
+            page::layout(clip[0], clip[1], cfg.fullmap.screen_fraction).sheet
+        }
     }
 
     pub fn is_cursor_active(&self) -> bool {
@@ -1270,7 +1293,7 @@ impl MapUiState {
                     return actions;
                 }
                 let [sx, sy, sw, sh] = self.last_spawns_rect;
-                if self.spawns_open && sw > 0.0 && sh > 0.0 && point_in_rect(x, y, sx, sy, sw, sh) {
+                if sw > 0.0 && sh > 0.0 && point_in_rect(x, y, sx, sy, sw, sh) {
                     if delta > 0 {
                         self.spawn_scroll = self.spawn_scroll.saturating_sub(2);
                     } else {
@@ -1704,7 +1727,7 @@ impl MapUiState {
 
     fn point_in_map_canvas(&self, x: f32, y: f32) -> bool {
         let v = self.last_viewport;
-        x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h
+        point_in_rect(x, y, v.x, v.y, v.w, v.h) && !self.slips.iter().any(|&[sx, sy, sw, sh]| point_in_rect(x, y, sx, sy, sw, sh))
     }
 
     fn pick_waypoint(
@@ -1813,9 +1836,15 @@ impl MapUiState {
     /// Whether anything on screen shows the dino counts, so they are worth asking for.
     pub fn heat_showing(&self, cfg: &MapSettings) -> bool {
         let full = self.full_open && !self.glance_mode;
-        let drawer = full && self.spawns_open && self.spawn_tab == SpawnTab::Dinos;
+        let drawer = full && self.last_spawns_rect[2] > 0.0 && self.spawn_tab == SpawnTab::Dinos;
         let overlay = (full && cfg.fullmap_layers.spawns) || (cfg.minimap.enabled && cfg.minimap_layers.spawns);
         drawer || (self.heat.selection.is_some() && overlay)
+    }
+
+    /// Whether any map marks explorer notes now, so it is worth asking which the player has.
+    pub fn notes_showing(&self, cfg: &MapSettings) -> bool {
+        self.active_resources.contains("explorer_note")
+            && ((self.full_open && cfg.fullmap_layers.resources) || (cfg.minimap.enabled && cfg.minimap_layers.resources))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1831,7 +1860,7 @@ impl MapUiState {
     ) {
         self.text_focus = TextFocus::None;
         match id {
-            HitId::TopTerrain => {
+            HitId::SetFullmapImagery => {
                 // Only toggle full-map imagery; minimap has its own independent `Mini View` setting.
                 cfg.fullmap.imagery = match cfg.fullmap.imagery {
                     MapImageryMode::Stylized => MapImageryMode::Terrain,
@@ -1842,9 +1871,6 @@ impl MapUiState {
             HitId::TopSpawns => {
                 self.full_open = true;
                 self.spawns_open = !self.spawns_open;
-                if self.spawns_open && self.heat.selection.is_none() {
-                    self.heat.selection = Some(ALL.to_string());
-                }
             }
             HitId::TopDraw => {
                 self.full_open = true;
@@ -1861,7 +1887,7 @@ impl MapUiState {
                 self.full_open = true;
                 self.settings_open = !self.settings_open;
             }
-            HitId::TopUnlockMinimap | HitId::SetMinimapUnlock => {
+            HitId::SetMinimapUnlock => {
                 if self.minimap_unlocked {
                     self.lock_minimap();
                 } else {
@@ -1881,11 +1907,10 @@ impl MapUiState {
             HitId::TopSuicide => {
                 self.suicide_modal.open_fresh();
             }
-            HitId::TopPlayersMode | HitId::SetPlayerOverlayMode => {
+            HitId::SetPlayerOverlayMode => {
                 cfg.player_overlay_mode = cfg.player_overlay_mode.next();
                 actions.push(UiAction::SaveMinimapSettings);
             }
-            HitId::TopInteractive => actions.push(UiAction::ToggleInteractive),
             HitId::TopClose => actions.push(UiAction::CloseFullMap),
             HitId::DrawToolPen => {
                 self.draw_tool = DrawTool::Pen;
@@ -1995,14 +2020,16 @@ impl MapUiState {
             }
             HitId::SpawnSearchBox => self.text_focus = TextFocus::SpawnSearch,
             HitId::SpawnPinMinimap => {
-                cfg.minimap_layers.spawns = !cfg.minimap_layers.spawns;
-                self.pin_spawns_to_minimap = cfg.minimap_layers.spawns;
+                match self.spawn_tab {
+                    SpawnTab::Dinos => cfg.minimap_layers.spawns = !cfg.minimap_layers.spawns,
+                    SpawnTab::Resources => cfg.minimap_layers.resources = !cfg.minimap_layers.resources,
+                }
                 actions.push(UiAction::SaveMinimapSettings);
             }
-            HitId::SpawnClear => {
-                self.heat.selection = None;
-                self.active_resources.clear();
-            }
+            HitId::SpawnClear => match self.spawn_tab {
+                SpawnTab::Dinos => self.heat.selection = None,
+                SpawnTab::Resources => self.active_resources.clear(),
+            },
             HitId::SpawnItem(idx) => match self.spawn_tab {
                 SpawnTab::Dinos => {
                     // Clicking the shown species again goes back to every species.
@@ -2230,6 +2257,7 @@ impl MapUiState {
         self.hovered_tames = None;
         self.last_inspect_hit = None;
         self.last_spawns_rect = [0.0; 4];
+        self.slips.clear();
         self.last_server_policy = extras.server_policy;
 
         // If following a player on the map, smoothly lock camera pan onto their live UV.
@@ -2250,8 +2278,12 @@ impl MapUiState {
             self.draw_minimap(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
         }
 
+        let (on_sheet, off_sheet_hits) = (list.cmds.len(), self.hit_boxes.len());
         if self.full_open {
-            if self.glance_mode {
+            self.last_was_glance = self.glance_mode;
+        }
+        if self.full_open || extras.held.is_some() {
+            if self.last_was_glance {
                 self.draw_glance_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
             } else {
                 self.draw_full_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
@@ -2305,72 +2337,51 @@ impl MapUiState {
             }
         }
 
+        if let Some(held) = extras.held {
+            held.lay(list, on_sheet);
+        }
+        if !self.full_open {
+            // A map going down is only looked at.
+            self.hit_boxes.truncate(off_sheet_hits);
+            self.slips.clear();
+            self.hovered_tames = None;
+            self.last_spawns_rect = [0.0; 4];
+        }
+
         if let Some(qid) = self.quick_wp_id.as_deref() {
             if let Some(wp) = waypoints.iter().find(|w| w.id == qid) {
                 let box_w = 320.0f32.min((list.clip_x - 32.0).max(220.0));
                 let box_h = 62.0;
                 let bx = ((list.clip_x - box_w) * 0.5).floor();
                 let by = (list.clip_y * 0.60).clamp(64.0, (list.clip_y - box_h - 32.0).max(64.0));
-                draw_ark_panel(list, bx, by, box_w, box_h, 0.90, true);
-                list.draw_styled_text(
-                    bx + 10.0,
-                    by + 12.0,
-                    &format!("NAME WAYPOINT ({})", wp.scope.label().to_ascii_uppercase()),
-                    TextStyle::HeaderGoBold,
-                    FontKind::Small,
-                    0.72,
-                    palette::ARK_HEADER_TEXT,
-                    TextAlign::Left,
-                    true,
-                );
-                let ix = bx + 10.0;
-                let iy = by + 23.0;
-                let iw = box_w - 20.0;
-                draw_ark_box(list, ix, iy, iw, 22.0, true);
-                let (txt, tcol) = if wp.name.is_empty() {
-                    (format!("{} (Enter to use, or type name)_", self.quick_wp_default), palette::TEXT_MUTED)
+                paper_map::slip(list, [bx, by, box_w, box_h], 1.0);
+                let heading = format!("NAME THIS PLACE ({})", wp.scope.label().to_ascii_uppercase());
+                paper_map::letter(list, bx + 14.0, by + 14.0, &heading, TextStyle::HeaderGoBold, 0.72, INK, TextAlign::Left);
+                let (txt, ink) = if wp.name.is_empty() {
+                    (format!("{} (Enter to use, or type name)_", self.quick_wp_default), INK_FAINT)
                 } else {
-                    (format!("{}_", wp.name), palette::TEXT_PRIMARY)
+                    (format!("{}_", wp.name), INK)
                 };
-                list.draw_text(ix + 6.0, iy + 4.0, &truncate_chars(&txt, 34), FontKind::Small, 0.78, tcol);
-                list.draw_styled_text(
-                    bx + box_w * 0.5,
-                    by + 53.0,
-                    "Enter: Save & Share   |   Esc: Cancel",
-                    TextStyle::HudShadowed,
-                    FontKind::Small,
-                    0.66,
-                    palette::ARK_MUTED_TEXT,
-                    TextAlign::Center,
-                    true,
-                );
+                paper_map::letter(list, bx + 16.0, by + 32.0, &truncate_chars(&txt, 34), TextStyle::UiSemiBold, 0.78, ink, TextAlign::Left);
+                list.fill_rect(bx + 14.0, by + 42.0, box_w - 28.0, 1.0, RED_INK);
+                paper_map::letter(list, bx + box_w * 0.5, by + 52.0, "Enter: save and share     Esc: cancel", TextStyle::UiSemiBold, 0.66, INK_SOFT, TextAlign::Center);
             }
         }
 
         if let Some((msg, is_err, rem)) = &self.toast {
             let fade = (*rem / 0.6).clamp(0.0, 1.0);
-            let col = if *is_err {
-                palette::DANGER.with_alpha(0.96 * fade)
-            } else {
-                palette::ARK_HEADER_TEXT.with_alpha(0.96 * fade)
-            };
-            regions::draw_outlined_label(
-                list,
-                list.clip_x * 0.5,
-                46.0,
-                msg,
-                TextStyle::UiSemiBold,
-                FontKind::Normal,
-                0.86,
-                col,
-                Color::hex(0x000000, 0.85 * fade),
-                TextAlign::Center,
-                true,
-            );
+            let ink = if *is_err { RED_INK } else { INK };
+            let w = list.measure_text(msg, FontKind::Small, 0.86).0 + 40.0;
+            paper_map::slip(list, [(list.clip_x - w) * 0.5, 30.0, w, 32.0], fade);
+            paper_map::letter(list, list.clip_x * 0.5, 46.0, msg, TextStyle::UiSemiBold, 0.86, ink.with_alpha(fade), TextAlign::Center);
         }
 
         if self.is_cursor_active() {
-            draw_custom_cursor(list, self.cursor[0], self.cursor[1]);
+            let [x, y] = match extras.held {
+                Some(held) if self.full_open => held.to_screen(self.cursor[0], self.cursor[1]),
+                _ => self.cursor,
+            };
+            draw_custom_cursor(list, x, y);
         }
     }
 
@@ -2378,6 +2389,7 @@ impl MapUiState {
 
 mod draw;
 mod helpers;
+mod page;
 pub use helpers::*;
 
 #[cfg(test)]

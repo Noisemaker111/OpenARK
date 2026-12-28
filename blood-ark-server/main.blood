@@ -439,7 +439,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, SessionProcess, blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
     let game_port = 17777u16
     let query_port = 27015u16
     let actors_n = 0u64 // the synthetic herd is for load tests; a world starts empty and fills from its map
@@ -463,11 +463,14 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
     let mods_csv = ""
     let mods_dir = ""
     let max_players = 70u64
+    let patch = MapPatch.whole()
     let aquatic_n = 0u64
     let tek_turrets_n = 0u64
     let verbose_net = false
     let record_net = false
     let replay_net = ""
+    let mod_libraries = Vec.new<str>()
+    let mod_folder = ""
     let steam_auth_mode = SteamAuthMode.LoopbackNoAuth
 
     let i = 1u64
@@ -539,8 +542,26 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         } else if a == "--mods-dir" && i + 1u64 < args.len() {
             mods_dir = args[i + 1u64].clone()
             i += 2u64
+        } else if a == "--mod-library" && i + 1u64 < args.len() {
+            mod_libraries.push(args[i + 1u64].clone())
+            i += 2u64
+        } else if a == "--mod-folder" && i + 1u64 < args.len() {
+            mod_folder = args[i + 1u64].clone()
+            i += 2u64
         } else if a == "--max-players" && i + 1u64 < args.len() {
             max_players = parse_u64_or(args[i + 1u64], 70u64)
+            i += 2u64
+        } else if a == "--around" && i + 1u64 < args.len() {
+            let parts = args[i + 1u64].split(",")
+            let given: Option<MapPatch> = if parts.len() != 3u64 { .None } else {
+                try { .Some(MapPatch { x: std.num.parse_f64(parts[0])?.to_f32(), y: std.num.parse_f64(parts[1])?.to_f32(), radius: std.num.parse_f64(parts[2])?.to_f32() }) } catch { std.Malformed { .. } => .None }
+            }
+            let .Some(p) = given else {
+                write_line("FAIL serve: --around wants <x>,<y>,<radius> in Unreal units")
+                return 2u8
+            }
+            patch = p
+            max_sublevels = 0u64 // the patch, not a count, says which of the map's files matter
             i += 2u64
         } else if a == "--aquatic" && i + 1u64 < args.len() {
             aquatic_n = parse_u64_or(args[i + 1u64], 0u64)
@@ -608,10 +629,11 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         srv.verbose_net = verbose_net; srv.record_net = record_net; srv.handshake_cfg.steam_auth_mode = steam_auth_mode
         srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth; srv.admin.password = admin_password.clone()
         srv.set_max_players(max_players)
+        srv.patch = patch
         let rcon_holders = Vec.new_linear<RconServer>()
         defer rcon_holders.drain_with { move rs => rs.close() }
         provide { ContentOnceFs } {
-        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles)
+        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles, patch)
         write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone()); write_line("SETTINGS: ${srv.use_saved_settings(save_dir)} applied from $save_dir/Config")
@@ -710,6 +732,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         // A recorded session stands in for the clients; the save it was started from is left as it was.
         if !replay_net.is_empty() { return if srv.replay_net(replay_net, gfd) { 0u8 } else { 1u8 } }
 
+        // The mods' own code, loaded once the world is there for it to ask about.
+        let mods = RunningMods.start(mod_libraries, if mod_folder.is_empty() { save_dir.clone() } else { mod_folder.clone() })
+        let running = match move mods { .Ok(r) => move r, .Err(why) => { write_line("FAIL serve --mod-library: $why"); return 1u8 } }
+
         let min_ns = std.u64.MAX
         let max_ns = 0u64
         let total_ns = 0u64
@@ -737,6 +763,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 }
                 let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
                 let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+                running.step(mut srv)
                 srv.replicate_tick_ms(gfd, now_ms)
                 if !srv.net_log.is_empty() {
                     for li in 0..srv.net_log.len() {
@@ -1799,7 +1826,7 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge, SessionProcess } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()
@@ -1887,7 +1914,7 @@ pub fn main() -> u8 {
             return cmd_drive_async_save(args)
         }
         if sub == "serve" {
-            return cmd_serve(args)
+            return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_serve(args) } }
         }
         if sub == "self-check" {
             return cmd_self_check()

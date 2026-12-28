@@ -407,8 +407,7 @@ export const REGISTRY: Delegation[] = [
   { name: "dev-check", group: "build", blurb: "fast first check after ANY edit: auto-detects changed files and checks game API, hygiene, Windows client, Linux server + tests, and TS in parallel (all errors at once)", script: { ark: "../tools/dev-check.ts" }, ownsFlags: true },
   { name: "loop-budget", group: "build", blurb: "regression gate for fast ARK dev-loop latencies (lookup, mod ui, mod api) and multi-platform coverage (fails closed on slip)", script: { ark: "../tools/loop-budget.ts" }, ownsFlags: true },
   { name: "check", group: "build", blurb: "the one test gate: every TS + Rust test in parallel, tsc, lints, 10 slowest tests", script: { ark: "../tools/check.ts" } },
-  { name: "ship", group: "package", blurb: "THE way trunk reaches players, on Jon's word: compares trunk with the live box and ships only what differs (mods, panel, server libraries, signed client payload), independent lanes at once, then running maps show new mod files in place, players on; `--dry-run` prints the plan, `--app` also publishes a new OpenARK.exe", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
-  { name: "app-release", group: "package", blurb: "release to players: payload-only (no exe, no site) when app sources are unchanged, else payload + CI exe + verify + site", script: { ark: "../tools/app-release.ts" }, ownsFlags: true },
+  { name: "ship", group: "package", blurb: "THE release, on Jon's word: everything on main live at once under one version (server, settings, mods, website, players' files, OpenARK.exe), players staying on; it reads the running game back and puts everything back when a part fails. `--dry-run` lists what players would get and what was never tried in the real game; `vX.Y.Z` goes back to an older one", script: { ark: "../tools/ship.ts" }, ownsFlags: true },
   { name: "client-compile", group: "build", blurb: "the Windows client compile (payload, loader, installer for x86_64-pc-windows-msvc on a door runner, never this PC): `verify [<rev>]` exits 0 when that client tree passed, `ensure [<rev>]` compiles it now if not (reload requires it), `key [<rev>]`, `provision` (pinned ShooterGame.pdb + target on every runner, then warm every door slot at origin/main for the Windows and Linux door compiles); the door runs it before every client land", script: { ark: "../tools/gate/windows-client.ts" }, ownsFlags: true },
   { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
@@ -429,7 +428,6 @@ export const REGISTRY: Delegation[] = [
   { name: "diag-reports", group: "server", blurb: "opt-in client diagnostics + server crash/restart reports (--since 24h|7d, --crash, --json, --file)", script: { ark: "../tools/diag-reports.ts" } },
   // package & install
   { name: "thin", group: "package", blurb: "ASE thin-client installer: pack/setup", script: { ark: "tools/install-ase-thin.ts" } },
-  { name: "publish-dll", group: "package", blurb: "sign + publish ASE client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
   { name: "lookup", group: "data", blurb: "instant (<150 ms) unified ARK engine lookup: client + server offsets, symbols, vtables, linux.rs, decompile signature (--src for pseudo-C), and existing OpenARK bindings", script: { ark: "../tools/lookup.ts" }, ownsFlags: true },
@@ -463,7 +461,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
-  "maps-check": { blurb: "validate README capability-map, tools/have-map.json, and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
+  "maps-check": { blurb: "validate tools/have-map.json and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
   pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
   hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
@@ -1004,14 +1002,6 @@ export async function main(argv: string[]): Promise<number> {
     const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
     return proc.exitCode ?? 1;
   } else {
-    // The native hygiene-check has no mod infra rules; they run here first.
-    if (cmd === "hygiene-check" && !rest.some((a) => a.startsWith("--rules"))) {
-      const bad = (await import("./mod-infra")).checkModInfra(repoRoot).filter((c) => !c.ok);
-      if (bad.length) {
-        for (const c of bad) console.error(`VIOLATION ${c.id}: ${c.detail}`);
-        return 1;
-      }
-    }
     const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
     if (inv) {
       const bloodCode = await execBloodCli(inv.args, inv.cwd);

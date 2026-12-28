@@ -100,7 +100,7 @@ fn ArkServer.apply_weight_delta(mut srv: ArkServer, ai: u64, before_w: f32, afte
 
 /// The players an inventory's changes are told to: its owner, whoever has it open, and `requester`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0) RemoteViewingInventoryPlayerControllers
-priv fn ArkServer.inventory_watchers(srv: ArkServer, guid: NetworkGuid, requester: Option<u64>) -> Vec<u64> {
+fn ArkServer.inventory_watchers(srv: ArkServer, guid: NetworkGuid, requester: Option<u64>) -> Vec<u64> {
     let peers = Vec.new<u64>()
     for pi in 0..srv.peers.len() {
         let watching = guid.is_valid() && srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
@@ -269,11 +269,12 @@ fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: Ite
 /// The periodic refresh: survivors and knocked-out creatures being fed.
 /// Everything else catches up when it is next opened or moved.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
+fn ArkServer.step_inventory_refresh(mut srv: ArkServer) needs { std.sys.Fs } {
     if srv.tick_count % INVENTORY_REFRESH_TICKS != 0u64 { return }
     let rows = std.num.min(srv.actors.len(), srv.gameplay.len())
     for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
+        if srv.actors.kind[i] == KIND_PLAYER { srv.wear_with_time(i) }
     }
 }

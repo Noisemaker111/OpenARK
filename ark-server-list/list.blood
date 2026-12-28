@@ -1,0 +1,209 @@
+/// The list itself: one line an entry, kept in git as `ark-server-list/stock.tsv`.
+namespace ark_server_list
+
+pub struct Entry {
+    /// `client call`, `server call`, `value`, `timed` or `setting` (a value some content sets and the server reads).
+    pub kind: str
+    /// `Class::Name`, as ARK's symbols have it.
+    pub key: str
+    /// Why no player can reach it, read from the code; empty when one can.
+    pub left_out: str
+}
+
+pub fn kinds() -> Vec<str> { ["client call", "server call", "value", "timed", "setting"] }
+
+pub fn Entry.name(e: Entry) -> str {
+    let at = e.key.find("::") catch { NotFound => return e.key.clone() }
+    e.key[at + 2u64..e.key.len()].clone()
+}
+
+fn is_engine_object(owner: str) -> bool {
+    owner.len() > 1u64 && (owner.byte(0u64) == 'A' || owner.byte(0u64) == 'U') && owner.byte(1u64) >= 'A' && owner.byte(1u64) <= 'Z'
+}
+
+priv fn is_tick(short: str) -> bool {
+    short == "Tick" || short == "TickActor" || short == "TickComponent" || short == "ReceiveTick"
+}
+
+/// A compiler's thunk to a virtual function, or a class's registration: the timer's own function has no name here.
+pub fn is_glue(short: str) -> bool { short.contains("`") || short.starts_with("StaticRegister") }
+
+/// Who names each call: the server's code, the client's, and the scripts both run.
+pub struct Senders {
+    pub server: Map<str, Vec<str>>
+    pub client: Map<str, Vec<str>>
+    pub scripts: Set<str>
+    /// `Class::Value` that only a console's build looks at.
+    pub console: Vec<str>
+}
+
+/// Why a call never happens, or empty. A virtual one is sent without its name, so its silence says nothing.
+fn unsent_reason(name: str, by: Map<str, Vec<str>>, scripts: Set<str>, is_virtual: bool, why: str) -> str {
+    if is_virtual || by.contains(name) || scripts.contains(name) { "" } else { why.clone() }
+}
+
+const FUNC_EVENT: u32 = 0x800u32
+
+/// The events the server's program holds but never raises: nothing calls or names the function that raises one.
+pub fn silent_events(functions: Vec<StockFunction>, facts: FileFacts, program: ProgramFacts, by_server: Map<str, Vec<str>>) -> Set<str> {
+    let raised: Set<str> = Set.new()
+    let known: Set<str> = Set.new()
+    for i in 0..functions.len() {
+        let _ = known.insert(functions[i].name.clone())
+        if program.pointed.contains(functions[i].address) || program.called.contains(functions[i].address) { let _ = raised.insert(functions[i].short()) }
+    }
+    let out: Set<str> = Set.new()
+    for i in 0..facts.calls.len() {
+        let c = facts.calls[i]
+        if (c.flags & FUNC_EVENT) == 0u32 || (c.flags & FUNC_NET) != 0u32 || !known.contains("${c.owner}::${c.name}") { continue }
+        if !raised.contains(c.name) && !by_server.contains(c.name) { let _ = out.insert(c.name.clone()) }
+    }
+    out
+}
+
+/// Everything the server's own code does that has a name: the calls, the values, the timed updates and the settings.
+pub fn list_code(functions: Vec<StockFunction>, facts: FileFacts, program: ProgramFacts, senders: Senders, bases: Map<str, str>, cooked: Vec<ContentEntry>) -> Vec<Entry> {
+    let out = Vec.new<Entry>()
+    let empty: Set<str> = Set.new()
+    for i in 0..facts.empty.len() { let _ = empty.insert(facts.empty[i].clone()) }
+    let virtuals: Set<str> = Set.new()
+    for i in 0..functions.len() { if program.pointed.contains(functions[i].address) { let _ = virtuals.insert(functions[i].name.clone()) } }
+    // The program's calls also cover the few functions the text dump lacks.
+    let called: Set<str> = Set.new()
+    for i in 0..functions.len() { if program.called.contains(functions[i].address) { let _ = called.insert(functions[i].name.clone()) } }
+    for i in 0..facts.calls.len() {
+        let c = facts.calls[i]
+        if (c.flags & FUNC_NET) == 0u32 { continue }
+        let key = "${c.owner}::${c.name}"
+        let from_client = (c.flags & FUNC_NET_SERVER) != 0u32
+        let is_virtual = virtuals.contains(key)
+        let left_out = screen_reason(bases, c.owner)
+        if left_out.is_empty() && from_client && empty.contains(key) { left_out = "the server's function for it does nothing" }
+        if left_out.is_empty() {
+            left_out = if from_client { unsent_reason(c.name, senders.client, senders.scripts, is_virtual, "no client code and no script sends it") }
+                else { unsent_reason(c.name, senders.server, senders.scripts, is_virtual || called.contains(key), "no server code and no script sends it") }
+        }
+        out.push(Entry { kind: if from_client { "client call" } else { "server call" }, key: move key, left_out: move left_out })
+    }
+    for i in 0..facts.values.len() { out.push(Entry { kind: "value", key: "${facts.values[i].owner}::${facts.values[i].name}", left_out: screen_reason(bases, facts.values[i].owner) }) }
+    let seen: Set<str> = Set.new()
+    for i in 0..functions.len() {
+        let f = functions[i]
+        let owner = f.owner()
+        if !is_engine_object(owner) { continue }
+        if !is_tick(f.short()) && !program.timed.contains(f.address) { continue }
+        if is_glue(f.short()) { continue }
+        if seen.insert(f.name.clone()) { out.push(Entry { kind: "timed", key: f.name.clone(), left_out: screen_reason(bases, owner) }) }
+    }
+    let unnamed = program.unnamed.items_view()
+    for i in 0..unnamed.len() { out.push(Entry { kind: "timed", key: "${unnamed[i]} (its timer)", left_out: "" }) }
+    let settings: Set<str> = Set.new()
+    for i in 0..cooked.len() {
+        if cooked[i].kind == "script" || !cooked[i].left_out.is_empty() { continue }
+        for k in 0..cooked[i].names.len() { if settings.insert(cooked[i].names[k].clone()) { out.push(Entry { kind: "setting", key: cooked[i].names[k].clone(), left_out: "" }) } }
+    }
+    for i in 0..senders.console.len() { out.push(Entry { kind: "setting", key: senders.console[i].clone(), left_out: "only a PlayStation or Xbox build looks at it" }) }
+    out.sort_by { a, b =>
+        let x = a.order()
+        let y = b.order()
+        if x < y { .Less } else if x > y { .Greater } else { .Equal }
+    }
+    out
+}
+
+fn Entry.order(e: Entry) -> str {
+    let all = kinds()
+    let at = for i in 0..all.len() { if all[i] == e.kind { break i } } else { all.len() }
+    "$at ${e.key}"
+}
+
+pub fn write_list(path: str, entries: Vec<Entry>) needs { std.sys.Fs } fails { ReadFault } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("# kind\tentry\twhy no player can reach it\n")
+    for i in 0..entries.len() { b.push_str("${entries[i].kind}\t${entries[i].key}\t${entries[i].left_out}\n") }
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
+}
+
+pub fn read_list(path: str) -> Vec<Entry> needs { std.sys.Fs } fails { ReadFault } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ReadFault { what: "cannot read $path" }
+        std.Malformed { .. } => fail ReadFault { what: "$path is not text" }
+    }
+    let out = Vec.new<Entry>()
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        let cols = lines[i].split("\t")
+        if cols.len() < 3u64 || lines[i].starts_with("#") { continue }
+        out.push(Entry { kind: cols[0].clone(), key: cols[1].clone(), left_out: cols[2].clone() })
+    }
+    out
+}
+
+@derive(Copy, Eq, Show)
+pub enum State {
+    Missing
+    /// Our code does something with it; nothing has compared the result with ARK's.
+    Present
+    /// Every answer ARK's own function gave equals ours.
+    Exact
+}
+
+/// Where our code has an entry, or nothing.
+pub fn OurCode.place(ours: OurCode, e: Entry) -> Option<str> {
+    if e.kind == "client call" { return ours.answers.lookup(e.name()) }
+    if e.kind == "server call" { return ours.sends.lookup(e.name()) }
+    if e.kind == "value" { return ours.filled(e.name()) }
+    if e.kind == "setting" { return ours.reads(e.name()) }
+    ours.cites.lookup(e.key)
+}
+
+/// The stock functions whose every answer equals ours, from the text of the answer check's `verdicts.tsv`
+/// (function, column, same, differ, not asked, reason).
+pub fn exact_in(text: str) -> Set<str> {
+    let good: Set<str> = Set.new()
+    let bad: Set<str> = Set.new()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() < 5u64 || lines[i].starts_with("#") { continue }
+        if c[2] != "0" && c[3] == "0" && c[4] == "0" { let _ = good.insert(c[0].clone()) } else { let _ = bad.insert(c[0].clone()) }
+    }
+    let out: Set<str> = Set.new()
+    let names = good.items_view()
+    for i in 0..names.len() { if !bad.contains(names[i]) { let _ = out.insert(names[i].clone()) } }
+    out
+}
+
+pub struct Tally {
+    pub kind: str
+    pub total: u64
+    pub present: u64
+    pub exact: u64
+    pub left_out: u64
+}
+
+pub fn state_of(e: Entry, ours: OurCode, exact: Set<str>) -> State {
+    if !(ours.place(e) is .Some(_)) { return .Missing }
+    if e.kind == "value" || e.kind == "setting" { return .Present }
+    if exact.contains(e.key) || exact.contains("${e.key}_Implementation") { .Exact } else { .Present }
+}
+
+pub fn tally(entries: Vec<Entry>, ours: OurCode, exact: Set<str>) -> Vec<Tally> {
+    let out = Vec.new<Tally>()
+    let all = kinds()
+    for k in 0..all.len() {
+        let t = Tally { kind: all[k].clone(), total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
+        for i in 0..entries.len() {
+            if entries[i].kind != all[k] { continue }
+            if !entries[i].left_out.is_empty() { t.left_out += 1u64; continue }
+            t.total += 1u64
+            match state_of(entries[i], ours, exact) {
+                .Exact => { t.exact += 1u64 }
+                .Present => { t.present += 1u64 }
+                .Missing => {}
+            }
+        }
+        out.push(move t)
+    }
+    out
+}

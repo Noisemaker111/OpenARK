@@ -680,6 +680,8 @@ pub struct StaticMeshLod {
     pub full_precision_uvs: bool
     pub has_vertex_colors: bool
     pub is_32bit_indices: bool
+    /// Where the tangent and UV stream lies in the decoded bytes, and its stride; zeros when stripped.
+    pub uv_stream: (u64, u64)
     pub sections: Vec<StaticMeshSection>
     pub vertices: Vec<StaticMeshVertex>
     pub indices: Vec<u32>
@@ -770,6 +772,7 @@ priv fn decode_static_mesh_lod(mut r: Reader, data: [u8], ue4_ver: i32) -> Stati
             full_precision_uvs: false,
             has_vertex_colors: false,
             is_32bit_indices: false,
+            uv_stream: (0u64, 0u64),
             sections: move sections,
             vertices: [],
             indices: [],
@@ -806,6 +809,7 @@ priv fn decode_static_mesh_lod(mut r: Reader, data: [u8], ue4_ver: i32) -> Stati
     let vb_stride = r.u32(data)?
     let vb_num_verts = r.u32(data)?
     let full_precision_uvs = r.i32(data)? != 0i32
+    let uv_stream = (0u64, 0u64)
     if (vb_global_strip & 2u8) == 0u8 {
         let vb_bulk_elem = r.i32(data)?
         let vb_bulk_count = r.count(data, 8u64)?
@@ -819,6 +823,7 @@ priv fn decode_static_mesh_lod(mut r: Reader, data: [u8], ue4_ver: i32) -> Stati
         }
         let total_vb_bytes = vb_bulk_count * vb_stride.to_u64()
         r.ensure(total_vb_bytes)?
+        uv_stream = (r.pos, vb_stride.to_u64())
         for i in 0..vb_bulk_count {
             let base = r.pos + i * vb_stride.to_u64()
             let (tx, ty, tz, _) = unpack_packed_normal(data[base], data[base + 1u64], data[base + 2u64], data[base + 3u64])
@@ -917,10 +922,25 @@ priv fn decode_static_mesh_lod(mut r: Reader, data: [u8], ue4_ver: i32) -> Stati
         full_precision_uvs,
         has_vertex_colors,
         is_32bit_indices,
+        uv_stream,
         sections: move sections,
         vertices: move vertices,
         indices: move indices,
     }
+}
+
+/// UV set `set` of vertex `i`, read from the bytes `lod` was decoded from: the vertices keep only the first.
+/// @derived TStaticMeshFullVertex (ShooterGame.pdb)
+pub fn StaticMeshLod.uv(lod: StaticMeshLod, data: [u8], i: u64, set: u32) -> (f32, f32) {
+    let (start, stride) = lod.uv_stream
+    if stride == 0u64 || set >= lod.num_tex_coords { return (0.0f32, 0.0f32) }
+    let base = start + i * stride + 8u64
+    if lod.full_precision_uvs {
+        let at = base + set.to_u64() * 8u64
+        return (std.f32.from_bits(std.bytes.load_u32_le(data, at)), std.f32.from_bits(std.bytes.load_u32_le(data, at + 4u64)))
+    }
+    let at = base + set.to_u64() * 4u64
+    (decode_half_f16(std.bytes.load_u16_le(data, at)), decode_half_f16(std.bytes.load_u16_le(data, at + 2u64)))
 }
 
 /// Decodes a `UStaticMesh` export whose raw bytes have already been sliced into `export_bytes`
@@ -952,6 +972,13 @@ pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
     let ex = pkg.exports[ex_idx]
     let native_pos = skip_uobject_header(pkg, data, ex)?
     decode_static_mesh_native(pkg, ex.object_name, data, native_pos, ex.serial_offset + ex.serial_size)?
+}
+
+/// Goes past a mesh's distance field, which nothing here reads: its half floats, their size, its box and three flags.
+/// @derived operator<<(FArchive&, FDistanceFieldVolumeData&) (ShooterGame.pdb)
+priv fn skip_distance_field(mut r: Reader, data: [u8]) fails { Ue4Error } {
+    let halves = r.count(data, 2u64)?
+    r.skip(halves * 2u64 + 12u64 + 25u64 + 12u64)?
 }
 
 priv fn decode_static_mesh_native(
@@ -989,6 +1016,10 @@ priv fn decode_static_mesh_native(
     let lods = Vec.with_capacity<StaticMeshLod>(num_lods)
     for _ in 0..num_lods {
         lods.push(decode_static_mesh_lod(mut r, data, pkg.ue4_version)?)
+    }
+    // A cooked mesh says of each level whether its distance field follows.
+    for _ in 0..num_lods {
+        if r.i32(data)? != 0i32 { skip_distance_field(mut r, data)? }
     }
 
     // FBoxSphereBounds (28 bytes)
@@ -1863,6 +1894,8 @@ pub fn encode_cooked_static_mesh_uasset(
     push_raw_index_buffer(mut body, indices, use_32bit_indices)
     let empty_idx: Vec<u32> = []
     push_raw_index_buffer(mut body, empty_idx.view_of(), false)
+
+    push_i32(mut body, 0i32) // no distance field for the one level
 
     // FBoxSphereBounds
     let ox = if vertices.is_empty() { 0.0f32 } else { (min_x + max_x) * 0.5f32 }

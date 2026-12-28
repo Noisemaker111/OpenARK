@@ -20,12 +20,16 @@ pub struct DinoRegistry {
     /// `Raptor_Character_BP_C` -> `/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP`.
     pub index: Map<str, str>
     pub indexed: bool
+    /// Every class the active mods bring, by its name.
+    pub mod_classes: Vec<str>
     pub species: Vec<DinoSpecies>
     /// The food catalog and team table every species' rules are read against.
     pub food: Vec<FoodItemFacts>
     pub teams: Vec<TeamRule>
     /// The game data's `NamedTeamDefinitions`, read once.
     pub named_teams: Vec<str>
+    /// How each species bites and what it takes from each damage type.
+    pub bites: Map<u16, SpeciesBites>
 }
 
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
@@ -34,10 +38,12 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
         roots: ArkMapRoots.empty(),
         index: Map.new<str, str>(),
         indexed: false,
+        mod_classes: Vec.new<str>(),
         species: Vec.new<DinoSpecies>(),
         food: Vec.new<FoodItemFacts>(),
         teams: Vec.new<TeamRule>(),
         named_teams: Vec.new<str>(),
+        bites: Map.new<u16, SpeciesBites>(),
     }
 }
 
@@ -115,6 +121,16 @@ priv fn DinoRegistry.keep(mut reg: DinoRegistry, finds: Vec<DinoFind>) {
         }
         if take { reg.index.insert(ascii_lower_str(finds[i].class_name), finds[i].game_path.clone()) }
     }
+}
+
+/// Takes in every class of an active mod, whose packages go by `/Game/Mods/<name>`.
+/// @derived ShooterGame/Content Mods/<id>/mod.info
+pub fn DinoRegistry.index_mod(mut reg: DinoRegistry, dir: str) needs { std.sys.Fs } {
+    let parent = std.path.parent(dir) catch { std.NotFound { .. } => return }
+    let game_path = "/Game/Mods/${mod_package_name(parent, path_basename(dir))}"
+    let finds = dino_finds_under(DinoFind { path: dir.clone(), game_path, class_name: "", folder: true }, 0u32)
+    for i in 0..finds.len() { reg.mod_classes.push(finds[i].class_name.clone()) }
+    reg.keep(finds)
 }
 
 /// Finds every dino class under the content folder, its folders shared out over the cores.
@@ -301,8 +317,11 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     srv.load_lay_facts(roots, species_id, package.clone())
     srv.load_dino_anims(roots, species_id, package.clone())
     srv.load_script_props(roots, species_id, package.clone())
+    srv.load_creature_adjusters(roots, species_id, package.clone())
+    srv.load_kill_worth(roots, species_id, package.clone())
     srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
+    srv.load_bites(roots, species_id, package.clone())
     srv.load_death_loot(roots, species_id, package.clone())
     if read_cooked_class_bool(roots, package.clone(), "bIsFlyerDino") ?? false { srv.species_stats.flyers.push(species_id) }
     if read_cooked_class_bool(roots, package.clone(), "bIsWaterDino") ?? false { srv.species_stats.swimmers.push(species_id) }

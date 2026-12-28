@@ -1,0 +1,190 @@
+"""One world for ARK's functions to run in: the game mode, the game's data and creatures, survivors and items, each made
+by its own C++ constructor and given its cooked values."""
+import struct
+
+from ark_image import Ark, Unanswered
+from blueprints import Blueprints
+from cooked import CONTENT, Cooked, apply
+from engine_calls import class_of, construct, register
+
+STATUS = "UPrimalCharacterStatusComponent"
+DINO = "APrimalDinoCharacter"
+GAME_DATA = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+# A tamed creature's team is a tribe's or a survivor's own, which start here.
+TRIBE_TEAM = 50000 + 1234567
+
+STAT_NAMES = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature", "Weight", "MeleeDamageMultiplier", "SpeedMultiplier", "TemperatureFortitude", "CraftingSpeedMultiplier"]
+
+
+class World:
+    def __init__(self):
+        a = self.ark = Ark()
+        self.cooked, self.linked = Cooked(), set()
+        a.blueprint_class = self.blueprint_class
+        self.blueprints = Blueprints(self)
+        self.cooked.read([GAME_DATA])
+        self.data = construct(a, "UPrimalGameData")
+        apply(a, self.data, "UPrimalGameData", self.cooked.defaults(GAME_DATA))
+        shared = a.alloc(a.layouts.size("UPrimalGlobals"), "UPrimalGlobals", zero=False)
+        a.set(shared, "UPrimalGlobals", "PrimalGameData", self.data)
+        a.set(shared, "UPrimalGlobals", "PrimalGameDataOverride", 0)
+        engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False)
+        a.set(engine, "UEngine", "GameSingleton", shared)
+        # A dedicated server shows no game.
+        a.set(engine, "UEngine", "GameViewport", 0)
+        a.set_global("GEngine", struct.pack("<Q", engine))
+        # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
+        self.mode = construct(a, "AShooterGameMode")
+        self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
+        a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
+        # The part of the map every actor is in.
+        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
+        a.set(self.level, "ULevel", "OwningWorld", self.world)
+        a.set_global("GWorld", struct.pack("<Q", self.world))
+        self.state = construct(a, "AShooterGameState")
+        a.set(self.world, "UWorld", "GameState", self.state)
+        a.set(self.world, "UWorld", "Class", class_of(a, "UWorld"))
+        register(a, self.world)
+        # A server a thousand seconds old, ticking 30 times a second.
+        for field, value in (("TimeSeconds", 1000.0), ("DeltaTimeSeconds", 1 / 30)):
+            a.set(self.world, "UWorld", field, value)
+        # The settings a map starts from. A map's own changes to them are not in any class.
+        self.settings = construct(a, "APrimalWorldSettings")
+        for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
+            a.answer(name, lambda a: self.settings)
+        for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
+            a.answer(name, lambda a: None)
+        a.answer("UShooterGameViewportClient::GetGameWorld", lambda a: self.world)
+        a.answer("AActor::GetWorld", lambda a: self.world)
+        a.answer("UEngine::GetWorldFromContextObject", lambda a: self.world)
+        a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
+        # An item's number in the world decides nothing about it.
+        a.answer("UPrimalItem::GenerateItemID", lambda a: None)
+
+    def creatures(self):
+        """Every creature Blueprint in the content with a status component of its own."""
+        if not hasattr(self, "_creatures"):
+            packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("*_Character_BP*.uasset"))
+            self.cooked.read(packages)
+            self.cooked.read([self.cooked.part(p, "CharacterStatusComponent")[0] for p in packages])
+            names = {}
+            for p in packages:
+                if self.cooked.native(p) == "PrimalDinoCharacter" and self.cooked.part(p, "CharacterStatusComponent")[0]:
+                    names.setdefault(p.rsplit("/", 1)[1], p)
+            self._creatures = list(names.values())
+        return self._creatures
+
+    def items(self):
+        """Every item Blueprint in the content whose C++ class is the plain item."""
+        packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("PrimalItem*.uasset"))
+        self.cooked.read(packages)
+        return [p for p in packages if self.cooked.native(p) == "PrimalItem"]
+
+    def item(self, package):
+        """One item of a class, as `NewObject` leaves it: the class's own values and nothing rolled."""
+        a = self.ark
+        kind = self.blueprint_class(package)
+        first = self.default_item(package)
+        item = self.copy("UPrimalItem", first)
+        a.set(item, "UPrimalItem", "Class", kind)
+        return item
+
+    def default_item(self, package):
+        """The class default object of an item class, which other items' functions read (a recipe's ingredients)."""
+        a = self.ark
+        first = self.made("UPrimalItem", self.cooked.defaults(package))
+        kind = self.blueprint_class(package)
+        a.set(first, "UPrimalItem", "Class", kind)
+        a.set(kind, "UClass", "ClassDefaultObject", first)
+        return first
+
+    def blueprint_class(self, package):
+        """The class of a Blueprint, with its parents up to the C++ class it extends."""
+        a = self.ark
+        if package in self.linked:
+            return a.classes[package]
+        self.linked.add(package)
+        self.cooked.read([package])
+        parent = self.cooked.parent(package)
+        at = class_of(a, package)
+        try:
+            a.set(at, "UClass", "ClassFlags", self.blueprints.class_flags(package))
+        except Unanswered:
+            pass  # Reading them is then the error.
+        if parent:
+            a.set(at, "UClass", "SuperStruct", self.blueprint_class(parent))
+        elif native := self.cooked.native(package):
+            letter = next((c for c in "UA" if (a.layouts.known(c + native))), None)
+            if letter:
+                a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
+        return at
+
+    def made(self, kind, props):
+        """An object as its constructor and then its cooked values leave it."""
+        obj = construct(self.ark, kind)
+        apply(self.ark, obj, kind, props)
+        return obj
+
+    def thing(self, kind, package):
+        """An object of a Blueprint class: its C++ part, its own variables, and what the class sets of both."""
+        props = self.cooked.defaults(package)
+        cls = self.blueprint_class(package)
+        obj = construct(self.ark, kind, self.blueprints.more(package))
+        apply(self.ark, obj, kind, props)
+        self.ark.set(obj, kind, "Class", cls)
+        if kind[0] == "A":
+            self.ark.set(obj, kind, "Outer", self.level)
+        self.blueprints.fill(obj, package, props)
+        return obj
+
+    def copy(self, kind, source):
+        a = self.ark
+        size = a.layouts.size(kind)
+        obj = a.alloc(size, kind)
+        a.uc.mem_write(obj, a.read(source, size))
+        h = 0x20000000
+        a.filled[obj - h:obj - h + size] = a.filled[source - h:source - h + size]
+        register(a, obj)
+        return obj
+
+    def standing(self, kind, package):
+        """A survivor or creature with a capsule and the part that moves it, which the ground is asked about."""
+        a = self.ark
+        who = self.thing(kind, package)
+        capsule = self.made("UCapsuleComponent", self.cooked.part_defaults(package, "CapsuleComponent")[1])
+        moves = a.get(who, kind, "CharacterMovement")
+        moves_kind = a.class_names[a.u64(moves + 0x10)]
+        apply(a, moves, moves_kind, self.cooked.part_defaults(package, "Movement")[1])
+        for part in ("CapsuleComponent", "RootComponent"):
+            a.set(who, kind, part, capsule)
+        for field, value in (("UpdatedComponent", capsule), ("CharacterOwner", who), ("Outer", who)):
+            a.set(moves, moves_kind, field, value)
+        a.set(capsule, "UCapsuleComponent", "Outer", who)
+        a.set(who, kind, "Role", 3)
+        # A server draws nothing, so no animation of its body is playing.
+        body = a.get(who, kind, "Mesh")
+        a.set(body, "USkeletalMeshComponent", "bRecentlyRendered", 0)
+        a.set(body, "USkeletalMeshComponent", "AnimScriptInstance", 0)
+        # Someone is near enough for it to matter: a creature nobody is near leaves out its costly attacks.
+        a.set(body, "USkeletalMeshComponent", "LastMeshGameplayRelevantTime", a.get(self.world, "UWorld", "TimeSeconds"))
+        return who, capsule, moves, moves_kind
+
+    def creature(self, package):
+        """A creature and its status component, freshly spawned at level 1 and wild."""
+        a = self.ark
+        part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
+        first = self.made("UPrimalDinoStatusComponent", props)
+        kind = self.blueprint_class(part)
+        a.set(kind, "UClass", "ClassDefaultObject", first)
+        status = self.copy(STATUS, first)
+        a.set(status, STATUS, "Class", kind)
+        dino = self.made(DINO, self.cooked.defaults(package))
+        a.set(dino, DINO, "Class", self.blueprint_class(package))
+        a.set(dino, DINO, "MyCharacterStatusComponent", status)
+        for obj, k in ((status, STATUS),):
+            a.set(obj, k, "CachedOwner", dino)
+            a.set(obj, k, "bHasCachedOwner", 1)
+            a.set(obj, k, "World", self.world)
+        a.set(status, STATUS, "BaseCharacterLevel", 1)
+        a.set(status, STATUS, "OriginalMaxTorpor", a.get(status, STATUS, "MaxStatusValues", 2))
+        return dino, status

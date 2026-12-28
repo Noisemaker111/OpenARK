@@ -32,6 +32,8 @@ pub struct EngramBook {
     pub level_points: Vec<i32>
     /// Player `LevelExperienceRamps.ExperiencePointsForLevel`: total XP to buy level-up `n + 1`.
     pub level_xp: Vec<f32>
+    /// `LevelExperienceRamps`, by `ELevelExperienceRampType`: survivors, then easy, medium and hard creatures.
+    pub ramps: Vec<Vec<f32>>
     /// `RequiredEngramPoints` keyed by lowercase `BluePrintEntry` package path (all cooked engrams).
     pub points_by_package: Map<str, i32>
     /// Lowercase `FromClass` package paths from loaded mods' `Remap_Items` (skipped by `GiveEngramsToPlayerState`).
@@ -46,6 +48,7 @@ pub fn EngramBook.empty() -> EngramBook {
         entries: Vec.new<CookedEngram>(),
         level_points: Vec.new<i32>(),
         level_xp: Vec.new<f32>(),
+        ramps: Vec.new<Vec<f32>>(),
         points_by_package: Map.new<str, i32>(),
         remapped_from: Map.new<str, bool>(),
         hidden_index: -1i32,
@@ -178,7 +181,7 @@ fn open_game_data(path: str) -> Option<GameDataFile> needs { std.sys.Fs } {
     if sum.total_header_size <= 0i32 || sum.total_header_size.to_u64() > st.len { return .None }
     let header = std.sys.Fs.read_exact_at(fd, 0u64, sum.total_header_size.to_u64()) catch { std.sys.IoError { .. } => return .None }
     let pkg_opt: Option<blood_ark_core.UassetPackage> = try {
-        .Some(blood_ark_core.parse_uasset(header.view_of())?)
+        .Some(blood_ark_core.parse_uasset_objects(header.view_of())?)
     } catch {
         blood_ark_core.UassetError { .. } => .None
     }
@@ -288,8 +291,10 @@ fn class_defaults(mut pk: Packages, roots: ArkMapRoots, at: ClassRef) -> Vec<Coo
             if export_props(pk, cls.file, cdo) is .Some(props) {
                 for k in 0..props.props.len() {
                     let prop_name = pk.files[cls.file].pkg.name(props.props[k].name)
-                    if seen.contains(prop_name.clone()) { continue }
-                    seen.push(prop_name.clone())
+                    // Each entry of a fixed array is a value of its own.
+                    let key = "$prop_name:${props.props[k].array_index}"
+                    if seen.contains(key.clone()) { continue }
+                    seen.push(move key)
                     out.push(CookedProp { file: cls.file, name: move prop_name, prop: props.props[k].clone() })
                 }
             }
@@ -376,14 +381,15 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
             if game_data[i].prop.value is .Array { items } {
                 for k in 0..items.len() { book.level_points.push(cooked_i32(items[k]) ?? 0i32) }
             }
-        } else if game_data[i].name == "LevelExperienceRamps" && game_data[i].prop.array_index == 0i32 {
-            // Element 0 of the static array is the player ramp.
+        } else if game_data[i].name == "LevelExperienceRamps" && game_data[i].prop.array_index >= 0i32 {
+            let ramp = game_data[i].prop.array_index.to_u32().to_u64()
+            while book.ramps.len() <= ramp { book.ramps.push(Vec.new<f32>()) }
             if game_data[i].prop.value is .Struct { props } {
                 let owner = game_data[i].file
                 for j in 0..props.props.len() {
                     if !pk.files[owner].pkg.name_is(props.props[j].name, "ExperiencePointsForLevel") { continue }
                     if props.props[j].value is .Array { items } {
-                        for k in 0..items.len() { book.level_xp.push(cooked_f32(items[k]) ?? 0.0f32) }
+                        for k in 0..items.len() { book.ramps[ramp].push(cooked_f32(items[k]) ?? 0.0f32) }
                     }
                 }
             }
@@ -395,6 +401,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
             }
         }
     }
+    if !book.ramps.is_empty() { book.level_xp = book.ramps[0].clone() }
     for i in 0..classes.len() {
         if book.hidden_index < 0i32 && import_object_name(pk.files[classes[i].file].pkg, classes[i].index) == MULTIPLAYER_HIDDEN_ENGRAM { book.hidden_index = i.to_u32().to_i32() }
         let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })

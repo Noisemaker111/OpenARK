@@ -70,7 +70,7 @@ fn ArkServer.reopen_held_weapon(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let kind = srv.inventories[ai].items[slot].kind
-    if worn_slot(kind).is_some() || !item_spec(kind).equippable { return }
+    if worn_slot(kind).is_some() || !srv.goes_in_hand(kind) { return }
     let _ = srv.ranged_profile(kind, srv.inventories[ai].items[slot].clip.ammo_kind)
     let team = srv.held_weapon_team.lookup(ai) ?? srv.gameplay.targeting_team[ai]
     let prop = srv.weapon_item_prop(pi, ai, slot)
@@ -207,9 +207,9 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) {
 /// Puts the held weapon away for bare hands: the clients play it, then the weapon goes.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerGiveDefaultWeapon_Implementation (0x00b1fc70), StartWeaponSwitch StartUnequip, FinishWeaponSwitch after WeaponUnequipDelay
 fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) {
-    if srv.inventories[ai].equipped_item_id is .None { return }
+    if srv.inventories[ai].equipped_item_id is .None && !srv.player_calls.map_held.contains(ai) { return }
     for item_ref in mut srv.inventories[ai].items {
-        if held_in_hand(item_ref.kind) { item_ref.equipped = false }
+        if item_ref.is_held() { item_ref.equipped = false; item_ref.in_hand = false }
     }
     srv.start_weapon_switch(pi)
     srv.inventories[ai].equipped_item_id = .None
@@ -230,10 +230,13 @@ fn ArkServer.start_weapon_switch(mut srv: ArkServer, pi: u64) {
 /// Puts the weapon the inventory names in survivor `pi`'s hands, or leaves them bare.
 /// @derived ShooterGameServer.pdb AShooterCharacter::FinishWeaponSwitch (0x00b21950) FindItem(NextWeaponItemID), GivePrimalItemWeapon
 priv fn ArkServer.finish_weapon_switch(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let raise_map = srv.player_calls.map_next.remove(ai)
+    let _ = srv.player_calls.map_held.remove(ai)
     if srv.inventories[ai].equipped_item_id is .Some(id) && srv.inventories[ai].find_by_id(id) is .Some(slot) {
         let prop = srv.weapon_item_prop(pi, ai, slot)
         srv.equip_stock_weapon_kind(pi, srv.inventories[ai].items[slot].kind, prop)
     } else {
+        if raise_map { srv.player_calls.map_held.insert(ai) }
         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
     }
 }

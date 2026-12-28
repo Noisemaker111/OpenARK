@@ -1,0 +1,3834 @@
+{
+ "mod_": "OpenARK's live mods",
+ "settings": [
+  {
+   "name": "spell-book.json",
+   "text": "{\"enabled\":true}"
+  }
+ ],
+ "always": [
+  {
+   "change": "changed",
+   "thing": "creature",
+   "fields": [
+    "NetUpdateFrequency"
+   ],
+   "most": 0,
+   "because": "How often a thing is sent to players goes by how near and how busy it is."
+  },
+  {
+   "change": "changed",
+   "thing": "player",
+   "fields": [
+    "NetUpdateFrequency"
+   ],
+   "most": 0,
+   "because": "How often a thing is sent to players goes by how near and how busy it is."
+  }
+ ],
+ "cases": [
+  {
+   "name": "Dino Books",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino still waiting to mate",
+   "starts": [
+    "set 1594 NextAllowedMatingTime 1082455",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a baby",
+   "starts": [
+    "set 1594 bIsBaby true",
+    "set 1594 BabyAge 0.35",
+    "set 1594 BabyNextCuddleTime 1075000",
+    "set 1594 BabyCuddleType 2",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "BabyNextCuddleTime"
+       ],
+       "by": 42,
+       "most": 0,
+       "because": "A baby does not grow in the book, so the wait for its next cuddle stands still for the 40 seconds it is in there."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a mother to be",
+   "starts": [
+    "set 1594 bIsPregnant true",
+    "set 1594 BabyGestationProgress 0.6",
+    "set 1594 GestationEggTamedIneffectivenessModifier 0.5",
+    "set 1594 GestationEggRandomMutationsFemale 3",
+    "set 1594 GestationEggRandomMutationsMale 2",
+    "set 1594 LastUpdatedGestationAtTime 1072460",
+    "set 1594 GestationGenderOverride 1",
+    "set 1594 MatingProgress 0.3",
+    "set 1594 GestationEggNumberOfLevelUpPointsApplied 30",
+    "set 1594 GestationEggColorSetIndices 14",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime",
+        "LastUpdatedGestationAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino with orders",
+   "starts": [
+    "set 1594 bEnableTamedWandering true",
+    "set 1594 bEnableTamedMating true",
+    "set 1594 bCollectVictimItems true",
+    "set 1594 TamedAITargetingRange 2",
+    "set 1594 bAllowPublicSeating true",
+    "set 1594 TribeGroupPetOrderingRank 3",
+    "set 1594 TribeGroupPetRidingRank 4",
+    "set 1594 FollowStoppingDistance 3",
+    "set 1594 bTamedAIAllowSpecialAttacks true",
+    "set 1594 bIgnoreAllWhistles true",
+    "set 1594 bDisableHarvesting true",
+    "set 1594 bIsInTurretMode true",
+    "set 1594 bNoKillXP true",
+    "set 1594 TamedAggressionLevel 2",
+    "set 1594 bNeutered true",
+    "set 1594 TribeGroupInventoryRank 5",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime",
+        "BabyNextCuddleTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for beds",
+     "does": [
+      "say arkmods beds_req",
+      "wait 1"
+     ],
+     "answers": [
+      "mapbeds 1/1 508712034|"
+     ]
+    },
+    {
+     "name": "Set a waypoint",
+     "does": [
+      "say arkmods mapwp wp_01 tribe 1200.5 -4500 80 #FFB020 Metal Metal Mountain",
+      "wait 1"
+     ],
+     "answers": [
+      "mapwp_sync wp_01|tribe|"
+     ]
+    },
+    {
+     "name": "Take a waypoint away",
+     "does": [
+      "say arkmods mapwp_del wp_01",
+      "wait 1"
+     ],
+     "answers": [
+      "mapwp_del wp_01"
+     ]
+    },
+    {
+     "name": "Draw on the map",
+     "does": [
+      "say arkmods mapdraw route-1 friends 38bdf8 3.5 10.5,20;30,40.5;50,60",
+      "wait 1"
+     ],
+     "answers": [
+      "mapdraw_sync route-1|friends|"
+     ]
+    },
+    {
+     "name": "Take a drawing away",
+     "does": [
+      "say arkmods mapdraw_del route-1",
+      "wait 1"
+     ],
+     "answers": [
+      "mapdraw_del route-1"
+     ]
+    },
+    {
+     "name": "Ping a place",
+     "does": [
+      "say arkmods ping 1 2 3",
+      "wait 1"
+     ],
+     "answers": [
+      "pinged 1|1|2|3|"
+     ]
+    },
+    {
+     "name": "Ask who is on",
+     "does": [
+      "say arkmods players_req",
+      "wait 1"
+     ],
+     "answers": [
+      "mapmeta all|"
+     ]
+    },
+    {
+     "name": "Clear where you died",
+     "does": [
+      "say arkmods death_wp_clear",
+      "wait 1"
+     ],
+     "silent": "The server only forgets the mark on the map; the bag stays."
+    },
+    {
+     "name": "Look at the heat map",
+     "does": [
+      "say arkmods mapheat all",
+      "wait 1"
+     ],
+     "answers": [
+      "mapheat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map with a friend",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Look at a player",
+     "does": [
+      "say arkmods inspect 76561198999000001",
+      "wait 1"
+     ],
+     "answers": [
+      "inspect_res {\"ok\":true"
+     ]
+    },
+    {
+     "name": "Bring a player",
+     "does": [
+      "say arkmods mapbring 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The other player now stands beside you."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Go to a player",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a player",
+     "does": [
+      "say arkmods maptp 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand beside the other player."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Go to a place on the map",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a place",
+     "does": [
+      "say arkmods maptp_xy 70000 230000",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand there."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|xy"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Someone who is no admin",
+   "starts": [
+    "join 3771"
+   ],
+   "actions": [
+    {
+     "name": "Try to go to a place",
+     "does": [
+      "say arkmods maptp_xy 70000 230000",
+      "wait 1"
+     ],
+     "answers": [
+      "maptp_res err|not_admin"
+     ]
+    },
+    {
+     "name": "Try to bring a player",
+     "does": [
+      "say arkmods mapbring 76561198999000001",
+      "wait 1"
+     ],
+     "answers": [
+      "maptp_res err|not_admin"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Wake up in a bed",
+     "does": [
+      "say arkmods bed_travel 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res ok|508712034|teleport"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed, far from any",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Try to wake up in a bed",
+     "does": [
+      "say arkmods bed_travel 508712034",
+      "wait 1"
+     ],
+     "answers": [
+      "bedwake_res err|508712034|need_nearby_bed"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino",
+   "starts": [
+    "build '/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C' 300 2821",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Ask what the phone can do",
+     "does": [
+      "say arkmods phonestate",
+      "wait 1"
+     ],
+     "answers": [
+      "phone_res state|tek|0|"
+     ]
+    },
+    {
+     "name": "Call a dino from the map",
+     "does": [
+      "say arkmods tamesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The dino now stands beside you."
+      }
+     ],
+     "answers": [
+      "tamesummon_res ok|"
+     ]
+    },
+    {
+     "name": "Call it again at once",
+     "does": [
+      "say arkmods phonesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "It still stands where the first call put it."
+      }
+     ],
+     "answers": [
+      "phone_res err|cooldown"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino by phone",
+   "starts": [
+    "build '/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C' 300 2821",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Call a dino by phone",
+     "does": [
+      "say arkmods phonesummon {key 1594}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The dino now stands beside you."
+      }
+     ],
+     "answers": [
+      "phone_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Call a dino with no tracker",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Try to call a dino",
+     "does": [
+      "say arkmods tamesummon {key 1594}",
+      "wait 1"
+     ],
+     "answers": [
+      "tamesummon_res err|no_tracker"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Watching for cheaters",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask Vigil for help",
+     "does": [
+      "say arkmods vigil help",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientMessage"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Suicide",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Die by choice",
+     "does": [
+      "say arkmods suicide",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "bIsDead",
+        "ReplicatedCurrentHealth",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "You are dead. Your body keeps everything it had."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CorpseDestructionTime",
+        "CorpseDestructionTimer",
+        "OriginalCorpseLifespan"
+       ],
+       "most": 0,
+       "because": "A body lies there for as long as ARK lets it."
+      }
+     ],
+     "answers": [
+      "suicide_res ok"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacked stations",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_MortarAndPestle.PrimalItemStructure_MortarAndPestle_C' 2821 1",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Put a mortar on a mortar",
+     "does": [
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "BoxName",
+        "FuelConsumptionIntervalsMultiplier",
+        "Inventory CraftingItemSpeed"
+       ],
+       "most": 3,
+       "because": "Two or more in one place work as that many, and its name says how many."
+      },
+      {
+       "change": "gone",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Demolish the two",
+       "because": "The mortar put on top is part of the stack."
+      }
+     ]
+    },
+    {
+     "name": "Demolish the two",
+     "does": [
+      "ask player ServerMultiUse {at 77} 201",
+      "wait 6"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "MortarAndPestle_C",
+       "because": "It was demolished."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemID",
+        "CreationTime",
+        "LastAutoDurabilityDecreaseTime",
+        "UploadEarliestValidTime"
+       ],
+       "most": 0,
+       "because": "The mortar put on top comes back as a new item."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "most": 2,
+       "because": "Demolishing gives back half of what the one below was made of, as ARK does."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "ARK leaves what was inside in a bag."
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "structure",
+       "place": "carried",
+       "most": 0,
+       "because": "What was inside is in that bag."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacked stations, picked up",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_MortarAndPestle.PrimalItemStructure_MortarAndPestle_C' 2821 3",
+    "set 77 PickupAllowedBeforeNetworkTime 9999999",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Put two mortars on a mortar",
+     "does": [
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "BoxName",
+        "FuelConsumptionIntervalsMultiplier",
+        "Inventory CraftingItemSpeed"
+       ],
+       "most": 3,
+       "because": "Two or more in one place work as that many, and its name says how many."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity",
+        "UploadEarliestValidTime"
+       ],
+       "by": 2,
+       "most": 2,
+       "because": "The two put on top are part of the stack."
+      }
+     ]
+    },
+    {
+     "name": "Pick the three up",
+     "does": [
+      "ask player ServerMultiUse {at 77} 203",
+      "wait 6"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "MortarAndPestle_C",
+       "even": "the mortars",
+       "because": "It was picked up."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "even": "the mortars",
+       "because": "All three are back on the player's stack: one from ARK, two from the mod."
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "structure",
+       "place": "carried",
+       "most": 0,
+       "because": "ARK does not empty a station that is picked up: what is inside goes with it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Crafting from both sides",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_SpoiledMeat.PrimalItemConsumable_SpoiledMeat_C' 2821 20",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 2821 50",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Narcotic.PrimalItemConsumable_Narcotic_C' 77 recipe",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Craft in a station with your own things",
+     "does": [
+      "ask player ServerCraftItem {holds 77} {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "Inventory ItemCraftQueueEntries"
+       ],
+       "most": 0,
+       "because": "What was asked for is waiting to be made."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 5,
+       "most": 2,
+       "even": "what the recipe asks for",
+       "because": "What the recipe asks for leaves the player."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "structure",
+       "most": 2,
+       "even": "what the recipe asks for",
+       "because": "It is in the station."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Crafting from both sides, by hand",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_SpoiledMeat.PrimalItemConsumable_SpoiledMeat_C' 77 20",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 77 50",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Narcotic.PrimalItemConsumable_Narcotic_C' 2821 recipe",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Craft by hand from an open station",
+     "does": [
+      "ask player ServerRequestActorItems {holds 77} true true",
+      "ask player ServerCraftItem {holds 2821} {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Inventory ItemCraftQueueEntries"
+       ],
+       "most": 0,
+       "because": "What was asked for is waiting to be made."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 5,
+       "most": 2,
+       "even": "what the recipe asks for",
+       "because": "What the recipe asks for leaves the station."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "most": 2,
+       "even": "what the recipe asks for",
+       "because": "The player has it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Old items under a stacking mod",
+   "starts": [
+    "remap '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' '/Game/Mods/761535755/Consumables/PrimalItemConsumable_Berry_Narcoberry_US.PrimalItemConsumable_Berry_Narcoberry_US_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 2821 80",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 425 45",
+    "admin",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Turn old stacks into the mod's",
+     "does": [
+      "say arkmods convert_stacks",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_C",
+       "whose": "player",
+       "most": 0,
+       "place": "carried",
+       "even": "the berries",
+       "because": "The old stack is now one of the mod's."
+      },
+      {
+       "change": "new",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_US_C",
+       "whose": "player",
+       "most": 0,
+       "even": "the berries",
+       "because": "As many of the mod's."
+      },
+      {
+       "change": "gone",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_C",
+       "whose": "structure",
+       "most": 0,
+       "place": "carried",
+       "even": "the berries",
+       "because": "The old stack is now one of the mod's."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_US_C",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the berries",
+       "because": "They went on a stack of the mod's that was there."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_US_C",
+       "fields": [
+        "NextSpoilingTime",
+        "LastSpoilingTime",
+        "UploadEarliestValidTime"
+       ],
+       "most": 0,
+       "because": "One stack keeps for as long as its freshest berries."
+      }
+     ],
+     "answers": [
+      "Converted 125 items"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Old items with no room for all of them",
+   "starts": [
+    "remap '/Game/Mods/761535755/Consumables/PrimalItemConsumable_Berry_Narcoberry_US.PrimalItemConsumable_Berry_Narcoberry_US_C' '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C'",
+    "give '/Game/Mods/761535755/Consumables/PrimalItemConsumable_Berry_Narcoberry_US.PrimalItemConsumable_Berry_Narcoberry_US_C' 2821 250",
+    "room 2821 1",
+    "room 103 40",
+    "admin",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Turn old stacks into smaller ones",
+     "does": [
+      "say arkmods convert_stacks",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_US_C",
+       "whose": "structure",
+       "most": 0,
+       "place": "carried",
+       "even": "the berries",
+       "because": "The old stack is now one of the mod's."
+      },
+      {
+       "change": "new",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_C",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries",
+       "because": "As many of the mod's."
+      }
+     ],
+     "answers": [
+      "Converted"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "More old items than fit in 64 new stacks",
+   "starts": [
+    "remap '/Game/Mods/761535755/Consumables/PrimalItemConsumable_Berry_Narcoberry_US.PrimalItemConsumable_Berry_Narcoberry_US_C' '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C'",
+    "give '/Game/Mods/761535755/Consumables/PrimalItemConsumable_Berry_Narcoberry_US.PrimalItemConsumable_Berry_Narcoberry_US_C' 2821 7000",
+    "room 2821 200",
+    "admin",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Turn old stacks into smaller ones",
+     "does": [
+      "say arkmods convert_stacks",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_US_C",
+       "whose": "structure",
+       "most": 0,
+       "place": "carried",
+       "even": "the berries",
+       "because": "The old stack is now one of the mod's."
+      },
+      {
+       "change": "new",
+       "thing": "PrimalItemConsumable_Berry_Narcoberry_C",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries",
+       "because": "As many of the mod's."
+      }
+     ],
+     "answers": [
+      "Converted"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Travel to a bed, the other words for it",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask for beds",
+     "does": [
+      "say arkmods beds",
+      "wait 1"
+     ],
+     "answers": [
+      "mapbeds 1/1 508712034|"
+     ]
+    },
+    {
+     "name": "Wake up in a bed",
+     "does": [
+      "say arkmods bedwake 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res ok|508712034|teleport"
+     ]
+    },
+    {
+     "name": "Wake up in it again at once",
+     "does": [
+      "say arkmods bed_respawn 508712034",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You still stand at the bed."
+      },
+      {
+       "change": "changed",
+       "thing": "SimpleBed_C",
+       "fields": [
+        "NextAllowedUseTime"
+       ],
+       "because": "The bed has to rest before it is used again."
+      }
+     ],
+     "answers": [
+      "bedwake_res err|508712034|cooldown"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players brought and gone to, the other words for it",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Go to a player",
+     "does": [
+      "say arkmods admintp 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "You now stand beside the other player."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players brought, the other word for it",
+   "starts": [
+    "join 3771",
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Bring a player",
+     "does": [
+      "say arkmods adminbring 76561198999000001",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Place RelativeLocation",
+        "Place RelativeRotation",
+        "Place ComponentToWorld"
+       ],
+       "most": 0,
+       "because": "The other player now stands beside you."
+      }
+     ],
+     "answers": [
+      "maptp_res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Talking to the owner in chat",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Write in chat",
+     "does": [
+      "ask player ServerSendChatMessage \"ai more berries\" 0",
+      "wait 1"
+     ],
+     "answers": [
+      "chat ai more berries"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Vigil without its key",
+   "starts": [
+    "admin"
+   ],
+   "actions": [
+    {
+     "name": "Ask Vigil anything",
+     "does": [
+      "say arkmods vigil status",
+      "say arkmods vigil players",
+      "say arkmods vigil list",
+      "say arkmods vigil check 1",
+      "say arkmods vigil label 1 cheat",
+      "say arkmods vigil cheater 1",
+      "say arkmods vigil clean 1",
+      "say arkmods vigil legit 1",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientMessage"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Moving things by hand",
+   "starts": [
+    "stand 77 100 2821",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Take something out of a station",
+     "does": [
+      "ask player ServerRequestActorItems {holds 77} true",
+      "ask player ServerTransferFromRemoteInventory {holds 77} {number 92} 5 -1 false",
+      "ask player ServerActorCloseRemoteInventory {holds 77}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 5,
+       "even": "what was taken",
+       "because": "Five leave the station."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "even": "what was taken",
+       "because": "The player has five."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "What your game says you own",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Say what you own",
+     "does": [
+      "ask player ServerSetSubscribedApp 1 false",
+      "ask player ServerAddAchievementID \"ACHIEVEMENT_1\" true",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "ShooterPlayerController",
+       "fields": [
+        "bPreventDefaultCharacterItems"
+       ],
+       "because": "Skins you own wait in a Cooking Pot or Smithy instead of filling your pockets."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Skins put away and taken out",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 2821 1",
+    "set given bIsInitialItem true",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put skins away",
+     "does": [
+      "say arkmods strip_skins",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Take a skin out",
+       "because": "The skin waits in a Cooking Pot or Smithy."
+      }
+     ],
+     "answers": [
+      "Stripped 1"
+     ]
+    },
+    {
+     "name": "See your skins",
+     "does": [
+      "say arkmods skins_list",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Take a skin out",
+       "because": "The skin still waits there."
+      }
+     ],
+     "answers": [
+      "PrimalItemSkin_CaptainsHat"
+     ]
+    },
+    {
+     "name": "Take a skin out",
+     "does": [
+      "say arkmods claim_skin 0",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "fields": [
+        "ItemID",
+        "CreationTime",
+        "LastAutoDurabilityDecreaseTime",
+        "bIsInitialItem"
+       ],
+       "most": 5,
+       "because": "The skin comes back new."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A skin you dyed and named",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 2821 1",
+    "set given bIsInitialItem true",
+    "set given ItemColorID 5",
+    "set given CustomItemName \"My hat\"",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put skins away",
+     "does": [
+      "say arkmods strip_skins",
+      "wait 1"
+     ],
+     "answers": [
+      "Stripped 0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Skins in your pocket when you join",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 3771 1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Join with a skin in your pocket",
+     "does": [
+      "join 3771",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "PrimalItemSkin_CaptainsHat_C",
+       "whose": "player",
+       "place": "carried",
+       "because": "The skin waits in a Cooking Pot or Smithy."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Controller",
+        "bIsSleeping"
+       ],
+       "most": 2,
+       "because": "The player is awake."
+      },
+      {
+       "change": "changed",
+       "thing": "ShooterGameState",
+       "fields": [
+        "PlayerArray"
+       ],
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerState",
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerController",
+       "because": "One more player is on."
+      }
+     ],
+     "answers": [
+      "Moved 1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A dyed skin in your pocket when you join",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Armor/Skin/PrimalItemSkin_CaptainsHat.PrimalItemSkin_CaptainsHat_C' 3771 1",
+    "set given ItemColorID 5",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Join with a dyed skin in your pocket",
+     "does": [
+      "join 3771",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Controller",
+        "bIsSleeping"
+       ],
+       "most": 2,
+       "because": "The player is awake."
+      },
+      {
+       "change": "changed",
+       "thing": "ShooterGameState",
+       "fields": [
+        "PlayerArray"
+       ],
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerState",
+       "because": "One more player is on."
+      },
+      {
+       "change": "new",
+       "thing": "ShooterPlayerController",
+       "because": "One more player is on."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Switching a mod off",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Switch a mod off",
+     "does": [
+      "say arkmods disable_mod 761535755",
+      "say arkmods mod_disabled 761535755 0 1",
+      "wait 3"
+     ],
+     "answers": [
+      "mod_disable 761535755"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting and loading a crossbow",
+   "starts": [
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Shoot",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Load",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pressing shoot while a crossbow loads",
+   "starts": [
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot too early",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 0.5",
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientSetClipAmmo newClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Loaded all the same",
+     "does": [
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The weapon is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pressing shoot just before a crossbow is loaded",
+   "starts": [
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot a moment early",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 2",
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      },
+      {
+       "change": "twice",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The second arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Loading a loaded crossbow",
+   "starts": [
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Load it again",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "answers": [
+      "ClientSetClipAmmo newClipAmmo=1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Changing what a crossbow shoots",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Put stone arrows on it",
+     "does": [
+      "ask player ServerRequestInventoryUseItemWithItem {holds 2821} {given} {number 2487} 0",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "The sleep arrow that was in it is back in the pocket."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ]
+    },
+    {
+     "name": "Load it with them",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "The sleep arrow that was in it is back in the pocket."
+      },
+      {
+       "change": "changed",
+       "thing": "Stone Arrow",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One stone arrow is loaded."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Changing what a crossbow shoots while it loads",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put stone arrows on it as it loads",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 1",
+      "ask player ServerRequestInventoryUseItemWithItem {holds 2821} {given} {number 2487} 0",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "fields": [
+        "Owner"
+       ],
+       "because": "The crossbow it came from has changed its form."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a bow",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot the bow",
+     "does": [
+      "ask weapon ServerFireProjectileEx {place 2821 100} {X=1,Y=0,Z=0} 3000 7",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapBow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_C",
+       "because": "The arrow that was shot."
+      }
+     ]
+    },
+    {
+     "name": "Load the bow",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapBow_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_C",
+       "because": "The arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a rifle",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleRifleBullet.PrimalItemAmmo_SimpleRifleBullet_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 5"
+   ],
+   "actions": [
+    {
+     "name": "Shoot the rifle",
+     "does": [
+      "ask weapon ServerNotifyShot",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Load the rifle",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a rifle that tells where it shot from",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleRifleBullet.PrimalItemAmmo_SimpleRifleBullet_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 5",
+    "set weapon OriginCheckDistance 100"
+   ],
+   "actions": [
+    {
+     "name": "Shoot that rifle",
+     "does": [
+      "ask weapon ServerNotifyShotOrigin",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow in the ground",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Shoot at your feet",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands feet",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "Stone Arrow",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "You pick the arrow up again: one, not more."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow you saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on your screen, missed on the server",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands ground",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow both saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on both",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "lands 1594",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow only the server saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on the server",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands 1594",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow still in the air",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on your screen first",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 0.5",
+      "lands ground",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A hit nobody shot",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Say an arrow hit",
+     "does": [
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 3"
+     ],
+     "silent": "The server only writes down that no arrow of yours was in the air."
+    }
+   ]
+  },
+  {
+   "name": "The settings when the server starts",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Read the settings",
+     "does": [
+      "file live-settings.kv XPMultiplier=2\\nTamingSpeedMultiplier=3",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "XPMultiplier",
+        "TamingSpeedMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"count\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacks made bigger",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double the stacks",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Stacks made smaller",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=2",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the stacks",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "creature",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "creature",
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the berries"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries"
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Food keeps longer",
+   "starts": [
+    "file live-settings.kv GlobalSpoilingTimeMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double how long food keeps",
+     "does": [
+      "file live-settings.kv GlobalSpoilingTimeMultiplier=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "What has yet to spoil keeps for as much longer as the setting says.",
+       "fields": [
+        "SpoilingTime",
+        "NextSpoilingTime",
+        "LastSpoilingTime"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "GlobalSpoilingTimeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "GlobalSpoilingTimeMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Survivors made stronger",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double what a point of health gives",
+     "does": [
+      "file live-settings.kv XPMultiplier=1\\nPerLevelStatsMultiplier_Player[0]=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "because": "A survivor gets the health their points are worth now.",
+       "fields": [
+        "MaxStatusValues",
+        "CurrentStatusValues",
+        "ReplicatedCurrentStatusValues",
+        "ReplicatedGlobalMaxStatusValues",
+        "ReplicatedGlobalCurrentStatusValues"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "PerLevelStatsMultiplier_Player"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Mating sooner",
+   "starts": [
+    "set 1594 NextAllowedMatingTime 1082455",
+    "file live-settings.kv MatingIntervalMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the wait to mate",
+     "does": [
+      "file live-settings.kv MatingIntervalMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "because": "What is left of the wait is halved too.",
+       "fields": [
+        "NextAllowedMatingTime"
+       ]
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "MatingIntervalMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Engrams hidden",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Hide an engram",
+     "does": [
+      "file live-settings.kv OpenARKHiddenEngrams=EngramEntry_Campfire_C",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"hidden_engrams\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Every engram given",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Give everyone every engram",
+     "does": [
+      "file live-settings.kv bAutoUnlockAllEngrams=True",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "bAutoUnlockAllEngrams"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"engrams_unlocked\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Wild levels",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch wild dinos to high levels",
+     "does": [
+      "file live-settings.kv wild_level_mode=high",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"count\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A look at the settings",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask how the settings stand",
+     "does": [
+      "file live-diag.req 1",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-diag.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players bumping into dinos",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch it off",
+     "does": [
+      "file dino-collision.kv enabled=false",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only how bodies block each other changes, and no body moves here."
+    },
+    {
+     "name": "Switch it on",
+     "does": [
+      "file dino-collision.kv enabled=true",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only how bodies block each other changes, and no body moves here."
+    }
+   ]
+  },
+  {
+   "name": "Moving players to the updated server",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Write down who is there",
+     "does": [
+      "file handover-players.req 1",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "handover-players-1.tsv",
+       "text": "Name 1"
+      }
+     ]
+    },
+    {
+     "name": "Send them over",
+     "does": [
+      "file live-reconnect.txt 127.0.0.1:7777|27015|",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "reconnect 127.0.0.1:7777"
+     ],
+     "leaves": [
+      {
+       "name": "handover-players-before.tsv",
+       "text": "Name 1"
+      },
+      {
+       "name": "live-reconnect.done",
+       "text": "players=1"
+      }
+     ]
+    },
+    {
+     "name": "Call it off",
+     "does": [
+      "file handover-thaw.req 1",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "Server switch cancelled"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Map rules",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Show every player",
+     "does": [
+      "file map-policy.txt players=all",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "There is nobody else here to show."
+    }
+   ]
+  },
+  {
+   "name": "Mods on the list",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Take a mod off the list",
+     "does": [
+      "file live-mods.txt ",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "mod_disable 761535755"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Mods switched off by file",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Switch it off by file",
+     "does": [
+      "file disable-mods.txt 761535755",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "mod_disable 761535755"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "A mod read again that is not there",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Read it again",
+     "does": [
+      "file live-mod-reload.req 1 999000095",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-mod-reload.res",
+       "text": "\"ok\":false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map drawn again",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Draw the map again",
+     "does": [
+      "file map-atlas.req 1",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "map-atlas.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "New files for players",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Name the wanted version",
+     "does": [
+      "file wanted-payload.txt 1027",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only the server's line in Steam's list tells of it."
+    }
+   ]
+  },
+  {
+   "name": "Where files come from",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Name another address",
+     "does": [
+      "file stream-origin.kv url=https://example.test",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "stream-origin.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "How often things are sent",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Send more to those near",
+     "does": [
+      "file net-rate.kv near_hz=30\\nlog=1",
+      "wait 6"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "net-rate.jsonl",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dinos coming back faster, never tried first",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch it on",
+     "does": [
+      "file fast-spawns.mode on",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "gate-refusal.json",
+       "text": "no staging pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Reports for whoever runs the server",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for all of them",
+     "does": [
+      "file telemetry-hires 1",
+      "file analytics-probe 1",
+      "file sdk-dump.req 1",
+      "file auto-engrams.dump.req 1",
+      "file sampler.start ",
+      "wait 3",
+      "file sampler.stop 1",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "telemetry-latest.json",
+       "text": ""
+      },
+      {
+       "name": "sdk-dump.done",
+       "text": ""
+      },
+      {
+       "name": "auto-engrams.dump.json",
+       "text": ""
+      },
+      {
+       "name": "sampler.txt",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tests that never run on a live map",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for them on a live map",
+     "does": [
+      "file spawn-kill-test.req 1",
+      "file dino-bpscan.req 1",
+      "file dino-bt.req 1",
+      "file dino-ko.req 1",
+      "file dino-probe.req 1",
+      "file parity.req 1",
+      "file parity-wake.req 1",
+      "file weapon-sync.selftest 1",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "On a live map the server only writes down that it will not."
+    }
+   ]
+  },
+  {
+   "name": "Stacks made smaller with no room for more",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=2",
+    "room 1594 0",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the stacks of a dino that is full",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "creature",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "creature",
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the berries"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries"
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "A lost dino brought back",
+   "starts": [],
+   "actions": [
+    {
+     "name": "The dino is lost",
+     "does": [
+      "lost 1594"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "This is what happened to it before anyone asked for it back.",
+       "back_with": "Bring it back"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "because": "What it carried went with it.",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "back_with": "Bring it back"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "because": "So did what it wore.",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "back_with": "Bring it back"
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    },
+    {
+     "name": "Bring it back",
+     "does": [
+      "copy lost_dino.req live-restore.req",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "because": "Its times move on by as long as it was gone.",
+       "by": 10,
+       "most": 0,
+       "fields": [
+        "LastEnterStasisTime",
+        "OriginalCreationTime",
+        "NextTimeCheckPressure",
+        "TamingLastFoodConsumptionTime",
+        "TamedAtTime",
+        "LastUpdatedBabyAgeAtTime",
+        "LastUpdatedMatingAtTime",
+        "Inventory LastInventoryRefreshTime"
+       ]
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "Its times move on by as long as it was gone.",
+       "whose": "creature",
+       "by": 10,
+       "most": 0,
+       "fields": [
+        "LastAutoDurabilityDecreaseTime",
+        "CreationTime",
+        "LastUseTime",
+        "NextSpoilingTime",
+        "LastTorchDurabilityLossTime"
+       ]
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "because": "It stands beside its owner now.",
+       "most": 0,
+       "fields": [
+        "Place ComponentToWorld",
+        "Place RelativeLocation",
+        "Place RelativeRotation"
+       ]
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "because": "The game starts these again for every creature it loads.",
+       "most": 0,
+       "fields": [
+        "bLoadedFromSaveGame",
+        "LastEggSpawnChanceTime",
+        "LastInAllyRangeTime",
+        "UntamedPoopTimeCache"
+       ]
+      }
+     ],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-restore.res",
+       "text": "ok\nThe creature is back beside Name 1"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "not_asked": [
+  {
+   "what": "dino-census.req",
+   "because": "It counts the places where wild dinos come back, and the small world has none."
+  },
+  {
+   "what": "spawn-diag.req",
+   "because": "It writes down the places where wild dinos come back, and the small world has none."
+  },
+  {
+   "what": "payload-latest.json",
+   "because": "It lies in one folder all maps share, outside what the check may write. The same number is asked for through wanted-payload.txt."
+  }
+ ]
+}

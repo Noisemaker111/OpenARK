@@ -2,6 +2,7 @@
 # Scores the Blood server in a T3 box, which comes without the recordings and without the game's files:
 #   bash tools/server-box.sh [score.ts arguments]    such as --family storage, --why Sarco or --json
 # The first run fetches both (the recordings from our private store, 2.8 GB of server files from Steam); later ones only score.
+# Without arguments it plays what your change touches and says what that lost against trunk's kept score.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
@@ -22,11 +23,16 @@ if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
   rm -rf "$server" "$server".part*
   ARK_SERVER_DIR=$server ARK_FILES=$pack/game-files.list ARK_DOWNLOADS=160 bash tools/runner-content.sh
   bun tools/pack-store.ts game "$pack" "$server"
-  # A server can say hundreds of packets in one tick; the replay loses some without room for them.
-  sudo sysctl -qw net.core.rmem_max=16777216
+  # A server can say hundreds of packets in one tick; the replay loses some without room for them. A container has its host's.
+  [ ! -e /proc/sys/net/core/rmem_max ] || sudo sysctl -qw net.core.rmem_max=16777216
   echo "$ref" >"$ready"
 fi
+# A run that was cut off leaves its worlds in /tmp, which is memory here.
+for left in /tmp/openark-truth-*; do
+  pid=${left#/tmp/openark-truth-}
+  [ ! -d "$left" ] || kill -0 "${pid%%-*}" 2>/dev/null || rm -rf "$left"
+done
 # A new box has none of the server's packages, and the build does not fetch them.
 blood pkg fetch >/dev/null
-# The scorer plays as many worlds at once as this box has cores and memory for.
+# The scorer counts the cores and the memory itself.
 bun truth/score.ts "$@"

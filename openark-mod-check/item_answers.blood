@@ -1,0 +1,443 @@
+/// What the game does with items: making, stacking, moving and using them up. Each is the stock function it names,
+/// branch by branch; a branch only a Blueprint or a roll of the dice decides is said to be unknown, never guessed.
+namespace openark_mod_check
+
+pub fn Game.whole(g: Game, object: u64, field: str) -> i64 needs { std.Unsafe } { std.num.parse_i64(g.value_in(object, field)) ?? 0 }
+pub fn Game.real(g: Game, object: u64, field: str) -> f64 needs { std.Unsafe } { std.num.parse_f64(g.value_in(object, field)) ?? 0.0 }
+
+priv fn rounded(v: f64) -> i64 { std.f64.floor(v + 0.5).to_i64() }
+
+/// The actor an inventory belongs to.
+pub fn Game.owner_of(g: Game, inventory: u64) -> u64 needs { std.Unsafe } { if inventory == 0 { 0 } else { get64(inventory + OBJECT_OUTER) } }
+
+/// UPrimalItem::GetMaxItemQuantity, on a server that overrides no item's stack by name.
+pub fn Game.most_in_stack(g: Game, item: u64) -> i64 needs { std.Unsafe } {
+    let own = g.whole(item, "MaxItemQuantity")
+    if own < 2 { own } else { std.num.max(rounded(own.to_f64() * g.real(g.game_mode, "ItemStackSizeMultiplier")), 1) }
+}
+
+/// UPrimalItem::IsBroken.
+pub fn Game.is_broken(g: Game, item: u64) -> bool needs { std.Unsafe } { g.flag(item, "bUseItemDurability") && g.real(item, "ItemDurability") <= 0.0 }
+
+priv fn Game.inside(g: Game, at: u64, shape: str, field: str) -> str needs { std.Unsafe } { if g.slot(shape, field) is .Some(s) { number_text(at + s.at, s) } else { "0" } }
+
+/// FItemStatInfo::GetItemStatModifier for one of an item's qualities: 2 is how much wear it can take.
+pub fn Game.quality_of(g: Game, item: u64, which: u64) -> f64 needs { std.Unsafe } {
+    let (.Some(info), .Some(own)) = (g.slot(g.class_of(item), "ItemStatInfos"), g.slot(g.class_of(item), "ItemStatValues")) else { return 0.0 }
+    let at = item + info.at + which * info.size
+    let base = (if g.inside(at, info.of, "bDisplayAsPercent") == "true" || g.inside(at, info.of, "bCalculateAsPercent") == "true" { 1.0 } else { 0.0 }) + (std.num.parse_f64(g.inside(at, info.of, "InitialValueConstant")) ?? 0.0)
+    let most = std.num.parse_f64(g.inside(at, info.of, "AbsoluteMaxValue")) ?? 0.0
+    let v = base * (std.num.parse_f64(g.inside(at, info.of, "RandomizerRangeMultiplier")) ?? 0.0) * (std.num.parse_f64(g.inside(at, info.of, "StateModifierScale")) ?? 0.0) * get16(item + own.at + which * own.size).to_f64() + base
+    if most != 0.0 && most < v { most } else { v }
+}
+
+/// UPrimalItem::CanStackWithItem: how many of `other` fit on `item`, when a part of it may go; none when they are not alike.
+priv fn Game.fits_on(g: Game, item: u64, other: u64) -> i64 needs { std.Unsafe } {
+    let most = g.most_in_stack(item)
+    if most < 2 || g.class_of(item) != g.class_of(other) || g.is_broken(item) || g.is_broken(other) { return 0 }
+    if g.flag(item, "bIsBlueprint") || g.flag(other, "bIsBlueprint") || g.value_in(item, "CustomItemID") != g.value_in(other, "CustomItemID") { return 0 }
+    std.num.max(most - g.whole(item, "ItemQuantity"), 0)
+}
+
+/// UPrimalInventoryComponent::GetItemOfTemplate among what is carried: things on the hotbar first when `slots_first`.
+priv fn Game.item_of_kind(g: Game, inventory: u64, kind: str, exact: bool, blueprint: bool, with_room: bool, beside: u64, slots_first: bool) -> u64 needs { std.Unsafe } {
+    let items = g.list(inventory, "InventoryItems")
+    for turn in 0..2 {
+        if turn == 0 && !slots_first { continue }
+        for item in items {
+            if turn == 0 && g.whole(item, "SlotIndex") < 0 { continue }
+            let own = g.class_of(item)
+            if exact && !g.flag(item, "bOverrideExactClassCraftingRequirement") { if own != kind { continue } } else if !g.is_kind_of(own, kind) { continue }
+            if g.flag(item, "bIsBlueprint") != blueprint { continue }
+            if with_room && g.most_in_stack(item) <= g.whole(item, "ItemQuantity") { continue }
+            if beside != 0 && g.fits_on(item, beside) == 0 { continue }
+            return item
+        }
+    }
+    0
+}
+
+/// UPrimalItem::SetQuantity.
+priv fn Game.set_quantity(mut g: Game, item: u64, count: i64) needs { std.Unsafe } {
+    if g.whole(item, "ItemQuantity") == count { return }
+    g.set(item, "ItemQuantity", "$count")
+    g.set(item, "UploadEarliestValidTime", "${g.time}")
+}
+
+/// UPrimalItem::IncrementItemQuantity. What was really added, or taken as a negative number.
+pub fn Game.change_quantity(mut g: Game, item: u64, amount: i64, used: bool, crafted: bool) -> i64 needs { std.Unsafe } {
+    let inventory = g.holding(item)
+    let has = g.whole(item, "ItemQuantity")
+    if g.owner_of(inventory) == 0 || amount == 0 { return 0 }
+    if amount > 0 {
+        let room = g.most_in_stack(item) - has
+        if room <= 0 { return 0 }
+        let added = std.num.min(room, amount)
+        g.set_quantity(item, has + added)
+        return added
+    }
+    if has < 1 { return 0 }
+    let taken = std.num.max(0 - has, amount)
+    g.set_quantity(item, has + taken)
+    if has + taken > 0 { return taken }
+    let slot = g.whole(item, "SlotIndex")
+    if (used || crafted) && g.get_pointer(item, "ItemSkinTemplate") != 0 { g.note_unknown("what becomes of the skin on an item that is used up") }
+    let kind = g.class_of(item)
+    let _ = g.take_out(inventory, item, crafted)
+    if used && slot >= 0 { g.refill_slot(inventory, slot, kind) }
+    taken
+}
+
+/// UPrimalInventoryComponent::ServerSplitItemStack: so many go on a stack of their own. An inventory with no room for
+/// another stack loses them, as the game's own does.
+pub fn Game.split(mut g: Game, inventory: u64, id: u64, asked: i64) needs { std.Unsafe } {
+    let from = g.item_numbered(inventory, id, false)
+    if from == 0 || g.whole(from, "ItemQuantity") < 2 || asked < 0 { return }
+    let amount = if asked == 0 { rounded(g.whole(from, "ItemQuantity").to_f64() * 0.5) } else { asked }
+    if g.change_quantity(from, 0 - amount, false, false) != 0 - amount { return }
+    let part = g.item_from(g.item_text(from))
+    g.set(part, "ItemQuantity", "$amount")
+    g.number_item(part)
+    g.set(part, "CreationTime", "${g.time}")
+    let life = g.real(part, "LastSpoilingTime")
+    if g.real(part, "SpoilingTime") > 0.0 && !g.flag(part, "bIsBlueprint") {
+        let times = g.real(g.game_mode, "GlobalSpoilingTimeMultiplier")
+        g.set(part, "SpoilingTime", "${g.real(g.default_of(g.class_of(part)), "SpoilingTime") * (if times > 0.0 { times } else { 1.0 })}")
+        g.set_spoiling(part, g.time, (g.real(part, "NextSpoilingTime") - g.time) / life, 0)
+    }
+    let _ = g.put_in(inventory, part, false, false)
+}
+
+/// UPrimalInventoryComponent::CheckReplenishSlotIndex: the next one of its kind takes the hotbar place.
+priv fn Game.refill_slot(mut g: Game, inventory: u64, slot: i64, kind: str) needs { std.Unsafe } {
+    if !g.is_a(g.owner_of(inventory), "ShooterCharacter") { return }
+    let slots = g.list(inventory, "ItemSlots")
+    if slot >= slots.len().to_i64() || slots[slot.to_u64()] != 0 { return }
+    for item in g.list(inventory, "InventoryItems") {
+        if g.whole(item, "SlotIndex") >= 0 || !g.is_a(item, kind) || g.flag(item, "bIsBlueprint") { continue }
+        slots[slot.to_u64()] = item
+        g.set_list(inventory, "ItemSlots", slots)
+        g.set(item, "SlotIndex", "$slot")
+        return
+    }
+}
+
+/// UPrimalItem::RemoveItemFromInventory: out of the lists it is in, and gone. A worn saddle with a platform's buildings
+/// on it stays.
+pub fn Game.take_out(mut g: Game, inventory: u64, item: u64, force: bool) -> bool needs { std.Unsafe } {
+    if !force && !g.can_drop(item) { return false }
+    for field in ["InventoryItems", "EquippedItems", "CraftingItems"] { g.set_list(inventory, field, [i for i in g.list(inventory, field) if i != item]) }
+    g.set_list(inventory, "ItemSlots", [if i == item { 0 } else { i } for i in g.list(inventory, "ItemSlots")])
+    g.forget(item)
+    true
+}
+
+/// UPrimalInventoryComponent::AllowAddInventoryItem, asked without a number of its own.
+priv fn Game.may_take_in(mut g: Game, inventory: u64, item: u64) -> bool needs { std.Unsafe } {
+    if g.whole(inventory, "AbsoluteMaxInventoryItems") <= g.list(inventory, "InventoryItems").len().to_i64() { return false }
+    if g.count_in(inventory, "MaxItemTemplateQuantities") > 0 { g.note_unknown("an inventory's own limit for one kind of item") }
+    if g.flag(item, "bUseBPAllowAddToInventory") { g.note_unknown("the item's own rule for where it may go") }
+    true
+}
+
+/// How many entries a list of anything has.
+priv fn Game.count_in(g: Game, object: u64, field: str) -> u64 needs { std.Unsafe } { if g.slot(g.class_of(object), field) is .Some(s) { get32(object + s.at + 8).to_u64() } else { 0 } }
+
+/// UPrimalItem::AddToInventory.
+priv fn Game.file_in(mut g: Game, inventory: u64, item: u64, worn: bool) -> bool needs { std.Unsafe } {
+    if g.whole(inventory, "AbsoluteMaxInventoryItems") <= g.list(inventory, "InventoryItems").len().to_i64() { return false }
+    g.add_to(inventory, item, worn)
+    if g.real(item, "UploadEarliestValidTime") == 0.0 { g.set(item, "UploadEarliestValidTime", "${g.time}") }
+    let life = g.real(item, "SpoilingTime")
+    if life > 0.0 { g.set_spoiling(item, g.time, (g.real(item, "NextSpoilingTime") - g.time) / life, inventory) }
+    let owner = g.owner_of(inventory)
+    if g.is_a(owner, "ShooterCharacter") && g.slot(g.class_of(item), "LastOwnerPlayer") is .Some(s) { g.put_weak(item + s.at, owner) }
+    true
+}
+
+/// UPrimalItem::RecalcSpoilingTime: `left` is the share of its life it has left.
+pub fn Game.set_spoiling(mut g: Game, item: u64, now: f64, left: f64, inventory: u64) needs { std.Unsafe } {
+    let life = g.real(item, "SpoilingTime") * g.keeping(inventory, item)
+    g.set(item, "LastSpoilingTime", "$life")
+    g.set(item, "NextSpoilingTime", "${now + life * left}")
+}
+
+/// UPrimalInventoryComponent::GetSpoilingTimeMultiplier: how many times longer it keeps in there.
+priv fn Game.keeping(mut g: Game, inventory: u64, item: u64) -> f64 needs { std.Unsafe } {
+    let count = g.count_in(inventory, "ItemSpoilingTimeMultipliers")
+    let times = 1.0f64
+    if inventory == 0 || count == 0 { return times }
+    if g.is_a(g.owner_of(inventory), "PrimalStructureItemContainer") { g.note_unknown("whether this station keeps food longer now") }
+    if g.slot(g.class_of(inventory), "ItemSpoilingTimeMultipliers") is .Some(s) {
+        for i in 0..count {
+            let at = get64(inventory + s.at) + i * 16
+            if g.is_a(item, g.class_named(get64(at))) { times = times * std.f32.from_bits(get32(at + 8)).to_f64() }
+        }
+    }
+    times
+}
+
+/// UPrimalInventoryComponent::AddItem: `item` is new and nobody's. It goes on a stack of its kind when `stack`, else by
+/// itself. The item that now holds it.
+pub fn Game.put_in(mut g: Game, inventory: u64, item: u64, worn: bool, stack: bool) -> u64 needs { std.Unsafe } {
+    if item == 0 || !g.flag(inventory, if worn { "bCanEquipItems" } else { "bCanInventoryItems" }) { return 0 }
+    g.set(item, "ExpirationTimeUTC", "0")
+    if !worn && !g.may_take_in(inventory, item) { g.forget(item); return 0 }
+    if g.get_pointer(item, "PreservingItemClass") != 0 { g.note_unknown("what this item keeps from spoiling") }
+    let kind = g.class_of(item)
+    let may_stack = g.flag(inventory, "bAllowItemStacking") || g.list(inventory, "ForceAllowItemStackings").contains(g.get_class(item))
+    if worn || !stack || !may_stack || g.most_in_stack(item) < 2 { return if g.file_in(inventory, item, worn) { item } else { g.forget(item); 0 } }
+    let (_, last) = g.change_kind(inventory, kind, g.whole(item, "ItemQuantity"), Taking { blueprint: g.flag(item, "bIsBlueprint"), item })
+    if g.holding(item) == 0 { g.forget(item) }
+    last
+}
+
+priv fn Game.get_class(g: Game, object: u64) -> u64 needs { std.Unsafe } { get64(object + OBJECT_CLASS) }
+
+pub struct Taking {
+    pub blueprint: bool = false
+    /// The item to take from, or the one more are made like.
+    pub item: u64 = 0
+    pub exact: bool = true
+    pub crafted: bool = false
+    pub used: bool = false
+    pub not_past_most: bool = false
+}
+
+/// UPrimalInventoryComponent::IncrementItemTemplateQuantity: gives or takes a number of one kind. What is left undone, and
+/// the item it ended on.
+pub fn Game.change_kind(mut g: Game, inventory: u64, kind: str, amount: i64, how: Taking) -> (i64, u64) needs { std.Unsafe } {
+    let left = amount
+    let last = how.item
+    while left < 0 {
+        let item = if how.item != 0 { how.item } else { g.item_of_kind(inventory, kind, how.exact, how.blueprint, false, 0, true) }
+        if item == 0 || g.whole(item, "ItemQuantity") < 1 { break }
+        last = item
+        if how.crafted && (g.flag(item, "bOverrideCraftingConsumption") || g.real(item, "CraftingConsumesDurability") != 0.0) { g.note_unknown("an item that is worn down by crafting"); break }
+        let done = g.change_quantity(item, left, how.used, how.crafted)
+        if done == 0 { break }
+        left -= done
+    }
+    while left > 0 {
+        let item = if how.blueprint { 0 } else { g.item_of_kind(inventory, kind, true, false, true, how.item, true) }
+        if item == 0 {
+            if how.not_past_most && g.is_full(inventory) { break }
+            item = if how.item == 0 { g.new_item(inventory, kind, NewItem { stack: false }) } else {
+                let made = g.item_from(g.item_text(how.item))
+                g.put_in(inventory, made, false, false)
+            }
+            if item == 0 { break }
+            g.set(item, "bIsBlueprint", if how.blueprint { "true" } else { "false" })
+            g.set(item, "ItemQuantity", "0")
+        }
+        let done = g.change_quantity(item, left, false, false)
+        if done == 0 { break }
+        left -= done
+        last = item
+    }
+    (left, last)
+}
+
+/// UPrimalInventoryComponent::IsAtMaxInventoryItems.
+pub fn Game.is_full(g: Game, inventory: u64) -> bool needs { std.Unsafe } {
+    let most = g.whole(inventory, "MaxInventoryItems")
+    let has = g.list(inventory, "InventoryItems").len().to_i64()
+    (most > 0 && has >= most) || has >= g.whole(inventory, "AbsoluteMaxInventoryItems")
+}
+
+pub struct NewItem {
+    pub quantity: i64 = 0
+    pub worn: bool = false
+    pub stack: bool = true
+    pub quality: f64 = 0.0
+    pub no_blueprint: bool = false
+    pub force_blueprint: bool = false
+    /// Written down by a case, with nothing left to luck.
+    pub plain: bool = false
+}
+
+/// UPrimalItem::AddNewItem with UPrimalItem::InitNewItem.
+pub fn Game.new_item(mut g: Game, inventory: u64, kind: str, how: NewItem) -> u64 needs { std.Unsafe } {
+    let item = g.make(kind, "${kind}_${g.objects.len()}", 0)
+    g.number_item(item)
+    let most = g.whole(item, "BlueprintAllowMaxCraftings")
+    if most > 0 { g.set(item, "CustomItemID", "${most - 1}") }
+    if g.flag(item, "bUseItemStats") && !how.plain { g.note_unknown("the luck of a new ${kind}'s quality") }
+    if g.flag(item, "bUseItemColors") && !how.plain && (g.get_pointer(item, "RandomColorSet") != 0 || g.flag(item, "bUseBPInitItemColors")) { g.note_unknown("the luck of a new ${kind}'s colours") }
+    if g.flag(item, "bCanBeBlueprint") && !g.flag(item, "bIsBlueprint") && g.real(item, "RandomChanceToBeBlueprint") > 0.0 && !how.no_blueprint { g.note_unknown("whether a new $kind is a blueprint") }
+    if g.get_pointer(item, "WeaponTemplate") != 0 && g.flag(item, "bNewWeaponAutoFillClipAmmo") && !how.plain { g.note_unknown("the shots a new $kind comes with") }
+    if g.flag(item, "bUseItemDurability") { g.set(item, "ItemDurability", if g.real(item, "NewItemDurabilityOverride") < 0.0 { "${g.quality_of(item, 2)}" } else { g.value_in(item, "NewItemDurabilityOverride") }) }
+    if how.no_blueprint { g.set(item, "bIsBlueprint", "false") } else if how.force_blueprint && g.flag(item, "bCanBeBlueprint") { g.set(item, "bIsBlueprint", "true") }
+    if how.quantity > 0 { g.set(item, "ItemQuantity", "${how.quantity}") }
+    g.set(item, "CreationTime", "${g.time}")
+    g.set(item, "LastAutoDurabilityDecreaseTime", "${g.time}")
+    let spoils = g.real(item, "SpoilingTime")
+    if spoils > 0.0 && !g.flag(item, "bIsBlueprint") {
+        g.set(item, "LastSpoilingTime", "$spoils")
+        g.set(item, "NextSpoilingTime", "${g.time + spoils}")
+    }
+    if inventory == 0 { item } else { g.put_in(inventory, item, how.worn, how.stack) }
+}
+
+/// What a recipe asks for of its line `i`, as UPrimalItem::InitializeItem works it out: a whole number, one at least.
+pub fn Game.cost_of(mut g: Game, item: u64, i: i64) -> i64 needs { std.Unsafe } {
+    let recipe = g.recipe_of(item)
+    if i < 0 || i >= recipe.len().to_i64() { return -1 }
+    if g.real(item, "ItemRating") > 0.0 { g.note_unknown("what a recipe of this quality costs") }
+    let inventory = g.holding(item)
+    let times = if inventory == 0 { 1.0 } else { g.real(inventory, "DefaultCraftingRequirementsMultiplier") }
+    std.num.max(rounded(recipe[i.to_u64()].1 * times), 1)
+}
+
+/// BaseCraftingResourceRequirements: each thing asked for and how many.
+priv fn Game.recipe_of(g: Game, item: u64) -> Vec<(str, f64)> needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(item), "BaseCraftingResourceRequirements") else { return [] }
+    let out: Vec<(str, f64)> = []
+    for i in 0..get32(item + s.at + 8).to_u64() {
+        let at = get64(item + s.at) + i * 0x18
+        out.push((g.class_named(get64(at + 8)), std.f32.from_bits(get32(at)).to_f64()))
+    }
+    out
+}
+
+/// UPrimalInventoryComponent::FindItem.
+pub fn Game.item_numbered(g: Game, inventory: u64, id: u64, worn_too: bool) -> u64 needs { std.Unsafe } {
+    for item in g.list(inventory, "InventoryItems") { if get64(item + ITEM_ID) == id { return item } }
+    if worn_too { for item in g.list(inventory, "EquippedItems") { if get64(item + ITEM_ID) == id { return item } } }
+    0
+}
+
+pub const ITEM_ID: u64 = 0x254
+
+/// UPrimalInventoryComponent::GetItemTemplateQuantity.
+pub fn Game.count_of_kind(g: Game, inventory: u64, kind: str, but: u64, no_blueprints: bool, exact: bool) -> i64 needs { std.Unsafe } {
+    let sum = 0i64
+    for item in g.list(inventory, "InventoryItems") {
+        let own = g.class_of(item)
+        let alike = if exact && !g.flag(item, "bOverrideExactClassCraftingRequirement") { own == kind } else { g.is_kind_of(own, kind) }
+        if alike && item != but && !(no_blueprints && g.flag(item, "bIsBlueprint")) { sum += g.whole(item, "ItemQuantity") }
+    }
+    sum
+}
+
+/// UPrimalInventoryComponent::RemoteInventoryAllowViewing, for a player beside something of their own tribe's.
+pub fn Game.may_open(mut g: Game, inventory: u64, controller: u64) -> bool needs { std.Unsafe } {
+    let owner = g.owner_of(inventory)
+    let body = g.get_pointer(controller, "Pawn")
+    if owner == 0 || body == 0 || !g.flag(inventory, "bAllowRemoteInventory") { return false }
+    if !g.flag(inventory, "bCanInventoryItems") && !g.flag(inventory, "bCanEquipItems") { return false }
+    if owner == body { return true }
+    if g.flag(inventory, "bRemoteInventoryOnlyAllowSelf") { return false }
+    if g.value_in(owner, "TargetingTeam") != g.value_in(controller, "TargetingTeam") { g.note_unknown("whether someone else's may be opened"); return false }
+    let root = g.get_pointer(body, "RootComponent")
+    if root != 0 && g.distance(owner, root + 0xe0) <= g.real(inventory, "MaxRemoteInventoryViewingDistance") { return true }
+    // farther off it depends on how wide the thing is
+    g.note_unknown("whether something this far off may be opened")
+    false
+}
+
+/// AShooterPlayerController::ServerTransferToRemoteInventory_Implementation and its twin for the way back.
+pub fn Game.move_item(mut g: Game, controller: u64, other: u64, id: u64, asked: i64, taking: bool) needs { std.Unsafe } {
+    let mine = g.get_pointer(g.get_pointer(controller, "Pawn"), "MyInventoryComponent")
+    if other == 0 || mine == 0 { return }
+    let (from, to) = if taking { (other, mine) } else { (mine, other) }
+    let item = g.item_numbered(from, id, !taking)
+    if item == 0 || !g.can_drop(item) || !g.may_open(other, controller) { return }
+    if !g.flag(other, if taking { "bRemoteInventoryAllowRemoveItems" } else { "bRemoteInventoryAllowAddItems" }) { return }
+    if g.flag(other, if taking { "bBPForceCustomRemoteInventoryAllowRemoveItems" } else { "bBPForceCustomRemoteInventoryAllowAddItems" }) { g.note_unknown("the station's own rule for what may be put in or taken out") }
+    if !taking && g.count_in(other, "RemoteAddItemOnlyAllowItemClasses") > 0 && !g.kind_listed(other, "RemoteAddItemOnlyAllowItemClasses", item) { return }
+    if !taking && g.kind_listed(other, "RemoteAddItemPreventItemClasses", item) { return }
+    if g.is_full(to) && g.item_of_kind(to, g.class_of(item), true, false, true, item, false) == 0 { return }
+    if g.real(to, "MaxInventoryWeight") > 0.0 { g.note_unknown("what an inventory with a weight limit can still take") }
+    let has = g.whole(item, "ItemQuantity")
+    let count = std.num.max(std.num.min(if asked == 0 { has } else { asked }, has), 1)
+    let kept = g.item_text(item)
+    let blueprint = g.flag(item, "bIsBlueprint")
+    let (left, _) = g.change_kind(from, g.class_of(item), 0 - count, Taking { blueprint, item })
+    let moved = count + left
+    if moved < 1 { return }
+    let made = g.item_from(kept)
+    g.set(made, "ItemQuantity", "$moved")
+    // what stays behind keeps the number, so what goes is given a new one
+    if moved < has { g.number_item(made) }
+    let _ = g.put_in(to, made, false, true)
+}
+
+priv fn Game.kind_listed(g: Game, inventory: u64, field: str, item: u64) -> bool needs { std.Unsafe } {
+    for k in g.list(inventory, field) { if g.is_a(item, g.class_named(k)) { return true } }
+    false
+}
+
+/// AShooterPlayerController::ServerCraftItem_Implementation as far as the queue: what the station then makes, and when, is
+/// the game's own affair.
+pub fn Game.ask_craft(mut g: Game, controller: u64, inventory: u64, id: u64) needs { std.Unsafe } {
+    if inventory == 0 || !g.may_open(inventory, controller) { return }
+    let own = g.owner_of(inventory) == g.get_pointer(controller, "Pawn")
+    if !own && !g.flag(inventory, "bAllowRemoteCrafting") { return }
+    let item = g.item_numbered(inventory, id, false)
+    if item == 0 { return }
+    if g.flag(item, "bCheckBPAllowCrafting") { g.note_unknown("the item's own rule for being crafted") }
+    if !g.flag(inventory, "bFreeCraftingMode") {
+        let recipe = g.recipe_of(item)
+        for i in 0..recipe.len() {
+            if g.count_of_kind(inventory, recipe[i].0, 0, true, false) < g.cost_of(item, i.to_i64()) { return }
+        }
+    }
+    let .Some(s) = g.slot(g.class_of(inventory), "ItemCraftQueueEntries") else { return }
+    let list = inventory + s.at
+    let count = get32(list + 8).to_u64()
+    for i in 0..count {
+        let at = get64(list) + i * 0x18
+        if get64(at) == id { put32(at + 8, get32(at + 8) + 1); return }
+    }
+    if count.to_i64() >= g.whole(inventory, "MaxItemCraftQueueEntries") { return }
+    let room = g.heap.take((count + 1) * 0x18)
+    copy_bytes(room, get64(list), count * 0x18)
+    put64(room + count * 0x18, id)
+    put32(room + count * 0x18 + 8, 1)
+    put32(room + count * 0x18 + 0x10, std.f32.to_bits(1.0))
+    put32(room + count * 0x18 + 0x14, std.f32.to_bits(1.0))
+    put64(list, room)
+    put32(list + 8, (count + 1).to_u32())
+    put32(list + 12, (count + 1).to_u32())
+}
+
+/// AShooterPlayerController::ServerMultiUse_Implementation on a building: APrimalStructure::TryMultiUse, for the two uses
+/// that take it away.
+pub fn Game.use_building(mut g: Game, controller: u64, building: u64, use_: i64) needs { std.Unsafe } {
+    let mine = g.get_pointer(g.get_pointer(controller, "Pawn"), "MyInventoryComponent")
+    if !g.is_a(building, "PrimalStructure") || (use_ != 201 && use_ != 203) { g.note_unknown("use $use_ of ${g.class_of(building)}"); return }
+    if mine == 0 || g.value_in(building, "TargetingTeam") != g.value_in(controller, "TargetingTeam") { return }
+    let holds = g.get_pointer(building, "MyInventoryComponent")
+    if use_ == 203 {
+        // APrimalStructure::CanPickupStructureFromRecentPlacement, then PickupStructure
+        let soon = g.flag(building, "bAllowPickingUpStructureAfterPlacement") && g.real(building, "PickupAllowedBeforeNetworkTime") > g.time
+        if soon && g.real(building, "Health") / g.real(building, "MaxHealth") < 0.9999 { g.note_unknown("whether something damaged may be picked up") }
+        let gives = g.get_pointer(building, "PickupGivesItem")
+        let once = soon && gives == 0
+        if once { gives = g.get_pointer(building, "ConsumesPrimalItem") }
+        if gives == 0 || g.is_full(mine) { return }
+        // what is inside is not looked at, and goes with it
+        let _ = g.new_item(mine, g.class_named(gives), NewItem { quantity: if once { 1 } else { 0 } })
+        g.destroy(building)
+        return
+    }
+    // APrimalStructure::Demolish: part of what it was made of comes back
+    if g.flag(building, "bDemolished") { return }
+    g.set(building, "bDemolished", "true")
+    let from = g.get_pointer(building, "ConsumesPrimalItem")
+    if from != 0 {
+        let made = g.default_of(g.class_named(from))
+        let recipe = g.recipe_of(made)
+        let most = g.real(building, "MaxHealth")
+        for (kind, base) in recipe {
+            let back = rounded(g.real(building, "DemolishGiveItemCraftingResourcePercentage") / g.real(made, "ItemQuantity") * base * (g.real(building, "Health") / most))
+            let _ = g.change_kind(mine, kind, back, Taking {})
+        }
+    }
+    // APrimalStructureItemContainer::PlayDying: what is inside is left in a bag, by a building that does so
+    if holds != 0 && !g.flag(building, "bDemolishJustDestroy") && g.flag(building, "bDropInventoryOnDestruction") {
+        g.drop_bag(holds, g.time + g.real(building, "DropInventoryOnDestructionLifespan") * g.real(g.game_mode, "UseCorpseLifeSpanMultiplier"))
+    }
+    g.destroy(building)
+}

@@ -1,0 +1,569 @@
+/// The game's own functions, as far as mods call them: each does to the objects in memory what the server's does.
+/// The behaviour is read from the server's decompiled code (`openark pdb server src <name>`), named at each one.
+///
+/// A function nobody wrote an answer for is noted in `Game.unknown`, and the check then refuses to call the mod fine.
+namespace openark_mod_check
+
+/// Objects still alive, by number.
+pub fn Game.alive(g: Game) -> Vec<u64> needs { std.Unsafe } {
+    [o for o in g.objects if o != 0 && get32(o + OBJECT_FLAGS) & (DEAD | 0x10) == 0]
+}
+
+/// Living objects that are, or are made from, `want`.
+pub fn Game.every(g: Game, want: str) -> Vec<u64> needs { std.Unsafe } {
+    let fits: Map<u64, bool> = Map.new()
+    let out: Vec<u64> = []
+    for o in g.alive() {
+        let record = get64(o + OBJECT_CLASS)
+        let fit = if fits.lookup(record) is .Some(f) { f } else { g.is_kind_of(g.class_named(record), want) }
+        fits.insert(record, fit)
+        if fit { out.push(o) }
+    }
+    out
+}
+
+pub fn Game.is_a(g: Game, object: u64, want: str) -> bool needs { std.Unsafe } { object != 0 && g.is_kind_of(g.class_of(object), want) }
+
+/// A field's value as a scene writes it. References to other objects are left out, as a saved form leaves them.
+pub fn Game.text_of(g: Game, at: u64, s: Slot) -> str needs { std.Unsafe } {
+    if s.is_array {
+        let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, ..s.clone() }
+        let size = g.size_known(s)
+        return "[${std.text.join([g.text_of(get64(at) + i * size, one) for i in 0..get32(at + 8).to_u64()], ",")}]"
+    }
+    if s.kind == "Struct" { return "{${std.text.join(g.fields_text(at, s.of, 0), ",")}}" }
+    if s.kind == "Str" { return quote(string_at(at)) }
+    if s.kind == "Name" { return quote(g.name_at(at)) }
+    if s.kind == "Object" || s.kind == "Class" {
+        let to = get64(at)
+        let name = g.class_named(to)
+        return if name.is_empty() { "0" } else { "'${g.paths.lookup(name) ?? "/Script/ShooterGame.$name"}'" }
+    }
+    number_text(at, s)
+}
+
+/// Bytes between two elements of a list, for a kind already laid out.
+pub fn Game.size_known(g: Game, s: Slot) -> u64 {
+    if s.kind == "Struct" { return g.struct_size(s.of) }
+    if s.kind == "Byte" || s.kind == "Bool" || s.kind == "Int8" { return 1 }
+    if s.kind == "Int16" || s.kind == "UInt16" { return 2 }
+    if s.kind == "Int" || s.kind == "UInt32" || s.kind == "Float" { return 4 }
+    if s.kind == "Str" || s.kind == "Interface" || s.kind == "Delegate" || s.kind == "MulticastDelegate" { return 16 }
+    if s.kind.starts_with("Asset") || s.kind == "LazyObject" { return 0x20 }
+    8
+}
+
+/// `Field=value` for each field of a struct or class that carries every one of `flags`.
+pub fn Game.fields_text(g: Game, at: u64, shape: str, flags: u64) -> Vec<str> needs { std.Unsafe } {
+    let out: Vec<str> = []
+    for s in g.all_slots(shape) {
+        if s.flags & flags != flags { continue }
+        for i in 0..s.dim {
+            let text = g.text_of(at + s.at + i * s.size, s)
+            out.push(if i == 0 { "${s.name}=$text" } else { "${s.name}[$i]=$text" })
+        }
+    }
+    out
+}
+
+pub fn number_text(at: u64, s: Slot) -> str needs { std.Unsafe } {
+    if s.kind == "Bool" { return if get8(at) & s.mask != 0 { "true" } else { "false" } }
+    if s.kind == "Float" { return "${std.f32.from_bits(get32(at))}" }
+    if s.kind == "Double" { return "${std.f64.from_bits(get64(at))}" }
+    let n = if s.kind == "Byte" || s.kind == "Int8" { get8(at).to_u64() } else if s.kind == "Int16" || s.kind == "UInt16" { get16(at).to_u64() } else if s.kind == "Int" || s.kind == "UInt32" { get32(at).to_u64() } else { get64(at) }
+    let limit = match s.kind { "Int16" => 0x8000u64, "Int" => 0x8000_0000u64, "Int64" => 0x8000_0000_0000_0000u64, _ => 0u64 }
+    if limit > 0 && n >= limit { return "-${if s.kind == "Int64" { std.u64.MAX - n + 1 } else { limit * 2 - n }}" }
+    "$n"
+}
+
+/// Writes `{Field=value,...}` onto an object or struct.
+pub fn Game.put_fields(mut g: Game, at: u64, shape: str, text: str) needs { std.Unsafe } {
+    let none: Map<u64, u64> = Map.new()
+    let r = Reader.new(text)
+    g.put_text(at, Slot { name: "", kind: "Struct", of: shape.clone(), is_array: false, dim: 1, flags: 0, at: 0, size: 0, mask: 0 }, mut r, none)
+}
+
+/// A number or a yes-or-no written as text onto a field, by the field's own record. The answer is whether it was one.
+pub fn Game.put_number(mut g: Game, field: u64, at: u64, text: str) -> bool needs { std.Unsafe } {
+    let kind = g.class_named(get64(field + OBJECT_CLASS))
+    if kind == "BoolProperty" {
+        let word = lower(text)
+        if word != "true" && word != "false" && word != "1" && word != "0" { return false }
+        let mask = get8(field + 0x72)
+        let to = at + get8(field + 0x71).to_u64()
+        put8(to, if word == "true" || word == "1" { get8(to) | mask } else { get8(to) & (mask ^ 0xff) })
+        return true
+    }
+    let number = std.num.parse_f64(text) catch { std.Malformed { .. } => return false }
+    if kind == "FloatProperty" { put32(at, std.f32.to_bits(number.to_f32())) } else if kind == "DoubleProperty" { put64(at, std.f64.to_bits(number)) } else if kind == "IntProperty" { put32(at, (number.to_i64() & 0xffff_ffff).to_u32()) } else if kind == "ByteProperty" { put8(at, (number.to_i64() & 0xff).to_u8()) } else { g.note_unknown("how a $kind is read from text"); return false }
+    true
+}
+
+/// A call's parameters: where each lies in the block the caller filled.
+struct Call { priv key: str, priv block: u64 }
+
+priv fn Game.param(g: Game, c: Call, name: str) -> u64 { if g.slot(c.key, name) is .Some(s) { c.block + s.at } else { c.block } }
+
+priv fn Game.told(g: Game, c: Call, name: str) -> bool needs { std.Unsafe } { if g.slot(c.key, name) is .Some(s) { get8(c.block + s.at) != 0 } else { false } }
+priv fn Game.number_told(g: Game, c: Call, name: str) -> i64 needs { std.Unsafe } { if g.slot(c.key, name) is .Some(s) { std.num.parse_i64(number_text(c.block + s.at, s)) ?? 0 } else { 0 } }
+
+/// `UObject::ProcessEvent`: runs `function` on `object` with the parameters at `block`.
+pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std.Unsafe } {
+    let key = g.class_named(function)
+    let dot = key.find(".") ?? 0
+    let name = key[dot + 1..key.len()].clone()
+    let c = Call { key: key.clone(), block }
+    let _ = g.called.insert(key.clone())
+    if name == "GetDinoData" {
+        g.save_dino(object, g.param(c, "OutDinoData"))
+    } else if name == "SpawnFromDinoDataEx" {
+        g.spawn_saved_dino(c)
+    } else if name == "SetTurretMode" {
+        let on = g.told(c, "enabled")
+        put8(g.param(c, "ReturnValue"), if g.stand_as_turret(object, on) { 1 } else { 0 })
+    } else if name == "K2_DestroyActor" {
+        g.destroy(object)
+    } else if name == "CanDrop" {
+        put8(g.param(c, "ReturnValue"), if g.can_drop(object) { 1 } else { 0 })
+    } else if name == "GetItemBytes" {
+        let text = g.item_text(object)
+        g.put_bytes(g.param(c, "Bytes"), text)
+    } else if name == "CreateFromBytes" {
+        put64(g.param(c, "ReturnValue"), g.item_from(bytes_text(g.param(c, "Bytes"))))
+    } else if name == "AddItemObjectEx" {
+        // UPrimalInventoryComponent::AddItemObjectEx: a new item with a new number, made from the given one's saved form
+        let given = get64(g.param(c, "anItem"))
+        let made = 0u64
+        if given != 0 {
+            made = g.item_from(g.item_text(given))
+            g.number_item(made)
+            g.add_to(object, made, get8(g.param(c, "bEquipItem")) != 0)
+        }
+        put64(g.param(c, "ReturnValue"), made)
+    } else if name == "BPDropInventoryDeposit" {
+        g.drop_bag(object, std.f64.from_bits(get64(g.param(c, "DestroyAtTime"))))
+    } else if name == "FindNearbyCharactersOfClass" {
+        // UVictoryCore::FindNearbyCharactersOfClass
+        let kind = g.class_named(get64(g.param(c, "CharacterClass")))
+        let at = g.param(c, "AtLoc")
+        let radius = std.f32.from_bits(get32(g.param(c, "Radius"))).to_f64()
+        let near: Vec<u64> = [o for o in g.every(if kind.is_empty() { "PrimalCharacter" } else { kind }) if g.distance(o, at) <= radius]
+        g.put_list(g.param(c, "ReturnValue"), near)
+    } else if name == "BPIncrementItemTemplateQuantity" {
+        let how = Taking { blueprint: g.told(c, "bIsBlueprint"), item: get64(g.param(c, "UseSpecificItem")), exact: g.told(c, "bRequireExactClassMatch"), crafted: g.told(c, "bIsCraftingResourceConsumption"), used: g.told(c, "bIsFromUseConsumption"), not_past_most: g.told(c, "bDontExceedMaxItems") }
+        let (left, _) = g.change_kind(object, g.class_named(get64(g.param(c, "ItemTemplate"))), g.number_told(c, "amount"), how)
+        put32(g.param(c, "ReturnValue"), (left & 0xffff_ffff).to_u32())
+    } else if name == "GetCraftingResourceRequirement" {
+        put32(g.param(c, "ReturnValue"), (g.cost_of(object, g.number_told(c, "CraftingResourceIndex")) & 0xffff_ffff).to_u32())
+    } else if name == "RemoteInventoryAllowViewing" {
+        put8(g.param(c, "ReturnValue"), if g.may_open(object, get64(g.param(c, "PC"))) { 1 } else { 0 })
+    } else if name == "ServerCraftItem" {
+        g.ask_craft(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")))
+    } else if name == "ServerMultiUse" {
+        g.use_building(object, get64(g.param(c, "ForObject")), g.number_told(c, "useIndex"))
+    } else if name == "ServerTransferToRemoteInventory" || name == "ServerTransferFromRemoteInventory" {
+        g.move_item(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")), g.number_told(c, "requestedQuantity"), name == "ServerTransferFromRemoteInventory")
+    } else if name == "ServerRequestActorItems" || name == "ServerActorCloseRemoteInventory" {
+        // The server sends what is inside, or stops sending it.
+    } else if name == "UpdatedItem" {
+        // UPrimalItem::UpdatedItem: the server only tells players; the rest shows on something worn, or in their own game
+        if g.told(c, "ResetUploadTime") { g.set(object, "UploadEarliestValidTime", "${g.time}") }
+    } else if name == "ServerSendChatMessage" {
+        // Everyone in earshot is sent the line; a chatty player is slowed down. Nothing in the world changes.
+        g.sent.push("chat ${string_at(g.param(c, "ChatMessage"))}")
+    } else if name == "ServerSetSubscribedApp" {
+        // With no saved player behind the controller, as here, the game hands out nothing.
+        g.set(object, "bPreventDefaultCharacterItems", if g.told(c, "bPreventDefaultItems") { "true" } else { "false" })
+    } else if name == "ServerAddAchievementID" {
+        // On spawning the game only remembers it
+        if !g.told(c, "bIsOnSpawn") { g.note_unknown("what an achievement brings") }
+    } else if name == "ServerStartReload" {
+        g.start_load(object)
+    } else if name == "ServerFireProjectile" || name == "ServerFireProjectileEx" {
+        g.shoot_arrow(object, g.param(c, "Origin"), g.param(c, "ShootDir"), name == "ServerFireProjectileEx")
+    } else if name == "ServerNotifyShot" || name == "ServerNotifyShotOrigin" {
+        // each answers only the weapons the other does not
+        if (g.real(object, "OriginCheckDistance") > 0.0) == (name == "ServerNotifyShotOrigin") { g.shoot_bullet(object, get32(g.param(c, "Impacts") + 8).to_u64()) }
+    } else if name == "OnImpact" {
+        g.arrow_lands(object, g.weak_at(g.param(c, "HitResult") + g.place_in_struct("HitResult", "Actor")))
+    } else if name == "ServerRequestInventoryUseItemWithItem" {
+        let inventory = get64(g.param(c, "inventoryComp"))
+        if g.may_open(inventory, object) { g.use_item_on(inventory, get64(g.param(c, "itemID1")), get64(g.param(c, "itemID2"))) }
+    } else if name == "GivePrimalItemWeapon" {
+        g.take_in_hand(object, get64(g.param(c, "aPrimalItem")))
+    } else if name == "UnequipWeapon" {
+        g.put_away(object)
+    } else if name == "K2_SetActorLocation" {
+        let turn = g.get_pointer(object, "RootComponent")
+        put8(g.param(c, "ReturnValue"), if turn != 0 && g.move_to(object, g.param(c, "NewLocation"), g.heap.take(12)) { 1 } else { 0 })
+    } else if name == "GetSocketLocation" {
+        // how a body is posed is not known here: every bone is where the body stands
+        let root = g.get_pointer(get64(object + OBJECT_OUTER), "RootComponent")
+        for k in 0..3 { put32(g.param(c, "ReturnValue") + k * 4, if root == 0 { 0 } else { get32(root + 0xe0 + k * 4) }) }
+    } else if name == "ServerSyncReplicatedValues" {
+        g.send_stats(object)
+    } else if name == "NetSyncMaxStatusValues" {
+        // Everyone is sent both lists; the server itself keeps its own.
+        g.sent.push("$name ${std.text.join(g.fields_text(block, key, 0), ",")}")
+    } else if name == "HurtMe" {
+        g.hurt(object, g.number_told(c, "HowMuch"))
+    } else if name == "NetUpdateBoxName" {
+        g.set_string(object, "BoxName", string_at(g.param(c, "NewName")))
+    } else if name == "ClientRunLocalConsoleCommand" {
+        g.sent.push(string_at(g.param(c, "Command")))
+    } else if name.starts_with("Client") || name == "ForceNetUpdate" {
+        // Runs in the player's own game, or only asks for the next update to be sent.
+        if name != "ForceNetUpdate" { g.sent.push("$name ${std.text.join(g.fields_text(block, key, 0), ",")}") }
+    } else {
+        g.note_unknown("the game's function $key")
+    }
+}
+
+/// `UObject::CallFunctionByNameWithArguments`: the same from one line of text.
+pub fn Game.run_text(mut g: Game, object: u64, line: str) -> bool needs { std.Unsafe } {
+    let .Some((function, block)) = g.read_call(object, line) else { return false }
+    g.run(object, function, block)
+    true
+}
+
+/// The function a line names and its parameters: numbers, words, "text", or @address of an object.
+pub fn Game.read_call(mut g: Game, object: u64, line: str) -> Option<(u64, u64)> needs { std.Unsafe } {
+    let space = line.find(" ") ?? line.len()
+    let name = line[0..space].clone()
+    let function = g.function_named(g.class_of(object), name)
+    if function == 0 { return .None }
+    let key = g.class_named(function)
+    let slots = g.all_slots(key)
+    let block = g.heap.take(0x200)
+    let i = space + 1
+    for s in slots {
+        if s.flags & 0x400 != 0 || i >= line.len() { continue }
+        let word = ""
+        if line.byte(i) == '"' {
+            let from = i + 1
+            i = from
+            while i < line.len() && (line.byte(i) != '"' || line.byte(i - 1) == '\\') { i += 1 }
+            word = line[from..i].clone()
+            i += 2
+        } else {
+            let from = i
+            while i < line.len() && line.byte(i) != ' ' { i += 1 }
+            word = line[from..i].clone()
+            i += 1
+        }
+        if word.starts_with("@") { put64(block + s.at, hex(word[1..word.len()])) } else if s.kind == "Str" { g.put_string(block + s.at, word) } else if s.kind == "Struct" { g.put_fields(block + s.at, s.of, word) } else if s.kind == "Bool" { put8(block + s.at, if word == "0" || word == "false" { 0 } else { 1 }) } else { put_number(block + s.at, s, word) }
+    }
+    .Some((function, block))
+}
+
+/// How far an actor stands from a spot.
+pub fn Game.distance(g: Game, actor: u64, spot: u64) -> f64 needs { std.Unsafe } {
+    let root = g.get_pointer(actor, "RootComponent")
+    if root == 0 { return 1.0e12 }
+    let sum = 0.0f64
+    for k in 0..3 {
+        let d = std.f32.from_bits(get32(root + 0xe0 + k * 4)).to_f64() - std.f32.from_bits(get32(spot + k * 4)).to_f64()
+        sum += d * d
+    }
+    std.f64.sqrt(sum)
+}
+
+priv fn is_above_zero(v: u32) -> bool { v > 0 && v < 0x8000_0000 }
+
+/// What a field holds, as text; a string without its quotes.
+pub fn Game.value_in(g: Game, object: u64, field: str) -> str needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(object), field) else { return "" }
+    if s.kind == "Str" { string_at(object + s.at) } else { g.text_of(object + s.at, s) }
+}
+
+pub fn Game.set_string(mut g: Game, object: u64, field: str, text: str) needs { std.Unsafe } {
+    if g.slot(g.class_of(object), field) is .Some(s) { g.put_string(object + s.at, text) }
+}
+
+/// Where a field lies inside a struct.
+pub fn Game.place_in_struct(mut g: Game, name: str, field: str) -> u64 needs { std.Unsafe } {
+    let i = g.shape_of(name)
+    for s in g.shapes[i].slots { if s.name == field { return s.at } }
+    g.note_unknown("the field $name.$field")
+    0
+}
+
+/// APrimalDinoCharacter::InitDownloadedTamedDino: whose the creature is now, and what the game writes on it as it lands.
+priv fn Game.settle_tamed(mut g: Game, dino: u64, controller: u64, team: u32) needs { std.Unsafe } {
+    let whose = if controller == 0 { "$team" } else { g.value_in(controller, "TargetingTeam") }
+    g.set(dino, "TamingTeamID", whose)
+    g.set(dino, "TargetingTeam", whose)
+    if g.flag(dino, "bIsBaby") {
+        g.set(dino, "LastUpdatedBabyAgeAtTime", "${g.time}")
+        g.set(dino, "LastUpdatedGestationAtTime", "${g.time}")
+    }
+    // UpdateNextAllowedMatingTime: a random wait between the two, the shortest here
+    if g.flag(dino, "bCanHaveBaby") { g.set(dino, "NextAllowedMatingTime", "${g.time + (std.num.parse_f64(g.value_in(dino, "NewFemaleMinTimeBetweenMating")) ?? 0.0)}") }
+    let who = g.get_pointer(controller, "PlayerState")
+    if who != 0 {
+        let .Some(tribe) = g.slot("ShooterPlayerState", "MyTribeData") else { return }
+        let .Some(own) = g.slot("ShooterPlayerState", "MyPlayerDataStruct") else { return }
+        let in_tribe = get32(who + tribe.at + g.place_in_struct("TribeData", "TribeID")) != 0
+        let shared = in_tribe && !is_above_zero(get32(who + tribe.at + g.place_in_struct("TribeData", "TribeGovernment") + g.place_in_struct("TribeGovernment", "TribeGovern_DinoOwnership")))
+        let owner = if shared { "" } else { string_at(who + own.at + g.place_in_struct("PrimalPlayerDataStruct", "PlayerName")) }
+        g.set(dino, "OwningPlayerID", if shared { "0" } else { "${get32(who + own.at)}" })
+        g.set_string(dino, "OwningPlayerName", owner)
+        g.set_string(dino, "TribeName", if !owner.is_empty() { owner } else if in_tribe { string_at(who + tribe.at) } else { g.value_in(who, "PlayerName") })
+    }
+    g.set_string(dino, "PreviousUploadedFromServerName", g.value_in(dino, "LatestUploadedFromServerName"))
+    g.set_string(dino, "UploadedFromServerName", "${g.value_in(dino, "LatestUploadedFromServerName")}\n${g.value_in(dino, "TamedOnServerName")}")
+    g.set(dino, "DinoDownloadedAtTime", "${g.time}")
+}
+
+/// The record of a class's function, looking through its parents.
+pub fn Game.function_named(g: Game, class_name: str, name: str) -> u64 {
+    let c = class_name.clone()
+    for _ in 0..64 {
+        let at = g.record_known("$c.$name")
+        if at != 0 { return at }
+        let .Some(f) = g.class_fields(c) else { return 0 }
+        if f.parent.is_empty() { return 0 }
+        c = f.parent.clone()
+    }
+    0
+}
+
+/// A list of bytes holding text: how a saved form travels.
+priv fn Game.put_bytes(mut g: Game, at: u64, text: str) needs { std.Unsafe } {
+    let data = g.heap.take(text.len() + 8)
+    for i in 0..text.len() { put8(data + i, text.byte(i)) }
+    put64(at, data)
+    put32(at + 8, text.len().to_u32())
+    put32(at + 12, text.len().to_u32())
+}
+
+priv fn bytes_text(at: u64) -> str needs { std.Unsafe } {
+    let out = std.bytes.Bytes.new()
+    for i in 0..get32(at + 8).to_u64() { out.push_byte(get8(get64(at) + i)) }
+    out.to_str() ?? ""
+}
+
+/// UProperty::ShouldSerializeValue in the mode dino data is written in: only fields marked for it are kept.
+priv const KEPT_WITH_DINO: u64 = 0x10_0000_0000_0000
+
+/// APrimalDinoCharacter::GetDinoData: the creature and its parts, each with the fields marked to travel. The parts are
+/// its status and its inventory, and an inventory's lists of items are not marked: a creature travels without them.
+priv fn Game.save_dino(mut g: Game, dino: u64, out: u64) needs { std.Unsafe } {
+    put64(out, get64(dino + OBJECT_CLASS))
+    g.put_bytes(out + 8, g.dino_text(dino))
+    if g.slot(g.class_of(dino), "TamedName") is .Some(s) { g.put_string(out + 0x28, string_at(dino + s.at)) }
+}
+
+/// The form a creature travels in.
+pub fn Game.dino_text(g: Game, dino: u64) -> str needs { std.Unsafe } {
+    let text = "class=${g.class_of(dino)}\n{${std.text.join(g.fields_text(dino, g.class_of(dino), KEPT_WITH_DINO), ",")}}\n"
+    for field in DINO_PARTS {
+        let part = g.get_pointer(dino, field)
+        if part != 0 { text.push("$field=${g.class_of(part)}\n{${std.text.join(g.fields_text(part, g.class_of(part), KEPT_WITH_DINO), ",")}}\n") }
+    }
+    text
+}
+
+priv const DINO_PARTS: [str; 2] = ["MyCharacterStatusComponent", "MyInventoryComponent"]
+
+/// APrimalDinoCharacter::SetTurretMode_Implementation. What SetTurretModeMovementRestrictions does to its speed and its walk
+/// is no field that is looked at, but for the speed.
+priv fn Game.stand_as_turret(mut g: Game, dino: u64, on: bool) -> bool needs { std.Unsafe } {
+    if !g.flag(dino, "bAllowsTurretMode") { return false }
+    if !on { g.note_unknown("how a dino goes on after turret mode"); return false }
+    if g.flag(dino, "bIsBaby") || g.flag(dino, "bIsDead") || g.flag(dino, "bIsSleeping") || g.whole(dino, "TargetingTeam") < 50_000 { return false }
+    g.set(dino, "bIsInTurretMode", "true")
+    if !g.flag(dino, "bAllowRidingInTurretMode") || !g.flag(dino, "bHasRider") { g.set(dino, "ExtraTamedSpeedMultiplier", "0.0") }
+    true
+}
+
+/// APrimalDinoCharacter::SpawnFromDinoDataEx.
+priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
+    let result = g.param(c, "ReturnValue")
+    put64(result, 0)
+    let data = g.param(c, "InDinoData")
+    let class_name = g.class_named(get64(data))
+    if class_name.is_empty() || get64(g.param(c, "InWorld")) == 0 { return }
+    let (dino, twice) = g.place_saved(SavedDino {
+        class_name, text: bytes_text(data + 8), place: place_at(g.param(c, "AtLocation"), g.param(c, "AtRotation")), team: get32(g.param(c, "ForTeam")), tamer: get64(g.param(c, "TamerController"))
+        fresh: get8(g.param(c, "bGenerateNewDinoID")) != 0, begins: get8(g.param(c, "beginPlay")) != 0
+    })
+    if twice { put8(g.param(c, "dupedDino"), 1) }
+    put64(result, dino)
+}
+
+/// A creature that travelled, where it goes and to whom. `fresh` gives it a number of its own.
+pub struct SavedDino { pub class_name: str, pub text: str, pub place: Vec<f64>, pub team: u32, pub tamer: u64, pub fresh: bool, pub begins: bool }
+
+/// The creature in the world again, 0 when it cannot be; and whether that is because it is there already.
+pub fn Game.place_saved(mut g: Game, d: SavedDino) -> (u64, bool) needs { std.Unsafe } {
+    if !g.knows(d.class_name) { return (0, false) }
+    if d.team >= 40_000 && !d.fresh && g.get_pointer(g.get_pointer(d.tamer, "Pawn"), "MyCharacterStatusComponent") == 0 { return (0, false) }
+    let lines = d.text.lines()
+    if lines.len() < 2 { return (0, false) }
+    let dino = g.make(d.class_name, "${d.class_name}_${g.objects.len()}", 0)
+    g.put_fields(dino, d.class_name, lines[1])
+    let i = 2u64
+    while i + 1 < lines.len() {
+        let at = lines[i].find("=") ?? 0
+        let part_class = lines[i][at + 1..lines[i].len()].clone()
+        let part = g.make(part_class, "${part_class}_${g.objects.len()}", dino)
+        g.put_fields(part, part_class, lines[i + 1])
+        g.set_pointer(dino, lines[i][0..at], part)
+        i += 2
+    }
+    // the same creature may not be in the world twice
+    if !d.fresh {
+        for other in g.every("PrimalDinoCharacter") { if other != dino && g.same_numbers(other, dino) { g.destroy(dino); return (0, true) } }
+    }
+    g.put_place(dino, d.place)
+    if d.team != 0 { g.settle_tamed(dino, d.tamer, d.team) }
+    if g.slot(d.class_name, "OriginalCreationTime") is .Some(s) { put64(dino + s.at, std.f64.to_bits(g.time)) }
+    if d.begins { g.begin_creature(dino) }
+    g.settle_creature(dino)
+    g.add_actor(dino)
+    (dino, false)
+}
+
+/// Six numbers: a spot's three, then a turn's three.
+pub fn place_at(spot: u64, turn: u64) -> Vec<f64> needs { std.Unsafe } {
+    [std.f32.from_bits(get32(if k < 3 { spot + k * 4 } else { turn + (k - 3) * 4 })).to_f64() for k in 0..6]
+}
+
+priv fn Game.same_numbers(g: Game, a: u64, b: u64) -> bool needs { std.Unsafe } {
+    for field in ["DinoID1", "DinoID2"] {
+        let (.Some(x), .Some(y)) = (g.slot(g.class_of(a), field), g.slot(g.class_of(b), field)) else { return false }
+        if get32(a + x.at) != get32(b + y.at) { return false }
+    }
+    true
+}
+
+/// The actors of the world's one level.
+pub const LEVEL_ACTORS: u64 = 0x88
+
+pub fn Game.level(g: Game) -> u64 needs { std.Unsafe } { get64(g.world + 0xf8) }
+
+pub fn Game.add_actor(mut g: Game, actor: u64) needs { std.Unsafe } {
+    let list = g.level() + LEVEL_ACTORS
+    let actors: Vec<u64> = [get64(get64(list) + i * 8) for i in 0..get32(list + 8).to_u64()]
+    actors.push(actor)
+    g.put_list(list, actors)
+}
+
+/// UWorld::DestroyActor: the actor, its parts and the items its inventory holds all go.
+pub fn Game.destroy(mut g: Game, actor: u64) needs { std.Unsafe } {
+    if actor == 0 { return }
+    let inventory = g.get_pointer(actor, "MyInventoryComponent")
+    for item in g.list(inventory, "InventoryItems") { g.forget(item) }
+    for item in g.list(inventory, "EquippedItems") { g.forget(item) }
+    for o in g.alive() { if get64(o + OBJECT_OUTER) == actor { g.forget(o) } }
+    g.forget(actor)
+    let list = g.level() + LEVEL_ACTORS
+    for i in 0..get32(list + 8).to_u64() { if get64(get64(list) + i * 8) == actor { put64(get64(list) + i * 8, 0) } }
+}
+
+pub fn Game.forget(mut g: Game, object: u64) needs { std.Unsafe } {
+    if object == 0 { return }
+    put32(object + OBJECT_FLAGS, get32(object + OBJECT_FLAGS) | DEAD)
+    g.objects[get32(object + OBJECT_NUMBER).to_u64()] = 0
+}
+
+/// UPrimalItem::CanDrop, line by line.
+pub fn Game.can_drop(g: Game, item: u64) -> bool needs { std.Unsafe } {
+    if !g.flag(item, "bAllowRemovalFromInventory") { return false }
+    let inventory = g.holding(item)
+    let owner = if inventory == 0 { 0 } else { get64(inventory + OBJECT_OUTER) }
+    let character = owner != 0 && g.is_kind_of(g.class_of(owner), "PrimalCharacter")
+    if g.flag(item, "bOnlyEquipWhenUnconscious") && g.flag(item, "bEquippedItem") && (!character || (!g.flag(owner, "bIsSleeping") && !g.flag(owner, "bIsDead"))) { return false }
+    // an egg in a mission of one player's own stays too: there are no missions here
+    !g.flag(item, "bHideFromInventoryDisplay") && !g.flag(item, "bIsEngram") && !g.flag(item, "bHideFromRemoteInventoryDisplay")
+}
+
+pub fn Game.flag(g: Game, object: u64, field: str) -> bool needs { std.Unsafe } {
+    if g.slot(g.class_of(object), field) is .Some(s) { get8(object + s.at) & s.mask != 0 } else { false }
+}
+
+/// UPrimalItem::GetItemNetInfo: an item's saved form is the fields `FItemNetInfo` has a place for, and no others.
+pub fn Game.item_text(g: Game, item: u64) -> str needs { std.Unsafe } {
+    let class_name = g.class_of(item)
+    let parts: Vec<str> = []
+    for f in g.net_fields() {
+        if g.slot(class_name, f) is .Some(s) { for i in 0..s.dim { parts.push("${s.name}[$i]=${g.text_of(item + s.at + i * s.size, s)}") } }
+    }
+    "$class_name\n{${std.text.join(parts, ",")}}"
+}
+
+priv fn Game.net_fields(g: Game) -> Vec<str> {
+    let out: Vec<str> = []
+    if g.class_fields("ItemNetInfo") is .Some(info) {
+        for f in info.fields {
+            // four go by another name on the item, and being worn is for the inventory to say
+            if f.name == "CustomItemColors" { out.push("CustomColors") } else if f.name == "SteamUserItemID" { out.push("SteamItemUserIDs") } else if f.name != "ItemArchetype" && f.name != "bIsEquipped" && f.name != "SlotIndex" { out.push(f.name.clone()) }
+        }
+    }
+    out.push("SavedDurability")
+    out
+}
+
+/// UPrimalItem::CreateItemFromNetInfo.
+pub fn Game.item_from(mut g: Game, text: str) -> u64 needs { std.Unsafe } {
+    let lines = text.lines()
+    if lines.len() < 2 || !g.knows(lines[0]) { return 0 }
+    let item = g.make(lines[0], "${lines[0]}_${g.objects.len()}", 0)
+    g.put_fields(item, lines[0], lines[1])
+    item
+}
+
+/// UPrimalItem::GenerateItemID.
+pub fn Game.number_item(mut g: Game, item: u64) needs { std.Unsafe } {
+    g.next_item += 1
+    if g.slot(g.class_of(item), "ItemID") is .Some(s) {
+        put32(item + s.at, g.next_item)
+        put32(item + s.at + 4, g.next_item * 7)
+    }
+}
+
+/// UPrimalInventoryComponent::AddItem, for an item that goes in as it is.
+pub fn Game.add_to(mut g: Game, inventory: u64, item: u64, worn: bool) needs { std.Unsafe } {
+    let field = if worn { "EquippedItems" } else { "InventoryItems" }
+    let items = g.list(inventory, field)
+    items.push(item)
+    g.set_list(inventory, field, items)
+    if g.slot(g.class_of(item), "OwnerInventory") is .Some(s) { if s.kind == "WeakObject" { g.put_weak(item + s.at, inventory) } else { put64(item + s.at, inventory) } }
+    if g.slot(g.class_of(item), "bEquippedItem") is .Some(s) { put8(item + s.at, (get8(item + s.at) & (255 - s.mask)) | if worn { s.mask } else { 0 }) }
+}
+
+/// UPrimalInventoryComponent::RemoveItem with nothing dropped: the item is gone.
+pub fn Game.remove_from(mut g: Game, inventory: u64, id1: u32, id2: u32, force: bool, force_worn: bool) -> bool needs { std.Unsafe } {
+    for field in ["InventoryItems", "EquippedItems"] {
+        let items = g.list(inventory, field)
+        for i in 0..items.len() {
+            let item = items[i]
+            if get32(item + 0x254) != id1 || get32(item + 0x258) != id2 { continue }
+            if field == "EquippedItems" && !force && !force_worn { return false }
+            return g.take_out(inventory, item, force)
+        }
+    }
+    false
+}
+
+/// UPrimalInventoryComponent::DropInventoryDeposit as `BPDropInventoryDeposit` calls it: worn items too, all that can be
+/// dropped, into a bag where the owner stands.
+pub fn Game.drop_bag(mut g: Game, inventory: u64, until: f64) needs { std.Unsafe } {
+    let owner = get64(inventory + OBJECT_OUTER)
+    let going: Vec<u64> = []
+    for field in ["EquippedItems", "InventoryItems"] {
+        let stay: Vec<u64> = []
+        for item in g.list(inventory, field) { if g.can_drop(item) { going.push(item) } else { stay.push(item) } }
+        g.set_list(inventory, field, stay)
+    }
+    if going.is_empty() { return }
+    let bag = g.make("PrimalStructureItemContainer", "DeathItemCache_${g.objects.len()}", 0)
+    let holds = g.make("PrimalInventoryComponent", "PrimalInventoryComponent_${g.objects.len()}", bag)
+    g.set_pointer(bag, "MyInventoryComponent", holds)
+    if g.slot("PrimalStructureItemContainer", "DestroyAtTime") is .Some(s) { put64(bag + s.at, std.f64.to_bits(until)) }
+    let root = g.get_pointer(owner, "RootComponent")
+    if root != 0 { g.put_place(bag, place_at(root + 0xe0, g.heap.take(12))) }
+    g.add_actor(bag)
+    for item in going { g.add_to(holds, item, false) }
+}

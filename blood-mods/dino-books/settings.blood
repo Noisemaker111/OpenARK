@@ -1,0 +1,121 @@
+/// `spell-book.json`: what a server's owner may change, read again whenever the file is saved.
+namespace dino_books
+
+/// Off until the owner turns it on.
+@derive(Eq, Show)
+pub struct Settings {
+    pub enabled: bool
+    pub book_name: str
+    pub direction: str
+    pub glyph_scale: f64
+    pub rise_secs: f64
+    pub linger_secs: f64
+    pub engram_class: str
+    pub item_class: str
+    pub engram_level: i64
+    pub engram_points: i64
+    pub rules: Rules
+}
+
+@derive(Eq, Show)
+pub struct Rules {
+    pub cast_cooldown_secs: f64
+    pub capture_range_uu: f64
+    pub release_range_uu: f64
+    /// How many dinos each book carries at once, metal to Tek.
+    pub book_slots: [u64; 3]
+    /// The first discovery of a dino takes between these, longer for a higher level and a bigger body.
+    pub discover_min_secs: f64
+    pub discover_max_secs: f64
+    /// A kind once learned by a survivor or their tribe is learned at once on the next dino of it.
+    pub learn_by_kind: bool
+    /// How long a hit holds a discovery up.
+    pub discover_hit_pause_secs: f64
+    /// Only the survivor's own tames, not the whole tribe's.
+    pub own_dinos_only: bool
+    pub allow_capture_ridden: bool
+    pub allow_capture_babies: bool
+    pub allow_capture_unclaimed: bool
+    pub passive_xp_mult: f64
+    pub passive_hp_mult: f64
+    pub passive_stam_mult: f64
+    pub passive_torpor_mult: f64
+    pub mating_cooldown_ticks_in_book: bool
+    /// One book across every map of the cluster; `false` keeps a separate book per map.
+    pub share_across_cluster: bool
+    pub excluded_classes: Vec<str>
+    pub included_classes: Vec<str>
+}
+
+/// Settings of today's add-on that nothing in it has ever read: they are named when a file changes one.
+priv const UNREAD: [str; 8] = [
+    "capture_delay_secs", "allow_release_boss_arena", "allow_release_caves", "enemy_structure_range_foundations",
+    "keep_buffs", "keep_behavior_toggles", "cast_cost_items", "species_overrides",
+]
+
+priv fn num(v: std.json.Value, key: str, otherwise: f64) -> f64 { if v.get_view(key) is .Some(x) { x.as_f64() ?? otherwise } else { otherwise } }
+priv fn flag(v: std.json.Value, key: str, otherwise: bool) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? otherwise } else { otherwise } }
+priv fn word(v: std.json.Value, key: str, otherwise: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? otherwise } else { otherwise.clone() } }
+priv fn words(v: std.json.Value, key: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if v.get_view(key) is .Some(x) { for i in 0..x.len() { if x.at_view(i) is .Some(one) { out.push(one.as_str() ?? "") } } }
+    out
+}
+priv fn part(v: std.json.Value, key: str) -> std.json.Value {
+    let .Some(x) = v.get_view(key) else { return .Null }
+    x.to_owned()
+}
+
+/// What `text` sets, and the defaults for all it leaves out. A file that is no JSON is the defaults, which are off.
+pub fn read_settings(text: str) -> (Settings, str) {
+    let wrong = ""
+    let all = std.json.Value.parse(if text.trim().is_empty() { "{}" } else { text }) catch { std.json.Bad { .. } => { wrong = "is not JSON; using the defaults (off)"; std.json.Value.Null } }
+    let r = part(all, "rules")
+    let g = part(all, "glyph")
+    let slots: [u64; 3] = [3, 5, 7]
+    if r.get_view("book_slots") is .Some(list) { for i in 0..3u64 { if list.at_view(i) is .Some(n) { slots[i] = n.as_u64() ?? slots[i] } } }
+    for name in UNREAD { if r.get_view(name).is_some() || all.get_view(name).is_some() { wrong = "$wrong ${name} has never done anything;" } }
+    (Settings {
+        enabled: flag(all, "enabled", false),
+        book_name: word(all, "book_name", "Dino Book"),
+        direction: word(g, "direction", "runic_grimoire"),
+        glyph_scale: num(g, "scale", 1.0),
+        rise_secs: num(g, "rise_secs", 1.15),
+        linger_secs: num(g, "linger_secs", 1.35),
+        engram_class: word(all, "engram_class", "EngramEntry_SpellBook_C"),
+        item_class: word(all, "item_class", "PrimalItem_SpellBook_C"),
+        engram_level: num(all, "engram_level", 15.0).to_i64(),
+        engram_points: num(all, "engram_points", 8.0).to_i64(),
+        rules: Rules {
+            cast_cooldown_secs: num(r, "cast_cooldown_secs", 1.5),
+            capture_range_uu: num(r, "capture_range_uu", 2400.0),
+            release_range_uu: num(r, "release_range_uu", 2800.0),
+            book_slots: slots,
+            discover_min_secs: num(r, "discover_min_secs", 2.0),
+            discover_max_secs: num(r, "discover_max_secs", 12.0),
+            learn_by_kind: flag(r, "learn_by_kind", true),
+            discover_hit_pause_secs: num(r, "discover_hit_pause_secs", 0.6),
+            own_dinos_only: flag(r, "own_dinos_only", false),
+            allow_capture_ridden: flag(r, "allow_capture_ridden", false),
+            allow_capture_babies: flag(r, "allow_capture_babies", true),
+            allow_capture_unclaimed: flag(r, "allow_capture_unclaimed", false),
+            passive_xp_mult: num(r, "passive_xp_mult", 1.05),
+            passive_hp_mult: num(r, "passive_hp_mult", 1.05),
+            passive_stam_mult: num(r, "passive_stam_mult", 1.05),
+            passive_torpor_mult: num(r, "passive_torpor_mult", 1.05),
+            mating_cooldown_ticks_in_book: flag(r, "mating_cooldown_ticks_in_book", true),
+            share_across_cluster: flag(r, "share_across_cluster", true),
+            excluded_classes: words(r, "excluded_classes"),
+            included_classes: words(r, "included_classes"),
+        },
+    }, wrong)
+}
+
+test "an empty file is off with every default, and a file changes only what it names" {
+    let (s, wrong) = read_settings("")
+    assert !s.enabled && wrong.is_empty() && s.book_name == "Dino Book" && s.rules.book_slots == [3u64, 5u64, 7u64]
+    let (s, _) = read_settings("{\"enabled\":true,\"rules\":{\"book_slots\":[1,2,3],\"own_dinos_only\":true}}")
+    assert s.enabled && s.rules.own_dinos_only && s.rules.book_slots == [1u64, 2u64, 3u64] && s.rules.capture_range_uu == 2400.0
+    let (s, wrong) = read_settings("{oops")
+    assert !s.enabled && !wrong.is_empty()
+}

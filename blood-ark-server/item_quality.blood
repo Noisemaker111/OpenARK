@@ -56,8 +56,18 @@ pub fn item_quality_index(rating: f32) -> u8 {
 }
 
 /// Rolls the stats of a new `kind` at `quality`; `min_random` is the loot entry's `MinRandomQuality`.
-/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10)
 pub fn roll_item(kind: u16, quality: f32, min_random: f32, mut rng: u64) -> ItemRoll {
+    let dice: [f32; 8] = [0.0f32; 8]
+    if quality > 0.0f32 {
+        for stat in 0u8..8u8 { if cooked_item_stat(kind, stat).is_some() { dice[stat.to_u64()] = crate_frand(mut rng) } }
+    }
+    item_from_dice(kind, quality, min_random, dice)
+}
+
+/// The same with `dice` for each stat, uniform in `[0, 1]`.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> ItemRoll {
     let roll = ItemRoll.none()
     if !(quality > 0.0f32) || !item_rolls_quality(kind) { return roll }
     let ones = cooked_unused_ones(kind)
@@ -69,7 +79,7 @@ pub fn roll_item(kind: u16, quality: f32, min_random: f32, mut rng: u64) -> Item
             if (ones & (1u8 << stat)) != 0u8 { roll.stats[at] = 1u16 }
             continue
         }
-        let r = crate_frand(mut rng)
+        let r = dice[at]
         if min_random > 0.0f32 {
             let floor = std.f32.min(min_random, quality) / quality
             r = r * (1.0f32 - floor) + floor

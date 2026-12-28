@@ -115,40 +115,29 @@ pub fn gpu_ehf_init(pp: [u8]) -> GpuEhfState needs { std.sys.Env, std.sys.Fs, Wg
     st
 }
 
-/// Updates `FExponentialHeightFogPS<1>` + `FHeightFogVS` CB0/CB1 from frame uniforms and `inv_vp`.
-/// @derived ShooterGame.exe FExponentialHeightFogShaderParameters::Set, WeatherGlobalOutdoorrFog
-pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs { WgpuFfi, ArkWgpuHost } {
-    if st.pipeline == 0u64 || st.bg == 0u64 || st.cb0 == 0u64 || st.cb1 == 0u64 || uniforms.len() < 272u64 || inv_vp.len() < 16u64 {
-        let _ = ArkWgpuHost.set_ehf_pass(st.pipeline, st.bg, st.vs_vbo, 0u32)
-        return
-    }
-    let dens = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 43u64 * 4u64))
-    let uw = if uniforms.len() >= 384u64 {
-        let u = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 73u64 * 4u64))
+/// The height fog's five constant rows at this frame, in metres; nothing where there is no fog.
+/// @derived FViewUniformShaderParameters ExponentialFogParameters (ShooterGame.pdb)
+pub fn ehf_rows(pp_cfg: [f32], uf: [f32]) -> Option<Vec<f32>> {
+    let dens = uf[43u64]
+    let uw = if uf.len() >= 96u64 {
+        let u = uf[73u64]
         if u < 0.0f32 { 0.0f32 } else if u > 1.0f32 { 1.0f32 } else { u }
     } else { 0.0f32 }
-    let uw_dens = if uniforms.len() >= 384u64 { std.f32.from_bits(std.bytes.load_u32_le(uniforms, 95u64 * 4u64)) } else { 0.0f32 }
+    let uw_dens = if uf.len() >= 96u64 { uf[95u64] } else { 0.0f32 }
     let eff_dens = if uw > 0.01f32 { uw_dens * uw + dens * (1.0f32 - uw) } else { dens }
-    let w_mid = inv_vp[11u64] * 0.5f32 + inv_vp[15u64]
-    let w_abs = if w_mid < 0.0f32 { -w_mid } else { w_mid }
-    if eff_dens <= 0.0001f32 || w_abs <= 0.0f32 {
-        let _ = ArkWgpuHost.set_ehf_pass(st.pipeline, st.bg, st.vs_vbo, 0u32)
-        return
-    }
-    let camx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 32u64 * 4u64))
-    let camy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 33u64 * 4u64))
-    let camz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 34u64 * 4u64))
-    let sx = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 36u64 * 4u64))
-    let sy = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 37u64 * 4u64))
-    let sz = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 38u64 * 4u64))
-    let has_pp = st.pp_cfg.len() >= 48u64
-    let hdr_ae = if has_pp && st.pp_cfg[9u64] > 0.5f32 { st.pp_cfg[9u64] } else { 2.9f32 }
-    let start_m = if uw > 0.01f32 { 0.0f32 } else if has_pp && st.pp_cfg[19u64] > 0.0f32 { st.pp_cfg[19u64] * 0.01f32 } else { 0.0f32 }
+    if eff_dens <= 0.0001f32 { return .None }
+    let camy = uf[33u64]
+    let sx = uf[36u64]
+    let sy = uf[37u64]
+    let sz = uf[38u64]
+    let has_pp = pp_cfg.len() >= 48u64
+    let hdr_ae = if has_pp && pp_cfg[9u64] > 0.5f32 { pp_cfg[9u64] } else { 2.9f32 }
+    let start_m = if uw > 0.01f32 { 0.0f32 } else if has_pp && pp_cfg[19u64] > 0.0f32 { pp_cfg[19u64] * 0.01f32 } else { 0.0f32 }
     let falloff = if uw > 0.01f32 { 0.0001f32 } else { 0.02f32 }
     let cam_h = if camy > 0.0f32 { camy } else { 0.0f32 }
     let sun_max = 0.001f32
     for c in 0u64..3u64 {
-        let v = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (64u64 + c) * 4u64))
+        let v = uf[(64u64 + c)]
         if v > sun_max { sun_max = v }
     }
 
@@ -157,11 +146,11 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
     cb0[1u64] = falloff
     cb0[3u64] = start_m
     for c in 0u64..3u64 {
-        let hc = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (40u64 + c) * 4u64))
-        let sc = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (64u64 + c) * 4u64)) / sun_max
-        let ts = if has_pp && st.pp_cfg[13u64 + c] > 0.05f32 { st.pp_cfg[13u64 + c] } else { 1.0f32 }
-        if uw > 0.01f32 && uniforms.len() >= 384u64 {
-            let uw_c = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (92u64 + c) * 4u64))
+        let hc = uf[(40u64 + c)]
+        let sc = uf[(64u64 + c)] / sun_max
+        let ts = if has_pp && pp_cfg[13u64 + c] > 0.05f32 { pp_cfg[13u64 + c] } else { 1.0f32 }
+        if uw > 0.01f32 && uf.len() >= 96u64 {
+            let uw_c = uf[(92u64 + c)]
             cb0[4u64 + c] = uw_c * 1.80f32
             cb0[12u64 + c] = uw_c * 0.45f32
         } else {
@@ -171,6 +160,25 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
     }
     cb0[8u64] = sx; cb0[9u64] = sz; cb0[10u64] = sy; cb0[11u64] = 1.0f32
     cb0[15u64] = 4.0f32; cb0[16u64] = start_m * 4.0f32
+    .Some(cb0)
+}
+
+/// Updates `FExponentialHeightFogPS<1>` + `FHeightFogVS` CB0/CB1 from frame uniforms and `inv_vp`.
+/// @derived ShooterGame.exe FExponentialHeightFogShaderParameters::Set, WeatherGlobalOutdoorrFog
+pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs { WgpuFfi, ArkWgpuHost } {
+    if st.pipeline == 0u64 || st.bg == 0u64 || st.cb0 == 0u64 || st.cb1 == 0u64 || uniforms.len() < 272u64 || inv_vp.len() < 16u64 {
+        let _ = ArkWgpuHost.set_ehf_pass(st.pipeline, st.bg, st.vs_vbo, 0u32)
+        return
+    }
+    let uf = Vec.with_capacity<f32>(uniforms.len() / 4u64)
+    for i in 0u64..(uniforms.len() / 4u64) { uf.push(std.f32.from_bits(std.bytes.load_u32_le(uniforms, i * 4u64))) }
+    let camx = uf[32u64]; let camy = uf[33u64]; let camz = uf[34u64]
+    let w_mid = inv_vp[11u64] * 0.5f32 + inv_vp[15u64]
+    let rows: Option<Vec<f32>> = if w_mid != 0.0f32 { ehf_rows(st.pp_cfg.view_of(), uf.view_of()) } else { .None }
+    let .Some(cb0) = rows else {
+        let _ = ArkWgpuHost.set_ehf_pass(st.pipeline, st.bg, st.vs_vbo, 0u32)
+        return
+    }
     let _ = wgpu_write_f32s(st.cb0, cb0.view_of())
 
     let cb1 = Vec.filled(41u64 * 4u64, 0.0f32)

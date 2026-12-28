@@ -1,6 +1,6 @@
 # Dino Books
 
-> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`.
+> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`. Its server half is also written in Blood, in `blood-mods/dino-books/`, and runs in Mod Studio's local world; stock ARK still runs the Rust until it loads that library too (`docs/blood-mods.md`).
 
 A survivor carries tamed dinos in a book and deploys them onto a rune on the ground. Off by default
 (`enabled` in `spell-book.json`); turning it on for a live server is Jon's call. Code still says
@@ -85,9 +85,9 @@ What that means:
 Built, none of it seen in the real game: parts 1 to 6, the numbers of part 7, and on the pages the old paper (cut
 from `ExplorerNote_Helena_15`), the stat bars, the box per carried dino with R and "Right Click to Place", and the
 dinos tab; learning made of the dino's own symbol (see Learning); and the dino's model standing off the left page
-(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is shown in its
-own colours. One carried in the book has no body to copy, so it is its species' model in the species' own colours,
-which is still short of the design; its colour IDs are under it. The model is drawn only by the game: offline
+(`spell_book/stand.rs`, the preview ARK's inventory draws, `UPreviewImage`). A dino out in the world is copied as it
+is. One carried in the book has no body to copy, so its species' model is copied and painted in the dino's colours,
+as `RefreshColorization` paints a living one (`Color0` to `Color5`, from `GetColorForDefinition`). The model is drawn only by the game: offline
 pictures show the inked species icon in its place.
 
 ## Rules
@@ -146,9 +146,22 @@ else that takes a dino out of a world and puts it back needs the same calls
 | Give it back | `UPrimalItem::CreateFromBytes`, `UPrimalInventoryComponent::AddItemObjectEx(item, bEquipItem)` | A fresh spawn has the species' default items: remove those of a saved class first. |
 | Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
 
-Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`, and the
-save bytes do not hold `TamedAtTime`. The book keeps all three and puts them back (`apply_after_spawn`): a dino ready
-to mate stays ready, another waits only what it had left. Mating and taming run on `UWorld::TimeSeconds`.
+Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`; the book
+keeps both and puts them back (`apply_after_spawn`).
+
+### What the save bytes leave out
+
+`GetDinoData` writes only the fields marked for it (`UProperty::ShouldSerializeValue`, flag `CPF_SAVE_DATA`). About
+seventy more on a dino are marked for world saves alone: the pregnancy and its egg, the orders, the tribe's ranks for
+riding, ordering and inventory, turret mode, when it was tamed, the kind of cuddle a baby asks for. `spell_book/kept.rs`
+reads every such field off the dino's own class as it is stored, whatever the species or mod, and puts them back once
+the game has made it again. Not kept: links to other things in the world (who it follows), how it stood or flew, and
+the clocks the game starts itself as a dino arrives, listed there with the reason.
+
+- All of these run on `UWorld::TimeSeconds`. A mating wait and a pregnancy go on in the book, so a mother kept past
+  her time gives birth when placed. A baby does not grow there, and the wait for its cuddle stands still with it.
+- Records written before this hold some orders and no pregnancy: those orders are put back, and that pregnancy starts over.
+- `bash tools/mod-check.sh` stores and places a baby, a mother to be and a dino with orders, and compares every field.
 
 The book takes no dino with a rider, a passenger, a carried creature, or while it is carried. If the
 bag cannot be made, or a saved saddle will not go back on, the dino stays where it was (world or book)
@@ -182,7 +195,7 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C`) |
 | Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
-| New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `ark-render/tools/vps/mod-reload.ts` |
+| New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `blood/panel/follow.blood` |
 | Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `stand.rs`, `seals.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
@@ -240,9 +253,10 @@ book's angle. Others see a holder's book because the server says once a second w
 ## Learning
 
 A dino is learned from its own symbol, ARK's species icon (`GetDinoEntryIcon`, so modded species have one), each
-on a scrap of old paper in lamp light (`motes.rs` `circling`). The species' seed picks one of six ways of moving
-(tilted rings, a coil up the body, pouncing in at the skin, swimming, two wing-like wheels, stamping down) and its
-pace and direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
+on a scrap of old paper in lamp light (`motes.rs` `circling`). How the species lives, from ARK's own
+class flags, picks how it moves: flyers (`bIsFlyerDino`) beat at its sides like wings, water creatures
+(`bIsWaterDino`) roll like a swimmer's back, meat eaters (`bIsCarnivore`) pounce in at the skin or coil up the body,
+and the rest stamp down or turn as tilted rings. Its seed sets which of the two, its pace and its direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
 lines, a small ring over the head from stage 4, and a larger symbol inking in above it. Progress brings more,
 faster and brighter. At the end they draw together into one above the dino, which flashes and lifts away
 (`learned`); a ping's quick reading is one band of five sweeping up. A pause dims it and says "Discovery paused".

@@ -1,0 +1,128 @@
+/// What a mod's folder runs by itself, and what may be packed without having seen it run.
+namespace blood_ark_core
+
+@derive(std.Json)
+struct ModPaper { pub name: str = "", pub code: str = "", pub library: str = "" }
+
+/// Everything in a mod's folder that can act in the game. Values, pictures and sounds cannot.
+@derive(Eq, Show)
+pub struct ModRuns {
+    pub mod_: str
+    /// The crate its actions run in, from the repo root (`code` in its `mod.json`).
+    pub code: str
+    /// The Blood package its library is built from, from the repo root (`library` in its `mod.json`).
+    pub library: str
+    /// `Package.Function` of every Blueprint function with a body.
+    pub blueprints: Vec<str>
+    /// Libraries lying in the folder.
+    pub libraries: Vec<str>
+    /// Packages that could not be read, so nobody knows.
+    pub unread: Vec<str>
+}
+
+/// Where a cooked function's bytecode starts: no tagged values, its place among its siblings, then the two sizes.
+priv const BODY_AT: u64 = 32
+
+/// Whether a cooked function does nothing: no bytecode, or only the return the editor gives one nobody wrote.
+priv fn does_nothing(f: [u8]) -> bool {
+    if f.len() < BODY_AT + 4 { return false }
+    let size = f[28].to_u64() | (f[29].to_u64() << 8) | (f[30].to_u64() << 16) | (f[31].to_u64() << 24)
+    if size == 0 { return f.len() <= BODY_AT + 6 }
+    size == 3 && f[BODY_AT] == 0x04 && f[BODY_AT + 1] == 0x0B && f[BODY_AT + 2] == 0x53
+}
+
+/// The functions of one cooked package that do something.
+pub fn functions_with_a_body(data: [u8]) -> Vec<str> fails { UassetError } {
+    let pkg = parse_uasset(data)?
+    let out: Vec<str> = []
+    for e in pkg.exports {
+        if pkg.class_of(e) != "Function" { continue }
+        let (from, size) = (e.serial_offset.to_u64(), e.serial_size.to_u64())
+        if from <= data.len() && size <= data.len() - from && does_nothing(data[from..from + size]) { continue }
+        out.push(pkg.name(e.object_name))
+    }
+    out
+}
+
+/// The `mod.json` of a folder, or of the mod whose packed files it holds.
+priv fn paper_of(dir: str) -> ModPaper needs { std.sys.Fs } {
+    let at = dir.clone()
+    for _ in 0..3u64 {
+        let text = try { std.sys.Fs.read_text(std.path.join(at, "mod.json"))? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        if !text.is_empty() {
+            return std.json.decode<ModPaper>(text) catch { std.json.Bad { .. } => ModPaper {} }
+        }
+        at = std.path.parent(at) catch { NotFound => break }
+    }
+    ModPaper {}
+}
+
+pub fn what_a_mod_runs(dir: str) -> ModRuns needs { std.sys.Fs } {
+    let paper = paper_of(dir)
+    let out = ModRuns { mod_: if paper.name.is_empty() { "This mod" } else { paper.name.clone() }, code: paper.code.clone(), library: paper.library.clone(), blueprints: [], libraries: [], unread: [] }
+    let todo: Vec<str> = [dir.clone()]
+    while !todo.is_empty() {
+        let at = todo.pop() catch { NotFound => break }
+        for e in std.sys.Fs.list(at) catch { std.sys.IoError { .. } => { out.unread.push(at); continue } } {
+            let path = std.path.join(at, e.name)
+            if e.kind is .Dir { todo.push(path); continue }
+            let low = lower(e.name)
+            if low.ends_with(".so") || low.ends_with(".dll") { out.libraries.push(e.name.clone()) }
+            if !low.ends_with(".uasset") && !low.ends_with(".umap") { continue }
+            let short = e.name[0..e.name.find(".") ?? e.name.len()].clone()
+            let found = try { functions_with_a_body(std.sys.Fs.read(path)?)? } catch {
+                std.sys.IoError { .. } => { out.unread.push(e.name.clone()); continue }
+                UassetError { .. } => { out.unread.push(e.name.clone()); continue }
+            }
+            for f in found { out.blueprints.push("$short.$f") }
+        }
+    }
+    out.blueprints.sort()
+    out.libraries.sort()
+    out.unread.sort()
+    out
+}
+
+/// Whether nothing in the folder can act: such a mod has no actions to check.
+pub fn ModRuns.only_values(r: ModRuns) -> bool {
+    r.code.is_empty() && r.library.is_empty() && r.blueprints.is_empty() && r.libraries.is_empty() && r.unread.is_empty()
+}
+
+/// Why this mod may not be packed whatever its own code does, in plain words; empty when nothing stands in the way.
+pub fn ModRuns.held_because(r: ModRuns) -> str {
+    let out = ""
+    for u in r.unread { out.push("$u cannot be read, so nobody knows what it does.\n") }
+    if r.code.is_empty() && r.library.is_empty() { for l in r.libraries { out.push("$l runs code, and mod.json does not say where its source is: name it under \"code\" or \"library\".\n") } }
+    if !r.blueprints.is_empty() {
+        let first = std.text.join(r.blueprints.slice(0, std.num.min<u64>(r.blueprints.len(), 5)), ", ")
+        let rest = if r.blueprints.len() > 5 { " and ${r.blueprints.len() - 5} more" } else { "" }
+        out.push("Its Blueprints do things by themselves ($first$rest). Mod Studio cannot run those yet, so what they lose, change or copy is not known.\n")
+    }
+    if !out.is_empty() { out.push("${r.mod_} cannot be packed or released until this is put right.\n") }
+    out
+}
+
+/// Said of a mod that can be packed as it is.
+pub fn ModRuns.values_only_words(r: ModRuns) -> str {
+    "${r.mod_} only changes values and looks. It does nothing by itself, so there is nothing it could lose, change or copy.\n"
+}
+
+/// Whether a mod may be packed, and what its maker is told about it.
+@derive(Eq, Show)
+pub struct ModVerdict { pub may_pack: bool, pub words: str }
+
+/// Looks through a mod's folder and runs what it does through the mod check. Every way to pack a mod asks this first.
+pub fn judge_mod(dir: str) -> ModVerdict needs { std.sys.Fs, std.sys.Process } {
+    let runs = what_a_mod_runs(dir)
+    let held = runs.held_because()
+    if !held.is_empty() { return ModVerdict { may_pack: false, words: held } }
+    if runs.only_values() { return ModVerdict { may_pack: true, words: runs.values_only_words() } }
+    let root = dir.clone()
+    while !(std.sys.Fs.exists(std.path.join(root, "tools/mod-check.sh")) ?? false) {
+        root = std.path.parent(root) catch { NotFound => return ModVerdict { may_pack: false, words: "${runs.mod_} runs ${if runs.code.is_empty() { runs.library } else { runs.code }}, which is only checked inside the OpenARK repo. It was not packed.\n" } }
+    }
+    let run = std.sys.command("bash")
+    run.args = [std.path.join(root, "tools/mod-check.sh"), "--mod", dir.clone()]
+    let done = std.sys.run_batch([move run], 1) catch { std.sys.IoError { .. } => return ModVerdict { may_pack: false, words: "The mod check could not be started, so ${runs.mod_} was not packed.\n" } }
+    ModVerdict { may_pack: done[0].status == .Code { code: 0 }, words: "${done[0].stdout}${done[0].stderr}" }
+}

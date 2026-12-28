@@ -15,7 +15,7 @@ use std::collections::HashMap;
 const SYM_SPAWN_DECAL: &str = "?SpawnDecalAtLocation@UGameplayStatics@@SAPEAVUDecalComponent@@PEAVUObject@@PEAVUMaterialInterface@@VFVector@@2VFRotator@@M@Z";
 const SYM_CREATE_MID: &str = "?CreateDynamicMaterialInstance@UDecalComponent@@UEAAPEAVUMaterialInstanceDynamic@@XZ";
 const SYM_SET_SCALAR: &str = "?SetScalarParameterValue@UMaterialInstanceDynamic@@QEAAXVFName@@M@Z";
-const SYM_SET_VECTOR: &str = "?SetVectorParameterValue@UMaterialInstanceDynamic@@QEAAXVFName@@UFLinearColor@@@Z";
+pub(super) const SYM_SET_VECTOR: &str = "?SetVectorParameterValue@UMaterialInstanceDynamic@@QEAAXVFName@@UFLinearColor@@@Z";
 const SYM_DESTROY: &str = "?DestroyComponent@USceneComponent@@UEAAXXZ";
 const SYM_MOVE: &str = "?SetWorldLocationAndRotation@USceneComponent@@QEAAXVFVector@@VFRotator@@_N@Z";
 const SYM_FNAME_NEW: &str = "??0FName@@QEAA@PEB_WHW4EFindName@@@Z";
@@ -82,7 +82,7 @@ fn rotation(normal: [f32; 3], yaw_deg: f32) -> [f32; 3] {
     [pitch, yaw, yaw_deg - yaw]
 }
 
-fn name(text: &str) -> Option<u64> {
+pub(super) fn name(text: &str) -> Option<u64> {
     type New = unsafe extern "system" fn(*mut u64, *const u16, i32, i32) -> *mut u64;
     let new = sym(SYM_FNAME_NEW).and_then(GameFn::<New>::from_addr)?;
     let mut out = 0u64;

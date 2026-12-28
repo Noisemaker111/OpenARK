@@ -96,6 +96,10 @@ priv fn lf_texture(path: str, srgb: bool) -> u64 needs { std.sys.Fs, WgpuFfi } {
     if srgb { srgb_view } else { view }
 }
 
+/// The full-screen triangle a light function is drawn over.
+pub const LIGHT_FN_VS: str =
+    "struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }\n@vertex fn vs_light_fn(@location(0) v: vec4<f32>) -> V { var o: V; o.p = vec4<f32>(v.xy, 0.0, 1.0); o.c = vec4<f32>(v.xy, 0.0, 1.0); return o; }\n"
+
 /// Builds the light-function pipeline, textures and constants and hands them to the renderer.
 /// @derived FLightFunctionPS::SetParameters (ShooterGame.pdb)
 pub fn gpu_light_fn_init() needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
@@ -109,8 +113,7 @@ pub fn gpu_light_fn_init() needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost
     }
     let .Some(ps_wgsl) = dxbc_to_wgsl_cached(code.view_of(), bm) else { return }
     let ps = WgpuFfi.create_shader_wgsl(std.bytes.of_str(ps_wgsl))
-    let vs_wgsl = "struct V { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32> }\n@vertex fn vs_light_fn(@location(0) v: vec4<f32>) -> V { var o: V; o.p = vec4<f32>(v.xy, 0.0, 1.0); o.c = vec4<f32>(v.xy, 0.0, 1.0); return o; }\n"
-    let vs = WgpuFfi.create_shader_wgsl(std.bytes.of_str(vs_wgsl))
+    let vs = WgpuFfi.create_shader_wgsl(std.bytes.of_str(LIGHT_FN_VS))
     if ps == 0u64 || vs == 0u64 { return }
 
     let st = gpu_light_fn_empty()

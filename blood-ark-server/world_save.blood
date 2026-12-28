@@ -468,8 +468,11 @@ fn upsert_item_save_object(
     }
     if held is .Some(oi) {
         if oi < save.objects.len() {
-            // A recipe never changes.
-            if it.is_engram { return oi.to_i32() }
+            // A recipe changes nothing but its place on the hotbar.
+            if it.is_engram {
+                ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
+                return oi.to_i32()
+            }
             if it.kind <= MAX_ITEM_KIND { ws_set_u16(mut save, mut idx, oi, "ItemKind", 0i32, it.kind) }
             ws_set_u32(mut save, mut idx, oi, "ItemQuantity", 0i32, it.quantity)
             ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
@@ -696,6 +699,11 @@ pub fn sync_live_world_into_save_indexed(
             }
             if !metadata[i].tribe_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
+            }
+            if actors.kind[i] != KIND_PLAYER {
+                let own = Vec.with_capacity<u16>(7u64)
+                for k in 0..7u64 { own.push(metadata[i].tamed_points[k]) }
+                ws_set_u16_array(mut save, mut idx, obj_idx, "TamedStatPoints", own)
             }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
             save_family(mut save, mut idx, obj_idx, metadata[i].family)
@@ -1180,6 +1188,9 @@ pub fn hydrate_full_world_from_save(
                     tamed_pts[k] = pt.to_u16()
                 }
             }
+            // A Blood save counts them on the creature itself, those spent since included.
+            let own = ws_read_u16_array(save, obj, "TamedStatPoints")
+            for k in 0u64..std.num.min(own.len(), 7u64) { tamed_pts[k] = own[k] }
         }
         let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
             .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
@@ -1327,4 +1338,17 @@ priv fn renumbered(moved: Vec<(u32, u32)>, pod: u32) -> u32 {
         if moved[k].0 == pod { return moved[k].1 }
     }
     0u32
+}
+
+test "a recipe moved off the hotbar is off it after a restart" {
+    let save = create_empty_ark_save("TheIsland")
+    let inv = ActorInventory.new(6u64, NetworkGuid.invalid(), 100.0f32)
+    let _ = inv.ensure_engram_item(ITEM_STONE_PICK)
+    inv.items[0].slot_index = 9i32
+    let idx = SavePatchIndex.from_save(save)
+    let at = upsert_item_save_object(mut save, mut idx, 7i32, inv.items[0]).to_u32().to_u64()
+    inv.items[0].slot_index = -1i32
+    let again = upsert_item_save_object(mut save, mut idx, 7i32, inv.items[0]).to_u32().to_u64()
+    assert at == again
+    assert ws_read_i64(save, save.objects[at], "SlotIndex", 0i32) == .Some(-1i64)
 }

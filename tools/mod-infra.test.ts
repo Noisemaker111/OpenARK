@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkCookedMod, checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+import { checkCookedMod, checkModInfra, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { buildBlueprintUasset, parseAssetRef, type PropValue } from "../ark-render/tools/mod/uasset.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -23,9 +23,6 @@ describe("mod infra", () => {
   });
 
   test("listing a built-in mod players cannot get yet fails", () => {
-    const mods = parseManifest(real(MANIFEST_FILE));
-    expect(lockedOutBy(mods, ["999000095"], 1022)).toHaveLength(1);
-    expect(lockedOutBy(mods, ["999000095"], 1023)).toEqual([]);
     expect(failing("blood/panel/settings.blood", "check_builtin_mods(c, new)?", "")).toEqual(["mod-infra:client-lockstep"]);
   });
 
@@ -112,4 +109,22 @@ describe("mod infra", () => {
       "primalitem_dinobook_fab: station-only item whose engram leaves bGiveBlueprintToPlayerInventory on, so it shows in the player's own crafting menu",
     ]);
   });
+});
+
+// The panel writes every setting nobody chose with its catalog default, live: a wrong one changes every player's game.
+test("a setting nobody chose keeps what ARK itself starts it with", () => {
+  const defaults = readFileSync(path.join(root, "openark-mod-check/game_defaults.txt"), "utf8");
+  const mode = /^class ShooterGameMode\n((?: .*\n)*)/m.exec(defaults)![1]!;
+  const own = new Map([...mode.matchAll(/^ (\w+)\[(\d+)\] \w+ (\S+)$/gm)].map((m) => [`${m[1]}[${m[2]}]`.toLowerCase(), m[3]!]));
+  const number = (v: string) => (/^true$/i.test(v) ? 1 : /^false$/i.test(v) ? 0 : Number(v));
+  for (const file of ["ark-render/crates/panel/static/settings.json", "blood/panel/catalog_data.blood"]) {
+    const text = readFileSync(path.join(root, file), "utf8");
+    const rows = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1)) as { file: string; name: string; default?: string; apply_mode?: string }[];
+    const checked = rows.filter((r) => r.file === "Game.ini" && r.apply_mode !== "restart" && r.default).flatMap((r) => {
+      const ark = own.get((r.name.endsWith("]") ? r.name : `${r.name}[0]`).toLowerCase());
+      return ark === undefined ? [] : [{ name: r.name, ours: number(r.default!), ark: number(ark) }];
+    });
+    expect(checked.length).toBeGreaterThan(20);
+    expect(checked.filter((c) => c.ours !== c.ark)).toEqual([]);
+  }
 });

@@ -192,6 +192,36 @@ priv fn ge_frustum_hash(f: CFrustum, seed: u64) -> u64 {
     if h == 0u64 { 1u64 } else { h }
 }
 
+/// How far an instance's rows (`world = row . local`) stretch a mesh: its longest axis. Stock scales
+/// before it turns, so each local axis is a column of the rows.
+/// @derived FMatrix::GetMaximumAxisScale (ShooterGame.pdb)
+fn ge_instance_scale(m: [u8]) -> f32 {
+    let most = 0.0f32
+    for c in 0u64..3u64 {
+        let sum = 0.0f32
+        for r in 0u64..3u64 {
+            let v = std.f32.from_bits(std.bytes.load_u32_le(m, (r * 4u64 + c) * 4u64))
+            sum += v * v
+        }
+        if sum > most { most = sum }
+    }
+    if most > 1.0e-12f32 { std.f32.sqrt(most) } else { 0.01f32 }
+}
+
+test "an instance stretched along one axis keeps its full reach however it is turned" {
+    // Three times as long along x, then turned 45 degrees: no single row is 3 long.
+    let h = std.f32.sqrt(0.5f32)
+    let rows: [f32; 16] = [
+        3.0f32 * h, 0.0f32 - h, 0.0f32, 10.0f32,
+        3.0f32 * h, h, 0.0f32, 20.0f32,
+        0.0f32, 0.0f32, 1.0f32, 30.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    for i in 0u64..16u64 { b.push_u32_le(rows[i].to_bits()) }
+    assert std.f32.abs(ge_instance_scale(b.view_of()) - 3.0f32) < 0.001f32
+}
+
 /// Per-instance sphere-frustum + UE4 screen-size culling (`target == -1` camera, `0..2` CSM cascade).
 /// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements, FSceneView::ComputeBoundsScreenSize (ShooterGame.pdb)
 priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r: f32, target: i32, camx: f32, camy: f32, camz: f32) needs { WgpuFfi } {
@@ -208,14 +238,10 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
     let is_cam = target < 0i32
     for k in 0u64..n {
         let o = k * 64u64
-        let m00 = std.f32.from_bits(std.bytes.load_u32_le(src, o))
-        let m01 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 4u64))
-        let m02 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 8u64))
-        let px  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
-        let py  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
-        let pz  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
-        let s2 = m00 * m00 + m01 * m01 + m02 * m02
-        let sc = if s2 > 1.0e-12f32 { std.f32.sqrt(s2) } else { 0.01f32 }
+        let px = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
+        let py = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
+        let pz = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
+        let sc = ge_instance_scale(src[o..(o + 64u64)])
         let wr = lr * sc + 0.05f32
         if wr < min_r { continue }
         if is_cam {
@@ -230,7 +256,8 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         out.push_bytes(src[o..(o + 64u64)])
         kept += 1u32
     }
-    let need = n * 64u64
+    // Room for all the slot can hold: its instances may shrink and grow again without a new buffer.
+    let need = r.meshes[idx].inst_cap.to_u64() * 64u64
     if target < 0i32 {
         r.meshes[idx].vis_inst_count = kept
         if kept > 0u32 {
@@ -245,6 +272,12 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
             let _ = WgpuFfi.write_buffer(r.sh_inst_buf[si], 0u64, out.view_of())
         }
     }
+}
+
+/// Whether this frame shows the island's own sea: the place has water, and the eye is over it.
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+priv fn ge_island_sea(r: GpuRenderer, camy: f32) -> bool {
+    r.wat_has_vbo && !r.vol_taa.sky.is_empty() && r.refl_env.bg != 0u64 && gpu_sea_from_above(r.sea, camy, r.light_fn.origin_z)
 }
 
 /// Insertion-sorts `(slot_idx, d2)` pairs ascending by squared distance for exact front-to-back Early-Z.
@@ -278,6 +311,8 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
         }
         r.last_cam_cull_hash = cam_ch
     }
+    // The island's own sea is translucent and comes after the sky.
+    let sea = ge_island_sea(r, camy)
     let h = ge_fnv_mix(cam_ch, r.land_ps_bg ^ r.wat_ps_bg ^ r.world_h[14u64])
     for i in 0u64..r.max_slot_used {
         if r.scratch_vis[i] != 0u8 { h = ge_fnv_mix(h, i + 1u64) }
@@ -331,7 +366,7 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                 }
             }
             // 2. MM_CheapDistantWater Ocean BEFORE MI_NewIsland Landscape so Hardware Early-Z rejects underwater 44-tex seabed shading!
-            if r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
+            if !sea && r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
                 let ws = r.wat_slot.to_u64()
                 if ws < MAX_GPU_MESH_SLOTS && r.scratch_vis[ws] != 0u8 {
                     let ms = r.meshes[ws]
@@ -727,7 +762,8 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
 
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
     let shadow_m = gr_shadow_distance_m(r.pp_cfg.view_of())
-    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let sun_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let csm_h = ge_fnv_mix(sun_h, r.scratch_uf[38u64].to_bits().to_u64())
     gpu_light_fn_update(r.light_fn, r.scratch_uf.view_of())
     gpu_refl_env_update(r.refl_env, r.scratch_uf.view_of(), r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z)
     if r.last_csm_cb_hash != csm_h {
@@ -811,6 +847,12 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         WgpuFfi.rpass_set_vb(ehp, 0u32, r.ehf_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(ehp, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(ehp); fs.main_draw_calls += 1u32
         exec_pb |= (1u32 << 17u32)
     }
+    // The island's sea, translucent over all of it (FDeferredShadingSceneRenderer::RenderTranslucency)
+    let sea = ge_island_sea(r, camy)
+    if sea {
+        let tables = ts_external_tables(r.vol_taa.sky[0u64], r.scratch_uf[68u64])
+        fs.main_draw_calls += gpu_sea_encode(enc, mut r.scratch_rp, mut r.sea, r.refl_env, r.targets, tables, r.scratch_uf.view_of(), r.pp_cfg.view_of(), gr_eye_vs_bg(r, false), vbo)
+    }
     gpu_uw_pp_update_cbs(mut r.uw_pp, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
     fs.main_draw_calls += gpu_uw_pp_encode(enc, mut r.scratch_rp, r.uw_pp, r.targets, vbg1, vbo)
     gpu_ls_update_cbs(mut r.light_shafts, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
@@ -824,7 +866,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     }
     // Pass 2.85 Translucent Distortion (ocean wave-normal DistortionRT + cooked FDistortionApplyScreenPS)
     let w_ibo = 0u64; let w_icnt = 0u32
-    if r.wat_has_vbo && r.wat_vbo != 0u64 && r.wat_slot.to_u64() < MAX_GPU_MESH_SLOTS && r.scratch_vis[r.wat_slot.to_u64()] != 0u8 {
+    if !sea && r.wat_has_vbo && r.wat_vbo != 0u64 && r.wat_slot.to_u64() < MAX_GPU_MESH_SLOTS && r.scratch_vis[r.wat_slot.to_u64()] != 0u8 {
         let wms = r.meshes[r.wat_slot.to_u64()]
         if wms.active && wms.slot_kind == SLOT_KIND_OCEAN { w_ibo = wms.ibo; w_icnt = wms.index_count }
     }

@@ -1,0 +1,235 @@
+/// ARK's status bar: how full it is, how it gets there, when it flashes and the numbers on it.
+namespace blood_ark_client
+
+/// What an asset says of a bar, on top of the constructor's.
+/// @derived UProgressBarWidget::UProgressBarWidget (ShooterGame.pdb)
+pub struct UmgBarStyle {
+    pub speed: f32
+    pub flash_color: UmgColor
+    /// Two colours ARK keeps and never draws with.
+    pub flash_color_background: UmgColor
+    pub background_color: UmgColor
+    pub flash_speed: f32
+    pub flash_threshold: f32
+    pub flash_duration: f32
+    /// The threshold is one of the value itself, not of how full the bar is.
+    pub flash_absolute: bool
+    pub flash_on_increase: bool
+    pub flash_on_decrease: bool
+    pub use_text: bool
+    pub always_text: bool
+    pub print_numbers: bool
+    pub numbers_use_floats: bool
+    pub text: str
+    pub text_color: UmgColor
+    pub text_font: UmgObjRef
+    pub text_x: f32
+    pub text_y: f32
+    pub text_scale_x: f32
+    pub text_scale_y: f32
+    pub text_center_x: bool
+    pub text_center_y: bool
+}
+
+/// @derived UProgressBarWidget::UProgressBarWidget (ShooterGame.pdb)
+pub fn umg_bar_style(props: UmgProps) -> UmgBarStyle {
+    let (x, y, _) = props.vec_opt("DisplayStringOffset") ?? (0.0f32, 0.0f32, 0.0f32)
+    let (sx, sy, _) = props.vec_opt("DisplayStringScale") ?? (1.0f32, 1.0f32, 0.0f32)
+    UmgBarStyle {
+        speed: props.float_opt("PercentInterpolationSpeed") ?? 10.0f32
+        flash_color: umg_prop_linear_color(props, "BarFlashColor") ?? UmgColor.rgba(2.0f32, 2.0f32, 2.0f32, 2.0f32)
+        flash_color_background: umg_prop_linear_color(props, "BarFlashColorBackground") ?? UmgColor.rgba(0.4f32, 0.4f32, 0.4f32, 2.0f32)
+        background_color: umg_prop_linear_color(props, "BackgroundColor") ?? UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        flash_speed: props.float_opt("BarFlashSpeed") ?? 0.0f32
+        flash_threshold: props.float_opt("BarFlashThreshold") ?? 0.0f32
+        flash_duration: props.float_opt("BarFlashDuration") ?? 0.0f32
+        flash_absolute: props.bool_opt("bBarFlashThresholdAbsolute") ?? false
+        flash_on_increase: props.bool_opt("bDoBarFlashOnIncrease") ?? false
+        flash_on_decrease: props.bool_opt("bDoBarFlashOnDecrease") ?? false
+        use_text: props.bool_opt("bUseDisplayString") ?? false
+        always_text: props.bool_opt("bAlwaysDrawDisplayString") ?? false
+        print_numbers: props.bool_opt("bPrintNumbersInDisplayString") ?? false
+        numbers_use_floats: props.bool_opt("bDisplayStringNumbersUseFloats") ?? false
+        text: props.text_opt("DisplayString") ?? ""
+        text_color: umg_prop_linear_color(props, "DisplayStringColor") ?? UmgColor.white()
+        // Without a font of its own ARK takes the engine's small one.
+        text_font: props.obj_opt("DisplayStringFont") ?? UmgObjRef { package: "/Engine/EngineFonts/SmallFont", name: "SmallFont", class_name: "Font", export_idx: 0u64 }
+        text_x: x
+        text_y: y
+        text_scale_x: sx
+        text_scale_y: sy
+        text_center_x: props.bool_opt("bDisplayStringCenterX") ?? true
+        text_center_y: props.bool_opt("bDisplayStringCenterY") ?? true
+    }
+}
+
+/// A bar while the game runs. Times are the game's seconds.
+/// @derived UProgressBarWidget (ShooterGame.pdb)
+pub struct UmgBarLive {
+    /// Whose value it shows: another one's is there at once.
+    pub key: i64
+    pub key_time: f32
+    pub current: f32
+    pub target: f32
+    pub value: f32
+    pub flashing: bool
+    pub flash_time: f32
+    pub flash_end: f32
+    /// How much of the flash colour is mixed in.
+    pub flash: f32
+    pub text: str
+}
+
+/// @derived UProgressBarWidget::UProgressBarWidget (ShooterGame.pdb)
+pub fn UmgBarLive.new() -> UmgBarLive {
+    UmgBarLive {
+        key: -10000i64, key_time: -1000.0f32, current: 0.0f32, target: 0.0f32, value: 0.0f32,
+        flashing: false, flash_time: 0.0f32, flash_end: 0.0f32, flash: 0.0f32, text: "",
+    }
+}
+
+/// Moves `from` towards `to`, faster the further it is.
+/// @derived FMath::FInterpTo (ShooterGame.pdb)
+pub fn umg_interp_to(from: f32, to: f32, dt: f32, speed: f32) -> f32 {
+    let far = to - from
+    if speed == 0.0f32 || far * far < 1.0e-8f32 { return to }
+    from + far * std.f32.clamp(dt * speed, 0.0f32, 1.0f32)
+}
+
+/// `value` with `digits` digits after the point.
+/// @derived FString::Printf (ShooterGame.pdb)
+priv fn umg_bar_decimal(value: f32, digits: u32) -> str {
+    let ten = 1i64
+    for _ in 0u32..digits { ten *= 10i64 }
+    let whole = std.f64.round(std.f64.abs(value.to_f64()) * ten.to_f64()).to_i64()
+    let sign = if value < 0.0f32 && whole > 0i64 { "-" } else { "" }
+    if digits == 0u32 { return "$sign$whole" }
+    let part = "${whole % ten}"
+    while part.len() < digits.to_u64() { part = "0$part" }
+    "$sign${whole / ten}.$part"
+}
+
+/// ARK's own text for a bar with its two numbers in it: `%i` cuts one off after the point, `%.1f` rounds it.
+/// @derived UProgressBarWidget::SetPercent, FString::Printf (ShooterGame.pdb)
+pub fn umg_bar_print(format: str, value: f32, most: f32) -> str {
+    let parts = format.split("%")
+    let out = parts[0u64].clone()
+    let given = 0u64
+    let i = 1u64
+    while i < parts.len() {
+        let p = parts[i]
+        if p.is_empty() {
+            // `%%` is a percent sign.
+            out.push("%")
+            i += 1u64
+            if i < parts.len() { out.push(parts[i]) }
+            i += 1u64
+            continue
+        }
+        let number = if given == 0u64 { value } else { most }
+        given += 1u64
+        let digits = 6u32
+        let end = 0u64
+        if p.byte(0u64) == 46u8 {
+            digits = 0u32
+            end = 1u64
+            while end < p.len() && p.byte(end) >= 48u8 && p.byte(end) <= 57u8 {
+                digits = digits * 10u32 + (p.byte(end) - 48u8).to_u32()
+                end += 1u64
+            }
+        }
+        if end < p.len() && p.byte(end) == 102u8 {
+            out.push(umg_bar_decimal(number, digits))
+        } else {
+            out.push("${number.to_i64()}")
+        }
+        if end + 1u64 < p.len() { out.push(p[end + 1u64..p.len()]) }
+        i += 1u64
+    }
+    out
+}
+
+/// Tells a bar how full it has to be, and starts its flash when that changed enough.
+/// @derived UProgressBarWidget::SetPercent (ShooterGame.pdb)
+pub fn UmgBarLive.set_percent(mut b: UmgBarLive, s: UmgBarStyle, percent: f32, key: i64, value: f32, most: f32, now: f32) {
+    let pct = std.f32.clamp(percent, 0.0f32, 1.0f32)
+    let other = key != b.key
+    if other { b.key_time = now }
+    let by = if s.flash_absolute { value - b.value } else { pct - b.current }
+    let enough = (s.flash_on_decrease && -by > s.flash_threshold) || (s.flash_on_increase && by > s.flash_threshold)
+    if enough && (s.flash_absolute || !other) && now - b.key_time > 1.0f32 {
+        if !b.flashing { b.flash_time = 0.0f32 }
+        b.flashing = true
+        b.flash_end = now + s.flash_duration
+    }
+    b.value = value
+    b.target = pct
+    if s.use_text && s.print_numbers { b.text = umg_bar_print(s.text, value, most) }
+    if other {
+        b.key = key
+        b.current = pct
+    }
+}
+
+/// One frame of a bar.
+/// @derived UProgressBarWidget::DrawWidget (ShooterGame.pdb)
+pub fn UmgBarLive.step(mut b: UmgBarLive, s: UmgBarStyle, now: f32, dt: f32) {
+    b.current = umg_interp_to(b.current, b.target, dt, s.speed)
+    b.flash = 0.0f32
+    if !b.flashing { return }
+    b.flash_time += dt
+    b.flash = std.f32.abs(std.f32.sin(b.flash_time * s.flash_speed))
+    let left = b.flash_end - now
+    if left < 0.35f32 { b.flash *= std.f32.max(left / 0.35f32, 0.0f32) }
+    if left < 0.0f32 { b.flashing = false }
+}
+
+/// A bar's picture, filled from below, and its text.
+/// @derived UProgressBarWidget::DrawWidget, FCanvas::DrawTile (ShooterGame.pdb)
+pub fn umg_draw_bar(
+    n: UmgWidgetNode,
+    rect: UmgRect,
+    z: i32,
+    tint: UmgColor,
+    scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    clip: UmgRect,
+) needs { std.sys.Fs } {
+    let .Some(style) = n.bar else { return }
+    let .Some((back, _, _)) = umg_resolve_brush_slot(mut bank, content_root, n.brush) else { return }
+    let .Some((front, _, _)) = umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) else { return }
+    let (x0, y0) = (umg_snap_px(rect.x), umg_snap_px(rect.y))
+    let (x1, y1) = (umg_snap_px(rect.x + rect.w), umg_snap_px(rect.y + rect.h))
+    if n.has_shadow {
+        umg_push_quad_clipped(
+            mut quads, z, back, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0 + 1.5f32, y0 + 1.5f32, x1 + 1.5f32, y1 + 1.5f32,
+            0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32 * tint.a), clip,
+        )
+    }
+    umg_push_quad_clipped(
+        mut quads, z + 1i32, back, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x1, y1,
+        0.0f32, 0.0f32, 1.0f32, 1.0f32, umg_color_linear_to_srgb(UmgColor.mul(n.brush.tint, tint)), clip,
+    )
+    let (full, flash) = if n.bar_live is .Some(b) { (b.current, b.flash) } else { (n.percent, 0.0f32) }
+    let (c, f) = (n.fill_brush.tint, style.flash_color)
+    let mixed = UmgColor.rgba(
+        c.r + (f.r - c.r) * flash, c.g + (f.g - c.g) * flash, c.b + (f.b - c.b) * flash, c.a + (f.a - c.a) * flash,
+    )
+    umg_push_quad_clipped(
+        mut quads, z + 2i32, front, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, umg_snap_px(rect.y + (1.0f32 - full) * rect.h), x1, y1,
+        0.0f32, 1.0f32 - full, 1.0f32, 1.0f32, umg_color_linear_to_srgb(UmgColor.mul(mixed, tint)), clip,
+    )
+    if !style.use_text || !(style.always_text || n.bar_shows_numbers) { return }
+    let text = if style.print_numbers && n.bar_live is .Some(b) { b.text.clone() } else { style.text.clone() }
+    if text.is_empty() { return }
+    let .Some(fi) = bank.get_or_load_font(content_root, style.text_font.package) else { return }
+    let c = umg_canvas(rect, scale, clip)
+    let at = UmgCanvasText {
+        x: style.text_x, y: style.text_y, width: .Some(c.w * 3.0f32),
+        scale_x: style.text_scale_x, scale_y: style.text_scale_y,
+        center_x: style.text_center_x, center_y: style.text_center_y, line_spacing: -7.0f32,
+    }
+    umg_canvas_text(mut quads, z + 2i32, c, text, bank.fonts[fi], fi, bank, at, UmgColor.mul(style.text_color, tint))
+}

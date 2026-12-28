@@ -69,6 +69,9 @@ pub fn held_in_hand(kind: u16) -> bool {
     item_spec(kind).equippable && worn_slot(kind).is_none() && !is_saddle_item(kind)
 }
 
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveWeapon (0x00b71200)
+fn InventoryItem.is_held(it: InventoryItem) -> bool { it.in_hand || held_in_hand(it.kind) }
+
 /// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate parent /Script/ShooterGame.ShooterWeapon_Instant
 pub fn is_cooked_gun(kind: u16) -> bool {
     match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }
@@ -249,19 +252,17 @@ pub fn ActorInventory.worn_armor(inv: ActorInventory, slot: Option<u8>) -> f32 {
 
 /// Takes `amount` durability off the worn piece in `slot`, or off every worn piece, and shows it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ConsumeArmorDurability (0x007797a0)
-priv fn ArkServer.wear_armor(mut srv: ArkServer, ai: u64, amount: f32, slot: Option<u8>) {
+priv fn ArkServer.wear_armor(mut srv: ArkServer, ai: u64, amount: f32, slot: Option<u8>) needs { std.sys.Fs } {
     if !(amount > 0.0f32) || ai >= srv.inventories.len() { return }
-    let owner: Option<u64> = for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) { break .Some(pi) }
-    } else { .None }
+    let worn = Vec.new<ItemNetId>()
     for i in 0..srv.inventories[ai].items.len() {
         let it = srv.inventories[ai].items[i]
         if !it.equipped || it.durability <= 0.0f32 { continue }
         let .Some(s) = worn_slot(it.kind) else { continue }
         if slot is .Some(want) && want != s { continue }
-        srv.inventories[ai].items[i].durability = std.f32.max(it.durability - amount, 0.0f32)
-        if owner is .Some(pi) { srv.resend_item(pi, ai, i) }
+        worn.push(it.id)
     }
+    for i in 0..worn.len() { let _ = srv.wear_item(ai, worn[i], -amount) }
 }
 
 /// Damage left after the armor and weak points of `victim` for one physical hit that reported
@@ -300,7 +301,7 @@ priv fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
 /// Applies the armor wear that hits without a bone (melee, turrets) built up this tick, and keeps
 /// each survivor's total rating current for them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path: every worn piece wears
-pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
+pub fn ArkServer.step_worn_armor(mut srv: ArkServer) needs { std.sys.Fs } {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { continue }
@@ -316,7 +317,7 @@ pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
 /// Tells the owner's client an item went on or came off. A client keeps what it wears apart from
 /// its bag, and adding an item it already holds changes nothing, so it is removed first.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem (0x00757bb0) RemoveItem then AddItem
-priv fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
+fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
     let inv_guid = srv.peers[pi].inv_comp_guid
     let it = srv.inventories[ai].items[at]
     let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, it.id, false))

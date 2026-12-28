@@ -1,6 +1,23 @@
     use super::*;
     use crate::map::atlas::builtin_fallback_atlas;
 
+    /// Middle of the mark drawn in the colour `rgb`.
+    fn mark_at(list: &DrawList, rgb: u32) -> Option<[f32; 2]> {
+        let want = Color::hex(rgb, 1.0);
+        let same = |c: Color| (c.r - want.r).abs() + (c.g - want.g).abs() + (c.b - want.b).abs() < 0.01;
+        let points: Vec<[f32; 2]> = list
+            .cmds
+            .iter()
+            .filter_map(|c| match c {
+                crate::hud::draw_cmd::DrawCmd::Triangle { tris, .. } => Some(tris.iter().flatten().filter(|v| same(v.color)).map(|v| [v.x, v.y])),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let n = points.len() as f32;
+        (n > 0.0).then(|| points.iter().fold([0.0, 0.0], |a, p| [a[0] + p[0] / n, a[1] + p[1] / n]))
+    }
+
     #[test]
     fn right_click_on_full_map_creates_waypoint_and_emits_wire_msg() {
         let mut ui = MapUiState::default();
@@ -103,6 +120,8 @@
             server_policy: ServerPlayerVisibility::Tribe,
             is_admin: true,
             inspect_rt_res: 0,
+            known_notes: &HashSet::new(),
+            held: None,
             force_map_tile_tex: None,
         };
 
@@ -124,6 +143,43 @@
         assert!(ui.player_menu.open);
         assert_eq!(ui.player_menu.target.as_ref().unwrap().name, "Sam");
         assert!(wps.is_empty());
+    }
+
+    /// Held at an angle, the map is still used by what is seen: a click on a bed's mark on screen is
+    /// a click on the bed, and the cursor is drawn where the mouse is.
+    #[test]
+    fn a_click_on_the_held_sheet_lands_on_the_bed_seen_there() {
+        use ::ark_ui::paper_map::held::Held;
+        let mut ui = MapUiState { full_open: true, interactive: true, ..Default::default() };
+        let (snap, cfg, atlas) = (WorldHudSnapshot::default(), MapSettings::default(), crate::map::atlas::builtin_fallback_atlas("TheIsland"));
+        let beds = [MapBedPin { bed_id: 1, name: "Base".into(), world: [220_000.0, -260_000.0, 100.0], cooldown_s: 0.0, is_sleeping_bag: false, allowed: true }];
+        let flat = ui.sheet_rect([1920.0, 1080.0], &cfg);
+        let held = Held::new([1920.0, 1080.0], flat, [[290.0, 120.0], [1630.0, 120.0], [1750.0, 1030.0], [170.0, 1030.0]], None, vec![]).unwrap();
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.cursor = held.to_paper(700.0, 300.0);
+        let extras = MapDrawExtras { beds: &beds, held: Some(&held), ..Default::default() };
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        let Some(crate::hud::draw_cmd::DrawCmd::Triangle { tris, .. }) = list.cmds.last() else { panic!("the cursor is drawn last") };
+        assert!((tris[1][0].x - 700.0).abs() < 1.5 && (tris[1][0].y - 300.0).abs() < 1.5, "{:?}", tris[1][0]);
+
+        let [u, v] = snap.gps.world_to_uv(220_000.0, -260_000.0);
+        let [x, y] = uv_to_fullmap_screen(u, v, ui.last_viewport);
+        let seen = held.to_screen(x, y);
+        assert!((seen[0] - x).hypot(seen[1] - y) > 5.0, "the held sheet is not where it was drawn");
+        let mut ev = UiEvent::LeftDown { x: seen[0], y: seen[1], shift: false };
+        let [ex, ey] = ev.position_mut().unwrap();
+        [*ex, *ey] = held.to_paper(*ex, *ey);
+        ui.handle_event(ev, &snap, &atlas, &mut Vec::new(), &mut Vec::new(), &beds, &[]);
+        assert!(ui.bed_modal.is_open());
+        ui.close_full_map();
+
+        // Going down it is drawn, and takes no clicks.
+        let mut list = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+        assert!(list.cmds.len() > 20 && ui.hit_boxes.is_empty() && !ui.is_cursor_active());
+        let mut away = DrawList::new(1920.0, 1080.0);
+        ui.draw_to_list(&mut away, &snap, &cfg, &atlas, &[], &[], &[], &[], &MapDrawExtras::default(), &|_| false);
+        assert!(away.cmds.len() < list.cmds.len());
     }
 
     #[test]
@@ -179,7 +235,7 @@
             is_death: false,
         }];
 
-        // Square mode: emits non-circular TexturedQuad + ARK BorderBg/BaseBorderNormal NineSlices + zero edit pills.
+        // Square mode: a square picture on ARK's note paper, and no edit words.
         let mut cfg = MapSettings::default();
         cfg.minimap.shape = MinimapShape::Square;
         let mut sq_list = DrawList::new(1920.0, 1080.0);
@@ -190,12 +246,12 @@
         )));
         assert!(sq_list.cmds.iter().any(|c| matches!(
             c,
-            DrawCmd::NineSlice { tex: TextureRef::ArkUi { tex: ArkUiTex::BorderBg, .. }, .. }
+            DrawCmd::Triangle { tex: TextureRef::ArkUi { tex: ::ark_ui::tex::ArkUiTex::RockwellNote, .. }, .. }
         )));
-        assert!(!sq_list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "LOCK")));
+        assert!(!sq_list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Lock")));
         assert!(ui.hit_boxes.is_empty(), "locked minimap must be 100% click-through");
 
-        // Circle mode: emits circular TexturedQuad + 64-seg circular compass ring + clamps edge icon inside `r <= radius - margin`.
+        // Circle mode: emits circular TexturedQuad + 64-seg circular compass ring + clamps the edge mark inside the rim.
         cfg.minimap.shape = MinimapShape::Circle;
         let mut ci_list = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut ci_list, &snap, &cfg, &atlas, &[], &wps, &[], &[], &extras, &|_| false);
@@ -212,12 +268,7 @@
         let mcx = mx + msize * 0.5;
         let mcy = my + msize * 0.5;
         let radius = msize * 0.5;
-        let marker = ci_list.cmds.iter().find_map(|c| match c {
-            DrawCmd::TexturedQuad { x, y, w, h, tex: TextureRef::ArkUi { tex: ArkUiTex::IconMapMarker, .. }, .. } => {
-                Some([x + w * 0.5, y + h * 0.5])
-            }
-            _ => None,
-        }).expect("waypoint marker should be drawn on circular minimap");
+        let marker = mark_at(&ci_list, 0xFFB020).expect("waypoint marker should be drawn on circular minimap");
         let dist = (marker[0] - mcx).hypot(marker[1] - mcy);
         assert!(dist <= radius - 8.9, "circular marker spilled past margin: {dist} > {}", radius - 9.0);
     }
@@ -651,7 +702,7 @@
     }
 
     #[test]
-    fn toggling_esp_top_bar_never_hides_map_or_minimap_friends_or_blocks_right_click() {
+    fn turning_off_3d_friend_tags_never_hides_map_or_minimap_friends_or_blocks_right_click() {
         use crate::hud::draw_cmd::DrawCmd;
         use crate::hud::esp::ClientPlayerMode;
 
@@ -685,16 +736,15 @@
         let mut wps = Vec::new();
         let mut strokes = Vec::new();
 
-        // Click top bar ESP toggle once: switches cleanly to MapOnly (NEVER Off!).
+        // Click the 3D Friend Tags setting once: switches cleanly to MapOnly (NEVER Off!).
         let mut acts = Vec::new();
-        ui.apply_hit(HitId::TopPlayersMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        ui.apply_hit(HitId::SetPlayerOverlayMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
         assert_eq!(cfg.player_overlay_mode, ClientPlayerMode::MapOnly);
 
         // Full map and minimap STILL draw Shane, and right-clicking Shane still opens player menu!
         let mut list = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
         assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")));
-        assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "ESP: Off")));
 
         let [pu, pv] = snap.gps.world_to_uv(40_000.0, 0.0);
         let pt = uv_to_fullmap_screen(pu, pv, ui.last_viewport);
@@ -722,7 +772,7 @@
         let mut mini_only = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut mini_only, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
         assert!(mini_only.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Shane")));
-        ui.apply_hit(HitId::TopPlayersMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
+        ui.apply_hit(HitId::SetPlayerOverlayMode, &mut cfg, &snap, &atlas, &mut wps, &mut strokes, &mut acts);
         assert_eq!(cfg.player_overlay_mode, ClientPlayerMode::MapAndEsp);
     }
 
@@ -963,7 +1013,7 @@
         atlas.loaded_from_server = true;
         atlas.resources[0].id = "rich_metal".into();
         atlas.resources[0].total_nodes = 1482;
-        atlas.resources[0].hotspots = vec![ResourceHotspot { lat: 50.0, lon: 50.0, count: 25, radius_deg: 0.5 }];
+        atlas.resources[0].hotspots = vec![ResourceHotspot { lat: 50.0, lon: 50.0, count: 25, radius_deg: 0.5, below: false, note: None }];
 
         let death_wp = Waypoint {
             id: "death_far".into(),
@@ -1008,10 +1058,7 @@
         let mut list = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
         assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Text { text, .. } if text == "Sismee")));
-        assert!(list.cmds.iter().any(|c| matches!(
-            c,
-            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconPlayerCorpse, .. }, .. }
-        )));
+        assert!(mark_at(&list, 0xF1E6CC).is_some());
 
         // 2. Toggle Mini Names OFF -> name tag disappears while edge pin remains.
         let mut acts = Vec::new();
@@ -1027,14 +1074,8 @@
         cfg.minimap_layers.death_bags = true;
         let mut list_db_only = DrawList::new(1920.0, 1080.0);
         ui.draw_to_list(&mut list_db_only, &snap, &cfg, &atlas, &[], &wps, &strokes, &[], &extras, &|_| false);
-        assert!(list_db_only.cmds.iter().any(|c| matches!(
-            c,
-            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconPlayerCorpse, .. }, .. }
-        )));
-        assert!(!list_db_only.cmds.iter().any(|c| matches!(
-            c,
-            DrawCmd::TexturedQuad { tex: TextureRef::ArkUi { tex: ArkUiTex::IconMapMarker, .. }, .. }
-        )));
+        assert!(mark_at(&list_db_only, 0xF1E6CC).is_some());
+        assert!(!mark_at(&list_db_only, 0xFFB020).is_some());
 
         // 4. Independent Resources vs Spawns layer: with spawns=false and resources=true, active resource
         // hotspots render on minimap!
@@ -1433,4 +1474,63 @@
                 assert!(hb.x + hb.w <= drawer_right + 1.0, "FPS control {:?} overflowed drawer", hb.id);
             }
         }
+    }
+
+    #[test]
+    fn what_is_under_ground_is_grey_and_a_note_the_player_has_is_faded() {
+        use crate::map::atlas::ResourceHotspot;
+        use ::ark_ui::paper_map::marks;
+        let snap = WorldHudSnapshot::default();
+        let mut atlas = builtin_fallback_atlas("TheIsland");
+        // Flat ground at height 0 over the whole map.
+        atlas.ground = Some(std::sync::Arc::new(ark_contracts::map_ground::Ground {
+            origin: [-500_000.0, -500_000.0],
+            step: [500_000.0, 500_000.0],
+            cols: 3,
+            heights: vec![0.0; 9],
+            ..Default::default()
+        }));
+        let spot = |lat: f32, below: bool, note: Option<i32>| ResourceHotspot { lat, lon: 50.0, count: 1, radius_deg: 0.1, below, note };
+        atlas.resources[0].id = "explorer_note".into();
+        atlas.resources[0].hotspots = vec![spot(30.0, false, Some(1)), spot(50.0, false, Some(2)), spot(70.0, true, Some(3))];
+        let known = HashSet::from([2]);
+        let friend = |z: f32| LivePlayerEntry {
+            steam_id: 5,
+            pid: 5,
+            name: "Shane".into(),
+            tribe: String::new(),
+            tribe_id: 50_001,
+            world: [50_000.0, 0.0, z],
+            yaw_deg: 0.0,
+            hp_pct: 100.0,
+            alive: true,
+            riding: false,
+            has_shoulder_pet: false,
+            is_tribe: true,
+            is_ally: false,
+            from_local_pawn: false,
+        };
+        let mut ui = MapUiState { full_open: true, active_resources: HashSet::from(["explorer_note".to_string()]), ..Default::default() };
+        let mut cfg = MapSettings::default();
+        cfg.minimap.enabled = false;
+        let mut colours = |z: f32| {
+            let players = [friend(z)];
+            let extras = MapDrawExtras { known_notes: &known, live_players: &players, ..Default::default() };
+            let mut list = DrawList::new(1920.0, 1080.0);
+            ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &[], &[], &[], &extras, &|_| false);
+            list.cmds
+                .iter()
+                .filter_map(|c| if let crate::hud::draw_cmd::DrawCmd::Triangle { tris, .. } = c { Some(tris.iter().flatten().map(|v| v.color)) } else { None })
+                .flatten()
+                .collect::<Vec<Color>>()
+        };
+        let has = |all: &[Color], want: Color| all.iter().any(|c| (c.r - want.r).abs() + (c.g - want.g).abs() + (c.b - want.b).abs() + (c.a - want.a).abs() < 0.01);
+        let note = marks::color("explorer_note");
+        let up = colours(100.0);
+        assert!(has(&up, note), "a note not yet found");
+        assert!(has(&up, marks::buried(note)), "a note under ground");
+        assert!(up.iter().any(|c| (c.a - 0.42).abs() < 0.001), "a note the player has");
+        assert!(has(&up, FRIEND_TRIBE_COLOR));
+        let down = colours(-5_000.0);
+        assert!(has(&down, marks::buried(FRIEND_TRIBE_COLOR)) && !has(&down, FRIEND_TRIBE_COLOR));
     }

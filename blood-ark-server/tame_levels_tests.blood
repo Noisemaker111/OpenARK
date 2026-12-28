@@ -1,0 +1,100 @@
+/// Experience and levels, for survivors and their tames.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a player levels their tame's health with the experience it earned" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let fd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(fd, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Levels", "TheIsland", std.sys.Net.local_port(gfd)?, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let me = join_as(fd, mut srv, qfd, gfd, game, "Ember", "76561198000000790")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let polls = 1u64
+        let dodo = 0u64
+        srv.gameplay.is_tamed[dodo] = 1u8
+        srv.gameplay.base_level[dodo] = 1i32
+        srv.gameplay.targeting_team[dodo] = srv.gameplay.targeting_team[ai]
+        srv.actors.px[dodo] = srv.actors.px[ai] + 200.0f32
+        srv.actors.py[dodo] = srv.actors.py[ai]
+        srv.actors.pz[dodo] = srv.actors.pz[ai]
+        srv.apply_stat_points(dodo, [0u16; 7])
+        for _ in 0..4 { polls += 40u64; srv.poll_udp(qfd, gfd, polls) }
+        me.listen(fd)
+        let shown = srv.shown_guid(0u64, dodo)
+        assert shown.is_valid()
+        let part = if srv.dino_rules[SPECIES_DODO.to_u64()] is .Some(r) { r.status_component.clone() } else { "" }
+        let component = srv.guid_cache.get_or_assign_static(shown, part, .None)
+        let health = srv.actors.health[dodo]
+        let full = srv.actors.max_health[dodo]
+
+        // The first level costs a creature 10 (`LevelExperienceRamps[1]`).
+        srv.gameplay.xp[dodo] = 9.0f32
+        me.on_controller(fd, game, "ServerRequestLevelUp", encode_server_request_level_up_args(component, 0u8))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.extra_level[dodo] == 0u16 && srv.actors.max_health[dodo] == full
+
+        srv.gameplay.xp[dodo] = 12.0f32
+        let mine = srv.gameplay.extra_level[ai]
+        me.on_controller(fd, game, "ServerRequestLevelUp", encode_server_request_level_up_args(component, 0u8))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        me.listen(fd)
+        assert srv.gameplay.extra_level[dodo] == 1u16 && srv.gameplay.extra_level[ai] == mine
+        // A fifth of 0.2 of what it had, more by `ExtraTamedHealthMultiplier`; the health it has stays.
+        let extra = if srv.dino_rules[SPECIES_DODO.to_u64()] is .Some(r) { r.levels.extra_tamed_health_mult } else { 0.0f32 }
+        let gain = if srv.dino_rules[SPECIES_DODO.to_u64()] is .Some(r) { r.levels.tamed_gain[0] } else { 0.0f32 }
+        assert f32_abs(srv.actors.max_health[dodo] - full * (1.0f32 + 0.2f32 * gain * extra)) < 0.01f32
+        assert srv.actors.health[dodo] == health && srv.metadata[dodo].tamed_points[0] == 1u16
+        let told = me.last("ClientNotifyLevelUp") ?? Vec.new<RepPropValue>()
+        assert told.len() == 2u64 && told[0] is .Object { v } && v == shown && told[1] is .Int32 { v: 1i32 }
+
+        // Someone else's creature cannot be levelled.
+        srv.gameplay.xp[dodo] = 1000.0f32
+        srv.gameplay.targeting_team[dodo] = 1_222_333_444i32
+        me.on_controller(fd, game, "ServerRequestLevelUp", encode_server_request_level_up_args(component, 0u8))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.extra_level[dodo] == 1u16
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
+
+@tag("game-files")
+test "a kill pays whoever struck the last blow, half to a rider, and nothing twice" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Kills", "TheIsland", 0u16, spawn_dino_herd(3u64))
+        srv.load_cooked_content("")
+        srv.gameplay.is_tamed[1] = 1u8
+        srv.gameplay.xp[1] = 0.0f32
+        srv.gameplay.base_level[0] = 11i32
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, 0u64, 1i32, 100000.0f32, 0.0f32)
+        srv.settle_kills()
+        // The Dodo cooks 0.5, a tenth more for each level over the first; a creature keeps a quarter of four times that.
+        assert f32_abs(srv.gameplay.xp[1] - 0.5f32 * 2.0f32 * 4.0f32 * 0.25f32) < 0.001f32
+        srv.settle_kills()
+        assert f32_abs(srv.gameplay.xp[1] - 1.0f32) < 0.001f32
+        // A baby earns nothing, and a wild creature has no use for it.
+        srv.gameplay.is_baby[1] = 1u8
+        assert srv.add_experience(1u64, 10.0f32, true, .Kill) == 0.0f32
+        srv.gameplay.is_baby[1] = 0u8
+        assert srv.add_experience(2u64, 10.0f32, true, .Kill) == 0.0f32
+        // It stops at the most its species can hold.
+        let most = srv.most_experience(1u64)
+        let _ = srv.add_experience(1u64, 1.0e12f32, false, .Generic)
+        assert srv.gameplay.xp[1] == most && most > 1_000_000.0f32
+    }
+}

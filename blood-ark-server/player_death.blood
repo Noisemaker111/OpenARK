@@ -40,10 +40,9 @@ pub fn ArkServer.notify_death(mut srv: ArkServer, pi: u64) {
     }
     if srv.peers[pi].view.death_told { return }
     if srv.peers[pi].player_actor_idx is .Some(ai) && srv.departed.contains(ai) { return }
-    let args = Vec.with_capacity<RepPropValue>(1u64)
-    // The killer is not tracked on the actor row, so the plain "You died!" notice is sent.
-    args.push(.Object { v: NetworkGuid.invalid() })
-    let _ = srv.send_pc_rpc(pi, "ClientNotifyPlayerDeath", args)
+    let by: i32 = if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() { srv.gameplay.killed_by[ai] } else { -1i32 }
+    let killer = if by >= 0i32 && by.to_u64() < srv.gameplay.len() { srv.shown_guid(pi, by.to_u64()) } else { NetworkGuid.invalid() }
+    let _ = srv.send_pc_rpc(pi, "ClientNotifyPlayerDeath", [RepPropValue.Object { v: killer }].to_vec())
     srv.peers[pi].view.death_told = true
 }
 

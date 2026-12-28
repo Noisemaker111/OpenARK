@@ -10,6 +10,7 @@ pub mod audio;
 pub mod discover;
 pub mod fx_timeline;
 pub mod hand_grammar;
+pub mod held_map;
 pub mod math;
 pub mod skeleton;
 pub mod spell_book;

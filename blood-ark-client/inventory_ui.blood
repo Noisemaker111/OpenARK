@@ -563,6 +563,7 @@ pub struct UmgInventoryUi {
     pub last_preview_rect: Option<UmgRect>
     pub preview_mesh: SurvivorPreviewMesh
     pub panel_bg_uploaded: bool
+    pub minimap: Option<MinimapPose>
 }
 
 /// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`).
@@ -650,6 +651,7 @@ pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.
         last_preview_rect: .None
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 }
         panel_bg_uploaded: false
+        minimap: .None
     }
 }
 
@@ -747,7 +749,7 @@ priv fn inv_append_primal_item_tile(
         is_disabled: false
         is_interactive: true
         action_tag: spec.action_tag.clone()
-        content_padding: UmgMargin.zero()
+        content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark()
         text: ""
         hint_text: ""
         font: UmgFontInfo.default_ark()
@@ -787,7 +789,8 @@ priv fn inv_append_primal_item_tile(
         data_list_margin: UmgMargin.zero()
         data_list_horizontal: false
         use_foreground_color: false
-        clip_children: false
+        clip_children: true
+        text_unclipped: true
         display_string: ""
         display_string_color: UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
         display_string_off_x: 5.0f32
@@ -1333,6 +1336,10 @@ pub fn UmgInventoryUi.sync_gpu_ui(
 
     if hud_enabled {
         widget_count += hud.emit_quads_and_hits(width, height, 0i32, ui.content_root, mut ui.bank, mut quads, mut combined_hits)
+    }
+
+    if hud_enabled && ui.minimap is .Some(pose) {
+        minimap_emit_quads(mut quads, mut ui.bank, ui.content_root, pose, width)
     }
 
     if inv_enabled {

@@ -1,0 +1,286 @@
+/// The books on disk. A dino being carried has one record, `d/<dino>.json`, with the game's own save bytes beside it, and
+/// an empty `p<owner>/<dino>` naming whose book to look in. One record per dino, not per owner: a tribemate taking the same
+/// dino replaces the record instead of adding a second. Every dino a survivor has discovered is remembered apart,
+/// `k<owner>/<dino>.json`, wherever it is now.
+///
+/// A crash rolls a map's world back to its last save, but not these files. So a record stays marked with the map and
+/// process that changed the world until a world save lands, and the next process settles every marked record against the
+/// world it loaded. Each write replaces one whole file, in an order where stopping between any two leaves every dino in
+/// exactly one place after that.
+namespace dino_books
+
+/// Where the books are kept.
+pub service Shelf {
+    fn read(path: str) -> Option<Vec<u8>>
+    /// Replaces `path` whole, and durably before returning.
+    fn write(path: str, body: [u8]) fails { blood_mod.No }
+    fn remove(path: str)
+    /// Names directly inside `folder`, sorted.
+    fn list(folder: str) -> Vec<str>
+}
+
+pub layer FolderShelf(root: str): Shelf needs { std.sys.Fs } {
+    fn read(path: str) -> Option<Vec<u8>> { read_file("$root/$path") }
+    fn write(path: str, body: [u8]) fails { blood_mod.No } { write_file("$root/$path", body)? }
+    fn remove(path: str) { let _ = std.sys.Fs.remove("$root/$path") catch { std.sys.IoError { .. } => () } }
+    fn list(folder: str) -> Vec<str> { list_folder("$root/$folder") }
+}
+
+priv fn read_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } { .Some(std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }) }
+priv fn write_file(path: str, body: [u8]) needs { std.sys.Fs } fails { blood_mod.No } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) catch { std.NotFound { .. } => "." })?
+        std.sys.Fs.write_durable(path, body, .Stable)?
+    } catch { std.sys.IoError { .. } => fail blood_mod.No { why: "Dino Book could not save: $path cannot be written" } }
+}
+priv fn list_folder(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let names = Vec.new<str>()
+    let all = std.sys.Fs.list(path) catch { std.sys.IoError { .. } => return names }
+    for i in 0..all.len() { names.push(all[i].name.clone()) }
+    names.sort()
+    names
+}
+
+/// One server process's view of the books.
+pub struct Vault {
+    pub map: str
+    /// Names this server process: a different one has loaded the world again from its last save.
+    pub boot: str
+}
+
+priv fn record_path(id: u64) -> str { "d/$id.json" }
+priv fn marker_path(owner: u64, id: u64) -> str { "p$owner/$id" }
+priv fn known_path(owner: u64, id: u64) -> str { "k$owner/$id.json" }
+priv fn tribe_path(team: i64, id: u64) -> str { "t$team/$id.json" }
+/// That `who` (`p<survivor>` or `t<tribe>`) has learned or tamed a dino of this class.
+priv fn kind_path(who: str, class: str) -> str { "kinds/$who/$class" }
+
+/// The file read as `T`. One that cannot be read is named and left in place for an admin, never deleted.
+priv fn load<T: std.Json>(path: str) -> Option<T> needs { Shelf, std.sys.Stdio } {
+    let .Some(body) = Shelf.read(path) else { return .None }
+    let text = std.text.from_utf8(body) catch { std.Malformed { .. } => "" }
+    let read = std.json.decode<T>(text) catch { std.json.Bad { .. } => {
+        std.sys.Stdio.eprintln("dino books: $path cannot be read; left as it is")
+        return .None
+    } }
+    .Some(move read)
+}
+priv fn save<T: std.Json>(path: str, what: T) needs { Shelf } fails { blood_mod.No } { Shelf.write(path, std.bytes.of_str(std.json.encode(what)))? }
+
+/// The number a file is named by.
+priv fn numbered(name: str, tail: str) -> Option<u64> {
+    if !name.ends_with(tail) { return .None }
+    .Some(std.num.parse_u64(name[0..name.len() - tail.len()].clone()) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None })
+}
+
+priv fn Vault.record(v: Vault, id: u64) -> Option<StoredSpell> needs { Shelf, std.sys.Stdio } { load<StoredSpell>(record_path(id)) }
+
+pub fn Vault.get(v: Vault, owner: u64, id: u64) -> Option<StoredSpell> needs { Shelf, std.sys.Stdio } {
+    let .Some(spell) = v.record(id) else { return .None }
+    if spell.owner == owner { .Some(move spell) } else { .None }
+}
+
+/// What the owner is carrying: every record of theirs whose dino is not out in a world.
+pub fn Vault.book(v: Vault, owner: u64) -> Vec<StoredSpell> needs { Shelf, std.sys.Stdio } {
+    let out = Vec.new<StoredSpell>()
+    for name in Shelf.list("p$owner") {
+        let .Some(id) = numbered(name, "") else { continue }
+        let .Some(spell) = v.get(owner, id) else { continue }
+        if spell.state is .Summoned { .. } { continue }
+        out.push(move spell)
+    }
+    out
+}
+
+pub fn Vault.known(v: Vault, owner: u64, id: u64) -> Option<Known> needs { Shelf, std.sys.Stdio } { load<Known>(known_path(owner, id)) }
+
+/// What `owner`, or a tribe mate in `team`, has learned of dino `id`.
+pub fn Vault.learned(v: Vault, owner: u64, team: i64, id: u64) -> Option<Known> needs { Shelf, std.sys.Stdio } {
+    if v.known(owner, id) is .Some(k) { return .Some(k.clone()) }
+    load<Known>(tribe_path(team, id))
+}
+
+/// Every dino `owner` or a tribe mate in `team` has learned, each once.
+pub fn Vault.learned_all(v: Vault, owner: u64, team: i64) -> Vec<Known> needs { Shelf, std.sys.Stdio } {
+    let out = Vec.new<Known>()
+    let seen = Set.new<u64>()
+    for folder in ["k$owner", "t$team"] {
+        for name in Shelf.list(folder) {
+            let .Some(id) = numbered(name, ".json") else { continue }
+            if seen.contains(id) { continue }
+            let .Some(k) = v.learned(owner, team, id) else { continue }
+            let _ = seen.insert(id)
+            out.push(move k)
+        }
+    }
+    out
+}
+
+/// Whether `owner` or their tribe `team` has learned or tamed any dino of `class`.
+pub fn Vault.kind_known(v: Vault, owner: u64, team: i64, class: str) -> bool needs { Shelf } {
+    Shelf.read(kind_path("p$owner", class)).is_some() || Shelf.read(kind_path("t$team", class)).is_some()
+}
+
+/// Remembers that `who` knows `class`.
+pub fn Vault.keep_kind(v: Vault, who: str, class: str) needs { Shelf } fails { blood_mod.No } {
+    let path = kind_path(who, class)
+    if Shelf.read(path).is_none() { Shelf.write(path, [])? }
+}
+
+/// Keeps what was read of the living dino `id`.
+pub fn Vault.keep_study(v: Vault, id: u64, study: Study) needs { Shelf } fails { blood_mod.No } { save<Study>("study/$id.json", study)? }
+pub fn Vault.study(v: Vault, id: u64) -> Option<Study> needs { Shelf, std.sys.Stdio } { load<Study>("study/$id.json") }
+
+/// Learns `dino` for `owner` and, when they are in a tribe, for the tribe.
+pub fn Vault.learn(v: Vault, owner: u64, team: i64, dino: DinoSnapshot, now: u64) needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let known = v.discover(owner, dino, now)?
+    v.keep_kind("p$owner", dino.species_class)?
+    if team >= WILD_TEAMS_END {
+        save<Known>(tribe_path(team, dino.key()), known)?
+        v.keep_kind("t$team", dino.species_class)?
+    }
+}
+
+/// Remembers `dino` as discovered by `owner`, or refreshes what is remembered of it.
+priv fn Vault.discover(v: Vault, owner: u64, dino: DinoSnapshot, now: u64) -> Known needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let id = dino.key()
+    if id == 0 { fail blood_mod.No { why: "Dino Book: this dino cannot be discovered" } }
+    let known = Known { favorite: false, discovered_unix_s: now, dino: dino.clone() }
+    if v.known(owner, id) is .Some(before) {
+        known.favorite = before.favorite
+        known.discovered_unix_s = before.discovered_unix_s
+    }
+    save<Known>(known_path(owner, id), known)?
+    known
+}
+
+pub fn Vault.toggle_favorite(v: Vault, owner: u64, id: u64) needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let .Some(known) = v.known(owner, id) else { fail blood_mod.No { why: "That dino is not in your book" } }
+    known.favorite = !known.favorite
+    save<Known>(known_path(owner, id), known)?
+}
+
+/// A change to the world the books are written for, and what puts them back when the world refuses it.
+pub struct Change {
+    pub spell: StoredSpell
+    pub data: Vec<u8>
+    priv before: Option<Vec<u8>>
+    /// The bytes this change wrote, gone again when it is undone.
+    priv wrote: str
+}
+
+/// Writes a live dino into one of the `slots` of `owner`'s book. The world may let go of it only after this; when it does
+/// not, `undo` puts the book back. `one` tells apart two changes in the same second.
+pub fn Vault.store(v: Vault, owner: u64, dino: DinoSnapshot, data: [u8], now: u64, slots: u64, one: u64) -> Change needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let id = dino.key()
+    if id == 0 || data.len() == 0 { fail blood_mod.No { why: "Dino Book: this dino cannot be stored" } }
+    let others = 0u64
+    let book = v.book(owner)
+    for i in 0..book.len() { if book[i].spell_id != id { others += 1 } }
+    if others >= slots { fail blood_mod.No { why: FULL } }
+    let _ = v.discover(owner, dino, now)?
+    let before = Shelf.read(record_path(id))
+    let data_file = "$id-$now-${v.map}-$one.bin"
+    let spell = StoredSpell { spell_id: id, owner, state: .Captured { map: v.map.clone(), boot: v.boot.clone(), at_unix_s: now }, data_file: data_file.clone(), dino: dino.clone() }
+    Shelf.write("d/$data_file", data)?
+    Shelf.write(marker_path(owner, id), [])?
+    save<StoredSpell>(record_path(id), spell)?
+    Change { spell, data: data.to_vec(), before, wrote: "d/$data_file" }
+}
+
+pub const FULL: str = "Clear a slot in your dino book"
+
+/// Marks a stored dino as put back into the world, before it is. When the world refuses it, `undo` puts the book back.
+pub fn Vault.summon(v: Vault, owner: u64, id: u64, now: u64) -> Change needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let before = Shelf.read(record_path(id))
+    let .Some(spell) = v.get(owner, id) else { fail blood_mod.No { why: "That dino is not in your book" } }
+    match spell.state {
+        .Summoned { .. } => fail blood_mod.No { why: "That dino is already out" }
+        .Captured { map, .. } => { if map != v.map { fail blood_mod.No { why: "Still settling on $map: it unlocks after that map's next save" } } }
+        .Stored => {}
+    }
+    let .Some(data) = Shelf.read("d/${spell.data_file}") else { fail blood_mod.No { why: "Dino Book could not save: saved dino is missing" } }
+    let out = spell.clone()
+    out.state = .Summoned { map: v.map.clone(), boot: v.boot.clone(), at_unix_s: now }
+    save<StoredSpell>(record_path(id), out)?
+    Change { spell, data, before, wrote: "" }
+}
+
+/// The world refused: the book is as it was. A record of a dino that would not go in, items and all, is kept as
+/// `refused/<dino>.json`.
+pub fn Vault.undo(v: Vault, c: Change) needs { Shelf, std.sys.Stdio } {
+    let id = c.spell.spell_id
+    if !c.wrote.is_empty() { quietly_save("refused/$id.json", std.bytes.of_str(std.json.encode(c.spell))) }
+    if c.before is .Some(body) { quietly_save(record_path(id), body) } else { Shelf.remove(record_path(id)) }
+    if !c.wrote.is_empty() { Shelf.remove(c.wrote) }
+}
+
+priv fn quietly_save(path: str, body: [u8]) needs { Shelf, std.sys.Stdio } { Shelf.write(path, body) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: $why") } }
+
+/// The world durably holds the dino: the record leaves the book, kept as the admin's copy.
+priv fn Vault.retire(v: Vault, spell: StoredSpell) needs { Shelf, std.sys.Stdio } {
+    let id = spell.spell_id
+    if Shelf.read("d/${spell.data_file}") is .Some(data) {
+        try {
+            Shelf.write("released/$id.bin", data)?
+            save<StoredSpell>("released/$id.json", spell)?
+        } catch { blood_mod.No { why } => { std.sys.Stdio.eprintln("dino books: $why"); return } }
+    }
+    Shelf.remove(record_path(id))
+    Shelf.remove(marker_path(spell.owner, id))
+    for name in Shelf.list("d") { if name.ends_with(".bin") && name.starts_with("$id-") { Shelf.remove("d/$name") } }
+}
+
+/// A world file this much newer than a change holds it: a save already being written when the change happened finishes
+/// within seconds.
+priv const SAVE_MARGIN_S: u64 = 30
+
+/// Settles one record of this process once the world was last saved, at `saved`, after the change. `true` while it waits.
+pub fn Vault.settle(v: Vault, id: u64, saved: u64) -> bool needs { Shelf, std.sys.Stdio } {
+    let .Some(spell) = v.record(id) else { return false }
+    match spell.state {
+        .Stored => false
+        .Captured { map, boot, at_unix_s } => {
+            if map != v.map || boot != v.boot { return false }
+            if saved <= at_unix_s + SAVE_MARGIN_S { return true }
+            v.keep_stored(spell)
+        }
+        .Summoned { map, boot, at_unix_s } => {
+            if map != v.map || boot != v.boot { return false }
+            if saved <= at_unix_s + SAVE_MARGIN_S { return true }
+            v.retire(spell)
+            false
+        }
+    }
+}
+
+/// Unmarks the record. `true` when that could not be written.
+priv fn Vault.keep_stored(v: Vault, spell: StoredSpell) -> bool needs { Shelf, std.sys.Stdio } {
+    let kept = spell.clone()
+    kept.state = .Stored
+    save<StoredSpell>(record_path(spell.spell_id), kept) catch { blood_mod.No { why } => { std.sys.Stdio.eprintln("dino books: $why"); return true } }
+    false
+}
+
+/// Run once the world is loaded. Records an earlier process of this map left marked are settled against that world: a dino
+/// in it wins over its record, a dino missing from it stays in the book. Returns this process's own marked records (a new
+/// build of the mod keeps the world).
+pub fn Vault.recover(v: Vault, alive: Set<u64>) -> Vec<u64> needs { Shelf, std.sys.Stdio } {
+    let waiting = Vec.new<u64>()
+    for name in Shelf.list("d") {
+        let .Some(id) = numbered(name, ".json") else { continue }
+        let .Some(spell) = v.record(id) else { continue }
+        let (map, boot) = match spell.state {
+            .Stored => continue
+            .Captured { map, boot, .. } => (map.clone(), boot.clone())
+            .Summoned { map, boot, .. } => (map.clone(), boot.clone())
+        }
+        if map != v.map { continue }
+        if boot == v.boot { waiting.push(id) }
+        else if alive.contains(id) {
+            std.sys.Stdio.eprintln("dino books: $id is in the loaded world; taken out of p${spell.owner}'s book")
+            v.retire(spell)
+        } else { let _ = v.keep_stored(spell) }
+    }
+    waiting
+}

@@ -58,7 +58,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
    their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
    behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
-   grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
+   grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
    Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
@@ -112,13 +112,13 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    Spending stamina and getting it back both cost food and water at the cooked rates.
    Missing: stamina spent on crafting, the food that healing costs,
    starvation's effect on recovery, the status icons, and slowdown while swimming or falling.
-   Electricity (`power_grid.blood`): the generator burns gasoline, cables and junctions connect by
-   their cooked snap points, and air conditioners, fridges and auto/heavy turrets run within 10 m of
-   a live junction. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey
+   Electricity (`power_grid.blood`, `container_switch.blood`): the generator burns gasoline, cables and junctions connect by
+   their cooked snap points, and air conditioners, fridges and auto/heavy turrets run off the nearest
+   junction within 10 m, or off a charged battery inside them. A generator told to starts itself when its line goes dark. Turrets take their ammo, damage, fire interval and ranges from cooked data, obey
    the range, AI and warning settings, copy them to every friendly turret within 100 m, and keep them across
    a reload. Missing: turret aim and fire
    are not drawn on clients, turrets do not pull ammo from nearby boxes, no dino class filters,
-   no batteries or solar; snapping beyond the client's own uses a 1.5 m server reach.
+   no solar; snapping beyond the client's own uses a 1.5 m server reach.
    Water and farming (`water_farming.blood`): stone and metal intakes, pipes and taps snap like
    cables; an intake under water feeds them; a tap gives a drink and, switched on, fills
    waterskins, canteens and jars left in it. Small, medium and large crop plots plant a seed from

@@ -30,8 +30,8 @@ pub fn gpu_env_init(pp: [u8]) -> GpuEnvState needs { ArkWgpuHost } {
     }
     if pp.len() >= 192u64 {
         let nf = pp.len() / 4u64
-        let cnt = if nf > 108u64 { 108u64 } else { nf }
-        st.pp_cfg = Vec.filled(108u64, 0.0f32)
+        let cnt = if nf > 118u64 { 118u64 } else { nf }
+        st.pp_cfg = Vec.filled(118u64, 0.0f32)
         for i in 0u64..cnt { st.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp, i * 4u64)) }
         st.pp_set = true
     }
@@ -59,12 +59,81 @@ pub fn exposure_scale_value(pp_cfg: [f32]) -> f32 {
     std.f32.pow(2.0f32, pp_cfg[79u64]) / (if mid > 0.0001f32 { mid } else { 0.0001f32 })
 }
 
+/// The picture's white point, then the shadows' tint as its distance from that, both scaled to
+/// carry no brightness of their own. From the packed post settings; without them, white.
+/// @derived FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0), Constants[6] and [7]
+priv fn film_tints(pp_cfg: [f32], shadow_amount: f32) -> Vec<f32> {
+    let eps = 0.00000047683716f32
+    let white = Vec.filled(3u64, 1.0f32 + eps)
+    let shadow = Vec.filled(3u64, 1.0f32 + eps)
+    if pp_cfg.len() >= 118u64 {
+        for c in 0u64..3u64 {
+            let w = pp_cfg[115u64 + c]
+            white[c] = w + eps
+            shadow[c] = (pp_cfg[2u64 + c] - w) * shadow_amount + w + eps
+        }
+    }
+    let wi = 1.0f32 / (white[0] * 0.2126f32 + white[1] * 0.7152f32 + white[2] * 0.0722f32)
+    let si = 1.0f32 / (shadow[0] * 0.2126f32 + shadow[1] * 0.7152f32 + shadow[2] * 0.0722f32)
+    let out: Vec<f32> = []
+    for c in 0u64..3u64 { out.push(white[c] * wi) }
+    for c in 0u64..3u64 { out.push(shadow[c] * si - white[c] * wi) }
+    out
+}
+
+test "the crater's white point tints the picture without brightening it" {
+    let pp = Vec.filled(118u64, 1.0f32)
+    let plain = film_tints(pp.view_of(), 0.0f32)
+    for c in 0u64..3u64 { assert std.f32.abs(plain[c] - 1.0f32) < 0.00001f32 && std.f32.abs(plain[3u64 + c]) < 0.00001f32 }
+    pp[115u64] = 5.0f32; pp[116u64] = 2.388279f32; pp[117u64] = 1.0f32
+    let warm = film_tints(pp.view_of(), 0.0f32)
+    assert warm[0] > 1.7f32 && warm[2] < 0.4f32
+    assert std.f32.abs(warm[0] * 0.2126f32 + warm[1] * 0.7152f32 + warm[2] * 0.0722f32 - 1.0f32) < 0.00001f32
+}
+
 test "exposure is what stock uploads at noon and at night" {
     let pp = Vec.filled(108u64, 0.0f32)
     pp[8u64] = 0.995f32; pp[9u64] = 2.9f32
     assert std.f32.abs(exposure_scale_value(pp.view_of()) - 0.5135f32) < 0.0001f32
     pp[8u64] = 0.45f32; pp[9u64] = 0.45f32
     assert std.f32.abs(exposure_scale_value(pp.view_of()) - 2.2222f32) < 0.0001f32
+}
+
+/// The film curve for a packed `FilmContrast`, the numbers stock's tonemapper reads.
+/// @derived FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0)
+pub struct FilmCurve { pub cm0: f32, pub cd2: f32, pub cm1: f32, pub ch3: f32, pub ch1: f32, pub ch2: f32, pub cm2: f32, pub cd1: f32, pub cd3cm3: f32 }
+
+/// @derived FilmPostSetConstants (ShooterGame.exe rva 0x39dbfc0)
+pub fn film_curve(film_contrast: f32) -> FilmCurve {
+    let contrast = env_clamp(film_contrast, 0.0f32, 1.0f32) + 1.0f32
+    let dyn_rng = 16.0f32
+    // `MinFilmToeAmount`: the toe would open as `GlobalExposure` passes 1.0, but that stays 0. Stock copies it from
+    // `LastExposure`, which is read back only under `bUpdateLastExposure`, and nothing ever sets that.
+    let toe_amt = 0.78f32
+    let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)
+    let f26_heal = 0.82f32
+    let c_b = 0.18f32 - contrast * 0.18f32
+    let c_x0 = -(c_b / contrast)
+    let c_span = (1.0f32 - c_b) / contrast - c_x0
+    let cm0 = c_span * f15_toe + c_x0
+    let cm1 = c_span * (1.0f32 - f26_heal * 0.82f32) + c_x0
+    let y0 = cm0 * contrast + c_b
+    let y1 = cm1 * contrast + c_b
+    let dy1 = 1.0f32 - y1
+    let cm2 = (y1 - y0) / (cm1 - cm0)
+    let sh_num = cm2 * (dyn_rng - cm1)
+    let toe_ln = cm2 * cm0
+    let sh_k = (sh_num - dy1) / sh_num
+    let ch1 = dy1 / sh_k
+    let sh_km = sh_k * cm2
+    let toe_k = (toe_ln - y0) / toe_ln
+    let cd3cm3 = y0 - toe_ln
+    let tk_abs = if toe_k < 0.0f32 { -toe_k } else { toe_k }
+    let cd1 = if tk_abs > 0.000001f32 { -(y0 / toe_k) } else { 0.0f32 }
+    let cd2 = if tk_abs > 0.000001f32 { y0 / (toe_k * cm2) } else { 1.0f32 }
+    let ch3 = dy1 / sh_km - cm1
+    let ch2 = -(ch1 * cm1)
+    FilmCurve { cm0, cd2, cm1, ch3, ch1, ch2, cm2, cd1, cd3cm3 }
 }
 
 /// Computes and uploads all deferred lighting, skylight, Bruneton atmo fog, bloom/FXAA, and
@@ -262,43 +331,11 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     // Exact UE 4.5 FPostProcessTonemapPS0 + FilmPostSetConstants (rva 0x39dbfc0)
     let tm_cb0 = Vec.filled(33u64 * 4u64, 0.0f32)
     let sat = env_clamp(if pp_sat > 0.05f32 && pp_sat < 2.5f32 { pp_sat } else { 1.06f32 }, 0.0f32, 2.0f32)
-    let contrast = env_clamp(pp_contrast, 0.0f32, 1.0f32) + 1.0f32
-    let dyn_rng = 16.0f32
-    // `MinFilmToeAmount`: the toe would open as `GlobalExposure` passes 1.0, but that stays 0. Stock copies it from
-    // `LastExposure`, which is read back only under `bUpdateLastExposure`, and nothing ever sets that.
-    let toe_amt = 0.78f32
-    let f15_toe = env_clamp((1.0f32 - toe_amt) * 0.18f32, 0.0225f32, 0.16875f32)
-    let f26_heal = 0.82f32
     let f6_luma = 32.0f32
     let f7_sh = env_clamp(pp_sh_amt, 0.0f32, 1.0f32)
-    let st_v = Vec.filled(3u64, 1.0f32)
-    for c in 0u64..3u64 {
-        let sc = if ps { st.pp_cfg[2u64 + c] } else { 1.0f32 }
-        st_v[c] = (sc - 1.0f32) * f7_sh + 1.0f32 + 0.00000047683716f32
-    }
-    let st_inv = 1.0f32 / (st_v[0u64] * 0.2126f32 + st_v[1u64] * 0.7152f32 + st_v[2u64] * 0.0722f32)
+    let film = film_tints(st.pp_cfg.view_of(), f7_sh)
     let inv_s3 = (1.0f32 - sat) * 0.33333334f32
-    let c_b = 0.18f32 - contrast * 0.18f32
-    let c_x0 = -(c_b / contrast)
-    let c_span = (1.0f32 - c_b) / contrast - c_x0
-    let cm0 = c_span * f15_toe + c_x0
-    let cm1 = c_span * (1.0f32 - f26_heal * 0.82f32) + c_x0
-    let y0 = cm0 * contrast + c_b
-    let y1 = cm1 * contrast + c_b
-    let dy1 = 1.0f32 - y1
-    let cm2 = (y1 - y0) / (cm1 - cm0)
-    let sh_num = cm2 * (dyn_rng - cm1)
-    let toe_ln = cm2 * cm0
-    let sh_k = (sh_num - dy1) / sh_num
-    let ch1 = dy1 / sh_k
-    let sh_km = sh_k * cm2
-    let toe_k = (toe_ln - y0) / toe_ln
-    let cd3cm3 = y0 - toe_ln
-    let tk_abs = if toe_k < 0.0f32 { -toe_k } else { toe_k }
-    let cd1 = if tk_abs > 0.000001f32 { -(y0 / toe_k) } else { 0.0f32 }
-    let cd2 = if tk_abs > 0.000001f32 { y0 / (toe_k * cm2) } else { 1.0f32 }
-    let ch3 = dy1 / sh_km - cm1
-    let ch2 = -(ch1 * cm1)
+    let FilmCurve { cm0, cd2, cm1, ch3, ch1, ch2, cm2, cd1, cd3cm3 } = film_curve(pp_contrast)
     tm_cb0[72u64] = 1.0f32 / 2.2f32; tm_cb0[73u64] = 1.0f32
     tm_cb0[76u64] = sat + inv_s3; tm_cb0[77u64] = inv_s3; tm_cb0[78u64] = inv_s3; tm_cb0[79u64] = cd1
     tm_cb0[80u64] = inv_s3; tm_cb0[81u64] = sat + inv_s3; tm_cb0[82u64] = inv_s3; tm_cb0[83u64] = cd3cm3
@@ -306,10 +343,11 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     tm_cb0[88u64] = cm0; tm_cb0[89u64] = cd2; tm_cb0[90u64] = cm1; tm_cb0[91u64] = ch3
     tm_cb0[92u64] = ch1; tm_cb0[93u64] = ch2
     tm_cb0[96u64] = f6_luma * 0.2126f32; tm_cb0[97u64] = f6_luma * 0.7152f32; tm_cb0[98u64] = f6_luma * 0.0722f32
-    tm_cb0[100u64] = 1.0f32; tm_cb0[101u64] = 1.0f32; tm_cb0[102u64] = 1.0f32
     for c in 0u64..3u64 {
-        tm_cb0[104u64 + c] = st_v[c] * st_inv - 1.0f32
-        tm_cb0[108u64 + c] = 1.0f32
+        tm_cb0[100u64 + c] = film[c]
+        tm_cb0[104u64 + c] = film[3u64 + c]
+        // `ColorScale0`: `SceneColorTint`.
+        tm_cb0[108u64 + c] = if ps && st.pp_cfg.len() >= 118u64 { st.pp_cfg[112u64 + c] } else { 1.0f32 }
         // `ColorScale1`, white times `BloomIntensity`: the stages' tints are already in their blur weights.
         tm_cb0[112u64 + c] = pp_bloom_int
     }

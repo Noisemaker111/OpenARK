@@ -118,6 +118,9 @@ pub fn sync_structures_into_save_indexed(
         }
         save_structure_dyes(mut save, mut idx, obj_idx, s.dyes)
         save_turret_state(mut save, mut idx, obj_idx, s.turret)
+        if is_pipe_class(s.kind) && (s.carries || ws_find_prop(save, save.objects[obj_idx], "bHasWater", 0i32).is_some()) {
+            ws_set_bool(mut save, mut idx, obj_idx, "bHasWater", 0i32, s.carries)
+        }
         save_crop_state(mut save, mut idx, obj_idx, s.crop)
         if s.pin_code != 0i32 || ws_find_prop(save, save.objects[obj_idx], "CurrentPinCode", 0i32).is_some() {
             ws_set_i32(mut save, mut idx, obj_idx, "CurrentPinCode", 0i32, s.pin_code)
@@ -127,6 +130,7 @@ pub fn sync_structures_into_save_indexed(
             ws_set_bool(mut save, mut idx, obj_idx, "bIsPinLocked", 0i32, s.pin_locked)
         }
         if s.inventory is .Some(inv) {
+            save_switch_state(mut save, mut idx, obj_idx, s.processor)
             if structure_spec(s.kind).category == STRUCT_CAT_STORAGE && (s.processor.active || ws_find_prop(save, save.objects[obj_idx], "BloodAutoCraftKind", 0i32).is_some()) {
                 ws_set_bool(mut save, mut idx, obj_idx, "bContainerActivated", 0i32, s.processor.active)
                 ws_set_f64(mut save, mut idx, obj_idx, "CurrentFuelTimeCache", s.processor.fuel_remaining)
@@ -300,6 +304,7 @@ pub fn hydrate_structures_from_save(
             turret: load_turret_state(save, obj),
             crop: load_crop_state(save, obj),
             new_links: Vec.new<u32>(),
+            carries: ws_read_bool(save, obj, "bHasWater", 0i32) ?? false,
             processor: ContainerProcessState {
                 active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
                 has_fuel: ws_read_bool(save, obj, "bHasFuel", 0i32) ?? false,
@@ -309,6 +314,14 @@ pub fn hydrate_structures_from_save(
                 recipe: (ws_read_u64(save, obj, "BloodAutoCraftKind", 0i32) ?? 0u64).to_u16(),
                 craft_remaining: match ws_find_prop(save, obj, "BloodAutoCraftRemaining", 0i32) { .Some(.Float { v }) => v, _ => 0.0 },
                 cooldown_remaining: 0.0,
+                has_battery: ws_read_bool(save, obj, "bPoweredHasBattery", 0i32) ?? false,
+                on_battery: ws_read_bool(save, obj, "bPoweredUsingBattery", 0i32) ?? false,
+                last_toggle_on: ws_read_bool(save, obj, "bLastToggleActivated", 0i32) ?? false,
+                auto_when_unpowered: ws_read_bool(save, obj, "bAutoActivateWhenNoPower", 0i32) ?? false,
+                last_on: ws_read_f64(save, obj, "LastActivatedTime", 0i32) ?? NEVER_SWITCHED,
+                last_off: ws_read_f64(save, obj, "LastDeactivatedTime", 0i32) ?? NEVER_SWITCHED,
+                shown_dye: (ws_read_i64(save, obj, "ReplicatedFuelItemColorIndex", 0i32) ?? 0i64).to_i16(),
+                ..ContainerProcessState.empty()
             },
         })
         floor_refs.push(ws_read_obj_index(save, obj, "PlacedOnFloorStructure"))

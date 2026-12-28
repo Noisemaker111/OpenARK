@@ -12,11 +12,47 @@ pub struct ContainerProcessState {
     pub recipe: u16
     pub craft_remaining: f64
     pub cooldown_remaining: f64
+    /// `LinkedPowerJunctionStructureID`: the junction it is linked to; 0 is none.
+    pub junction_id: i32
+    pub has_battery: bool
+    pub on_battery: bool
+    /// World seconds its battery was last charged for its use, and of the next look.
+    pub battery_checked: f64
+    pub battery_check_at: f64
+    /// `bLastToggleActivated`: how its owner last left the switch.
+    pub last_toggle_on: bool
+    /// `bAutoActivateWhenNoPower`, and when its owner last changed that.
+    pub auto_when_unpowered: bool
+    pub start_itself_set: f64
+    /// World seconds it last went on and off.
+    pub last_on: f64
+    pub last_off: f64
+    /// `LastActiveStateChangeTime`: world seconds the switch was last used, whether or not it moved.
+    pub set_at: f64
+    /// The fuel its flame is drawn as, and that item's first colour.
+    pub shown_fuel: u16
+    pub shown_dye: i16
+    /// Whether it has been through its first tick (`BeginPlay`); not saved.
+    pub begun: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (0x009aa7c0)
 pub fn ContainerProcessState.empty() -> ContainerProcessState {
-    ContainerProcessState { active: false, has_fuel: false, powered: false, fuel_remaining: 0.0, residue: ITEM_NONE, recipe: ITEM_NONE, craft_remaining: 0.0, cooldown_remaining: 0.0 }
+    ContainerProcessState { active: false, has_fuel: false, powered: false, fuel_remaining: 0.0, residue: ITEM_NONE, recipe: ITEM_NONE, craft_remaining: 0.0, cooldown_remaining: 0.0, junction_id: 0i32, has_battery: false, on_battery: false, battery_checked: 0.0, battery_check_at: 0.0, last_toggle_on: false, auto_when_unpowered: false, start_itself_set: NEVER_SWITCHED, last_on: NEVER_SWITCHED, last_off: NEVER_SWITCHED, set_at: NEVER_SWITCHED, shown_fuel: ITEM_NONE, shown_dye: 0i16, begun: false }
+}
+
+/// The same container with its fire out: its links, its battery and its owner's settings stay.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480) CurrentFuelTimeCache, NextConsumeFuelGiveItemType
+pub fn ContainerProcessState.put_out(p: ContainerProcessState) -> ContainerProcessState {
+    let out = p
+    out.active = false
+    out.has_fuel = false
+    out.fuel_remaining = 0.0
+    out.residue = ITEM_NONE
+    out.recipe = ITEM_NONE
+    out.craft_remaining = 0.0
+    out.cooldown_remaining = 0.0
+    out
 }
 
 /// What an inventory holds besides the recipes it was made with, which take no room.
@@ -59,7 +95,7 @@ pub fn add_property_multicast_rpc(mut c: ClassNetCache) {
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshFuelState (0x009be2e0), AActor::MulticastProperty (0x02476490)
 pub fn ArkServer.multicast_structure_flag(mut srv: ArkServer, si: u64, name: str) {
     let s = srv.structures.structures[si]
-    let value = if name == "bIsPowered" { s.processor.powered } else if name == "bIsLocked" { s.locked } else if name == "bIsPinLocked" { s.pin_locked } else { s.processor.has_fuel }
+    let value = if name == "bIsPowered" { s.processor.powered } else if name == "bPoweredHasBattery" { s.processor.has_battery } else if name == "bPoweredUsingBattery" { s.processor.on_battery } else if name == "bAutoActivateWhenNoPower" { s.processor.auto_when_unpowered } else if name == "bIsLocked" { s.locked } else if name == "bIsPinLocked" { s.pin_locked } else { s.processor.has_fuel }
     srv.multicast_structure_value(si, name, [if value { 1u8 } else { 0u8 }])
 }
 
@@ -105,7 +141,7 @@ pub fn PlacedStructure.toggle_processor(mut s: PlacedStructure, spec: ContainerP
     if s.destroyed || !spec.can_toggle || s.processor.cooldown_remaining > 0.0 { return false }
     let .Some(inv) = s.inventory else { return false }
     if s.processor.active {
-        s.processor = ContainerProcessState.empty()
+        s.processor = s.processor.put_out()
     } else {
         if underwater || container_fuel_available(spec, inv).is_none() { return false }
         s.processor.active = true
@@ -201,11 +237,11 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
         return changed
     }
     if underwater {
-        s.processor = ContainerProcessState.empty()
+        s.processor = s.processor.put_out()
         return true
     }
     let .Some(inv) = std.mem.take(mut s.inventory) else {
-        s.processor = ContainerProcessState.empty()
+        s.processor = s.processor.put_out()
         return true
     }
     let remaining = seconds
@@ -221,7 +257,7 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
                 s.processor.residue = ITEM_NONE
             }
             let .Some(fuel) = container_fuel_available(spec, inv) else {
-                s.processor = ContainerProcessState.empty()
+                s.processor = s.processor.put_out()
                 changed = true
                 break
             }

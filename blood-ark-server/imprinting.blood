@@ -101,6 +101,11 @@ priv fn ArkServer.raise_imprint(mut srv: ArkServer, di: u64) {
     srv.gameplay.max_weight[di] = srv.gameplay.max_weight[di] * ratio
     srv.gameplay.melee_damage_mult[di] = srv.gameplay.melee_damage_mult[di] * ratio
     if di < srv.inventories.len() { srv.inventories[di].max_weight = srv.gameplay.max_weight[di] }
+    for stat in 0u64..10u64 {
+        let one = if stat >= 8u64 { 1.0f32 } else { 0.0f32 }
+        let base = srv.metadata[di].base_max_status[stat]
+        if srv.metadata[di].base_max_status[0] > 0.0f32 && stat != 1u64 && stat != 3u64 { srv.metadata[di].base_max_status[stat] = (base + one) * ratio - one }
+    }
     srv.ask_cuddle(di)
 }
 

@@ -1,0 +1,152 @@
+/// The cooked half as kept in git: `content.tsv` and `scripts.tsv`, both naming values and functions by their place
+/// in `names.tsv`, and `classes.tsv` with the base of each native class they descend from.
+namespace ark_server_list
+
+/// What was left out, by reason: scripts are too many to keep the ones that do not count.
+pub struct LeftOut {
+    pub from: str
+    pub reason: str
+    pub count: u64
+}
+
+pub struct Kept {
+    pub names: Vec<str>
+    pub bases: Map<str, str>
+    pub entries: Vec<KeptEntry>
+    pub left_out: Vec<LeftOut>
+}
+
+pub struct KeptEntry {
+    pub kind: str
+    pub key: str
+    pub native: str
+    pub from: str
+    pub left_out: str
+    pub names: Vec<u64>
+    pub is_event: bool
+}
+
+/// A count in base 36, which keeps the files small.
+pub fn short_number(v: u64) -> str {
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    if v < 36u64 { return digits[v..v + 1u64].clone() }
+    "${short_number(v / 36u64)}${digits[v % 36u64..v % 36u64 + 1u64]}"
+}
+
+pub fn from_short(s: str) -> u64 {
+    let v = 0u64
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        v = v * 36u64 + (if c >= 'a' { c - 'a' + 10u8 } else { c - '0' }).to_u64()
+    }
+    v
+}
+
+fn save(path: str, move b: std.bytes.Bytes) needs { std.sys.Fs } fails { ReadFault } {
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
+}
+
+fn text_of(path: str) -> str needs { std.sys.Fs } fails { ReadFault } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ReadFault { what: "cannot read $path" }
+        std.Malformed { .. } => fail ReadFault { what: "$path is not text" }
+    }
+}
+
+pub fn write_content(dir: str, move entries: Vec<ContentEntry>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
+    entries.sort_by { a, b =>
+        let x = "${a.from} ${a.native} ${a.key}"
+        let y = "${b.from} ${b.native} ${b.key}"
+        if x < y { .Less } else if x > y { .Greater } else { .Equal }
+    }
+    let all: Set<str> = Set.new()
+    for i in 0..entries.len() { if entries[i].left_out.is_empty() { for k in 0..entries[i].names.len() { let _ = all.insert(entries[i].names[k].clone()) } } }
+    let names = Vec.new<str>()
+    let seen = all.items_view()
+    for i in 0..seen.len() { names.push(seen[i].clone()) }
+    names.sort()
+    let place: Map<str, u64> = Map.new()
+    let table = std.bytes.Bytes.new()
+    for i in 0..names.len() { place.insert(names[i].clone(), i); table.push_str("${names[i]}\n") }
+    let content = std.bytes.Bytes.new()
+    content.push_str("# kind\tpackage\tnative class\tfrom\twhy no player can reach it\tthe values it sets that decide something\n")
+    let scripts = std.bytes.Bytes.new()
+    scripts.push_str("# package\tnative class\tfrom, then a line a function: name\twhat it calls\te when ARK's own code starts it. A line starting with - is a reason with how many it left out\n")
+    let dropped: Map<str, u64> = Map.new()
+    let used: Set<str> = Set.new()
+    let open = ""
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let _ = used.insert(e.native.clone())
+        let ids = Vec.new<str>()
+        if e.left_out.is_empty() { for k in 0..e.names.len() { ids.push(short_number(place.lookup(e.names[k]) ?? 0u64)) } }
+        if e.kind != "script" {
+            content.push_str("${e.kind}\t${e.key}\t${e.native}\t${e.from}\t${e.left_out}\t${std.text.join(ids, " ")}\n")
+            continue
+        }
+        if !e.left_out.is_empty() {
+            let why = "${e.from}\t${e.left_out}"
+            dropped.insert(why.clone(), (dropped.lookup(why) ?? 0u64) + 1u64)
+            continue
+        }
+        let at = e.key.find("::") catch { NotFound => continue }
+        let package = e.key[0u64..at].clone()
+        if package != open { scripts.push_str("@$package\t${e.native}\t${e.from}\n"); open = package.clone() }
+        scripts.push_str("${e.key[at + 2u64..e.key.len()]}\t${std.text.join(ids, " ")}${if e.is_event { "\te" } else { "" }}\n")
+    }
+    let reasons = dropped.keys_view()
+    for i in 0..reasons.len() { scripts.push_str("-\t${reasons[i]}\t${dropped.lookup(reasons[i]) ?? 0u64}\n") }
+    let kinds = std.bytes.Bytes.new()
+    let natives = used.items_view()
+    let done: Set<str> = Set.new()
+    for i in 0..natives.len() {
+        let at = natives[i].clone()
+        while done.insert(at.clone()) {
+            let base = bases.lookup(at) ?? break
+            kinds.push_str("$at\t$base\n")
+            at = base
+        }
+    }
+    save("$dir/names.tsv", move table)?
+    save("$dir/content.tsv", move content)?
+    save("$dir/scripts.tsv", move scripts)?
+    save("$dir/classes.tsv", move kinds)?
+}
+
+fn ids_of(s: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if s.is_empty() { return out }
+    let parts = s.split(" ")
+    for i in 0..parts.len() { out.push(from_short(parts[i])) }
+    out
+}
+
+pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFault } {
+    let out = Kept { names: [], bases: Map.new(), entries: [], left_out: [] }
+    let names = text_of("$dir/names.tsv")?.lines()
+    for i in 0..names.len() { out.names.push(names[i].clone()) }
+    let classes = text_of("$dir/classes.tsv")?.lines()
+    for i in 0..classes.len() { let c = classes[i].split("\t"); if c.len() == 2u64 { out.bases.insert(c[0].clone(), c[1].clone()) } }
+    let content = text_of("$dir/content.tsv")?.split("\n")
+    for i in 0..content.len() {
+        let c = content[i].split("\t")
+        if c.len() < 6u64 || content[i].starts_with("#") { continue }
+        out.entries.push(KeptEntry { kind: c[0].clone(), key: c[1].clone(), native: c[2].clone(), from: c[3].clone(), left_out: c[4].clone(), names: ids_of(c[5]), is_event: false })
+    }
+    let scripts = text_of("$dir/scripts.tsv")?.split("\n")
+    let (package, native, from) = ("", "", "")
+    for i in 0..scripts.len() {
+        let c = scripts[i].split("\t")
+        if c.len() < 2u64 || scripts[i].starts_with("#") { continue }
+        if c[0] == "-" {
+            out.left_out.push(LeftOut { from: c[1].clone(), reason: c[2].clone(), count: std.num.parse_u64(c[3]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 } })
+        } else if c[0].starts_with("@") {
+            package = c[0][1u64..c[0].len()].clone()
+            native = c[1].clone()
+            from = c[2].clone()
+        } else {
+            out.entries.push(KeptEntry { kind: "script", key: "$package::${c[0]}", native: native.clone(), from: from.clone(), left_out: "", names: ids_of(c[1]), is_event: c.len() > 2u64 })
+        }
+    }
+    out
+}

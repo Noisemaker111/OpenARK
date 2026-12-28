@@ -1,0 +1,450 @@
+/// `world`: a small local world for one mod. One command builds what changed, starts our Blood server
+/// and our Blood client on the same patch of The Island with the mod loaded, and drives them without a
+/// screen. No ARK, no graphics card and no live server take part.
+namespace openark_studio
+
+const WORLD_USAGE: str = "usage: openark-blood-studio world <mod> [--at <x>,<y>] [--size <width>x<height>] [step...]
+         start the world, do the steps in order and stop; without steps it stays up until `world stop`
+       openark-blood-studio world do <step>...     do steps in the world that is up
+       openark-blood-studio world stop
+  <mod> is a mod's id, folder or name (`dino books`), or `none`. `world do help` lists the steps."
+
+const WORLD_GAME_PORT: u16 = 17787u16
+const WORLD_QUERY_PORT: u16 = 17788u16
+const WORLD_CONTROL_PORT: u16 = 17789u16
+/// Both programs listen on this machine only; the word lets the client use the console.
+const WORLD_ADMIN_WORD: str = "local-world"
+/// The stretch of beach the pictures in `truth-pack` were taken on.
+const WORLD_AT: str = "-113927,234913"
+const WORLD_START_NS: u64 = 280_000_000_000u64
+const WORLD_STEP_NS: u64 = 240_000_000_000u64
+/// How far the server's patch and the client's near and far ground reach, in Unreal units.
+const WORLD_SERVER_UU: str = "30000"
+const WORLD_NEAR_UU: str = "12000"
+const WORLD_FAR_UU: str = "40000"
+
+priv struct WorldMod {
+    priv id: str
+    priv name: str
+    /// Folder that holds the cooked mod's own folder; empty for `none`.
+    priv dir: str
+    /// Its own code, a Blood package both programs load; empty when it has none.
+    priv library: str
+    /// The files of settings it is tried with, as `(name, text)`.
+    priv settings: Vec<(str, str)>
+}
+
+/// Lower case, letters and digits only, so `Dino Books`, `dino-books` and `dinobooks` are one name.
+priv fn world_plain(s: str) -> str {
+    let low = s.lower()
+    let out = ""
+    for i in 0u64..low.len() {
+        let b = low.byte(i)
+        if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) { out.push(low[i..(i + 1u64)]) }
+    }
+    out
+}
+
+@derive(std.Json)
+priv struct WorldModFile {
+    priv id: str
+    priv name: str
+    priv library: str
+    priv code: str
+}
+
+/// A field a mod may leave out.
+priv fn world_text(c: std.json.Cursor, name: str) -> str { try { c.field(name)?.as_str()? } catch { std.json.Bad { .. } => "" } }
+
+/// The settings a mod is tried with, from the `actions.json` that also lists what it can be asked (docs/mod-check.md).
+priv fn world_settings(code: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out = Vec.new<(str, str)>()
+    if code.is_empty() { return out }
+    let text = std.sys.Fs.read_text("$code/actions.json") catch { std.sys.IoError { .. } => return out, std.Malformed { .. } => return out }
+    let all = std.json.Value.parse(text) catch { std.json.Bad { .. } => return out }
+    let .Some(files) = all.get_view("settings") else { return out }
+    for i in 0..files.len() {
+        let .Some(f) = files.at_view(i) else { continue }
+        if f.get_view("name") is .Some(name) && f.get_view("text") is .Some(body) { out.push((name.as_str() ?? "", body.as_str() ?? "")) }
+    }
+    out
+}
+
+/// Finds a mod among the ones made here (`ark-render/tools/mod/*/mod.json`) and the installed ones.
+priv fn world_find_mod(asked: str, ark_dir: str) -> Result<WorldMod, str> needs { std.sys.Fs } {
+    if asked == "none" { return .Ok(WorldMod { id: "", name: "no mod", dir: "", library: "", settings: Vec.new<(str, str)>() }) }
+    let want = world_plain(asked)
+    let names = ""
+    let made = "ark-render/tools/mod"
+    let entries = std.sys.Fs.list(made) catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+    for i in 0..entries.len() {
+        let folder = "$made/${entries[i].name}"
+        let text = std.sys.Fs.read_text("$folder/mod.json") catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let about: Option<WorldModFile> = try {
+            let c = std.json.Cursor.new(std.bytes.of_str(text).view_of())
+            .Some(WorldModFile { id: c.field("id")?.as_str()?, name: c.field("name")?.as_str()?, library: world_text(c, "library"), code: world_text(c, "code") })
+        } catch { std.json.Bad { .. } => .None }
+        let .Some(m) = about else { return .Err("$folder/mod.json has no id and name") }
+        names = "$names\n  ${m.name} (${m.id})"
+        if want == m.id || want == world_plain(entries[i].name) || world_plain(m.name).contains(want) {
+            if !fs_exists("$folder/dist/${m.id}") { return .Err("${m.name} is not cooked: $folder/dist/${m.id} is missing") }
+            return .Ok(WorldMod { id: m.id, name: m.name, dir: "$folder/dist", library: m.library.clone(), settings: world_settings(m.code) })
+        }
+    }
+    let installed = std.path.join(ark_dir, "ShooterGame/Content/Mods")
+    if !ark_dir.is_empty() && fs_exists(std.path.join(installed, asked)) {
+        return .Ok(WorldMod { id: asked.clone(), name: "mod $asked", dir: installed, library: "", settings: Vec.new<(str, str)>() })
+    }
+    .Err("no mod called $asked. Made here:$names")
+}
+
+// ---- Building -------------------------------------------------------------------
+
+/// When a source under `dir` was last saved; 0 when it has none.
+priv fn world_saved(dir: str) -> i64 needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return 0i64 }
+    let last = 0i64
+    for i in 0..entries.len() {
+        let name = entries[i].name
+        if name.starts_with(".") || name == "target" { continue }
+        let p = "$dir/$name"
+        if entries[i].kind == .Dir {
+            last = std.num.max(last, world_saved(p))
+        } else if name.ends_with(".blood") || name.ends_with(".c") || name.ends_with(".h") {
+            last = std.num.max(last, try { std.sys.Fs.lstat(p)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 })
+        }
+    }
+    last
+}
+priv fn world_newer(dir: str, than: i64) -> bool needs { std.sys.Fs } { world_saved(dir) > than }
+
+priv fn world_exe(home: str, name: str) -> str {
+    if std.os.target() is .Windows { "$home/$name.exe" } else { "$home/$name" }
+}
+
+priv fn world_spawn(program: str, args: Vec<str>, cwd: str, log: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let out: std.sys.Stream = if log.is_empty() { .Inherit } else { .File { path: log.clone() } }
+    let err: std.sys.Stream = if log.is_empty() { .Inherit } else { .File { path: log.clone() } }
+    let cmd = std.sys.Command { program: program.clone(), args: args.clone(), cwd: cwd.clone(), env: .None, stdout: out.clone(), stderr: err.clone(), timeout_ns: 0u64 }
+    try {
+        .Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: move out, stderr: move err, own_group: false, reset_sigpipe: true })?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+}
+
+/// Where a mod's built library is.
+priv fn world_library(home: str, library: str) -> str { "$home/${library.replace("/", "-")}${if std.os.target() is .Windows { ".dll" } else { ".so" }}" }
+
+/// A mod's code and the library every mod shares.
+priv fn world_mod_saved(library: str) -> i64 needs { std.sys.Fs } { std.num.max(world_saved(library), world_saved("blood-mods/mod")) }
+
+/// Builds a saved change of the mod into the running world and says when the world runs it. A change that does not build
+/// is explained, and the last build goes on.
+priv fn world_renew(home: str, library: str, saved: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let slog = "$home/blood-ark-server.log"
+    let before = world_swaps(slog)
+    if world_build(home, library, []) is .Err(e) {
+        write_line("error: $e")
+        return
+    }
+    let end = std.sys.Clock.now() + 5_000_000_000u64
+    while std.sys.Clock.now() < end {
+        let now = world_swaps(slog)
+        if now.len() > before.len() {
+            let last = now[now.len() - 1u64]
+            if last.contains("failed") { write_line("error: $last") } else { write_line("CHANGED $library runs in the world ${(std.sys.Clock.wall().ns - saved) / 1_000_000i64} ms after it was saved") }
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(5i64))
+    }
+    write_line("error: the server did not take the new build of $library")
+}
+
+/// The server's words on each new build it was given.
+priv fn world_swaps(log: str) -> Vec<str> needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text(log) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    said.lines().filter { l => l.contains("MOD-SWAP") }
+}
+
+/// Builds those of `programs`, and the mod's own code, whose sources changed since the last time, all at once.
+priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let kids = Vec.new_linear<std.sys.IoChild>()
+    defer kids.drain_with { move k => k.abort() }
+    let names = Vec.new<str>()
+    let t0 = std.sys.Clock.now()
+    for name in programs {
+        let exe = world_exe(home, name)
+        let made = try { std.sys.Fs.lstat(exe)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        let stale = made == 0i64 || world_newer(name, made)
+            || (name == "blood-ark-server" && (world_newer("blood-ark-core", made) || world_newer("blood-ark-bpvm", made)))
+        if !stale { continue }
+        let args = ["build", ".", "--dev", "-o", exe]
+        let .Some(kid) = world_spawn("blood", args.to_vec(), name, "$home/build-$name.log") else { return .Err("could not run `blood` to build $name") }
+        kids.push_linear(move kid)
+        names.push(name.clone())
+    }
+    if !library.is_empty() {
+        let out = world_library(home, library)
+        let made = try { std.sys.Fs.lstat(out)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        if made == 0i64 || world_mod_saved(library) > made {
+            let args = ["build", "--dev", "--emit", "cdylib", "-o", out]
+            let name = library.replace("/", "-")
+            let .Some(kid) = world_spawn("blood", args.to_vec(), library, "$home/build-$name.log") else { return .Err("could not run `blood` to build $library") }
+            kids.push_linear(move kid)
+            names.push(name)
+        }
+    }
+    for i in 0..kids.len() {
+        let code: Option<std.sys.Exit> = try { kids[i].wait_within(WORLD_START_NS)? } catch { std.sys.IoError { .. } => .None }
+        if code is .Some(.Code { code: 0u8 }) { continue }
+        let said = std.sys.Fs.read_text("$home/build-${names[i]}.log") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        return .Err("${names[i]} does not build:\n$said")
+    }
+    if !names.is_empty() { write_line("built ${std.text.join(names, " and ")} in ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms") }
+    .Ok(())
+}
+
+// ---- Talking to the client ------------------------------------------------------
+
+priv fn world_open() -> Option<std.os.Fd> needs { std.sys.Net } {
+    let at = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: WORLD_CONTROL_PORT }
+    try { .Some(std.sys.Net.connect(at, .None)?) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Sends one step and prints the answer; false when it failed.
+priv fn world_ask(fd: std.os.Fd, step: str) -> bool needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } {
+    let sent = try { std.sys.Net.send(fd, std.bytes.of_str("$step\n").view_of())?; true } catch { std.sys.IoError { .. } => false }
+    if !sent {
+        write_line("FAIL $step: the world is gone")
+        return false
+    }
+    let _ = try { std.sys.Net.set_nonblocking(fd, true)?; true } catch { std.sys.IoError { .. } => false }
+    let got = std.bytes.Bytes.new()
+    let end = std.sys.Clock.now() + WORLD_STEP_NS
+    while std.sys.Clock.now() < end {
+        let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut got, 65536u64)?) } catch { std.sys.IoError { .. } => .None }
+        let text = got.to_str() catch { std.Malformed { .. } => "" }
+        // The answer ends with a line that is only a dot.
+        if text.ends_with("\n.\n") {
+            write_line(text[0u64..(text.len() - 3u64)].clone())
+            return text.starts_with("OK ")
+        }
+        if n is .Some(count) && count == 0u64 { break }
+        if n.is_none() { std.sys.Clock.sleep(std.time.millis(1i64)) }
+    }
+    write_line("FAIL $step: no answer")
+    false
+}
+
+/// The steps in order, up to the first that fails.
+priv fn world_do(steps: [str]) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } {
+    let .Some(fd) = world_open() else {
+        write_line("error: no local world is up; start one with `world <mod>`")
+        return 2u8
+    }
+    defer std.sys.Net.close_quiet(move fd)
+    for i in 0..steps.len() {
+        if !world_ask(fd, steps[i]) { return 1u8 }
+    }
+    0u8
+}
+
+// ---- Starting ---------------------------------------------------------------------
+
+/// Last lines of a program's output, for when it went wrong.
+priv fn world_tail(path: str) -> str needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => return "", std.Malformed { .. } => return "" }
+    let lines = text.lines()
+    let from = if lines.len() > 12u64 { lines.len() - 12u64 } else { 0u64 }
+    std.text.join(lines.slice(from, lines.len()), "\n")
+}
+
+/// One program's lines about what it does not do as ARK does, those with the same reason on one line.
+fn world_gaps(log: str) -> Vec<str> {
+    let whys = Vec.new<str>()
+    let whats = Vec.new<Vec<str>>()
+    let lines = log.lines()
+    let mark = "[NOT-1:1][HANDWRITTEN] "
+    for i in 0..lines.len() {
+        if !lines[i].starts_with(mark) { continue }
+        let said = lines[i][mark.len()..lines[i].len()].clone()
+        // The closing tally repeats each with a count.
+        if said.starts_with(" ") || said.starts_with("tally") { continue }
+        let cut = said.find(": ") catch { std.NotFound { .. } => continue }
+        let what = said[0u64..cut].clone()
+        let why = said[(cut + 2u64)..said.len()].clone()
+        let at = for k in 0..whys.len() {
+            if whys[k] == why { break k }
+        } else {
+            whys.push(why.clone())
+            whats.push(Vec.new<str>())
+            whys.len() - 1u64
+        }
+        if !whats[at].contains(what) { whats[at].push(what) }
+    }
+    let out = Vec.new<str>()
+    for k in 0..whys.len() {
+        let n = whats[k].len()
+        let shown = std.text.join(whats[k].slice(0u64, if n > 3u64 { 3u64 } else { n }), ", ")
+        out.push(if n > 3u64 { "$shown and ${n - 3u64} more: ${whys[k]}" } else { "$shown: ${whys[k]}" })
+    }
+    out
+}
+
+/// How the mod loaded, and what the two programs do not do as ARK does.
+priv fn world_report(home: str) needs { std.sys.Fs, std.sys.Stdio } {
+    for name in ["blood-ark-server", "blood-ark-client"] {
+        let text = std.sys.Fs.read_text("$home/$name.log") catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let lines = text.lines()
+        for i in 0..lines.len() {
+            if lines[i].starts_with("MODS-LOAD") { write_line("$name: ${lines[i]}") }
+        }
+        let gaps = world_gaps(text)
+        for i in 0..gaps.len() { write_line("NOT ARK YET ($name) ${gaps[i]}") }
+    }
+}
+
+priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
+    let home_dir = std.sys.Env.var("HOME") ?? (std.sys.Env.var("USERPROFILE") ?? ".")
+    let ark_dir = std.sys.Env.var("ARK_DIR") ?? ""
+    let found = world_find_mod(asked, ark_dir)
+    let .Ok(m) = found else {
+        if found is .Err(e) { write_line("error: $e") }
+        return 2u8
+    }
+    if world_open() is .Some(fd) {
+        std.sys.Net.close_quiet(move fd)
+        write_line("error: a local world is already up; use `world do <step>...` or `world stop`")
+        return 2u8
+    }
+    let wh = size.split("x")
+    if wh.len() != 2u64 || at.split(",").len() != 2u64 {
+        write_line(WORLD_USAGE)
+        return 2u8
+    }
+    let home = "$home_dir/.cache/openark/local-world"
+    let _ = try { std.sys.Fs.make_dir_all(home)?; true } catch { std.sys.IoError { .. } => false }
+    if world_build(home, m.library, ["blood-ark-server", "blood-ark-client"]) is .Err(e) {
+        write_line("error: $e")
+        return 3u8
+    }
+
+    // The dedicated server's own files where this machine has them, as the real server reads those.
+    let t0 = std.sys.Clock.now()
+    let own = std.sys.Env.var("ARK_SERVER_DIR") ?? "$home_dir/ark-server"
+    let server_dir = if fs_exists(std.path.join(own, "ShooterGame/Content")) { own } else { ark_dir.clone() }
+    if server_dir.is_empty() {
+        write_line("error: no ARK files for the server; set ARK_DIR to an ARK install")
+        return 2u8
+    }
+    let sargs = [
+        "serve", "--map-dir", server_dir, "--around", "$at,$WORLD_SERVER_UU", "--admin-password", WORLD_ADMIN_WORD,
+        "--game-port", "$WORLD_GAME_PORT", "--query-port", "$WORLD_QUERY_PORT",
+    ].to_vec()
+    if !m.id.is_empty() {
+        sargs.push("--mods")
+        sargs.push(m.id.clone())
+        sargs.push("--mods-dir")
+        sargs.push(m.dir.clone())
+    }
+    if !m.library.is_empty() {
+        // What the mod keeps from the last world is gone, as this world itself is.
+        let folder = "$home/mod-${m.id}"
+        let ready = try {
+            if fs_exists(folder) { std.sys.Fs.remove_tree(folder)? }
+            std.sys.Fs.make_dir_all(folder)?
+            for (name, text) in m.settings { std.sys.write_text("$folder/$name", text)? }
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !ready {
+            write_line("error: could not write the mod's settings in $folder")
+            return 3u8
+        }
+        for a in ["--mod-library", world_library(home, m.library), "--mod-folder", folder] { sargs.push(a.clone()) }
+    }
+    let cargs = [
+        "world", "--connect", "127.0.0.1:$WORLD_GAME_PORT", "--control", "$WORLD_CONTROL_PORT", "--admin-password", WORLD_ADMIN_WORD,
+        "--ue-pos", "$at,0", "--ue-rot", "-35,0", "--width", wh[0].clone(), "--height", wh[1].clone(), "--max-tex", "512", "--no-far",
+        "--radius", WORLD_NEAR_UU, "--prop-radius", WORLD_NEAR_UU, "--horizon-radius", WORLD_FAR_UU,
+    ].to_vec()
+    let clog = "$home/blood-ark-client.log"
+    let kids = Vec.new_linear<std.sys.IoChild>()
+    defer kids.drain_with { move k => k.abort() }
+    for i in 0..2u64 {
+        let name = if i == 0u64 { "blood-ark-server" } else { "blood-ark-client" }
+        let .Some(kid) = world_spawn(world_exe(home, name), if i == 0u64 { sargs.clone() } else { cargs.clone() }, "", "$home/$name.log") else {
+            write_line("error: could not start $name")
+            return 3u8
+        }
+        kids.push_linear(move kid)
+    }
+    let end = t0 + WORLD_START_NS
+    let up = false
+    while !up && std.sys.Clock.now() < end {
+        for i in 0..2u64 {
+            let gone: Option<std.sys.Exit> = try { kids[i].try_wait()? } catch { std.sys.IoError { .. } => .None }
+            if gone.is_some() {
+                let name = if i == 0u64 { "blood-ark-server" } else { "blood-ark-client" }
+                write_line("error: $name stopped while starting:\n${world_tail("$home/$name.log")}")
+                return 4u8
+            }
+        }
+        let said = std.sys.Fs.read_text(clog) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        up = said.contains("WORLD-READY")
+        if !up { std.sys.Clock.sleep(std.time.millis(20i64)) }
+    }
+    if !up {
+        write_line("error: the world did not come up:\n${world_tail(clog)}")
+        return 4u8
+    }
+    write_line("UP ${m.name} at $at after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms")
+    let code = 0u8
+    if steps.is_empty() {
+        write_line("the world stays up: `world do <step>...` drives it, `world stop` ends it")
+        if !m.library.is_empty() { write_line("save a file of ${m.library} and the world runs it") }
+        let built = if m.library.is_empty() { 0i64 } else { world_mod_saved(m.library) }
+        while (try { kids[1].try_wait()? } catch { std.sys.IoError { .. } => .None }) is .None {
+            std.sys.Clock.sleep(std.time.millis(50i64))
+            if m.library.is_empty() { continue }
+            let saved = world_mod_saved(m.library)
+            if saved == built { continue }
+            built = saved
+            world_renew(home, m.library, saved)
+        }
+    } else {
+        code = world_do(steps)
+        let _ = world_do(["quit"])
+    }
+    // The server saves nothing here; it ends when the client's `quit` reaches it.
+    for i in 0..2u64 { let _ = try { kids[i].wait_within(3_000_000_000u64)? } catch { std.sys.IoError { .. } => .None } }
+    world_report(home)
+    code
+}
+
+/// `world <mod> ...`, `world do ...` and `world stop`.
+pub fn cmd_local_world(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
+    let rest = Vec.new<str>()
+    let at = WORLD_AT
+    let size = "1280x720"
+    let i = 1u64
+    while i < args.len() {
+        if args[i] == "--at" && i + 1u64 < args.len() {
+            at = args[i + 1u64].clone()
+            i += 2u64
+        } else if args[i] == "--size" && i + 1u64 < args.len() {
+            size = args[i + 1u64].clone()
+            i += 2u64
+        } else {
+            rest.push(args[i].clone())
+            i += 1u64
+        }
+    }
+    if rest.is_empty() || (rest[0] == "do" && rest.len() == 1u64) {
+        write_line(WORLD_USAGE)
+        return 2u8
+    }
+    if rest[0] == "stop" { return world_do(["quit"]) }
+    if rest[0] == "do" { return world_do(rest.view_of()[1u64..rest.len()]) }
+    world_start(rest[0], at, size, rest.view_of()[1u64..rest.len()])
+}

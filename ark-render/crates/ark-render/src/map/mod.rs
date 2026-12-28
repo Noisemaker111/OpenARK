@@ -3,6 +3,8 @@
 //! ARK UI conflict gating, live `FriendEspTracker` wiring, and hot-swap cleanup.
 
 pub mod atlas;
+pub mod held;
+mod known_notes;
 pub mod coords;
 pub mod heat;
 pub mod protocol;
@@ -617,6 +619,8 @@ struct MapRuntime {
     last_loader_update_state: i32,
     tames: TameRoster,
     death_state: DeathWaypointState,
+    known_notes: known_notes::KnownNotes,
+    held: held::HeldMap,
     beds: Vec<MapBedPin>,
     beds_assembler: MapBedsAssembler,
     has_server_beds: bool,
@@ -660,6 +664,8 @@ impl Default for MapRuntime {
             last_loader_update_state: crate::host::UPDATE_IDLE,
             tames: TameRoster::default(),
             death_state: DeathWaypointState::default(),
+            known_notes: Default::default(),
+            held: Default::default(),
             beds: Vec::new(),
             beds_assembler: MapBedsAssembler::default(),
             has_server_beds: false,
@@ -738,6 +744,14 @@ fn seed_cursor_from_os(clip: [f32; 2]) -> Option<[f32; 2]> {
     Some([sx.clamp(0.0, clip[0].max(1.0)), sy.clamp(0.0, clip[1].max(1.0))])
 }
 
+/// Starts the map's cursor where the mouse is.
+fn seed_cursor(rt: &mut MapRuntime) {
+    if let Some(at) = seed_cursor_from_os(rt.last_clip) {
+        rt.held.pointer = at;
+        rt.ui.cursor = rt.held.to_map(&rt.ui, at);
+    }
+}
+
 fn close_full_map_runtime(rt: &mut MapRuntime) {
     let inspect_was_open = rt.ui.inspect.open;
     rt.ui.close_full_map();
@@ -760,9 +774,7 @@ fn open_full_map_runtime(rt: &mut MapRuntime, cfg: &settings::MapSettings, glanc
     rt.ui.pan_v = pv;
     rt.ui.clamp_pan();
     if rt.ui.is_cursor_active() {
-        if let Some(pos) = seed_cursor_from_os(rt.last_clip) {
-            rt.ui.cursor = pos;
-        }
+        seed_cursor(rt);
     }
     sync_atomic_flags(&rt.ui);
 }
@@ -943,7 +955,7 @@ unsafe extern "system" fn process_message_hook(
                     let [cx, cy] = scale_client_point(hwnd, raw_x, raw_y, rt.last_clip);
                     (cx, cy)
                 }
-                WM_MOUSEWHEEL => (rt.ui.cursor[0], rt.ui.cursor[1]),
+                WM_MOUSEWHEEL => (rt.held.pointer[0], rt.held.pointer[1]),
                 _ => (0.0, 0.0),
             };
             let shift = if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) {
@@ -1114,9 +1126,7 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
                 rt.preview_3d.cleanup();
             }
             rt.ui.unlock_minimap();
-            if let Some(pos) = seed_cursor_from_os(rt.last_clip) {
-                rt.ui.cursor = pos;
-            }
+            seed_cursor(&mut rt);
         }
         sync_atomic_flags(&rt.ui);
     }
@@ -1133,8 +1143,8 @@ pub fn tick_local(live_pc: Option<*mut c_void>) {
             if was_inspect {
                 rt.preview_3d.cleanup();
             }
-        } else if let Some(pos) = seed_cursor_from_os(rt.last_clip) {
-            rt.ui.cursor = pos;
+        } else {
+            seed_cursor(&mut rt);
         }
         sync_atomic_flags(&rt.ui);
     }
@@ -1553,7 +1563,12 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         let mut all_wps_edit = rt.waypoints.clone();
         all_wps_edit.extend(rt.death_state.as_waypoints(snap.steam_id, snap.tribe_id));
         let mut actions = Vec::new();
-        for ev in queued {
+        for mut ev in queued {
+            // The mouse moves over the screen; what it points at lies on the held sheet.
+            if let Some([x, y]) = ev.position_mut() {
+                rt.held.pointer = [*x, *y];
+                [*x, *y] = rt.held.to_map(&rt.ui, rt.held.pointer);
+            }
             let MapRuntime { ui, strokes, beds, esp, .. } = &mut *rt;
             actions.extend(ui.handle_event_with_settings(
                 ev,
@@ -1577,18 +1592,6 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 UiAction::PersistLocalData => persist = true,
                 UiAction::QueueWorldPing(pos) => crate::pings::queue_world_ping(pos),
                 UiAction::CloseFullMap => close_full_map_runtime(&mut rt),
-                UiAction::ToggleInteractive => {
-                    rt.ui.interactive = !rt.ui.interactive;
-                    if !rt.ui.interactive {
-                        let was_inspect = rt.ui.inspect.open;
-                        rt.ui.close_all_modals();
-                        if was_inspect {
-                            rt.preview_3d.cleanup();
-                        }
-                    } else if let Some(pos) = seed_cursor_from_os(rt.last_clip) {
-                        rt.ui.cursor = pos;
-                    }
-                }
                 UiAction::DismissDeathWaypoint(id) => {
                     if rt.death_state.dismiss_id(&id) {
                         rt.outbox.push_back(format!("death_wp_clear {id}"));
@@ -1721,8 +1724,16 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         beds,
         esp,
         preview_3d,
+        known_notes,
+        held,
         ..
     } = &mut *rt;
+    let sheet = held.step(ctx, pc, ui, &cfg, dt_s);
+    if ui.full_open {
+        // The sheet moves under a mouse that lies still.
+        ui.cursor = held.to_map(ui, held.pointer);
+    }
+    known_notes.refresh(&atlas, ui.notes_showing(&cfg), now);
     let inspect_rt_res = if ui.inspect.open {
         unsafe { tick_inspect_3d_preview(pc, &snap, preview_3d, &ui.inspect, dt_s) }
     } else {
@@ -1734,6 +1745,8 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         server_policy: esp.server_policy(),
         is_admin,
         inspect_rt_res,
+        known_notes: &known_notes.have,
+        held: sheet.as_ref(),
         force_map_tile_tex: None,
     };
     ui.draw_to_list(
@@ -1961,6 +1974,7 @@ pub fn forget() {
         rt.input.reset();
         rt.m_key.reset();
         close_full_map_runtime(&mut rt);
+        rt.held.drop_it();
         rt.preview_3d.cleanup();
         rt.outbox.clear();
         rt.sync_in_progress = false;
@@ -2027,6 +2041,7 @@ pub fn on_deactivate() {
         rt.m_key.reset();
         rt.preview_3d.cleanup();
         rt.ui.close_full_map();
+        rt.held.drop_it();
         rt.ui.lock_minimap();
         rt.ui.tracked_player_key = None;
         rt.ui.following_player_id = None;

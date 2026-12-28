@@ -9,7 +9,7 @@ use crate::geom::FontKind;
 use crate::preview::ark;
 use crate::spell_book::glyph_draw::GroundPreviewProjector;
 use crate::spell_book::rune::{DEFAULT_STAGE_LEVELS, Rune, draw_rune};
-use crate::spell_book::motes::{MoteStage, Motes, Symbol, draw_motes};
+use crate::spell_book::motes::{Life, MoteStage, Motes, Symbol, draw_motes};
 use crate::spell_book::{BookModel, glyph_spec_for, pages, sample_book};
 use ark_mesh_preview::content::Content;
 use ark_mesh_preview::material::COLORS;
@@ -243,18 +243,19 @@ pub fn turn_scene(list: &mut DrawList) {
     strip(list, &m, [("turn 0.15", at(0.15)), ("turn 0.40", at(0.4)), ("turn 0.70", at(0.7)), ("flat", at(1.0))]);
 }
 
-/// Species as unlike each other as ARK has, with the head that stands for each offline and a level.
-const LEARNERS: [(&str, &str, u8); 6] = [
-    ("Rex_Character_BP_C", "TRex", 4),
-    ("Dodo_Character_BP_C", "Dodo", 1),
-    ("Sauropod_Character_BP_C", "Brontosaurus", 5),
-    ("Argent_Character_BP_C", "Argentavis", 3),
-    ("Megalodon_Character_BP_C", "Megalodon", 2),
-    ("Ankylo_Character_BP_C", "Ankylosaurus", 3),
+/// Species as unlike each other as ARK has, with the head that stands for each
+/// offline, how ARK's flags say it lives, and a level.
+const LEARNERS: [(&str, &str, Life, u8); 6] = [
+    ("Rex_Character_BP_C", "TRex", Life::Hunts, 4),
+    ("Dodo_Character_BP_C", "Dodo", Life::Grazes, 1),
+    ("Sauropod_Character_BP_C", "Brontosaurus", Life::Grazes, 5),
+    ("Argent_Character_BP_C", "Argentavis", Life::Flies, 3),
+    ("Megalodon_Character_BP_C", "Megalodon", Life::Swims, 2),
+    ("Ankylo_Character_BP_C", "Ankylosaurus", Life::Grazes, 3),
 ];
 
 /// The learner's symbol, its head loaded into preview slot `slot`.
-fn learner(slot: usize, (class, head, rank): (&str, &str, u8)) -> Symbol {
+fn learner(slot: usize, (class, head, life, rank): (&str, &str, Life, u8)) -> Symbol {
     let image = Content::find().map_err(|e| e.to_string()).and_then(|content| ark_mesh_preview::ui::image(&content, &format!("/Game/PrimalEarth/UI/Empty_{head}Head_Icon")));
     let icon = match image {
         Ok(image) => {
@@ -266,7 +267,7 @@ fn learner(slot: usize, (class, head, rank): (&str, &str, u8)) -> Symbol {
             TextureRef::InspectRenderTarget { native_res: 0 }
         }
     };
-    Symbol { icon, species: glyph_spec_for(class, None).rune_seed, rank }
+    Symbol { icon, species: glyph_spec_for(class, None).rune_seed, life, rank }
 }
 
 /// Six readings on one sheet, each a label, a stage and its clock. The dark egg stands in for the

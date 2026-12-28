@@ -1,0 +1,348 @@
+/// A container's switch and what keeps it running: the junction it is linked to, the battery inside it,
+/// the generator that starts itself when the current stops, and what everyone near is told of it.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (0x009aa7c0) LastActivatedTime, LastDeactivatedTime
+pub const NEVER_SWITCHED: f64 = -1000.0
+
+/// What a structure class says about running without a junction.
+pub struct SwitchSpec {
+    /// `bPoweredAllowBattery`, and the battery it takes (`BatteryClassOverride`, else the game's own).
+    pub takes_battery: bool
+    pub battery: str
+    /// Charge one second costs, before the server's multiplier.
+    pub battery_per_sec: f32
+    pub check_min: f32
+    pub check_max: f32
+    /// `bAutoActivateIfPowered`: comes on when it is built within reach of current.
+    pub on_when_powered: bool
+    /// `bAllowAutoActivateWhenNoPower`: its owner may have it start itself.
+    pub may_start_itself: bool
+    /// `bFuelAllowActivationWhenNoPower`: burns fuel while there is no current.
+    pub burns_without_power: bool
+    /// `bReplicateLastActivatedTime`, `bReplicateItemFuelClass`: what clients are told of the switch.
+    pub tells_times: bool
+    pub tells_fuel: bool
+}
+
+/// @derived ShooterGame/Content structure class defaults; ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (0x009aa7c0) bPoweredAllowBattery, bAutoActivateIfPowered, PoweredBatteryDurabilityToDecreasePerSecond, RandomFuelUpdateTimeMin, RandomFuelUpdateTimeMax
+fn read_switch_spec(chain: Vec<ChainLink>, game_battery: str) -> SwitchSpec {
+    let own = chain_object(chain, "BatteryClassOverride")
+    SwitchSpec {
+        takes_battery: chain_value(chain, "bPoweredAllowBattery", 0i32).is_none() || chain_flag(chain, "bPoweredAllowBattery"),
+        battery: if own.is_empty() { game_battery.clone() } else { own },
+        battery_per_sec: chain_f32(chain, "PoweredBatteryDurabilityToDecreasePerSecond", 0i32, 0.0555f32),
+        check_min: chain_f32(chain, "RandomFuelUpdateTimeMin", 0i32, 0.75f32),
+        check_max: chain_f32(chain, "RandomFuelUpdateTimeMax", 0i32, 1.5f32),
+        on_when_powered: chain_value(chain, "bAutoActivateIfPowered", 0i32).is_none() || chain_flag(chain, "bAutoActivateIfPowered"),
+        may_start_itself: chain_flag(chain, "bAllowAutoActivateWhenNoPower"),
+        burns_without_power: chain_flag(chain, "bFuelAllowActivationWhenNoPower"),
+        tells_times: chain_flag(chain, "bReplicateLastActivatedTime"),
+        tells_fuel: chain_flag(chain, "bReplicateItemFuelClass"),
+    }
+}
+
+/// The battery every powered container takes unless it names its own.
+/// @derived cooked GenericBatteryItemClass of PrimalEarth/CoreBlueprints/PrimalGameData_BP
+fn read_game_battery(roots: ArkMapRoots) -> str needs { std.sys.Fs } {
+    let game = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP", mut game)
+    let named = chain_object(game, "GenericBatteryItemClass")
+    if !named.is_empty() { return named }
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut game)
+    chain_object(game, "GenericBatteryItemClass")
+}
+
+/// The least charge, as a share of a full one, at which an item of `kind` still counts as a `battery`;
+/// none when it is no such battery. Read once for each pair.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70) IsA, UPrimalItem::IsValidForCrafting (0x0081d4b0) MinDurabilityForCraftingResource
+priv fn ArkServer.battery_floor(mut srv: ArkServer, kind: u16, battery: str) -> Option<f32> needs { std.sys.Fs } {
+    let key = "$kind$battery"
+    if srv.battery_floors.lookup(key.clone()) is .Some(known) { return known }
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(srv.item_guids.class_path_of(kind))
+    let wanted = package_of_class_path(battery)
+    let is_one = is_class_or_child(roots, package.clone(), wanted)
+    let floor: Option<f32> = if is_one { .Some(read_cooked_class_f32(roots, package, "MinDurabilityForCraftingResource") ?? 0.0f32) } else { .None }
+    srv.battery_floors.insert(key, floor)
+    floor
+}
+
+/// @derived UE4.5 UStruct::IsChildOf
+priv fn is_class_or_child(roots: ArkMapRoots, package: str, wanted: str) -> bool needs { std.sys.Fs } {
+    let cur = package.clone()
+    for _ in 0..12 {
+        if cur.is_empty() { return false }
+        if ascii_lower_str(cur) == ascii_lower_str(wanted) { return true }
+        let .Some(raw) = read_cooked_package(roots, cur) else { return false }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return false }
+        cur = parent_blueprint_package(pkg)
+    }
+    false
+}
+
+/// Where in structure `si`'s inventory its next charged battery lies.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemOfTemplate (0x007760e0), UPrimalItem::IsValidForCrafting (0x0081d4b0)
+priv fn ArkServer.charged_battery(mut srv: ArkServer, si: u64) -> Option<u64> needs { std.sys.Fs } {
+    let k = srv.structures.structures[si].kind.to_u64()
+    if !srv.devices[k].switch.takes_battery || srv.devices[k].switch.battery.is_empty() { return .None }
+    let battery = srv.devices[k].switch.battery.clone()
+    let held = Vec.new<(u16, f32, f32)>()
+    if srv.structures.structures[si].inventory is .Some(inv) {
+        for i in 0..inv.items.len() {
+            let it = inv.items[i]
+            let charge = if it.is_blueprint { 0.0f32 } else { it.durability }
+            held.push((it.kind, charge, srv.item_guids.full_durability(it.kind, it.roll)))
+        }
+    }
+    for i in 0..held.len() {
+        let (kind, charge, full) = held[i]
+        if charge <= 0.0f32 || full <= 0.0f32 { continue }
+        if srv.battery_floor(kind, battery) is .Some(floor) && charge / full >= floor { return .Some(i) }
+    }
+    .None
+}
+
+/// Uses up what the battery gave since it was last looked at, one battery after another. False when they
+/// ran out before the time did.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::UpdateContainerActiveHealthDecrease (0x009baa20) PoweredBatteryDurabilityToDecreasePerSecond, AShooterGameMode::GlobalPoweredBatteryDurabilityDecreasePerSecond
+priv fn ArkServer.drain_battery(mut srv: ArkServer, si: u64, seconds: f64) -> bool needs { std.sys.Fs } {
+    let k = srv.structures.structures[si].kind.to_u64()
+    let owed = seconds * srv.devices[k].switch.battery_per_sec.to_f64() * srv.rule_value("GlobalPoweredBatteryDurabilityDecreasePerSecond").to_f64()
+    while owed > 0.0 {
+        let .Some(at) = srv.charged_battery(si) else { return false }
+        let .Some(inv) = srv.copy_inventory(.Structure { i: si }) else { return false }
+        let has = inv.items[at].durability.to_f64()
+        let takes = if owed < has { owed } else { has }
+        inv.items[at].durability = (has - takes).to_f32()
+        owed -= takes
+        srv.commit_inventory(.Structure { i: si }, move inv, .None, false)
+    }
+    true
+}
+
+/// Whether the container may be switched on now.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::CanBeActivated (0x009ab600)
+fn ArkServer.can_be_switched_on(srv: ArkServer, si: u64) -> bool {
+    let k = srv.structures.structures[si].kind.to_u64()
+    let p = srv.structures.structures[si].processor
+    let instead = k < srv.devices.len() && srv.devices[k].switch.burns_without_power
+    if k < srv.container_processors.len() && srv.container_processors[k] is .Some(spec) {
+        if srv.container_underwater(si, spec) { return false }
+        let fuelled = p.fuel_remaining > 0.0 || srv.structures.structures[si].has_fuel_for(spec)
+        if !spec.fuels.is_empty() && !fuelled && !(instead && p.powered) { return false }
+        if k < srv.devices.len() && srv.devices[k].requires_power { return p.powered || (instead && fuelled) }
+        return true
+    }
+    k >= srv.devices.len() || !srv.devices[k].requires_power || p.powered
+}
+
+/// Switches a container on or off. Refuses to switch on what cannot run.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480)
+fn ArkServer.set_container_active(mut srv: ArkServer, si: u64, on: bool) needs { std.sys.Fs } {
+    let was = srv.structures.structures[si].processor.active
+    if on && !was && !srv.can_be_switched_on(si) { return }
+    srv.structures.structures[si].processor.set_at = srv.world_time_secs()
+    if was && !on { srv.structures.structures[si].processor = srv.structures.structures[si].processor.put_out() }
+    srv.structures.structures[si].processor.active = on
+    srv.container_switched(si, was)
+}
+
+/// Notes when a container went on or off, and tells everyone who has it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480) LastActivatedTime, LastDeactivatedTime, ReplicatedFuelItemClass, ReplicatedFuelItemColorIndex, NetSetContainerActive
+fn ArkServer.container_switched(mut srv: ArkServer, si: u64, was: bool) needs { std.sys.Fs } {
+    let on = srv.structures.structures[si].processor.active
+    if on == was { return }
+    let now = srv.world_time_secs()
+    let k = srv.structures.structures[si].kind.to_u64()
+    if on { srv.structures.structures[si].processor.last_on = now } else { srv.structures.structures[si].processor.last_off = now }
+    srv.structures.rep_revision += 1u64
+    let tells_times = k < srv.devices.len() && srv.devices[k].switch.tells_times
+    if tells_times { srv.multicast_structure_value(si, if on { "LastActivatedTime" } else { "LastDeactivatedTime" }, ws_bytes_u64(std.f64.to_bits(now))) }
+    if k < srv.devices.len() && srv.devices[k].switch.tells_fuel { srv.show_burning(si) }
+    let burning = srv.structures.structures[si].processor.shown_fuel
+    let class = if burning == ITEM_NONE { NetworkGuid.invalid() } else { srv.item_guids.guid_for(burning) }
+    let args = Vec.with_capacity<RepPropValue>(3u64)
+    args.push(.Bool { v: on })
+    args.push(.Object { v: class })
+    args.push(.Int16 { v: srv.structures.structures[si].processor.shown_dye })
+    let id = srv.structures.structures[si].structure_id
+    srv.count_piece_fields(srv.structures.structures[si].kind)
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].blood_compat { continue }
+        let .Some(slot) = srv.piece_slot(pi, id) else { continue }
+        if !srv.peers[pi].view.structure_sleep.asleep[slot] && !srv.peers[pi].structure_channels[slot].opened { continue }
+        let fields = srv.structures.fresh.fields.lookup(srv.structures.structures[si].kind) ?? 0u32
+        if fields != 0u32 { srv.send_piece_rpc(pi, slot, piece_net_cache(fields), "NetSetContainerActive", args) }
+    }
+}
+
+/// The first fuel a container holds, by its skin when it wears one: a torch's flame takes its look from it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480) ActiveRequiresFuelItems order, MyItemSkin, ItemColorID[0]
+priv fn ArkServer.show_burning(mut srv: ArkServer, si: u64) {
+    let k = srv.structures.structures[si].kind.to_u64()
+    let shown = ITEM_NONE
+    let dye = 0i16
+    if k < srv.container_processors.len() && srv.container_processors[k] is .Some(spec) && srv.structures.structures[si].inventory is .Some(inv) {
+        for f in 0..spec.fuels.len() {
+            let found: Option<u64> = for i in 0..inv.items.len() {
+                if inv.items[i].kind == spec.fuels[f].kind && !inv.items[i].is_blueprint { break .Some(i) }
+            } else { .None }
+            let .Some(i) = found else { continue }
+            shown = if inv.items[i].skin == ITEM_NONE { inv.items[i].kind } else { inv.items[i].skin }
+            dye = dye_at(inv.items[i].dyes, 0i32).to_i16()
+            break
+        }
+    }
+    srv.structures.structures[si].processor.shown_fuel = shown
+    srv.structures.structures[si].processor.shown_dye = dye
+}
+
+/// The junction a powered container is linked to: the nearest of its tribe within its reach.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30) PoweredNearbyStructureTemplate, PoweredNearbyStructureRange
+priv fn ArkServer.nearest_junction(srv: ArkServer, si: u64, junctions: Vec<u64>) -> Option<u64> {
+    let s = srv.structures.structures[si]
+    let reach = srv.devices[s.kind.to_u64()].power_range
+    let best = reach * reach
+    let out: Option<u64> = .None
+    for j in 0..junctions.len() {
+        let w = srv.structures.structures[junctions[j]]
+        let gap = Vec3.new(w.x - s.x, w.y - s.y, w.z - s.z).len_sq()
+        if w.owner_tribe_id != s.owner_tribe_id || gap > best { continue }
+        best = gap
+        out = .Some(junctions[j])
+    }
+    out
+}
+
+/// Links a powered container to its junction, takes current from it or from its battery, and switches the
+/// container with it. One its owner switched off stays off.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30), NotifyItemAdded (0x009bd750), NotifyItemRemoved (0x009bddd0) bPoweredHasBattery
+fn ArkServer.refresh_powered(mut srv: ArkServer, si: u64, junctions: Vec<u64>) needs { std.sys.Fs } {
+    let k = srv.structures.structures[si].kind.to_u64()
+    let old = srv.structures.structures[si].processor
+    let near = srv.nearest_junction(si, junctions)
+    let link = if near is .Some(j) { srv.structures.structures[j].structure_id.to_i32() } else { 0i32 }
+    let fed = if near is .Some(j) { srv.structures.structures[j].processor.active } else { false }
+    let charged = srv.charged_battery(si).is_some()
+    let now = srv.world_time_secs()
+    srv.structures.structures[si].processor.junction_id = link
+    srv.structures.structures[si].processor.has_battery = charged
+    srv.structures.structures[si].processor.powered = fed || charged
+    srv.structures.structures[si].processor.on_battery = charged && !fed
+    if charged != old.has_battery { srv.multicast_structure_flag(si, "bPoweredHasBattery") }
+    let powered = fed || charged
+    if powered != old.powered {
+        let kept_off = powered && srv.devices[k].can_toggle && !old.last_toggle_on
+        let kept_on = !powered && srv.devices[k].switch.burns_without_power && old.has_fuel
+        if !kept_off && !kept_on { srv.set_container_active(si, powered) }
+        srv.multicast_structure_flag(si, "bIsPowered")
+    }
+    if link != old.junction_id { srv.multicast_structure_value(si, "LinkedPowerJunctionStructureID", ws_bytes_i32(link)) }
+    if (charged && !fed) != old.on_battery {
+        srv.multicast_structure_flag(si, "bPoweredUsingBattery")
+        srv.structures.structures[si].processor.battery_checked = now
+        srv.structures.structures[si].processor.battery_check_at = now + srv.battery_wait(k)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30) RandomFuelUpdateTimeMin + (RandomFuelUpdateTimeMax - RandomFuelUpdateTimeMin) * rand
+priv fn ArkServer.battery_wait(mut srv: ArkServer, k: u64) -> f64 {
+    let low = srv.devices[k].switch.check_min
+    (low + (srv.devices[k].switch.check_max - low) * crate_frand(mut srv.world_events.rng_state)).to_f64()
+}
+
+/// One powered container for one tick.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BeginPlay (0x009af0c0) bAutoActivateIfPowered, UpdateContainerActiveHealthDecrease (0x009baa20)
+fn ArkServer.step_powered(mut srv: ArkServer, si: u64, junctions: Vec<u64>) needs { std.sys.Fs } {
+    let k = srv.structures.structures[si].kind.to_u64()
+    srv.refresh_powered(si, junctions)
+    if !srv.structures.structures[si].processor.begun {
+        srv.structures.structures[si].processor.begun = true
+        if srv.devices[k].switch.on_when_powered && srv.can_be_switched_on(si) && srv.structures.structures[si].processor.powered {
+            srv.set_container_active(si, true)
+            if srv.devices[k].can_toggle { srv.structures.structures[si].processor.last_toggle_on = true }
+        }
+    }
+    let p = srv.structures.structures[si].processor
+    let now = srv.world_time_secs()
+    if !p.on_battery || now < p.battery_check_at { return }
+    srv.structures.structures[si].processor.battery_checked = now
+    srv.structures.structures[si].processor.battery_check_at = now + srv.battery_wait(k)
+    if !p.active || srv.drain_battery(si, now - p.battery_checked) { return }
+    srv.refresh_powered(si, junctions)
+    if srv.structures.structures[si].processor.active && !srv.can_be_switched_on(si) { srv.set_container_active(si, false) }
+}
+
+/// Starts one generator beside every cable that just went dark, when its owner asked for that.
+/// @derived ShooterGameServer.pdb APrimalStructureWaterPipe::SetHasWater (0x00a68250) bPoweredWaterSourceWhenActive, bAutoActivateWhenNoPower, LastDeactivatedTime; APrimalStructureItemContainer::SetDelayedActivation (0x009b6330), TryActivation (0x009b6420)
+fn ArkServer.start_backup_generators(mut srv: ArkServer, dark: Vec<u64>) needs { std.sys.Fs } {
+    let now = srv.world_time_secs()
+    for d in 0..dark.len() {
+        let team = srv.structures.structures[dark[d]].owner_tribe_id
+        for g in 0..srv.structures.structures.len() {
+            let s = srv.structures.structures[g]
+            if s.destroyed || !is_generator(s.kind) || s.owner_tribe_id != team || s.processor.active { continue }
+            if !s.processor.auto_when_unpowered || s.processor.last_off == now || !srv.can_be_switched_on(g) { continue }
+            let .Some((gap, _)) = srv.snap_gap(dark[d], g) else { continue }
+            if gap > WIRE_LINK_CM { continue }
+            srv.set_container_active(g, true)
+            break
+        }
+    }
+}
+
+/// The owner's "Enable Unpowered Auto-Activation". False leaves the use to others.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) case 0x25f, LastLockStateChangeTime 0.4
+pub const MULTI_USE_START_ITSELF: i32 = 0x25fi32
+fn ArkServer.start_itself_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+    if use_idx != MULTI_USE_START_ITSELF { return false }
+    let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
+    let .Some(si) = found else { return false }
+    let k = srv.structures.structures[si].kind.to_u64()
+    if k >= srv.devices.len() || !srv.devices[k].switch.may_start_itself { return false }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    if !is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) { return true }
+    let now = srv.world_time_secs()
+    if now - srv.structures.structures[si].processor.start_itself_set <= 0.4 { return true }
+    srv.structures.structures[si].processor.start_itself_set = now
+    srv.structures.structures[si].processor.auto_when_unpowered = !srv.structures.structures[si].processor.auto_when_unpowered
+    srv.structures.rep_revision += 1u64
+    srv.multicast_structure_flag(si, "bAutoActivateWhenNoPower")
+    true
+}
+
+/// What an opening bunch tells of a container's current, its battery and its switch; each only for a class
+/// that sends it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetLifetimeReplicatedProps (0x009b3e20) bActiveRequiresPower, bAllowAutoActivateWhenNoPower, bReplicateLastActivatedTime, bReplicateItemFuelClass
+fn ArkServer.set_switch_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
+    let k = srv.structures.structures[si].kind.to_u64()
+    if k >= srv.devices.len() { return }
+    let p = srv.structures.structures[si].processor
+    if srv.devices[k].requires_power {
+        let _ = layout.set_by_name(mut vals, "LinkedPowerJunctionStructureID", .Int32 { v: p.junction_id })
+        let _ = layout.set_by_name(mut vals, "bPoweredHasBattery", .Bool { v: p.has_battery })
+        let _ = layout.set_by_name(mut vals, "bPoweredUsingBattery", .Bool { v: p.on_battery })
+    }
+    if srv.devices[k].switch.may_start_itself { let _ = layout.set_by_name(mut vals, "bAutoActivateWhenNoPower", .Bool { v: p.auto_when_unpowered }) }
+    if srv.devices[k].switch.tells_times {
+        let _ = layout.set_by_name(mut vals, "LastActivatedTime", .Double { v: p.last_on })
+        let _ = layout.set_by_name(mut vals, "LastDeactivatedTime", .Double { v: p.last_off })
+    }
+    if srv.devices[k].switch.tells_fuel && p.shown_fuel != ITEM_NONE {
+        let _ = layout.set_by_name(mut vals, "ReplicatedFuelItemClass", .Object { v: srv.item_guids.guid_for(p.shown_fuel) })
+        let _ = layout.set_by_name(mut vals, "ReplicatedFuelItemColorIndex", .Int16 { v: p.shown_dye })
+    }
+}
+
+/// Keeps what ARK's own save keeps of a switch. A field at its class default is left out, as ARK leaves it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer SaveGame bLastToggleActivated, bAutoActivateWhenNoPower, bPoweredHasBattery, bPoweredUsingBattery, bIsPowered, LastActivatedTime, LastDeactivatedTime
+fn save_switch_state(mut save: ArkSave, mut idx: SavePatchIndex, obj: u64, p: ContainerProcessState) {
+    let flags = [("bLastToggleActivated", p.last_toggle_on), ("bAutoActivateWhenNoPower", p.auto_when_unpowered), ("bPoweredHasBattery", p.has_battery), ("bPoweredUsingBattery", p.on_battery), ("bIsPowered", p.powered)]
+    for i in 0..flags.len() {
+        let (name, on) = flags[i]
+        if on || ws_find_prop(save, save.objects[obj], name, 0i32).is_some() { ws_set_bool(mut save, mut idx, obj, name, 0i32, on) }
+    }
+    if p.last_on != NEVER_SWITCHED { ws_set_f64(mut save, mut idx, obj, "LastActivatedTime", p.last_on) }
+    if p.last_off != NEVER_SWITCHED { ws_set_f64(mut save, mut idx, obj, "LastDeactivatedTime", p.last_off) }
+}
