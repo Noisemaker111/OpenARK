@@ -1,0 +1,153 @@
+/// Who a creature may carry, seat or go after, and what happens when it does.
+namespace blood_ark_bpvm
+
+fn has_carry_answer(lower: str) -> bool {
+    match lower {
+        "cancarrycharacter" | "allowcarrycharacter" | "canbecarried" | "carrycharacter" | "addpassenger" | "getbasedragweight" | "takedamage"
+        | "findtarget" | "findnewtarget" | "istoofartoattack" | "istooclosetoattack" | "moveforward" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBaseDragWeight, APrimalCharacter::GetBaseDragWeight DragWeight, bIsBaby, BabyAge, BabyScale
+priv fn ArkNativeHost.drag_weight(host: ArkNativeHost, id: ObjectId) -> f32 {
+    let own = host.held_num(id, "DragWeight")
+    if !host.is_a(id, "PrimalDinoCharacter") || !host.held_flag(id, "bIsBaby") { return own }
+    let grown = host.held_num(id, "BabyAge")
+    (1.0f32 - grown) * host.held_num(id, "BabyScale") * own + grown * own
+}
+
+/// Whether one of the buffs somebody wears says no.
+priv fn ArkNativeHost.a_buff_forbids(mut host: ArkNativeHost, id: ObjectId, by: ObjectId) -> bool {
+    if host.held(id, "Buffs") is .Array(l) {
+        for i in 0..l.len() {
+            let .Some(one) = l[i].as_object() else { continue }
+            if host.held_flag(one, "bUseBPCanBeCarried") && !host.held_flag(one, "bDeactivated") {
+                if !(host.raise(one, "BPCanBeCarried", [.Object(.Some(by))]) ?? .Bool(true)).as_bool() { return true }
+            }
+        }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanBeCarried, APrimalCharacter::CanBeCarried bIsCarried, bIsMounted, bIsCorrupted, bUseBPCanBeCarried
+/// @runs APrimalDinoCharacter::BP_PreventCarrying APrimalDinoCharacter::BP_PreventCarryingByCharacter APrimalBuff::BPCanBeCarried
+priv fn ArkNativeHost.lets_carry(mut host: ArkNativeHost, id: ObjectId, by: ObjectId) -> Option<bool> {
+    if host.is_a(id, "PrimalDinoCharacter") {
+        let .Some(awake) = host.try_native(id, "IsConscious", []) else { return .None }
+        if !awake.as_bool() || host.held_flag(id, "bIsCarried") || host.held_flag(id, "bIsMounted") { return .Some(false) }
+        if (host.raise(id, "BP_PreventCarrying", []) ?? .Bool(false)).as_bool() { return .Some(false) }
+        if (host.raise(id, "BP_PreventCarryingByCharacter", [.Object(.Some(by))]) ?? .Bool(false)).as_bool() { return .Some(false) }
+        if host.held_flag(id, "bIsCorrupted") { return .Some(false) }
+    } else if host.is_a(id, "ShooterCharacter") { return .None }
+    .Some(!host.a_buff_forbids(id, by))
+}
+
+/// Which creature may be picked up: of the right kind, light enough, awake, and nobody's rider or boss.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowCarryCharacter bCanBeCarried, bInRagdoll, bIsBossDino, bIsLatched, bIsLatching, bIsDragging, bAllowCarryCharacterWithoutRider, GrabWeightThreshold, bPreventCarryOrPassenger, bIsFlyerDino, bAllowCarryFlyerDinos, bIsWaterDino, bForceAllowCarryWaterDinos, bCheckBPAllowCarryCharacter
+/// @runs APrimalDinoCharacter::BPAllowCarryCharacter
+priv fn ArkNativeHost.may_carry(mut host: ArkNativeHost, id: ObjectId, one: ObjectId) -> Option<bool> {
+    if !host.held_flag(one, "bCanBeCarried") || host.held_flag(one, "bInRagdoll") { return .Some(false) }
+    if host.held(one, "MyCharacterStatusComponent").as_object() is .Some(state) { if host.held_flag(state, "bFreezeStatusValues") { return .Some(false) } }
+    let creature = host.is_a(one, "PrimalDinoCharacter")
+    if creature && (host.held_flag(one, "bIsBossDino") || host.held(one, "CarriedCharacter").as_object().is_some()) { return .Some(false) }
+    if host.held_flag(id, "bIsLatched") || host.held_flag(id, "bIsLatching") || host.held_flag(id, "bIsDragging") { return .Some(false) }
+    let alone = host.held_flag(id, "bAllowCarryCharacterWithoutRider")
+    if !alone && host.held(id, "TargetingTeam").as_i32() < 50000i32 { return .Some(false) }
+    let .Some(awake) = host.try_native(id, "IsConscious", []) else { return .None }
+    if !awake.as_bool() { return .Some(false) }
+    let rider = host.held(id, "Rider").as_object()
+    if !alone && rider.is_none() { return .Some(false) }
+    if rider == .Some(one) || !(host.drag_weight(one) <= host.held_num(id, "GrabWeightThreshold")) { return .Some(false) }
+    if host.held(one, "Buffs") is .Array(l) {
+        for i in 0..l.len() { if l[i].as_object() is .Some(b) { if host.held_flag(b, "bPreventCarryOrPassenger") { return .Some(false) } } }
+    }
+    let .Some(lets) = host.lets_carry(one, id) else { return .None }
+    if !lets { return .Some(false) }
+    if host.held_flag(one, "bIsFlyerDino") && !host.held_flag(id, "bAllowCarryFlyerDinos") { return .Some(false) }
+    if host.held_flag(one, "bIsWaterDino") && !host.held_flag(id, "bForceAllowCarryWaterDinos") && !host.held_flag(id, "bIsWaterDino") { return .Some(false) }
+    if host.held_flag(id, "bCheckBPAllowCarryCharacter") {
+        if !(host.raise(id, "BPAllowCarryCharacter", [.Object(.Some(one))]) ?? .Bool(false)).as_bool() { return .Some(false) }
+    }
+    .Some(true)
+}
+
+fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let who = first.as_object()
+    if lower == "getbasedragweight" { return if host.is_a(id, "PrimalCharacter") { .Some(.Some(.Float(host.drag_weight(id)))) } else { .None } }
+    // A live server's tribe wars, peace rules and riders are not asked here yet.
+    if !host.lists_nobody { return .None }
+    let answer: Option<Value> = match lower {
+        "canbecarried" => {
+            if !host.is_a(id, "PrimalCharacter") { return .None }
+            let .Some(by) = who else { return .None }
+            let .Some(lets) = host.lets_carry(id, by) else { return .None }
+            .Some(.Bool(lets))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCarryCharacter CarriedCharacter
+        "cancarrycharacter" | "allowcarrycharacter" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if lower == "cancarrycharacter" && host.held(id, "CarriedCharacter").as_object().is_some() { return .Some(.Some(.Bool(false))) }
+            let .Some(one) = who else { return .Some(.Some(.Bool(false))) }
+            let .Some(may) = host.may_carry(id, one) else { return .None }
+            .Some(.Bool(may))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter CarriedCharacter, PreviousCarriedCharacter, LastStartedCarryingCharacterTime, bIsCarryingCharacter
+        // @runs APrimalDinoCharacter::BPDidSetCarriedCharacter
+        "carrycharacter" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            let .Some(one) = who else { return .Some(.Some(.Bool(false))) }
+            if arg_at(args, 1).as_bool() {
+                let .Some(awake) = host.try_native(id, "IsConscious", []) else { return .None }
+                if host.held_flag(one, "bInRagdoll") || !awake.as_bool() || host.held(id, "CarriedCharacter").as_object().is_some() { return .Some(.Some(.Bool(false))) }
+                if host.is_a(one, "PrimalDinoCharacter") && host.held(one, "CarriedCharacter").as_object().is_some() { return .Some(.Some(.Bool(false))) }
+            } else {
+                if host.held(id, "CarriedCharacter").as_object().is_some() { return .Some(.Some(.Bool(false))) }
+                let .Some(may) = host.may_carry(id, one) else { return .None }
+                if !may { return .Some(.Some(.Bool(false))) }
+            }
+            let before = host.held(id, "PreviousCarriedCharacter")
+            if before.as_object() == .Some(one) { return .Some(.Some(.Bool(false))) }
+            host.keep(id, "CarriedCharacter", .Object(.Some(one)))
+            host.keep(id, "LastStartedCarryingCharacterTime", .Double(host.world_time_seconds()))
+            host.keep(id, "bIsCarryingCharacter", .Bool(true))
+            let _ = host.raise(id, "BPDidSetCarriedCharacter", [.Object(before.as_object())])
+            host.keep(id, "PreviousCarriedCharacter", .Object(.Some(one)))
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AddPassenger bSupportsPassengerSeats
+        "addpassenger" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if who.is_none() || !host.held_flag(id, "bSupportsPassengerSeats") { return .Some(.Some(.Bool(false))) }
+            let .Some(seats) = host.try_native(id, "GetNumPassengerSeats", [.Bool(false)]) else { return .None }
+            if seats.as_i32() <= arg_at(args, 1).as_i32() { .Some(.Bool(false)) } else { return .None }
+        }
+        // What has no state to lose is not hurt.
+        // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage, APrimalDinoCharacter::TakeDamage MyCharacterStatusComponent, bFreezeStatusValues
+        "takedamage" => {
+            if !host.is_a(id, "PrimalCharacter") { return .None }
+            if host.held(id, "MyCharacterStatusComponent").as_object() is .Some(state) { if !host.held_flag(state, "bFreezeStatusValues") { return .None } }
+            .Some(.Float(0.0f32))
+        }
+        // A mind without a body looks for nobody.
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget, FindNewTarget Pawn
+        "findtarget" | "findnewtarget" => if host.is_a(id, "PrimalDinoAIController") && host.held(id, "Pawn").as_object().is_none() { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBotAIController::IsTooFarToAttack, IsTooCloseToAttack Pawn
+        "istoofartoattack" | "istooclosetoattack" => if host.is_a(id, "PrimalBotAIController") && host.held(id, "Pawn").as_object().is_none() { .Some(.Bool(true)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::MoveForward bUseBPInterceptMoveInputEvents, bUseBPInterceptMoveInputEventsEvenIfZero
+        // @runs APrimalDinoCharacter::BP_InterceptMoveForward
+        "moveforward" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            let by = first.as_f32()
+            if host.held_flag(id, "bUseBPInterceptMoveInputEvents") && (by != 0.0f32 || host.held_flag(id, "bUseBPInterceptMoveInputEventsEvenIfZero")) {
+                if (host.raise(id, "BP_InterceptMoveForward", [.Float(by)]) ?? .Bool(false)).as_bool() { return .Some(.None) }
+            }
+            // The push itself moves a body, and this one stands in no world.
+            if host.held_flag(id, "bIsLanding") { return .None }
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}

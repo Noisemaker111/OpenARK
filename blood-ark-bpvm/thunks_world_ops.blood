@@ -216,7 +216,11 @@ pub fn call_world_ops_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- Network / Server environment ---
-        "isserver" => .Some(.Bool(host.is_server && has_valid_world_arg(args)))
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::IsServer: what stands in no world is on no server
+        "isserver" => {
+            let nowhere = match arg_at(args, 0).as_object() { .Some(o) => host.lists_nobody && !host.is_a(o, "Actor") && !host.is_a(o, "ActorComponent"), .None => false }
+            .Some(.Bool(host.is_server && has_valid_world_arg(args) && !nowhere))
+        }
         "isdedicatedserver" => .Some(.Bool(host.is_dedicated_server))
         "islistenserver" => .Some(.Bool(host.is_server && !host.is_dedicated_server))
         "isrunningonserver" => {
@@ -263,7 +267,8 @@ pub fn call_world_ops_thunk(
             // @derived ShooterGameServer.pdb UVictoryCore::GetNetworkTimeInSeconds: whoever asks, the game's own world answers
             .Some(.Double(host.network_time_seconds()))
         }
-        "getrealworldutctimeinseconds" => .Some(.Double(host.world_time_seconds()))
+        // @derived ShooterGameServer.pdb UVictoryCore::GetRealWorldUtcTimeInSeconds
+        "getrealworldutctimeinseconds" => .Some(.Double(host.utc_secs.to_f64()))
         "timesince" | "staticgettimesince" => {
             if args.len() >= 2 {
                 if !has_valid_world_arg(args) { return .Some(.Some(.Float(0.0f32))) }
