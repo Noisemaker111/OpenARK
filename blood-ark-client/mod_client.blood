@@ -55,7 +55,7 @@ fn ModView.answer(mut v: ModView, q: [str]) -> Result<Vec<str>, str> {
     if what == "aim" && q.len() == 2u64 {
         let reach = (std.num.parse_f64(q[1]) catch { std.Malformed { .. } => 0.0 }).to_f32()
         return .Ok(match v.aimed {
-            .Creature { id, away } if away <= reach => ["creature", "$id"].to_vec()
+            .Creature { id, away } if away <= reach => ["creature", "$id", place_text(v.feet), "0,0,1", "${v.yaw}"].to_vec()
             .Ground { at, up, away } if away <= reach => ["ground", place_text(at), place_text(up), "${v.yaw}"].to_vec()
             _ => ["nothing", place_text(v.feet), "0,0,1", "${v.yaw}"].to_vec()
         })

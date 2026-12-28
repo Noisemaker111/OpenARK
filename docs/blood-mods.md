@@ -60,7 +60,7 @@ On a client a mod asks other things:
 | Question | Answer |
 |---|---|
 | `hand` | The class of the item in the survivor's hand, or `nothing` |
-| `aim <reach>` | What they look at: `creature <id>`, `ground <place> <up> <yaw>`, or `nothing <feet> 0,0,1 <yaw>` |
+| `aim <reach>` | What they look at: `ground <place> <up> <yaw>`, `creature <id> <feet> 0,0,1 <yaw>`, or `nothing <feet> 0,0,1 <yaw>` |
 | `send <line>` | A line to the server's half |
 | `show <mark>...` | What is on its pages from now on |
 | `book open <tier>`, `book shut <tier>`, `sound <cue> <pitch>`, `took` | |

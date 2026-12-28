@@ -86,19 +86,31 @@ pub fn Reader.press(mut r: Reader, g: blood_mod.Game, key: str) -> bool needs { 
 /// Left takes in the dino aimed at; right sets down the one the pages show, when the book carries it.
 pub fn Reader.click(mut r: Reader, g: blood_mod.Game, left: bool) -> bool needs { blood_mod.Door } {
     if !r.enabled || r.tier == 0 { return false }
-    // Where the survivor looks: `creature <id>`, `ground <place> <up> <yaw>` or `nothing <where they stand> <up> <yaw>`.
     let aim = g.ask(["aim", fixed(REACH_UU, 0)]) catch { blood_mod.No { .. } => return true }
     if left {
-        if aim.len() == 2 && aim[0] == "creature" { g.tell(["send", "arkmods $VERB take ${aim[1]}"]) }
+        if aim.len() == 5 && aim[0] == "creature" { g.tell(["send", "arkmods $VERB take ${aim[1]}"]) }
         return true
     }
     if r.at >= r.pages.len() || !r.pages[r.at].carried() { return true }
-    if aim.len() != 4 { return true }
-    let yaw = std.num.parse_f64(aim[3]) catch { std.Malformed { .. } => 0.0 }
-    let at = if aim[0] == "nothing" { ahead(parse_vec3(aim[1]) ?? [0.0, 0.0, 0.0], yaw) } else { aim[1].clone() }
-    // On the ground ahead it faces the survivor.
-    g.tell(["send", "arkmods $VERB cast ${r.pages[r.at].id}|$at|${aim[2]}|${fixed(if aim[0] == "nothing" { yaw + 180.0 } else { yaw }, 1)}"])
+    if set_down(aim) is .Some(place) { g.tell(["send", "arkmods $VERB cast ${r.pages[r.at].id}|$place"]) }
     true
+}
+
+/// Where a dino goes, by where the survivor looks: `ground <place> <up> <yaw>`, `creature <id> <feet> <up> <yaw>` or
+/// `nothing <feet> <up> <yaw>`. With no ground in sight it is set down ahead of them, facing them.
+priv fn set_down(aim: [str]) -> Option<str> {
+    if aim.len() < 4 { return .None }
+    let n = aim.len()
+    let yaw = std.num.parse_f64(aim[n - 1]) catch { std.Malformed { .. } => return .None }
+    if aim[0] == "ground" { return .Some("${aim[1]}|${aim[2]}|${fixed(yaw, 1)}") }
+    let .Some(feet) = parse_vec3(aim[n - 3]) else { return .None }
+    .Some("${ahead(feet, yaw)}|${aim[n - 2]}|${fixed(yaw + 180.0, 1)}")
+}
+
+test "a dino is set down where the survivor looks, and ahead of them when a creature or nothing is there" {
+    assert set_down(["ground", "1.0,2.0,3.0", "0,0,1", "90"]) == .Some("1.0,2.0,3.0|0,0,1|90.0")
+    assert set_down(["nothing", "100,0,5", "0,0,1", "0"]) == .Some("600.0,0.0,5.0|0,0,1|180.0")
+    assert set_down(["creature", "42", "100,0,5", "0,0,1", "0"]) == .Some("600.0,0.0,5.0|0,0,1|180.0")
 }
 
 priv fn ahead(from: [f64; 3], yaw: f64) -> str {
