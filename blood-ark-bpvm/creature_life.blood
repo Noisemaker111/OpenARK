@@ -85,10 +85,6 @@ pub fn ArkNativeHost.creature_rests(mut host: ArkNativeHost, who: ObjectId, rest
 /// @runs APrimalCharacter::BP_OnSetDeath
 pub fn ArkNativeHost.creature_dies(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "BP_OnSetDeath", []) }
 
-/// @derived ShooterGameServer.pdb AActor::Destroyed
-/// @runs APrimalDinoCharacter::ReceiveDestroyed
-pub fn ArkNativeHost.creature_gone(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise(who, "ReceiveDestroyed", []) }
-
 /// Whether its class lets `rider` on.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide
 /// @runs APrimalDinoCharacter::BPPreventRiding
