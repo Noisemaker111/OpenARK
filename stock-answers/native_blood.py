@@ -20,7 +20,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import Leaf, NotPlain, Reader, const, is_const, no, node, same
+from native_meaning import Leaf, NotPlain, Reader, const, is_const, linear, no, node, same, sets
 from native_program import Program
 from script_questions import quoted
 
@@ -432,7 +432,11 @@ class Function:
             return f"({self.base_name(base)}.lookup({w.u(index)}) ?? {none})"
         return f"({self.base_name(base)}.get_cloned({w.u(index)}) ?? {none})"
 
-    def element(self, w, n):
+    def element(self, w, n, first=False):
+        if n in self.early and not first:
+            if (n, "held") not in w.named:
+                raise NotPlain("needs what a list held before a loop wrote there")
+            return w.named[n, "held"]
         base, index, leaf = n.a
         self.touched[base][leaf] = True
         kind = self.struct_of(base)
@@ -441,7 +445,7 @@ class Function:
 
     def write(self):
         m = self.m
-        self.variables = {}
+        self.variables, self.early = {}, set()
         w = Writer(self)
         writes = dict(m.writes)
         for (base, leaf), v in writes.items():
@@ -463,6 +467,9 @@ class Function:
                 elif len(c) == 2:
                     for _, v in c[1]:
                         yield v
+                elif len(c) == 5:
+                    yield c[2]
+                    yield c[4]
 
         def loops(told):
             for c in told:
@@ -474,7 +481,7 @@ class Function:
                     yield from loops(c[0].calls)
 
         def speaks(told):
-            return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+            return any(len(c) in (2, 5) or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
         todo = finals + list(roots(m.calls))
 
         def wake(loop):
@@ -506,6 +513,21 @@ class Function:
             order.append(n)
         while todo:
             walk(todo.pop(0))
+        # What one of many held is told before a loop writes there, and what a round finds is not from a round before it.
+        self.put_in, self.early = {}, set()
+        for (_, base, index, leaf, v), within in sets(m.calls):
+            if v.op == "unk" or leaf.kind == "clash":
+                raise NotPlain("leaves something undefined in " + leaf.paths[0])
+            if leaf.kind in ("obj", "data") and not a_place(v):
+                raise NotPlain("makes a place out of numbers")
+            self.put_in[base, leaf] = True
+            for n in order:
+                if n.op == "elem" and n.a[-1].paths == leaf.paths:
+                    self.early.add(n)
+                    for loop in within:
+                        own = [x for x in linear(index)[0] if loop in level.get(x, ())]
+                        if (n.a[0], n.a[1]) != (base, index) or len(own) != 1 or own[0].op != "var" or own[0].a[:2] != (loop, "round"):
+                            raise NotPlain("may find in one round what another has written")
         lines = []
         # A field that is read after it is written keeps what it held in a name of its own.
         read = {n.a for n in order if n.op == "leaf"}
@@ -548,10 +570,17 @@ class Function:
             """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
             out = []
 
-            def name_some(rest):
+            def name_some(rest, late=False):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext") \
+                    if n in self.early and n in near and level[n] <= known and (n, "held") not in w.named:
+                        if late:
+                            raise NotPlain("needs what a list held before a loop wrote there")
+                        self.lets += 1
+                        out.append(f"let v{self.lets} = {bare(self.element(w, n, True))}")
+                        w.named[n, "held"] = f"v{self.lets}"
+                for n in order:
+                    if n in near and (uses[n] > 1 or n in steps) and n not in self.early and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -564,7 +593,7 @@ class Function:
                         continue
                     out.extend(self.round(w, c[0], live[c[0]], block, known))
                     known = known | {c[0]}
-                    name_some(told[k + 1:])
+                    name_some(told[k + 1:], True)
                 elif len(c) == 3:
                     kept = dict(w.named)
                     yes = block(c[1], [], known)
@@ -575,7 +604,11 @@ class Function:
                     inner = {x for x in loops((c,)) if x in live}
                     if inner:
                         known = known | inner
-                        name_some(told[k + 1:])
+                        name_some(told[k + 1:], True)
+                elif len(c) == 5:
+                    self.lets += 1
+                    at, put = f"at{self.lets}", f"put{self.lets}"
+                    out += [f"let {at} = {bare(w.u(c[2]))}", f"let {put} = {bare(w.as_kind(c[4], c[3]))}", *self.put_into(c[1], c[3], at, put)]
                 else:
                     out.append(self.heard(w, *c))
             return out
@@ -622,7 +655,7 @@ class Function:
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others)
+            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for b in [*(k[0][0] for k in others), *(b for b, _ in self.put_in)])
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -640,7 +673,7 @@ class Function:
                 kind = f"Vec<{self.struct_of(base)}>"
             params.append(f"{'mut ' if changed else ''}{name}: {kind}")
             self.params.append((base, name, kind, changed))
-        self.calls = bool(m.calls) or any("heard." in x for x in lines)
+        self.calls = any("heard." in x for x in lines)
         if self.calls:
             params.append("mut heard: Heard")
         body = "\n".join("    " + x for x in lines)
@@ -979,7 +1012,7 @@ class Made:
     def put_others(self, fn, base, name):
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
-        for (b, leaf) in dict.fromkeys((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)):
+        for (b, leaf) in dict.fromkeys([*((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)), *fn.put_in]):
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",

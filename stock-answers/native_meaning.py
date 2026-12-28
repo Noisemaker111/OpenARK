@@ -699,6 +699,18 @@ class Ways:
         self.loops = {h: (body, frozenset(t for b in body for t in after[b] if t not in body)) for h, body in self.loops.items()}
 
 
+def sets(told, within=()):
+    """Every write a loop makes into one of many, with the loops it stands in."""
+    for c in told:
+        if len(c) == 5:
+            yield c, within
+        elif len(c) == 3:
+            yield from sets(c[1], within)
+            yield from sets(c[2], within)
+        elif len(c) == 1:
+            yield from sets(c[0].calls, (*within, c[0]))
+
+
 def both_calls(c, a, b):
     """What is told on two ways: what they share, then each its own."""
     n = 0
@@ -819,6 +831,11 @@ class Events:
         """The struct its arguments lie in, or nothing where it takes none."""
         name, values, _ = self.classes[of][at]
         return f"{of[1:]}_event{name}_Parms" if values["ParmsSize"] else None
+
+
+# Which class a thing is of at the moment: a constructor and a destructor put their own class's table at its start. No field
+# names it, and only a call through it reads it.
+TABLE = Leaf(0, 64, "table", ("#table",), "")
 
 
 class State:
@@ -1003,12 +1020,16 @@ class Reader:
             gives = ext(s.regs["xmm0" if result in ("float", "double") else "rax"], 0, 8 * n)
         writes = {}
         for (base, leaf), v in s.mem.items():
+            if leaf is TABLE:
+                continue
             if v is not self.initial(base, leaf):
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.
                     if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
                         raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
+        told = {(c[1:3], c[3]) for c, _ in sets(s.calls)}
+        writes = {k: v for k, v in writes.items() if k not in told}
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
         return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), dict(self.lists), name + (variant and "#" + variant))
@@ -1810,13 +1831,6 @@ class Reader:
         """A loop: round by round where each round's end is known beforehand, else over names for what changes."""
         stops = frozenset({head}) | fn.loops[head][1]
         first = s
-        self.looping += 1
-        try:
-            return self.rounds(fn, head, s, inside, stops, first)
-        finally:
-            self.looping -= 1
-
-    def rounds(self, fn, head, s, inside, stops, first):
         for _ in range(65):
             ends = self.round(fn, head, s.copy(), stops, inside)
             if head not in ends:
@@ -1825,7 +1839,14 @@ class Reader:
             if len(ends) != 1:
                 break
             (_, (_, s)), = ends.items()
-        s = first
+        self.looping += 1
+        try:
+            return self.rounds(fn, head, first, inside, stops)
+        finally:
+            self.looping -= 1
+
+    def rounds(self, fn, head, s, inside, stops):
+        """A loop of any number of rounds. What a round writes into one of many is told in its turn, among its calls."""
         loop = Loop(head)
         for _ in range(12):
             begin = self.named(loop, s)
@@ -1914,7 +1935,10 @@ class Reader:
         """Notes what the round left otherwise than it found it. False when nothing new is."""
         new = False
         places = [("regs", r) for r in back.regs if back.regs[r] is not begin.regs[r]]
-        places += [("mem", k) for k in back.mem if self.held(back, ("mem", k)) is not self.held(begin, ("mem", k))]
+        for k, v in back.mem.items():
+            if isinstance(k[0], tuple) and k in s.mem and v is not s.mem[k]:
+                raise NotPlain("writes one place of a list again in every round")
+        places += [("mem", k) for k in back.mem if not isinstance(k[0], tuple) and self.held(back, ("mem", k)) is not self.held(begin, ("mem", k))]
         done = set()
         for off in sorted(back.stack):
             if off in done or back.stack[off] is begin.stack.get(off):
@@ -1976,6 +2000,8 @@ class Reader:
         return a == b or a in self.line(b) or b in self.line(a)
 
     def initial(self, base, leaf):
+        if leaf is TABLE:
+            return self.table(base[0] if isinstance(base, tuple) else base)
         if isinstance(base, tuple):
             if leaf.kind == "bool" and leaf.width == 8:
                 return cat(node("elem", 1, *base, leaf), const(0, 7))
@@ -2032,7 +2058,7 @@ class Reader:
             out = []
             for leaf, lo, hi in self.pieces(base, off, n):
                 if leaf is None:
-                    out.append(self.table(base) if (lo, hi) == (0, 64) else node("unk", hi - lo))
+                    out.append((s.mem.get((whole, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) else node("unk", hi - lo))
                     continue
                 now = s.mem.get((whole, leaf))
                 if now is not None:
@@ -2046,7 +2072,7 @@ class Reader:
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
             if leaf is None:
-                out.append(self.table(base) if (lo, hi) == (0, 64) and base != "result" else node("unk", hi - lo))
+                out.append((s.mem.get((base, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) and base != "result" else node("unk", hi - lo))
                 continue
             now = s.mem.get((base, leaf))
             if now is None:
@@ -2057,6 +2083,13 @@ class Reader:
                     self.unwritten(s, base, leaf)
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
+
+    def has_table(self, kind):
+        """Whether things of that kind begin with the table of their class's virtual functions."""
+        return bool(kind) and f"??_7{kind}@@6B@" in self.a.by_mangled
+
+    def is_table(self, v):
+        return v.op == "const" and self.a.names.get(v.a[0] - BASE, "").endswith("`vftable'")
 
     def table(self, base):
         """The virtual functions of a thing's class, taken to be the class its pointer names."""
@@ -2083,7 +2116,7 @@ class Reader:
 
     def store(self, s, base, off, v):
         n = v.w // 8
-        if isinstance(base, tuple) and (self.looping or base[1].op == "pair" or not (base[0][0] == "*" or base[0] in self.lists and base[0].count("[]") == 1)):
+        if isinstance(base, tuple) and (base[1].op == "pair" or not (base[0][0] == "*" or base[0].count("[]") == 1)):
             raise NotPlain("writes into a list")
         if base == "stack":
             self.widths[off] = max(n, self.widths.get(off, 0)) if self.widths.get(off, 0) <= 8 else n
@@ -2096,10 +2129,15 @@ class Reader:
             if leaf is None:
                 if piece.op == "unk" or base == "result":
                     continue
+                if piece.w == 64 and self.is_table(piece):
+                    s.mem[base, TABLE] = piece
+                    continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
             was = s.mem.get((base, leaf)) or self.initial(base, leaf)
             s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
                 if hi - lo < leaf.width else piece
+            if self.looping and isinstance(base, tuple):
+                s.calls += (("set", *base, leaf, s.mem[base, leaf]),)
 
     def push(self, s, off, v):
         self.store(s, "stack", off, v)
