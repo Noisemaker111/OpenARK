@@ -1,7 +1,10 @@
 /// The two commands: `build` makes the list from ARK's own files, `match` marks it from our source.
 namespace ark_server_list
 
+const FOLDER: str = "ark-server-list"
 const LIST: str = "ark-server-list/stock.tsv"
+/// The same check's word on each creature, item and so on.
+const BY_SUBJECT: str = "stock-answers/verdicts-by-subject.tsv"
 /// What the check that runs ARK's own functions says of ours, when it has run in this checkout.
 const VERDICTS: str = "stock-answers/verdicts.tsv"
 
@@ -10,35 +13,73 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 }
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
-    if args.len() == 3u64 && args[0] == "build" { build(args[1], args[2])?; return 0u8 }
+    if args.len() == 6u64 && args[0] == "build" {
+        build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), game: args[5].clone() })?
+        return 0u8
+    }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    if args.len() == 3u64 && args[0] == "census" { census(args[1], args[2])?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <ShooterGameServer.exe> | match [--missing] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <ShooterGame folder> | match [--missing] [--json <file>]")
     2u8
 }
 
-fn build(dir: str, exe: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
-    let functions = read_index(dir)?
-    let program = read_program(exe, functions)?
-    let entries = list_code(functions, read_registrations(dir, functions), program)
+/// What `build` reads.
+struct Sources {
+    server_code: str
+    client_code: str
+    exe: str
+    types: str
+    /// `ShooterGame`, with `Content` and `Config` in it.
+    game: str
+}
+
+fn text_or_empty(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" } }
+
+fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    let functions = read_index(from.server_code)?
+    check_screen_rules(from.server_code, functions)?
+    let program = read_program(from.exe, functions)?
+    let facts = read_registrations(from.server_code, functions)
+    let types = read_types(from.types)?
+    let packages = read_content("${from.game}/Content")
+    if packages.is_empty() { fail ReadFault { what: "no cooked content in ${from.game}/Content" } }
+    let settings = "${text_or_empty("${from.game}/Config/DefaultGame.ini")}${text_or_empty("${from.game}/Config/DefaultEngine.ini")}"
+    let content = gather(move packages, types.bases.clone(), settings)
+    for i in 0..content.faults.len() { say("could not read ${content.faults[i]}") }
+
+    let words = value_names(content)
+    let native_names: Set<str> = Set.new()
+    for i in 0..facts.calls.len() {
+        let _ = native_names.insert(facts.calls[i].name.clone())
+        if (facts.calls[i].flags & FUNC_NET) != 0u32 { let _ = words.insert(facts.calls[i].name.clone()) }
+    }
+    let by_server = read_mentions(from.server_code, functions, words)
+    let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
+    let senders = Senders { server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
+    let cooked = list_content(content, senders.server, types.fields, native_names)
+    let entries = list_code(functions, facts, program, senders, types.bases, cooked)
     write_list(LIST, entries)?
-    say("${entries.len()} entries in $LIST")
+    write_content(FOLDER, move cooked, types.bases)?
     let unnamed = 0u64
     for i in 0..functions.len() { if program.timed.contains(functions[i].address) && is_glue(functions[i].short()) { unnamed += 1u64 } }
-    say("$unnamed timers fire a function whose name the machine code does not give; they are not in the list yet")
+    say("the list is made; $unnamed timers fire a function whose name the machine code does not give, and are not in it")
 }
 
 fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
     let entries = read_list(LIST)?
+    let kept = read_content_list(FOLDER)?
     let ours = read_our_code(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
-    let exact = exact_in(std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
-    if args.contains("--missing") {
+    let exact = exact_in(text_or_empty(VERDICTS))
+    let show = args.contains("--missing")
+    let marks = kept.marks(ours, exact, subjects_in(text_or_empty(BY_SUBJECT)))
+    if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
         }
+        for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
     }
     let t = tally(entries, ours, exact)
+    kept.add_tallies(marks, mut t)
     let all = Tally { kind: "all", total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
     for k in 0..t.len() {
         say(t[k].line())
@@ -48,6 +89,13 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
         all.left_out += t[k].left_out
     }
     say(all.line())
+    let reasons: Map<str, u64> = Map.new()
+    for i in 0..entries.len() { if !entries[i].left_out.is_empty() { reasons.insert(entries[i].left_out.clone(), (reasons.lookup(entries[i].left_out) ?? 0u64) + 1u64) } }
+    for i in 0..kept.entries.len() { let w = kept.entries[i].left_out.clone(); if !w.is_empty() { reasons.insert(w.clone(), (reasons.lookup(w) ?? 0u64) + 1u64) } }
+    for i in 0..kept.left_out.len() { let l = kept.left_out[i]; reasons.insert(l.reason.clone(), (reasons.lookup(l.reason) ?? 0u64) + l.count) }
+    say("left out, by reason:")
+    let whys = reasons.keys_view()
+    for i in 0..whys.len() { say("  ${reasons.lookup(whys[i]) ?? 0u64}  ${whys[i]}") }
     for i in 0..args.len() { if args[i] == "--json" && i + 1u64 < args.len() { write_json(args[i + 1u64], t, all)? } }
 }
 
@@ -66,20 +114,3 @@ fn write_json(path: str, parts: Vec<Tally>, all: Tally) needs { std.sys.Fs } fai
     std.sys.Fs.write(path, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
 }
 
-fn census(root: str, types: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
-    let bases = read_bases(types)?
-    let all = read_content(root)
-    say("P ${all.len()} packages, ${bases.len()} native classes")
-    let names = bases.keys_view()
-    for i in 0..names.len() { say("N\t${names[i]}\t${bases.lookup(names[i]) ?? ""}") }
-    for i in 0..all.len() {
-        let p = all[i]
-        if !p.fault.is_empty() { say("F\t${p.package}\t${p.fault}") }
-        say("U\t${p.package}\t${p.is_map}\t${std.text.join(p.uses, " ")}")
-        for k in 0..p.classes.len() {
-            let c = p.classes[k]
-            say("C\t${c.package}\t${c.name}\t${c.parent}\t${std.text.join(c.sets, " ")}")
-            for f in 0..c.scripts.len() { say("S\t${c.package}\t${c.name}\t${c.scripts[f].name}\t${c.scripts[f].flags}\t${c.scripts[f].does_something}\t${std.text.join(c.scripts[f].names, " ")}") }
-        }
-    }
-}

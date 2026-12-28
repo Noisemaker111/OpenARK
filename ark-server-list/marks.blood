@@ -1,0 +1,128 @@
+/// Marks the cooked half: what of each creature, item and script our server has.
+namespace ark_server_list
+
+pub struct Subjects {
+    pub good: Set<str>
+    pub bad: Set<str>
+}
+
+/// The answer check's `verdicts-by-subject.tsv`: subject, function, same, differ, not asked.
+pub fn subjects_in(text: str) -> Subjects {
+    let out = Subjects { good: Set.new(), bad: Set.new() }
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() < 5u64 || lines[i].starts_with("#") { continue }
+        if c[2] != "0" && c[3] == "0" && c[4] == "0" { let _ = out.good.insert(c[0].clone()) } else { let _ = out.bad.insert(c[0].clone()) }
+    }
+    out
+}
+
+/// Whether our code says it runs this script: for its package, its native class or one that descends from.
+fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
+    if ours.runs.contains(e.key) { return true }
+    let event = e.name()
+    let at = e.native.clone()
+    for _ in 0..64u64 {
+        if ours.runs.contains("$at::$event") || e.from != "ARK" && ours.runs.contains("mods $at::$event") { return true }
+        at = k.bases.lookup(at) ?? return false
+    }
+    false
+}
+
+/// The state of every entry of the cooked half, in its order.
+///  - A creature, item and so on is present when our code reads every value it sets that the server's code reads; one
+///    left unread and something about it is missing. It is exact when every answer about it is ARK's too.
+///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
+///    function it calls.
+pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, subjects: Subjects) -> Vec<State> {
+    let read = Vec.with_capacity<bool>(k.names.len())
+    let runs = Vec.with_capacity<bool>(k.names.len())
+    for i in 0..k.names.len() {
+        let n = k.names[i]
+        let at = n.find("::") catch { NotFound => n.len() }
+        read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
+        runs.push(blood_ark_bpvm.is_supported_thunk(.None, n))
+    }
+    let own: Set<str> = Set.new()
+    for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
+    let out = Vec.new<State>()
+    let i = 0u64
+    while i < k.entries.len() {
+        let e = k.entries[i]
+        if e.kind != "script" {
+            let have = 0u64
+            for n in 0..e.names.len() { if read[e.names[n]] { have += 1u64 } }
+            let whole = have == e.names.len()
+            let proven = whole && subjects.good.contains(e.key) && !subjects.bad.contains(e.key)
+            out.push(if !whole { .Missing } else if proven { .Exact } else { .Present })
+            i += 1u64
+            continue
+        }
+        // One class's scripts lie together.
+        let end = i
+        while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == e.package() { end += 1u64 }
+        let started = Vec.new<bool>()
+        let reached: Set<str> = Set.new()
+        for s in i..end {
+            let on = k.is_started(ours, k.entries[s])
+            started.push(on)
+            if on { for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) } }
+        }
+        let grew = true
+        while grew {
+            grew = false
+            for s in i..end {
+                if started[s - i] || !reached.contains(k.entries[s].name()) { continue }
+                started[s - i] = true
+                grew = true
+                for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) }
+            }
+        }
+        for s in i..end {
+            let whole = started[s - i] && for n in 0..k.entries[s].names.len() {
+                let id = k.entries[s].names[n]
+                if !runs[id] && !own.contains(k.names[id]) { break false }
+            } else { true }
+            let key = "${k.entries[s].native}::${k.entries[s].name()}"
+            out.push(if !whole { .Missing } else if exact.contains(key) { .Exact } else { .Present })
+        }
+        i = end
+    }
+    out
+}
+
+fn KeptEntry.package(e: KeptEntry) -> str {
+    let at = e.key.find("::") catch { NotFound => return e.key.clone() }
+    e.key[0u64..at].clone()
+}
+
+fn KeptEntry.name(e: KeptEntry) -> str {
+    let at = e.key.find("::") catch { NotFound => return e.key.clone() }
+    e.key[at + 2u64..e.key.len()].clone()
+}
+
+/// One tally a kind for ARK itself, then the same for the mods.
+pub fn Kept.add_tallies(k: Kept, marks: Vec<State>, mut out: Vec<Tally>) {
+    let place: Map<str, u64> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        let kind = if e.from == "ARK" { e.kind.clone() } else { "mods: ${e.kind}" }
+        let at = place.lookup(kind) ?? out.len()
+        if at == out.len() {
+            place.insert(kind.clone(), at)
+            out.push(Tally { kind: move kind, total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 })
+        }
+        if !e.left_out.is_empty() { out[at].left_out += 1u64; continue }
+        out[at].total += 1u64
+        match marks[i] {
+            .Exact => { out[at].exact += 1u64 }
+            .Present => { out[at].present += 1u64 }
+            .Missing => {}
+        }
+    }
+    for i in 0..k.left_out.len() {
+        let kind = if k.left_out[i].from == "ARK" { "script" } else { "mods: script" }
+        if place.lookup(kind) is .Some(at) { out[at].left_out += k.left_out[i].count }
+    }
+}

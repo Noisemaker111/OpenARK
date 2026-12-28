@@ -172,7 +172,28 @@ pub fn read_registrations(dir: str, functions: Vec<StockFunction>) -> FileFacts 
 /// Whether a function only declares names (registration, start-up constants, the script glue) and uses none.
 priv fn only_declares(name: str) -> bool {
     name.starts_with("Z_Construct") || name.starts_with("`") || name.contains("::exec") || name.contains("StaticRegisterNatives")
-        || name.ends_with("::GetLifetimeReplicatedProps")
+        || name.ends_with("::GetLifetimeReplicatedProps") || name.contains("FDetermineBitMask_") || is_maker(name)
+}
+
+/// A class's constructor or destructor, which gives every value and decides nothing.
+priv fn is_maker(name: str) -> bool {
+    let parts = name.split("::")
+    let n = parts.len()
+    n > 1u64 && (parts[n - 1u64] == parts[n - 2u64] || parts[n - 1u64].starts_with("~"))
+}
+
+/// The decompiled text of one function.
+pub fn body_named(dir: str, functions: Vec<StockFunction>, name: str) -> str needs { std.sys.Fs } fails { ReadFault } {
+    for i in 0..functions.len() {
+        if functions[i].name != name { continue }
+        let text = std.sys.Fs.read_text(std.path.join(dir, functions[i].file)) catch {
+            std.sys.IoError { .. } => fail ReadFault { what: "cannot read ${functions[i].file}" }
+            std.Malformed { .. } => fail ReadFault { what: "${functions[i].file} is not text" }
+        }
+        let (a, z) = body_of(text, line_starts(text), functions[i])
+        return text[a..z].clone()
+    }
+    fail ReadFault { what: "the server has no $name" }
 }
 
 /// The name behind one of the constants a module keeps for the calls it sends (`SHOOTERGAME_ServerX`).

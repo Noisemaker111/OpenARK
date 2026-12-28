@@ -20,7 +20,7 @@ test "every entry of the kept list is counted once and present is not exact" {
     provide { std.sys.Host } {
         let entries = read_list("stock.tsv") catch { ReadFault { .. } => read_list("ark-server-list/stock.tsv") catch { ReadFault { .. } => [] } }
         assert(entries.len() > 1000u64)
-        let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new() }
+        let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
         ours.answers.insert("ServerRequestFastTravelToPoint", "here")
         let t = tally(entries, ours, exact_in(""))
         let sum = 0u64
@@ -30,4 +30,34 @@ test "every entry of the kept list is counted once and present is not exact" {
         let proven = tally(entries, ours, exact_in("AShooterPlayerController::ServerRequestFastTravelToPoint_Implementation\tz\t5\t0\t0\t"))
         assert(proven[0].present == 0u64 && proven[0].exact == 1u64)
     }
+}
+
+test "a script is left out only for a reason its own flags, steps or callers give" {
+    let called: Set<str> = Set.new()
+    let _ = called.insert("HelpOut")
+    let native: Set<str> = Set.new()
+    let _ = native.insert("ReceiveTick")
+    let s = ScriptFacts { name: "ReceiveTick", flags: 0u32, does_something: true, names: ["K2_SetActorLocation"] }
+    assert(script_reason(s, "", native, called) == "")
+    assert(script_reason(ScriptFacts { name: "HelpOut", ..s.clone() }, "", native, called) == "")
+    assert(script_reason(ScriptFacts { name: "Forgotten", ..s.clone() }, "", native, called) == "nothing calls it")
+    assert(script_reason(ScriptFacts { names: ["ReceiveTick"], ..s.clone() }, "", native, called) == "it only calls its parent's")
+    assert(script_reason(ScriptFacts { does_something: false, ..s.clone() }, "", native, called) == "its graph is empty")
+    assert(script_reason(ScriptFacts { flags: FUNC_NET | FUNC_NET_CLIENT, ..s.clone() }, "", native, called) != "")
+}
+
+test "a creature is there only when every value it sets is read, exact only when its answers are ARK's" {
+    let k = Kept { names: ["APrimalDinoCharacter::A1", "APrimalDinoCharacter::B1"], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "creature", key: "/Game/One", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64] },
+        KeptEntry { kind: "creature", key: "/Game/Both", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64, 1u64] },
+    ] }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    ours.sends.insert("A1", "here")
+    let all_good = subjects_in("/Game/One\tF\t5\t0\t0\n/Game/Both\tF\t5\t0\t0\n")
+    assert(k.marks(ours, exact_in(""), subjects_in("")) == [State.Present, State.Missing])
+    assert(k.marks(ours, exact_in(""), all_good) == [State.Exact, State.Missing])
+}
+
+test "a count in base 36 comes back as it was" {
+    for i in 0..3000u64 { assert(from_short(short_number(i)) == i) }
 }

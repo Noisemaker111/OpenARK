@@ -2,6 +2,7 @@
 /// which package refers to which.
 namespace ark_server_list
 
+@derive(Eq, Show)
 pub struct ScriptFacts {
     pub name: str
     pub flags: u32
@@ -11,6 +12,7 @@ pub struct ScriptFacts {
     pub names: Vec<str>
 }
 
+@derive(Eq, Show)
 pub struct ClassFacts {
     /// `/Game/...` without the class.
     pub package: str
@@ -26,6 +28,8 @@ pub struct ClassFacts {
 pub struct PackageFacts {
     pub package: str
     pub is_map: bool
+    /// The Workshop mod it comes with, or empty.
+    pub mod_name: str
     /// The packages it refers to.
     pub uses: Vec<str>
     pub classes: Vec<ClassFacts>
@@ -37,6 +41,7 @@ pub struct ContentFile {
     pub path: str
     pub package: str
     pub is_map: bool
+    pub mod_name: str
 }
 
 /// The `/Game` name a mod's folder is mounted under: the one its `mod.info` gives, or the folder's own.
@@ -47,25 +52,27 @@ fn mounted_name(dir: str, folder: str) -> str needs { std.sys.Fs } {
     if name.is_empty() { folder.clone() } else { name }
 }
 
-fn add_files(dir: str, game: str, mut out: Vec<ContentFile>) needs { std.sys.Fs } {
+fn add_files(dir: str, game: str, mod_name: str, mut out: Vec<ContentFile>) needs { std.sys.Fs } {
     let here = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
     for i in 0..here.len() {
         let name = here[i].name.clone()
         let path = std.path.join(dir, name)
         if here[i].kind == .Dir {
             let shown = if game == "/Game/Mods" { mounted_name(path, name) } else { name.clone() }
-            add_files(path, "$game/$shown", mut out)
+            // A Workshop folder is a number; the ones ARK ships there have names.
+            let is_mod = game == "/Game/Mods" && name.byte(0u64) >= '0' && name.byte(0u64) <= '9'
+            add_files(path, "$game/$shown", if is_mod { shown } else { mod_name }, mut out)
         } else if name.ends_with(".uasset") {
-            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 7u64]}", is_map: false })
+            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 7u64]}", is_map: false, mod_name: mod_name.clone() })
         } else if name.ends_with(".umap") {
-            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 5u64]}", is_map: true })
+            out.push(ContentFile { path, package: "$game/${name[0u64..name.len() - 5u64]}", is_map: true, mod_name: mod_name.clone() })
         }
     }
 }
 
 pub fn content_files(root: str) -> Vec<ContentFile> needs { std.sys.Fs } {
     let out = Vec.new<ContentFile>()
-    add_files(root, "/Game", mut out)
+    add_files(root, "/Game", "", mut out)
     out
 }
 
@@ -88,8 +95,7 @@ fn collect_names(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut
                 let n = b.len()
                 if n > 4u64 && n < 80u64 {
                     let s = std.text.from_utf8_lossy(b.view_of()[0u64..n - 1u64])
-                    let word = for k in 0..s.len() { if !is_word(s.byte(k)) { break false } } else { true }
-                    if word { let _ = found.insert(move s) }
+                    let _ = found.insert(move s)
                 }
             }
             .Expr(sub) => { collect_names(sub.view(), l, mut found, mut steps) }
@@ -156,7 +162,7 @@ fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts)
 }
 
 fn read_package(f: ContentFile) -> PackageFacts needs { std.sys.Fs } {
-    let out = PackageFacts { package: f.package.clone(), is_map: f.is_map, uses: [], classes: [], fault: "" }
+    let out = PackageFacts { package: f.package.clone(), is_map: f.is_map, mod_name: f.mod_name.clone(), uses: [], classes: [], fault: "" }
     let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(f.path)) catch { std.sys.IoError { .. } => { out.fault = "cannot be opened"; return out } }
     read_mapped(map.view_of(), mut out)
     std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
@@ -189,22 +195,42 @@ pub fn read_content(root: str) -> Vec<PackageFacts> needs { std.sys.Fs, std.task
     std.tasks.par_map_dynamic(content_files(root), 64u64, { f => read_package(f) })
 }
 
-/// The base of each native class, from the symbol file's types as `binary-decompile struct` prints them.
-pub fn read_bases(types: str) -> Map<str, str> needs { std.sys.Fs } fails { ReadFault } {
+/// The native classes of the symbol file's types, as `binary-decompile struct` prints them.
+pub struct NativeTypes {
+    pub bases: Map<str, str>
+    /// `Class::Field`.
+    pub fields: Set<str>
+}
+
+pub fn read_types(types: str) -> NativeTypes needs { std.sys.Fs } fails { ReadFault } {
     let text = std.sys.Fs.read_text(types) catch {
         std.sys.IoError { .. } => fail ReadFault { what: "cannot read $types" }
         std.Malformed { .. } => fail ReadFault { what: "$types is not text" }
     }
-    let out: Map<str, str> = Map.new()
-    let at = 0u64
-    loop {
-        let from = text.find_from("\n  // ", at) catch { NotFound => return out }
-        let end = text.find_from("\n", from + 1u64) catch { NotFound => text.len() }
-        let line = text[from + 6u64..end].clone()
-        at = end
-        let mid = line.find(" : base ") catch { NotFound => continue }
-        let stop = line.find_from(", at ", mid) catch { NotFound => continue }
-        let name = line[0u64..mid].clone()
-        if is_engine_object(name) && !out.contains(name) { out.insert(name, line[mid + 8u64..stop].clone()) }
+    let out = NativeTypes { bases: Map.new(), fields: Set.new() }
+    let owner = ""
+    let from = 0u64
+    while from < text.len() {
+        let end = text.find_from("\n", from) catch { NotFound => text.len() }
+        let line = text[from..end].clone()
+        from = end + 1u64
+        if line.starts_with("  // fields of ") {
+            let name = line[15u64..line.len()].clone()
+            owner = if is_engine_object(name) { move name } else { "" }
+        } else if line.starts_with("  // ") {
+            let mid = line.find(" : base ") catch { NotFound => continue }
+            let stop = line.find_from(", at ", mid) catch { NotFound => continue }
+            let name = line[5u64..mid].clone()
+            if is_engine_object(name) && !out.bases.contains(name) { out.bases.insert(name, line[mid + 8u64..stop].clone()) }
+        } else if line.starts_with("  0x") {
+            if owner.is_empty() { continue }
+            // `  0x11d0    +0xc     FVector BaseDinoScale;`, with `[n]` or `: 1` after some names.
+            let stop = line.find_from(" : ", 8u64) catch { NotFound => line.find(";") catch { NotFound => line.len() } }
+            stop = std.num.min(stop, line.find("[") catch { NotFound => stop })
+            let at = stop
+            while at > 0u64 && is_word(line.byte(at - 1u64)) { at -= 1u64 }
+            let _ = out.fields.insert("$owner::${line[at..stop]}")
+        } else { owner = "" }
     }
+    out
 }
