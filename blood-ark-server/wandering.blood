@@ -1,62 +1,15 @@
 /// Where an idle creature sets off for next.
 namespace blood_ark_server
 
-/// Tries before the creature stays where it is.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
-const WANDER_TRIES: u64 = 4u64
-
-/// How far apart the points are that must all have ground under them.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) LineTraceSingle grid
-const GROUND_SPREAD: f32 = 550.0f32
-
-/// How far above the creature ground is looked for, and how far below it besides its own height.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) LineTraceSingle ends
-const GROUND_REACH: f32 = 600.0f32
-
-/// Where a walker standing at `at` sets off for, or nowhere when four places in turn will not do. `rolls` are three
-/// per try, each from 0 to 1: how far, and the two halves of the direction. A place needs ground within reach there
-/// and around it, and a clear line back to the creature. `bash tools/stock-answers.sh GetRandomWanderDestination`
-/// compares it with ARK's own.
+/// A place on the level around `(from_x, from_y)`: `far` and `turn` are rolls from 0 to 1.
+/// Not yet ARK's, which `bash tools/stock-answers.sh GetRandomWanderDestination` shows. For a walker it rolls three times a
+/// try, each `rand / 32767`: distance = fixed + first * random, then the direction (2 * second - 1, 2 * third - 1) made
+/// one long, from where the creature stands and not from its home. It looks for the ground from 600 above, asks whether
+/// it can be walked, and tries up to four times.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) WanderFixedDistanceAmount, WanderRandomDistanceAmount
 @budget(max_heap_allocs: 0)
-fn CollisionWorld.wander_place(w: CollisionWorld, at: Vec3, half_height: f32, fixed: f32, random: f32, rolls: [f32; 12]) -> Option<Vec3> {
-    let top = at.z + GROUND_REACH
-    let bottom = at.z - GROUND_REACH - 2.0f32 * half_height
-    for t in 0..WANDER_TRIES {
-        let dx = 2.0f32 * rolls[3u64 * t + 1u64] - 1.0f32
-        let dy = 2.0f32 * rolls[3u64 * t + 2u64] - 1.0f32
-        let length = std.f32.sqrt(dx * dx + dy * dy)
-        if length <= 0.0f32 { continue }
-        let distance = fixed + rolls[3u64 * t] * random
-        let x = at.x + dx / length * distance
-        let y = at.y + dy / length * distance
-        let .Some(ground) = w.ground_between(x, y, x, y, top, bottom) else { continue }
-        let east = x + GROUND_SPREAD
-        let held = true
-        for k in 0..9 {
-            // The middle is done; every other point is looked at towards the one east of it, as ARK does.
-            if k == 4 { continue }
-            let px = x + ((k % 3).to_f32() - 1.0f32) * GROUND_SPREAD
-            let py = y + ((k / 3).to_f32() - 1.0f32) * GROUND_SPREAD
-            if w.ground_between(px, py, east, y, top, bottom) is .None { held = false; break }
-        }
-        if !held { continue }
-        let from = Vec3.new(x, y, ground + half_height)
-        if w.raycast(from, at.sub(from), 1.0f32) is .Some(_) { continue }
-        // Asked again from close above, as ARK does for the height it answers.
-        let settled = w.ground_between(x, y, x, y, ground + 1000.0f32, ground - 1000.0f32) ?? ground
-        return .Some(Vec3.new(x, y, settled))
-    }
-    .None
-}
-
-/// The height the line from `(x, y, top)` to `(end_x, end_y, bottom)` first meets the world at.
-/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle
-@budget(max_heap_allocs: 0)
-priv fn CollisionWorld.ground_between(w: CollisionWorld, x: f32, y: f32, end_x: f32, end_y: f32, top: f32, bottom: f32) -> Option<f32> {
-    let from = Vec3.new(x, y, top)
-    match w.raycast(from, Vec3.new(end_x, end_y, bottom).sub(from), 1.0f32) {
-        .Some(hit) => .Some(hit.impact_point.z)
-        .None => .None
-    }
+fn wander_place(from_x: f32, from_y: f32, fixed: f32, random: f32, far: f32, turn: f32) -> Vec3 {
+    let angle = turn * 2.0f32 * std.f32.PI
+    let distance = fixed + far * random
+    Vec3.new(from_x + std.f32.cos(angle) * distance, from_y + std.f32.sin(angle) * distance, 0.0f32)
 }
