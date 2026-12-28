@@ -434,7 +434,7 @@ fn ArkServer.use_foliage(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGu
     if pick != PICK_BY_HAND && pick != PICK_NO_FREE_HAND { return }
     srv.note_use(pi)
     srv.peers[pi].last_harvest_ms = .Some(srv.last_now_ms)
-    if srv.pick_node(ni, ITEM_NONE, srv.multipliers.harvest_mult) is .Some(gain) {
+    if srv.pick_node_for(.Some(ai), ni, ITEM_NONE, srv.multipliers.harvest_mult) is .Some(gain) {
         srv.log_net("[net-harvest] pi=$pi foliage_node=$ni stacks=${gain.items.len()}")
         srv.take_harvest(pi, ai, gain)
     }
@@ -550,9 +550,18 @@ fn ArkServer.grant_coloured(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, col
 /// Gives an item and tells its owner. A harvested stack is made empty and then counted.
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (UPrimalItem::AddNewItem, UPrimalItem::IncrementItemQuantity)
 fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) needs { std.sys.Fs } {
+    srv.grant_stack(pi, actor_idx, kind, qty, counted_after, .None)
+}
+
+fn ArkServer.grant_stack(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool, reserved: Option<ItemNetId>) needs { std.sys.Fs } {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
+    if is_new && reserved is .Some(id) {
+        let slot = srv.inventories[actor_idx].items.len() - 1u64
+        srv.inventories[actor_idx].items[slot].id = id
+        iid = id
+    }
     srv.weigh(actor_idx)
     if is_new {
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot] = srv.begun(srv.inventories[actor_idx].items[slot]) }

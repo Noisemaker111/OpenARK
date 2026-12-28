@@ -6,6 +6,8 @@ The client announces the sublevel and names the foliage actor by its full outer 
 
 The client learns the foliage actor's channel from the opening bunch. It reads the instance visibility words and hide or show calls there. Item additions, stack updates, the held weapon's use animation and experience come from the player's channels. A successful hand harvest starts the controller's use delay and the separate 0.8 second wait for another hand harvest.
 
+The next resource from a hand pick depends on whether the previous one started a stack. ARK creates a temporary item for each yield and assigns another ID to a new stack. Both halves of each ID come from the same random stream as the resource and its quantity. Blood reserves these stacks in order against the survivor's inventory and sends each change separately. A comparison of the component alone ends before item creation.
+
 One pickup alone leaves harvesting open. The step needs the hits, yields, inventory changes, depletion and regrowth across common resources, twice in a row. No game data or messages go on the score branch.
 
 [The stock gathering driver](../../playable/stock_gather.py) continues on the controller, inventory and held weapon from level-up. The stock bit reader checks the visible level, the full owner name, package ID and action in the client request. The driver looks up the component and its initial visibility array in the map. It calls the controller's own ServerMultiUse and follows the new item ID through the quantity update. The comparison includes the weapon that plays the animation, the next experience update, and every word of the component's visibility array.
