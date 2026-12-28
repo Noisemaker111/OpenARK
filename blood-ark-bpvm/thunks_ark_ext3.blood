@@ -73,7 +73,7 @@ pub fn call_ark_ext3_thunk(
             .Some(.Str(std.text.from_utf8_lossy(out.view_of())))
         }
         "spawnactordeferred" => {
-            let cls = arg_at(args, 1).as_str_value()
+            let cls = class_arg_name(arg_at(args, 1))
             let tf = arg_at(args, 2).as_transform()
             let id = host.spawn_actor_with_transform(if cls.is_empty() { "Actor" } else { cls }, tf, .None)
             .Some(.Object(.Some(id)))
