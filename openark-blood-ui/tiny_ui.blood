@@ -78,6 +78,7 @@ pub fn update_tiny(mut s: AppState, msg: TinyMsg) {
         .Open => open_tiny(mut s)
         .Close => {
             s.tiny.open = false
+            s.pending_tiny_join = .None
             if s.tiny.installing { s.tiny.cancel_wanted = true }
         }
         .KeepBoth => { s.tiny.step = .Ready }
