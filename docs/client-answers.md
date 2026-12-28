@@ -133,14 +133,20 @@ Private PDB signatures can also identify a single matching method when the publi
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
-References to different types can share a slot because the trace records that storage identity.
-By-value types, pointer types and the return convention must still agree. A leaf that only copies
+For signatures with only addresses in their x64 input slots, the trace compares storage identities.
+A hidden result pointer can occupy the same slot as a constructor's receiver. Every alias must
+have a known signature. Calls with event parameters or frame results still require their exact types.
+When only some aliases have a trailing argument, the executed path must overwrite its register or
+return without reading it. An uncertain stack argument always stops the question.
+A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
-A shared body that only loads an immediate into the return register and returns has no live inputs.
+A shared body that only returns, clears the result or loads an immediate has no live inputs.
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
-counts of its aliases. A callback parameter retains its return and argument types from CodeView.
+counts of its aliases. A leaf copying only the second register into the result records a skipped
+first slot followed by the pointer identity or the 32 bits read. A callback parameter retains its
+return and argument types from CodeView.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
