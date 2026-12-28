@@ -25,10 +25,6 @@ priv fn effect_file(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fail
 /// @derived client-answers/particle_questions.py TAKEN
 const EFFECT_TAKEN: [u64; 6] = [1u64, 3u64, 8u64, 15u64, 22u64, 30u64]
 
-/// FNV-1a, a word at a time.
-@budget(max_heap_allocs: 0)
-priv fn effect_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ word, 16777619u32) }
-
 /// An effect on its way through the ticks ARK was asked about.
 struct EffectPlay {
     e: ParticleEffect
@@ -40,7 +36,7 @@ struct EffectPlay {
 }
 
 /// Nothing for an effect with parts that are not built yet.
-fn EffectPlay.start(k: ParticleKinds, path: str, n: Vec<f32>) -> Option<EffectPlay> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+fn EffectPlay.start(k: ParticleKinds, path: str, n: Vec<f32>, heard: bool) -> Option<EffectPlay> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
     let bytes = effect_file(file)?
     let load = n[0u64].to_u32()
@@ -51,7 +47,7 @@ fn EffectPlay.start(k: ParticleKinds, path: str, n: Vec<f32>) -> Option<EffectPl
         at: first
         size: particle_vec(n[8u64], n[9u64], n[10u64])
     }
-    let show = ParticleShow.start(e, stand, n[0u64].to_u32(), n[0u64].to_u32(), PARTICLE_DETAIL_HIGH, 3i32)
+    let show = ParticleShow.start_heard(e, stand, n[0u64].to_u32(), n[0u64].to_u32(), PARTICLE_DETAIL_HIGH, 3i32, heard)
     for f in show.flows { if f.unplayed.len() > 0u64 { return .None } }
     .Some(EffectPlay { e: move e, show: move show, first, step: particle_vec(n[11u64], n[12u64], n[13u64]), eye: particle_vec(n[14u64], n[15u64], n[16u64]), seconds: n[17u64] })
 }
@@ -64,15 +60,15 @@ fn EffectPlay.tick(mut p: EffectPlay, t: u64) {
 /// Every particle of an effect, tick by tick: how many there are, and a sum over all their bits, both taken down now and then.
 /// Of an emitter of the graphics card, all that the card is given.
 priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
+    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let out = Vec.new<f32>()
     let total = 0x811c9dc5u32
     let ticks = EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64]
     for i in 0u64..p.show.flows.len() {
         if !p.show.flows[i].runs { continue }
         if p.e.emitters[i].card is .Some(card) {
-            total = effect_sum(total, i.to_u32())
-            for word in card.sheet.words() { total = effect_sum(total, word) }
+            total = particle_sum(total, i.to_u32())
+            for word in card.sheet.words() { total = particle_sum(total, word) }
         }
     }
     for t in 0u64..ticks {
@@ -82,20 +78,38 @@ priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> ne
             if !p.show.flows[i].runs { continue }
             alive += p.show.flows[i].active
             if p.show.flows[i].kind == ParticleFlowKind.Card {
-                for word in [t, i, p.show.flows[i].active] { total = effect_sum(total, word.to_u32()) }
-                if p.show.flows[i].hand_over(p.e, mut p.show.stage) is .Some(h) { for word in h.words() { total = effect_sum(total, word) } }
+                for word in [t, i, p.show.flows[i].active] { total = particle_sum(total, word.to_u32()) }
+                if p.show.flows[i].hand_over(p.e, mut p.show.stage) is .Some(h) { for word in h.words() { total = particle_sum(total, word) } }
                 continue
             }
             let f = p.show.flows[i]
-            for word in [t, i, f.active, f.stride] { total = effect_sum(total, word.to_u32()) }
+            for word in [t, i, f.active, f.stride] { total = particle_sum(total, word.to_u32()) }
             for j in 0u64..f.active {
                 let at = f.nth(j)
-                for q in 0u64..f.stride { total = effect_sum(total, std.f32.to_bits(f.data[at + q])) }
+                for q in 0u64..f.stride { total = particle_sum(total, std.f32.to_bits(f.data[at + q])) }
             }
         }
         for taken in EFFECT_TAKEN { if taken == t + 1u64 { for x in [alive.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()] { out.push(x) } } }
     }
     out
+}
+
+/// What each step inside effects left behind, for all of ARK's functions at once: an effect is played once and remembered.
+struct EffectSteps { played: Map<str, Map<str, (u32, u32)>> }
+
+/// How often the step was taken in an effect, and a sum over all it left each time.
+fn EffectSteps.like_ark(mut steps: EffectSteps, k: ParticleKinds, function: str, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if !steps.played.contains(path) {
+        let sums: Map<str, (u32, u32)> = Map.new()
+        if EffectPlay.start(k, path, n, true)? is .Some(p) {
+            for t in 0u64..EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64] { p.tick(t) }
+            sums = p.show.stage.heard.sums.clone()
+        }
+        steps.played.insert(path.clone(), sums)
+    }
+    let .Some(sums) = steps.played.get_view(path) else { return [] }
+    let .Some((count, total)) = sums.lookup(function) else { return [] }
+    [count.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()]
 }
 
 /// The ticks after which ARK drew the effect. One that shows nothing at any of them is drawn after every tick until it does, up
@@ -171,26 +185,26 @@ fn EffectPlay.picture(mut p: EffectPlay, v: ParticleView) -> ([f32; 3], [f32; 3]
     let d = p.show.draw(p.e, v)
     let total = 0x811c9dc5u32
     for i in 0u64..d.meshes.len() {
-        for x in d.meshes[i] { total = effect_sum(total, std.f32.to_bits(x)) }
-        total = effect_sum(total, if d.mesh_images[i] { 1u32 } else { 0u32 })
-        total = effect_sum(total, if d.mesh_images[i] { 0u32 } else { 1u32 })
+        for x in d.meshes[i] { total = particle_sum(total, std.f32.to_bits(x)) }
+        total = particle_sum(total, if d.mesh_images[i] { 1u32 } else { 0u32 })
+        total = particle_sum(total, if d.mesh_images[i] { 0u32 } else { 1u32 })
     }
     let count = 0u64
     for b in d.batches {
         for words in b.words() {
             count += 1u64
-            for w in words { total = effect_sum(total, w) }
+            for w in words { total = particle_sum(total, w) }
         }
     }
     let lit = 0x811c9dc5u32
     let said = 0u64
     for l in d.lights {
-        for x in [l.color.x, l.color.y, l.color.z, l.reach, l.falloff] { lit = effect_sum(lit, std.f32.to_bits(x)) }
-        lit = effect_sum(lit, if l.through_glass { 1u32 } else { 0u32 })
+        for x in [l.color.x, l.color.y, l.color.z, l.reach, l.falloff] { lit = particle_sum(lit, std.f32.to_bits(x)) }
+        lit = particle_sum(lit, if l.through_glass { 1u32 } else { 0u32 })
         said += 6u64
     }
     for l in d.lights {
-        for x in [l.place.x, l.place.y, l.place.z] { lit = effect_sum(lit, std.f32.to_bits(x)) }
+        for x in [l.place.x, l.place.y, l.place.z] { lit = particle_sum(lit, std.f32.to_bits(x)) }
         said += 3u64
     }
     ([count.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()], [said.to_f32(), (lit >> 16u32).to_f32(), (lit & 0xffffu32).to_f32()])
@@ -198,7 +212,7 @@ fn EffectPlay.picture(mut p: EffectPlay, v: ParticleView) -> ([f32; 3], [f32; 3]
 
 /// What an effect has the card draw now and then, or the lights it makes.
 fn effect_drawn(k: ParticleKinds, path: str, n: Vec<f32>, lights: bool) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
+    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let v = ParticleView.toward(p.eye, p.first)
     let out = Vec.new<f32>()
     let any = false
@@ -231,9 +245,11 @@ struct EffectCard {
     memory: Option<ParticleMemory>
     kept: Map<str, str>
     said: std.bytes.Bytes
+    /// What was heard inside the effects played for that.
+    steps: EffectSteps
 }
 
-fn EffectCard.none() -> EffectCard { EffectCard { tried: false, memory: .None, kept: Map.new(), said: std.bytes.Bytes.new() } }
+fn EffectCard.none() -> EffectCard { EffectCard { steps: EffectSteps { played: Map.new() }, tried: false, memory: .None, kept: Map.new(), said: std.bytes.Bytes.new() } }
 
 /// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
 priv fn EffectCard.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("CARD_KEPT") ?? "", std.sys.Env.var("CARD_CODE") ?? "") }
@@ -316,7 +332,7 @@ fn effect_on_card(k: ParticleKinds, mut card: EffectCard, path: str, n: Vec<f32>
     card.start(home)?
     if card.kept.lookup(path) is .Some(said) { return said.split(" ").map { x => answer_number(x) } }
     if card.memory.is_none() { return [] }
-    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
+    let .Some(p) = EffectPlay.start(k, path, n, false)? else { return [] }
     let fields = Vec.new<Option<ParticleForces>>()
     for i in 0u64..p.show.flows.len() {
         let name = if p.e.emitters[i].card is .Some(c) { c.field.asset.clone() } else { "" }

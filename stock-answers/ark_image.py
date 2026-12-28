@@ -26,7 +26,8 @@ HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
-MOVED = 0x7C0000000
+# Beside the program: what an instruction names by its distance has to stay within two gigabytes of it.
+MOVED, MOVED_SIZE, MOVED_EACH = TRAPS + TRAPS_SIZE, 0x8000, 48
 # Where the bytecode of scripts is, by itself: who follows a script watches only its reads.
 SCRIPTS, SCRIPTS_SIZE = 0x30000000, 0x8000000
 INT_ARGS = (X.UC_X86_REG_RCX, X.UC_X86_REG_RDX, X.UC_X86_REG_R8, X.UC_X86_REG_R9)
@@ -233,7 +234,7 @@ class Ark:
         uc.mem_map(STACK, STACK_SIZE)
         uc.mem_map(TRAPS, TRAPS_SIZE)
         uc.mem_map(THREAD, 0x4000)
-        uc.mem_map(MOVED, 0x1000)
+        uc.mem_map(MOVED, MOVED_SIZE)
         uc.mem_map(SCRIPTS, SCRIPTS_SIZE)
         self.scripts_end = SCRIPTS
         self.moved = []
@@ -309,7 +310,8 @@ class Ark:
         """The address of a function or global by its full name, or by its mangled name when several share one."""
         if name in self.by_mangled:
             return self.by_mangled[name]
-        found = {r for r, *_ in self.by_name.get(name, [])}
+        # The step through which another of the object's faces reaches the same function bears its name too.
+        found = {r for r, _, _, m in self.by_name.get(name, []) if not re.match(r"\?\w+(@\w+)*@@W[A-P\d]+@E", m or "")}
         if len(found) != 1:
             mangled = [m for *_, m in self.by_name.get(name, [])]
             raise KeyError(f"{name}: {len(found)} addresses {mangled[:6]}")
@@ -490,22 +492,31 @@ class Ark:
         """The address that runs an ARK function whose calls are answered here: its first instructions, then the rest of it."""
         import capstone
         rva, first = self.first_bytes[name]
-        size = 0
-        for op in capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(first, BASE + rva):
-            if "rip" in op.op_str or op.mnemonic[0] == "j" or op.mnemonic == "call":
+        at = MOVED + MOVED_EACH * len(self.moved)
+        size, moved = 0, bytearray()
+        reader = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        reader.detail = True
+        for op in reader.disasm(first, BASE + rva):
+            code = bytearray(op.bytes)
+            # What is told by its distance from the instruction is as far from where that is now.
+            far = op.disp_offset if "rip" in op.op_str else 1 if code[0] in (0xE8, 0xE9) else 2 if code[0] == 0x0F and code[1] >> 4 == 8 else 0
+            if far:
+                struct.pack_into("<i", code, far, struct.unpack_from("<i", code, far)[0] + BASE + rva - at)
+            elif op.mnemonic[0] == "j":
                 raise KeyError(f"{name} starts with an instruction that cannot be moved")
+            moved += code
             size += op.size
             if size >= 5:
                 break
-        at = MOVED + 32 * len(self.moved)
         self.moved.append(name)
-        self.uc.mem_write(at, first[:size] + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
+        self.uc.mem_write(at, bytes(moved) + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
         return at
 
     def hear(self, name, ask, heard):
         """Lets calls of an ARK function run as they are. `ask(ark)` reads what matters as one begins, and when it returns
         `heard(asked, number, word)` is told that and the answer, as a float and as a whole number."""
         waiting = []
+        self.notes.append(waiting)
 
         def began(a):
             rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
@@ -521,7 +532,11 @@ class Ark:
         after = self._slot(f"{name} has answered")
         self.handlers[f"{name} has answered"] = ended
         self.answer(name, began)
-        run = self.original(name)
+        try:
+            run = self.original(name)
+        except KeyError:
+            self.put_back(len(self.replaced) - 1)
+            raise
 
     def put_back(self, since=0):
         """ARK's own functions again where calls have been answered here since `replaced` was that long."""

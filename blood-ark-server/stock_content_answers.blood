@@ -21,7 +21,7 @@ fn named_as_number(names: Vec<str>) -> f32 {
     (h & 0xFFFFFFu32).to_f32()
 }
 
-priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
+fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
 
 /// A class as a number both sides can work out: its name in small letters.
 /// @derived stock-answers/content_questions.py name_number
@@ -54,6 +54,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }
     if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
     if asks_of_speed(function) { return if c.available() { .Some(c.speeds.answer(c.roots, function, q)) } else { .None } }
+    if asks_a_structure(function) { return if c.available() { .Some(c.answer_structures(function, q)) } else { .None } }
     if asks_of_living(function) { return if c.available() { .Some(c.lives.answer(c.roots, function, q)) } else { .None } }
     if asks_of_growth(function, q) { return if c.available() { .Some(c.growth.answer(c.roots, c.engrams.book, function, q)) } else { .None } }
     if function == HEXAGON_TRADE { return if c.available() { .Some(bought(read_trade_option(c.roots, q.subject), q)) } else { .None } }
