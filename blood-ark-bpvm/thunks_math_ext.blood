@@ -59,7 +59,7 @@ pub fn has_math_ext_thunk(lower_name: str) -> bool {
         // Curve evaluation
         | "getfloatvalue" | "getvectorvalue"
         // KismetTextLibrary extensions
-        | "format" | "conv_bytetotext" | "conv_booltotext" | "conv_vectortotext"
+        | "aspercent_float" | "format" | "conv_bytetotext" | "conv_booltotext" | "conv_vectortotext"
         | "conv_rotatortotext" | "conv_objecttotext" | "texttoupper" | "texttolower"
         | "texttrimpreceding" | "texttrimtrailing" | "texttrimprecedingandtrailing"
         | "findtextinlocalizationtable"
@@ -170,46 +170,6 @@ priv fn finterp_constant(current: f32, target: f32, dt: f32, speed: f32) -> f32 
     if dist * dist < 1.0e-8f32 { return target }
     let step = speed * dt
     current + clamp_f32_safe(dist, -step, step)
-}
-
-priv fn resolve_format_arg_value(item: Value) -> str {
-    let ty = item.get_struct_field("ArgumentValueType").as_u8()
-    match ty {
-        0u8 => "${item.get_struct_field("ArgumentValueInt").as_i32()}"
-        1u8 => "${item.get_struct_field("ArgumentValueInt").as_i32().to_u32()}"
-        2u8 => "${item.get_struct_field("ArgumentValueFloat").as_f32()}"
-        3u8 => "${item.get_struct_field("ArgumentValueDouble").as_f64()}"
-        4u8 => item.get_struct_field("ArgumentValue").as_str_value()
-        _ => {
-            let v = item.get_struct_field("ArgumentValue")
-            if !(v is .None) { v.as_str_value() } else { item.get_struct_field("ArgumentValueInt").as_str_value() }
-        }
-    }
-}
-
-priv fn format_text_template(fmt: str, args_val: Value) -> str {
-    let out = fmt.clone()
-    match args_val {
-        .Array(items) => {
-            for idx in 0..items.len() {
-                let item = items[idx]
-                if item is .Struct { .. } {
-                    let arg_name = item.get_struct_field("ArgumentName").as_str_value()
-                    let arg_val = resolve_format_arg_value(item)
-                    if !arg_name.is_empty() {
-                        out = out.replace("{$arg_name}", arg_val)
-                    }
-                    out = out.replace("{$idx}", arg_val)
-                } else {
-                    out = out.replace("{$idx}", item.as_str_value())
-                }
-            }
-        }
-        other => {
-            out = out.replace("{0}", other.as_str_value())
-        }
-    }
-    out
 }
 
 priv fn key_name_str(v: Value) -> str {
@@ -963,11 +923,12 @@ pub fn call_math_ext_thunk(
 
         // --- KismetTextLibrary extensions ---
         "format" => {
-            let fmt = arg_at(args, 0).as_str_value()
-            let rendered = format_text_template(fmt, arg_at(args, 1))
-            .Some(.Text(FText.from_string(rendered)))
+            let said = filled_sentence(arg_at(args, 0).as_str_value(), arg_at(args, 1)) ?? return .None
+            .Some(.Text(FText.from_string(said)))
         }
         "conv_bytetotext" => .Some(.Text(FText.from_string("${arg_at(args, 0).as_u8()}")))
+        // @derived ShooterGameServer.pdb UKismetTextLibrary::AsPercent_Float
+        "aspercent_float" => .Some(.Text(FText.from_string(number_for_people(arg_at(args, 0).as_f32().to_f64(), number_rules(args, 1u64), true))))
         "conv_booltotext" => .Some(.Text(FText.from_string(if arg_at(args, 0).as_bool() { "true" } else { "false" })))
         "conv_vectortotext" | "conv_rotatortotext" | "conv_objecttotext" => {
             .Some(.Text(FText.from_string(arg_at(args, 0).as_str_value())))

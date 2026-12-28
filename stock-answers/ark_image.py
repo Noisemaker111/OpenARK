@@ -260,7 +260,7 @@ class Ark:
         uc.mem_write(THREAD + 0x30, struct.pack("<Q", THREAD))
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
-        self.journal, self.began, self.rolls = None, 0, []
+        self.journal, self.began, self.kept_before, self.rolls = None, 0, 0, []
         # Lists that handlers write down what ARK does in: taken back too when a call starts over.
         self.notes = []
         self.handlers, self.first_bytes, self.replaced = {}, {}, []
@@ -645,7 +645,7 @@ class Ark:
                 if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
                     return
                 # Nothing was here when the call began, so there is nothing to note.
-                if not reads and address >= self.began:
+                if not reads and self.began <= address < self.kept_before:
                     filled[address - HEAP:address - HEAP + size] = b"\1" * size
                     return
                 handler(uc, access, address, size, value, None)
@@ -694,7 +694,7 @@ class Ark:
     def _keep(self, address, size):
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
         # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
-        if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
+        if self.journal is not None and not self.began <= address < self.kept_before and (address, size) not in self.journal:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.data_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
@@ -904,8 +904,9 @@ class Ark:
             if stack is not None:
                 self.uc.mem_write(STACK, stack)
             start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
-            waiting, self.journal = (self.journal, self.began), {}
-            self.began = self.top
+            waiting, self.journal = (self.journal, self.began, self.kept_before), {}
+            # New things come between the two: those that last grow down from the end, and the older ones are above.
+            self.began, self.kept_before = self.top, self.kept
             try:
                 result = self._call(address, args, returns)
             except UnsetGlobal as e:
@@ -922,10 +923,12 @@ class Ark:
                 finally:
                     self._start_over(*start)
             finally:
-                inner, (self.journal, self.began) = self.journal or {}, waiting
+                inner, (self.journal, self.began, self.kept_before) = self.journal or {}, waiting
                 if self.journal is not None:
                     for place, held in inner.items():
-                        self.journal.setdefault(place, held)
+                        # What the waiting one has seen made is not there for it to put back.
+                        if not self.began <= place[0] < self.kept_before:
+                            self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
     def stretch(self, name, begin, end, holds):
@@ -962,6 +965,10 @@ class Ark:
                 return
         if guard or self._is_guard(e.pc):
             self.write(e.address, bytes(4))
+            return
+        # The text library sets up all it keeps when it is first asked, so none of that has start-up code.
+        if re.match(r"icu_53::|CReg::|\w+_53\b", self.name_of(e.pc)) and "::`vftable'" not in name:
+            self.write(e.address, bytes(8 if rva % 8 == 0 else 4 if rva % 4 == 0 else 1))
             return
         if self.name_of(e.address) in STARTS_ZERO and rva % 8 == 0:
             self.write(e.address, bytes(8))

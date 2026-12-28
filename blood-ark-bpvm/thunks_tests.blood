@@ -339,11 +339,10 @@ test "math ext text format and deferred spawn roundtrip" {
 
     // KismetTextLibrary::Format
     let fmt_arg = Value.Struct {
-        type_name: "FormatArgumentData",
+        type_name: "FormatTextArgument",
         fields: [
-            StructFieldEntry { name: "ArgumentName", val: .Str("Qty") },
-            StructFieldEntry { name: "ArgumentValueType", val: .Byte(0u8) },
-            StructFieldEntry { name: "ArgumentValueInt", val: .Int(7i32) },
+            StructFieldEntry { name: "ArgumentName", val: .Text(FText.from_string("Qty")) },
+            StructFieldEntry { name: "TextValue", val: .Text(FText.from_string("7")) },
         ],
     }
     let (txt, _) = call_thunk(
@@ -357,6 +356,12 @@ test "math ext text format and deferred spawn roundtrip" {
         ],
     )?
     assert txt == .Some(.Text(FText.from_string("Crafted 7 ingots")))
+    // What ARK's own FText::AsNumber and AsPercent gave for these.
+    let whole = NumberRules { rounding: 0u8, grouped: true, whole_min: 1i32, whole_max: 324i32, places_min: 0i32, places_max: 3i32 }
+    assert number_for_people(1234.5677490234375, whole, false) == "1,234.568"
+    assert number_for_people(2.5, NumberRules { places_max: 0i32, ..whole }, false) == "2"
+    assert number_for_people(0.10000000149011612, NumberRules { places_max: 340i32, ..whole }, true) == "10.0000001490116%"
+    assert number_for_people(-0.4000000059604645, NumberRules { rounding: 3u8, places_max: 0i32, ..whole }, false) == "-1"
 
     // Deterministic RNG & FMod
     let (r1, _) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "RandomFloatInRange", [.Float(5.0f32), .Float(10.0f32)])?
