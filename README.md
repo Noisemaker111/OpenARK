@@ -21,4 +21,4 @@ Trunk is missing, and still expected to have:
 - tests: the Blood tests that read the game's files, since #542
 - answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), sends nothing unreadable (rejoin), sends nothing unreadable (rejoin-after), sends nothing unreadable (save), shows no creature stock never shows (rejoin-after), state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1 and 1 more, since a merge that is being looked for
 - every request reaches its target (save-after), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (save-after), state Chalico_Character_BP_C, state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, walks (building), since a merge that is being looked for
-- shows no other thing stock never shows (save), since a merge that is being looked for
+- shows no other thing stock never shows (save), since #651
