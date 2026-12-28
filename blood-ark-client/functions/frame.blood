@@ -70,6 +70,12 @@ struct Frame {
     odd: bool
 }
 
+/// How many things a list or a text holds. What they are the frame shows, where they lie it does not.
+fn Frame.held(mut f: Frame, path: str, n: u64) {
+    f.values.insert("$path#num", "$n")
+    if n > 0u64 { f.values.insert("$path#data", "@what $path holds;") }
+}
+
 /// Reads one value at `at` into pieces and gives the place behind it.
 fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece>) -> u64 {
     let i = at
@@ -111,18 +117,19 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
             }
         }
         pieces.push(Piece { path: "", text: "]" })
-        f.values.insert("$path#num", "$n")
+        f.held(path, n)
         return i + 1u64
     }
     let end = i
     if c == '@' || c == 'n' || c == 's' {
         end = text.find_from(";", i) catch { NotFound => { f.odd = true; return text.len() } }
         end += 1u64
-        if c == 's' && end - i > 2u64 { f.odd = true }
     } else {
         while end < text.len() && text.byte(end) != ',' && text.byte(end) != ')' && text.byte(end) != ']' { end += 1u64 }
     }
     let value = text[i..end].clone()
+    // A text counts the nothing it ends in. A character the frame spells `%2c` is one.
+    if c == 's' && end - i > 2u64 { f.held(path, end - i - 1u64 - 2u64 * (value.split("%").len() - 1u64)) }
     pieces.push(Piece { path: path.clone(), text: value.clone() })
     f.values.insert(path.clone(), move value)
     end
