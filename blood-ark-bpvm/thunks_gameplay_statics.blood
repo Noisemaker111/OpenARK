@@ -55,6 +55,13 @@ fn Value.traced(was: Value, start: Vec3, end: Vec3) -> Value {
     hit.with_struct_field("TraceStart", .Vector(start)).with_struct_field("TraceEnd", .Vector(end))
 }
 
+/// What a trace that first clears its answer leaves when it met nothing.
+/// @derived ShooterGameServer.pdb UVictoryCore::VTraceSingleBP, VTraceSphereBP FHitResult::FHitResult(ForceInit)
+fn missed(start: Vec3, end: Vec3) -> Value {
+    let none: Value = .Struct { type_name: "HitResult", fields: [StructFieldEntry { name: "Time", val: .Float(0.0f32) }] }
+    none.traced(start, end)
+}
+
 pub fn empty_hit_result_value() -> Value {
     .Struct {
         type_name: "HitResult",
