@@ -198,13 +198,6 @@ pub fn stasis_extent(radius: f32, yaw: f32) -> Vec3 {
     Vec3.new(across, across, radius)
 }
 
-/// Radius of the sphere a creature is looked up by; its class may replace the cooked one.
-/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/Dino_Character_BP StasisComponent, ShooterGameServer.pdb AActor::PostInitializeComponents OverrideStasisComponentRadius
-pub fn cooked_stasis_radius(roots: ArkMapRoots, dino: str, replaced: f32) -> f32 needs { std.sys.Fs } {
-    if replaced > 0.0f32 { return replaced }
-    read_cooked_subobject_f32(roots, dino, "SphereComponent_0", "SphereRadius") ?? 0.0f32
-}
-
 /// Whether a spatialised actor whose bounds reach `extent` around `at` is shown to a survivor at `from`; `range` is its cooked
 /// `NetworkAndStasisRangeMultiplier`, which adds a radius of that share of the box.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), AActor::GetNetStasisAndRangeMultiplier (0x02476df0)
@@ -245,9 +238,9 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
     let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if !srv.gameplay.ai[ai].spatialized {
-        if srv.in_net_range(viewer, at.x, at.y, at.z, srv.gameplay.ai[ai].net_cull_sq) { return true }
-    } else if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) {
+    if !srv.gameplay.ai[ai].told.spatialized {
+        if srv.gameplay.ai[ai].told.tells(Onlooker { far_sq: srv.dist_sq_from(viewer, at.x, at.y, at.z), solid: true }) { return true }
+    } else if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].told.size(), srv.actors.yaw[ai]), srv.gameplay.ai[ai].told.range) {
         return true
     }
     // The pawn a survivor is riding is always relevant to them.
