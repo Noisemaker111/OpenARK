@@ -19,6 +19,8 @@ pub enum MoteStage {
     Arrive,
     /// A dino taken back: it comes apart into sparks that stream into the book.
     Store { into: [f32; 3] },
+    /// The holder's own book and hands; `pos` is the middle of the pages, `right` and `up` the camera's.
+    Hands { right: [f32; 3], up: [f32; 3], palm: [f32; 3], ahead: [f32; 3], open: f32, cast: f32, snap: Option<f32>, reading: Option<[f32; 3]> },
 }
 
 /// Seconds after the cast starts at which the server's dino appears and lands.
@@ -207,6 +209,91 @@ fn wisp(p: &mut Painter<'_>, path: impl Fn(f32) -> [f32; 3], head: f32, size: f3
     p.ribbon(&points, size, color, strength);
 }
 
+/// What the book is reading, drawn out of the creature and down into the pages.
+fn draw_in(p: &mut Painter<'_>, m: &Motes, from: [f32; 3], open: f32) {
+    let t = m.time_s;
+    let lift = 0.18 * (from[0] - m.pos[0]).hypot(from[1] - m.pos[1]);
+    for i in 0..6u64 {
+        let head = (t * 0.6 + i as f32 / 6.0).fract();
+        let sway = (hash(m.seed, i, 41) - 0.5) * 120.0;
+        let path = |u: f32| {
+            let bow = 4.0 * u * (1.0 - u);
+            add(lerp(from, m.pos, u), [sway * bow, -sway * bow * 0.5, lift * bow * (0.4 + hash(m.seed, i, 42))])
+        };
+        // Wide where it leaves the creature, a thread by the time it reaches the eye.
+        wisp(p, path, head, 1.6 * (1.0 - head) + 0.12, m.color, open * ease(0.0, 0.2, head) * (1.0 - ease(0.9, 1.0, head)));
+    }
+}
+
+/// Script rising off the open pages, a knot of light in the casting hand, and the flash of the covers closing.
+/// Sizes are centimetres at arm's length, so every mote stays small and the pages stay readable.
+fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm: [f32; 3], open: f32, cast: f32, snap: Option<f32>) {
+    let t = m.time_s;
+    let along = |from: [f32; 3], x: f32, y: f32, z: f32| core::array::from_fn(|i| from[i] + right[i] * x + up[i] * y + ahead[i] * z);
+    if open > 0.05 {
+        for i in 0..34u64 {
+            let life = 0.9 + 1.1 * hash(m.seed, i, 71);
+            let age = (t / life + hash(m.seed, i, 72)).fract();
+            let x = (hash(m.seed, i, 73) - 0.5) * 15.0;
+            let y = (hash(m.seed, i, 74) - 0.5) * 7.0;
+            let at = |age: f32| along(m.pos, x + (age * 6.0 + i as f32).sin() * 0.8, y + age * 9.0, -1.5 - 2.0 * age);
+            let fade = ease(0.0, 0.2, age) * (1.0 - ease(0.5, 1.0, age));
+            p.streak(at((age - 0.09).max(0.0)), at(age), 0.08 + 0.12 * hash(m.seed, i, 75), m.color, open * fade);
+        }
+        for i in 0..4u64 {
+            let head = (t * 0.45 + i as f32 / 4.0).fract();
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let path = |u: f32| {
+                let a = u * TAU * 1.2 + i as f32 * 2.1;
+                along(m.pos, side * (8.0 - 5.0 * u) + a.cos() * 1.8, -4.0 + 14.0 * u, -2.0 + a.sin() * 1.8)
+            };
+            wisp(p, path, head, 0.16, m.color, open * ease(0.0, 0.2, head) * (1.0 - ease(0.7, 1.0, head)));
+        }
+    }
+    if cast > 0.05 {
+        // Held just off the palm, towards the eye and above it, where the hand does not hide it.
+        let heart = along(palm, 0.0, 2.5, -1.0);
+        p.glow(heart, 0.6 + 0.12 * (t * 17.0).sin(), m.color, cast);
+        for i in 0..5u64 {
+            let head = (t * 1.3 + i as f32 / 5.0).fract();
+            let path = |u: f32| {
+                // Each tongue comes in on its own tilted, flattened curl, never a ring.
+                let a = u * TAU * 0.7 + hash(m.seed, i, 84) * TAU;
+                let tilt = hash(m.seed, i, 85) * TAU;
+                let r = (4.0 + 4.0 * hash(m.seed, i, 86)) * (1.0 - u);
+                let (x, y) = (a.cos() * r, a.sin() * r * 0.35);
+                along(heart, x * tilt.cos() - y * tilt.sin(), x * tilt.sin() + y * tilt.cos() - 3.0 * (1.0 - u), (1.0 - u) * 1.5)
+            };
+            wisp(p, path, head, 0.2, m.color, cast * ease(0.0, 0.2, head));
+        }
+        // Thrown out after the dino.
+        for i in 0..30u64 {
+            let age = (t * 1.7 + hash(m.seed, i, 81)).fract();
+            let a = hash(m.seed, i, 82) * TAU;
+            let at = |age: f32| {
+                let spread = 1.0 + 11.0 * age * hash(m.seed, i, 83);
+                along(heart, a.cos() * spread, a.sin() * spread, 75.0 * age)
+            };
+            let color = if i % 3 == 0 { EMBER } else { m.color };
+            p.streak(at((age - 0.07).max(0.0)), at(age), 0.22, color, cast * (1.0 - age));
+        }
+    }
+    if let Some(k) = snap {
+        let fade = 1.0 - ease(0.45, 1.0, k);
+        p.glow(along(m.pos, 0.0, 0.0, -3.0), 1.5 + 2.0 * k, m.color, 0.7 * (1.0 - ease(0.0, 0.45, k)));
+        for i in 0..56u64 {
+            let a = hash(m.seed, i, 91) * TAU;
+            let reach = 6.0 + 9.0 * hash(m.seed, i, 92);
+            let at = |k: f32| {
+                let r = 2.0 + reach * (1.0 - (1.0 - k) * (1.0 - k));
+                along(m.pos, a.cos() * r, a.sin() * r * 0.8 - 3.0 * k * k, -2.0)
+            };
+            let color = if i % 4 == 0 { WHITE } else { m.color };
+            p.streak(at((k - 0.12).max(0.0)), at(k), 0.18, color, fade);
+        }
+    }
+}
+
 /// Draws one seal's motes into `list`.
 pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
     let mut p = Painter { list, vp, light: Vec::new() };
@@ -260,6 +347,18 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
                     let color = if i % 3 == 0 { m.color } else { EMBER };
                     p.streak(at((s - 0.045).max(0.0)), at(s), 1.7, color, fade);
                 }
+                // The shock of the weight: a front racing out along the ground, gone in under half a second.
+                let gone = ease(0.0, 0.42, s);
+                if gone < 1.0 {
+                    let front = m.radius_uu * (0.35 + 1.55 * (1.0 - (1.0 - gone) * (1.0 - gone)));
+                    for i in 0..110u64 {
+                        let a = (i as f32 + hash(m.seed, i, 55)) / 110.0 * TAU;
+                        let r = front * (0.9 + 0.16 * hash(m.seed, i, 56));
+                        let at = |r: f32| add(m.pos, [a.cos() * r, a.sin() * r, 6.0 + 34.0 * gone * hash(m.seed, i, 57)]);
+                        let color = if i % 3 == 0 { m.color } else { WHITE };
+                        p.streak(at(r - m.radius_uu * 0.22 * (1.0 - gone)), at(r), 2.2, color, (1.0 - gone) * 0.85);
+                    }
+                }
                 // What is left drifts up and goes out.
                 embers(&mut p, m, 30, 220.0, (1.0 - ease(0.4, 1.4, s)) * ease(0.0, 0.3, s));
             }
@@ -284,6 +383,12 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
             }
             embers(&mut p, m, 20, 130.0, 1.0 - ease(0.5, 1.2, t));
         }
+        MoteStage::Hands { right, up, palm, ahead, open, cast, snap, reading } => {
+            if let Some(from) = reading {
+                draw_in(&mut p, m, from, open);
+            }
+            hands(&mut p, m, [right, up, ahead], palm, open, cast, snap);
+        }
     }
     p.finish();
 }
@@ -305,9 +410,11 @@ mod tests {
         list
     }
 
+    const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
+
     #[test]
     fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
-        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }] {
+        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
             assert!(!motes(stage, 0.5).cmds.is_empty(), "{stage:?}");
         }
         let mut list = DrawList::new(1920.0, 1080.0);

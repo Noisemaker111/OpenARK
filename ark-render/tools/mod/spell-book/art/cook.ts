@@ -377,7 +377,7 @@ const ARMS: Bone[] = JSON.parse(readFileSync(join(import.meta.dir, "arms.json"),
 /** The right wrist at the start of stock's `FPV_Compass_WP_Idle`, in component space. */
 const IDLE_WRIST = { rot: [0.447162, -0.73293, 0.133861, -0.494915] as Quat, pos: [-17.5368, 22.929, -14.0977] as Vec };
 /** Where the closed book sits at idle: camera forward, right, up in cm, its size, and how it turns. */
-const HELD = { forward: 28.5, right: 13.5, up: -6.5, scale: 0.66, spineTurn: -22, lean: 10 };
+const HELD = { forward: 31, right: 10.5, up: -4.5, scale: 0.66, spineTurn: -22, lean: 10 };
 
 export type Rigged = { bones: Bone[]; skeleton: string; vertices: BookMesh["vertices"]; indices: number[]; reach: Vec; origin: Vec };
 
