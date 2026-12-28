@@ -1,0 +1,52 @@
+name: disk-fix
+# v0.1.20 plus one fix: builds the exe, runs its tests and measures both beside a stand-in game. Publishes nothing.
+on:
+  push:
+    branches: ["app/v0.1.20-disk-fix"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: installer -> ../target
+          cache-on-failure: true
+      - name: Tests
+        run: cargo test --locked --manifest-path installer/Cargo.toml --test patcher_install_tests --lib -- diagnostics finding_the_installs
+      - name: Build with the newest signed payload inside
+        shell: bash
+        env:
+          OPENARK_RELEASE_TAG: v0.1.27
+          BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
+          BUNDLE_HASH: ${{ vars.OPENARK_BUNDLE_SHA256 }}
+        run: |
+          curl -fsSL "$BUNDLE_URL" -o bundle.zip && echo "$BUNDLE_HASH  bundle.zip" | sha256sum -c
+          mkdir bundle && 7z x -obundle bundle.zip > /dev/null
+          export OPENARK_VERSION=1026 OPENARK_BUNDLE="$(cygpath -w "$PWD/bundle")" OPENARK_BUNDLE_SHA256_VERIFIED="$BUNDLE_HASH"
+          cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
+          bun tools/prove-standalone.ts
+      - name: Measure v0.1.20 and the fix
+        shell: pwsh
+        run: |
+          mkdir old, new | Out-Null
+          gh release download v0.1.20 -p OpenARK.exe -D old
+          Copy-Item target/release/ark-patcher.exe new/OpenARK.exe
+          Copy-Item old/OpenARK.exe v0.1.20.exe; Copy-Item new/OpenARK.exe fixed.exe
+          ./tools/measure-idle.ps1 -Exe v0.1.20.exe | Tee-Object idle.jsonl
+          ./tools/measure-idle.ps1 -Exe fixed.exe | Tee-Object idle.jsonl -Append
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenARK-v0.1.20-disk-fix
+          path: |
+            new/OpenARK.exe
+            idle.jsonl

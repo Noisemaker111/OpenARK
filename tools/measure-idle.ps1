@@ -1,0 +1,39 @@
+# What OpenARK.exe costs the PC while its window is open beside a running game: a patched install, diagnostics on,
+# and a stand-in process called ShooterGame.exe (ARK itself is never started). Prints one JSON line.
+param([Parameter(Mandatory)][string]$Exe, [int]$SettleSeconds = 40, [int]$Seconds = 60, [string]$InstallArgs = "")
+$ErrorActionPreference = 'Stop'
+$root = Join-Path $env:RUNNER_TEMP ("idle-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$steam = Join-Path $root 'Steam'
+$game = Join-Path $steam 'steamapps\common\ARK'
+$win64 = Join-Path $game 'ShooterGame\Binaries\Win64'
+New-Item -ItemType Directory -Force $win64, (Join-Path $steam 'config'), (Join-Path $root 'local') | Out-Null
+Copy-Item "$env:SystemRoot\System32\PING.EXE" (Join-Path $win64 'ShooterGame.exe')
+'"AppState" { "appid" "346110" "installdir" "ARK" "StateFlags" "4" }' | Set-Content (Join-Path $steam 'steamapps\appmanifest_346110.acf')
+New-Item -Force 'HKCU:\Software\Valve\Steam' | Out-Null
+Set-ItemProperty 'HKCU:\Software\Valve\Steam' SteamPath ($steam -replace '\\', '/')
+$env:LOCALAPPDATA = Join-Path $root 'local'
+$env:OPENARK_DIAG_URL = 'http://127.0.0.1:9/none'   # nothing measured here reaches the real server
+Copy-Item $Exe (Join-Path $root 'OpenARK.exe')
+$app = Join-Path $root 'OpenARK.exe'
+$installLine = if ($InstallArgs) { $InstallArgs } else { "--cli install --perf --game-dir `"$game`" --steam-root `"$steam`" --json" }
+Start-Process $app -ArgumentList $installLine.Replace('{game}', $game).Replace('{steam}', $steam) -Wait -NoNewWindow
+Start-Process $app -ArgumentList 'diagnostics on' -Wait -NoNewWindow
+$managed = (Get-ChildItem $win64 -Recurse -File | Measure-Object Length -Sum).Sum
+$ark = Start-Process (Join-Path $win64 'ShooterGame.exe') -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
+$p = Start-Process $app -PassThru
+function Counters { $c = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"; if (-not $c) { throw 'OpenARK.exe closed' }; $c }
+Start-Sleep $SettleSeconds
+$a = Counters; $t = [Diagnostics.Stopwatch]::StartNew()
+Start-Sleep $Seconds
+$b = Counters; $s = $t.Elapsed.TotalSeconds
+$cpu = (($b.KernelModeTime + $b.UserModeTime) - ($a.KernelModeTime + $a.UserModeTime)) / 1e7
+[ordered]@{
+  exe = (Split-Path $Exe -Leaf); seconds = [math]::Round($s, 1); managed_files_mb = [math]::Round($managed / 1MB, 1)
+  read_mb_per_s = [math]::Round(($b.ReadTransferCount - $a.ReadTransferCount) / 1MB / $s, 4)
+  write_mb_per_s = [math]::Round(($b.WriteTransferCount - $a.WriteTransferCount) / 1MB / $s, 4)
+  read_calls_per_s = [math]::Round(($b.ReadOperationCount - $a.ReadOperationCount) / $s, 1)
+  cpu_percent_of_pc = [math]::Round(100 * $cpu / $s / [Environment]::ProcessorCount, 3)
+  cpu_percent_of_one_core = [math]::Round(100 * $cpu / $s, 3)
+  memory_mb = [math]::Round($b.WorkingSetSize / 1MB, 1)
+} | ConvertTo-Json -Compress
+Stop-Process -Id $p.Id, $ark.Id -Force -ErrorAction SilentlyContinue
