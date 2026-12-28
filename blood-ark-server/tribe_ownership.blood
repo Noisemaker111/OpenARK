@@ -38,7 +38,7 @@ fn ArkServer.find_peer_by_player_id(srv: ArkServer, id: u32) -> Option<u64> {
 
 /// Puts a joining survivor on their tribe's team, or their own.
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) TargetingTeam from TribeID or PlayerDataID
-fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) {
     if ai >= srv.gameplay.len() { return }
     let id = srv.player_id(pi)
     let sid = srv.peers[pi].handshake.steam_id
@@ -63,13 +63,17 @@ fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) needs { st
 
 /// Hands this survivor's own structures and tames on team `from` to team `to`.
 /// @derived ShooterGameServer.pdb AShooterGameMode::UpdateTribeData transfers the joiner's structures and dinos
-priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32, to: i32, tribe_name: str, own_tames_only: bool) needs { std.sys.Fs } {
+priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32, to: i32, tribe_name: str, own_tames_only: bool) {
     let steam_id = srv.peers[pi].handshake.steam_id
     if from == to { return }
+    let moved_structures = false
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].owner_steam_id != steam_id || srv.structures.structures[i].owner_tribe_id != from { continue }
-        srv.give_structure(i, to, tribe_name.clone())
+        srv.structures.structures[i].owner_tribe_id = to
+        srv.structures.structures[i].tribe_name = tribe_name.clone()
+        moved_structures = true
     }
+    if moved_structures { srv.structures.rep_revision += 1u64 }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     for di in 0..srv.gameplay.len() {
         if di == ai || srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }

@@ -1,0 +1,462 @@
+/// Turrets that find their own target: what a class cooks, whom one goes for, its warning, its aim, its
+/// rounds, and what it tells clients and keeps in the save.
+namespace blood_ark_server
+
+/// ServerMultiUse indices of `APrimalStructureTurret` warning, range and AI settings.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse
+pub const MULTI_USE_TURRET_WARNING: i32 = 0x15aaei32
+pub const MULTI_USE_TURRET_RANGE: i32 = 0x15ab1i32
+pub const MULTI_USE_TURRET_AI: i32 = 0x15ab4i32
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::TryMultiUse case 0x15aba, LimitTurretsRange
+pub const MULTI_USE_TURRET_COPY_SETTINGS: i32 = 0x15abai32
+pub const TURRET_COPY_RANGE_CM: f32 = 10000.0f32
+
+/// `ANetExec` command a turret tells its rounds with.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::UpdateNumBullets (0x00a3f020)
+priv const ROUNDS_COMMAND: str = "UpdateNumBullets"
+/// Seconds of a short and of a long warning.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::StartWarning (0x00a38ed0)
+priv const SHORT_WARNING: f64 = 2.0
+priv const LONG_WARNING: f64 = 4.0
+/// How far a warning is shown to players.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::StartWarning (0x00a38ed0) 0x461c4000
+priv const WARNING_SEEN_CM: f32 = 10000.0f32
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::APrimalStructureTurret (0x00a23e70) LastFireTime, LastLongReloadStartTime -10000, LastWarningTime -1000
+priv const NEVER_FIRED: f64 = -10000.0
+priv const NEVER_WARNED: f64 = -1000.0
+
+/// A turn off the way the turret was built facing, in degrees.
+@derive(Copy, Eq, Show)
+pub struct TurretAim {
+    pub yaw: f32
+    pub up: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct TurretSpec {
+    pub ammo_kind: u16
+    pub bullets: u32
+    pub interval: f32
+    pub near_cm: f32
+    pub mid_cm: f32
+    pub far_cm: f32
+    pub damage: f32
+    pub warning_expiry: f32
+    /// `bUseNoWarning`, `bUseNoAmmo`, `bUseAmmoFromNearbyContainer`, `bHasOmniDirectionalFire`.
+    pub no_warning: bool
+    pub no_ammo: bool
+    pub box_ammo: bool
+    pub fires_all_round: bool
+    /// Degrees a second its gun turns, and how far off the target it still fires.
+    pub turn_rate: f32
+    pub yaw_slack: f32
+    pub up_slack: f32
+    /// `DefaultTurretAimRotOffset`: how it hangs when off.
+    pub rest: TurretAim
+    /// A target faster than this is followed at once.
+    pub fast_over: f32
+    /// `AimPivotSocket` and `MuzzleSocket` about the actor, in the mesh's reference pose.
+    pub pivot: Vec3
+    pub muzzle: Vec3
+}
+
+/// Live turret settings and timers.
+@derive(Copy, Eq, Show)
+pub struct TurretState {
+    /// `RangeSetting`: near, mid, far.
+    pub range: u8
+    /// `AISetting`: who it shoots.
+    pub ai: u8
+    /// `WarningSetting`: none, short, long.
+    pub warning: u8
+    /// `NumBullets`.
+    pub rounds: i32
+    /// `Target`, by the server's own actor index and by the id clients know it by.
+    pub target: Option<u64>
+    pub target_guid: NetworkGuid
+    pub targeting: bool
+    pub warned: bool
+    /// World seconds `FinishWarning` is due; 0 when no warning runs.
+    pub warned_at: f64
+    pub last_warning: f64
+    pub last_fire: f64
+    pub last_long_reload: f64
+    pub aim: Option<TurretAim>
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::APrimalStructureTurret RangeSetting 1, AISetting 1, WarningSetting 0
+pub fn TurretState.new() -> TurretState {
+    TurretState {
+        range: 1u8, ai: 1u8, warning: 0u8, rounds: 0i32, target: .None, target_guid: NetworkGuid.invalid(), targeting: false, warned: false,
+        warned_at: 0.0, last_warning: NEVER_WARNED, last_fire: NEVER_FIRED, last_long_reload: NEVER_FIRED, aim: .None,
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::APrimalStructureTurret (0x00a23e70) native values
+fn read_turret(roots: ArkMapRoots, package: str, chain: Vec<ChainLink>) -> Option<TurretSpec> needs { std.sys.Fs } {
+    let ammo = chain_object(chain, "AmmoItemTemplate")
+    let damage_type = chain_object(chain, "FireDamageType")
+    if ammo.is_empty() || damage_type.is_empty() { return .None }
+    let kind = item_kind_for_package(ammo)
+    if kind == ITEM_NONE { return .None }
+    // FRotator serializes as (Pitch, Yaw, Roll); the gun's bone takes its roll as the way down.
+    let rest = chain_vec3(chain, "DefaultTurretAimRotOffset")
+    let rig = load_part_pose(roots, package, "SkeletalMeshComponent_0")
+    let pivot = if rig is .Some(r) { r.socket("AimPivotSocket") ?? Vec3.zero() } else { Vec3.zero() }
+    let muzzle = if rig is .Some(r) { r.socket("MuzzleSocket") ?? pivot } else { pivot }
+    .Some(TurretSpec {
+        ammo_kind: kind,
+        bullets: std.num.max(chain_int(chain, "NumBulletsPerShot", 1i32), 1i32).to_u32(),
+        interval: chain_f32(chain, "FireInterval", 0i32, 0.35f32),
+        near_cm: chain_f32(chain, "TargetingRanges", 0i32, 1500.0f32),
+        mid_cm: chain_f32(chain, "TargetingRanges", 1i32, 4000.0f32),
+        far_cm: chain_f32(chain, "TargetingRanges", 2i32, 6000.0f32),
+        damage: chain_f32(chain, "FireDamageAmount", 0i32, 80.0f32),
+        warning_expiry: chain_f32(chain, "WarningExpirationTime", 0i32, 60.0f32),
+        no_warning: chain_flag(chain, "bUseNoWarning"),
+        no_ammo: chain_flag(chain, "bUseNoAmmo"),
+        box_ammo: chain_flag(chain, "bUseAmmoFromNearbyContainer"),
+        fires_all_round: chain_flag(chain, "bHasOmniDirectionalFire"),
+        turn_rate: chain_f32(chain, "TargetingRotationInterpSpeed", 0i32, 60.0f32),
+        yaw_slack: chain_f32(chain, "MaxFireYawDelta", 0i32, 8.0f32),
+        up_slack: chain_f32(chain, "MaxFirePitchDelta", 0i32, 10.0f32),
+        rest: TurretAim { yaw: rest.y, up: 0.0f32 - rest.z },
+        fast_over: chain_f32(chain, "AlwaysEnableFastTurretTargetingOverVelocity", 0i32, 300.0f32),
+        pivot,
+        muzzle,
+    })
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget ridden dinos
+priv fn ArkServer.is_ridden(srv: ArkServer, j: u64) -> bool {
+    for p in 0..srv.peers.len() {
+        if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == j.to_i32() { return true }
+    }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget AISetting 0 all, 1 players and tames, 2 players, 3 wild, 4 tames, 5 players and ridden
+priv fn ArkServer.turret_wants(srv: ArkServer, ai_setting: u8, team: i32, j: u64) -> bool {
+    if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
+    let other = srv.gameplay.targeting_team[j]
+    if other == team { return false }
+    let player = srv.actors.kind[j] == KIND_PLAYER
+    let claimed = other > 50000i32
+    match ai_setting {
+        0u8 => true,
+        1u8 => player || claimed,
+        3u8 => !player && !claimed,
+        4u8 => !player && claimed,
+        _ => player || srv.is_ridden(j),
+    }
+}
+
+/// Degrees brought into -180..180.
+/// @derived ShooterGameServer.pdb FRotator::NormalizeAxis
+priv fn half_turn(d: f32) -> f32 {
+    let r = wrap_yaw_deg(d)
+    if r > 180.0f32 { r - 360.0f32 } else { r }
+}
+
+/// One axis turned towards `want` by at most `step`.
+/// @derived ShooterGameServer.pdb FMath::RInterpConstantTo
+fn turn_axis(now: f32, want: f32, step: f32) -> f32 {
+    let left = half_turn(want - now)
+    half_turn(now + std.f32.min(std.f32.max(left, 0.0f32 - step), step))
+}
+
+fn TurretAim.towards(a: TurretAim, want: TurretAim, step: f32) -> TurretAim {
+    TurretAim { yaw: turn_axis(a.yaw, want.yaw, step), up: turn_axis(a.up, want.up, step) }
+}
+
+/// The turn that looks along `d`, for a turret built facing `built_yaw`.
+/// @derived ShooterGameServer.pdb FVector::Rotation
+priv fn aim_along(d: Vec3, built_yaw: f32) -> TurretAim {
+    let flat = std.f32.sqrt(d.x * d.x + d.y * d.y)
+    let deg = 180.0f32 / std.f32.PI
+    TurretAim { yaw: half_turn(std.f32.atan2(d.y, d.x) * deg - built_yaw), up: std.f32.atan2(d.z, flat) * deg }
+}
+
+/// Where the gun's muzzle is once turned by `aim` about its pivot.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::GetMuzzleLocation (0x00a3ce10) MuzzleSocket under turret_rig_AnimBlueprint's TurretAimRotOffset
+priv fn TurretSpec.muzzle_at(spec: TurretSpec, s: PlacedStructure, aim: TurretAim) -> Vec3 {
+    let arm = spec.muzzle.sub(spec.pivot)
+    let r = aim.up * (std.f32.PI / 180.0f32)
+    let ahead = arm.x * std.f32.cos(r) - arm.z * std.f32.sin(r)
+    let above = arm.x * std.f32.sin(r) + arm.z * std.f32.cos(r)
+    let (px, py) = rotate_xy_yaw(spec.pivot.x, spec.pivot.y, s.yaw)
+    let (mx, my) = rotate_xy_yaw(ahead, arm.y, s.yaw + aim.yaw)
+    Vec3.new(s.x + px + mx, s.y + py + my, s.z - s.lift + spec.pivot.z + above)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget
+priv fn ArkServer.find_turret_target(srv: ArkServer, s: PlacedStructure, spec: TurretSpec) -> Option<u64> {
+    let reach = match s.turret.range { 0u8 => spec.near_cm, 1u8 => spec.mid_cm, _ => spec.far_cm }
+    let eye = Vec3.new(s.x, s.y, s.z + 2.0f32 * structure_spec(s.kind).half_z)
+    let target: Option<u64> = .None
+    let best = reach * reach
+    for j in 0..srv.actors.len() {
+        if !srv.turret_wants(s.turret.ai, s.owner_tribe_id, j) { continue }
+        let (center, _) = srv.body_of(j)
+        let ray = center.sub(eye)
+        if ray.len_sq() > best || srv.collision.raycast(eye, ray, 0.95f32).is_some() { continue }
+        best = ray.len_sq()
+        target = .Some(j)
+    }
+    target
+}
+
+/// The id clients know body `j` by.
+priv fn ArkServer.turret_target_guid(mut srv: ArkServer, j: u64) -> NetworkGuid {
+    if srv.actors.kind[j] == KIND_PLAYER {
+        let live = srv.peer_char_guid_for_actor(j)
+        return if live.is_valid() { live } else { srv.sleeper_guid(j) }
+    }
+    srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[j]}")
+}
+
+/// Turns the turret to `j`, or to nobody. A first target starts the clock of the first shot.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::SetTarget (0x00a2a190)
+priv fn ArkServer.set_turret_target(mut srv: ArkServer, si: u64, j: Option<u64>) {
+    let had = srv.structures.structures[si].turret.target
+    if had == j { return }
+    if had.is_none() { srv.structures.structures[si].turret.last_fire = srv.world_time_secs() }
+    let guid = if j is .Some(body) { srv.turret_target_guid(body) } else { NetworkGuid.invalid() }
+    srv.structures.structures[si].turret.target = j
+    srv.structures.structures[si].turret.target_guid = guid
+    let w = BitWriter.new()
+    w.write_int_packed(guid.val)
+    srv.multicast_structure_value(si, "Target", w.buf)
+    srv.tell_turret_time(si, "LastFireTime", srv.structures.structures[si].turret.last_fire)
+}
+
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490)
+priv fn ArkServer.tell_turret_time(mut srv: ArkServer, si: u64, name: str, at: f64) {
+    srv.multicast_structure_value(si, name, ws_bytes_u64(std.f64.to_bits(at)))
+}
+
+/// Counts the rounds it holds and tells whoever sees it when that changed.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::UpdateNumBullets (0x00a3f020), NotifyItemAdded, NotifyItemRemoved, NotifyItemQuantityUpdated
+priv fn ArkServer.count_turret_rounds(mut srv: ArkServer, si: u64, spec: TurretSpec) {
+    let s = srv.structures.structures[si]
+    let held = if s.inventory is .Some(inv) { inv.count_kind(spec.ammo_kind).to_i32() } else { 0i32 }
+    if held == s.turret.rounds { return }
+    let guid = s.actor_guid
+    srv.structures.structures[si].turret.rounds = held
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].blood_compat || !srv.peers[pi].structure_indices.contains(si) { continue }
+        let _ = srv.send_pc_rpc(pi, "ClientProcessNetExecCommandUnreliable", [
+            RepPropValue.Object { v: guid },
+            .Name { v: .Dynamic { text: ROUNDS_COMMAND, number: 0i32 } },
+            .Struct { fields: [.Int32 { v: held }, .Int32 { v: 0i32 }, .Float { v: 0.0f32 }, .Object { v: NetworkGuid.invalid() }] },
+        ])
+    }
+}
+
+/// One tick of a turret: whom it goes for, its warning, its shot, then the turn of its gun.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::Tick (0x00a39740), StartWarning (0x00a38ed0), FinishWarning (0x00a39720), GetAmmoNearby (0x00a2a950)
+fn ArkServer.step_turret(mut srv: ArkServer, si: u64, dt: f32) {
+    let .Some(spec) = srv.devices[srv.structures.structures[si].kind.to_u64()].turret else { return }
+    let on = srv.structures.structures[si].processor.active
+    let now = srv.world_time_secs()
+    srv.count_turret_rounds(si, spec)
+    let loaded = spec.no_ammo || srv.structures.structures[si].turret.rounds >= spec.bullets.to_i32()
+    if !on {
+        srv.set_turret_target(si, .None)
+        srv.structures.structures[si].turret.warned = false
+    } else if !loaded {
+        srv.set_turret_target(si, .None)
+    } else if srv.structures.structures[si].turret.target.is_some() || (srv.tick_count + si) % 2u64 == 0u64 {
+        // An idle turret looks every other tick; one with a target looks every tick.
+        let found = srv.find_turret_target(srv.structures.structures[si], spec)
+        srv.set_turret_target(si, found)
+    }
+    let t = srv.structures.structures[si].turret
+    if t.warned_at > 0.0 && now >= t.warned_at {
+        t.warned = true
+        t.warned_at = 0.0
+    }
+    let aim = t.aim ?? spec.rest
+    let fires = false
+    if t.target is .Some(j) {
+        t.last_warning = now
+        if !t.warned && t.warning == 0u8 { t.warned = true }
+        else if !t.warned && t.warned_at == 0.0 && !spec.no_warning {
+            t.warned_at = now + if t.warning == 1u8 { SHORT_WARNING } else { LONG_WARNING }
+            srv.show_turret_warning(si, spec, aim, t.warning)
+        }
+        let (center, _) = srv.body_of(j)
+        let since = now - t.last_fire
+        let want = aim_along(center.sub(spec.muzzle_at(srv.structures.structures[si], aim)), srv.structures.structures[si].yaw)
+        let lined_up = spec.fires_all_round || (std.f32.abs(half_turn(want.yaw - aim.yaw)) < spec.yaw_slack && std.f32.abs(half_turn(want.up - aim.up)) < spec.up_slack)
+        if (t.warned || spec.no_warning) && since > spec.interval.to_f64() && loaded && lined_up {
+            // A shot that came due within this tick keeps the rhythm; a later one starts it anew.
+            t.last_fire = if since - spec.interval.to_f64() <= dt.to_f64() { t.last_fire + spec.interval.to_f64() } else { now }
+            fires = true
+        }
+    } else if t.warned && now - t.last_warning > spec.warning_expiry.to_f64() {
+        t.warned = false
+    }
+    let targeting = t.target.is_some() && (t.warned || spec.no_warning)
+    let changed = targeting != t.targeting
+    t.targeting = targeting
+    let reload_waits = on && spec.box_ammo && t.target.is_some()
+    if reload_waits { t.last_long_reload = now }
+    t.aim = .Some(srv.turn_gun(srv.structures.structures[si], spec, t.target, on, aim, dt))
+    srv.structures.structures[si].turret = t
+    if changed { srv.multicast_structure_value(si, "bIsTargeting", [if targeting { 1u8 } else { 0u8 }]) }
+    if reload_waits { srv.tell_turret_time(si, "LastLongReloadStartTime", now) }
+    if fires {
+        if spec.box_ammo { srv.tell_turret_time(si, "LastFireTime", t.last_fire) }
+        if t.target is .Some(j) { srv.shoot_target(si, spec, j) }
+    }
+}
+
+/// The gun's turn after `dt` seconds: at its target, level when idle, hanging when off.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::Tick (0x00a39740), IsTurretFastTargetingAutoEnabled
+priv fn ArkServer.turn_gun(srv: ArkServer, s: PlacedStructure, spec: TurretSpec, target: Option<u64>, on: bool, aim: TurretAim, dt: f32) -> TurretAim {
+    let .Some(j) = target else {
+        return if on { aim.towards(TurretAim { yaw: aim.yaw, up: 0.0f32 }, spec.turn_rate * dt) } else { aim.towards(spec.rest, spec.turn_rate * 2.0f32 * dt) }
+    }
+    let (center, _) = srv.body_of(j)
+    let (px, py) = rotate_xy_yaw(spec.pivot.x, spec.pivot.y, s.yaw)
+    let want = aim_along(center.sub(Vec3.new(s.x + px, s.y + py, s.z - s.lift + spec.pivot.z)), s.yaw)
+    let speed = Vec3.new(srv.actors.vx[j], srv.actors.vy[j], srv.actors.vz[j]).len_sq()
+    if spec.turn_rate < 0.0f32 || speed > spec.fast_over * spec.fast_over { want } else { aim.towards(want, spec.turn_rate * dt) }
+}
+
+/// The light and siren of a warning, for every player within its reach.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::StartWarning (0x00a38ed0), AGameState::NetSpawnActorAtLocation (0x0254bc80)
+priv fn ArkServer.show_turret_warning(mut srv: ArkServer, si: u64, spec: TurretSpec, aim: TurretAim, warning: u8) {
+    let k = srv.structures.structures[si].kind.to_u64()
+    let package = if warning == 1u8 { srv.devices[k].warnings.0.clone() } else { srv.devices[k].warnings.1.clone() }
+    if package.is_empty() { return }
+    let class = srv.group_class_guid(package)
+    let at = spec.muzzle_at(srv.structures.structures[si], aim)
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if srv.peers[pi].blood_compat || ai >= srv.actors.len() { continue }
+        if Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]).sub(at).len_sq() >= WARNING_SEEN_CM * WARNING_SEEN_CM { continue }
+        let _ = srv.send_pc_rpc(pi, "NetSpawnActorAtLocation", [
+            .Object { v: class },
+            .Vector { v: at },
+            .Struct { fields: [.Int8 { v: 0i8 }, .Int8 { v: 0i8 }, .Int8 { v: 0i8 }] },
+            .Object { v: NetworkGuid.invalid() },
+            .Int32 { v: 0i32 },
+            .Name { v: .Hardcoded { index: 0u32 } },
+        ])
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::DoFire, DealDamage (0x00a38d00), ConsumeAmmo (0x00a43020)
+priv fn ArkServer.shoot_target(mut srv: ArkServer, si: u64, spec: TurretSpec, victim: u64) {
+    // Committed, so whoever has the turret open watches the rounds go.
+    if !spec.no_ammo && srv.copy_inventory(.Structure { i: si }) is .Some(inv) {
+        let _ = inv.consume_kind(spec.ammo_kind, spec.bullets)
+        srv.commit_inventory(.Structure { i: si }, move inv, .None, false)
+    }
+    srv.count_turret_rounds(si, spec)
+    // A hit with no bone: saddle or worn armor takes its share, and worn pieces wear at the tick's end.
+    let dealt = armor_reduce(mut srv.gameplay, victim, spec.damage)
+    let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, -1i32, dealt, 0.0f32)
+    srv.total_tek_turret_shots += 1u64
+}
+
+/// Picks the client carries out itself: back, range, targeting, warning and copy-setting submenus,
+/// the copy range display, the pin screens and the Blueprint's "Set Targeting Options".
+/// @derived ShooterGame.pdb APrimalStructureTurret::ClientMultiUse, PrimalEarth StructureTurretBaseBP BPGetMultiUseEntries
+priv fn is_turret_client_pick(use_idx: i32) -> bool {
+    (use_idx >= 0x15abbi32 && use_idx <= 0x15abdi32) || (use_idx >= 0x15aeai32 && use_idx <= 0x15aefi32 && use_idx != 0x15aebi32) || use_idx == 55826i32
+}
+
+/// Gives every friendly turret in range this one's targeting, range, warning and on/off state.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::CopySettingsToTurrentsInRange (0x00a43100), AShooterGameState::LimitTurretsRange 10000
+fn ArkServer.copy_turret_settings(mut srv: ArkServer, from: u64, team: i32, steam: u64) needs { std.sys.Fs } {
+    let from_structure = srv.structures.structures[from]
+    let (x, y, z) = (from_structure.x, from_structure.y, from_structure.z)
+    let settings = (from_structure.turret.range, from_structure.turret.ai, from_structure.turret.warning)
+    let active = from_structure.processor.active
+    for i in 0..srv.structures.structures.len() {
+        let s = srv.structures.structures[i]
+        let k = s.kind.to_u64()
+        if i == from || s.destroyed || k >= srv.devices.len() || srv.devices[k].turret.is_none() || !is_structure_friendly(s, team, steam) { continue }
+        let dx = s.x - x
+        let dy = s.y - y
+        let dz = s.z - z
+        if dx * dx + dy * dy + dz * dz > TURRET_COPY_RANGE_CM * TURRET_COPY_RANGE_CM { continue }
+        srv.structures.structures[i].turret.range = settings.0
+        srv.structures.structures[i].turret.ai = settings.1
+        srv.structures.structures[i].turret.warning = settings.2
+        srv.set_container_active(i, active)
+    }
+}
+
+/// The turret's eight values after the container's 77, in the order of their place in the class.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret offsets 0xec0..0xf68, GetLifetimeReplicatedProps (0x00a259c0)
+priv fn add_turret_values(mut l: RepLayout) {
+    l.add(78u16, "Target", .Object, .None)
+    l.add(79u16, "LastFireTime", .Double, .InitialOnly)
+    l.add(80u16, "LastLongReloadStartTime", .Double, .InitialOnly)
+    l.add(81u16, "bIsTargeting", .Bool, .None)
+    l.add(82u16, "RangeSetting", .Byte, .None)
+    l.add(83u16, "AISetting", .Byte, .None)
+    l.add(84u16, "WarningSetting", .Byte, .None)
+    l.add(85u16, "NumBullets", .Int32, .None)
+    // A client starts from the class's own values, so only what differs from them is sent.
+    let fresh = TurretState.new()
+    let own = [("LastFireTime", RepPropValue.Double { v: NEVER_FIRED }), ("LastLongReloadStartTime", .Double { v: NEVER_FIRED }), ("RangeSetting", .Byte { v: fresh.range }), ("AISetting", .Byte { v: fresh.ai })]
+    for i in 0..own.len() {
+        if l.property_index(own[i].0) is .Some(at) { l.defaults[at] = own[i].1.dup() }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::GetLifetimeReplicatedProps (0x00a259c0)
+fn ArkServer.extend_turret_layout(srv: ArkServer, kind: u16, mut l: RepLayout) {
+    let k = kind.to_u64()
+    if k < srv.devices.len() && srv.devices[k].turret.is_some() { add_turret_values(mut l) }
+}
+
+/// Fills a turret's values; each only for a class that sends it.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret::GetLifetimeReplicatedProps (0x00a259c0) bUseNoWarning, bUseNoAmmo, bUseAmmoFromNearbyContainer
+fn ArkServer.set_turret_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
+    let k = srv.structures.structures[si].kind.to_u64()
+    if k >= srv.devices.len() { return }
+    let .Some(spec) = srv.devices[k].turret else { return }
+    let t = srv.structures.structures[si].turret
+    let _ = layout.set_by_name(mut vals, "Target", .Object { v: t.target_guid })
+    let _ = layout.set_by_name(mut vals, "bIsTargeting", .Bool { v: t.targeting })
+    let _ = layout.set_by_name(mut vals, "RangeSetting", .Byte { v: t.range })
+    let _ = layout.set_by_name(mut vals, "AISetting", .Byte { v: t.ai })
+    if !spec.no_warning { let _ = layout.set_by_name(mut vals, "WarningSetting", .Byte { v: t.warning }) }
+    if !spec.no_ammo { let _ = layout.set_by_name(mut vals, "NumBullets", .Int32 { v: t.rounds }) }
+    if spec.box_ammo {
+        let _ = layout.set_by_name(mut vals, "LastFireTime", .Double { v: t.last_fire })
+        let _ = layout.set_by_name(mut vals, "LastLongReloadStartTime", .Double { v: t.last_long_reload })
+    }
+}
+
+/// Only what differs from the class's own values, or once did, is written.
+/// @derived ShooterGameServer.pdb APrimalStructureTurret SaveGame RangeSetting, AISetting, WarningSetting, NumBullets, LastFireTime, LastLongReloadStartTime
+pub fn save_turret_state(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, t: TurretState) {
+    let fresh = TurretState.new()
+    let bytes = [("RangeSetting", t.range, fresh.range), ("AISetting", t.ai, fresh.ai), ("WarningSetting", t.warning, fresh.warning)]
+    for i in 0..bytes.len() {
+        let (name, is, was) = bytes[i]
+        if is != was || ws_find_prop(save, save.objects[obj_idx], name, 0i32).is_some() { ws_set_u8(mut save, mut idx, obj_idx, name, is) }
+    }
+    if t.rounds != 0i32 || ws_find_prop(save, save.objects[obj_idx], "NumBullets", 0i32).is_some() { ws_set_i32(mut save, mut idx, obj_idx, "NumBullets", 0i32, t.rounds) }
+    if t.last_fire != NEVER_FIRED { ws_set_f64(mut save, mut idx, obj_idx, "LastFireTime", t.last_fire) }
+    if t.last_long_reload != NEVER_FIRED { ws_set_f64(mut save, mut idx, obj_idx, "LastLongReloadStartTime", t.last_long_reload) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret SaveGame RangeSetting, AISetting, WarningSetting, NumBullets, LastFireTime, LastLongReloadStartTime
+pub fn load_turret_state(save: ArkSave, obj: SaveObject) -> TurretState {
+    let t = TurretState.new()
+    t.range = (ws_read_u64(save, obj, "RangeSetting", 0i32) ?? t.range.to_u64()).to_u8()
+    t.ai = (ws_read_u64(save, obj, "AISetting", 0i32) ?? t.ai.to_u64()).to_u8()
+    t.warning = (ws_read_u64(save, obj, "WarningSetting", 0i32) ?? t.warning.to_u64()).to_u8()
+    t.rounds = (ws_read_i64(save, obj, "NumBullets", 0i32) ?? 0i64).to_i32()
+    t.last_fire = ws_read_f64(save, obj, "LastFireTime", 0i32) ?? t.last_fire
+    t.last_long_reload = ws_read_f64(save, obj, "LastLongReloadStartTime", 0i32) ?? t.last_long_reload
+    t
+}
