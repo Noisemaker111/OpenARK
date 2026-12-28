@@ -65,7 +65,10 @@ second one does; `buff_ends` (`APrimalBuff::Deactivate`) what it takes back, han
 there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value.
 
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
-sets, puts in itself. What a new item then rolls for itself is another function's answer. A hexagon offer
+sets, puts in itself. What a new item then rolls for itself is another function's answer. Every inventory of the list that has
+sets of its own is asked the same (family `bags`), with 0 for how many sets: as many, how and from which its class says. Which
+inventory a creature leaves when it dies, and how good what is in it may be, is asked of the part of
+`APrimalDinoCharacter::PlayDying` that decides it (family `deaths`, `Ark.stretch`), as the whole of it needs a world. A hexagon offer
 (`AShooterCharacter::ServerRequestHexagonTrade_Implementation`) is asked for what the survivor is left with and given; one
 that decides by its own script is not compared, and stays open.
 
