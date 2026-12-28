@@ -121,3 +121,20 @@ test "MasterPose evaluate_master_pose_cs matches host bones by name and propagat
     assert std.f32.abs(posed_saddle[2].pos_z - 160.0f32) < 0.01f32
     assert std.f32.abs(posed_saddle[2].pos_x - 15.0f32) < 0.01f32
 }
+
+test "a bone takes its place from the animation, from the body, or stretched to the body, as its skeleton says" {
+    let rest = SkelTransform { rot_w: 1.0f32, rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, pos_x: 10.0f32, pos_y: 0.0f32, pos_z: 0.0f32, scale_x: 2.0f32, scale_y: 2.0f32, scale_z: 2.0f32 }
+    let key = AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 3.0f32, y: 0.0f32, z: 0.0f32 }
+    let bones = [SkelBone { name: "a", parent: .None, local: rest }]
+    let seen: Vec<f32> = []
+    for how in [AnimPlaces.FromAnimation, AnimPlaces.FromBody, AnimPlaces.Stretched] {
+        let anim = DecodedAnimSequence {
+            object_name: "", length: 1.0f32, num_frames: 2u64,
+            tracks: [AnimTrack { bone_name: "a", positions: [key], rotations: [], has_header: false, places: how, rest_long: 5.0f32 }],
+        }
+        seen.push(anim_pose_at(bones.view_of(), anim, 0.5f32)[0].pos_x)
+        // What it lays over the body at rest is the way from there.
+        seen.push(anim_added_at(bones.view_of(), anim, AnimAdds {}, .None, 0.5f32)[0].pos_x)
+    }
+    assert(seen == [3.0f32, -7.0f32, 10.0f32, 0.0f32, 6.0f32, -4.0f32])
+}
