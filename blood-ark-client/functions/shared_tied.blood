@@ -437,11 +437,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
         }
         "FCollisionShape::SetSphere" => {
-            let this = FCollisionShape { shape_type: f.number(["this.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["this.Box.HalfExtentX", "this.Sphere.Radius", "this.Capsule.Radius"]) }
+            let this = FCollisionShape { shape_type: f.number(["this.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["this.Box.HalfExtentX"]) }
             let arg0 = f.f32(["arg0"])
             FCollisionShape.set_sphere(mut this, arg0)
             f.put(["this.ShapeType"], "${this.shape_type}")
-            f.put(["this.Box.HalfExtentX", "this.Sphere.Radius", "this.Capsule.Radius"], f.heard.f32(this.box_half_extent_x))
+            f.put(["this.Box.HalfExtentX"], f.heard.f32(this.box_half_extent_x))
+            f.put(["this.Sphere.Radius"], f.heard.f32(this.box_half_extent_x))
+            f.put(["this.Capsule.Radius"], f.heard.f32(this.box_half_extent_x))
             f.give("-")
         }
         "FConsoleCommandBase::GetFlags" => {
@@ -485,6 +487,12 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = FDamageEvent {  }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = FDamageEvent.is_of_type(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FEngineShowFlags::GetSingleFlag" => {
+            let this = FEngineShowFlags { bloom: f.bool(["this.Bloom"]), tonemapper: f.bool(["this.Tonemapper"]), anti_aliasing: f.bool(["this.AntiAliasing"]), temporal_aa: f.bool(["this.TemporalAA"]), ambient_cubemap: f.bool(["this.AmbientCubemap"]), eye_adaptation: f.bool(["this.EyeAdaptation"]), visualize_hdr: f.bool(["this.VisualizeHDR"]), lens_flares: f.bool(["this.LensFlares"]), global_illumination: f.bool(["this.GlobalIllumination"]), vignette: f.bool(["this.Vignette"]), grain: f.bool(["this.Grain"]), ambient_occlusion: f.bool(["this.AmbientOcclusion"]), decals: f.bool(["this.Decals"]), camera_imperfections: f.bool(["this.CameraImperfections"]), on_screen_debug: f.bool(["this.OnScreenDebug"]), override_diffuse_and_specular: f.bool(["this.OverrideDiffuseAndSpecular"]), reflection_override: f.bool(["this.ReflectionOverride"]), visualize_buffer: f.bool(["this.VisualizeBuffer"]), color_grading: f.bool(["this.ColorGrading"]), vector_fields: f.bool(["this.VectorFields"]), shadows_from_editor_hidden_actors: f.bool(["this.ShadowsFromEditorHiddenActors"]), g_buffer_hints: f.bool(["this.GBufferHints"]), motion_blur: f.bool(["this.MotionBlur"]), composite_editor_primitives: f.bool(["this.CompositeEditorPrimitives"]), test_image: f.bool(["this.TestImage"]), visualize_dof: f.bool(["this.VisualizeDOF"]), visualize_adaptive_dof: f.bool(["this.VisualizeAdaptiveDOF"]), vertex_colors: f.bool(["this.VertexColors"]), refraction: f.bool(["this.Refraction"]), camera_interpolation: f.bool(["this.CameraInterpolation"]), scene_color_fringe: f.bool(["this.SceneColorFringe"]), separate_translucency: f.bool(["this.SeparateTranslucency"]), screen_percentage: f.bool(["this.ScreenPercentage"]), visualize_motion_blur: f.bool(["this.VisualizeMotionBlur"]), reflection_environment: f.bool(["this.ReflectionEnvironment"]), visualize_out_of_bounds_pixels: f.bool(["this.VisualizeOutOfBoundsPixels"]), diffuse: f.bool(["this.Diffuse"]), specular: f.bool(["this.Specular"]), selection_outline: f.bool(["this.SelectionOutline"]), screen_space_reflections: f.bool(["this.ScreenSpaceReflections"]), indirect_lighting_cache: f.bool(["this.IndirectLightingCache"]), debug_ai: f.bool(["this.DebugAI"]), vis_log: f.bool(["this.VisLog"]), navigation: f.bool(["this.Navigation"]), gameplay_debug: f.bool(["this.GameplayDebug"]), textured_light_profiles: f.bool(["this.TexturedLightProfiles"]), light_functions: f.bool(["this.LightFunctions"]), instanced_static_meshes: f.bool(["this.InstancedStaticMeshes"]), dynamic_shadows: f.bool(["this.DynamicShadows"]), particles: f.bool(["this.Particles"]), skeletal_meshes: f.bool(["this.SkeletalMeshes"]), builder_brush: f.bool(["this.BuilderBrush"]), translucency: f.bool(["this.Translucency"]), billboard_sprites: f.bool(["this.BillboardSprites"]), lod: f.bool(["this.LOD"]), shader_complexity: f.bool(["this.ShaderComplexity"]), stationary_light_overlap: f.bool(["this.StationaryLightOverlap"]), light_map_density: f.bool(["this.LightMapDensity"]), streaming_bounds: f.bool(["this.StreamingBounds"]), constraints: f.bool(["this.Constraints"]), camera_frustums: f.bool(["this.CameraFrustums"]), audio_radius: f.bool(["this.AudioRadius"]), bsp_split: f.bool(["this.BSPSplit"]), brushes: f.bool(["this.Brushes"]), lighting: f.bool(["this.Lighting"]), deferred_lighting: f.bool(["this.DeferredLighting"]), editor: f.bool(["this.Editor"]), bsp_triangles: f.bool(["this.BSPTriangles"]), large_vertices: f.bool(["this.LargeVertices"]), grid: f.bool(["this.Grid"]), snap: f.bool(["this.Snap"]), mesh_edges: f.bool(["this.MeshEdges"]), cover: f.bool(["this.Cover"]), splines: f.bool(["this.Splines"]), selection: f.bool(["this.Selection"]), mode_widgets: f.bool(["this.ModeWidgets"]), bounds: f.bool(["this.Bounds"]), hit_proxies: f.bool(["this.HitProxies"]), property_coloration: f.bool(["this.PropertyColoration"]), light_influences: f.bool(["this.LightInfluences"]), pivot: f.bool(["this.Pivot"]), shadow_frustums: f.bool(["this.ShadowFrustums"]), wireframe: f.bool(["this.Wireframe"]), materials: f.bool(["this.Materials"]), static_meshes: f.bool(["this.StaticMeshes"]), landscape: f.bool(["this.Landscape"]), light_radius: f.bool(["this.LightRadius"]), volumes: f.bool(["this.Volumes"]), bsp: f.bool(["this.BSP"]), collision: f.bool(["this.Collision"]), collision_visibility: f.bool(["this.CollisionVisibility"]), collision_pawn: f.bool(["this.CollisionPawn"]), light_shafts: f.bool(["this.LightShafts"]), post_process_material: f.bool(["this.PostProcessMaterial"]), atmosphere: f.bool(["this.Atmosphere"]), camera_aspect_ratio_bars: f.bool(["this.CameraAspectRatioBars"]), camera_safe_frames: f.bool(["this.CameraSafeFrames"]), text_render: f.bool(["this.TextRender"]), rendering: f.bool(["this.Rendering"]), high_res_screenshot_mask: f.bool(["this.HighResScreenshotMask"]), hmd_distortion: f.bool(["this.HMDDistortion"]), stereo_rendering: f.bool(["this.StereoRendering"]), distance_culled_primitives: f.bool(["this.DistanceCulledPrimitives"]), visualize_light_culling: f.bool(["this.VisualizeLightCulling"]), precomputed_visibility: f.bool(["this.PrecomputedVisibility"]), sky_lighting: f.bool(["this.SkyLighting"]), visualize_lpv: f.bool(["this.VisualizeLPV"]), preview_shadows_indicator: f.bool(["this.PreviewShadowsIndicator"]), precomputed_visibility_cells: f.bool(["this.PrecomputedVisibilityCells"]), volume_lighting_samples: f.bool(["this.VolumeLightingSamples"]), lpv_lighting_only: f.bool(["this.LpvLightingOnly"]), paper2_d_sprites: f.bool(["this.Paper2DSprites"]), visualize_distance_field_ao: f.bool(["this.VisualizeDistanceFieldAO"]), visualize_distance_field_gi: f.bool(["this.VisualizeDistanceFieldGI"]), visualize_mesh_distance_fields: f.bool(["this.VisualizeMeshDistanceFields"]), visualize_global_distance_field: f.bool(["this.VisualizeGlobalDistanceField"]), distance_field_ao: f.bool(["this.DistanceFieldAO"]), distance_field_gi: f.bool(["this.DistanceFieldGI"]), force_g_buffer: f.bool(["this.ForceGBuffer"]), visualize_senses: f.bool(["this.VisualizeSenses"]), true_sky: f.bool(["this.TrueSky"]), ground_clutter: f.bool(["this.GroundClutter"]), allow_masked_z_equal: f.bool(["this.AllowMaskedZEqual"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FEngineShowFlags.get_single_flag(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FEventWin::IsManualReset" => {
@@ -531,10 +539,34 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FGenericSaveGameSystem.get_saved_files(this, arg0, arg1)
             f.give("${f.empty(given.count, "[]")}")
         }
+        "FGeometry::AbsoluteToLocal" => {
+            let this = FGeometry { accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = FGeometry.absolute_to_local(this, arg0)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
         "FGeometry::GetAccumulatedRenderTransform" => {
             let this = FGeometry {  }
             let given = FGeometry.get_accumulated_render_transform(this)
             f.give(f.heard.thing(given))
+        }
+        "FGeometry::IsUnderLocation" => {
+            let this = FGeometry { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = FGeometry.is_under_location(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FGeometry::ToPaintGeometry#1" => {
+            let this = FGeometry { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]), scale: f.f32(["this.Scale"]), absolute_position_x: f.f32(["this.AbsolutePosition.X"]), absolute_position_y: f.f32(["this.AbsolutePosition.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let given = FGeometry.to_paint_geometry_1(this)
+            f.give("(PaintGeometry DrawPosition=(Vector2D X=${f.heard.f32(given.draw_position_x)},Y=${f.heard.f32(given.draw_position_y)}),DrawScale=${f.heard.f32(given.draw_scale)},DrawSize=(Vector2D X=${f.heard.f32(given.draw_size_x)},Y=${f.heard.f32(given.draw_size_y)}),LocalSize=(Vector2D X=${f.heard.f32(given.local_size_x)},Y=${f.heard.f32(given.local_size_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.accumulated_render_transform_m_m_0)},${f.heard.f32(given.accumulated_render_transform_m_m_1)},${f.heard.f32(given.accumulated_render_transform_m_m_2)},${f.heard.f32(given.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.accumulated_render_transform_trans_x)},Y=${f.heard.f32(given.accumulated_render_transform_trans_y)})),bUsingLegacyConstructor=${if given.b_using_legacy_constructor { "T" } else { "F" }})")
+        }
+        "FGeometry::ToPaintGeometry#2" => {
+            let this = FGeometry { scale: f.f32(["this.Scale"]), absolute_position_x: f.f32(["this.AbsolutePosition.X"]), absolute_position_y: f.f32(["this.AbsolutePosition.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FSlateLayoutTransform { scale: f.f32(["arg1.Scale"]), translation_x: f.f32(["arg1.Translation.X"]), translation_y: f.f32(["arg1.Translation.Y"]) }
+            let given = FGeometry.to_paint_geometry_2(this, arg0, arg1)
+            f.give("(PaintGeometry DrawPosition=(Vector2D X=${f.heard.f32(given.draw_position_x)},Y=${f.heard.f32(given.draw_position_y)}),DrawScale=${f.heard.f32(given.draw_scale)},DrawSize=(Vector2D X=${f.heard.f32(given.draw_size_x)},Y=${f.heard.f32(given.draw_size_y)}),LocalSize=(Vector2D X=${f.heard.f32(given.local_size_x)},Y=${f.heard.f32(given.local_size_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.accumulated_render_transform_m_m_0)},${f.heard.f32(given.accumulated_render_transform_m_m_1)},${f.heard.f32(given.accumulated_render_transform_m_m_2)},${f.heard.f32(given.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.accumulated_render_transform_trans_x)},Y=${f.heard.f32(given.accumulated_render_transform_trans_y)})),bUsingLegacyConstructor=${if given.b_using_legacy_constructor { "T" } else { "F" }})")
         }
         "FGraphEvent::CheckDontCompleteUntilIsEmpty" => {
             let this = FGraphEvent {  }
@@ -584,6 +616,31 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FLocalVertexFactory.get_type(this)
             f.give(f.heard.thing(given))
         }
+        "FMaterialTileVertex::Initialize" => {
+            let this = FMaterialTileVertex { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]), position_z: f.f32(["this.Position.Z"]), tangent_x_vector_x: f.number(["this.TangentX.Vector.X"]).to_u8(), tangent_x_vector_y: f.number(["this.TangentX.Vector.Y"]).to_u8(), tangent_x_vector_z: f.number(["this.TangentX.Vector.Z"]).to_u8(), tangent_x_vector_w: f.number(["this.TangentX.Vector.W"]).to_u8(), tangent_z_vector_x: f.number(["this.TangentZ.Vector.X"]).to_u8(), tangent_z_vector_y: f.number(["this.TangentZ.Vector.Y"]).to_u8(), tangent_z_vector_z: f.number(["this.TangentZ.Vector.Z"]).to_u8(), tangent_z_vector_w: f.number(["this.TangentZ.Vector.W"]).to_u8(), color: f.number(["this.Color"]).to_u32(), u: f.f32(["this.U"]), v: f.f32(["this.V"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            FMaterialTileVertex.initialize(mut this, arg0, arg1, arg2, arg3)
+            f.put(["this.Position.X"], f.heard.f32(this.position_x))
+            f.put(["this.Position.Y"], f.heard.f32(this.position_y))
+            f.put(["this.Position.Z"], f.heard.f32(this.position_z))
+            f.put(["this.TangentX.Vector.X"], "${this.tangent_x_vector_x}")
+            f.put(["this.TangentX.Vector.Y"], "${this.tangent_x_vector_y}")
+            f.put(["this.TangentX.Vector.Z"], "${this.tangent_x_vector_z}")
+            f.put(["this.TangentX.Vector.W"], "${this.tangent_x_vector_w}")
+            f.put(["this.TangentZ.Vector.X"], "${this.tangent_z_vector_x}")
+            f.put(["this.TangentZ.Vector.Y"], "${this.tangent_z_vector_y}")
+            f.put(["this.TangentZ.Vector.Z"], "${this.tangent_z_vector_z}")
+            f.put(["this.TangentZ.Vector.W"], "${this.tangent_z_vector_w}")
+            f.put(["this.Color"], "${this.color}")
+            f.put(["this.U"], f.heard.f32(this.u))
+            f.put(["this.V"], f.heard.f32(this.v))
+            f.put(["this.TangentX.Vector.Packed"], "${(this.tangent_x_vector_x.to_u32() | (this.tangent_x_vector_y.to_u32() << 8u32) | (this.tangent_x_vector_z.to_u32() << 16u32) | (this.tangent_x_vector_w.to_u32() << 24u32))}")
+            f.put(["this.TangentZ.Vector.Packed"], "${(this.tangent_z_vector_x.to_u32() | (this.tangent_z_vector_y.to_u32() << 8u32) | (this.tangent_z_vector_z.to_u32() << 16u32) | (this.tangent_z_vector_w.to_u32() << 24u32))}")
+            f.give("-")
+        }
         "FMath::ClosestPointOnSegment" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
@@ -630,6 +687,60 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let arg3 = f.f32(["arg3"])
             let given = FMath.vector2_d_interp_to(arg0, arg1, arg2, arg3)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FMatrix2x2::GetScale" => {
+            let this = FMatrix2x2 { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_3: f.f32(["this.M.3"]) }
+            let given = FMatrix2x2.get_scale(this)
+            f.give("(Scale2D Scale=(Vector2D X=${f.heard.f32(given.scale_x)},Y=${f.heard.f32(given.scale_y)}))")
+        }
+        "FMatrix::Determinant" => {
+            let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_3: f.f32(["this.M.3"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_7: f.f32(["this.M.7"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]), m_11: f.f32(["this.M.11"]), m_12: f.f32(["this.M.12"]), m_13: f.f32(["this.M.13"]), m_14: f.f32(["this.M.14"]), m_15: f.f32(["this.M.15"]) }
+            let given = FMatrix.determinant(this)
+            f.give(f.heard.f32(given))
+        }
+        "FMatrix::ExtractScaling" => {
+            let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = FMatrix.extract_scaling(mut this, arg0)
+            f.put(["this.M.0"], f.heard.f32(this.m_0))
+            f.put(["this.M.1"], f.heard.f32(this.m_1))
+            f.put(["this.M.2"], f.heard.f32(this.m_2))
+            f.put(["this.M.4"], f.heard.f32(this.m_4))
+            f.put(["this.M.5"], f.heard.f32(this.m_5))
+            f.put(["this.M.6"], f.heard.f32(this.m_6))
+            f.put(["this.M.8"], f.heard.f32(this.m_8))
+            f.put(["this.M.9"], f.heard.f32(this.m_9))
+            f.put(["this.M.10"], f.heard.f32(this.m_10))
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FMatrix::GetScaledAxes" => {
+            let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            FMatrix.get_scaled_axes(this, mut arg0, mut arg1, mut arg2)
+            f.put(["arg0.X"], f.heard.f32(arg0.x))
+            f.put(["arg0.Y"], f.heard.f32(arg0.y))
+            f.put(["arg0.Z"], f.heard.f32(arg0.z))
+            f.put(["arg1.X"], f.heard.f32(arg1.x))
+            f.put(["arg1.Y"], f.heard.f32(arg1.y))
+            f.put(["arg1.Z"], f.heard.f32(arg1.z))
+            f.put(["arg2.X"], f.heard.f32(arg2.x))
+            f.put(["arg2.Y"], f.heard.f32(arg2.y))
+            f.put(["arg2.Z"], f.heard.f32(arg2.z))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "FMatrix::InverseFast" => {
+            let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_3: f.f32(["this.M.3"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_7: f.f32(["this.M.7"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]), m_11: f.f32(["this.M.11"]), m_12: f.f32(["this.M.12"]), m_13: f.f32(["this.M.13"]), m_14: f.f32(["this.M.14"]), m_15: f.f32(["this.M.15"]) }
+            let given = FMatrix.inverse_fast(this)
+            f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
         }
         "FMemoryArchive::Seek" => {
             let this = FMemoryArchive { offset: f.number(["this.Offset"]).to_i64() }
@@ -688,17 +799,23 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FOnlineVoiceImpl.get_num_local_talkers(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FOutputDevice::CanBeUsedOnAnyThread" => {
             let this = FOutputDevice {  }
             let given = FOutputDevice.can_be_used_on_any_thread(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FPaintGeometry::CommitTransformsIfUsingLegacyConstructor" => {
+            let this = FPaintGeometry { draw_position_x: f.f32(["this.DrawPosition.X"]), draw_position_y: f.f32(["this.DrawPosition.Y"]), draw_scale: f.f32(["this.DrawScale"]), draw_size_x: f.f32(["this.DrawSize.X"]), draw_size_y: f.f32(["this.DrawSize.Y"]), local_size_x: f.f32(["this.LocalSize.X"]), local_size_y: f.f32(["this.LocalSize.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]), b_using_legacy_constructor: f.bool(["this.bUsingLegacyConstructor"]) }
+            FPaintGeometry.commit_transforms_if_using_legacy_constructor(mut this)
+            f.put(["this.LocalSize.X"], f.heard.f32(this.local_size_x))
+            f.put(["this.LocalSize.Y"], f.heard.f32(this.local_size_y))
+            f.put(["this.AccumulatedRenderTransform.M.M.0"], f.heard.f32(this.accumulated_render_transform_m_m_0))
+            f.put(["this.AccumulatedRenderTransform.M.M.1"], f.heard.f32(this.accumulated_render_transform_m_m_1))
+            f.put(["this.AccumulatedRenderTransform.M.M.2"], f.heard.f32(this.accumulated_render_transform_m_m_2))
+            f.put(["this.AccumulatedRenderTransform.M.M.3"], f.heard.f32(this.accumulated_render_transform_m_m_3))
+            f.put(["this.AccumulatedRenderTransform.Trans.X"], f.heard.f32(this.accumulated_render_transform_trans_x))
+            f.put(["this.AccumulatedRenderTransform.Trans.Y"], f.heard.f32(this.accumulated_render_transform_trans_y))
+            f.give("-")
         }
         "FPaintGeometry::GetLocalSize" => {
             let this = FPaintGeometry {  }
@@ -866,6 +983,12 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FTickFunction.is_tick_function_registered(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FTransform2D::Concatenate" => {
+            let this = FTransform2D { m_m_0: f.f32(["this.M.M.0"]), m_m_1: f.f32(["this.M.M.1"]), m_m_2: f.f32(["this.M.M.2"]), m_m_3: f.f32(["this.M.M.3"]), trans_x: f.f32(["this.Trans.X"]), trans_y: f.f32(["this.Trans.Y"]) }
+            let arg0 = FTransform2D { m_m_0: f.f32(["arg0.M.M.0"]), m_m_1: f.f32(["arg0.M.M.1"]), m_m_2: f.f32(["arg0.M.M.2"]), m_m_3: f.f32(["arg0.M.M.3"]), trans_x: f.f32(["arg0.Trans.X"]), trans_y: f.f32(["arg0.Trans.Y"]) }
+            let given = FTransform2D.concatenate(this, arg0)
+            f.give("(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.m_m_0)},${f.heard.f32(given.m_m_1)},${f.heard.f32(given.m_m_2)},${f.heard.f32(given.m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.trans_x)},Y=${f.heard.f32(given.trans_y)}))")
+        }
         "FTransform2D::GetTranslation" => {
             let this = FTransform2D {  }
             let given = FTransform2D.get_translation(this)
@@ -918,6 +1041,11 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FVectorFieldVisualizationVertexFactory.get_type(this)
             f.give(f.heard.thing(given))
         }
+        "FViewMatrices::GetViewProjMatrix" => {
+            let this = FViewMatrices { proj_matrix_m_0: f.f32(["this.ProjMatrix.M.0"]), proj_matrix_m_1: f.f32(["this.ProjMatrix.M.1"]), proj_matrix_m_2: f.f32(["this.ProjMatrix.M.2"]), proj_matrix_m_3: f.f32(["this.ProjMatrix.M.3"]), proj_matrix_m_4: f.f32(["this.ProjMatrix.M.4"]), proj_matrix_m_5: f.f32(["this.ProjMatrix.M.5"]), proj_matrix_m_6: f.f32(["this.ProjMatrix.M.6"]), proj_matrix_m_7: f.f32(["this.ProjMatrix.M.7"]), proj_matrix_m_8: f.f32(["this.ProjMatrix.M.8"]), proj_matrix_m_9: f.f32(["this.ProjMatrix.M.9"]), proj_matrix_m_10: f.f32(["this.ProjMatrix.M.10"]), proj_matrix_m_11: f.f32(["this.ProjMatrix.M.11"]), proj_matrix_m_12: f.f32(["this.ProjMatrix.M.12"]), proj_matrix_m_13: f.f32(["this.ProjMatrix.M.13"]), proj_matrix_m_14: f.f32(["this.ProjMatrix.M.14"]), proj_matrix_m_15: f.f32(["this.ProjMatrix.M.15"]), view_matrix_m_0: f.f32(["this.ViewMatrix.M.0"]), view_matrix_m_1: f.f32(["this.ViewMatrix.M.1"]), view_matrix_m_2: f.f32(["this.ViewMatrix.M.2"]), view_matrix_m_3: f.f32(["this.ViewMatrix.M.3"]), view_matrix_m_4: f.f32(["this.ViewMatrix.M.4"]), view_matrix_m_5: f.f32(["this.ViewMatrix.M.5"]), view_matrix_m_6: f.f32(["this.ViewMatrix.M.6"]), view_matrix_m_7: f.f32(["this.ViewMatrix.M.7"]), view_matrix_m_8: f.f32(["this.ViewMatrix.M.8"]), view_matrix_m_9: f.f32(["this.ViewMatrix.M.9"]), view_matrix_m_10: f.f32(["this.ViewMatrix.M.10"]), view_matrix_m_11: f.f32(["this.ViewMatrix.M.11"]), view_matrix_m_12: f.f32(["this.ViewMatrix.M.12"]), view_matrix_m_13: f.f32(["this.ViewMatrix.M.13"]), view_matrix_m_14: f.f32(["this.ViewMatrix.M.14"]), view_matrix_m_15: f.f32(["this.ViewMatrix.M.15"]) }
+            let given = FViewMatrices.get_view_proj_matrix(this)
+            f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
+        }
         "SColorThemesViewer::OnCurrentThemeChanged" => {
             let this = SColorThemesViewer {  }
             let given = SColorThemesViewer.on_current_theme_changed(this)
@@ -947,6 +1075,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsToggledOn"], if this.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "SDPIScaler::GetChildren" => {
             let this = SDPIScaler {  }
             let given = SDPIScaler.get_children(this)
@@ -1030,13 +1165,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = SWidget.is_hovered(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UActorComponent::GetScene" => {
             let this = UActorComponent { world: f.thing(["this.World"]) }
             let this_world = UWorld { scene: f.thing(["this.World.Scene"]) }
@@ -1129,6 +1257,12 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let given = UPrimitiveComponent.get_override_walkable_z(this, arg0)
             f.give(f.heard.f32(given))
+        }
+        "UProperty::GetID" => {
+            let this = UProperty {  }
+            let this_class = UClass { name: f.name(["this.Class.Name"]) }
+            let given = UProperty.get_id(this, this_class)
+            f.give("${f.heard.name(given)}")
         }
         "UProperty::IsLocalized" => {
             let this = UProperty { property_flags: f.number(["this.PropertyFlags"]) }
