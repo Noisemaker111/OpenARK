@@ -362,8 +362,7 @@ pub fn make_actor_gameplay_row(
     actor_id: u32,
 ) -> ActorGameplay {
     let lvl = if base_level < 1i32 { 1i32 } else { base_level }
-    let lvl_scale = 1.0f32 + (lvl - 1i32).to_f32() * st.torpor_increase_per_base_level
-    let max_torp = st.max_torpor * lvl_scale
+    let max_torp = st.torpor_at(lvl)
     let team = if is_player { TEAM_PLAYER_BASE + actor_id.to_i32() } else { st.team_in_the_wild() }
     ActorGameplay {
         species_id: st.species_id,
