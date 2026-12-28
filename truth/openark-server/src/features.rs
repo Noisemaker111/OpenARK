@@ -103,6 +103,8 @@ struct View {
     lasted: u64,
     /// (class, property) -> identity -> every value it took, in order.
     state: BTreeMap<(String, String), BTreeMap<String, Vec<WireValue>>>,
+    /// The last value said of each. `state` leaves out one as good as the one before it, so its last can be older.
+    ended: BTreeMap<(String, String), BTreeMap<String, WireValue>>,
     /// Packets no reader of ARK's protocol can make sense of, and words about things never shown: whose -> how many.
     unreadable: BTreeMap<String, usize>,
     /// The server's word on where the player was at each move: (the move's own time, their place if it moved them back).
@@ -271,6 +273,7 @@ fn view(events: &[WireEvent]) -> View {
                     for (p, val) in &e.props {
                         if stalled(p, val) { continue }
                         let val = named(val, &now);
+                        v.ended.entry((class.clone(), p.clone())).or_default().insert(id.clone(), val.clone());
                         let all = v.state.entry((class.clone(), p.clone())).or_default().entry(id.clone()).or_default();
                         if all.last().is_none_or(|last| !same(last, &val)) {
                             all.push(val);
@@ -873,6 +876,8 @@ fn alike(a: &[WireValue], b: &[WireValue]) -> bool {
 /// What stock gave one property in each recording, worked out once for all the builds and recordings held against it.
 struct Told<'a> {
     stock: Vec<&'a Vec<WireValue>>,
+    /// The last thing each of those recordings says.
+    ends: Vec<&'a WireValue>,
     /// Every recording says the same, so a build has to.
     set: bool,
     range: Option<Range>,
@@ -889,10 +894,10 @@ struct Told<'a> {
 }
 
 impl<'a> Told<'a> {
-    fn of(stock: Vec<&'a Vec<WireValue>>, uncounted: bool) -> Self {
+    fn of(stock: Vec<&'a Vec<WireValue>>, ends: Vec<&'a WireValue>, uncounted: bool) -> Self {
         let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
-        let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter())) };
-        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, stock };
+        let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter()).chain(ends.iter().copied())) };
+        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, stock, ends };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -933,8 +938,8 @@ impl<'a> Told<'a> {
         (!fits).then(|| format!("starts as {}, stock {}", got.display_short(), firsts.first().map_or(String::new(), |v| v.display_short())))
     }
 
-    /// What is wrong with the values a build gave it.
-    fn wrong(&self, ours: &[WireValue]) -> Option<String> {
+    /// What is wrong with the values a build gave it, the last of which it said as `ended`.
+    fn wrong(&self, ours: &[WireValue], ended: &WireValue) -> Option<String> {
         let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
         let stock = &self.stock;
         if self.set && !self.timed {
@@ -946,7 +951,9 @@ impl<'a> Told<'a> {
         for (when, of) in held.into_iter().filter(|_| !self.timed) {
             let (Some(want), Some(got)) = (of(stock[0]), of(ours)) else { continue };
             // Each of stock's is as right as the first: two that are only just the same leave ours the room between them.
-            if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !stock.iter().filter_map(|s| of(s)).any(|v| same(got, v)) {
+            if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !stock.iter().filter_map(|s| of(s)).any(|v| same(got, v))
+                // Where a recording ends is no mistake if a stock one ends there too.
+                && !(when == "ends" && self.ends.iter().any(|v| same(ended, v))) {
                 return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
             }
         }
@@ -976,6 +983,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             continue;
         }
         fn get<'a>(v: &'a View, key: &(String, String), id: &String) -> Option<&'a Vec<WireValue>> { v.state.get(key)?.get(id) }
+        fn end<'a>(v: &'a View, key: &(String, String), id: &String) -> Option<&'a WireValue> { v.ended.get(key)?.get(id) }
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.state.get(key)).flat_map(|m| m.keys()).collect();
         for id in ids {
             let stock: Vec<&Vec<WireValue>> = takes.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
@@ -1016,9 +1024,9 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             let uncounted = set && decimal && stock.iter().all(|s| alike(s, stock[0])) && scenes_that(every, &|a, b| a.len() != b.len()) >= 2;
             // Which way a creature heads is drawn from the whole circle, and two recordings of a world do not show how wide that is.
             let heads = is_creature(class) && id != UNNAMED && prop == "LastMovementDesiredRotation" && !set;
-            let mut stock = Told::of(if heads {
-                every.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect()
-            } else if set && !strays && !uncounted { stock } else { everywhere }, uncounted);
+            let from: &[Take] = if heads { every } else if set && !strays && !uncounted { takes } else { world };
+            let said = from.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
+            let mut stock = Told::of(said, from.iter().filter_map(|(_, (s, _))| end(s, key, id)).collect(), uncounted);
             // Where each recording says the same there is nothing to vary.
             if !stock.set && !heads {
                 stock.vary(&world.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(run, _)| scene(&run.name)).collect::<Vec<_>>());
@@ -1035,7 +1043,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                     Some(ours) => {
                         let had = mishaps.get(&run.name).and_then(|m| m.get(&whose));
                         let excused = had.is_some_and(|had| had.contains(&Mishap::Hurt) || had.contains(&Mishap::Killed) || (prop == "ReplicatedMovementMode" && had.contains(&Mishap::Falls)));
-                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours) }
+                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours, end(o, key, id)?) }
                     }
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
