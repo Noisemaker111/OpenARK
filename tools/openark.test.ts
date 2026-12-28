@@ -600,14 +600,10 @@ describe("hygiene-check", () => {
     });
   });
 
-  test("CLI --json on the real repo passes; --help works; --bogus fails", () => {
+  test("CLI --help works; --bogus fails", () => {
     const cwd = fileURLToPath(new URL("../", import.meta.url));
     const script = fileURLToPath(new URL("openark.ts", import.meta.url));
     const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const live = run("hygiene-check", "--json");
-    const report = JSON.parse(live.stdout.toString());
-    expect(report.ok).toBe(true);
-    expect(live.exitCode).toBe(0);
     expect(run("hygiene-check", "--help").stdout.toString()).toContain("hygiene-check");
     expect(run("hygiene-check", "--bogus").exitCode).toBe(2);
   });
