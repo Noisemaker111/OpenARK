@@ -45,6 +45,12 @@ how its particles are born, move, turn, grow, take their colours and die. How th
 files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
 `particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
 
+A third of the effects have emitters whose particles the graphics card moves. ARK makes those ready when it loads the effect:
+it bakes their settings into tables and packs them in rows of colours (`particle_table.blood`, `particle_card.blood`). From then
+on it only brings new particles into the world and hands the card what changed (`particle_card_flow.blood`). All of that is in
+the sum, number for number as the card is given it. How the card then moves and draws them is not, so no `%=` line names such
+an effect.
+
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
 bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores

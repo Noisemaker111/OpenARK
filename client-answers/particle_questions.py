@@ -28,16 +28,21 @@ def add(total, words):
 
 
 def play(a, templates, world, dumped):
-    """The numbers of every particle, tick by tick: how many there are, and a sum over all their bits, in ARK's order of them."""
+    """The numbers of every particle, tick by tick: how many there are, and a sum over all their bits, in ARK's order of them. Of
+    an emitter whose particles the graphics card moves: what ARK made of its modules, and all it hands the card each tick."""
     import particle_objects as P
     effect = P.Effect(a, templates, dumped)
     if effect.unread:
         raise P.Unanswered(f"the file says {', '.join(effect.unread)}, which ARK's classes do not have")
+    P.roll(a, SEED)
     P.load(a, effect)
     world.seen_from(EYE)
     P.roll(a, SEED)
     component = world.play(templates, effect, PLACE, TURN, SIZE)
     total, out, going = 0x811C9DC5, [], True
+    for k, at in enumerate(world.emitters(component)):
+        if at and P.on_card(a, at):
+            total = add(total, (k, *P.built(a, at)))
     for n in range(TAKEN[-1]):
         alive = 0
         if going:
@@ -46,6 +51,11 @@ def play(a, templates, world, dumped):
             going = world.going(component)
         for k, at in enumerate(world.emitters(component) if going else ()):
             if not at:
+                continue
+            if P.on_card(a, at):
+                count = a.get(at, EMITTER, "ActiveParticles")
+                alive += count
+                total = add(total, (n, k, count, *P.handed(a, at)))
                 continue
             count, stride = a.get(at, EMITTER, "ActiveParticles"), a.get(at, EMITTER, "ParticleStride")
             alive += count
@@ -71,11 +81,12 @@ def share(at):
     reached = a.watch(PLAYS)
     out = []
     for name, dumped in zip(names, P.read_effects(files), strict=True):
+        on_card = any(e["class"] == "ParticleModuleTypeDataGpu" for e in dumped["exports"])
         mark = a.mark()
         try:
-            out.append((name, play(a, templates, world, dumped), ""))
+            out.append((name, play(a, templates, world, dumped), "", on_card))
         except Unanswered as e:
-            out.append((name, [], str(e).split(" < ")[0]))
+            out.append((name, [], str(e).split(" < ")[0], on_card))
         a.release(mark)
     return out, reached[0]
 
@@ -90,11 +101,13 @@ def effects(a, sheet):
     with ProcessPoolExecutor(os.cpu_count(), multiprocessing.get_context("fork")) as pool:
         for answers, reached in pool.map(share, range(os.cpu_count())):
             sheet.heads[PLAYS][2][0].update(reached)
-            for name, numbers, why in answers:
+            for name, numbers, why, on_card in answers:
                 if why:
                     sheet.missed.append(f"%! {name}\t{why}")
                     continue
                 sheet.add(PLAYS, name, (SEED, *PLACE, *TURN, *SIZE, *STEP, *EYE, SECONDS), numbers)
-                sheet.proves(PLAYS, name, [name])
+                # What the graphics card then does with its particles is not asked, so such an effect is not proven whole.
+                if not on_card:
+                    sheet.proves(PLAYS, name, [name])
     sheet.lines.sort()
     sheet.proofs.sort()

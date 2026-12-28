@@ -199,10 +199,11 @@ def answer_engine(a):
     # Which passes its materials are drawn in is asked apart from how it moves.
     a.answer("UParticleSystemComponent::ConditionalCacheViewRelevanceFlags", lambda a: None)
 
-    # C's `rand`, as Microsoft's library has it, from the seed `roll` sets.
+    # C's `rand`, as Microsoft's library has it, from the seed `roll` sets. It is kept in `rolls`, which goes back to what it was
+    # when a call has to start over.
     def rand(a):
-        a.rand_seed = (a.rand_seed * 214013 + 2531011) & 0xFFFFFFFF
-        return a.rand_seed >> 16 & 0x7FFF
+        a.rolls[:] = [(a.rolls[0] * 214013 + 2531011) & 0xFFFFFFFF]
+        return a.rolls[0] >> 16 & 0x7FFF
     a.handlers["MSVCR120!rand"] = rand
     # Microsoft's single sines work in double numbers and round once. Linux's own are a last digit off one time in a hundred.
     for name, by in (("sinf", math.sin), ("cosf", math.cos)):
@@ -225,7 +226,7 @@ def answer_engine(a):
 
 def roll(a, seed):
     """Starts both of ARK's dice, C's `rand` and `FMath::SRand`, from a number."""
-    a.rand_seed = seed
+    a.rolls[:] = [seed]
     a.set_global("GSRandSeed", struct.pack("<I", seed))
 
 
