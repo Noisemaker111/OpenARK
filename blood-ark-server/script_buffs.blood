@@ -144,7 +144,7 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
     let buffs = rt.host.active_buff_actors(object)
     let afloat = for i in 0..buffs.len() { if body_value(rt, buffs[i], "bAllowSwimmingStaminaRecovery").as_bool() { break true } } else { false }
     srv.gameplay.held_back[ai] = (if afloat { RESTS_AFLOAT } else { 0u8 }) | (if rt.host.buffs_stop_running(object) { HOLDS_RUN } else { 0u8 }) | (if rt.host.buffs_stop_flight(object) { HOLDS_FLIGHT } else { 0u8 })
-        | (if rt.host.buffs_may_hide(object) { HOLDS_HIDDEN } else { 0u8 }) | (if rt.host.buffs_choose_prey(object) { HOLDS_CHOICE } else { 0u8 }) | (srv.gameplay.held_back[ai] & ASKS_BUFFS)
+        | (if rt.host.buffs_may_hide(object) { HOLDS_HIDDEN } else { 0u8 }) | (if rt.host.buffs_choose_prey(object) { HOLDS_CHOICE } else { 0u8 }) | (srv.gameplay.held_back[ai] & (ASKS_BUFFS | HAS_MATE))
     srv.gameplay.gravity[ai] = rt.host.gravity_scale(object)
     srv.gameplay.buff_speed[ai] = if held || base <= 0.0f32 { 0.0f32 } else { std.f32.max((base + extra_speed) / base, 0.0f32) * paced }
 }

@@ -25,6 +25,9 @@ pub struct ClassSettings {
     values: Map<str, Setting>
 }
 
+/// A class nothing is known of, or one of which only the line it descends in is.
+fn ClassSettings.known_by(move line: Vec<str>) -> ClassSettings { ClassSettings { package: "", native: "", line, values: Map.new() } }
+
 /// The classes read so far.
 pub struct ClassBook {
     by_package: Map<str, u64>
