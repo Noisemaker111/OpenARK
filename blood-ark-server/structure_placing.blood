@@ -1,0 +1,253 @@
+/// Building a piece whose own class, or a neighbour's, has a say in it. ARK makes the piece where it was asked for, lets the
+/// scripts of both sides turn snap points down, and asks the piece's class last of all; one that is refused is gone again.
+namespace blood_ark_server
+
+/// Why the rules every piece obeys refuse one, as ARK numbers it and tells the piece's class; above 0 nothing is in the way.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x008fc708, 0x008fc067, 0x008ff70b
+const IN_THE_WAY: i32 = -2i32
+const NEEDS_SNAP: i32 = -3i32
+const NEAR_ENEMY: i32 = -10i32
+
+/// What is settled so far about the piece being placed.
+struct PlacingNow {
+    /// Snap points a script turned down: the standing piece, its point, and the new piece's.
+    barred: Vec<(u32, u64, u64)> = []
+    /// Whether its class has the last word, so that a piece the rules refuse is set down for it to be asked.
+    asks: bool = false
+    said: i32 = 1i32
+    /// Which of its points is on which of the other's.
+    joined: Option<(u64, u64)> = .None
+    /// Where scripts moved the snap to, and which way it faces.
+    moved: Option<(Vec3, f32)> = .None
+}
+
+fn PlacingNow.new() -> PlacingNow { PlacingNow {} }
+
+/// Notes that the rules refuse the piece. Whether it is set down all the same, for its class to have the last word.
+fn StructureWorld.refuses(mut sw: StructureWorld, why: i32) -> bool {
+    if !sw.placing.asks { return false }
+    if sw.placing.said > 0i32 { sw.placing.said = why }
+    true
+}
+
+/// The script object of a piece still being placed, and its own values before its scripts ran.
+struct ComingPiece {
+    kind: u16
+    object: blood_ark_bpvm.ObjectId
+    bag: blood_ark_bpvm.ObjectId
+    own: Vec<blood_ark_bpvm.Value>
+}
+
+/// Whether the class of `kind` has a say in being placed. The first question of a kind loads it.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+fn ArkServer.minds_placing(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
+    if srv.structure_scripts.minding.lookup(kind) is .Some(known) { return known }
+    let package = srv.structure_package(kind)
+    if !package.is_empty() { srv.ready_structure_script(kind) }
+    let minds = match srv.creature_scripts.rt { .Some(rt) => !package.is_empty() && rt.host.minds_placing(class_name_of(package)), .None => false }
+    srv.structure_scripts.minding.insert(kind, minds)
+    minds
+}
+
+/// Whether anything of kind `kind` or around where it goes has a say in its snaps.
+fn ArkServer.snap_is_minded(mut srv: ArkServer, kind: u16, met: Vec<Meeting>) -> bool needs { std.sys.Fs } {
+    if met.is_empty() { return false }
+    if srv.structure_has(kind, "IsValidSnapPointFrom") || srv.structure_has(kind, "BPOverrideSnappedFromTransform") { return true }
+    for m in 0..met.len() {
+        if m > 0u64 && met[m].parent == met[m - 1u64].parent { continue }
+        let theirs = srv.structures.structures[met[m].parent].kind
+        if srv.structure_has(theirs, "IsValidSnapPointTo") || srv.structure_has(theirs, "BPOverrideSnappedToTransform") { return true }
+    }
+    false
+}
+
+/// Every way `req` meets the pieces around it.
+fn ArkServer.ways_to_join(srv: ArkServer, req: PlaceStructureRequest) -> Vec<Meeting> {
+    if !srv.structures.has_snaps(req.kind) { return [] }
+    match srv.structures.snaps[req.kind.to_u64()] { .Some(facts) => srv.structures.meetings(facts, req), .None => [] }
+}
+
+/// Builds a piece as `StructureWorld.place_structure` does, with the scripts of its class and of the pieces it meets.
+/// @derived ShooterGameServer.pdb APrimalStructurePlacer::FinalStructurePlacement (0x009f3e30) SpawnActor, BeginPlay, FinalStructurePlacement, Destroy
+fn ArkServer.build_piece(mut srv: ArkServer, ai: u64, req: PlaceStructureRequest, owner: str, tribe: str) -> PlaceStructureOutcome needs { std.sys.Fs } {
+    srv.structures.placing = PlacingNow.new()
+    let met = srv.ways_to_join(req)
+    let asks = srv.minds_placing(req.kind)
+    if !asks && !srv.snap_is_minded(req.kind, met) { return srv.structures.place_structure(req, owner, tribe, srv.collision, mut srv.guid_cache) }
+    if !srv.make_coming_piece(req) { return srv.structures.place_structure(req, owner, tribe, srv.collision, mut srv.guid_cache) }
+    srv.structures.placing.asks = asks
+    srv.bar_points(met)
+    srv.move_snap(req)
+    let outcome = srv.structures.place_structure(req, owner, tribe, srv.collision, mut srv.guid_cache)
+    let .Placed { structure_idx: si, .. } = outcome else { srv.unmake_coming_piece(); return outcome }
+    let answer = srv.ask_placed(si, ai)
+    if answer < 1i32 {
+        let _ = srv.structures.structures.pop() catch { std.NotFound { .. } => return outcome }
+        srv.structures.replacing = .None
+        srv.structures.rep_revision += 1u64
+        srv.unmake_coming_piece()
+        return .Rejected { reason: "its class does not let it stand there ($answer)" }
+    }
+    // What joins it to its neighbours is asked where it stands, not where it was asked for.
+    let st = srv.structures.structures[si]
+    srv.structures.placing.barred.clear()
+    let here = PlaceStructureRequest { kind: st.kind, build_location: Vec3.new(st.x, st.y, st.z - st.lift), build_yaw: st.yaw, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: true, owner_tribe_id: st.owner_tribe_id, owner_steam_id: st.owner_steam_id }
+    let near = srv.ways_to_join(here)
+    let others = Vec.new<Meeting>()
+    for m in 0..near.len() { if near[m].parent != si { others.push(near[m]) } }
+    srv.bar_points(others)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return outcome }
+    if srv.structure_body(mut rt, si).is_some() { let _ = srv.close_structure(mut rt, si) }
+    srv.creature_scripts.rt = .Some(move rt)
+    outcome
+}
+
+/// Makes the script object of a piece about to be placed, where it was asked for, and starts it. False when its class cannot be.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor bDeferBeginPlay, APrimalStructure::BeginPlay
+fn ArkServer.make_coming_piece(mut srv: ArkServer, req: PlaceStructureRequest) -> bool needs { std.sys.Fs } {
+    let (roots, package) = (srv.dino_registry.roots.clone(), srv.structure_package(req.kind))
+    srv.kept_props(req.kind)
+    let rt = srv.script_runtime()
+    srv.tell_script_faults(mut rt)
+    let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) {
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.not_1to1("bp:${class_name_of(package)}", detail)
+        return false
+    }
+    let (object, bag) = rt.piece_object(class_name_of(package), "Bag of a piece being placed", req.build_location)
+    rt.host.set_actor_rotation(object, blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: req.build_yaw, roll: 0.0f32 })
+    let own = srv.own_values(rt, req.kind, object)
+    let _ = rt.host.begin_life(object)
+    srv.structure_scripts.coming = .Some(ComingPiece { kind: req.kind, object, bag, own: move own })
+    srv.creature_scripts.rt = .Some(move rt)
+    true
+}
+
+/// Takes the piece that was refused out of the world again.
+/// @derived ShooterGameServer.pdb APrimalStructurePlacer::FinalStructurePlacement (0x009f3e30) bStructureIgnoreDying, Destroy
+fn ArkServer.unmake_coming_piece(mut srv: ArkServer) {
+    let .Some(c) = std.mem.take(mut srv.structure_scripts.coming) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    rt.host.leave_world(c.object)
+    rt.host.forget_items_of(c.bag, .None)
+    rt.host.destroy_actor(c.bag)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// The script object of standing piece `si`, made when it has none yet.
+fn ArkServer.standing_object(mut srv: ArkServer, si: u64) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
+    let coming = std.mem.take(mut srv.structure_scripts.coming)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { srv.structure_scripts.coming = move coming; return .None }
+    let at = srv.structure_body(mut rt, si)
+    srv.creature_scripts.rt = .Some(move rt)
+    srv.structure_scripts.coming = move coming
+    match at { .Some(k) => .Some(srv.structure_scripts.bodies[k].object), .None => .None }
+}
+
+/// Lets go of standing piece `si`'s script object when nothing will ask it again.
+fn ArkServer.done_with(mut srv: ArkServer, si: u64) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let _ = srv.close_structure(mut rt, si)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Asks the scripts of both sides about every pair of points in `met`, and notes those one of them turns down.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0), GetSnapToParentStructures (0x00923340): the standing piece first
+fn ArkServer.bar_points(mut srv: ArkServer, met: Vec<Meeting>) needs { std.sys.Fs } {
+    let .Some(c) = srv.structure_scripts.coming else { return }
+    let (piece, mine) = (c.object, srv.structure_has(c.kind, "IsValidSnapPointFrom"))
+    let m = 0u64
+    while m < met.len() {
+        let parent = met[m].parent
+        let end = m
+        while end < met.len() && met[end].parent == parent { end += 1u64 }
+        let theirs = srv.structure_has(srv.structures.structures[parent].kind, "IsValidSnapPointTo")
+        if mine || theirs {
+            if srv.standing_object(parent) is .Some(standing) {
+                let id = srv.structures.structures[parent].structure_id
+                if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+                    let takes: Option<(u64, bool)> = .None
+                    for i in m..end {
+                        let asked = match takes { .Some((point, _)) => point == met[i].theirs, .None => false }
+                        if !asked { takes = .Some((met[i].theirs, !theirs || rt.host.piece_takes(standing, piece, met[i].theirs.to_i32()))) }
+                        let fits = match takes { .Some((_, yes)) => yes, .None => true }
+                        if !fits || (mine && !rt.host.piece_goes_on(piece, standing, met[i].mine.to_i32())) { srv.structures.placing.barred.push((id, met[i].theirs, met[i].mine)) }
+                    }
+                    srv.tell_script_faults(mut rt)
+                    srv.creature_scripts.rt = .Some(move rt)
+                }
+                srv.done_with(parent)
+            }
+        }
+        m = end
+    }
+}
+
+/// Lets the scripts of the piece and of the one it is about to snap to move the snap, or undo it.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091fcd1, 0x00920014
+fn ArkServer.move_snap(mut srv: ArkServer, req: PlaceStructureRequest) needs { std.sys.Fs } {
+    let .Some(c) = srv.structure_scripts.coming else { return }
+    let piece = c.object
+    if !srv.structures.has_snaps(req.kind) { return }
+    // One undone leaves the piece where it was asked for, as if nothing were there to snap to.
+    let best: Attachment = match srv.structures.snaps[req.kind.to_u64()] {
+        .Some(facts) => { let found = srv.structures.attachments(facts, req); if found.is_empty() { return }; picked(found, req) }
+        .None => return
+    }
+    let .Some(parent) = srv.structures.find_by_id(best.parent_id) else { return }
+    let theirs = srv.structures.structures[parent].kind
+    if !srv.structure_has(req.kind, "BPOverrideSnappedFromTransform") && !srv.structure_has(theirs, "BPOverrideSnappedToTransform") { return }
+    let .Some(standing) = srv.standing_object(parent) else { return }
+    let told = blood_ark_bpvm.SnapTold {
+        piece, standing, mine: best.mine.to_i32(), mine_named: srv.point_name(req.kind, best.mine), theirs: best.theirs.to_i32(), theirs_named: srv.point_name(theirs, best.theirs),
+        asked_at: script_vec(req.build_location), asked_turned: heading(req.build_yaw), at: script_vec(best.origin), turned: heading(best.yaw),
+    }
+    let to: Option<(blood_ark_bpvm.Vec3, blood_ark_bpvm.Rotator)> = .None
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        to = rt.host.snap_puts(told)
+        srv.tell_script_faults(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+    srv.done_with(parent)
+    match to {
+        .Some((at, turned)) => { srv.structures.placing.moved = .Some((Vec3.new(at.x, at.y, at.z), turned.yaw)) }
+        .None => {
+            let all = srv.ways_to_join(req)
+            for m in 0..all.len() { srv.structures.placing.barred.push((srv.structures.structures[all[m].parent].structure_id, all[m].theirs, all[m].mine)) }
+        }
+    }
+}
+
+priv fn heading(yaw: f32) -> blood_ark_bpvm.Rotator { blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw, roll: 0.0f32 } }
+
+/// @derived ShooterGameServer.pdb FPrimalStructureSnapPoint SnapPointDescription
+priv fn ArkServer.point_name(srv: ArkServer, kind: u16, point: u64) -> str {
+    match srv.structures.snaps[kind.to_u64()] { .Some(f) => if point < f.names.len() { f.names[point].clone() } else { "None" }, .None => "None" }
+}
+
+/// Asks the class of the piece just set down whether it may stand there.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) FPlacementData
+fn ArkServer.ask_placed(mut srv: ArkServer, si: u64, ai: u64) -> i32 needs { std.sys.Fs } {
+    let said = srv.structures.placing.said
+    let .Some(c) = srv.structure_scripts.coming else { return said }
+    if !srv.structures.placing.asks { return said }
+    let piece = c.object
+    let st = srv.structures.structures[si]
+    let (at, yaw, parent_id) = (Vec3.new(st.x, st.y, st.z - st.lift), st.yaw, st.parent_structure_id)
+    let by = srv.script_controller(ai)
+    let parent: Option<u64> = if parent_id == 0u32 { .None } else { srv.structures.find_by_id(parent_id) }
+    let on: Option<blood_ark_bpvm.ObjectId> = match parent { .Some(p) => srv.standing_object(p), .None => .None }
+    let old: Option<blood_ark_bpvm.ObjectId> = match srv.structures.replacing { .Some(p) => srv.standing_object(p), .None => .None }
+    let (mine, theirs) = srv.structures.placing.joined ?? (0u64, 0u64)
+    let answer = said
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        answer = rt.host.piece_may_stand(piece, blood_ark_bpvm.PlacingData { at: script_vec(at), turned: heading(yaw), snapped: srv.structures.placing.joined.is_some(), mine: mine.to_i32(), theirs: theirs.to_i32(), parent: on, replaces: old }, said, by)
+        srv.tell_script_faults(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+    if parent is .Some(p) { srv.done_with(p) }
+    if srv.structures.replacing is .Some(p) { srv.done_with(p) }
+    answer
+}

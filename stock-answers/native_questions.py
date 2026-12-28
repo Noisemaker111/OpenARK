@@ -384,10 +384,13 @@ class Ask:
             slot = i + int(self.sig.member) + int(bool(self.ret))
             # Memory without a type, such as a tree node's own: as much as the function touches.
             extent = byte_range(self.p, self.start, self.end, slot) if kind in ("void", "unsigned char") else None
+            if not extent and kind in ("void", "unsigned char"):
+                extent = self.reach(given, i)
             if kind == "void" or extent and extent[1] > 1:
                 if extent:
                     offset, n = extent
-                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    before = max(-offset, 0)
+                    base = a.alloc(before+max(offset+n, 1), note="pointer argument", zero=False) + before
                     a.write(base+offset, bytes(n))
                     self.offsets[i] = offset
                     self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
@@ -397,7 +400,14 @@ class Ask:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
-            elif kind not in a.class_flags and kind not in a.class_pointers and not kind.endswith(("*", "&")):
+            elif kind in a.class_flags or kind in a.class_pointers:
+                # Another object it works with, as that class's own constructor leaves one.
+                at = self.default(engine_calls.class_of(a, kind))
+                self.roots[at] = f"arg{i}"
+                if a.layouts.known(kind) and self.size(kind) > 256:
+                    self.buffers[i] = (at, kind, self.size(kind))
+                given[i] = at
+            elif not kind.endswith(("*", "&")):
                 try:
                     n = self.size(kind)
                     if not 0 < n <= 256:
@@ -412,6 +422,30 @@ class Ask:
                 self.roots[at] = f"arg{i}"
                 given[i] = at
         return given
+
+    def reach(self, args, i):
+        """Where in memory without a type the function reads or writes, found by letting it: each read of a byte nobody set says
+        where the next one is. A tree node that is due at a time keeps that time in front of its own memory."""
+        a = self.a
+        first = a.alloc(320, note="pointer argument", zero=False)
+        base, end = first+64, first+320
+        given, seen = [*args[:i], base, *args[i+1:]], set()
+        for _ in range(64):
+            try:
+                self.observe(given)
+            except (image.UnmadeDefault, image.UnsetGlobal):
+                raise
+            except image.Unfilled as e:
+                if not first <= e.address <= end-e.size:
+                    break
+                seen.update(range(e.address-base, e.address-base+e.size))
+                a.write(e.address, bytes(e.size))
+                continue
+            except FAULTS:
+                pass
+            seen.update(k-base for at, n in self.wrote for k in range(at, at+n) if first <= k < end)
+            break
+        return (min(seen), max(seen)-min(seen)+1) if seen else None
 
     def buffer(self, i):
         at, kind, n = self.buffers[i]
@@ -561,6 +595,7 @@ class Ask:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
+            self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]

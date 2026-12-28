@@ -11,6 +11,7 @@ import sys
 
 from ark_image import BASE, Ark, Unanswered
 from cooked import element_type
+from engine_calls import install
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "blood-ark-bpvm" / "struct_starts.blood"
 # Those our values keep in a form of their own.
@@ -46,6 +47,9 @@ class Starts:
         if decl.startswith(("int ", "unsigned int ")):
             return f".Int({struct.unpack('<i', raw)[0]}i32)"
         kind = decl.split(" ")[0]
+        if kind.startswith(("TSubclassOf<", "UClass*")):
+            name = a.class_names.get(struct.unpack("<Q", raw[:8])[0])
+            return f'.Class(.Some({json.dumps(name[1:])}))' if name else None
         if kind == "FString":
             data, n = struct.unpack("<Qi", raw[:12])
             return f'.Str({json.dumps(a.wide(data), ensure_ascii=False)})' if n > 1 else None
@@ -85,6 +89,7 @@ class Starts:
 
 def main():
     a = Ark()
+    install(a)
     s = Starts(a)
     left = {}
     made = {}

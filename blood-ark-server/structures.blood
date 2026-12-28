@@ -619,6 +619,8 @@ pub struct StructureWorld {
     pub rises: Vec<f32>
     /// The piece the last placement took the place of.
     pub replacing: Option<u64>
+    /// What the scripts of the piece being placed, and of those around it, have said.
+    placing: PlacingNow = PlacingNow.new()
     pub fresh: FreshPieces
 }
 
@@ -1275,11 +1277,11 @@ pub fn StructureWorld.commit_placement(
     // A charge is for enemy walls, so enemy structures nearby do not refuse it.
     let charge = if cooked_station(req.kind) is .Some(c) { c.role == ROLE_EXPLOSIVE } else { false }
     if !charge && sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
-        return .Rejected { reason: "too close to enemy tribe structure" }
+        if !sw.refuses(NEAR_ENEMY) { return .Rejected { reason: "too close to enemy tribe structure" } }
     }
     sw.replacing = sw.replaceable_at(req, at)
     if sw.replacing is .None && sw.has_slot_overlap(req.kind, final_x, final_y, final_z) {
-        return .Rejected { reason: "overlapping existing structure" }
+        if !sw.refuses(IN_THE_WAY) { return .Rejected { reason: "overlapping existing structure" } }
     }
 
     // 4. Allocate GUIDs, optional BedID / StorageBox Inventory, and commit structure
