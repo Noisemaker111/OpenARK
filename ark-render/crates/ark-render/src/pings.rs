@@ -3243,6 +3243,31 @@ unsafe fn find_dino_by_capsule_cone(
     unsafe { inspect_dino_actor(f, pc, actor, center, "capsule cone") }
 }
 
+/// Whether the player's eye sees a world point: no terrain, structure or creature in the way. `None`
+/// until the game's trace calls are resolved.
+pub(crate) fn sight(pc: *mut c_void) -> Option<impl Fn([f32; 3]) -> bool> {
+    let f = FNS.get()?;
+    GamePtr::<c_void>::from_ptr(pc)?;
+    let world = unsafe { (f.get_world)(pc) };
+    if (world as usize) < 0x10000 {
+        return None;
+    }
+    let mut eye = [0f32; 3];
+    let mut rot = [0f32; 3];
+    unsafe { (f.get_view_point)(pc, &mut eye, &mut rot) };
+    let survivor = crate::ue::player_character(pc).map_or(0, |s| s.ptr() as usize);
+    let ignores = collect_trace_ignore_list(&[pawn_of(pc) as usize, survivor]);
+    let apart = move |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]) * (a[i] - b[i])).sum::<f32>().sqrt();
+    Some(move |point: [f32; 3]| {
+        // What is struck right beside the point is the ground or body the light sits on.
+        let reach = apart(eye, point) - 40.0;
+        eye.iter().all(|v| v.is_finite())
+            && [ECC_VISIBILITY, ECC_PAWN_MESH_TRACE].into_iter().all(|channel| {
+                unsafe { run_single_trace(f, world, &eye, &point, channel, &ignores) }.is_none_or(|(_, hit)| apart(eye, hit) >= reach)
+            })
+    })
+}
+
 /// Runs `GetPlayerViewPoint` + `UWorld::LineTraceSingle` (`ECC_Weapon` = 5, which hits BOTH
 /// `DinoPawnMesh` and terrain/structures, plus `ECC_PawnMeshTrace` = 20 and `ECC_Visibility` = 2
 /// fallback) AND crosshair ray-vs-capsule fallback over `APrimalDinoCharacter` so middle-mouse

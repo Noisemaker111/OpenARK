@@ -45,6 +45,8 @@ const EMBER: [f32; 3] = [1.0, 0.5, 0.12];
 const WHITE: [f32; 3] = [1.0, 0.97, 0.9];
 const TAU: f32 = core::f32::consts::TAU;
 const NEAR_W: f32 = 12.0;
+/// Lights this close together share one answer about being in view.
+const SIGHT_BLOCK: f32 = 60.0;
 /// A sprite never covers more than this share of the screen's height, however close it passes.
 const MAX_SPRITE: f32 = 0.06;
 
@@ -75,6 +77,9 @@ struct Painter<'a> {
     list: &'a mut DrawList,
     vp: ViewProjection,
     light: Vec<[([f32; 2], Color); 3]>,
+    seen: &'a dyn Fn([f32; 3]) -> bool,
+    /// What `seen` answered for each block of the world this frame, since each answer is a trace.
+    known: std::collections::HashMap<[i32; 3], bool>,
 }
 
 impl Painter<'_> {
@@ -89,6 +94,12 @@ impl Painter<'_> {
         let s = [(at(0) / w * 0.5 + 0.5) * self.list.clip_x, (0.5 - at(1) / w * 0.5) * self.list.clip_y];
         let x_scale = (m[0][0].powi(2) + m[1][0].powi(2) + m[2][0].powi(2)).sqrt();
         (s[0].is_finite() && s[1].is_finite()).then_some((s, x_scale / w * 0.5 * self.list.clip_x))
+    }
+
+    /// Whether the light at `p` is in view rather than behind a wall or a creature.
+    fn sees(&mut self, p: [f32; 3]) -> bool {
+        let seen = self.seen;
+        *self.known.entry(p.map(|v| (v / SIGHT_BLOCK).floor() as i32)).or_insert_with(|| seen(p))
     }
 
     /// A round soft sprite: `centre` in the middle, `rim` at its edge.
@@ -110,6 +121,9 @@ impl Painter<'_> {
 
     /// Broad coloured light with no core, brightest in the middle.
     fn haze(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
+        if !self.sees(p) {
+            return;
+        }
         let Some((s, px)) = self.project(p) else { return };
         let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
         Self::disc(&mut self.light, s, r, Self::lit(color, strength), Color::rgba(0.0, 0.0, 0.0, 1.0));
@@ -117,19 +131,21 @@ impl Painter<'_> {
 
     /// A point of light: a tight hot core inside a wide faint halo.
     fn glow(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
-        if strength <= 0.01 {
+        if strength <= 0.01 || !self.sees(p) {
             return;
         }
         let Some((s, px)) = self.project(p) else { return };
         let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE);
         let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
-        Self::disc(&mut self.light, s, (r * 3.2).max(2.0), Self::lit(color, strength * 0.28), black);
+        // The canvas is drawn after the game's bloom, so each light carries its own.
+        Self::disc(&mut self.light, s, (r * 7.0).max(3.0), Self::lit(color, strength * 0.12), black);
+        Self::disc(&mut self.light, s, (r * 3.2).max(2.0), Self::lit(color, strength * 0.4), black);
         Self::disc(&mut self.light, s, r.max(1.0), Self::lit(lerp(color, WHITE, 0.55), strength), black);
     }
 
     /// Light drawn out along the way it came, from `tail` to `head`.
     fn streak(&mut self, tail: [f32; 3], head: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
-        if strength <= 0.01 {
+        if strength <= 0.01 || !self.sees(head) {
             return;
         }
         let (Some((a, _)), Some((b, px))) = (self.project(tail), self.project(head)) else { return };
@@ -147,24 +163,27 @@ impl Painter<'_> {
 
     /// One continuous band of light along `points`, thin and faint at the first, bright at the last.
     fn ribbon(&mut self, points: &[[f32; 3]], size_uu: f32, color: [f32; 3], strength: f32) {
-        if strength <= 0.01 {
+        if strength <= 0.01 || !points.last().is_some_and(|&head| self.sees(head)) {
             return;
         }
         let Some(on_screen) = points.iter().map(|&p| self.project(p)).collect::<Option<Vec<_>>>() else { return };
         let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
         let last = on_screen.len() - 1;
         // Each point's two edges and its centre, so neighbouring pieces share them exactly.
-        let row = |i: usize| {
+        let row = |i: usize, spread: f32, share: f32| {
             let (s, px) = on_screen[i];
             let (a, b) = (on_screen[i.saturating_sub(1)].0, on_screen[(i + 1).min(last)].0);
             let d = [b[0] - a[0], b[1] - a[1]];
             let len = d[0].hypot(d[1]).max(1e-3);
             let f = i as f32 / last as f32;
-            let r = (size_uu * px * (0.3 + 1.1 * f)).min(self.list.clip_y * MAX_SPRITE).max(0.8);
+            let r = (size_uu * px * (0.3 + 1.1 * f)).min(self.list.clip_y * MAX_SPRITE).max(0.8) * spread;
+            let strength = strength * share;
             let n = [-d[1] / len * r, d[0] / len * r];
             ([s[0] + n[0], s[1] + n[1]], s, [s[0] - n[0], s[1] - n[1]], Self::lit(color, strength * f * f), Self::lit(lerp(color, WHITE, 0.6), strength * f * f * f))
         };
-        let rows: Vec<_> = (0..=last).map(row).collect();
+        // A broad faint band for the bloom, then the thread of light inside it.
+        for (spread, share) in [(4.5, 0.25), (1.0, 1.0)] {
+        let rows: Vec<_> = (0..=last).map(|i| row(i, spread, share)).collect();
         for pair in rows.windows(2) {
             let (a, b) = (&pair[0], &pair[1]);
             let mid = |r: &([f32; 2], [f32; 2], [f32; 2], Color, Color)| (r.1, Color::rgba((r.3.r + r.4.r).min(1.0), (r.3.g + r.4.g).min(1.0), (r.3.b + r.4.b).min(1.0), 1.0));
@@ -172,6 +191,7 @@ impl Painter<'_> {
                 self.light.push([(edge_a, black), (edge_b, black), mid(b)]);
                 self.light.push([(edge_a, black), mid(b), mid(a)]);
             }
+        }
         }
         self.glow(points[last], size_uu, color, strength);
     }
@@ -304,8 +324,8 @@ fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm
 }
 
 /// Draws one seal's motes into `list`.
-pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
-    let mut p = Painter { list, vp, light: Vec::new() };
+pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn Fn([f32; 3]) -> bool) {
+    let mut p = Painter { list, vp, light: Vec::new(), seen, known: Default::default() };
     let t = m.time_s;
     match m.stage {
         MoteStage::Aim { from } => {
@@ -355,8 +375,15 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
                     }
                 }
                 embers(&mut p, m, 24, 160.0, k);
+                // Light standing up where the body will be, swelling until it is there.
+                for i in 0..4 {
+                    let up = m.radius_uu * (0.15 + 0.3 * i as f32 * k);
+                    p.haze(add(m.pos, [0.0, 0.0, up]), m.radius_uu * (0.45 - 0.07 * i as f32), m.color, 0.3 * k * k);
+                }
             } else {
                 let s = t - LANDING_S;
+                // The instant of arrival is a flash, gone in a fifth of a second.
+                p.haze(add(m.pos, [0.0, 0.0, m.radius_uu * 0.3]), m.radius_uu * 1.1, lerp(m.color, WHITE, 0.4), 0.8 * (1.0 - ease(0.0, 0.2, s)));
                 // Sparks struck from the impact, falling back.
                 for i in 0..90u64 {
                     let a = hash(m.seed, i, 51) * TAU;
@@ -393,7 +420,7 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
                 let a = hash(m.seed, i, 61) * TAU;
                 let r = m.radius_uu * 0.6 * hash(m.seed, i, 62).sqrt();
                 let start = add(heart, [a.cos() * r, a.sin() * r, (hash(m.seed, i, 63) - 0.4) * m.radius_uu]);
-                let swirl = [-a.sin() * 90.0, a.cos() * 90.0, 110.0 * hash(m.seed, i, 64)];
+                let swirl = [-a.sin() * 80.0, a.cos() * 80.0, 35.0 * hash(m.seed, i, 64)];
                 let at = |u: f32| {
                     let bow = 4.0 * u * (1.0 - u);
                     add(lerp(start, into, u * u), [swirl[0] * bow, swirl[1] * bow, swirl[2] * bow])
@@ -402,6 +429,10 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
                 if u > 0.0 && u < 1.0 {
                     let color = if i % 4 == 0 { WHITE } else { m.color };
                     p.streak(at((u - 0.07).max(0.0)), at(u), 2.4 * (1.0 - 0.75 * u), color, ease(0.0, 0.1, u));
+                    // One in five draws its whole way behind it: the shape of the dino coming undone.
+                    if i % 5 == 0 {
+                        wisp(&mut p, |u| at(u), u, 3.0 * (1.0 - 0.7 * u), m.color, 0.8 * ease(0.0, 0.1, u));
+                    }
                 }
             }
             embers(&mut p, m, 20, 130.0, 1.0 - ease(0.5, 1.2, t));
@@ -429,7 +460,7 @@ mod tests {
     fn motes(stage: MoteStage, time_s: f32) -> DrawList {
         let mut list = DrawList::new(1920.0, 1080.0);
         let m = Motes { stage, pos: [900.0, 0.0, 0.0], radius_uu: 300.0, color: [0.2, 0.8, 1.0], seed: 7, time_s };
-        draw_motes(&mut list, &m, eye());
+        draw_motes(&mut list, &m, eye(), &|_| true);
         list
     }
 
@@ -442,7 +473,10 @@ mod tests {
         }
         let mut list = DrawList::new(1920.0, 1080.0);
         let behind = Motes { stage: MoteStage::Arrive, pos: [-900.0, 0.0, 0.0], radius_uu: 100.0, color: [1.0; 3], seed: 1, time_s: 1.0 };
-        draw_motes(&mut list, &behind, eye());
+        draw_motes(&mut list, &behind, eye(), &|_| true);
         assert!(list.cmds.is_empty());
+        let walled = Motes { stage: MoteStage::Arrive, pos: [900.0, 0.0, 0.0], radius_uu: 100.0, color: [1.0; 3], seed: 1, time_s: 0.5 };
+        draw_motes(&mut list, &walled, eye(), &|_| false);
+        assert!(list.cmds.is_empty(), "nothing shows through a wall");
     }
 }

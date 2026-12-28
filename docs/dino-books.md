@@ -119,7 +119,9 @@ seal; as the dino lands (820 ms), a shock front racing along the ground, sparks 
 ground-impact dust, a flare from the seal, cracks broken into the terrain (the `Impact` decal) and a jolt of
 the camera; on the holder's own book, script rising off the pages, what is being read drawn in from the dino,
 light gathering in the casting hand and a burst as the covers clap shut; and sparks streaming into the book when one is taken back. They are drawn on
-the HUD, so they show over walls and creatures rather than behind them.
+the HUD after the game's own bloom, so each light carries a halo of its own; a trace from the eye hides what
+a wall, the ground or a creature stands in front of (the holder's own hands are not traced). Each cast also
+throws its colour over the ground (the `Pool` decal), hardest at the instant of landing.
 
 ## The ground seals
 

@@ -1091,23 +1091,26 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             st.seals.sync(pc, &wanted);
         }
         if let Some(vp) = ctx.view_projection_matrix() {
+            // Light in the world is hidden by what stands in front of it; the holder's own hands are not.
+            let sight = if has_pc { crate::pings::sight(pc) } else { None };
+            let seen = |p: [f32; 3]| sight.as_ref().is_none_or(|sees| sees(p));
             // About where the held book is: ahead of and below the eye, a little right.
             let book = if has_pc { eye_basis(pc).map(|(eye, basis)| world_of(eye, basis, [34.0, 11.0, -9.0])) } else { None };
             if let (Some(aim), Some(from)) = (&st.local_aim_rune, book) {
                 let seal = aim_seal((1, 0), aim, time_s, 1.0);
                 let color = if aim.unknown { [0.6, 0.5, 1.0] } else { seal.color.map(|v| v.powf(1.0 / 2.2)) };
                 let stage = MoteStage::Aim { from };
-                draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp);
+                draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp, &seen);
             }
             let scale = st.local_override.as_ref().unwrap_or(&st.cfg).glyph.scale;
             for motes in cast_motes(&st.active_casts, now, scale, book) {
-                draw_motes(&mut list, &motes, vp);
+                draw_motes(&mut list, &motes, vp, &seen);
             }
             // The holder's own learn draws what it reads from the dino into the pages.
             let reading = st.active_casts.iter().find(|c| c.show.is_local_player && c.show.action == CastAction::DiscoverStart);
             let reading = reading.map(|c| [c.show.target_pos[0], c.show.target_pos[1], c.show.target_pos[2] + 120.0]);
             if has_pc && let Some(motes) = hand_motes(pc, [0.35, 0.8, 1.0], reading, time_s) {
-                draw_motes(&mut list, &motes, vp);
+                draw_motes(&mut list, &motes, vp, &|_| true);
             }
         }
 

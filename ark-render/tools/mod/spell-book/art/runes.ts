@@ -300,6 +300,25 @@ export function carve(strokes: Stroke[], size: number, seed: number): Carving {
   return { albedo, normal, glow };
 }
 
+/** Light thrown over the ground round a cast: no cut, only a glow that is strongest under it and dies away. */
+export function pool(size: number): Carving {
+  const image = (): Image => ({ rgba: new Uint8Array(size * size * 4), width: size, height: size });
+  const [albedo, normal, glow] = [image(), image(), image()];
+  const ground = noise(911, 24);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const d = Math.hypot(((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1);
+      // Uneven, as light on rough ground is, and gone before the edge of the decal.
+      const light = Math.max(0, 1 - d) ** 2 * (0.75 + 0.5 * ground(x / size, y / size));
+      const v = Math.round(Math.min(1, light) * 255);
+      normal.rgba.set([128, 128, 255, 255], i);
+      glow.rgba.set([Math.round(v * 0.15), v, 0, 255], i);
+    }
+  }
+  return { albedo, normal, glow };
+}
+
 // --------------------------------------------------------------------------- cooking
 
 export type RuneSpec = { name: string; strokes: Stroke[]; size: number; seed: number };
@@ -308,6 +327,8 @@ export function runeSpecs(): RuneSpec[] {
   return [
     ...RINGS.map((name, i) => ({ name, strokes: ringStrokes(i), size: 512, seed: 100 + i * 3 })),
     { name: "Impact", strokes: impactStrokes(), size: 512, seed: 300 },
+    // No strokes: see `pool`.
+    { name: "Pool", strokes: [], size: 256, seed: 0 },
     ...Array.from({ length: SIGILS }, (_, i) => ({ name: `Sigil${String(i).padStart(2, "0")}`, strokes: sigilStrokes(i), size: 256, seed: 500 + i * 3 })),
   ];
 }
@@ -364,7 +385,7 @@ if (import.meta.main) {
   const dist = join(import.meta.dir, "..", "dist/999000095");
   let total = 0;
   for (const spec of runeSpecs()) {
-    const carving = carve(spec.strokes, spec.size, spec.seed);
+    const carving = spec.strokes.length ? carve(spec.strokes, spec.size, spec.seed) : pool(spec.size);
     for (const [name, bytes] of cookRune(spec, carving)) {
       writeFileSync(join(dist, `${name}.uasset`), bytes);
       total += bytes.length;
