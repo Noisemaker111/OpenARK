@@ -23,6 +23,10 @@ pub struct PieceNews {
     pub until: Option<f64>
     /// Everything it is joined to; empty when that is not news.
     pub links: Vec<u32>
+    /// The team and name of its new owner.
+    pub owner: Option<(i32, str)>
+    /// Its new name.
+    pub named: Option<str>
     pub said_at: u64
     pub told: Vec<i32>
 }
@@ -74,7 +78,9 @@ fn piece_net_cache(fields: u32) -> ClassNetCache {
     c.add_rpc(48u32, "ClientUpdateLinkedStructures", 0x00024CC0u32, [RpcParamDef { name: "NewLinkedStructures", ty: .DynamicArray { elem: .UInt32 } }])
     c.add_rpc(54u32, "MultiSetPickupAllowedBeforeNetworkTime", 0x00024CC0u32, [RpcParamDef { name: "NewTime", ty: .Double }])
     c.add_rpc(55u32, "NetDoSpawnEffects", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    c.add_rpc(60u32, "NetUpdateTeamAndOwnerName", 0x00024CC0u32, [RpcParamDef { name: "NewTeam", ty: .Int32 }, RpcParamDef { name: "NewOwnerName", ty: .Str }])
     c.add_rpc(93u32, "NetSetContainerActive", 0x00024CC0u32, [RpcParamDef { name: "bSetActive", ty: .Bool }, RpcParamDef { name: "NetReplicatedFuelItemClass", ty: .Object }, RpcParamDef { name: "NetReplicatedFuelItemColorIndex", ty: .Int16 }])
+    c.add_rpc(95u32, "NetUpdateBoxName", 0x00024CC0u32, [RpcParamDef { name: "NewName", ty: .Str }])
     c
 }
 
@@ -144,13 +150,38 @@ fn StructureWorld.join(mut sw: StructureWorld, si: u64, other: u64) {
 
 /// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction NetMulticast, reliable
 fn ArkServer.piece_news(mut srv: ArkServer, id: u32, effects: bool, until: Option<f64>, move links: Vec<u32>) {
+    srv.add_piece_news(PieceNews { id, effects, until, links: move links, owner: .None, named: .None, said_at: srv.tick_count, told: Vec.new<i32>() })
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction NetMulticast, reliable
+priv fn ArkServer.add_piece_news(mut srv: ArkServer, move said: PieceNews) {
     let now = srv.tick_count
     let kept = Vec.new<PieceNews>()
     let old = std.mem.replace(mut srv.structures.fresh.news, Vec.new<PieceNews>())
     for one in old { if now < one.said_at + NEWS_TICKS { kept.push(one.clone()) } }
-    kept.push(PieceNews { id, effects, until, links: move links, said_at: now, told: Vec.new<i32>() })
+    kept.push(move said)
     srv.structures.fresh.news = move kept
     srv.structures.rep_revision += 1u64
+}
+
+/// Gives piece `si` to team `team` under `name`, and has everyone who sees it told: a client learns an
+/// owner's name only as the piece appears, or by this call.
+/// @derived ShooterGameServer.pdb APrimalStructure::ChangeActorTeam, NetUpdateTeamAndOwnerName
+fn ArkServer.give_structure(mut srv: ArkServer, si: u64, team: i32, name: str) needs { std.sys.Fs } {
+    srv.structures.structures[si].owner_tribe_id = team
+    srv.structures.structures[si].tribe_name = name.clone()
+    srv.count_piece_fields(srv.structures.structures[si].kind)
+    let id = srv.structures.structures[si].structure_id
+    srv.add_piece_news(PieceNews { id, effects: false, until: .None, links: Vec.new<u32>(), owner: .Some((team, name.clone())), named: .None, said_at: srv.tick_count, told: Vec.new<i32>() })
+}
+
+/// Has everyone who sees container `si` told its new name.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ProcessEditText, NetUpdateBoxName
+fn ArkServer.box_renamed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    srv.count_piece_fields(srv.structures.structures[si].kind)
+    let id = srv.structures.structures[si].structure_id
+    let name = srv.structures.structures[si].given_name.clone()
+    srv.add_piece_news(PieceNews { id, effects: false, until: .None, links: Vec.new<u32>(), owner: .None, named: .Some(name), said_at: srv.tick_count, told: Vec.new<i32>() })
 }
 
 /// The slot in which client `pi` has the piece `id`.
@@ -178,6 +209,8 @@ fn ArkServer.tell_piece_news(mut srv: ArkServer, pi: u64) {
         let calls = piece_net_cache(fields)
         if srv.structures.fresh.news[n].effects { srv.send_piece_rpc(pi, k, calls, "NetDoSpawnEffects", Vec.new<RepPropValue>()) }
         if srv.structures.fresh.news[n].until is .Some(v) { srv.send_piece_rpc(pi, k, calls, "MultiSetPickupAllowedBeforeNetworkTime", [.Double { v }]) }
+        if srv.structures.fresh.news[n].owner is .Some((team, name)) { srv.send_piece_rpc(pi, k, calls, "NetUpdateTeamAndOwnerName", [.Int32 { v: team }, .Str { v: name.clone() }]) }
+        if srv.structures.fresh.news[n].named is .Some(name) { srv.send_piece_rpc(pi, k, calls, "NetUpdateBoxName", [.Str { v: name.clone() }]) }
         let count = srv.structures.fresh.news[n].links.len()
         if count == 0u64 { continue }
         let items = Vec.with_capacity<RepPropValue>(count)
