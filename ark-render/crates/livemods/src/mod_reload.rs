@@ -1,6 +1,6 @@
 //! New files of a mod the map already runs go live with everyone on: no restart, no handover.
 //!
-//! `vps panel` and `openark ship` put the files in `Content/Mods` and write
+//! `openark-panel put-on` (blood/panel/follow.blood) puts the files in `Content/Mods` and writes
 //! `live-mod-reload.req` (`<request id> <mod id>[,<mod id>]`). A worker thread hashes and stages
 //! them; then one game-thread pass copies what changed onto the loaded classes and items
 //! (`game_toolkit::mod_reload` says how, and why loading the mod again would do nothing). Only a

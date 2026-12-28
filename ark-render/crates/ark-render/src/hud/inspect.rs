@@ -1082,6 +1082,17 @@ impl Preview3DHost {
         self.render_target_res()
     }
 
+    /// ARK's own copy of the mesh, the one its preview shows; never the mesh it was given.
+    pub fn copy(&self) -> Option<GamePtr<c_void>> {
+        let shown = GamePtr::<u8>::new(self.preview_obj)?.read_at::<usize>(UPreviewImage_PreviewMesh)?;
+        GamePtr::new(shown).filter(|_| shown != self.bound_mesh)
+    }
+
+    /// Has the next [`Self::portrait`] copy its mesh afresh.
+    pub fn copy_again(&mut self) {
+        self.bound_mesh = 0;
+    }
+
     /// The preview with these meshes in it, its own little world moved on by `dt_s`.
     unsafe fn bind_and_tick(&mut self, world: *mut c_void, primary_mesh: *mut c_void, extra_mesh: Option<*mut c_void>, dt_s: f32) -> Option<&'static Preview3DFns> {
         let Some(f) = resolve_preview_fns() else {

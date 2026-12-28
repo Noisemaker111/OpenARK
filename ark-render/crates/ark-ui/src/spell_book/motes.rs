@@ -13,32 +13,51 @@ use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextureRef, TriVert};
 pub struct Symbol {
     /// The species' picture; it draws nothing until ARK has it loaded.
     pub icon: TextureRef,
-    /// The species' seed: how its symbol moves.
+    /// The species' seed: its pace, its direction and which of its kind's ways of moving it has.
     pub species: u64,
+    pub life: Life,
     /// 1 to 5 by level: how much of it there is.
     pub rank: u8,
 }
 
-/// The ways a symbol moves round its dino. A species always moves the same way.
+/// How a creature lives, as ARK's own class flags say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Life {
+    Flies,
+    Swims,
+    /// Walks and eats meat.
+    Hunts,
+    /// Walks and does not.
+    #[default]
+    Grazes,
+}
+
+/// The ways a symbol moves round its dino. A species always moves the same way, and one that suits it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gait {
-    /// Three tilted rings turning through each other.
-    Armillary,
-    /// Winding up the body from its feet.
-    Coil,
-    /// Circling wide and darting in at the skin.
-    Pounce,
-    /// One ring rolling up and down like a swimmer's back.
-    Swim,
-    /// Two upright wheels beating at its sides.
+    /// Two upright wheels beating at its sides: flyers.
     Wings,
-    /// Stamped down onto the ground, one after another.
+    /// One ring rolling up and down like a swimmer's back: water creatures.
+    Swim,
+    /// Circling wide and darting in at the skin: a hunter.
+    Pounce,
+    /// Winding up the body from its feet: a hunter.
+    Coil,
+    /// Stamped down onto the ground, one after another: a grazer.
     Tread,
+    /// Three tilted rings turning through each other: a grazer.
+    Armillary,
 }
 
 impl Symbol {
     pub fn gait(self) -> Gait {
-        [Gait::Armillary, Gait::Coil, Gait::Pounce, Gait::Swim, Gait::Wings, Gait::Tread][(hash(self.species, 0, 208) * 6.0) as usize % 6]
+        let either = |a, b| if hash(self.species, 0, 89) < 0.5 { a } else { b };
+        match self.life {
+            Life::Flies => Gait::Wings,
+            Life::Swims => Gait::Swim,
+            Life::Hunts => either(Gait::Pounce, Gait::Coil),
+            Life::Grazes => either(Gait::Tread, Gait::Armillary),
+        }
     }
 }
 
@@ -412,12 +431,13 @@ fn learned(p: &mut Painter<'_>, m: &Motes, symbol: Symbol, height: f32) {
     /// When the symbols have drawn together.
     const IN: f32 = 0.45;
     let t = m.time_s;
-    let drawn = ease(0.0, IN, t);
+    // Up clear of the body first, then together: the body would hide them closing in on it.
+    let (lifted, drawn) = (ease(0.0, IN * 0.6, t), ease(IN * 0.35, IN, t));
     let n = most(symbol.rank);
     for i in 0..n {
         let (at, turn, show) = seat(symbol, i, n, spun(m, 1.0) + t * 5.0, m.time_s, m.radius_uu, height);
-        let at = lerp(at, [0.0, 0.0, height * 1.35], drawn);
-        stamp(p, add(m.pos, at), m.radius_uu * 0.19, turn, m.color, show.max(drawn) * (1.0 - ease(IN - 0.1, IN, t)));
+        let at = [at[0] * (1.0 - drawn), at[1] * (1.0 - drawn), at[2] + (height * 1.35 - at[2]) * lifted];
+        stamp(p, add(m.pos, at), m.radius_uu * 0.19, turn, m.color, show.max(lifted) * (1.0 - ease(IN - 0.1, IN, t)));
     }
     let rise = ease(IN, 1.3, t);
     let one = add(m.pos, [0.0, 0.0, height * (1.35 + 0.8 * rise)]);
@@ -749,7 +769,7 @@ mod tests {
         list
     }
 
-    const REX: Symbol = Symbol { icon: TextureRef::White, species: 7, rank: 3 };
+    const REX: Symbol = Symbol { icon: TextureRef::White, species: 7, life: Life::Hunts, rank: 3 };
 
     #[test]
     fn a_dinos_own_symbol_moves_its_species_way_and_grows_with_its_level() {
@@ -762,16 +782,46 @@ mod tests {
                 _ => None,
             }).flatten().collect::<Vec<_>>()
         };
-        let symbol = |species, rank| Symbol { icon: TextureRef::ItemIcon { key: "dino_species", native_res: 5 }, species, rank };
+        let of = |species, life, rank| Symbol { icon: TextureRef::ItemIcon { key: "dino_species", native_res: 5 }, species, life, rank };
+        let symbol = |species, rank| of(species, Life::Grazes, rank);
         assert!(inked(symbol(0, 1)).len() < inked(symbol(0, 3)).len() && inked(symbol(0, 3)).len() < inked(symbol(0, 5)).len());
-        for a in 0..6 {
-            for b in a + 1..6 {
-                assert_ne!(inked(symbol(a, 2)), inked(symbol(b, 2)), "{a} {b}");
+        assert_eq!((of(1, Life::Flies, 1).gait(), of(1, Life::Swims, 1).gait()), (Gait::Wings, Gait::Swim));
+        let mut seen: Vec<Gait> = Vec::new();
+        for life in [Life::Flies, Life::Swims, Life::Hunts, Life::Grazes] {
+            for species in 0..32 {
+                assert_ne!(inked(of(species, life, 2)), inked(of(species + 1, life, 2)), "two species of one kind");
+                let gait = of(species, life, 2).gait();
+                if !seen.contains(&gait) {
+                    seen.push(gait);
+                }
             }
         }
+        assert_eq!(seen.len(), 6, "{seen:?}");
     }
 
     const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, channel: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
+
+    #[test]
+    fn symbols_drawing_together_are_never_lost_in_the_body() {
+        // A body as wide as two thirds of the round, standing in the way of anything in or behind it.
+        let (middle, half) = ([900.0, 0.0, 0.0], [200.0, 200.0, 90.0]);
+        let clear = |p: [f32; 3]| {
+            (0..=40).all(|i| {
+                let at = lerp([0.0, 0.0, 200.0], p, i as f32 / 40.0);
+                (0..3).map(|n| ((at[n] - middle[n]) / half[n]).powi(2)).sum::<f32>() > 1.0
+            })
+        };
+        for life in [Life::Flies, Life::Swims, Life::Hunts, Life::Grazes] {
+            for species in 0..8 {
+                let mut list = DrawList::new(1920.0, 1080.0);
+                let icon = TextureRef::ItemIcon { key: "dino_species", native_res: 5 };
+                let stage = MoteStage::Learned { height_uu: 90.0, symbol: Symbol { icon, species, life, rank: 3 } };
+                let m = Motes { stage, pos: middle, radius_uu: 300.0, color: [1.0; 3], seed: 7, time_s: 0.3 };
+                draw_motes(&mut list, &m, eye(), &clear);
+                assert!(list.cmds.iter().any(|c| matches!(c, DrawCmd::Triangle { tex, .. } if *tex == icon)), "{life:?} {species}");
+            }
+        }
+    }
 
     #[test]
     fn learning_gathers_more_brighter_symbols_and_ends_in_nothing() {

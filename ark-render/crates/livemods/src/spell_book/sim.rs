@@ -212,6 +212,8 @@ fn creatures() -> Vec<DinoSnapshot> {
                 max_stats: [1500.0 * id as f32, 800.0, 1000.0, 400.0, 2000.0, 0.0, 0.0, 600.0, 4.5, 1.0, 0.0, 0.0],
                 color_ids: [id as u8, 3 * id as u8, 0, 14, 36, 79],
                 mating_ready_unix_s: 0,
+                tamed_unix_s: 0,
+                uploaded_from: String::new(),
                 light_pet_charge: 0.0,
                 sheep_wool: 0.0,
                 behavior: DinoBehavior::default(),
@@ -534,4 +536,19 @@ fn passive_progress_is_off_when_its_rates_are_zero() {
     let before = dino.clone();
     super::prepare_for_summon(&mut dino, 10_000, &rules);
     assert!(super::diff_snapshots(&before, &dino).is_empty());
+}
+
+#[test]
+fn a_placed_dino_waits_to_mate_only_as_long_as_it_had_left() {
+    use super::{mating_time, prepare_for_summon};
+    assert_eq!(mating_time(0, 1_000, 50.0), 0.0, "ready when stored");
+    assert_eq!(mating_time(900, 1_000, 50.0), 0.0, "ready since");
+    assert_eq!(mating_time(1_600, 1_000, 50.0), 650.0);
+    // A wait that stands still in the book is all still there when the dino comes out.
+    let mut rules = ark_contracts::spell_book::RulesSettings::default();
+    rules.mating_cooldown_ticks_in_book = false;
+    let mut dino = creatures().remove(0);
+    (dino.captured_unix_s, dino.mating_ready_unix_s) = (1_000, 1_600);
+    prepare_for_summon(&mut dino, 9_000, &rules);
+    assert_eq!(mating_time(dino.mating_ready_unix_s, 9_000, 50.0), 650.0);
 }

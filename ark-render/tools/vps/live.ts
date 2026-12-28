@@ -1,7 +1,8 @@
-// `vps.ts live` (and `openark dev --server`): put the current server source live on running maps, players on.
+// `vps.ts live`: put this checkout's server libraries on a running test map, players on. The live maps change only in a release
+// (`openark ship`).
 //
-//   bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--dry-run]
-//   bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]
+//   bun tools/vps.ts live --testmap <name> [--libs <host dir>] [--dry-run]
+//   bun tools/vps.ts live handover <testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]
 //
 // `--libs <dir>` promotes libraries already built on the host (a `$WS/live/<arkfix12>-<livemods12>/` dir,
 // e.g. what the other maps run) and builds only the gate tools from this checkout. Builds from another
@@ -27,10 +28,10 @@ import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
-import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder, type OffBoxRequest } from "./offbox.ts";
 import {
   assertRustEngineAllowed,
+  isClusterMapName,
   buildArkServerOffBox,
   handoverCommand,
   handoverDryRunLines,
@@ -129,9 +130,6 @@ export interface LiveOpts {
   testmap?: string;
   dryRun: boolean;
   note: string;
-  rollback?: boolean;
-  reason?: string;
-  noFetch?: boolean;
   /** Timed-step runner from the caller (one line per step); throws on failure. */
   step: <T>(name: string, fn: () => Promise<T> | T) => Promise<T>;
   say: (s: string) => void;
@@ -348,27 +346,9 @@ let receipt = null; try { receipt = JSON.parse(fs.readFileSync(dir + "/arkfix-lo
 console.log(JSON.stringify({ map: "testmap:" + ${JSON.stringify(testmap)}, pid, alive: pid ? fs.existsSync("/proc/" + pid) : false, receipt }));`;
 }
 
-/** The server leg of `openark dev` and `openark ship`: one row per map. Throws only on a build or gate failure. */
+/** The server leg of `openark dev`: one row per map. Throws only on a build or gate failure. */
 export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
-  let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
-  if (!o.dryRun && !o.testmap) {
-    const liveProbe = await sshRun("cat /srv/ark/releases/live.json 2>/dev/null || true", { capture: true });
-    let liveSha: string | null = null;
-    try {
-      const parsed = JSON.parse(String(liveProbe.stdout).trim()) as { full_sha?: string; sha?: string; release_sha?: string };
-      liveSha = parsed.full_sha || parsed.sha || parsed.release_sha || null;
-    } catch {}
-    guardChecked = checkWithLiveGuard({
-      repo: REPO,
-      target: "openark/server-libs",
-      liveSha,
-      requireClean: true,
-      rollback: o.rollback,
-      reason: o.reason,
-      noFetch: o.noFetch,
-    });
-    o.say(`  live-guard ok: ${guardChecked.action} ${guardChecked.candidate?.slice(0, 9)} (live ${guardChecked.live?.slice(0, 9) ?? "none"})`);
-  }
+  if (!o.testmap) throw new Error("live maps change only in a release: `openark ship`, on Jon's word. Name a test map with --testmap.");
   const probeScript = o.testmap ? testmapProbeScript(o.testmap) : PROBE;
   const probe = sshRun(`bun -e ${shQuote(probeScript)}`, { capture: true }).then((r) => parseMapFacts(String(r.stdout)));
   if (o.dryRun) {
@@ -396,9 +376,6 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   const built = await o.step("build", () => buildServerLibs(o.libs, computeCargoBuild, o.say));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
   o.say(`  ${built.compiled}; ${version}; gate ${built.ark}`);
-  // Machine-readable same-run handoff: `ship` passes this exact host path to `vps panel --bin`
-  // so the panel step reuses this build instead of running a second Boat cargo build.
-  o.say(`panel_bin: ${built.ark}`);
 
   if (o.testmap) await syncTestmapPasses(o.testmap, built.hashes.arkfix!, built.hashes.livemods!);
   const facts = await o.step("probe", () => probe);
@@ -454,28 +431,6 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
     const r = result.get(m)!;
     rows.push({ target: `server ${m}`, version, state: r.state, reason: r.reason });
   }
-  if (guardChecked?.candidate && !rows.some((r) => r.state === "failed")) {
-    recordWithLiveGuard({
-      repo: REPO,
-      target: "openark/server-libs",
-      commit: guardChecked.candidate,
-      prevCommit: guardChecked.live,
-      action: o.rollback ? "rollback" : "deploy",
-      reason: o.reason,
-      artifactSha256: built.hashes.livemods,
-    });
-    if (o.maps === "all") {
-      const payload = JSON.stringify({
-        sha: guardChecked.candidate.slice(0, 12),
-        full_sha: guardChecked.candidate,
-        arkfix_sha256: built.hashes.arkfix,
-        livemods_sha256: built.hashes.livemods,
-        updated_at: new Date().toISOString(),
-        source: "vps-live",
-      });
-      await sshRun(`printf '%s\\n' ${shQuote(payload)} > /srv/ark/releases/live.json.tmp && mv /srv/ark/releases/live.json.tmp /srv/ark/releases/live.json`, { capture: true });
-    }
-  }
   return rows;
 }
 
@@ -521,7 +476,7 @@ export function parseHandoverJson(out: string): HandoverTimings | null {
 }
 
 /**
- * `vps.ts live handover <map|testmap>`: builds this checkout's server side (arkfix, livemods, `ark`) in the
+ * `vps.ts live handover <testmap>`: builds this checkout's server side (arkfix, livemods, `ark`) in the
  * live workspace and runs the handover with it; each stage's time goes to target/handover-runs.jsonl.
  * Flags are parsed and validated first (usage/guard errors and `--dry-run` never build or touch the host).
  * `--engine rust` additionally builds `games/evolved/ark-server` off-box on cloud compute, uploads it to
@@ -535,6 +490,7 @@ export async function cmdLiveHandover(args: string[], say: (s: string) => void):
   try {
     plan = parseHandoverArgs(args);
     assertRustEngineAllowed(plan);
+    if (!plan.buildOnly && isClusterMapName(plan.name)) throw new Error("live maps change only in a release: `openark ship`, on Jon's word. Name a test map.");
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     return 2;
@@ -572,7 +528,7 @@ export async function cmdLiveHandover(args: string[], say: (s: string) => void):
   }
   if (plan.buildOnly) return 0;
   if (!plan.name) {
-    console.error("usage: bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--wait-players <secs>] [--test] [--build-only]");
+    console.error("usage: bun tools/vps.ts live handover <testmap> [--engine rust|cpp] [--wait-players <secs>] [--test] [--build-only]");
     return 2;
   }
   const r = await sshRun(`${handoverCommand(built.ark, plan, rustRemoteBin)} 2>&1`, { capture: true });
@@ -589,8 +545,8 @@ export async function cmdLiveHandover(args: string[], say: (s: string) => void):
 export async function cmdLive(args: string[]) {
   const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("usage: bun tools/vps.ts live [--maps <m1,m2>|all] [--testmap <name>] [--libs <host dir>] [--dry-run]\n" +
-      "       bun tools/vps.ts live handover <map|testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]");
+    console.log("usage: bun tools/vps.ts live --testmap <name> [--libs <host dir>] [--dry-run]\n" +
+      "       bun tools/vps.ts live handover <testmap> [--engine rust|cpp] [--rust-bin <host path>] [--allow-prod-rust] [--testmap <name>] [--wait-players <secs>] [--fast|--release] [--test] [--build-only] [--dry-run]");
     return;
   }
   if (args[0] === "handover") {
@@ -612,16 +568,12 @@ export async function cmdLive(args: string[]) {
     p.on("exit", () => res(s.trim()));
   });
   try {
-    const rb = parseRollbackFlags(args);
     const rows = await runServerLive({
       maps: opt("--maps") ?? "all",
       libs: opt("--libs"),
       testmap: opt("--testmap"),
       dryRun: args.includes("--dry-run"),
       note: `dev ${head}`,
-      rollback: rb.rollback,
-      reason: rb.reason,
-      noFetch: rb.noFetch,
       step,
       say,
     });

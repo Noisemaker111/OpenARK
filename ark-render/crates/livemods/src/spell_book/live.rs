@@ -12,7 +12,7 @@ use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
     CaptureCandidate, Discovery, ReleaseCheck, authorize_capture, authorize_release, discover_secs, prepare_for_summon,
-    facts_of, facts_with, KNOWN_KIND_SECS, study, to_wire_summary,
+    facts_of, facts_with, KNOWN_KIND_SECS, mating_time, study, to_wire_summary,
 };
 use crate::players::{self, Player};
 use ark_contracts::dino_books::{Study, discover_time, lines};
@@ -380,7 +380,10 @@ fn is_shiny_dino(dino: usize) -> bool {
     is_shiny_markers(&buff_refs, &tags, &class_name)
 }
 
-fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
+fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
+    let gs_net_time = game_state_network_time(gm);
+    // Mating and taming run on the world's clock, not the game state's.
+    let world_now = world_time_seconds(world_of(gm));
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
     let species_path = object_asset_path(cls).unwrap_or_else(|| species_class.clone());
@@ -407,8 +410,11 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
         .and_then(object_asset_path)
         .unwrap_or_default();
     let mating_ready_unix_s = reflect::get::<f64>(dino, "NextAllowedMatingTime")
-        .filter(|t| t.is_finite() && *t > gs_net_time)
-        .map_or(0, |t| now_u.saturating_add((t - gs_net_time).ceil() as u64));
+        .filter(|t| t.is_finite() && *t > world_now)
+        .map_or(0, |t| now_u.saturating_add((t - world_now).ceil() as u64));
+    let tamed_unix_s = reflect::get::<f64>(dino, "TamedAtTime")
+        .filter(|t| t.is_finite() && *t > 0.0 && *t <= world_now)
+        .map_or(0, |t| now_u.saturating_sub((world_now - t) as u64));
 
     DinoSnapshot {
         dino_id1: reflect::get::<u32>(dino, "DinoID1").unwrap_or(0),
@@ -439,6 +445,8 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
         max_stats,
         color_ids: reflect::get::<[u8; 6]>(dino, "ColorSetIndices").unwrap_or([0; 6]),
         mating_ready_unix_s,
+        tamed_unix_s,
+        uploaded_from: reflect::get_fstring(dino, "UploadedFromServerName").unwrap_or_default(),
         light_pet_charge: 0.0,
         sheep_wool: 0.0,
         behavior: DinoBehavior {
@@ -463,16 +471,31 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
     }
 }
 
-/// The rules' extras on a freshly summoned dino, which arrives exactly as it was stored.
-fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gs_net_time: f64, cfg: &SpellBookSettings) {
+/// Puts back what the game changes on a dino as it spawns one, then the rules' extras.
+/// `InitDownloadedTamedDino` starts a new mating wait and rewrites where it was uploaded from, and
+/// the save bytes do not hold when it was tamed.
+fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize, cfg: &SpellBookSettings) {
+    let gs_net_time = game_state_network_time(gm);
+    let world_now = world_time_seconds(world_of(gm));
     let mut rested = stored.clone();
     prepare_for_summon(&mut rested, now_u, &cfg.rules);
     if stored.is_baby && stored.next_cuddle_secs > 0.0 {
         let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(stored.next_cuddle_secs));
     }
-    if rested.mating_ready_unix_s != stored.mating_ready_unix_s {
-        let left = rested.mating_ready_unix_s.saturating_sub(now_u) as f64;
-        let _ = reflect::set(actor, "NextAllowedMatingTime", gs_net_time + left);
+    if !reflect::set(actor, "NextAllowedMatingTime", mating_time(rested.mating_ready_unix_s, now_u, world_now)) {
+        eprintln!("spellbook: {} was placed with a new mating wait", title(stored));
+    }
+    if stored.tamed_unix_s != 0 {
+        // A world younger than the taming has it tamed as it began.
+        let _ = reflect::set(actor, "TamedAtTime", (world_now - now_u.saturating_sub(stored.tamed_unix_s) as f64).max(1.0));
+    }
+    // Text the game wrote itself, on arriving from another server, stands.
+    if !stored.uploaded_from.trim().is_empty()
+        && reflect::get_fstring(actor, "UploadedFromServerName").is_some_and(|now| now.trim().is_empty())
+        && let Some(at) = reflect::offset(actor, "UploadedFromServerName")
+        && let Err(e) = unsafe { write_ue_fstring(actor + at, &stored.uploaded_from) }
+    {
+        eprintln!("spellbook: {}: {e}", title(stored));
     }
     let Some(sc) = reflect::get::<usize>(actor, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) }) else {
         return;
@@ -802,7 +825,7 @@ fn read_dino(books: &Books, dino: usize, snap: &DinoSnapshot) -> Result<Option<S
 
 /// Sends `who` what the best book they carry shows about `dino`, and keeps what was seen.
 fn send_card(l: &Live, gm: usize, who: &Sender, dino: usize, tier: u8) -> Result<(), String> {
-    let snap = snapshot_dino(dino, game_state_network_time(gm));
+    let snap = snapshot_dino(dino, gm);
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
     books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
     let read = read_dino(books, dino, &snap)?;
@@ -918,7 +941,7 @@ fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, re
         return Err(Refusal::Full.message());
     }
     if books.vault().learned(who.owner, who.team, dk).is_none() {
-        let snap = snapshot_dino(dino, game_state_network_time(gm));
+        let snap = snapshot_dino(dino, gm);
         books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
         read_dino(books, dino, &snap)?;
     }
@@ -1028,7 +1051,7 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
     if books.vault().book(who.owner).len() >= slots {
         return Err(Refusal::Full.message());
     }
-    let mut snap = snapshot_dino(dino, game_state_network_time(gm));
+    let mut snap = snapshot_dino(dino, gm);
     // Safety: a live dino found this tick, on the game thread.
     let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
     snap.dino_name.clone_from(&data.name);
@@ -1062,7 +1085,7 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
 /// The clock ran out: remember the dino, complete the discover show, and take it if a slot is free.
 fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, f: &Finding) -> Result<String, String> {
     let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
-    let snap = snapshot_dino(f.dino, game_state_network_time(gm));
+    let snap = snapshot_dino(f.dino, gm);
     let title = title(&snap);
     let done_ev = CastShowEvent {
         show_id: f.show_id,
@@ -1234,7 +1257,7 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                 } else if !who.alive {
                     Err("Cannot cast while dead".into())
                 } else if let Some(books) = l.books.as_mut() {
-                    let (now_u, gs_net_time, cfg) = (now_unix_s(), game_state_network_time(gm), &l.cfg);
+                    let (now_u, cfg) = (now_unix_s(), &l.cfg);
                     match books.vault().summon(who.owner, spell_id, now_u, |spell, bytes| {
                         let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
                         let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
@@ -1248,7 +1271,7 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                             let _ = call_ufunc(actor, "K2_DestroyActor", &[], &[]);
                             return Err(why);
                         }
-                        apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
+                        apply_after_spawn(actor, &spell.dino, now_u, gm, cfg);
                         Ok(())
                     }) {
                         Ok(spell) => {
