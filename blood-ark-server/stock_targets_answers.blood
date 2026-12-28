@@ -14,7 +14,7 @@ struct AskedHunters {
 }
 
 /// What the class of `package` makes of a creature.
-priv fn AskedHunters.of(mut h: AskedHunters, roots: ArkMapRoots, package: str) -> DinoAi needs { std.sys.Fs } {
+fn AskedHunters.of(mut h: AskedHunters, roots: ArkMapRoots, package: str) -> DinoAi needs { std.sys.Fs } {
     if h.known.lookup(package) is .Some(a) { return a }
     if h.rules.is_empty() { h.rules = load_team_rules(roots) }
     let a = load_dino_ai(roots, package, h.rules) ?? DinoAi.unread()
