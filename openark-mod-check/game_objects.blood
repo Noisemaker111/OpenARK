@@ -60,6 +60,10 @@ pub struct Game {
     pub next_item: u32
     /// The last thing a case gave somebody.
     pub given: u64
+    /// The last arrow shot.
+    pub arrow: u64
+    pub later: Vec<Later>
+    pub memory: Map<u64, Remembered>
     /// What the library sent to the player's game, newest last.
     pub sent: Vec<str>
     /// The game's functions the library has called.
@@ -185,7 +189,7 @@ pub fn Game.new(fields: Vec<GameClass>) -> Game {
     }
     Game {
         heap: Heap.new(), code: CodeRoom.new(), names: Map.new(), spellings: [], fields: move known, functions: move functions, shapes: [], shape_ids: Map.new(), records: Map.new()
-        objects: [], paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, sent: [], called: Set.new(), addresses: [], unknown: [], log: []
+        objects: [], paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
     }
 }
 

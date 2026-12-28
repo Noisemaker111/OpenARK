@@ -30,6 +30,7 @@ pub extern service Answers {
     @c_symbol("omc_id_text") fn id_text_() -> std.ffi.CFn<Code>
     @c_symbol("omc_respoil") fn respoil_() -> std.ffi.CFn<Code>
     @c_symbol("omc_set_mods") fn set_mods_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_strike") fn strike_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
@@ -315,6 +316,16 @@ pub fn omc_set_mods(list: u64) {
     }
 }
 
+/// UGameplayStatics::ApplyPointDamage.
+@c_fn("omc_strike")
+pub fn omc_strike(actor: u64, amount: f32, _from: u64, _hit: u64, _by: u64, _with: u64, _type: u64, _push: f32, _sight: u32, _channel: u32) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.strike(actor, amount.to_f64())
+        keep(move g)
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -390,6 +401,7 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("LINUX_QUERY_PARAMS_CTOR", Answers.ready_().raw())
     answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
     answers.insert("RECALC_SPOILING_TIME", Answers.respoil_().raw())
+    answers.insert("APPLY_POINT_DAMAGE", Answers.strike_().raw())
     answers.insert("SET_MODS", Answers.set_mods_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
@@ -452,6 +464,8 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
         if g.is_a(actor, "PrimalStructure") && g.slot(g.class_of(actor), "StructureID") is .Some(s) { numbered += 1; put32(actor + s.at, numbered) }
     }
     for actor in actors { if g.is_a(actor, "PrimalStructureBed") { g.list_bed(actor) } }
+    // UPrimalItem::InitItemPostLoad: a save says how worn a thing is as a share of what it can take
+    for item in g.every("PrimalItem") { if g.flag(item, "bUseItemDurability") && g.holding(item) != 0 { g.set(item, "ItemDurability", "${g.real(item, "SavedDurability") * g.quality_of(item, 2)}") } }
     let body = made.lookup(player) ?? 0
     let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
     let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
@@ -570,6 +584,7 @@ pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Aren
     set_clock(g)
     put64(g.world + 0xad0, std.f64.to_bits(g.time))
     put64(0x593_8be8, get64(0x593_8be8) + 1)
+    g.run_due()
     let mode = g.game_mode
     keep(move g)
     Jump.tick(s.tick_at, std.ffi.CStr.from_str(s.dir) catch { std.Malformed { .. } => return }, mode)
@@ -601,4 +616,21 @@ pub fn Stage.ask(s: Stage, object: u64, line: str) -> bool needs { Jump, std.Uns
     let .Some((function, block)) = call else { return false }
     run_function(object, function, block)
     true
+}
+
+/// An arrow of the server's own meets something, `hit`, or the ground: 4000 off, or at the player's feet.
+pub fn Stage.land(s: Stage, arrow: u64, hit: u64, feet: bool) needs { Jump, std.Unsafe } {
+    let g = game()
+    let near = if hit != 0 { hit } else { g.get_pointer(g.controller, "Pawn") }
+    let at = g.spot_of(near)
+    if hit == 0 && !feet { at[0] += 4000.0 }
+    g.put_place(arrow, [at[0], at[1], at[2], 0.0, 0.0, 0.0])
+    let call = g.read_call(arrow, "OnImpact")
+    let place = "{X=${at[0]},Y=${at[1]},Z=${at[2]}}"
+    if call is .Some((function, block)) && g.slot(g.class_named(function), "HitResult") is .Some(p) {
+        g.put_fields(block + p.at, "HitResult", "{bBlockingHit=true,Time=0.5,Location=$place,ImpactPoint=$place}")
+        if hit != 0 { g.put_weak(block + p.at + g.place_in_struct("HitResult", "Actor"), hit) }
+    }
+    keep(move g)
+    if call is .Some((function, block)) { run_function(arrow, function, block) }
 }

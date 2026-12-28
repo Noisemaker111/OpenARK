@@ -26,40 +26,6 @@
    "because": "How often a thing is sent to players goes by how near and how busy it is."
   }
  ],
- "not_asked": [
-  {
-   "what": "ShooterWeapon.ServerStartReload",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterWeapon_Projectile.ServerFireProjectile",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterWeapon_Projectile.ServerFireProjectileEx",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterWeapon_Instant.ServerNotifyShot",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterWeapon_Instant.ServerNotifyShotOrigin",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterProjectile.OnImpact",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "ShooterPlayerController.ServerRequestInventoryUseItemWithItem",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  },
-  {
-   "what": "hit",
-   "because": "The game's weapons are not in the small world yet, so shots, reloads and hits are not played."
-  }
- ],
  "cases": [
   {
    "name": "Dino Books",
@@ -1588,6 +1554,1050 @@
      ]
     }
    ]
+  },
+  {
+   "name": "Shooting and loading a crossbow",
+   "starts": [
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Shoot",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Load",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pressing shoot while a crossbow loads",
+   "starts": [
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot too early",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 0.5",
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "answers": [
+      "ClientSetClipAmmo newClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Loaded all the same",
+     "does": [
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The weapon is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pressing shoot just before a crossbow is loaded",
+   "starts": [
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot a moment early",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 2",
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_Tranq_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      },
+      {
+       "change": "twice",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "because": "The second arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Loading a loaded crossbow",
+   "starts": [
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Load it again",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "answers": [
+      "ClientSetClipAmmo newClipAmmo=1"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Changing what a crossbow shoots",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Put stone arrows on it",
+     "does": [
+      "ask player ServerRequestInventoryUseItemWithItem {holds 2821} {given} {number 2487} 0",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "The sleep arrow that was in it is back in the pocket."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ]
+    },
+    {
+     "name": "Load it with them",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "The sleep arrow that was in it is back in the pocket."
+      },
+      {
+       "change": "changed",
+       "thing": "Stone Arrow",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One stone arrow is loaded."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Changing what a crossbow shoots while it loads",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Put stone arrows on it as it loads",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 1",
+      "ask player ServerRequestInventoryUseItemWithItem {holds 2821} {given} {number 2487} 0",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemCustomClass",
+        "WeaponTemplate",
+        "AssociatedWeapon"
+       ],
+       "most": 3,
+       "because": "The crossbow now shoots stone arrows."
+      },
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "CurrentWeapon"
+       ],
+       "because": "The player holds it in its new form."
+      },
+      {
+       "change": "gone",
+       "thing": "WeapCrossbow_Tranq_C",
+       "because": "Its old form is put away."
+      },
+      {
+       "change": "new",
+       "thing": "WeapCrossbow_C",
+       "because": "Its new form is in hand."
+      },
+      {
+       "change": "changed",
+       "thing": "ProjArrow_Tranq_Bolt_C",
+       "fields": [
+        "Owner"
+       ],
+       "because": "The crossbow it came from has changed its form."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a bow",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Shoot the bow",
+     "does": [
+      "ask weapon ServerFireProjectileEx {place 2821 100} {X=1,Y=0,Z=0} 3000 7",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapBow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_C",
+       "because": "The arrow that was shot."
+      }
+     ]
+    },
+    {
+     "name": "Load the bow",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapBow_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_C",
+       "because": "The arrow that was shot."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a rifle",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleRifleBullet.PrimalItemAmmo_SimpleRifleBullet_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 5"
+   ],
+   "actions": [
+    {
+     "name": "Shoot the rifle",
+     "does": [
+      "ask weapon ServerNotifyShot",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    },
+    {
+     "name": "Load the rifle",
+     "does": [
+      "ask weapon ServerStartReload",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "One is loaded."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmo"
+       ],
+       "by": 1,
+       "because": "The weapon counts what is left in the pocket."
+      }
+     ],
+     "answers": [
+      "ClientStartReload"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Shooting a rifle that tells where it shot from",
+   "starts": [
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_SimpleRifleBullet.PrimalItemAmmo_SimpleRifleBullet_C' 2821 10",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponOneShotRifle.PrimalItem_WeaponOneShotRifle_C' 2821 1",
+    "hold given",
+    "ask weapon ServerStartReload",
+    "wait 5",
+    "set weapon OriginCheckDistance 100"
+   ],
+   "actions": [
+    {
+     "name": "Shoot that rifle",
+     "does": [
+      "ask weapon ServerNotifyShotOrigin",
+      "wait 1"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapOneShotRifle_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      }
+     ],
+     "answers": [
+      "ClientSetClipAmmo NewClipAmmo=0"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow in the ground",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487"
+   ],
+   "actions": [
+    {
+     "name": "Shoot at your feet",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands feet",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "Stone Arrow",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "by": 1,
+       "because": "You pick the arrow up again: one, not more."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow you saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on your screen, missed on the server",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands ground",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow both saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on both",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "lands 1594",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow only the server saw hit",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on the server",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "lands 1594",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "An arrow still in the air",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Hit on your screen first",
+     "does": [
+      "ask weapon ServerFireProjectile {place 2821 100} {X=1,Y=0,Z=0}",
+      "wait 0.2",
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 0.5",
+      "lands ground",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemDurability"
+       ],
+       "by": 1.01,
+       "because": "A shot wears the weapon a little."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "WeaponClipAmmo"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "changed",
+       "thing": "WeapCrossbow_C",
+       "fields": [
+        "CurrentAmmoInClip"
+       ],
+       "by": 1,
+       "because": "The shot is out of the weapon."
+      },
+      {
+       "change": "new",
+       "thing": "ProjArrow_Bolt_C",
+       "because": "The arrow that was shot."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "CurrentStatusValues"
+       ],
+       "by": 95.01,
+       "because": "One arrow hits it, once."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ReplicatedCurrentHealth"
+       ],
+       "because": "Its health is shown."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A hit nobody shot",
+   "starts": [
+    "set 2487 ItemCustomClass '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C'",
+    "give '/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone_C' 2821 10",
+    "hold 2487",
+    "stand 1594 1500 2821",
+    "set 1594 TargetingTeam 0"
+   ],
+   "actions": [
+    {
+     "name": "Say an arrow hit",
+     "does": [
+      "say arkmods hit Argent_Character_BP_C {xyz 1594} 0 0 50 Cnt_Spine_002_JNT_SKL 0 0 50",
+      "wait 3"
+     ],
+     "silent": "The server only writes down that no arrow of yours was in the air."
+    }
+   ]
   }
- ]
+ ],
+ "not_asked": []
 }
