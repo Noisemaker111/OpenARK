@@ -62,12 +62,14 @@ priv fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime
     let best = -1i32
     let best_desire = 0.0f32
     for j in 0..n {
+        // A wild creature's search is a box, which `prey_desire` settles; a tame's is a ball.
         let dx = srv.actors.px[j] - srv.actors.px[i]
-        if dx * dx >= reach * reach { continue }
+        if std.f32.abs(dx) > reach { continue }
         let dy = srv.actors.py[j] - srv.actors.py[i]
+        if std.f32.abs(dy) > reach { continue }
         let dz = srv.actors.pz[j] - srv.actors.pz[i]
         let far = dx * dx + dy * dy + dz * dz
-        if far >= reach * reach { continue }
+        if !wild && far >= reach * reach { continue }
         let own = if wild { prey_desire(srv.actors, srv.gameplay, i, j) } else if tame_turns_on(srv.actors, srv.gameplay, i, j) { 1.0f32 / (1.0f32 + std.f32.sqrt(far)) } else { -1.0f32 }
         if own < 0.0f32 { continue }
         let desire = own * srv.script_desire(mut rt, i, j)

@@ -1,0 +1,158 @@
+/// Who may put which dino in a book, where one may come out, how long a discovery takes, and what time in a book does.
+namespace dino_books
+
+/// ARK's team of a tame nobody owns any more.
+priv const UNCLAIMED: i64 = 2000000000
+
+/// The survivor as the rules see them.
+pub struct Sender { pub id: u64, pub team: i64, pub alive: bool, pub at: [f64; 3], pub yaw: f64, pub health: f64 }
+
+/// A dino somebody wants in their book.
+pub struct Candidate {
+    pub class: str
+    pub team: i64
+    pub dead: bool
+    /// Ridden, carried, or carrying someone.
+    pub ridden: bool
+    pub baby: bool
+    /// Buildings stand on its saddle.
+    pub built_on: bool
+    /// Tamed or claimed by the sender themself, not only by their tribe.
+    pub own: bool
+    pub at: [f64; 3]
+}
+
+pub fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let sum = 0.0f64
+    for i in 0..3u64 { sum += (a[i] - b[i]) * (a[i] - b[i]) }
+    std.f64.sqrt(sum)
+}
+
+priv fn holds_any(class: str, names: [str]) -> bool {
+    let low = class.lower()
+    for i in 0..names.len() { if !names[i].trim().is_empty() && low.contains(names[i].lower()) { return true } }
+    false
+}
+priv fn class_allowed(class: str, r: Rules) -> bool {
+    if holds_any(class, r.included_classes) { return true }
+    !holds_any(class, r.excluded_classes) && !class.lower().contains("minion")
+}
+
+/// Why `who` may not put `c` in a book now; "" when they may.
+pub fn why_not_take(s: Settings, who: Sender, c: Candidate) -> str {
+    let r = s.rules
+    if !s.enabled { return "Dino Books are turned off on this server" }
+    if !who.alive { return "Cannot cast while dead" }
+    if c.dead { return "Cannot store a dead dino" }
+    let mine = c.own || (!r.own_dinos_only && who.team >= WILD_TEAMS_END && c.team == who.team)
+    if !mine && !(r.allow_capture_unclaimed && (c.team == UNCLAIMED || c.team == 2)) { return "Only a tamed dino of your tribe can go in your dino book" }
+    if c.ridden && !r.allow_capture_ridden { return "Dismount the dino before storing it" }
+    if c.baby && !r.allow_capture_babies { return "Storing babies is disabled in server rules" }
+    // Buildings on the saddle are their own actors: storing the dino would destroy them.
+    if c.built_on { return "Remove structures from the platform saddle first" }
+    if !(distance(who.at, c.at) <= r.capture_range_uu) { return "Too far away" }
+    if !class_allowed(c.class, r) { return "${c.class} cannot be stored by server rules" }
+    ""
+}
+
+/// Why `who` may not place a dino of `class` at `at`, `wait_s` before their book is ready again; "" when they may.
+pub fn why_not_place(s: Settings, who: Sender, class: str, at: [f64; 3], wait_s: f64) -> str {
+    if !s.enabled { return "Dino Books are turned off on this server" }
+    if !who.alive { return "Cannot cast while dead" }
+    if wait_s > 0.0 { return "Your dino book is cooling down (${std.f64.ceil(wait_s).to_u64()}s)" }
+    if !(distance(who.at, at) <= s.rules.release_range_uu) { return "Too far away" }
+    if !class_allowed(class, s.rules) { return "$class cannot be stored by server rules" }
+    ""
+}
+
+/// How long a ping with a book takes over a dino of a kind already known.
+pub const KNOWN_KIND_SECS: f64 = 1.0
+
+/// Seconds the first discovery of one dino takes: longer for a higher level and a bigger body, with a little of its own,
+/// inside the settings' two ends.
+pub fn discover_secs(id: u64, level: u32, body_radius: f64, r: Rules) -> f64 {
+    let least = std.f64.max(r.discover_min_secs, 0.0)
+    let most = std.f64.max(r.discover_max_secs, least)
+    let by_level = std.f64.clamp(level.to_f64() / 300.0, 0.0, 1.0)
+    let by_size = std.f64.clamp((body_radius - 30.0) / 270.0, 0.0, 1.0)
+    let own = (std.u64.wrapping_mul(id, 0x9E3779B97F4A7C15) >> 56).to_f64() / 255.0
+    least + (most - least) * std.f64.clamp(0.55 * by_level + 0.35 * by_size + 0.10 * own, 0.0, 1.0)
+}
+
+/// One survivor discovering one dino.
+pub struct Discovery { pub dino: u64, pub need_s: f64, pub done_s: f64, priv held_s: f64, priv health: f64 }
+
+pub fn Discovery.new(dino: u64, need_s: f64, health: f64) -> Discovery { Discovery { dino, need_s, done_s: 0.0, held_s: 0.0, health } }
+
+/// Moves on `dt` seconds and says whether it is paused: a hit holds it for `pause_s`. Nothing done is lost.
+pub fn Discovery.step(mut d: Discovery, dt: f64, health: f64, pause_s: f64) -> bool {
+    if health < d.health - 0.5 { d.held_s = std.f64.max(pause_s, 0.0) }
+    d.health = health
+    let paused = d.held_s > 0.0
+    d.held_s = std.f64.max(d.held_s - dt, 0.0)
+    if !paused { d.done_s = std.f64.min(d.done_s + std.f64.max(dt, 0.0), d.need_s) }
+    paused
+}
+pub fn Discovery.progress(d: Discovery) -> f64 { if d.need_s > 0.0 { d.done_s / d.need_s } else { 1.0 } }
+pub fn Discovery.finished(d: Discovery) -> bool { d.done_s >= d.need_s }
+
+/// Unix time `ready` as ARK's `NextAllowedMatingTime` on a world whose clock says `world_now`: 0, ready, once it has passed.
+pub fn mating_time(ready: u64, now: u64, world_now: f64) -> f64 { if ready > now { world_now + (ready - now).to_f64() } else { 0.0 } }
+
+/// `dino` after its time in the book: slow regeneration and XP. Food, age and cuddle timers stay frozen.
+pub fn rested(dino: DinoSnapshot, now: u64, r: Rules) -> DinoSnapshot {
+    let d = dino.clone()
+    if now <= d.captured_unix_s { return d }
+    let minutes = (now - d.captured_unix_s).to_f64() / 60.0
+    if r.passive_xp_mult > 0.0 { d.xp += minutes * r.passive_xp_mult }
+    // Health 0.5%, stamina 2% and torpor 1% of the maximum per minute.
+    if d.current_stats.len() > 2 {
+        for (i, rate) in [(0u64, 0.005 * r.passive_hp_mult), (1u64, 0.02 * r.passive_stam_mult)] {
+            let most = nth(d.max_stats, i)
+            if rate > 0.0 && d.current_stats[i] < most { d.current_stats[i] = std.f64.min(d.current_stats[i] + most * rate * minutes, most) }
+        }
+        if r.passive_torpor_mult > 0.0 && d.current_stats[2] > 0.0 { d.current_stats[2] = std.f64.max(d.current_stats[2] - nth(d.max_stats, 2) * 0.01 * minutes * r.passive_torpor_mult, 0.0) }
+    }
+    if !r.mating_cooldown_ticks_in_book && d.mating_ready_unix_s > d.captured_unix_s { d.mating_ready_unix_s = now + (d.mating_ready_unix_s - d.captured_unix_s) }
+    d
+}
+
+priv fn on() -> Settings { let (s, _) = read_settings("{\"enabled\":true}"); s }
+priv fn jon() -> Sender { Sender { id: 7, team: 50000001, alive: true, at: [0.0, 0.0, 0.0], yaw: 0.0, health: 100.0 } }
+priv fn rex() -> Candidate { Candidate { class: "Rex_Character_BP_C", team: 50000001, dead: false, ridden: false, baby: false, built_on: false, own: false, at: [450.0, 0.0, 0.0] } }
+
+test "only the tribe's own free tames within reach go in" {
+    let s = on()
+    assert why_not_take(s, jon(), rex()) == ""
+    let (off, _) = read_settings("")
+    assert why_not_take(off, jon(), rex()) == "Dino Books are turned off on this server" && !why_not_place(off, jon(), "Rex_C", [0.0, 0.0, 0.0], 0.0).is_empty()
+    for (change, why) in [("team", "Only a tamed"), ("ridden", "Dismount"), ("built", "Remove structures"), ("far", "Too far"), ("dead", "Cannot store a dead"), ("lost", "Too far")] {
+        let c = rex()
+        if change == "team" { c.team = 50000002 }
+        if change == "ridden" { c.ridden = true }
+        if change == "built" { c.built_on = true }
+        if change == "far" { c.at = [9999.0, 0.0, 0.0] }
+        if change == "dead" { c.dead = true }
+        if change == "lost" { c.at = [std.f64.NAN, 0.0, 0.0] }
+        assert why_not_take(s, jon(), c).starts_with(why)
+    }
+    s.rules.own_dinos_only = true
+    let c = rex()
+    assert !why_not_take(s, jon(), c).is_empty()
+    c.own = true
+    assert why_not_take(s, jon(), c) == ""
+    s.rules.excluded_classes = ["Rex"].to_vec()
+    assert why_not_take(s, jon(), c) == "Rex_Character_BP_C cannot be stored by server rules"
+    assert why_not_place(on(), jon(), "Rex_C", [500.0, 0.0, 0.0], 3.2) == "Your dino book is cooling down (4s)"
+}
+
+test "a discovery takes two to twelve seconds and waits out hits" {
+    let r = on().rules
+    let (dodo, giga) = (discover_secs(7, 1, 30.0, r), discover_secs(8, 450, 400.0, r))
+    assert dodo >= 2.0 && dodo < 3.3 && giga >= 10.8 && giga <= 12.0 && discover_secs(1, 100, 80.0, r) != discover_secs(2, 100, 80.0, r)
+    let d = Discovery.new(1, 10.0, 100.0)
+    assert !d.step(4.0, 100.0, 3.0) && d.step(1.0, 80.0, 3.0) && d.step(2.0, 80.0, 3.0) && !d.step(2.0, 90.0, 3.0)
+    assert std.f64.abs(d.progress() - 0.6) < 0.0001 && !d.finished()
+    let _ = d.step(5.0, 90.0, 3.0)
+    assert d.finished() && d.progress() == 1.0
+}

@@ -152,6 +152,11 @@ fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, option: st
     .None
 }
 
+/// @derived ShooterGameServer.pdb APrimalCharacter bIsCrouched, bIsProne
+pub const POSTURE_STANDING: u8 = 0u8
+pub const POSTURE_CROUCHED: u8 = 1u8
+pub const POSTURE_PRONE: u8 = 2u8
+
 /// Effective gameplay multipliers: the Blueprint host's `GameUserSettings.ini` `[ServerSettings]`
 /// values over `base`.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitOptions reads GameUserSettings.ini [ServerSettings] multipliers
@@ -256,6 +261,8 @@ pub struct ActorGameplay {
     pub poop_in: f32
     /// `TamedAggressionLevel`.
     pub stance: u8
+    /// How a survivor holds themselves: `POSTURE_*`.
+    pub posture: u8
     /// `FollowStoppingDistance` level, `bPassiveFlee`, and the survivor an attack-target tame assists.
     pub follow_level: u8
     pub passive_flee: u8
@@ -405,6 +412,7 @@ pub fn make_actor_gameplay_row(
         startled: 0u8,
         poop_in: 0.0f32,
         stance: STANCE_NEUTRAL,
+        posture: POSTURE_STANDING,
         follow_level: 0u8,
         passive_flee: 0u8,
         tame_flags: 0u8,
