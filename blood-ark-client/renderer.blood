@@ -78,6 +78,8 @@ pub service ArkWgpuHost default ArkWgpuHostBlood {
     fn umg_clear() -> i32
     fn umg_clear_batches() -> i32
     fn umg_upload_tex(slot: u32, width: u32, height: u32, rgba: [u8], repeat_uv: u32) -> i32
+    /// `packed` in ARK's own blocks, `GPU_TEX_BC1` or `GPU_TEX_BC3`; fails where the renderer cannot read those.
+    fn umg_upload_packed_tex(slot: u32, code: u32, width: u32, height: u32, packed: [u8], repeat_uv: u32) -> i32
     fn umg_set_panel_bg_textures(w0: u32, h0: u32, rgba0: [u8], w1: u32, h1: u32, rgba1: [u8], w2: u32, h2: u32, rgba2: [u8], time_sec: f32) -> i32
     fn umg_add_batch(tex_slot: u32, verts: [u8], indices: [u8], index_count: u32) -> i32
     fn umg_add_batch_clipped(tex_slot: u32, shader_kind: u32, clip_x: u32, clip_y: u32, clip_w: u32, clip_h: u32, verts: [u8], indices: [u8], index_count: u32) -> i32

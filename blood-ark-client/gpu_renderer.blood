@@ -690,14 +690,17 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     fn upload_mesh_slot(slot: u32, verts: [u8], idxs: [u8], index_count: u32) -> i32 {
         state.with { mut r =>
             let idx = slot.to_u64()
-            if idx >= MAX_GPU_MESH_SLOTS || verts.len() == 0u64 || idxs.len() == 0u64 { return -1i32 }
+            if idx >= MAX_GPU_MESH_SLOTS || verts.len() < 64u64 || idxs.len() == 0u64 { return -1i32 }
             if r.meshes[idx].vbo != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].vbo) }
             if r.meshes[idx].ibo != 0u64 { let _ = WgpuFfi.release(r.meshes[idx].ibo) }
-            let vsz = (verts.len() + 3u64) & 0xFFFFFFFFFFFFFFFCu64
+            // Every pass draws from the vertices its own shaders read (`set_slot_dxbc_vbo`); only the ground's shadow
+            // draws from these, and it reads their places.
+            let places = std.bytes.Bytes.with_capacity(verts.len() / 64u64 * 12u64)
+            for vi in 0u64..verts.len() / 64u64 { places.push_bytes(verts[vi * 64u64..vi * 64u64 + 12u64]) }
             let isz = (idxs.len() + 3u64) & 0xFFFFFFFFFFFFFFFCu64
-            let vb = WgpuFfi.create_buffer(vsz, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+            let vb = WgpuFfi.create_buffer(places.len(), WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
             let ib = WgpuFfi.create_buffer(isz, WGPU_BUF_INDEX | WGPU_BUF_COPY_DST)
-            let _ = WgpuFfi.write_buffer(vb, 0u64, verts)
+            let _ = WgpuFfi.write_buffer(vb, 0u64, places.view_of())
             let _ = WgpuFfi.write_buffer(ib, 0u64, idxs)
             // Compute local bounding sphere radius from 64B vertices for exact per-instance frustum culling
             let max_r2 = 0.0f32
@@ -1007,6 +1010,9 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     fn umg_clear_batches() -> i32 { state.with { mut r => gpu_umg_clear_batches(mut r.umg); 0i32 } }
     fn umg_upload_tex(slot: u32, width: u32, height: u32, rgba: [u8], repeat_uv: u32) -> i32 {
         state.with { mut r => gpu_umg_upload_tex(mut r.umg, slot, width, height, rgba, repeat_uv, r.lin_samp, r.clamp_samp) }
+    }
+    fn umg_upload_packed_tex(slot: u32, code: u32, width: u32, height: u32, packed: [u8], repeat_uv: u32) -> i32 {
+        state.with { mut r => gpu_umg_upload_packed_tex(mut r.umg, slot, code, width, height, packed, repeat_uv, r.lin_samp, r.clamp_samp) }
     }
     fn umg_set_panel_bg_textures(w0: u32, h0: u32, r0: [u8], w1: u32, h1: u32, r1: [u8], w2: u32, h2: u32, r2: [u8], time_sec: f32) -> i32 {
         state.with { mut r => gpu_umg_set_panel_bg_textures(mut r.umg, w0, h0, r0, w1, h1, r1, w2, h2, r2, time_sec, r.lin_samp) }

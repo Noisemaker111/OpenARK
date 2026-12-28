@@ -120,12 +120,9 @@ pub fn gpu_shadow_init() -> GpuShadowState needs { std.sys.Env, std.sys.Fs, Wgpu
     let ldesc = std.bytes.Bytes.with_capacity(200u64)
     wgpu_rpipe_push_hdr(mut ldesc, WGPU_TOPO_TRI_LIST, WGPU_FRONT_CCW, WGPU_CULL_BACK,
         true, WGPU_FMT_DEPTH16_UNORM, true, WGPU_CMP_LESS_EQUAL, 2i32, 1.75f32, 1u32, 0u32, false)
-    ldesc.push_u32_le(64u32); ldesc.push_u32_le(WGPU_STEP_VERTEX); ldesc.push_u32_le(5u32)
-    ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(0u32); ldesc.push_u32_le(0u32)
-    ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(12u32); ldesc.push_u32_le(1u32)
-    ldesc.push_u32_le(WGPU_VTX_FLOAT32X4); ldesc.push_u32_le(24u32); ldesc.push_u32_le(2u32)
-    ldesc.push_u32_le(WGPU_VTX_FLOAT32X2); ldesc.push_u32_le(40u32); ldesc.push_u32_le(3u32)
-    ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(48u32); ldesc.push_u32_le(4u32)
+    // The shader names five values of the vertex and reads only its place, which is all `upload_mesh_slot` keeps.
+    ldesc.push_u32_le(12u32); ldesc.push_u32_le(WGPU_STEP_VERTEX); ldesc.push_u32_le(5u32)
+    for loc in 0u32..5u32 { ldesc.push_u32_le(WGPU_VTX_FLOAT32X3); ldesc.push_u32_le(0u32); ldesc.push_u32_le(loc) }
     let lve = std.bytes.of_str("vs_sh_land_dxbc")
     st.land_pipeline = WgpuFfi.create_render_pipeline(vs_play, land_vs, lve.view_of(), 0u64, empty.view_of(), ldesc.view_of())
 
