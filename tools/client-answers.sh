@@ -49,7 +49,14 @@ out=${TMPDIR:-/var/tmp}/client-answers-lists
 mkdir -p "$out"
 # With the effects among the questions ours is built to be fast.
 how=--dev
-if [[ "UParticleSystemComponent::TickComponent" == *"${1:-}"* ]]; then how=--release && bash tools/effect-files.sh; fi
+if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles" == *"${1:-}"* ]]; then
+  how=--release && bash tools/effect-files.sh
+  # The card's particles are moved by the shaders in the game's own file, which GitHub may not have: there the numbers count that
+  # this checkout's code gave on a T3 box, and none once that code is another.
+  export CARD_KEPT=$PWD/client-answers/card-moves.tsv
+  CARD_CODE=$(cd blood-ark-client && ls particle_*.blood gpu_particles.blood dxbc*.blood wgpu*.blood stock_answers_effects.blood | grep -v _tests | xargs cat ../client-answers/answers/effects.tsv | sha256sum | cut -c1-16)
+  export CARD_CODE
+fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
 blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }

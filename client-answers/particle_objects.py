@@ -246,10 +246,12 @@ def load(a, effect):
 
 
 def graphics_card(a):
-    """What runs the graphics card's particles, made by ARK's own constructor: which of its 65,536 tiles are free."""
+    """What runs the graphics card's particles, made by ARK's own constructor: which of its 65,536 tiles are free. And a function
+    that makes it new again, as making it takes longer than playing most effects."""
+    start = a.top
     at = a.alloc(a.layouts.size("FFXSystem"), "FFXSystem", zero=False)
     a.call("FFXSystem::FFXSystem", at, a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
-    return at
+    return at, a.keep(start)
 
 
 class World:
@@ -271,6 +273,7 @@ class World:
             a.set(self.at, "UWorld", field, bytes(16))
         # A game that is played, not one in the editor.
         a.set(self.at, "UWorld", "WorldType", a.layouts.enum("EWorldType::Type")["Game"])
+        self.card, self.new_card = graphics_card(a)
 
     def seconds(self, now):
         self.now = now
@@ -298,7 +301,8 @@ class World:
         for owner, field, value in (("UActorComponent", "World", self.at), ("UActorComponent", "bRegistered", 1), ("UActorComponent", "bIsActive", 1), ("UActorComponent", "bHasCachedOwner", 1), (kind, "bJustRegistered", 1), (kind, "bSkipUpdateDynamicDataDuringTick", 1)):
             a.set(c, owner, field, value)
         self.stand(c, *stand)
-        a.set(c, kind, "FXSystem", graphics_card(a))
+        self.new_card()
+        a.set(c, kind, "FXSystem", self.card)
         a.call(f"{kind}::InitializeSystem", c)
         return c
 

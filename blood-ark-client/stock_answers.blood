@@ -15,8 +15,19 @@ struct AnswerSheet {
     lines: Vec<str>
 }
 
+/// A number as `answers/` has it: its 32 bits.
+fn answer_cell(x: f32) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0u32..8u32 {
+        let d = (std.f32.to_bits(x) >> (28u32 - 4u32 * i) & 15u32).to_u64()
+        out.push(digits[d..d + 1u64])
+    }
+    out
+}
+
 /// A number of the file: a float's 32 bits, or a whole number when it is not eight digits long.
-priv fn answer_number(cell: str) -> f32 {
+fn answer_number(cell: str) -> f32 {
     if cell.len() != 8u64 { return (std.num.parse_i64(cell) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_f32() }
     let bits = 0u32
     for i in 0..8u64 {
@@ -258,7 +269,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
 }
 
 /// `stock-answers <answers folder> <folder for the full lists> [part of an ARK function's name]`
-pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } {
     if args.len() < 3u64 { std.sys.Stdio.eprintln("stock-answers <answers folder> <folder for the full lists> [ARK function]"); return 2u8 }
     let wanted = if args.len() > 3u64 { args[3].clone() } else { "" }
     let done = try { compare_every(args[1], args[2], wanted)? } catch {
@@ -272,7 +283,7 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
 /// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
-priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
     let numbers = std.bytes.Bytes.new()
@@ -280,6 +291,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
+    let card = EffectCard.none()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -307,6 +319,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "FFXSystem::SimulateGPUParticles" {
+                    ours = effect_on_card(kinds, mut card, c[1], n)?
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own
@@ -335,6 +349,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             done += 1u64
         }
     }
+    card.keep()?
     if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done

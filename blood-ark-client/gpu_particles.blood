@@ -324,7 +324,7 @@ pub fn ParticleMemory.leave(mut m: ParticleMemory, at: u64) needs { WgpuFfi } {
 
 /// Where each tile lies in the memory, one pair a tile, filled up to whole eights.
 /// @derived ShooterGame.pdb BuildTileVertexBuffer, FParticleTileVertexBuffer::Init
-priv fn particle_tile_spots(tiles: [u32]) -> std.bytes.Bytes {
+fn particle_tile_spots(tiles: [u32]) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     for t in tiles {
         let across = t.to_f32() * 0.00390625f32

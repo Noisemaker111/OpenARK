@@ -212,7 +212,7 @@ class Shader:
             out = {
                 "add": lambda: x[0] + x[1], "mul": lambda: x[0] * x[1], "div": lambda: x[0] / x[1], "min": lambda: np.fmin(x[0], x[1]), "max": lambda: np.fmax(x[0], x[1]),
                 "mov": lambda: x[0] if saturate else bits[0], "movc": lambda: np.where(bits[0] != 0, bits[1], bits[2]), "round_ni": lambda: np.floor(x[0]), "frc": lambda: x[0] - np.floor(x[0]),
-                "rsq": lambda: 1 / np.sqrt(x[0].astype(np.float64)), "sqrt": lambda: np.sqrt(x[0]), "rcp": lambda: 1 / x[0], "exp": lambda: np.exp2(x[0]),
+                "rsq": lambda: FLOAT(1) / np.sqrt(x[0]), "sqrt": lambda: np.sqrt(x[0]), "rcp": lambda: 1 / x[0], "exp": lambda: np.exp2(x[0]),
                 "ge": lambda: x[0] >= x[1], "lt": lambda: x[0] < x[1], "ne": lambda: x[0] != x[1], "and": lambda: bits[0] & bits[1], "or": lambda: bits[0] | bits[1],
                 "iadd": lambda: bits[0] + bits[1], "ishl": lambda: bits[0] << (bits[1] & np.uint32(31)), "ige": lambda: whole(0) >= whole(1), "ieq": lambda: bits[0] == bits[1],
             }[op]()
@@ -229,13 +229,13 @@ def smooth(texels):
             x = at[:, k] * FLOAT(size) - FLOAT(0.5)
             low.append(np.floor(x))
             part.append((x - np.floor(x)).astype(FLOAT)[:, None])
-        total = 0
-        for corner in range(1 << len(sizes)):
-            weight, place = FLOAT(1), []
-            for k, size in enumerate(sizes):
-                up = corner >> k & 1
-                weight = weight * (part[k] if up else FLOAT(1) - part[k])
-                place.append(np.clip(low[k] + up, 0, size - 1).astype(np.int64))
-            total = total + weight * texels[tuple(place[::-1])]
-        return total
+        # One way after the other, as a card does: from one texel to the next in x, those in y, those in z.
+        texel = lambda ups: texels[tuple(np.clip(low[k] + up, 0, sizes[k] - 1).astype(np.int64) for k, up in reversed(list(enumerate(ups))))]
+
+        def between(k, ups):
+            if k < 0:
+                return texel(ups)
+            one, two = between(k - 1, (0, *ups)), between(k - 1, (1, *ups))
+            return (one + part[k].astype(np.float64) * (two - one)).astype(FLOAT)
+        return between(len(sizes) - 1, ())
     return read

@@ -20,6 +20,12 @@ def floats(bits):
     return np.array(bits, np.uint32).view(FLOAT)
 
 
+def halved(x):
+    """As Direct3D writes a number into a picture of half floats: what does not fit is cut off, not rounded."""
+    near = x.astype(np.float16)
+    return np.where(np.abs(near.astype(FLOAT)) > np.abs(x), np.nextafter(near, np.float16(0)), near)
+
+
 def field(reference):
     """What a field of forces says of itself, and its arrows: `[high, deep, across, 4]`."""
     path = FIELDS / (re.sub("^/Game/", "ShooterGame/Content/", reference.split("'")[1].split(".")[0]) + ".uasset")
@@ -46,8 +52,8 @@ class Handed:
         count = a.i32(samples + 8)
         a.write(to, struct.pack("<3H", 0, len(self.rows), count))
         if count:
-            row = np.zeros((WIDE, 4), FLOAT)
-            row[:count] = np.frombuffer(a.read(a.u64(samples), 4 * count), np.uint8).reshape(-1, 4)[:, [2, 1, 0, 3]] / FLOAT(255)
+            row = np.zeros((WIDE, 4), np.int64)
+            row[:count] = np.frombuffer(a.read(a.u64(samples), 4 * count), np.uint8).reshape(-1, 4)[:, [2, 1, 0, 3]]
             self.rows.append(row)
         return to
 
@@ -130,7 +136,7 @@ def play(effects, fields, taken):
             sheets.append(sheet)
             volume_of.append(names.index(e.field_of[emitter]) if emitter in e.field_of else -1)
         rows.append(e.rows)
-    held = np.stack([r for more in rows for r in more] or [np.zeros((WIDE, 4), FLOAT)])
+    held = np.stack([r for more in rows for r in more] or [np.zeros((WIDE, 4), np.int64)])
     sheets, row_of, volume_of = np.stack(sheets), np.array(row_of), np.array(volume_of)
     place, speed, habits = (np.zeros((size, 4), FLOAT) for _ in range(3))
     out = [[] for _ in effects]
@@ -152,13 +158,13 @@ def play(effects, fields, taken):
             spots, draw, owner = np.concatenate(spots), np.concatenate(draw), np.concatenate(owner)
 
             def curve(at):
-                x = at[:, 0] * FLOAT(WIDE) - FLOAT(0.5)
-                low = np.floor(x)
-                part = (x - low).astype(FLOAT)[:, None]
-                low = np.nan_to_num(low, nan=0.0, posinf=WIDE, neginf=-1)
+                # What lies between two texels of eight bits is each card's own affair. This is the software card ours is asked on:
+                # it counts in whole 256ths, of a texel and of a colour.
+                x = np.rint(np.nan_to_num(np.clip(at[:, 0], -1, 2)) * FLOAT(WIDE * 256)).astype(np.int64) - 128
+                low, part = x >> 8, (x & 255)[:, None]
                 y = np.minimum(row_of[draw] + np.floor(at[:, 1] * FLOAT(WIDE)).astype(np.int64), len(held) - 1)
-                texel = lambda x: held[y, np.clip(x, 0, WIDE - 1).astype(np.int64)]
-                return texel(low) * (FLOAT(1) - part) + texel(low + 1) * part
+                texel = lambda x: held[y, np.clip(x, 0, WIDE - 1)]
+                return ((texel(low) * (256 - part) + texel(low + 1) * part + 128) >> 8).astype(FLOAT) / FLOAT(255)
 
             def arrows(at):
                 got = np.zeros((len(at), 4), FLOAT)
@@ -170,7 +176,7 @@ def play(effects, fields, taken):
             mine = lambda memory: lambda _: memory[spots]
             nothing = lambda at: np.zeros((len(at), 4), FLOAT)
             place[spots], fast = moves.run(draw, [steps, forces, sheets], [mine(place), mine(speed), mine(habits), curve, arrows, nothing, nothing, nothing], 2)
-            speed[spots] = fast.astype(np.float16)
+            speed[spots] = halved(fast)
         for k, e in enumerate(effects):
             if n >= len(e.ticks):
                 continue
@@ -181,7 +187,7 @@ def play(effects, fields, taken):
                 f = new.view(FLOAT)
                 x, y = (np.rint(f[:, c] * 1024).astype(np.int64) for c in (16, 17))
                 to = first[k] + (y // 4 * WIDE + x // 4) * ROOM + y % 4 * 4 + x % 4
-                place[to], speed[to] = f[:, :4], f[:, 4:8].astype(np.float16)
+                place[to], speed[to] = f[:, :4], halved(f[:, 4:8])
                 habits[to] = np.rint(np.clip(f[:, 12:16], 0, 1) * 255) / FLOAT(255)
         if n + 1 in taken:
             for k in range(len(effects)):
