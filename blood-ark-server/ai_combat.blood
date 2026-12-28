@@ -249,6 +249,8 @@ pub struct ActorGameplay {
     pub aggro: AggroList
     /// Seconds until each of `ai.attacks` may be used again.
     pub attack_ready: [f32; 8]
+    /// What each of `ai.attacks` weighs against its present target when a script has a say in that, nothing for one it refuses; under 0 for its own.
+    pub attack_weight: [f32; 8]
     /// An attack animation not yet shown to clients (`attack_anims.blood`), 0 for none.
     pub swing: u32
     /// It just noticed something while it had no target; the animation step shows it starting.
@@ -414,6 +416,7 @@ pub fn make_actor_gameplay_row(
         ai: DinoAi.unread(),
         aggro: AggroList.empty(),
         attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
+        attack_weight: OWN_WEIGHTS,
         swing: 0u32,
         startled: 0u8,
         poop_in: 0.0f32,

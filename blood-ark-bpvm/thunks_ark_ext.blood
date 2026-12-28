@@ -65,6 +65,57 @@ priv fn actor_is_alive(host: ArkNativeHost, id: ObjectId) -> bool {
     }
 }
 
+/// A flag of an object, or what C++ gives it where no Blueprint sets it.
+priv fn flag_of(host: ArkNativeHost, id: ObjectId, name: str, unset: bool) -> bool {
+    match host_get_prop_opt(host, id, name) { .Some(v) => v.as_bool(), .None => unset }
+}
+
+priv fn number_of(host: ArkNativeHost, id: ObjectId, name: str, unset: f32) -> f32 {
+    match host_get_prop_opt(host, id, name) { .Some(v) => v.as_f32(), .None => unset }
+}
+
+/// Whether a character is under water: one that swims is, unless the caller leaves swimming out; then its depth decides.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870)
+priv fn is_submerged(host: ArkNativeHost, id: ObjectId, leave_out_swimming: bool, whole: bool) -> bool {
+    if flag_of(host, id, "bCanIgnoreWater", false) { return false }
+    let (mode, depth) = match host.movement.get_view(id.id) { .Some(m) => (m.movement_mode, m.immersion), .None => (0u8, 0.0f32) }
+    // A tamed flyer that swims is judged by its depth like one whose swimming is left out.
+    let by_depth = leave_out_swimming || (mode == MOVE_SWIMMING && flag_of(host, id, "bIsFlyerDino", false) && number_of(host, id, "TargetingTeam", 0.0f32) > 50000.0f32)
+    if !by_depth || !flag_of(host, id, "bAllowFullSubmergedCheck", true) { return mode == MOVE_SWIMMING }
+    depth > (if whole { 1.0f32 } else { number_of(host, id, "WaterSubmergedDepthThreshold", 0.7f32) })
+}
+
+/// What one attack of a creature asks of it before it may be used: how it moves, its sex, its rider, its stamina.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack (0x0060cc40), FDinoAttackInfo
+priv fn attack_is_open(host: ArkNativeHost, id: ObjectId, index: i32) -> bool {
+    let .Some(.Array(attacks)) = host_get_prop_opt(host, id, "AttackInfos") else { return false }
+    if index < 0i32 || index.to_u64() >= attacks.len() { return false }
+    let attack = attacks[index.to_u64()]
+    let mode = match host.movement.get_view(id.id) { .Some(m) => m.movement_mode, .None => 0u8 }
+    let ridden = flag_of(host, id, "bHasRider", false)
+    let female = flag_of(host, id, "bIsFemale", false)
+    // Only a tamed creature runs out of stamina for an attack.
+    if attack.get_struct_field("bPreventWhenInsufficientStamina").as_bool() && number_of(host, id, "TargetingTeam", 0.0f32) >= 50000.0f32 {
+        let own = attack.get_struct_field("StaminaCost").as_f32()
+        let cost = if own > 0.0f32 { own } else { number_of(host, id, "MeleeAttackStaminaCost", 5.0f32) }
+        let .Some(st) = host.statuses.get_view(id.id) else { return false }
+        if st.current_values[STAT_STAMINA] < cost { return false }
+    }
+    if attack.get_struct_field("bPreventOnFemale").as_bool() && female { return false }
+    if attack.get_struct_field("bPreventOnMale").as_bool() && !female { return false }
+    if attack.get_struct_field("bRequiresWalking").as_bool() && mode != MOVE_WALKING { return false }
+    if attack.get_struct_field("bRequiresSwimming").as_bool() && mode != MOVE_SWIMMING { return false }
+    if attack.get_struct_field("bPreventWhenSwimming").as_bool() && mode == MOVE_SWIMMING { return false }
+    if attack.get_struct_field("bAttackStopsMovement").as_bool() && !attack.get_struct_field("bAttackStopsMovementAllowFalling").as_bool() && mode == MOVE_FALLING { return false }
+    if attack.get_struct_field("bPreventWhenDinoCarrying").as_bool() && host_get_prop_opt(host, id, "CarriedCharacter") is .Some(.Object(.Some(_))) { return false }
+    if !ridden { return true }
+    if attack.get_struct_field("bPreventWithRider").as_bool() { return false }
+    if attack.get_struct_field("bRidingOnlyAllowOnGround").as_bool() && mode != MOVE_WALKING { return false }
+    if attack.get_struct_field("bRidingOnlyAllowWhileFlying").as_bool() && mode != MOVE_FLYING { return false }
+    let last = attack.get_struct_field("RiderLastAttackTime").as_f64()
+    last == 0.0 || host.world_time_seconds() > last + attack.get_struct_field("RiderAttackInterval").as_f32().to_f64()
+}
+
 /// Computes UE4 `FRotationMatrix(rot).GetAxes(X, Y, Z)` matching `UKismetMathLibrary::BreakRotIntoAxes`.
 /// @derived ShooterGameServer.pdb UKismetMathLibrary::execBreakRotIntoAxes
 priv fn rot_into_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
@@ -105,16 +156,8 @@ priv fn call_ark_ext_char_thunk(
         "canattack" => {
             let can = match target {
                 .Some(id) => {
-                    let alive = actor_is_alive(host, id)
-                    let conscious = match host.statuses.get_view(id.id) {
-                        .Some(st) => !st.unconscious
-                        .None => true
-                    }
-                    let attacking = match host.memory.get_property(id, "bIsAttacking") catch { VmError.ObjectNotFound { .. } => .None, _ => .None } {
-                        .Bool(b) => b
-                        _ => false
-                    }
-                    alive && conscious && !attacking
+                    let conscious = match host.statuses.get_view(id.id) { .Some(st) => !st.unconscious, .None => true }
+                    actor_is_alive(host, id) && conscious && !flag_of(host, id, "bIsAttacking", false) && attack_is_open(host, id, arg_at(args, 0).as_i32())
                 }
                 .None => false
             }
@@ -240,17 +283,10 @@ priv fn call_ark_ext_char_thunk(
         // --- APrimalCharacter::IsSubmerged(...) -> bool ---
         // @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x4d8870)
         "issubmerged" => {
-            let sub = match target {
-                .Some(id) => {
-                    let swim = match host.movement.get_view(id.id) {
-                        .Some(mv) => mv.movement_mode == MOVE_SWIMMING
-                        .None => false
-                    }
-                    swim || host.get_actor_location(id).z < host.water_level_z
-                }
+            .Some(.Bool(match target {
+                .Some(id) => is_submerged(host, id, arg_at(args, 0).as_bool(), arg_at(args, 1).as_bool())
                 .None => false
-            }
-            .Some(.Bool(sub))
+            }))
         }
 
         // @derived ShooterGameServer.pdb APrimalCharacter::GetImmersionDepth (0x00544ff0), UCharacterMovementComponent::ImmersionDepth (0x024bce20)

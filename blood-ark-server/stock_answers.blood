@@ -73,7 +73,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 }
 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
-priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
+fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])

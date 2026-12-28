@@ -1,0 +1,143 @@
+/// Attacks a script has the last word on: a Manticore stings only from the ground, a Spino claws only what its own rules let
+/// it. ARK asks the attack's state, then the creature, every time it weighs its attacks. The scripts run just before the AI
+/// does, which may not allocate, and leave their answer in `attack_weight`: how much each attack weighs now, nothing when refused.
+namespace blood_ark_server
+
+/// @runs UPrimalAIState::BPCanAttack
+priv const STATE_CAN: str = "BPCanAttack"
+/// @runs APrimalDinoCharacter::BlueprintCanAttack
+priv const CREATURE_CAN: str = "BlueprintCanAttack"
+
+/// @runs UPrimalAIState::BPOverrideAttackWeight
+priv const STATE_WEIGHS: str = "BPOverrideAttackWeight"
+/// @runs APrimalDinoCharacter::BlueprintGetAttackWeight
+priv const CREATURE_WEIGHS: str = "BlueprintGetAttackWeight"
+
+/// An attack of a species that a script may refuse or weigh.
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bUseBlueprintCanAttack, AttackStateTypeClass, AttackWeight; UPrimalAIState bUseBPCanAttack, bUseBPOverrideAttackWeight; APrimalDinoCharacter bUseBPGetAttackWeight
+pub struct AskedAttack {
+    /// Its number in the cooked `AttackInfos`.
+    pub slot: u8
+    /// What it weighs in its Blueprint.
+    pub weight: f32
+    pub asks_creature: bool
+    pub creature_weighs: bool
+    /// The class of its state, when that is asked too.
+    pub state: str
+    pub asks_state: bool
+    pub state_weighs: bool
+}
+
+/// The attacks of a class that ask a script, with every state class they ask loaded.
+fn ServerBpRuntime.asked_attacks(mut rt: ServerBpRuntime, roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<AskedAttack> needs { std.sys.Fs } fails { BpRuntimeError } {
+    let out = Vec.new<AskedAttack>()
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    let creature_weighs = chain_mark(body, "bUseBPGetAttackWeight", false)
+    for i in 0..items.len() {
+        let .Struct { props } = items[i] else { continue }
+        let (asks_creature, weight) = (false, 0.0f32)
+        for j in 0..props.props.len() {
+            let name = body[c].pkg.name(props.props[j].name)
+            if name == "AttackWeight" { weight = cooked_f32(props.props[j].value) ?? 0.0f32 }
+            if name == "bUseBlueprintCanAttack" && props.props[j].tag is .Bool { value } { asks_creature = value != 0u8 }
+        }
+        let package = attack_field(body, i.to_u8(), "AttackStateTypeClass")
+        let asks_state = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPCanAttack") ?? false)
+        let state_weighs = !package.is_empty() && (read_cooked_class_bool(roots, package, "bUseBPOverrideAttackWeight") ?? false)
+        if !asks_creature && !asks_state && !creature_weighs && !state_weighs { continue }
+        let needs_state = asks_state || state_weighs
+        if needs_state { rt.load_class_chain(roots, package)? }
+        out.push(AskedAttack { slot: i.to_u8(), weight, asks_creature, creature_weighs, state: if needs_state { class_name_of(package) } else { "" }, asks_state, state_weighs })
+    }
+    out
+}
+
+/// What the scripts of creature `i` make its attack `slot` weigh against `target`, `distance` away with `offset` of that its
+/// size; nothing when they refuse it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack (0x0064ff80) calls BPCanAttack, BlueprintCanAttack, BPOverrideAttackWeight, BlueprintGetAttackWeight
+fn ArkServer.script_attack_weight(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, attack: AskedAttack, target: u64, distance: f32, offset: f32) -> f32 {
+    srv.place_script_bodies(mut rt)
+    let goal = srv.creature_scripts.bodies[srv.script_body(mut rt, target)].object
+    let at = srv.script_body(mut rt, i)
+    let object = srv.creature_scripts.bodies[at].object
+    let state = if attack.state.is_empty() { object } else { srv.attack_state(mut rt, at, attack) }
+    if attack.asks_state {
+        let args: Vec<blood_ark_bpvm.Value> = [.Float(distance), .Float(offset), .Object(.Some(goal))]
+        if srv.script_refuses(mut rt, state, STATE_CAN, args) { return 0.0f32 }
+    }
+    if attack.asks_creature {
+        let args: Vec<blood_ark_bpvm.Value> = [.Int(attack.slot.to_i32()), .Float(distance), .Float(offset), .Object(.Some(goal))]
+        if srv.script_refuses(mut rt, object, CREATURE_CAN, args) { return 0.0f32 }
+    }
+    let weight = attack.weight
+    if attack.state_weighs {
+        let args: Vec<blood_ark_bpvm.Value> = [.Float(weight), .Float(distance), .Float(offset), .Object(.Some(goal))]
+        weight = srv.script_weighs(mut rt, state, STATE_WEIGHS, args) ?? weight
+    }
+    if attack.creature_weighs {
+        let args: Vec<blood_ark_bpvm.Value> = [.Int(attack.slot.to_i32()), .Float(weight), .Float(distance), .Float(offset), .Object(.Some(goal))]
+        weight = srv.script_weighs(mut rt, object, CREATURE_WEIGHS, args) ?? weight
+    }
+    weight
+}
+
+/// What an event that weighs an attack answered: nothing at all, 0, where no Blueprint has it; `.None` for one that stopped half way.
+priv fn ArkServer.script_weighs(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, event: str, args: Vec<blood_ark_bpvm.Value>) -> Option<f32> {
+    if !rt.has_script(rt.host.memory.get_class_name(object) ?? "", event) { return .Some(0.0f32) }
+    match srv.ask_script(mut rt, object, event, args) { .Some(v) => .Some(v.as_f32()), .None => .None }
+}
+
+/// A yes-or-no event answered no. One no Blueprint has answers no as well; one that stops half way is reported and refuses nothing.
+priv fn ArkServer.script_refuses(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, event: str, args: Vec<blood_ark_bpvm.Value>) -> bool {
+    if !rt.has_script(rt.host.memory.get_class_name(object) ?? "", event) { return true }
+    match srv.ask_script(mut rt, object, event, args) { .Some(.Bool(yes)) => !yes, .Some(_) => true, .None => false }
+}
+
+/// The state object that runs an attack of this body, made the first time it is asked.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents makes AttackStateType, UPrimalAIState Pawn
+priv fn ArkServer.attack_state(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, attack: AskedAttack) -> blood_ark_bpvm.ObjectId {
+    let key = (srv.creature_scripts.bodies[at].object.id << 8u32) | attack.slot.to_u64()
+    if srv.creature_scripts.states.lookup(key) is .Some(state) { return state }
+    let state = rt.host.memory.spawn_object("State_$key", attack.state.clone())
+    let _ = rt.host.memory.try_set_property(state, "Pawn", .Object(.Some(srv.creature_scripts.bodies[at].object)))
+    srv.creature_scripts.states.insert(key, state)
+    state
+}
+
+/// Asks about every attack that could be chosen now, for the creatures that choose one this tick.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack (0x0064ff80)
+fn ArkServer.step_script_attacks(mut srv: ArkServer) {
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let held: Option<ServerBpRuntime> = .None
+    for i in 0..n {
+        let st = srv.gameplay.ai_state[i]
+        if (st != AI_STATE_AGGRO_CHASE && st != AI_STATE_MELEE_ATTACK) || !looks_now(i, srv.tick_count) || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 { continue }
+        if srv.gameplay.picked[i] != 0u8 || srv.gameplay.cast_slot[i] != 0u8 || srv.gameplay.bite[i].attack != 0u8 { continue }
+        let goal = srv.gameplay.target_actor_idx[i]
+        if goal < 0i32 || goal.to_u64() >= n { continue }
+        let asked = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => if kind.attacks.is_empty() { continue } else { kind.attacks.clone() }, .None => continue }
+        let target = goal.to_u64()
+        let away = attack_distance(srv.actors, srv.gameplay, srv.character_shapes, i, target)
+        let offset = if srv.actors.kind[target] != KIND_PLAYER && srv.gameplay.ai[target].cooked { srv.gameplay.ai[target].reach_offset } else { 0.0f32 }
+        let weights = OWN_WEIGHTS
+        for k in 0..srv.gameplay.ai[i].attack_count.to_u64() {
+            let a = srv.gameplay.ai[i].attacks[k]
+            for q in 0..asked.len() {
+                if asked[q].slot != a.slot { continue }
+                // One it cannot reach with yet is asked about when it can.
+                let reachable = srv.gameplay.attack_ready[i][k] <= 0.1f32 && away <= a.range && away >= a.min_range
+                let weight = 0.0f32
+                if reachable {
+                    if held.is_none() { held = std.mem.take(mut srv.creature_scripts.rt) }
+                    let .Some(rt) = std.mem.take(mut held) else { return }
+                    weight = srv.script_attack_weight(mut rt, i, asked[q], target, away + offset, offset)
+                    held = .Some(move rt)
+                }
+                weights[k] = weight
+            }
+        }
+        srv.gameplay.attack_weight[i] = weights
+    }
+    if held.is_some() { srv.creature_scripts.rt = move held }
+}
