@@ -60,6 +60,19 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTrueSkyPlugin.get_active_sequence(this)
             f.give(f.heard.thing(given))
         }
+        "FTrueSkyPlugin::GetAssetIndex" => {
+            let this = FTrueSkyPlugin {  }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let given = FTrueSkyPlugin.get_asset_index(this, arg0, program, mut f.heard)
+            f.give("${given}")
+        }
+        "FTrueSkyPlugin::HasValidSequence" => {
+            let this = FTrueSkyPlugin {  }
+            let program = ArkProgram {}
+            let given = FTrueSkyPlugin.has_valid_sequence(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FTrueSkyPlugin::SetCloudShadowRenderTarget" => {
             let this = FTrueSkyPlugin { cloud_shadow_render_target: f.thing(["this.cloudShadowRenderTarget"]) }
             let arg0 = f.thing(["arg0"])
@@ -72,6 +85,24 @@ priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             FTrueSkyPlugin.set_rendering_enabled(mut this, arg0)
             f.put(["this.RenderingEnabled"], if this.rendering_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAtmospherePrecomputeParameters { density_height: f.f32(["arg0*.DensityHeight"]), decay_height_deprecated: f.f32(["arg0*.DecayHeight_DEPRECATED"]), max_scattering_order: f.number(["arg0*.MaxScatteringOrder"]).to_i32(), transmittance_tex_width: f.number(["arg0*.TransmittanceTexWidth"]).to_i32(), transmittance_tex_height: f.number(["arg0*.TransmittanceTexHeight"]).to_i32(), irradiance_tex_width: f.number(["arg0*.IrradianceTexWidth"]).to_i32(), irradiance_tex_height: f.number(["arg0*.IrradianceTexHeight"]).to_i32(), inscatter_altitude_sample_num: f.number(["arg0*.InscatterAltitudeSampleNum"]).to_i32(), inscatter_mu_num: f.number(["arg0*.InscatterMuNum"]).to_i32(), inscatter_mu_s_num: f.number(["arg0*.InscatterMuSNum"]).to_i32(), inscatter_nu_num: f.number(["arg0*.InscatterNuNum"]).to_i32() }
+            UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.DensityHeight"], f.heard.f32(arg0_at.density_height))
+            f.put(["arg0*.DecayHeight_DEPRECATED"], f.heard.f32(arg0_at.decay_height_deprecated))
+            f.put(["arg0*.MaxScatteringOrder"], "${arg0_at.max_scattering_order}")
+            f.put(["arg0*.TransmittanceTexWidth"], "${arg0_at.transmittance_tex_width}")
+            f.put(["arg0*.TransmittanceTexHeight"], "${arg0_at.transmittance_tex_height}")
+            f.put(["arg0*.IrradianceTexWidth"], "${arg0_at.irradiance_tex_width}")
+            f.put(["arg0*.IrradianceTexHeight"], "${arg0_at.irradiance_tex_height}")
+            f.put(["arg0*.InscatterAltitudeSampleNum"], "${arg0_at.inscatter_altitude_sample_num}")
+            f.put(["arg0*.InscatterMuNum"], "${arg0_at.inscatter_mu_num}")
+            f.put(["arg0*.InscatterMuSNum"], "${arg0_at.inscatter_mu_s_num}")
+            f.put(["arg0*.InscatterNuNum"], "${arg0_at.inscatter_nu_num}")
             f.give("-")
         }
         _ => return false
