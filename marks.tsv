@@ -50,6 +50,8 @@ there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
 there	animation	FAnimSegment::GetLength
 there	animation	FAnimSegment::GetValidPlayRate
 there	animation	FAnimationRuntime::BlendPosesTogether
+there	animation	FAnimationRuntime::ConvertPoseToAdditive
+there	animation	FAnimationRuntime::ConvertPoseToMeshRotation
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
 there	animation	FQuatFloat32NoW::ToQuat
@@ -87,7 +89,14 @@ there	animation	UAnimMontage::HasValidSlotSetup
 there	animation	UAnimMontage::IsValidAdditive
 there	animation	UAnimMontage::IsValidSlot
 there	animation	UAnimMontage::IsWithinPos
+there	animation	UAnimSequence::GetAdditiveBasePose
+exact	animation	UAnimSequence::GetAnimationPose
+there	animation	UAnimSequence::GetBonePose
+there	animation	UAnimSequence::GetBonePose_Additive
+there	animation	UAnimSequence::GetBonePose_AdditiveMeshRotationOnly
 there	animation	UAnimSequence::IsValidAdditive
+there	animation	UAnimSequence::RetargetBoneTransform
+there	animation	UAnimSequence::Serialize
 there	animation	USkeletalMeshComponent::RefreshBoneTransforms
 there	animation	USkeleton::BuildSlotToGroupMap
 there	animation	USkeleton::GetSlotGroupName
@@ -245,11 +254,17 @@ there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
 there	drawing	FGroundClutterRenderData::FMeshLayerResource::GetDynamicMeshElements
 there	drawing	FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements
 exact	drawing	FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced
+there	drawing	FLandscapeComponentSceneProxy::DrawStaticElements
+there	drawing	FLandscapeComponentSceneProxy::GetDynamicMeshElements
+there	drawing	FLandscapeComponentSceneProxy::OnTransformChanged
 there	drawing	FLightFunctionPS::SetParameters
+there	drawing	FMaterial::GetShader
+there	drawing	FMaterialShaderMap::GetMeshShaderMap
 exact	drawing	FMatrix::GetMaximumAxisScale
 there	drawing	FPostProcessMaterialPS::SetParameters
 there	drawing	FPostProcessing::Process
 there	drawing	FProjectedShadowInfo::AddSubjectPrimitive
+there	drawing	FProjectedShadowInfo::RenderDepth
 there	drawing	FProjectedShadowInfo::UpdateShaderDepthBias
 there	drawing	FRCPassPostProcessAmbientOcclusion::Process
 exact	drawing	FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue
@@ -267,17 +282,26 @@ there	drawing	FSceneRenderTargets::Allocate
 there	drawing	FSceneRenderTargets::ReleaseDynamicRHI
 there	drawing	FTranslucencyDrawingPolicyFactory::CopySceneColor
 there	drawing	FTranslucentLightingParameters::Set
+there	drawing	FUniformExpressionSet::CreateUniformBuffer
+there	drawing	FViewInfo::InitRHIResources
 there	drawing	UGroundClutterComponent::CreateSceneProxy
 there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
+there	drawing	ULandscapeComponent::CreateSceneProxy
+there	drawing	UMaterial::AppendReferencedTextures
 there	drawing	UMaterial::GetTexturesInPropertyChain
 there	drawing	UMaterialExpression::GetInputs
 there	drawing	UMaterialExpressionCustom::Compile
+there	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
+there	drawing	UMaterialFunction::AppendReferencedTextures
+there	drawing	UMaterialFunction::GetDependentFunctions
 there	drawing	UMaterialInstance::GetMaterial
+there	drawing	UMaterialInstance::GetMaterialResource
 there	drawing	UMaterialInstance::GetScalarParameterValue
 there	drawing	UMaterialInstance::GetTextureParameterValue
 there	drawing	UMaterialInstance::OverrideBlendableSettings
 there	drawing	UMaterialParameterCollection::CreateBufferStruct
+there	drawing	UMaterialParameterCollectionInstance::GetParameterData
 there	drawing	UMeshComponent::GetMaterial
 there	drawing	USceneComponent::CalcBounds
 there	drawing	USceneComponent::CalcNewComponentToWorld
@@ -425,9 +449,19 @@ there	player	UPrimalInventoryComponent::ServerCraftItem
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
 there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
 there	player	UPrimalItem::GetItemQuantity
+there	reading	FArchiveFileReaderGeneric::Serialize
 there	reading	FColorVertexBuffer::Serialize
+there	reading	FFloatCurve::Serialize
 there	reading	FLandscapeNoiseTexture::InitRHI
+there	reading	FLandscapeVertexBuffer::InitRHI
 there	reading	FLocalVertexFactory::InitRHI
+there	reading	FMaterial::SerializeInlineShaderMap
+there	reading	FMaterialCompilationOutput::Serialize
+there	reading	FMaterialShader::Serialize
+there	reading	FMaterialShaderMap::Serialize
+there	reading	FMaterialShaderMapId::Serialize
+there	reading	FMaterialUniformExpressionTexture::Serialize
+there	reading	FMaterialUniformExpressionTextureParameter::Serialize
 there	reading	FPackageName::DoesPackageExist
 there	reading	FPackageName::ExportTextPathToObjectPath
 there	reading	FPackageName::FilenameToLongPackageName
@@ -437,17 +471,23 @@ there	reading	FPackageName::IsValidLongPackageName
 there	reading	FPackageName::LongPackageNameToFilename
 there	reading	FPackageName::RegisterMountPoint
 there	reading	FPackageName::SearchForPackageOnDisk
+there	reading	FPaths::GameSeekFreeContentDir
 there	reading	FPositionVertexBuffer::Serialize
 there	reading	FPropertyTag::SerializeTaggedProperty
 there	reading	FRandomClutterTexture::InitRHI
 there	reading	FRawStaticIndexBuffer::Serialize
 there	reading	FRichCurveKey::Serialize
+there	reading	FShaderResource::Serialize
+there	reading	FShaderUniformBufferParameter::Serialize
 there	reading	FSkeletalMeshResource::Serialize
 there	reading	FStaticMeshLODResources::Serialize
 there	reading	FStaticMeshRenderData::Serialize
 there	reading	FStaticMeshVertexBuffer::Serialize
+there	reading	FTexture2DMipMap::Serialize
+there	reading	FTexture2DResource::GetData
 there	reading	FTexture2DResource::InitRHI
 there	reading	FUniformExpressionSet::Serialize
+there	reading	FUntypedBulkData::Serialize
 there	reading	UArrayProperty::SerializeItem
 there	reading	UEngine::LoadMap
 there	reading	UFont::GenerateRenderData
@@ -456,6 +496,7 @@ there	reading	UFont::GetMaxCharHeight
 there	reading	UFont::Serialize
 there	reading	UHierarchicalInstancedStaticMeshComponent::Serialize
 there	reading	UInstancedStaticMeshComponent::Serialize
+there	reading	ULandscapeComponent::Serialize
 there	reading	ULinkerLoad::CreateImport
 there	reading	ULinkerLoad::CreateLoader
 there	reading	ULinkerLoad::Preload
@@ -465,6 +506,7 @@ there	reading	UObjectProperty::SerializeItem
 there	reading	UReflectionCaptureComponent::Serialize
 there	reading	UReflectionCaptureData::Serialize
 there	reading	USkeletalMesh::Serialize
+there	reading	USkeleton::Serialize
 there	reading	USkyLightData::Serialize
 there	reading	UStaticMesh::Serialize
 there	reading	UStruct::SerializeTaggedProperties
@@ -542,6 +584,7 @@ there	shader	FShadowProjectionVS (ShadowProjectionVertexShader Main)
 there	shader	FSlateElementVS (SlateVertexShader Main)
 there	shader	FTiledDeferredLightingCS0 (TiledDeferredLightShaders TiledDeferredLightingMain)
 there	shader	FWriteToSliceVS (TranslucentLightingShaders WriteToSliceMainVS)
+there	shader	TBasePassPSFNoLightMapPolicy (BasePassPixelShader Main)
 there	shader	TBasePassPSFNoLightMapPolicySkylight (BasePassPixelShader Main)
 there	shader	TBasePassVSFNoLightMapPolicy (BasePassVertexShader Main)
 there	shader	TDeferredLightPSfalsefalsefalsefalsefalse (DeferredLightPixelShaders DirectionalPixelMain)
@@ -551,12 +594,14 @@ there	shader	TDownsampleLightShaftsPixelShaderLightType_Directionalfalse (LightS
 there	shader	TDynamicSkyLightDiffusePS<false> (SkyLighting SkyLightDiffusePS)
 there	shader	THZBBuildPS<0> (HZBOcclusion HZBBuildPS)
 there	shader	TReflectionEnvironmentTiledDeferredCS000 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
+there	shader	TShadowDepthVSVertexShadowDepth_OutputDepthtrue (ShadowDepthVertexShader Main)
 there	shader	TSlateElementPSBorderfalsetruefalsefalse (SlateElementPixelShader Main)
 there	shader	TSlateElementPSDefaultfalsetruefalsefalse (SlateElementPixelShader Main)
 there	shader	TSlateElementPSDistanceFieldFontfalsetruetruefalse (SlateElementPixelShader Main)
 there	shader	TSlateElementPSFontfalsetruefalsefalse (SlateElementPixelShader Main)
 there	shader	TSlateMaterialShaderPSDefaultfalse (SlateElementPixelShader Main)
 there	shared	AActor::ExecuteConstruction
+there	shared	ALandscapeProxy::LandscapeActorToWorld
 there	shared	APlayerController::ClientMessage
 there	shared	APrimalCharacter::GetCurrentStatusValue
 there	shared	APrimalCharacter::GetMaxStatusValue
@@ -589,6 +634,7 @@ there	shared	FReflectionCaptureFullHDRDerivedData::GetUncompressedData
 exact	shared	FRichCurve::Eval
 exact	shared	FRotator::Quaternion
 exact	shared	FRotator::Vector
+there	shared	FShader::SerializeBase
 there	shared	FSlateFontMeasure::GetMaxCharacterHeight
 there	shared	FText::AsNumber
 there	shared	FWordWrapper::ProcessLine
@@ -600,6 +646,7 @@ there	shared	SScrollBar::ShouldBeVisible
 there	shared	SScrollBox::Construct
 there	shared	SScrollBox::ConstructScrollBar
 there	shared	SWidget::CacheDesiredSize
+there	shared	TShaderMap<FGlobalShaderType>::SerializeInline
 there	shared	UAnimSequenceBase::GetAnimNotifies
 there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
 there	shared	UBorderSlot::BuildSlot
@@ -829,10 +876,11 @@ there	widget	UWidget::SetVisible
 there	widget	UWidget::UpdateRenderTransform
 there	widget	UWidgetBlueprintGeneratedClass::InitializeWidget
 there	widget	UWidgetTree::FindWidget
-16287 there	material	of the content
+16307 there	material	of the content
 12504 there	mesh	of the content
 1 there	moving picture	of the content
+10400 exact	moving picture	proven of the content
 5549 exact	sound	proven of the content
-15045 partly	moving picture	partly proven of the content
+4645 partly	moving picture	partly proven of the content
 1899 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
