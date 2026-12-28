@@ -52,6 +52,7 @@ pub enum StockStructKind {
     DinoAncestorsEntry
     LinearColor
     ItemCraftQueueEntry
+    HitMarkerSettings
     InterpGroupActorInfo
     EngramEntryOverride
     InventoryComponentAppend
@@ -217,6 +218,15 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Float)
             f.push(.UInt32)
             f.push(.UInt32)
+        }
+        .HitMarkerSettings => {
+            // Its two flags, colour, seconds drawn, scale and sound.
+            f.push(.Bool)
+            f.push(.Bool)
+            f.push(.Struct { kind: .LinearColor })
+            f.push(.Float)
+            f.push(.Vector2D)
+            f.push(.Object)
         }
         .ItemCraftQueueEntry => {
             f.push(.Struct { kind: .ItemNetId })
