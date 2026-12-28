@@ -198,53 +198,780 @@ there	answering	APrimalWeaponBow::Tick
 there	answering	AShooterCharacter::TryMultiUse
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
 there	answering	UPrimalCharacterStatusComponent::InitializeComponent
-there	call it answers	APlayerController::ClientMessage
-there	call it answers	APlayerController::ClientRestart
-there	call it answers	APlayerController::ClientSetViewTarget
-there	call it answers	AShooterCharacter::ClientNotifyTribeRequest
-there	call it answers	AShooterCharacter::ClientPlayHarvestAnim
-there	call it answers	AShooterPlayerController::ClientAddActorItem
-there	call it answers	AShooterPlayerController::ClientChatMessage
-there	call it answers	AShooterPlayerController::ClientDoMultiUse
-there	call it answers	AShooterPlayerController::ClientFinishedReceivingActorItems
-there	call it answers	AShooterPlayerController::ClientNotifyUnlockedEngram
-there	call it answers	AShooterPlayerController::ClientRemoveActorItem
-there	call it answers	AShooterPlayerController::ClientRunLocalConsoleCommand
-there	call it answers	AShooterPlayerController::ClientStartReceivingActorItems
-there	call it answers	AShooterPlayerController::ClientUpdateItemQuantity
-there	call it answers	UCharacterMovementComponent::ClientAckGoodMove
-there	call it answers	UCharacterMovementComponent::ClientAdjustPosition
-there	call it sends	ABasePlayerController::ServerCheat
-there	call it sends	APrimalCharacter::ServerCallFollow
-there	call it sends	APrimalCharacter::ServerCallFollowOne
-there	call it sends	APrimalCharacter::ServerCallNeutral
-there	call it sends	APrimalCharacter::ServerCallPassive
-there	call it sends	APrimalCharacter::ServerCallStay
-there	call it sends	APrimalDinoCharacter::ServerClearRider
-there	call it sends	APrimalWeaponBow::ServerSetPullString
-there	call it sends	AShooterPlayerController::CheckCheatsPassword
-there	call it sends	AShooterPlayerController::ServerActorCloseRemoteInventory
-there	call it sends	AShooterPlayerController::ServerActorViewRemoteInventory
-there	call it sends	AShooterPlayerController::ServerCraftItem
-there	call it sends	AShooterPlayerController::ServerDropFromRemoteInventory
-there	call it sends	AShooterPlayerController::ServerEquipPawnItem
-there	call it sends	AShooterPlayerController::ServerMultiUse
-there	call it sends	AShooterPlayerController::ServerRequestActorItems
-there	call it sends	AShooterPlayerController::ServerRequestInventoryUseItem
-there	call it sends	AShooterPlayerController::ServerRequestLevelUp
-there	call it sends	AShooterPlayerController::ServerRequestPlaceStructure
-there	call it sends	AShooterPlayerController::ServerRequestRespawnAtPoint
-there	call it sends	AShooterPlayerController::ServerSendChatMessage
-there	call it sends	AShooterPlayerController::ServerStartWeaponAltFire
-there	call it sends	AShooterPlayerController::ServerStartWeaponFire
-there	call it sends	AShooterPlayerController::ServerTransferFromRemoteInventory
-there	call it sends	AShooterPlayerController::ServerTransferToRemoteInventory
-there	call it sends	AShooterPlayerState::ServerRequestApplyEngramPoints
-there	call it sends	AShooterPlayerState::ServerRequestCreateNewTribe
-there	call it sends	AShooterWeapon_Projectile::ServerFireProjectile
-there	call it sends	AShooterWeapon_Projectile::ServerFireProjectileEx
-there	call it sends	UCharacterMovementComponent::ServerMove
-there	call it sends	UPrimalInventoryComponent::ServerSplitItemStack
+partly	call it answers	AActor::ActorPlaySound
+partly	call it answers	AActor::ActorPlaySoundUnreliable
+partly	call it answers	AActor::NetAttachRootComponentTo
+partly	call it answers	AActor::NetDetachRootComponentFromAny
+partly	call it answers	AActor::PropertyServerToClients
+partly	call it answers	ABasePlayerController::ClientEndOnlineGame
+partly	call it answers	ABasePlayerController::ClientGameStarted
+partly	call it answers	ABasePlayerController::ClientSendRoundEndEvent
+partly	call it answers	ABasePlayerController::ClientSetSpectatorCamera
+partly	call it answers	ABasePlayerController::ClientStartOnlineGame
+partly	call it answers	ACharacter::ClientCheatFly
+partly	call it answers	ACharacter::ClientCheatGhost
+partly	call it answers	ACharacter::ClientCheatWalk
+partly	call it answers	ACharacter::NetTeleportSucceeded
+partly	call it answers	AController::ClientSetLocation
+partly	call it answers	AController::ClientSetRotation
+partly	call it answers	ADroppedItemEgg::NetSpawnDinoEmitter
+partly	call it answers	AHazardTrigger::ClientActivation
+partly	call it answers	AHazardTrigger_Slide::SpawnProjectile
+partly	call it answers	AHazardTrigger_Slide::SpawnWarningFX
+partly	call it answers	AMissionDispatcher::MultiActivateMissionActors
+partly	call it answers	AMissionDispatcher::MultiDeactivateMissionActors
+partly	call it answers	AMissionDispatcher::MultiSetParticleSystemActive
+partly	call it answers	AMissionType::MultiMissionPhaseEnded
+partly	call it answers	AMissionType::MultiMissionPhaseStarted
+partly	call it answers	AMissionType::MultiMissionStateChange
+partly	call it answers	AMissionType::MultiResetMissionTimer
+partly	call it answers	AMissionType::SendMissionAlertToAllPlayers
+partly	call it answers	AMissionType::SendMissionAlertToPlayer
+partly	call it answers	AMissionType::SetMissionMusic
+partly	call it answers	AMissionType_ModularMissionBase::MultiActivateWarmerColderHUD
+partly	call it answers	AMissionType_ModularMissionBase::MultiDeactivateWarmerColderHUD
+partly	call it answers	AMissionType_ModularMissionBase::MultiFireProjectiles
+partly	call it answers	AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic
+partly	call it answers	AOnlineBeaconClient::ClientOnConnected
+partly	call it answers	APartyBeaconClient::ClientReservationResponse
+partly	call it answers	APlayerController::ClientAddTextureStreamingLoc
+partly	call it answers	APlayerController::ClientCancelPendingMapChange
+partly	call it answers	APlayerController::ClientCapBandwidth
+partly	call it answers	APlayerController::ClientClearCameraLensEffects
+partly	call it answers	APlayerController::ClientCommitMapChange
+partly	call it answers	APlayerController::ClientEnableNetworkVoice
+partly	call it answers	APlayerController::ClientFlushLevelStreaming
+partly	call it answers	APlayerController::ClientForceGarbageCollection
+partly	call it answers	APlayerController::ClientGameEnded
+partly	call it answers	APlayerController::ClientGotoState
+partly	call it answers	APlayerController::ClientIgnoreLookInput
+partly	call it answers	APlayerController::ClientIgnoreMoveInput
+partly	call it answers	APlayerController::ClientMessage
+partly	call it answers	APlayerController::ClientMutePlayer
+partly	call it answers	APlayerController::ClientNetGUIDActorDeletion
+partly	call it answers	APlayerController::ClientNotifyReconnected
+partly	call it answers	APlayerController::ClientNotifyRespawned
+partly	call it answers	APlayerController::ClientPlayCameraAnim
+partly	call it answers	APlayerController::ClientPlayCameraShake
+partly	call it answers	APlayerController::ClientPlayForceFeedback
+partly	call it answers	APlayerController::ClientPlaySound
+partly	call it answers	APlayerController::ClientPlaySoundAtLocation
+partly	call it answers	APlayerController::ClientPrepareMapChange
+partly	call it answers	APlayerController::ClientPrestreamTextures
+partly	call it answers	APlayerController::ClientProcessNetExecCommand
+partly	call it answers	APlayerController::ClientProcessNetExecCommandBP
+partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliable
+partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableBP
+partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
+partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP
+partly	call it answers	APlayerController::ClientReceiveLocalizedMessage
+partly	call it answers	APlayerController::ClientRepObjRef
+partly	call it answers	APlayerController::ClientReset
+partly	call it answers	APlayerController::ClientRestart
+partly	call it answers	APlayerController::ClientRetryClientRestart
+partly	call it answers	APlayerController::ClientReturnToMainMenu
+partly	call it answers	APlayerController::ClientSetBlockOnAsyncLoading
+partly	call it answers	APlayerController::ClientSetCameraFade
+partly	call it answers	APlayerController::ClientSetCameraMode
+partly	call it answers	APlayerController::ClientSetCinematicMode
+partly	call it answers	APlayerController::ClientSetForceMipLevelsToBeResident
+partly	call it answers	APlayerController::ClientSetHUD
+partly	call it answers	APlayerController::ClientSetViewTarget
+partly	call it answers	APlayerController::ClientSpawnCameraLensEffect
+partly	call it answers	APlayerController::ClientStopCameraAnim
+partly	call it answers	APlayerController::ClientStopCameraShake
+partly	call it answers	APlayerController::ClientStopForceFeedback
+partly	call it answers	APlayerController::ClientTeamMessage
+partly	call it answers	APlayerController::ClientTeleportSucceeded
+partly	call it answers	APlayerController::ClientTravelInternal
+partly	call it answers	APlayerController::ClientUnmutePlayer
+partly	call it answers	APlayerController::ClientUpdateLevelStreamingStatus
+partly	call it answers	APlayerController::ClientVoiceHandshakeComplete
+partly	call it answers	APlayerController::ClientWasKicked
+partly	call it answers	APlayerController::CopyStringToClipboard
+partly	call it answers	APlayerController::NetSpawnActorAtLocation
+partly	call it answers	APrimalBuff::ClientReceiveRelatedMissionData
+partly	call it answers	APrimalBuff::Multi_SyncBuffLifetime
+partly	call it answers	APrimalBuff::NetDeactivate
+partly	call it answers	APrimalBuff::NetResetBuffStart
+partly	call it answers	APrimalBuff_Companion::ClientAllowVRTeleport
+partly	call it answers	APrimalBuff_Companion::ClientOutputAsyncLoadedFiles
+partly	call it answers	APrimalBuff_Companion::ClientToggleForceMonologue
+partly	call it answers	APrimalBuff_Companion::Client_AddCompanionReaction
+partly	call it answers	APrimalBuff_Companion::SetCompaionHiddenSetting
+partly	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLength
+partly	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLengths
+partly	call it answers	APrimalBuff_MissionData::ClientLoadMissionLevels
+partly	call it answers	APrimalBuff_MissionData::ClientMissionEligibilityResponse
+partly	call it answers	APrimalBuff_MissionData::ClientMissionEvent
+partly	call it answers	APrimalBuff_MissionData::ClientSendMissionAlert
+partly	call it answers	APrimalBuff_MissionData::ClientSendMissionNotification
+partly	call it answers	APrimalBuff_MissionData::ClientSpawnEmitter
+partly	call it answers	APrimalBuff_MissionData::ClientUnloadMissionLevels
+partly	call it answers	APrimalBuff_MissionData::MultiClearParticleIndicator
+partly	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Bool
+partly	call it answers	APrimalBuff_MissionData::MultiUpdateMissionData_Int
+partly	call it answers	APrimalCharacter::ClientDidPoop
+partly	call it answers	APrimalCharacter::ClientEndRagdollUpdate
+partly	call it answers	APrimalCharacter::ClientFailedPoop
+partly	call it answers	APrimalCharacter::ClientNotifyLevelUp
+partly	call it answers	APrimalCharacter::ClientOrderedAttackTarget
+partly	call it answers	APrimalCharacter::ClientOrderedMoveTo
+partly	call it answers	APrimalCharacter::ClientPlayAnimation
+partly	call it answers	APrimalCharacter::ClientRagdollUpdate
+partly	call it answers	APrimalCharacter::ClientStopAnimation
+partly	call it answers	APrimalCharacter::ClientSyncAnimation
+partly	call it answers	APrimalCharacter::DeathHarvestingFadeOut
+partly	call it answers	APrimalCharacter::DidTeleport
+partly	call it answers	APrimalCharacter::LocalUnpossessed
+partly	call it answers	APrimalCharacter::NetAddCharacterMovementImpulse
+partly	call it answers	APrimalCharacter::NetDidLand
+partly	call it answers	APrimalCharacter::NetForceUpdateAimedCharacters
+partly	call it answers	APrimalCharacter::NetOnJumped
+partly	call it answers	APrimalCharacter::NetPlaySoundOnCharacter
+partly	call it answers	APrimalCharacter::NetSetCharacterMovementVelocity
+partly	call it answers	APrimalCharacter::NetSetMovementModeSimulatedInternal
+partly	call it answers	APrimalCharacter::NetStopAllAnimMontage
+partly	call it answers	APrimalCharacter::NetUpdateTribeName
+partly	call it answers	APrimalCharacter::OnBeginDrag
+partly	call it answers	APrimalCharacter::OnEndDrag
+partly	call it answers	APrimalCharacter::PlayDyingGeneric
+partly	call it answers	APrimalCharacter::PlayDyingPoint
+partly	call it answers	APrimalCharacter::PlayDyingRadial
+partly	call it answers	APrimalCharacter::PlayHitEffectGeneric
+partly	call it answers	APrimalCharacter::PlayHitEffectPoint
+partly	call it answers	APrimalCharacter::PlayHitEffectRadial
+partly	call it answers	APrimalDinoCharacter::AddedImprintingQuality
+partly	call it answers	APrimalDinoCharacter::ClientInterruptLanding
+partly	call it answers	APrimalDinoCharacter::ClientShouldNotifyLanded
+partly	call it answers	APrimalDinoCharacter::ClientStartLanding
+partly	call it answers	APrimalDinoCharacter::CopySettingsToOtherDino
+partly	call it answers	APrimalDinoCharacter::DinoFireProjectileEx
+partly	call it answers	APrimalDinoCharacter::DoNeuter
+partly	call it answers	APrimalDinoCharacter::FedWakingTameDino
+partly	call it answers	APrimalDinoCharacter::FireMultipleProjectiles
+partly	call it answers	APrimalDinoCharacter::FireMultipleProjectilesEx
+partly	call it answers	APrimalDinoCharacter::FireProjectile
+partly	call it answers	APrimalDinoCharacter::ForceUpdateColorSets
+partly	call it answers	APrimalDinoCharacter::Multi_OnCryo
+partly	call it answers	APrimalDinoCharacter::MulticastSetMovementSpeedVariables
+partly	call it answers	APrimalDinoCharacter::MulticastUpdateAllColorSets
+partly	call it answers	APrimalDinoCharacter::NetUpdateDinoNameStrings
+partly	call it answers	APrimalDinoCharacter::NetUpdateDinoOwnerData
+partly	call it answers	APrimalDinoCharacter::NotifyClientsEmbryoTerminated
+partly	call it answers	APrimalDinoCharacter::PlayHardEndChargingShake
+partly	call it answers	APrimalDinoCharacter::ServerToClientsPlayAttackAnimation
+partly	call it answers	APrimalDinoCharacter::UpdateBabyCuddling
+partly	call it answers	APrimalDinoCharacter::UpdateImprintingDetails
+partly	call it answers	APrimalDinoCharacter::UpdateImprintingQuality
+partly	call it answers	APrimalDinoCharacter::UpdateTribeGroupRanks
+partly	call it answers	APrimalShip::MulticastBeginDeathSink
+partly	call it answers	APrimalShip::Multicast_ChangeLightColor
+partly	call it answers	APrimalShip::Multicast_SpawnAudioAtLocation
+partly	call it answers	APrimalShip::Multicast_SpawnAudioAttached
+partly	call it answers	APrimalShip::Multicast_SpawnVFX
+partly	call it answers	APrimalShip::Multicast_StopAllAudioWithCrossfade
+partly	call it answers	APrimalStructure::BPNetRefreshStructureColors
+partly	call it answers	APrimalStructure::ClearCustomColors
+partly	call it answers	APrimalStructure::ClientUpdateLinkedStructures
+partly	call it answers	APrimalStructure::MultiAddStructuresPlacedOnFloor
+partly	call it answers	APrimalStructure::MultiRefreshVariantSettings
+partly	call it answers	APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime
+partly	call it answers	APrimalStructure::NetDoSpawnEffects
+partly	call it answers	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors
+partly	call it answers	APrimalStructure::NetSetIgnoreDestructionEffects
+partly	call it answers	APrimalStructure::NetSpawnCoreStructureDeathActor
+partly	call it answers	APrimalStructure::NetUpdateOriginalOwnerNameAndID
+partly	call it answers	APrimalStructure::NetUpdateTeamAndOwnerName
+partly	call it answers	APrimalStructure::SetEnabledPrimarySnappedStructureParent
+partly	call it answers	APrimalStructure::UpdateTribeGroupStructureRank
+partly	call it answers	APrimalStructureBearTrap::NetGotoTrapState
+partly	call it answers	APrimalStructureDoor::NetGotoDoorState
+partly	call it answers	APrimalStructureElevatorTrack::ClientHasPlatform
+partly	call it answers	APrimalStructureExplosive::NetIgnoreDestructionEvents
+partly	call it answers	APrimalStructureExplosiveTransGPS::NetSetLocation
+partly	call it answers	APrimalStructureItemContainer::NetSetContainerActive
+partly	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
+partly	call it answers	APrimalStructureItemContainer::NetUpdateBoxName
+partly	call it answers	APrimalStructureItemContainer::NetUpdateLocation
+partly	call it answers	APrimalStructureItemContainer::UpdateTribeGroupInventoryRank
+partly	call it answers	APrimalStructureTripwire::DisconnectMe
+partly	call it answers	APrimalStructureTripwire::NetUpdateBoxName
+partly	call it answers	APrimalStructureTurret::ClientsFireProjectile
+partly	call it answers	APrimalStructureTurretBallista::ClientsFireProjectile
+partly	call it answers	APrimalStructureTurretBallista::ClientsPlayFireAnim
+partly	call it answers	APrimalStructureUnderwaterBase::MultiSetPortholeStates
+partly	call it answers	APrimalStructureUnderwaterBase::SetPortholeLocked
+partly	call it answers	APrimalStructureUnderwaterBase::SetPortholeState
+partly	call it answers	APrimalStructureUnderwaterBase::UpdateCurrentPinCodes
+partly	call it answers	APrimalTargetableActor::NetUpdatedHealth
+partly	call it answers	APrimalTargetableActor::PlayDyingGeneric
+partly	call it answers	APrimalTargetableActor::PlayDyingPoint
+partly	call it answers	APrimalTargetableActor::PlayDyingRadial
+partly	call it answers	APrimalTargetableActor::PlayHitEffectGeneric
+partly	call it answers	APrimalTargetableActor::PlayHitEffectPoint
+partly	call it answers	APrimalTargetableActor::PlayHitEffectRadial
+partly	call it answers	APrimalWeaponElectronicBinoculars::ClientSetActivateNightVision
+partly	call it answers	APrimalWheeledVehicleCharacter::NetHonk
+partly	call it answers	AShooterCharacter::AttachToLadder
+partly	call it answers	AShooterCharacter::ClientClearTribeRequest
+partly	call it answers	AShooterCharacter::ClientInviteToAlliance
+partly	call it answers	AShooterCharacter::ClientNetEndClimbingLadder
+partly	call it answers	AShooterCharacter::ClientNotifyTribeRequest
+partly	call it answers	AShooterCharacter::ClientPlayHarvestAnim
+partly	call it answers	AShooterCharacter::ClientReceiveNextWeaponID
+partly	call it answers	AShooterCharacter::ClientSetExpectedBase
+partly	call it answers	AShooterCharacter::ClientUpdateTranspondersInfo
+partly	call it answers	AShooterCharacter::ClientsSpawnHexagonVFX
+partly	call it answers	AShooterCharacter::DetachFromLadder
+partly	call it answers	AShooterCharacter::DetachGrapHookCable
+partly	call it answers	AShooterCharacter::GameStateHandleEvent
+partly	call it answers	AShooterCharacter::NetSetFacialHairPercent
+partly	call it answers	AShooterCharacter::NetSetHeadHairPercent
+partly	call it answers	AShooterCharacter::NetSetOverrideFacialHairColor
+partly	call it answers	AShooterCharacter::NetSetOverrideHeadHairColor
+partly	call it answers	AShooterCharacter::NetSimulatedForceUpdateAimedActors
+partly	call it answers	AShooterCharacter::RenamePlayer
+partly	call it answers	AShooterCharacter::ServerToClientsPlayFireBallistaAnimation
+partly	call it answers	AShooterCharacter::SyncGrapHookDistance
+partly	call it answers	AShooterGameState::Multi_SpawnCosmeticActor
+partly	call it answers	AShooterGameState::NetUpdateOfflinePvPExpiringTeams
+partly	call it answers	AShooterGameState::NetUpdateOfflinePvPLiveTeams
+partly	call it answers	AShooterPlayerController::ClientAddActorItem
+partly	call it answers	AShooterPlayerController::ClientAddActorItemToFolder
+partly	call it answers	AShooterPlayerController::ClientAddFloatingDamageText
+partly	call it answers	AShooterPlayerController::ClientAddFloatingText
+partly	call it answers	AShooterPlayerController::ClientAddFolderToInventoryComponent
+partly	call it answers	AShooterPlayerController::ClientAddItemToArk
+partly	call it answers	AShooterPlayerController::ClientChatMessage
+partly	call it answers	AShooterPlayerController::ClientCollectedAchievementItem
+partly	call it answers	AShooterPlayerController::ClientDataSetRPC
+partly	call it answers	AShooterPlayerController::ClientDisplayNotificationDialog
+partly	call it answers	AShooterPlayerController::ClientDoMultiUse
+partly	call it answers	AShooterPlayerController::ClientDownloadDinoRequestFinished
+partly	call it answers	AShooterPlayerController::ClientDownloadPlayerCharacterRequestFinished
+partly	call it answers	AShooterPlayerController::ClientDrawBrushComponentInGame
+partly	call it answers	AShooterPlayerController::ClientDrawUndermeshSphere
+partly	call it answers	AShooterPlayerController::ClientEndReceivingTribeLog
+partly	call it answers	AShooterPlayerController::ClientFailedRemoveSaddle
+partly	call it answers	AShooterPlayerController::ClientFailedToAddItemFromArkInventory
+partly	call it answers	AShooterPlayerController::ClientFinishedLoadArkItems
+partly	call it answers	AShooterPlayerController::ClientFinishedReceivingActorItems
+partly	call it answers	AShooterPlayerController::ClientGetMessageOfTheDay
+partly	call it answers	AShooterPlayerController::ClientHUDNotificationTypeParams
+partly	call it answers	AShooterPlayerController::ClientInsertActorItem
+partly	call it answers	AShooterPlayerController::ClientJoinVivoxChannel
+partly	call it answers	AShooterPlayerController::ClientLoadArkItems
+partly	call it answers	AShooterPlayerController::ClientLoginToVivox
+partly	call it answers	AShooterPlayerController::ClientNotifyAdmin
+partly	call it answers	AShooterPlayerController::ClientNotifyCantHarvest
+partly	call it answers	AShooterPlayerController::ClientNotifyCantHitHarvest
+partly	call it answers	AShooterPlayerController::ClientNotifyDefeatedDino
+partly	call it answers	AShooterPlayerController::ClientNotifyDinoDeath
+partly	call it answers	AShooterPlayerController::ClientNotifyDinoKill
+partly	call it answers	AShooterPlayerController::ClientNotifyEditText
+partly	call it answers	AShooterPlayerController::ClientNotifyHitHarvest
+partly	call it answers	AShooterPlayerController::ClientNotifyLevelUp
+partly	call it answers	AShooterPlayerController::ClientNotifyListenServerOutOfRange
+partly	call it answers	AShooterPlayerController::ClientNotifyMessageOfTheDay
+partly	call it answers	AShooterPlayerController::ClientNotifyPaintFinished
+partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeath
+partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeathReason
+partly	call it answers	AShooterPlayerController::ClientNotifyPlayerKill
+partly	call it answers	AShooterPlayerController::ClientNotifyRemotePlayerDeath
+partly	call it answers	AShooterPlayerController::ClientNotifySummonedDino
+partly	call it answers	AShooterPlayerController::ClientNotifyTamedDino
+partly	call it answers	AShooterPlayerController::ClientNotifyTorpidityIncrease
+partly	call it answers	AShooterPlayerController::ClientNotifyTribeXP
+partly	call it answers	AShooterPlayerController::ClientNotifyUnlockHairStyleOrEmote
+partly	call it answers	AShooterPlayerController::ClientNotifyUnlockedAllExplorerNotes
+partly	call it answers	AShooterPlayerController::ClientNotifyUnlockedEngram
+partly	call it answers	AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory
+partly	call it answers	AShooterPlayerController::ClientOnCurrentCharacterAndItemsUploaded
+partly	call it answers	AShooterPlayerController::ClientOnDropAllNotReadyForUploadItemsFinished
+partly	call it answers	AShooterPlayerController::ClientOnEndDownloadTransferredPlayerCharacter
+partly	call it answers	AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter
+partly	call it answers	AShooterPlayerController::ClientPermaAttachConfirmationDialog
+partly	call it answers	AShooterPlayerController::ClientPlayLocalSound
+partly	call it answers	AShooterPlayerController::ClientPlayerIsValidToDownload
+partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandBP
+partly	call it answers	AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP
+partly	call it answers	AShooterPlayerController::ClientReceiveActiveMissionTags
+partly	call it answers	AShooterPlayerController::ClientReceiveDinoAncestors
+partly	call it answers	AShooterPlayerController::ClientReceiveDinoCharStats
+partly	call it answers	AShooterPlayerController::ClientReceiveMyTribeOnlineList
+partly	call it answers	AShooterPlayerController::ClientReceiveOriginalHairColor
+partly	call it answers	AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor
+partly	call it answers	AShooterPlayerController::ClientReceiveTamingInfoList
+partly	call it answers	AShooterPlayerController::ClientReceiveTribeLog
+partly	call it answers	AShooterPlayerController::ClientRefreshSteamInventoryFinished
+partly	call it answers	AShooterPlayerController::ClientRemoveActorItem
+partly	call it answers	AShooterPlayerController::ClientRemoveItemFromArk
+partly	call it answers	AShooterPlayerController::ClientRemoveItemFromSteamInventory
+partly	call it answers	AShooterPlayerController::ClientRequestSpectatorLocationAndRotation
+partly	call it answers	AShooterPlayerController::ClientResetRespawningFlag
+partly	call it answers	AShooterPlayerController::ClientRunLocalConsoleCommand
+partly	call it answers	AShooterPlayerController::ClientSendArkDataPayload
+partly	call it answers	AShooterPlayerController::ClientSendArkDataPayloadBegin
+partly	call it answers	AShooterPlayerController::ClientSendArkDataPayloadEnd
+partly	call it answers	AShooterPlayerController::ClientSendFolderData
+partly	call it answers	AShooterPlayerController::ClientServerChatDirectMessage
+partly	call it answers	AShooterPlayerController::ClientServerChatMessage
+partly	call it answers	AShooterPlayerController::ClientServerNotification
+partly	call it answers	AShooterPlayerController::ClientServerNotificationSingle
+partly	call it answers	AShooterPlayerController::ClientServerSOTFNotification
+partly	call it answers	AShooterPlayerController::ClientServerSOTFNotificationCustom
+partly	call it answers	AShooterPlayerController::ClientSetArkTributeLimits
+partly	call it answers	AShooterPlayerController::ClientSetControlRotation
+partly	call it answers	AShooterPlayerController::ClientSetHUDAndInitUIScenes
+partly	call it answers	AShooterPlayerController::ClientSetPersonalDinoTameCount
+partly	call it answers	AShooterPlayerController::ClientSetSpectatorLocation
+partly	call it answers	AShooterPlayerController::ClientShowCharacterCreationUI
+partly	call it answers	AShooterPlayerController::ClientShowLeaderboard
+partly	call it answers	AShooterPlayerController::ClientShowPaintingUI
+partly	call it answers	AShooterPlayerController::ClientShowSpawnUI
+partly	call it answers	AShooterPlayerController::ClientShowSpawnUIForTransferringPlayer
+partly	call it answers	AShooterPlayerController::ClientShowTransferredPlayerConfirmationDialog
+partly	call it answers	AShooterPlayerController::ClientStartReceivingActorItems
+partly	call it answers	AShooterPlayerController::ClientStartReceivingTribeLog
+partly	call it answers	AShooterPlayerController::ClientStartSurfaceCameraForPassenger
+partly	call it answers	AShooterPlayerController::ClientStopLocalSound
+partly	call it answers	AShooterPlayerController::ClientSwapActorItems
+partly	call it answers	AShooterPlayerController::ClientTeleportSpectator
+partly	call it answers	AShooterPlayerController::ClientUnlockAchievement
+partly	call it answers	AShooterPlayerController::ClientUnlockExplorerNote
+partly	call it answers	AShooterPlayerController::ClientUpdateInventoryCraftQueue
+partly	call it answers	AShooterPlayerController::ClientUpdateItemCustomData
+partly	call it answers	AShooterPlayerController::ClientUpdateItemDurability
+partly	call it answers	AShooterPlayerController::ClientUpdateItemQuantity
+partly	call it answers	AShooterPlayerController::ClientUpdateItemWeaponClipAmmo
+partly	call it answers	AShooterPlayerController::ClientUploadDino
+partly	call it answers	AShooterPlayerController::ClientUploadedCharactersLoaded
+partly	call it answers	AShooterPlayerController::ClientUploadedDinosLoaded
+partly	call it answers	AShooterPlayerController::ClientUsedActorItem
+partly	call it answers	AShooterPlayerController::Client_ReceiveBuffFromDayCycle
+partly	call it answers	AShooterPlayerController::Client_ReceivePing
+partly	call it answers	AShooterPlayerController::Client_ReceivePingResponse
+partly	call it answers	AShooterPlayerController::NotifyTribeWarStatus
+partly	call it answers	AShooterPlayerController::OnDisableSpectator
+partly	call it answers	AShooterPlayerController::PlayHitMarkerCharacter
+partly	call it answers	AShooterPlayerController::PlayHitMarkerStructure
+partly	call it answers	AShooterPlayerController::PlayHitMarkerStructureAlly
+partly	call it answers	AShooterPlayerController::RPCStayAlive
+partly	call it answers	AShooterPlayerController::TryToForceUploadCharacter
+partly	call it answers	AShooterPlayerState::BroadcastDeath
+partly	call it answers	AShooterPlayerState::ClientGetAlivePlayerConnectedData
+partly	call it answers	AShooterPlayerState::ClientGetAllPlayerNamesAndLocations
+partly	call it answers	AShooterPlayerState::ClientGetPlayerBannedData
+partly	call it answers	AShooterPlayerState::ClientGetPlayerConnectedData
+partly	call it answers	AShooterPlayerState::ClientGetPlayerWhiteListedData
+partly	call it answers	AShooterPlayerState::ClientGetServerOptions
+partly	call it answers	AShooterPlayerState::ClientNotifyLevelUpAvailable
+partly	call it answers	AShooterPlayerState::ClientReceiveSpawnPoints
+partly	call it answers	AShooterPlayerState::ClientRefreshDinoOrderGroup
+partly	call it answers	AShooterPlayerState::NotifyPlayerJoined
+partly	call it answers	AShooterPlayerState::NotifyPlayerJoinedTribe
+partly	call it answers	AShooterPlayerState::NotifyPlayerLeft
+partly	call it answers	AShooterPlayerState::NotifyPlayerLeftTribe
+partly	call it answers	AShooterPlayerState::NotifyTribememberJoined
+partly	call it answers	AShooterPlayerState::NotifyTribememberLeft
+partly	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloadAllowed
+partly	call it answers	AShooterPlayerState::NotifyUniqueDinoDownloaded
+partly	call it answers	AShooterPlayerState::SendTribeInviteData
+partly	call it answers	AShooterProjectile::ClientNetDestroy
+partly	call it answers	AShooterProjectile::ClientNetExplode
+partly	call it answers	AShooterProjectile::ClientNetImpactFX
+partly	call it answers	AShooterProjectile::ClientOnImpact
+partly	call it answers	AShooterProjectile::NetResetTransformAndVelocity
+partly	call it answers	AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed
+partly	call it answers	AShooterProjectile_Swarm::MultiSyncSwarm
+partly	call it answers	AShooterWeapon::ClientPlayShieldHitAnim
+partly	call it answers	AShooterWeapon::ClientSetClipAmmo
+partly	call it answers	AShooterWeapon::ClientSimulateWeaponFire
+partly	call it answers	AShooterWeapon::ClientSpawnMeleeEffects
+partly	call it answers	AShooterWeapon::ClientStartMuzzleFX
+partly	call it answers	AShooterWeapon::ClientStartReload
+partly	call it answers	AShooterWeapon::ClientStopSimulatingWeaponFire
+partly	call it answers	AShooterWeapon::PlayUseHarvestAnimation
+partly	call it answers	AShooterWeapon::PlayWeaponBreakAnimation
+partly	call it answers	AShooterWeapon::StartUnequip
+partly	call it answers	AShooterWeapon_Activated::ClientActivateWeapon
+partly	call it answers	AShooterWeapon_Activated::ClientHandleActivation
+partly	call it answers	AShooterWeapon_ChainSaw::ClientSimulateChangeFireAnim
+partly	call it answers	AShooterWeapon_Climb::ClientNotifyNoClimbSurface
+partly	call it answers	AShooterWeapon_Climb::SetClimbingAnchorPoint
+partly	call it answers	AShooterWeapon_FlameThrower::BeginShootFX
+partly	call it answers	AShooterWeapon_FlameThrower::ClientSpawnHarvestFX
+partly	call it answers	AShooterWeapon_FlameThrower::StopShootFX
+partly	call it answers	AShooterWeapon_FlameThrower::TickShootFX
+partly	call it answers	AShooterWeapon_Instant::NetSimulateForceShot
+partly	call it answers	AShooterWeapon_Instant::SimulateInstantHit
+partly	call it answers	AShooterWeapon_PlacerTransGPS::ClientShowTransponders
+partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectile
+partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectileEx
+partly	call it answers	ATestBeaconClient::ClientPing
+partly	call it answers	UCharacterMovementComponent::ClientAckGoodMove
+partly	call it answers	UCharacterMovementComponent::ClientAdjustPosition
+partly	call it answers	UCharacterMovementComponent::ClientAdjustRootMotionPosition
+partly	call it answers	UCharacterMovementComponent::ClientVeryShortAdjustPosition
+partly	call it answers	UInstancedStaticMeshComponent::MulticastHideInstance
+partly	call it answers	UInstancedStaticMeshComponent::MulticastShowInstance
+partly	call it answers	UInstancedStaticMeshComponent::MulticastShowInstances
+partly	call it answers	UPaintingStreamingComponent::ClientBeginStreamingJob
+partly	call it answers	UPaintingStreamingComponent::ClientCancelSteamingJob
+partly	call it answers	UPaintingStreamingComponent::ClientEndStreamingJob
+partly	call it answers	UPaintingStreamingComponent::ClientRecieveChunk
+partly	call it answers	UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues
+partly	call it answers	UPrimalCharacterStatusComponent::NetSyncMaxStatusValues
+partly	call it answers	UPrimalInventoryComponent::ClientItemMessageNotification
+partly	call it answers	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded
+partly	call it answers	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
+partly	call it answers	UPrimalInventoryComponent::NetAddItemToSlot
+partly	call it answers	UPrimalInventoryComponent::SetNextItemConsumptionID
+partly	call it answers	UPrimalInventoryComponent::SetNextItemSpoilingID
+partly	call it answers	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
+partly	call it answers	UPrimalShipAbilityComponent::Multicast_UpdateAbilityState
+partly	call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility
+partly	call it answers	UStructurePaintingComponent::ClientPaint
+exact	call it sends	ABasePlayerController::ServerCheat
+exact	call it sends	APartyBeaconClient::ServerCancelReservationRequest
+exact	call it sends	APartyBeaconClient::ServerReservationRequest
+exact	call it sends	APlayerController::ServerAcknowledgePossession
+exact	call it sends	APlayerController::ServerCamera
+exact	call it sends	APlayerController::ServerChangeName
+exact	call it sends	APlayerController::ServerCheckClientPossession
+exact	call it sends	APlayerController::ServerMutePlayer
+exact	call it sends	APlayerController::ServerNotifyLoadedWorld
+exact	call it sends	APlayerController::ServerPause
+exact	call it sends	APlayerController::ServerProcessNetExecCommand
+exact	call it sends	APlayerController::ServerProcessNetExecCommandUnreliable
+exact	call it sends	APlayerController::ServerReceivedPlayerControllerAck
+exact	call it sends	APlayerController::ServerRestartPlayer
+exact	call it sends	APlayerController::ServerSetSpectatorLocation
+exact	call it sends	APlayerController::ServerShortTimeout
+exact	call it sends	APlayerController::ServerToggleAILogging
+exact	call it sends	APlayerController::ServerUnmutePlayer
+exact	call it sends	APlayerController::ServerUpdateCamera
+exact	call it sends	APlayerController::ServerUpdateLevelVisibility
+exact	call it sends	APlayerController::ServerVerifyViewTarget
+exact	call it sends	APlayerController::ServerViewNextPlayer
+exact	call it sends	APlayerController::ServerViewPrevPlayer
+exact	call it sends	APlayerController::ServerViewSelf
+exact	call it sends	APrimalBuff::ServerRequestRelatedMissionData
+exact	call it sends	APrimalBuff_Companion::Server_SetCompanionState
+exact	call it sends	APrimalBuff_Grappled::Server_SetGrappleState
+exact	call it sends	APrimalBuff_Grappled::Server_SuggestTetherLength
+exact	call it sends	APrimalBuff_Grappled::Server_SuggestTetherLengths
+exact	call it sends	APrimalBuff_Grappled::Server_SyncOwnerInputs
+exact	call it sends	APrimalBuff_MissionData::ServerMulticastRequiredProps
+exact	call it sends	APrimalBuff_MissionData::ServerRequestCancelMission
+exact	call it sends	APrimalBuff_MissionData::ServerRequestEquipMissionItem
+exact	call it sends	APrimalBuff_MissionData::ServerRequestMissionEligibilityCheck
+exact	call it sends	APrimalBuff_MissionData::ServerRequestStartMission
+exact	call it sends	APrimalBuff_MissionData::ServerRequestStartMissionWithMissionTag
+exact	call it sends	APrimalBuff_MissionData::ServerRequestToggleWeapon
+exact	call it sends	APrimalCharacter::ServerCallAggressive
+exact	call it sends	APrimalCharacter::ServerCallAttackTarget
+exact	call it sends	APrimalCharacter::ServerCallFollow
+exact	call it sends	APrimalCharacter::ServerCallFollowDistanceCycleOne
+exact	call it sends	APrimalCharacter::ServerCallFollowOne
+exact	call it sends	APrimalCharacter::ServerCallLandFlyerOne
+exact	call it sends	APrimalCharacter::ServerCallMoveTo
+exact	call it sends	APrimalCharacter::ServerCallNeutral
+exact	call it sends	APrimalCharacter::ServerCallPassive
+exact	call it sends	APrimalCharacter::ServerCallPassiveFlee
+exact	call it sends	APrimalCharacter::ServerCallSetAggressive
+exact	call it sends	APrimalCharacter::ServerCallStay
+exact	call it sends	APrimalCharacter::ServerCallStayOne
+exact	call it sends	APrimalCharacter::ServerCaptureDermis
+exact	call it sends	APrimalCharacter::ServerDinoOrder
+exact	call it sends	APrimalCharacter::ServerGiveDefaultWeapon
+exact	call it sends	APrimalCharacter::ServerRequestDrag
+exact	call it sends	APrimalCharacter::ServerSetRunning
+exact	call it sends	APrimalCharacter::ServerTryPoop
+exact	call it sends	APrimalDinoCharacter::ServerClearRider
+exact	call it sends	APrimalDinoCharacter::ServerFinishedLanding
+exact	call it sends	APrimalDinoCharacter::ServerInterruptLanding
+exact	call it sends	APrimalDinoCharacter::ServerRequestAttack
+exact	call it sends	APrimalDinoCharacter::ServerRequestBraking
+exact	call it sends	APrimalDinoCharacter::ServerRequestToggleFlight
+exact	call it sends	APrimalDinoCharacter::ServerRequestWaterSurfaceJump
+exact	call it sends	APrimalDinoCharacter::ServerSetRiderMountedWeaponRotation
+exact	call it sends	APrimalDinoCharacter::ServerToggleCharging
+exact	call it sends	APrimalDinoCharacter::ServerUpdateAttackTargets
+exact	call it sends	APrimalShip::ServerRequestConsumeFuel
+exact	call it sends	APrimalShip::ServerRequestForceInventoryRefresh
+exact	call it sends	APrimalShip::Server_ActivateShield
+exact	call it sends	APrimalShip::Server_ChangeLightColor
+exact	call it sends	APrimalShip::Server_FireAbilityA
+exact	call it sends	APrimalShip::Server_FireAbilityB
+exact	call it sends	APrimalShip::Server_HandleShipPitch
+exact	call it sends	APrimalShip::Server_RequestCreateSteeringWheel
+exact	call it sends	APrimalShip::Server_ResetPitch
+exact	call it sends	APrimalShip::Server_ToggleHeadlights
+exact	call it sends	APrimalStingerShip::HandleInventoryItemAdded
+exact	call it sends	APrimalStingerShip::HandleInventoryItemRemoved
+exact	call it sends	APrimalStingerShip::ServerRequestConsumeFuel
+exact	call it sends	APrimalStingerShip::ServerRequestForceInventoryRefresh
+exact	call it sends	APrimalStingerShip::Server_FireAbilityA
+exact	call it sends	APrimalStingerShip::Server_FireAbilityB
+exact	call it sends	APrimalStingerShip::Server_FireAbilityC
+exact	call it sends	APrimalStingerShip::Server_FireAbilityD
+exact	call it sends	APrimalStingerShip::Server_SetForwardInputMagnitude
+exact	call it sends	APrimalStingerShip::Server_SetStrafeInputMagnitude
+exact	call it sends	APrimalStingerShip::Server_StopAbilityA
+exact	call it sends	APrimalStingerShip::Server_StopAbilityB
+exact	call it sends	APrimalStingerShip::Server_StopAbilityC
+exact	call it sends	APrimalStingerShip::Server_StopAbilityD
+exact	call it sends	APrimalStingerShip::Server_ToggleHeadlights
+exact	call it sends	APrimalStructureElevatorPlatform::ServerActivate
+exact	call it sends	APrimalStructureTurretBallista::ServerSetTargeting
+exact	call it sends	APrimalStructureTurretBallista::ServerSwitchAmmoType
+exact	call it sends	APrimalStructureTurretBallista::TryFiring
+exact	call it sends	APrimalWeaponBow::ServerSetPullString
+exact	call it sends	APrimalWeaponElectronicBinoculars::ServerSetActivateNightVision
+exact	call it sends	APrimalWeaponGPS::ServerSetUseCompassInsteadOfGPS
+exact	call it sends	APrimalWeaponGPS::ServerShowBoth
+exact	call it sends	APrimalWeaponGPS::ServerShowGPSOnly
+exact	call it sends	APrimalWeaponGPS::ServerShowMapOnly
+exact	call it sends	APrimalWeaponGPS::ServerShowNone
+exact	call it sends	APrimalWheeledVehicleCharacter::ServerHonk
+exact	call it sends	AShooterCharacter::PlayEmoteAnimation
+exact	call it sends	AShooterCharacter::ServerCheckDrinkingWater
+exact	call it sends	AShooterCharacter::ServerClearSwitchingWeapon
+exact	call it sends	AShooterCharacter::ServerDetachGrapHookCable
+exact	call it sends	AShooterCharacter::ServerFireBallistaProjectile
+exact	call it sends	AShooterCharacter::ServerLaunchMountedDino
+exact	call it sends	AShooterCharacter::ServerNetEndClimbingLadder
+exact	call it sends	AShooterCharacter::ServerNotifyBallistaShot
+exact	call it sends	AShooterCharacter::ServerPlayFireBallistaAnimation
+exact	call it sends	AShooterCharacter::ServerPrepareMountedDinoForLaunch
+exact	call it sends	AShooterCharacter::ServerReleaseGrapHookCable
+exact	call it sends	AShooterCharacter::ServerRequestHexagonTrade
+exact	call it sends	AShooterCharacter::ServerSeatingStructureAction
+exact	call it sends	AShooterCharacter::ServerSetBallistaNewRotation
+exact	call it sends	AShooterCharacter::ServerSetBallistaTargeting
+exact	call it sends	AShooterCharacter::ServerSetIsVoiceActive
+exact	call it sends	AShooterCharacter::ServerSetTargeting
+exact	call it sends	AShooterCharacter::ServerSetViewingInventory
+exact	call it sends	AShooterCharacter::ServerStartSurfaceCameraForPassenger
+exact	call it sends	AShooterCharacter::ServerStopFireBallista
+exact	call it sends	AShooterCharacter::ServerSwitchBallistaAmmo
+exact	call it sends	AShooterCharacter::ServerSwitchMap
+exact	call it sends	AShooterCharacter::ServerUpdateCurrentVoiceModeAsUInt32
+exact	call it sends	AShooterCharacter::SetCarriedPitchYaw
+exact	call it sends	AShooterPlayerController::CheckCheatsPassword
+exact	call it sends	AShooterPlayerController::CheckRequestSpectator
+exact	call it sends	AShooterPlayerController::InitCharacterPainting
+exact	call it sends	AShooterPlayerController::ServerActorCloseRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerActorViewRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerAddAchievementID
+exact	call it sends	AShooterPlayerController::ServerAddItemFromArkInventory
+exact	call it sends	AShooterPlayerController::ServerAddItemToArkInventory
+exact	call it sends	AShooterPlayerController::ServerAddItemToCustomFolder
+exact	call it sends	AShooterPlayerController::ServerAllowPlayerToJoinNoCheck
+exact	call it sends	AShooterPlayerController::ServerAsyncLoadArkInventoryItems
+exact	call it sends	AShooterPlayerController::ServerBanPlayer
+exact	call it sends	AShooterPlayerController::ServerCharacterUploadWithItems_CharaterPayload
+exact	call it sends	AShooterPlayerController::ServerCharacterUploadWithItems_FinishAndCreateCharacter
+exact	call it sends	AShooterPlayerController::ServerCharacterUploadWithItems_Start
+exact	call it sends	AShooterPlayerController::ServerCharacterUploadWithItems_UploadItem
+exact	call it sends	AShooterPlayerController::ServerCheckIsValidPlayerToDownload
+exact	call it sends	AShooterPlayerController::ServerCheckUnfreeze
+exact	call it sends	AShooterPlayerController::ServerCraftItem
+exact	call it sends	AShooterPlayerController::ServerCycleSpectator
+exact	call it sends	AShooterPlayerController::ServerDPC
+exact	call it sends	AShooterPlayerController::ServerDataSetRPC
+exact	call it sends	AShooterPlayerController::ServerDeleteCustomFolder
+exact	call it sends	AShooterPlayerController::ServerDeleteItemFromCustomFolder
+exact	call it sends	AShooterPlayerController::ServerDisallowPlayerToJoinNoCheck
+exact	call it sends	AShooterPlayerController::ServerDownloadTransferredPlayer
+exact	call it sends	AShooterPlayerController::ServerDropAllNotReadyForUploadItems
+exact	call it sends	AShooterPlayerController::ServerDropFromRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerEquipPawnItem
+exact	call it sends	AShooterPlayerController::ServerEquipToRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerGetMessageOfTheDay
+exact	call it sends	AShooterPlayerController::ServerGetOriginalHairColor
+exact	call it sends	AShooterPlayerController::ServerGlobalCommand
+exact	call it sends	AShooterPlayerController::ServerGrindItemInRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerInventoryClearCraftQueue
+exact	call it sends	AShooterPlayerController::ServerKickPlayer
+exact	call it sends	AShooterPlayerController::ServerListPlayers
+exact	call it sends	AShooterPlayerController::ServerLoadArkInventoryItems
+exact	call it sends	AShooterPlayerController::ServerLoadUploadedCharacters
+exact	call it sends	AShooterPlayerController::ServerLoadUploadedDinos
+exact	call it sends	AShooterPlayerController::ServerLoadWorld
+exact	call it sends	AShooterPlayerController::ServerLoginToVivox
+exact	call it sends	AShooterPlayerController::ServerMultiUse
+exact	call it sends	AShooterPlayerController::ServerNotifyEditText
+exact	call it sends	AShooterPlayerController::ServerPaint
+exact	call it sends	AShooterPlayerController::ServerPermaAttachConfirmationResult
+exact	call it sends	AShooterPlayerController::ServerProcessItemNetExecCommandBP
+exact	call it sends	AShooterPlayerController::ServerProcessItemNetExecCommandUnreliableBP
+exact	call it sends	AShooterPlayerController::ServerReadMessageOFTheDay
+exact	call it sends	AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation
+exact	call it sends	AShooterPlayerController::ServerRefreshSteamInventory
+exact	call it sends	AShooterPlayerController::ServerReleaseSeatingStructure
+exact	call it sends	AShooterPlayerController::ServerRemovePassenger
+exact	call it sends	AShooterPlayerController::ServerRemovePawnItem
+exact	call it sends	AShooterPlayerController::ServerRemoveSteamItem
+exact	call it sends	AShooterPlayerController::ServerRemoveSteamItemSucceeded
+exact	call it sends	AShooterPlayerController::ServerRepairItem
+exact	call it sends	AShooterPlayerController::ServerRepeatMultiUse
+exact	call it sends	AShooterPlayerController::ServerRequestActorItems
+exact	call it sends	AShooterPlayerController::ServerRequestCreateMissionDataBuff
+exact	call it sends	AShooterPlayerController::ServerRequestDinoAncestors
+exact	call it sends	AShooterPlayerController::ServerRequestDinoCharStats
+exact	call it sends	AShooterPlayerController::ServerRequestDownloadDino
+exact	call it sends	AShooterPlayerController::ServerRequestDownloadPlayerCharacter
+exact	call it sends	AShooterPlayerController::ServerRequestDropAllItems
+exact	call it sends	AShooterPlayerController::ServerRequestFastTravelToPoint
+exact	call it sends	AShooterPlayerController::ServerRequestInventorySwapItems
+exact	call it sends	AShooterPlayerController::ServerRequestInventoryUseItem
+exact	call it sends	AShooterPlayerController::ServerRequestInventoryUseItemWithActor
+exact	call it sends	AShooterPlayerController::ServerRequestInventoryUseItemWithItem
+exact	call it sends	AShooterPlayerController::ServerRequestInventoryUseItemWithTransform
+exact	call it sends	AShooterPlayerController::ServerRequestLevelUp
+exact	call it sends	AShooterPlayerController::ServerRequestMyTribeOnlineList
+exact	call it sends	AShooterPlayerController::ServerRequestPlaceStructure
+exact	call it sends	AShooterPlayerController::ServerRequestRemoteDropAllItems
+exact	call it sends	AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID
+exact	call it sends	AShooterPlayerController::ServerRequestRemoveItemSkin
+exact	call it sends	AShooterPlayerController::ServerRequestRemoveItemSkinOnly
+exact	call it sends	AShooterPlayerController::ServerRequestRemoveWeaponAccessoryOnly
+exact	call it sends	AShooterPlayerController::ServerRequestRemoveWeaponClipAmmo
+exact	call it sends	AShooterPlayerController::ServerRequestRespawnAtPoint
+exact	call it sends	AShooterPlayerController::ServerRequestSetPin
+exact	call it sends	AShooterPlayerController::ServerRequestShowLeaderboards
+exact	call it sends	AShooterPlayerController::ServerRequestStructuresPlacedOnFloor
+exact	call it sends	AShooterPlayerController::ServerRequestTamingInfoList
+exact	call it sends	AShooterPlayerController::ServerRequestTribeLog
+exact	call it sends	AShooterPlayerController::ServerRequestUpdateActiveMissionTags
+exact	call it sends	AShooterPlayerController::ServerSaveWorld
+exact	call it sends	AShooterPlayerController::ServerSelectedCustomItemAction
+exact	call it sends	AShooterPlayerController::ServerSendArkDataPayload
+exact	call it sends	AShooterPlayerController::ServerSendArkDataPayloadBegin
+exact	call it sends	AShooterPlayerController::ServerSendArkDataPayloadEnd
+exact	call it sends	AShooterPlayerController::ServerSendChatMessage
+exact	call it sends	AShooterPlayerController::ServerSendDirectMessage
+exact	call it sends	AShooterPlayerController::ServerSetItemBalloonLocation
+exact	call it sends	AShooterPlayerController::ServerSetMessageOfTheDay
+exact	call it sends	AShooterPlayerController::ServerSetSubscribedApp
+exact	call it sends	AShooterPlayerController::ServerSetSupressAdminIcon
+exact	call it sends	AShooterPlayerController::ServerSetVRPlayer
+exact	call it sends	AShooterPlayerController::ServerShowMessageOfTheDay
+exact	call it sends	AShooterPlayerController::ServerSpectateToPlayerByID
+exact	call it sends	AShooterPlayerController::ServerStartWeaponAltFire
+exact	call it sends	AShooterPlayerController::ServerStartWeaponFire
+exact	call it sends	AShooterPlayerController::ServerStayAlive
+exact	call it sends	AShooterPlayerController::ServerStopSpectating
+exact	call it sends	AShooterPlayerController::ServerStopWeaponAltFire
+exact	call it sends	AShooterPlayerController::ServerStopWeaponFire
+exact	call it sends	AShooterPlayerController::ServerSuccessfullyLoggedIntoVivox
+exact	call it sends	AShooterPlayerController::ServerSuicide
+exact	call it sends	AShooterPlayerController::ServerTransferAllFromRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerTransferAllToRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerTransferFromRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerTransferToRemoteInventory
+exact	call it sends	AShooterPlayerController::ServerTransferredPlayerConfirmationResult
+exact	call it sends	AShooterPlayerController::ServerUnbanPlayer
+exact	call it sends	AShooterPlayerController::ServerUnlockPerMapExplorerNote
+exact	call it sends	AShooterPlayerController::ServerUploadCharaterDataToArk
+exact	call it sends	AShooterPlayerController::ServerUploadCurrentCharacterAndItems
+exact	call it sends	AShooterPlayerController::ServerUploadDino
+exact	call it sends	AShooterPlayerController::ServerVerifyStructurePlacementItemData
+exact	call it sends	AShooterPlayerController::Server_Ping
+exact	call it sends	AShooterPlayerController::Server_RespondToPing
+exact	call it sends	AShooterPlayerState::ServerAcceptTribeWar
+exact	call it sends	AShooterPlayerState::ServerDeclareTribeWar
+exact	call it sends	AShooterPlayerState::ServerDinoOrderGroup_AddOrRemoveDinoCharacter
+exact	call it sends	AShooterPlayerState::ServerDinoOrderGroup_AddOrRemoveDinoClass
+exact	call it sends	AShooterPlayerState::ServerDinoOrderGroup_Clear
+exact	call it sends	AShooterPlayerState::ServerDinoOrderGroup_RemoveEntryByIndex
+exact	call it sends	AShooterPlayerState::ServerGetAlivePlayerConnectedData
+exact	call it sends	AShooterPlayerState::ServerGetAllPlayerNamesAndLocations
+exact	call it sends	AShooterPlayerState::ServerGetPlayerBannedData
+exact	call it sends	AShooterPlayerState::ServerGetPlayerConnectedData
+exact	call it sends	AShooterPlayerState::ServerGetPlayerWhiteListedData
+exact	call it sends	AShooterPlayerState::ServerGetServerOptions
+exact	call it sends	AShooterPlayerState::ServerRejectTribeWar
+exact	call it sends	AShooterPlayerState::ServerRequestApplyEngramPoints
+exact	call it sends	AShooterPlayerState::ServerRequestCreateNewPlayer
+exact	call it sends	AShooterPlayerState::ServerRequestCreateNewTribe
+exact	call it sends	AShooterPlayerState::ServerRequestDemotePlayerInMyTribe
+exact	call it sends	AShooterPlayerState::ServerRequestDinoOrderGroups
+exact	call it sends	AShooterPlayerState::ServerRequestLeaveAlliance
+exact	call it sends	AShooterPlayerState::ServerRequestLeaveTribe
+exact	call it sends	AShooterPlayerState::ServerRequestMySpawnPoints
+exact	call it sends	AShooterPlayerState::ServerRequestPromoteAllianceMember
+exact	call it sends	AShooterPlayerState::ServerRequestPromotePlayerInMyTribe
+exact	call it sends	AShooterPlayerState::ServerRequestRemoveAllianceMember
+exact	call it sends	AShooterPlayerState::ServerRequestRemovePlayerIndexFromMyTribe
+exact	call it sends	AShooterPlayerState::ServerRequestRenameTribe
+exact	call it sends	AShooterPlayerState::ServerRequestSetTribeGovernment
+exact	call it sends	AShooterPlayerState::ServerRequestSetTribeMemberGroupRank
+exact	call it sends	AShooterPlayerState::ServerRequestSpawnPointsForDownloadedCharacters
+exact	call it sends	AShooterPlayerState::ServerRequestTransferOwnershipInMyTribe
+exact	call it sends	AShooterPlayerState::ServerSetDefaultItemSlotClass
+exact	call it sends	AShooterPlayerState::ServerSetDinoGroupName
+exact	call it sends	AShooterPlayerState::ServerSetSelectedDinoOrderGroup
+exact	call it sends	AShooterPlayerState::ServerTribeRequestAddRankGroup
+exact	call it sends	AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings
+exact	call it sends	AShooterPlayerState::ServerTribeRequestNewAlliance
+exact	call it sends	AShooterPlayerState::ServerTribeRequestRemoveRankGroup
+exact	call it sends	AShooterWeapon::ServerSetColorizeRegion
+exact	call it sends	AShooterWeapon::ServerStartAltFire
+exact	call it sends	AShooterWeapon::ServerStartFire
+exact	call it sends	AShooterWeapon::ServerStartReload
+exact	call it sends	AShooterWeapon::ServerStartSecondaryAction
+exact	call it sends	AShooterWeapon::ServerStopAltFire
+exact	call it sends	AShooterWeapon::ServerStopFire
+exact	call it sends	AShooterWeapon::ServerStopSecondaryAction
+exact	call it sends	AShooterWeapon::ServerToggleAccessory
+exact	call it sends	AShooterWeapon_Activated::ServerActivateWeapon
+exact	call it sends	AShooterWeapon_Activated::ServerCancelActivation
+exact	call it sends	AShooterWeapon_Activated::ServerPreFire
+exact	call it sends	AShooterWeapon_ChainSaw::ServerHit
+exact	call it sends	AShooterWeapon_ChainSaw::ServerReloadWeapon
+exact	call it sends	AShooterWeapon_ChainSaw::ServerStopFireAnim
+exact	call it sends	AShooterWeapon_Climb::ServerPerformTurn
+exact	call it sends	AShooterWeapon_Climb::ServerReleaseClimbingAnchor
+exact	call it sends	AShooterWeapon_Climb::ServerRequestClimbMove
+exact	call it sends	AShooterWeapon_Climb::ServerSetClimbingLeftArm
+exact	call it sends	AShooterWeapon_FlameThrower::ServerBeginShootFX
+exact	call it sends	AShooterWeapon_FlameThrower::ServerStopShootFX
+exact	call it sends	AShooterWeapon_FlameThrower::ServerTickShootFX
+exact	call it sends	AShooterWeapon_Instant::ServerNotifyShot
+exact	call it sends	AShooterWeapon_Instant::ServerNotifyShotOrigin
+exact	call it sends	AShooterWeapon_InstantCharging::ServerSetCharging
+exact	call it sends	AShooterWeapon_Placer::ServerDetonateExplosives
+exact	call it sends	AShooterWeapon_PlacerTransGPS::ServerAttachToSelf
+exact	call it sends	AShooterWeapon_PlacerTransGPS::ServerSetFrequency
+exact	call it sends	AShooterWeapon_Projectile::ServerFireProjectile
+exact	call it sends	AShooterWeapon_Projectile::ServerFireProjectileEx
+exact	call it sends	AShooterWeapon_Projectile::SetLockedTarget
+exact	call it sends	ATestBeaconClient::ServerPong
+exact	call it sends	UCharacterMovementComponent::ServerJumpOutOfWater
+exact	call it sends	UCharacterMovementComponent::ServerMove
+exact	call it sends	UCharacterMovementComponent::ServerMoveDual
+exact	call it sends	UCharacterMovementComponent::ServerMoveDualOnlyRotation
+exact	call it sends	UCharacterMovementComponent::ServerMoveDualWithRotation
+exact	call it sends	UCharacterMovementComponent::ServerMoveOld
+exact	call it sends	UCharacterMovementComponent::ServerMoveOldWithRotation
+exact	call it sends	UCharacterMovementComponent::ServerMoveOnlyRotation
+exact	call it sends	UCharacterMovementComponent::ServerMoveWithRotation
+exact	call it sends	UPaintingStreamingComponent::ServerCancelPaintingStream
+exact	call it sends	UPaintingStreamingComponent::ServerRequestPaintingStream
+exact	call it sends	UPaintingStreamingComponent::ServerSendNextChunk
+exact	call it sends	UPrimalInventoryComponent::ServerAddItemToSlot
+exact	call it sends	UPrimalInventoryComponent::ServerForceMergeItemStack
+exact	call it sends	UPrimalInventoryComponent::ServerMakeRecipeItem
+exact	call it sends	UPrimalInventoryComponent::ServerMergeItemStack
+exact	call it sends	UPrimalInventoryComponent::ServerRemoveItemFromSlot
+exact	call it sends	UPrimalInventoryComponent::ServerSplitItemStack
+exact	call it sends	UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState
+exact	call it sends	UPrimalShipAbilityComponent::Server_SetDefaultAbility
+exact	call it sends	UWheeledVehicleMovementComponent::ServerUpdateState
 there	camera	APlayerCameraManager::UpdateViewTarget
 there	camera	AShooterPlayerController::GetPlayerViewPoint
 there	camera	FFinalPostProcessSettings::LerpTo
@@ -379,16 +1106,23 @@ there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
 there	drawing	ULandscapeComponent::CreateSceneProxy
 there	drawing	UMaterial::AppendReferencedTextures
+there	drawing	UMaterial::GetScalarParameterValue
+there	drawing	UMaterial::GetShadingModel_Internal
+there	drawing	UMaterial::GetStaticSwitchParameterValue
+there	drawing	UMaterial::GetTextureParameterValue
 there	drawing	UMaterial::GetTexturesInPropertyChain
 there	drawing	UMaterialExpression::GetInputs
 there	drawing	UMaterialExpressionCustom::Compile
 there	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
 there	drawing	UMaterialFunction::AppendReferencedTextures
 there	drawing	UMaterialFunction::GetDependentFunctions
+there	drawing	UMaterialInstance::GetBlendModeOverride
 there	drawing	UMaterialInstance::GetMaterial
 there	drawing	UMaterialInstance::GetMaterialResource
-there	drawing	UMaterialInstance::GetScalarParameterValue
+exact	drawing	UMaterialInstance::GetScalarParameterValue
 there	drawing	UMaterialInstance::GetTextureParameterValue
+there	drawing	UMaterialInstance::IsMaskedOverride
+there	drawing	UMaterialInstance::IsTwoSidedOverride
 there	drawing	UMaterialInstance::OverrideBlendableSettings
 there	drawing	UMaterialParameterCollection::CreateBufferStruct
 there	drawing	UMaterialParameterCollectionInstance::GetParameterData
@@ -408,12 +1142,29 @@ there	movement	UCharacterMovementComponent::ClientAdjustPosition
 there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
 there	movement	UCharacterMovementComponent::PhysFalling
 there	movement	UCharacterMovementComponent::ServerMove
-there	network	FClassNetCacheMgr::GetClassNetCache
+exact	network	FClassNetCacheMgr::GetClassNetCache
 there	network	FItemNetInfo::NetSerialize
+there	network	FPlane::NetSerialize
+there	network	FQuat::NetSerialize
+there	network	FRepLayout::AddPropertyCmd
 there	network	FRepLayout::InitFromObjectClass
-there	network	FRepLayout::SendPropertiesForRPC
+there	network	FRepLayout::InitFromProperty_r
+there	network	FRepLayout::ReadProperty
+exact	network	FRepLayout::ReceiveProperties
+exact	network	FRepLayout::ReceivePropertiesForRPC
+there	network	FRepLayout::ReceiveProperties_DynamicArray_r
+there	network	FRepLayout::ReceiveProperties_r
+exact	network	FRepLayout::SendPropertiesForRPC
 there	network	FRepLayout::SendProperties_DynamicArray_r
+there	network	FRepLayout::SerializeProperties_DynamicArray_r
+there	network	FRepLayout::SerializeProperties_r
 there	network	FRepMovement::NetSerialize
+there	network	FRotator::SerializeCompressedShort
+there	network	FRotator_NetQuantize::NetSerialize
+there	network	FRotator_NetQuantizeSmartPitch::NetSerialize
+there	network	FVector2D::NetSerialize
+there	network	FVector::NetSerialize
+there	network	UActorChannel::BeginContentBlock
 there	network	UActorChannel::CleanUp
 there	network	UChannel::ReceivedAcks
 there	network	UChannel::ReceivedNak
@@ -422,8 +1173,10 @@ there	network	UChannel::ReceivedRawBunch
 there	network	UControlChannel::ReceivedBunch
 there	network	UNetConnection::InitRemoteConnection
 there	network	UNetConnection::ReceivedPacket
+there	network	UNetDriver::InternalProcessRemoteFunction
 there	network	UNetDriver::ServerReplicateActors
 there	network	UNetDriver::TickDispatch
+there	network	UPackageMap::SerializeName
 there	network	UPackageMapClient::InternalLoadObject
 there	network	UPendingNetGame::InitNetDriver
 there	particles	FComposableDistribution::BuildVector4
@@ -567,6 +1320,13 @@ there	reading	FLandscapeVertexBuffer::InitRHI
 there	reading	FLocalVertexFactory::InitRHI
 there	reading	FMaterial::SerializeInlineShaderMap
 there	reading	FMaterialCompilationOutput::Serialize
+there	reading	FMaterialResource::GetBlendMode
+there	reading	FMaterialResource::GetMaterialDomain
+there	reading	FMaterialResource::GetOpacityMaskClipValue
+there	reading	FMaterialResource::GetShadingModel
+there	reading	FMaterialResource::IsMasked
+there	reading	FMaterialResource::IsTwoSided
+there	reading	FMaterialResource::IsUsedWithSkeletalMesh
 there	reading	FMaterialShader::Serialize
 there	reading	FMaterialShaderMap::Serialize
 there	reading	FMaterialShaderMapId::Serialize
@@ -723,7 +1483,6 @@ there	shader	TSlateElementPSFontfalsetruefalsefalse (SlateElementPixelShader Mai
 there	shader	TSlateMaterialShaderPSDefaultfalse (SlateElementPixelShader Main)
 there	shared	AActor::ExecuteConstruction
 there	shared	ALandscapeProxy::LandscapeActorToWorld
-there	shared	APlayerController::ClientMessage
 there	shared	APrimalCharacter::GetCurrentStatusValue
 there	shared	APrimalCharacter::GetMaxStatusValue
 there	shared	AShooterPlayerController::ServerDropFromRemoteInventory
@@ -752,6 +1511,7 @@ there	shared	FMatrix::GetUnitAxis
 exact	shared	FMatrix::Inverse
 there	shared	FMatrix::InverseFast
 there	shared	FMatrix::RemoveScaling
+there	shared	FName::StaticInit
 there	shared	FQuat::FindBetween
 there	shared	FQuat::Rotator
 there	shared	FRandomStream::GetFraction
@@ -766,6 +1526,7 @@ there	shared	FShader::SerializeBase
 there	shared	FSlateColor::UseForeground
 there	shared	FSlateFontMeasure::GetMaxCharacterHeight
 there	shared	FText::AsNumber
+there	shared	FText::FromString
 there	shared	FTransform::GetRelativeTransform
 there	shared	FWordWrapper::ProcessLine
 there	shared	SBorder::Construct
@@ -784,15 +1545,19 @@ there	shared	UAnimSequenceBase::GetAnimNotifies
 there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
 there	shared	UBorderSlot::BuildSlot
 there	shared	UClass::GetDefaultObject
+there	shared	UClass::Link
 there	shared	UCustomCanvasWidget::OnPaint
 exact	shared	UGameplayStatics::PlaySoundAtLocation
 exact	shared	UGameplayStatics::PlaySoundAttached
 there	shared	UObject::SerializeScriptProperties
 there	shared	UPrimalGameData::GetDinoEntry
 there	shared	UProgressBarWidget::SetPercent
+there	shared	UProperty::Identical
+there	shared	UProperty::NetSerializeItem
 there	shared	USoundBase::IsAudibleSimple
 there	shared	USoundBase::PostInitProperties
 there	shared	UStruct::FindPropertyByName
+there	shared	UStructProperty::Identical
 there	shared	UVictoryCore::FormatAsTime
 there	shared	UWorld::GetMapName
 there	shared	UWorld::LineTraceSingle
@@ -903,37 +1668,113 @@ there	sound	USoundNodeVehicleEngine::ParseNodes
 there	sound	USoundNodeVehicleEngine::StoreCurrentRPM
 there	sound	USoundWave::GetDuration
 there	sound	USoundWave::Parse
+there	value it takes in	AActor::AttachmentReplication
 there	value it takes in	AActor::Owner
+there	value it takes in	AActor::RemoteRole
+there	value it takes in	AActor::ReplicatedMovement
+there	value it takes in	AActor::Role
 there	value it takes in	AActor::TargetingTeam
+there	value it takes in	ACharacter::LastMovementDesiredRotation
+there	value it takes in	ACharacter::RepRootMotion
+there	value it takes in	ACharacter::ReplicatedBasedMovement
 there	value it takes in	AController::Pawn
+there	value it takes in	ADroppedItem::MyItemInfo
+there	value it takes in	ADroppedItem::NetDroppedMeshOverrideScale3D
 there	value it takes in	AExponentialHeightFog::bEnabled
 there	value it takes in	ALight::bEnabled
+there	value it takes in	AMatineeActor::GroupActorInfos
 there	value it takes in	AMatineeActor::PlayRate
 there	value it takes in	AMatineeActor::bLooping
+there	value it takes in	AMissionType::PlayersOnMission
 there	value it takes in	APawn::Controller
 there	value it takes in	APawn::RemoteViewPitch
+there	value it takes in	APlayerController::TargetViewRotation
 there	value it takes in	APlayerState::Ping
+there	value it takes in	APlayerState::PlayerId
 there	value it takes in	APlayerState::StartTime
+there	value it takes in	APlayerState::UniqueID
+there	value it takes in	APrimalBuff_Grappled::OwnerInput_CurrentSynced
+there	value it takes in	APrimalBuff_Grappled::ReplicatedGrappleTethers
+there	value it takes in	APrimalBuff_MissionData::CurrentMissions
+there	value it takes in	APrimalCharacter::ReplicatedRagdollPositions
+there	value it takes in	APrimalCharacter::ReplicatedRagdollRotations
+there	value it takes in	APrimalCharacter::TribeName
 there	value it takes in	APrimalDinoCharacter::DinoID1
 there	value it takes in	APrimalDinoCharacter::DinoID2
+there	value it takes in	APrimalDinoCharacter::LastMovementDesiredRotation_MountedWeaponry
+there	value it takes in	APrimalDinoCharacter::PassengerPerSeat
 there	value it takes in	APrimalDinoCharacter::Rider
-there	value it takes in	APrimalDinoCharacter::TribeName
+there	value it takes in	APrimalDinoCharacter::SaddleStruct
+there	value it takes in	APrimalDinoCharacter::UploadEarliestValidTime
+there	value it takes in	APrimalDinoCharacter::bIsRepairing
+there	value it takes in	APrimalShip::ActorsToIgnoreOnTrace
+there	value it takes in	APrimalShip::CriticalShipStructures
+there	value it takes in	APrimalShip::CurFuelInfo
+there	value it takes in	APrimalShip::ReplicatedAnimVelocity
+there	value it takes in	APrimalShip::ReplicatedLocation
+there	value it takes in	APrimalShip::ReplicatedRotation
+there	value it takes in	APrimalStingerShip::CurFuelInfo
+there	value it takes in	APrimalStructure::LinkedStructuresID
+there	value it takes in	APrimalStructure::PlaceUsingItemID
+there	value it takes in	APrimalStructure::bIsRepairing
+there	value it takes in	APrimalStructureElevatorPlatform::CarriedActors
+there	value it takes in	APrimalStructureItemContainer::MapMarkerLocationInfo
+there	value it takes in	APrimalStructureMovingContainer::FinalLocation
+there	value it takes in	APrimalStructureMovingContainer::ItemBalloonLocation
+there	value it takes in	APrimalStructureSeating::CharacterPerSeat
+there	value it takes in	APrimalStructureUnderwaterBase::CurrentPinCodes
+there	value it takes in	APrimalStructureUnderwaterBase::PortholeLocked
+there	value it takes in	APrimalStructureUnderwaterBase::PortholeOpen
+there	value it takes in	APrimalWeaponGPS::ItemBalloonLocation
 there	value it takes in	AReverbVolume::bEnabled
-there	value it takes in	AShooterCharacter::TribeName
+there	value it takes in	AShooterCharacter::BodyColors
+there	value it takes in	AShooterCharacter::PlatformProfileID
+there	value it takes in	AShooterCharacter::UploadEarliestValidTime
 there	value it takes in	AShooterGameState::DayNumber
 there	value it takes in	AShooterGameState::DayTime
+there	value it takes in	AShooterGameState::GameDataSets
+there	value it takes in	AShooterGameState::InventoryComponentAppends
+there	value it takes in	AShooterGameState::LevelExperienceRampOverrides
+there	value it takes in	AShooterGameState::LiveTuningOverloadChunks
+there	value it takes in	AShooterGameState::OverrideEngramEntries
+there	value it takes in	AShooterGameState::OverrideItemCraftingCosts
+there	value it takes in	AShooterGameState::OverrideItemMaxQuantity
+there	value it takes in	AShooterGameState::PreventBreedingForClassNames
+there	value it takes in	AShooterGameState::PreventDinoTameClassNames
+there	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTeams
+there	value it takes in	AShooterGameState::PreventOfflinePvPExpiringTimes
+there	value it takes in	AShooterGameState::PreventOfflinePvPLiveTeams
+there	value it takes in	AShooterGameState::PreventTransferForClassNames
 there	value it takes in	AShooterGameState::ServerFramerate
+there	value it takes in	AShooterGameState::SupportedSpawnRegions
+there	value it takes in	AShooterGameState::UniqueDinos
+there	value it takes in	AShooterGameState::UniqueDownloads
+there	value it takes in	AShooterGameState::WorldBuffPersistantDatas
+there	value it takes in	AShooterPlayerController::CurrentPlayerCharacterLocation
+there	value it takes in	AShooterPlayerState::EngramItemBlueprints
+there	value it takes in	AShooterPlayerState::MyPlayerDataStruct
+there	value it takes in	AShooterPlayerState::MyTribeData
+there	value it takes in	AShooterProjectile::CustomColor
+there	value it takes in	AShooterProjectile::ReplicatedHitInfo
 there	value it takes in	AShooterWeapon::AssociatedItemNetInfo
+there	value it takes in	AShooterWeapon_Climb::ClimbingAnchorNormal
+there	value it takes in	AShooterWeapon_Climb::ClimbingAnchorPosition
 there	value it takes in	ASkyLight::bEnabled
+there	value it takes in	UInstancedStaticMeshComponent::InstancesVisibility
 there	value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates
-there	value it takes in	UPrimalPlayerStatusComponent::MaxStatusValues
+there	value it takes in	UPrimalCharacterStatusComponent::MaxStatusValues
+there	value it takes in	UPrimalCharacterStatusComponent::StatusValueModifierDescriptionIndices
+there	value it takes in	UPrimalShipAbilityComponent::CachedAbilityInfo
+there	value it takes in	UPrimalShipAbilityComponent::CooldownEntries
 there	value it takes in	USceneComponent::AttachParent
-there	value it takes in	USceneComponent::AttachSocketName
 there	value it takes in	USceneComponent::RelativeLocation
 there	value it takes in	USceneComponent::RelativeRotation
 there	value it takes in	USceneComponent::RelativeScale3D
 there	value it takes in	USceneComponent::bVisible
 there	value it takes in	UStaticMeshComponent::StaticMesh
+there	value it takes in	UTerrainComponent::ReplicatedTerrainInfo
+there	value it takes in	UTimelineComponent::TheTimeline
+there	value it takes in	UWheeledVehicleMovementComponent::ReplicatedState
 there	widget	FCanvasSimpleBorderItem::Draw
 there	widget	FCoreStyle::Create
 there	widget	FGeometry::GetClippingRectWithRenderTransform
@@ -1034,10 +1875,11 @@ there	widget	UWidget::SynchronizeProperties
 there	widget	UWidget::UpdateRenderTransform
 there	widget	UWidgetBlueprintGeneratedClass::InitializeWidget
 there	widget	UWidgetTree::FindWidget
-16307 there	material	of the content
+11 there	material	of the content
 14117 there	mesh	of the content
 1 there	moving picture	of the content
 138 exact	cooked screen	proven of the content
+19532 exact	material	proven of the content
 15427 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 5549 exact	sound	proven of the content
