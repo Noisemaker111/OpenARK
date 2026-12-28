@@ -55,9 +55,7 @@ jobs:
           sparse-checkout: | # all but the server's answers, half of the whole: every member of the workspace has to be there
             /*
             !/stock-answers/answers/
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - uses: ./.github/actions/with-main
       - name: Date each file by its content
         # Blood keeps what it compiled, and a test's result, while the files it came from keep their dates.
         run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
@@ -89,9 +87,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - uses: ./.github/actions/with-main
       - run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
@@ -114,9 +110,7 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+      - uses: ./.github/actions/with-main
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5

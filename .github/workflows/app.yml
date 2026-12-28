@@ -61,10 +61,8 @@ jobs:
             blood-ark-bpvm
             openark-blood-ui
             .github/actions/app-blood
-      - name: The branch as it is once merged
-        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
-        shell: bash
-        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
+            .github/actions/with-main
+      - uses: ./.github/actions/with-main
       - uses: ./.github/actions/app-blood
       - name: Date each file by its content
         shell: bash

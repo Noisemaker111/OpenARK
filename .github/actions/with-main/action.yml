@@ -1,0 +1,14 @@
+name: with main
+description: The branch as it is once merged, since two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so. Needs a checkout with origin/main in it.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # Asked before it is merged: where file contents come as they are needed, `git merge` dies on a conflict and leaves nothing to abort.
+      run: |
+        code=0; git merge-tree --write-tree HEAD origin/main >"$RUNNER_TEMP/with-main" || code=$?
+        case $code in
+          0) git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main ;;
+          1) echo "::warning::This branch conflicts with main, so it is checked without it: $(git merge-tree --write-tree --name-only --no-messages HEAD origin/main | tail -n +2 | paste -sd ' ' | cut -c1-600)" ;;
+          *) exit $code ;;
+        esac
