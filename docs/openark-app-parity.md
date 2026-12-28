@@ -9,7 +9,6 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 |---|---|
 | App crash message box; Tiny setup as a join stage | A crash is announced at the next start; a join shows nothing about Tiny setup. |
 | Workshop mod download and install, join-time fetch, copy into Tiny | Mods can be browsed, not installed. |
-| Commands, `mcp`, legacy flags | `join`, `servers`, `mods`, `game *` and the rest are gone; `--game ase` exits without a window. |
 | Close-ARK guard on Install, Repair and Uninstall | Uninstall can fail on a locked DLL after removing some files. |
 | "Restart Steam once before launching" | Launch options written while Steam runs are not picked up. |
 | Join while ARK is already running | The old app sent the join into the running game. |
