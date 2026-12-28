@@ -33,11 +33,17 @@ pub struct FlightFacts {
     pub land_spread: f32
     pub land_wait: f32
     pub land_chance: f32
-    /// How far down a landing spot is looked for, and from what height it can touch down.
+    /// How far down a landing spot is looked for.
     pub land_probe: f32
+    /// How high its middle may be over the ground for it to set down there.
     pub touch_down: f32
     pub top_speed: f32
 }
+
+/// Whether one whose middle is `over` the ground may set down there.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::CanLand (0x005c30b0) LineTraceSingle
+@budget(max_heap_allocs: 0)
+fn FlightFacts.may_set_down(f: FlightFacts, over: f32) -> bool { over <= f.touch_down }
 
 /// Where one flyer is in its flight.
 @derive(Copy, Eq, Show)
@@ -59,13 +65,18 @@ pub fn FlightFacts.unread() -> FlightFacts {
     FlightFacts {
         leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32,
         fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_wait: 26.0f32, land_chance: 0.25f32,
-        land_probe: 6000.0f32, touch_down: 200.0f32, top_speed: MAX_FLY_SPEED,
+        land_probe: 6000.0f32, touch_down: 420.0f32, top_speed: MAX_FLY_SPEED,
     }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::CanLand (0x005c30b0) looks down AIFlightMaxLandingZDistance and 2.5 times GetDefaultHalfHeight
+fn sets_down_from(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> f32 needs { std.sys.Fs } {
+    chain_f32(controller, "AIFlightMaxLandingZDistance", 0i32, 200.0f32) + load_collision_shape(roots, dino).half_height * 2.5f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController cooked defaults, PrimalEarth/CoreAI/DinoFlyerSeek_BT.uasset FlyingDinoSeek_SRV_C_0, DinoShouldLand_SRV_C_0
 fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> FlightFacts needs { std.sys.Fs } {
-    let native = FlightFacts.unread()
+    let native = FlightFacts { touch_down: sets_down_from(roots, dino.clone(), controller), ..FlightFacts.unread() }
     let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
     if tree.is_empty() { return native }
     let fly_every_opt: Option<f32> = match read_cooked_subobject_f32(roots, tree.clone(), "FlyingDinoSeek_SRV_C_0", "Interval") {
@@ -86,7 +97,7 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
         land_wait: chain_f32(controller, "SeekingIntervalCheckToLand", 0i32, native.land_wait),
         land_chance: chain_f32(controller, "SeekingPercentChanceToLand", 0i32, native.land_chance),
         land_probe: -chain_f32(controller, "FindLandingPositionZOffset", 0i32, -native.land_probe),
-        touch_down: chain_f32(controller, "AIFlightMaxLandingZDistance", 0i32, native.touch_down),
+        touch_down: native.touch_down,
         top_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxFlySpeed") ?? native.top_speed,
     }
 }
@@ -210,7 +221,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         s.landing = false
         s.leg_left = 0.0f32
         let ground = collision.ground_z_at(at.x, at.y, at.z + 60.0f32, actors.floor_z[i])
-        if at.z - ground <= f.touch_down {
+        if f.may_set_down(at.z - ground) {
             // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x0065bfc0): disengaging flight enters MOVE_Falling until touchdown
             if at.z > ground + 5.0f32 {
                 actors.mode[i] = MODE_FALLING
