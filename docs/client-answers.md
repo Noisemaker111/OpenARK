@@ -56,7 +56,9 @@ integer call argument or conflicting results from the same input stop that sampl
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
-reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
+reference arguments, then calls in execution order. For a large structure passed by reference, the frame
+contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
+function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
 takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
 remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
