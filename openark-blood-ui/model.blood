@@ -2270,8 +2270,8 @@ priv fn move_mod_page(mut s: AppState, key: ListKey) {
 /// "Played 2d ago" for a server this player has been on, "Recent" when the time is unknown.
 pub fn AppState.played_label(s: AppState, idx: u64) -> Option<str> {
     if idx >= s.servers.len() { return .None }
-    let when = match s.played.lookup(s.server_key_at(idx)) {
-        .Some(t) => .Some(t)
+    let when: Option<u64> = match s.played.lookup(s.server_key_at(idx)) {
+        .Some(t) => Option.Some(t)
         .None => s.played.lookup(server_key(s.servers[idx].host, 0u16, s.servers[idx].query_port))
     }
     if when is .Some(t) {

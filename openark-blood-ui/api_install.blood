@@ -392,7 +392,7 @@ priv fn install_perf(ctx: ApiCtx, inst: ApiInstalls, mut r: ApiActionReport) -> 
             .None => .Err("No signed payload in --payload-dir.")
         }
     } else {
-        install_latest_fixes(dir, inst.steam_root, ctx.local_app_data)
+        install_latest_fixes(dir, inst.steam_root, ctx.local_app_data, win_process_running("ShooterGame.exe"))
     }
     match outcome {
         .Ok(s) => {
@@ -464,7 +464,7 @@ pub fn api_repair(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sy
                 .Ok(s) => { written += s.files_written }
                 .Err(e) => return .Err(e)
             }
-            .None => match install_latest_fixes(d, inst.steam_root, ctx.local_app_data) {
+            .None => match install_latest_fixes(d, inst.steam_root, ctx.local_app_data, false) {
                 .Ok(s) => { written += s.files_written }
                 .Err(e) => return .Err(e)
             }

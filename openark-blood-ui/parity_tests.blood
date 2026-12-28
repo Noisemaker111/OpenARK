@@ -17,7 +17,7 @@ priv fn send(mut s: AppState, move msg: Msg) {
     let _ = move cmds
 }
 
-priv fn put(path: str, text: str) needs { std.sys.Fs } {
+priv fn put_text(path: str, text: str) needs { std.sys.Fs } {
     let ok = try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
     assert ok
 }
@@ -142,7 +142,7 @@ test "launch options written while Steam runs ask for a Steam restart" {
 }
 
 test "a running ARK stops Install, Repair and Uninstall before any file changes" {
-    provide { WinHostSys } {
+    provide { std.sys.Host, WinHostSys } {
         assert require_ark_closed(false) is .Ok(_)
         assert install_latest_fixes("C:\\nowhere", .None, .None, true) is .Err(e) && e.contains("Close ARK")
         assert uninstall_fixes("C:\\nowhere", .None, true) is .Err(u) && u.contains("Close ARK")
@@ -187,16 +187,18 @@ test "a join waiting on Tiny setup is shown as its first stage" {
 }
 
 test "Steam's library hero is found in both cache layouts and decoded art reaches the home page" {
-    let tmp = try { std.r#test.TempDir.with_prefix("openark-parity")? } catch { std.sys.IoError { .. } => { assert false; return } }
-    defer std.r#test.TempDir.close_quiet(move tmp)
-    let root = tmp.path()
-    assert hero_art_path(root).is_none()
-    let dir = "${root}\\appcache\\librarycache"
-    let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
-    assert made
-    put("${dir}\\346110_library_hero.jpg", "not a picture")
-    assert hero_art_path(root) is .Some(p) && p.ends_with("346110_library_hero.jpg")
-    assert load_hero_art(root).is_none()
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-parity")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        assert hero_art_path(root).is_none()
+        let dir = "${root}\\appcache\\librarycache"
+        let made = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+        assert made
+        put_text("${dir}\\346110_library_hero.jpg", "not a picture")
+        assert hero_art_path(root) is .Some(p) && p.ends_with("346110_library_hero.jpg")
+        assert load_hero_art(root).is_none()
+    }
 }
 
 test "a crash puts up v0.1.20's message box; a normal or outside end does not" {
