@@ -529,6 +529,12 @@ struct PlayersEvent {
     name: str
     owner: str
     why: str
+    /// The only functions of the server's program that raise it; `check_players_events` holds ARK's code to this.
+    from: Vec<str> = []
+    /// The function a script can call to have it raised after all, the classes whose scripts do, and those they do it to.
+    by: str = ""
+    askers: Vec<str> = []
+    asked: Vec<str> = []
 }
 
 /// @derived ShooterGameServer.exe: the one call of BPTimerNonDedicated (0x004ea2ea, in APrimalCharacter::Tick) is jumped over (0x004ea232) by what 0x004e3b13 asked; the one of BuffTickClient (in 0x004382d0, a lambda of APrimalBuff's tick) by what 0x0043831a asked. Both ask 0x001d15d0, which is `return 1`
@@ -541,7 +547,38 @@ fn players_events() -> Vec<PlayersEvent> {
         ("BPDrawBuffStatusHUD", "APrimalBuff"), ("DrawBuffFloatingHUD", "APrimalBuff"), ("BlueprintDrawFloatingHUD", "APrimalDinoCharacter"),
         ("BPGetCrosshairColor", "APrimalBuff"), ("BPGetCrosshairColor", "APrimalDinoCharacter"), ("BPGetCrosshairColor", "AShooterWeapon"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    // An item's words are asked for as its button in a list is drawn, and by the text that same drawing asks for (slot 0x2f0 of UPrimalItem's table).
+    // @derived ShooterGameServer.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc (0x0026c55e) called by DrawWidget alone, UPrimalItem::GetMiscInfoString (0x007f31be)
+    out.push(PlayersEvent { name: "BPGetCustomInventoryWidgetText", owner: "UPrimalItem", why: DRAWN.clone(), from: ["UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc", "UPrimalItem::GetMiscInfoString"] })
+    out.push(PlayersEvent { name: "BPGetSkinnedCustomInventoryWidgetText", owner: "UPrimalItem", why: DRAWN.clone(), from: ["UPrimalItem::GetMiscInfoString"] })
+    // @derived ShooterGameServer.pdb APrimalStructure::DrawHUD (0x009544fb), given the AShooterHUD it draws on
+    out.push(PlayersEvent { name: "BlueprintDrawHUD", owner: "APrimalStructure", why: DRAWN.clone(), from: ["APrimalStructure::DrawHUD"] })
+    // The server only sends ClientDoMultiUse to the player's game, where its body calls AActor::ClientMultiUse (slot 0x848). A script can call that
+    // itself: two buffs do to their wearer, and a mission to the jump pad it has just put down.
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ClientDoMultiUse_Implementation (0x00e66e60), AActor::ClientMultiUse
+    out.push(PlayersEvent {
+        name: "BPClientDoMultiUse", owner: "APrimalStructure", why: "the server only tells the player's game to do it", from: ["AActor::ClientMultiUse"], by: "ClientMultiUse",
+        askers: ["/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl", "/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlug_HumanControl", "/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall"],
+        asked: ["/Game/Genesis/Structures/TekJumpPad/TekJumpPad"],
+    })
     out
+}
+
+/// Fails when ARK's code raises such an event anywhere else than its rule says.
+fn check_players_events(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs, std.tasks.Tasks } fails { ReadFault } {
+    let events = players_events()
+    let words: Set<str> = Set.new()
+    for i in 0..events.len() { if !events[i].from.is_empty() { let _ = words.insert(events[i].name.clone()) } }
+    let by = read_mentions(dir, functions, words)
+    for i in 0..events.len() {
+        if events[i].from.is_empty() { continue }
+        let named = by.lookup(events[i].name) ?? Vec.new<str>()
+        for n in 0..named.len() {
+            // The event's own sender names it, and so does what registers it.
+            if named[n].ends_with("::${events[i].name}") || named[n].contains("Z_Construct_") || named[n].contains("StaticRegisterNatives") { continue }
+            if !events[i].from.contains(named[n]) { fail ReadFault { what: "${named[n]} raises ${events[i].name} too: the rule that no server does has no ground" } }
+        }
+    }
 }
 
 const UNRAISED: str = "only the player's own game raises it: a dedicated server's code jumps over the call"
@@ -554,6 +591,10 @@ fn leave_out_unraised(mut all: Vec<ContentEntry>, bases: Map<str, str>, parents:
     for v in 0..events.len() {
         let ending = "::${events[v].name}"
         let callers: Set<str> = Set.new()
+        for i in 0..events[v].asked.len() { let _ = callers.insert(events[v].asked[i].clone()) }
+        // Somebody new has it raised: nobody has looked at whom.
+        let unknown = !events[v].by.is_empty() && (for i in 0..all.len() { if all[i].kind == "script" && all[i].names.contains(events[v].by) && !all[i].key.ends_with("::${events[v].by}") && !events[v].askers.contains(package_of(all[i].key)) { break true } } else { false })
+        if unknown { continue }
         for i in 0..all.len() { if all[i].kind == "script" && !all[i].key.ends_with(ending) && all[i].names.contains(events[v].name) { let _ = callers.insert(package_of(all[i].key)) } }
         for i in 0..all.len() {
             if all[i].kind != "script" || !all[i].left_out.is_empty() || !all[i].key.ends_with(ending) || !descends(bases, all[i].native, events[v].owner) { continue }

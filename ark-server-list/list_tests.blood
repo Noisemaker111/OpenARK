@@ -312,6 +312,24 @@ test "an event only a player's own game raises is left out, but not where the cl
     for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 1u64)) }
 }
 
+test "a structure's script for a pick is a player's game's own, but for a jump pad a mission sets, and not once someone else asks" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("APrimalStructureItemContainer", "APrimalStructure")
+    let parents: Map<str, str> = Map.new()
+    let pad = "/Game/Genesis/Structures/TekJumpPad/TekJumpPad"
+    parents.insert("/Game/A", "")
+    parents.insert(pad.clone(), "")
+    parents.insert("/Game/BelowPad", pad.clone())
+    let one = ContentEntry { kind: "script", key: "/Game/A::BPClientDoMultiUse", native: "APrimalStructureItemContainer", from: "ARK", left_out: "", names: Vec.new<str>(), is_event: true }
+    let mission = ContentEntry { key: "/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall::Spawn", native: "AMissionType", names: ["ClientMultiUse"].to_vec(), ..one.clone() }
+    for stranger in [false, true] {
+        let all = [one.clone(), ContentEntry { key: "$pad::BPClientDoMultiUse", ..one.clone() }, ContentEntry { key: "/Game/BelowPad::BPClientDoMultiUse", ..one.clone() }, mission.clone()].to_vec()
+        if stranger { all.push(ContentEntry { key: "/Game/New::Start", ..mission.clone() }) }
+        leave_out_unraised(mut all, bases, parents)
+        for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 0u64 || stranger)) }
+    }
+}
+
 test "putting the kept list under the rules keeps a tree node, which has no values, and drops a buff that sets none" {
     let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [
         KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
