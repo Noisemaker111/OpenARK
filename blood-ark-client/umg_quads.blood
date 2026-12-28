@@ -451,7 +451,7 @@ pub fn umg_emit_text_quads_clipped(
     if clip.w <= 0.5f32 || clip.h <= 0.5f32 {
         return
     }
-    let lines = umg_wrap_text_lines(font, text, scale, rect.w, opts.wrapped_line_h.is_some())
+    let lines = umg_wrap_text_lines(font, text, scale, rect.w, opts.wrapped_line_h.is_some(), bank.line_rules)
     if lines.is_empty() {
         return
     }

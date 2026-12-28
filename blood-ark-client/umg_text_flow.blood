@@ -27,21 +27,6 @@ priv fn flow_measure(font: UmgFont, codes: [u32], from: u64, to: u64, end: u64, 
     if to == end { shadow_x + wide } else { wide }
 }
 
-/// Where a line may break: before the first letter after spaces, and at the end. The rules of `line.brk` for hyphens, slashes
-/// and scripts without spaces are not read yet.
-/// @derived icu_53::RuleBasedBreakIterator::handleNext (ShooterGame.pdb)
-pub fn umg_line_breaks(codes: [u32]) -> Vec<u64> {
-    let out = Vec.new<u64>()
-    let start = 0u64
-    for i in 1u64..codes.len() + 1u64 {
-        if i == codes.len() || codes[i] == 10u32 {
-            if i > start { out.push(i) }
-            start = i + 1u64
-        } else if i > start && codes[i - 1u64] == 32u32 && codes[i] != 32u32 { out.push(i) }
-    }
-    out
-}
-
 /// How high each line of a text is, in pixels. ARK cuts it down to a whole pixel at the screen's scale, again at the font's own, and
 /// once more with the shadow, which falls `shadow_y` pixels.
 /// @derived FSlateFontMeasure::GetMaxCharacterHeight, FSlateTextRun::GetMaxHeight (ShooterGame.pdb)

@@ -78,3 +78,27 @@ priv fn font_like_ark(high: f32, kerning: f32, table: Vec<f32>) -> (UmgFont, Vec
         is_remapped: false, characters: move chars, char_remap: Map.new<u32, u32>(), pages: [],
     }, codes)
 }
+
+/// How many texts ARK laid out, and how many of them our reader of its rules would break at other places.
+fn wrap_breaks_wrong(rules: LineRules) -> (u64, u64) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("../client-answers/answers/wraps.tsv") catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
+    }
+    let lines = text.lines()
+    let (asked, wrong) = (0u64, 0u64)
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() != 4u64 || c[0] != "FTextLayout::FlowLayout" { continue }
+        asked += 1u64
+        let n = c[2].split(" ").map { x => answer_number(x) }
+        let table = 8u64 + 3u64 * n[7].to_u64()
+        let codes = Vec.new<u32>()
+        for k in 0..n[7].to_u64() { codes.push(n[8u64 + 3u64 * k].to_u32()) }
+        let ours = rules.breaks(codes.view_of())
+        let same = ours.len() == n.len() - table
+        for k in 0..ours.len() { if same && ours[k] != n[table + k].to_u64() { same = false } }
+        if !same { wrong += 1u64 }
+    }
+    (asked, wrong)
+}
