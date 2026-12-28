@@ -1,8 +1,8 @@
 # OpenARK server: 733 of 811 recorded features match
 
-# OpenARK client: 1404 of 1726 recorded features match
+# OpenARK client: 1405 of 1727 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`78ee8aefd`](https://github.com/Noisemaker111/OpenARK/commit/78ee8aefd0d69ae690522cda5bde34289cf352d5), 2026-12-28 12:16 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`78ee8aefd`](https://github.com/Noisemaker111/OpenARK/commit/78ee8aefd0d69ae690522cda5bde34289cf352d5), 2026-12-28 12:18 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -20,4 +20,3 @@ Trunk is missing, and still expected to have:
 
 - tests: the Blood tests that read the game's files, since #542
 - answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), sends nothing unreadable (rejoin), sends nothing unreadable (rejoin-after), sends nothing unreadable (save), sends nothing unreadable (tribe), shows Dilo_Character_BP_C and 8 more, since a merge that is being looked for
-- a build that plays, since a merge that is being looked for
