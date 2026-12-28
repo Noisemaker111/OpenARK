@@ -3,7 +3,7 @@ namespace blood_ark_bpvm
 
 fn has_mission_native(lower: str) -> bool {
     match lower {
-        "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
+        "onplayerspawned" | "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
         | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
@@ -115,6 +115,11 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         return .Some(.Some(.Bool(true)))
     }
     let answer: Option<Value> = match lower {
+        "onplayerspawned" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            if who is .Some(player) { host.mission_player_spawned(id, player) }
+            .None
+        }
         "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" => {
             host.trigger_overlap(id, lower == "onmissiontriggerbeginoverlap", args)
             .None

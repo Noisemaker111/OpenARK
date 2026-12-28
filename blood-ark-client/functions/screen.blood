@@ -9,7 +9,7 @@ pub fn AActor.bp_consume_use_pin_code(this: AActor, arg0: u64, arg1: u64, arg2: 
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000167u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000169u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nBPConsumeUsePinCode;)")
     heard.call(">folded-low32(nBPConsumeUsePinCode;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -47,8 +47,8 @@ pub fn AMissionType.get_difficulty_as_int(this: AMissionType, arg0: u64, arg1: i
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65712;"})")
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d(${"@stack65712;"},${"@stack65600;"},${"${0i32}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65712;"},${"${0i32}"},${"${0i32}"},${"${4u64}"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000168u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000168u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016au64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x8000016au64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65816;,nBPGetMetaTagsAsInts;)")
         heard.call(">folded-low32(nBPGetMetaTagsAsInts;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -101,7 +101,7 @@ pub fn AMissionType.get_difficulty_as_int(this: AMissionType, arg0: u64, arg1: i
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${"@stack65712;"})")
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${"@stack65712;"},${"${0i32}"})")
         heard.call(">UWorld::GetWorldSettings(${heard.thing(arg0)},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })})")
-        if (arg0_at.persistent_level == 0u64) || ((arg0_at_persistent_level.actors_items_data_.get_cloned(0u64) ?? 0u64) == 0u64) {
+        if (arg0_at.persistent_level == 0u64) || ((arg0_at_persistent_level.actors_items_data__.get_cloned(0u64) ?? 0u64) == 0u64) {
             heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${"@stack65600;"})")
             heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${"@stack65600;"},${"${0i32}"})")
             heard.call(">folded%5bFString::~FString/+33%5d(${"@stack65560;"})")
@@ -125,8 +125,8 @@ pub fn AMissionType.get_int_from_mission_type(this: AMissionType, arg0: u64, arg
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bLeaderboard_eventBPCountLeaderboardRows_Parms::Leaderboard_eventBPCountLeaderboardRows_Parms/MissionType_eventGetIntFromMissionType_Parms::MissionType_eventGetIntFromMissionType_Parms%5d(${"@stack65568;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000169u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000169u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x8000016bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65640;,nGetIntFromMissionType;)")
     heard.call(">folded-low32(nGetIntFromMissionType;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -211,8 +211,8 @@ pub fn APrimalBuff_Companion.on_made_hexagon_purchase(this: APrimalBuff_Companio
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 23))},${heard.name(0x8000016au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 22))},${heard.name(0x8000016cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nOnMadeHexagonPurchase;)")
     heard.call(">folded-low32(nOnMadeHexagonPurchase;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -268,8 +268,8 @@ pub fn APrimalStructure.get_additional_component_for_dye_preview(this: APrimalSt
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000016bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000016du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetAdditionalComponentForDyePreview;)")
     heard.call(">folded-low32(nGetAdditionalComponentForDyePreview;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -298,8 +298,8 @@ pub fn APrimalStructure.get_bed_filter_class(this: APrimalStructure, program: Ar
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000016cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000016eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetBedFilterClass;)")
     heard.call(">folded-low32(nGetBedFilterClass;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -348,7 +348,7 @@ pub fn APrimalStructure.get_bed_filter_class(this: APrimalStructure, program: Ar
         }
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    TSubclassOf_APrimalStructure { class: (if v4 { (if ((this.object_flags & 0x4000u32) != 0u32) { 0u64 } else { ark_place(5, 65) }) } else { 0u64 }) }
+    TSubclassOf_APrimalStructure { class: (if v4 { (if ((this.object_flags & 0x4000u32) != 0u32) { 0u64 } else { ark_place(5, 73) }) } else { 0u64 }) }
 }
 
 /// @derived ShooterGame.exe APrimalStructure::GetPaintingTexture
@@ -423,6 +423,17 @@ pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
     this.analog_value
 }
 
+/// @derived ShooterGame.exe FDragDropEvent::GetOperationAs<FItemWidgetDragDropOp>
+/// Holds where a `FDragDropOperation` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this: FDragDropEvent, mut heard: Heard) -> TSharedPtr_FItemWidgetDragDropOp_0 {
+    if this.content_object != 0u64 {
+        heard.call(">FItemWidgetDragDropOp::GetTypeId()")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 396))})")
+    }
+    TSharedPtr_FItemWidgetDragDropOp_0 { object: 0u64, shared_reference_count_reference_controller: 0u64 }
+}
+
 /// @derived ShooterGame.exe FEngineShowFlags::SetAmbientOcclusion
 pub fn FEngineShowFlags.set_ambient_occlusion(mut this: FEngineShowFlags, arg0: bool) {
     this.ambient_occlusion = arg0
@@ -462,6 +473,15 @@ pub fn FInputEvent.is_control_down(this: FInputEvent) -> bool {
 /// @derived ShooterGame.exe FInputEvent::IsShiftDown
 pub fn FInputEvent.is_shift_down(this: FInputEvent) -> bool {
     (this.modifier_keys_b_is_left_shift_down || this.modifier_keys_b_is_right_shift_down)
+}
+
+/// @derived ShooterGame.exe FKeyboardEvent::GetKey
+pub fn FKeyboardEvent.get_key(this: FKeyboardEvent, mut this_key_key_details_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> FKey {
+    let was_shared_reference_count = this_key_key_details_shared_reference_count_reference_controller.shared_reference_count
+    if this.key_key_details_shared_reference_count_reference_controller != 0u64 {
+        this_key_key_details_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    FKey { key_name: this.key_key_name, key_details_object: this.key_key_details_object, key_details_shared_reference_count_reference_controller: this.key_key_details_shared_reference_count_reference_controller }
 }
 
 /// @derived ShooterGame.exe FLinearColor::CopyWithNewOpacity
@@ -655,7 +675,7 @@ pub fn SCustomButtonWidget.set_button_extended_style(mut this: SCustomButtonWidg
         heard.call(">FCustomButtonWidgetStyle::GetDefault()")
     }
     if v1 {
-        this.extended_style = ark_place(3, 396)
+        this.extended_style = ark_place(3, 397)
     } else {
         this.extended_style = arg0
     }
@@ -792,7 +812,7 @@ pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataLis
         if v7 != 0u64 {
             heard.call(">UDataListEntryEngramList::StaticClass()")
             heard.call(">UDataListEntryEngramList::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 66))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 74))})")
         }
     }
     !(v6 || (v8 || (!heard.is_a(v7, "UDataListEntryEngramList") || v8)))
@@ -887,23 +907,76 @@ pub fn UDinoListButtonWidget.get_dino_info(this: UDinoListButtonWidget) -> u64 {
     ark_place(1, 1384)
 }
 
+/// @derived ShooterGame.exe UDinoListButtonWidget::GetSelectedDinoListWidgetIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDinoListButtonWidget.get_selected_dino_list_widget_index(arg0: TArray_UDinoListButtonWidget_TSizedDefaultAllocator_32, arg1: u64, arg0_each_at: Vec<UDinoListButtonWidget>, arg0_each_at_button_at: Vec<UCustomButtonWidget>, arg0_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut arg1_at: u64, mut heard: Heard) -> i32 {
+    let was_arg1_at = arg1_at
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < arg0.count
+        let v3 = v1 == 0u64
+        let v4 = (arg0_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v5 = v4 == 0u64
+        let v6 = v2 && ((v1 != 0u64) && (if v5 { (arg0_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (arg0_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }))
+        let v7 = (arg0_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button
+        if v2 {
+            if v6 {
+                heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing(v1)})")
+                heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(v7)})")
+                if v4 != 0u64 {
+                    heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v4)})")
+                }
+            } else {
+                if v1 != 0u64 {
+                    heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing(v1)})")
+                    heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(v7)})")
+                    if v4 != 0u64 {
+                        heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v4)})")
+                    }
+                }
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v6 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v8 = way1 == 1u8
+    let v9 = arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    if way1 != 1u8 {
+        if arg1 != 0u64 {
+            arg1_at = v9
+        }
+    }
+    (if v8 { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
 pub fn UDinoListButtonWidget.is_valid_for_upload(this: UDinoListButtonWidget) -> bool {
     this.b_is_ready_to_upload
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::OnAfterContextMenuCreated
-/// Holds where a `UWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UDinoListButtonWidget.on_after_context_menu_created(this: UDinoListButtonWidget, arg0: u64, arg0_at: UWidget, mut heard: Heard) {
+/// Holds where a `UContextMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDinoListButtonWidget.on_after_context_menu_created(this: UDinoListButtonWidget, arg0: u64, mut arg0_at: UContextMenu, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = heard.is_a(arg0_at.class, "UContextMenu")
+    let v3 = v1 || (!v2 || v1)
     heard.call(">Cast<UContextMenu%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">UContextMenu::StaticClass()")
         heard.call(">UContextMenu::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 67))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 75))})")
     }
-    if !(v1 || (!heard.is_a(arg0_at.class, "UContextMenu") || v1)) {
-        heard.call(">folded%5bFSocket::Recv/+2149%5d()")
+    if !v3 {
+        heard.call(">UContextMenu::InitializeMe(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.thing(0u64)},${heard.thing(this.context_menu_anchor)},${heard.thing(ark_place(1, 0))})")
+    }
+    if !v3 {
+        arg0_at.parent_menu_anchor = this.context_menu_anchor
+        arg0_at.parent_context_widget = ark_place(1, 0)
+        arg0_at.parent_context_menu = 0u64
     }
 }
 
@@ -1082,6 +1155,39 @@ pub fn UMissionBiomeCompletionWidget.get_button(this: UMissionBiomeCompletionWid
     this.button
 }
 
+/// @derived ShooterGame.exe UMissionBiomeCompletionWidget::IsSelected
+pub fn UMissionBiomeCompletionWidget.is_selected(this: UMissionBiomeCompletionWidget, this_button: UCustomButtonWidget, this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> bool {
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_button.my_button_object)})")
+        }
+    }
+    ((this.button != 0u64) && (if v2 { this_button.is_toggled_on } else { this_button_my_button_object.b_is_toggled_on }))
+}
+
+/// @derived ShooterGame.exe UMissionBiomeCompletionWidget::SetSelected
+pub fn UMissionBiomeCompletionWidget.set_selected(this: UMissionBiomeCompletionWidget, arg0: bool, mut this_button: UCustomButtonWidget, mut this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) {
+    let was_is_toggled_on = this_button.is_toggled_on
+    let was_b_is_toggled_on = this_button_my_button_object.b_is_toggled_on
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(this_button.my_button_object)},${(if arg0 { "T" } else { "F" })})")
+        }
+    }
+    if this.button != 0u64 {
+        this_button.is_toggled_on = arg0
+        if this_button.my_button_object != 0u64 {
+            this_button_my_button_object.b_is_toggled_on = arg0
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UMissionListEntryWidget::GetButton
 pub fn UMissionListEntryWidget.get_button(this: UMissionListEntryWidget) -> u64 {
     this.button
@@ -1092,9 +1198,42 @@ pub fn UMissionListEntryWidget.get_distance_to_dispatcher(this: UMissionListEntr
     this.distance_to_dispatcher
 }
 
+/// @derived ShooterGame.exe UMissionListEntryWidget::IsSelected
+pub fn UMissionListEntryWidget.is_selected(this: UMissionListEntryWidget, this_button: UCustomButtonWidget, this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> bool {
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_button.my_button_object)})")
+        }
+    }
+    ((this.button != 0u64) && (if v2 { this_button.is_toggled_on } else { this_button_my_button_object.b_is_toggled_on }))
+}
+
 /// @derived ShooterGame.exe UMissionListEntryWidget::SetDistanceToDispatcher
 pub fn UMissionListEntryWidget.set_distance_to_dispatcher(mut this: UMissionListEntryWidget, arg0: f32) {
     this.distance_to_dispatcher = arg0
+}
+
+/// @derived ShooterGame.exe UMissionListEntryWidget::SetSelected
+pub fn UMissionListEntryWidget.set_selected(this: UMissionListEntryWidget, arg0: bool, mut this_button: UCustomButtonWidget, mut this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) {
+    let was_is_toggled_on = this_button.is_toggled_on
+    let was_b_is_toggled_on = this_button_my_button_object.b_is_toggled_on
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(this_button.my_button_object)},${(if arg0 { "T" } else { "F" })})")
+        }
+    }
+    if this.button != 0u64 {
+        this_button.is_toggled_on = arg0
+        if this_button.my_button_object != 0u64 {
+            this_button_my_button_object.b_is_toggled_on = arg0
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UMissionRequirementEntryWidget::SetCustomTag
@@ -1153,8 +1292,8 @@ pub fn UPrimalSubMenuUI.get_parent_hub(this: UPrimalSubMenuUI) -> u64 {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.added_to_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 68))},${heard.name(0x8000016du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016fu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 76))},${heard.name(0x8000016fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nAddedToViewport;)")
     heard.call(">folded-low32(nAddedToViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -1276,8 +1415,8 @@ pub fn UPrimalUI.on_hold_select_button(mut this: UPrimalUI) {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.removed_from_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016eu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 68))},${heard.name(0x8000016eu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000170u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 76))},${heard.name(0x80000170u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nRemovedFromViewport;)")
     heard.call(">folded-low32(nRemovedFromViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -1501,7 +1640,7 @@ pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
 pub fn USizeBox.get_slot_class(this: USizeBox) -> u64 {
-    ark_place(5, 69)
+    ark_place(5, 77)
 }
 
 /// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
@@ -1746,6 +1885,29 @@ pub fn UUI_DyeItem.can_paint(this: UUI_DyeItem, every_fu_object_item: Map<u64, F
     ((if v6 { v7 } else { (if v9 { v7 } else { (if ((every_u_primal_item.lookup(v8) ?? UPrimalItem {}).item_color_id_0.to_i32().to_u32() == 0u32) { v7 } else { 1u8 }) }) }) != 0u8)
 }
 
+/// @derived ShooterGame.exe UUI_DyeItem::GetSelectedDyeRegionButton
+pub fn UUI_DyeItem.get_selected_dye_region_button(this: UUI_DyeItem, this_dye_region_buttons_each_at: Vec<UDyeRegionButtonWidget>, this_dye_region_buttons_each_at_button_at: Vec<UCustomButtonWidget>, this_dye_region_buttons_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.dye_region_buttons_count
+        let v2 = (this_dye_region_buttons_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.dye_region_buttons.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_dye_region_buttons_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDyeRegionButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_dye_region_buttons_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_dye_region_buttons_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_DyeItem::GetTargetDinoCharacter
 pub fn UUI_DyeItem.get_target_dino_character(this: UUI_DyeItem, every_a_actor: Map<u64, AActor>, every_fu_object_item: Map<u64, FUObjectItem>, program: ArkProgram, mut heard: Heard) -> u64 {
     let v1 = this.target_actor_object_index < program.gu_object_array_obj_objects_num_elements
@@ -1902,6 +2064,132 @@ pub fn UUI_DyeItem.was_painting_last_frame(this: UUI_DyeItem, mut heard: Heard) 
     (if this.b_cached_is_gamepad_active { this.gamepad_was_painting_last_frame } else { this.b_was_left_mouse_button_down_last_frame })
 }
 
+/// @derived ShooterGame.exe UUI_EngramsMenu::GetEngramsFilterBitmask
+pub fn UUI_EngramsMenu.get_engrams_filter_bitmask(this: UUI_EngramsMenu, this_ark_prime_engrams_button: UCustomButtonWidget, this_ark_prime_engrams_button_my_button_object: SCustomButtonWidget, this_aberration_engrams_button: UCustomButtonWidget, this_aberration_engrams_button_my_button_object: SCustomButtonWidget, this_aquatica_engram_button: UCustomButtonWidget, this_aquatica_engram_button_my_button_object: SCustomButtonWidget, this_extinction_engrams_button: UCustomButtonWidget, this_extinction_engrams_button_my_button_object: SCustomButtonWidget, this_gen2_engram_button: UCustomButtonWidget, this_gen2_engram_button_my_button_object: SCustomButtonWidget, this_genesis_engrams_button: UCustomButtonWidget, this_genesis_engrams_button_my_button_object: SCustomButtonWidget, this_scorched_earth_engrams_button: UCustomButtonWidget, this_scorched_earth_engrams_button_my_button_object: SCustomButtonWidget, this_tek_engrams_button: UCustomButtonWidget, this_tek_engrams_button_my_button_object: SCustomButtonWidget, this_unlearned_engrams_button: UCustomButtonWidget, this_unlearned_engrams_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> i32 {
+    let v1 = this.tek_engrams_button == 0u64
+    let v2 = this_tek_engrams_button.my_button_object == 0u64
+    let v3 = if v2 { this_tek_engrams_button.is_toggled_on } else { this_tek_engrams_button_my_button_object.b_is_toggled_on }
+    let v4 = this.gen2_engram_button == 0u64
+    let v5 = this_gen2_engram_button.my_button_object == 0u64
+    let v6 = this.ark_prime_engrams_button == 0u64
+    let v7 = this_ark_prime_engrams_button.my_button_object == 0u64
+    let v8 = this.scorched_earth_engrams_button == 0u64
+    let v9 = this_scorched_earth_engrams_button.my_button_object == 0u64
+    let v10 = this.unlearned_engrams_button == 0u64
+    let v11 = this_unlearned_engrams_button.my_button_object == 0u64
+    let v12 = this.aberration_engrams_button == 0u64
+    let v13 = this_aberration_engrams_button.my_button_object == 0u64
+    let v14 = this.extinction_engrams_button == 0u64
+    let v15 = this_extinction_engrams_button.my_button_object == 0u64
+    let v16 = this.genesis_engrams_button == 0u64
+    let v17 = this_genesis_engrams_button.my_button_object == 0u64
+    let v18 = this.aquatica_engram_button == 0u64
+    let v19 = this_aquatica_engram_button.my_button_object == 0u64
+    if this.ark_prime_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.ark_prime_engrams_button)})")
+        if this_ark_prime_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_ark_prime_engrams_button.my_button_object)})")
+        }
+    }
+    if this.scorched_earth_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.scorched_earth_engrams_button)})")
+        if this_scorched_earth_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_scorched_earth_engrams_button.my_button_object)})")
+        }
+    }
+    if this.unlearned_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.unlearned_engrams_button)})")
+        if this_unlearned_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_unlearned_engrams_button.my_button_object)})")
+        }
+    }
+    if this.aberration_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.aberration_engrams_button)})")
+        if this_aberration_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_aberration_engrams_button.my_button_object)})")
+        }
+    }
+    if this.extinction_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.extinction_engrams_button)})")
+        if this_extinction_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_extinction_engrams_button.my_button_object)})")
+        }
+    }
+    if this.genesis_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.genesis_engrams_button)})")
+        if this_genesis_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_genesis_engrams_button.my_button_object)})")
+        }
+    }
+    if this.gen2_engram_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.gen2_engram_button)})")
+        if this_gen2_engram_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_gen2_engram_button.my_button_object)})")
+        }
+    }
+    if this.aquatica_engram_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.aquatica_engram_button)})")
+        if this_aquatica_engram_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_aquatica_engram_button.my_button_object)})")
+        }
+    }
+    if this.tek_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.tek_engrams_button)})")
+        if this_tek_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_tek_engrams_button.my_button_object)})")
+        }
+    }
+    ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v4 || (if v5 { this_gen2_engram_button.is_toggled_on } else { this_gen2_engram_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v6 || (if v7 { this_ark_prime_engrams_button.is_toggled_on } else { this_ark_prime_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v8 || (if v9 { this_scorched_earth_engrams_button.is_toggled_on } else { this_scorched_earth_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if (v1 || v3) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v10 || (if v11 { this_unlearned_engrams_button.is_toggled_on } else { this_unlearned_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v12 || (if v13 { this_aberration_engrams_button.is_toggled_on } else { this_aberration_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v14 || (if v15 { this_extinction_engrams_button.is_toggled_on } else { this_extinction_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 6u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v16 || (if v17 { this_genesis_engrams_button.is_toggled_on } else { this_genesis_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 7u32) | ((if v1 { 0u8 } else { (if v3 { 0u8 } else { (if v18 { 1u8 } else { (if (if v19 { this_aquatica_engram_button.is_toggled_on } else { this_aquatica_engram_button_my_button_object.b_is_toggled_on }) { 1u8 } else { 0u8 }) }) }) }).to_u32() << 8u32)).to_i32()
+}
+
+/// @derived ShooterGame.exe UUI_Hairstyle::GetSelectedFacialHairStyleIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Hairstyle.get_selected_facial_hair_style_index(this: UUI_Hairstyle, this_facial_hair_style_entries_each_at: Vec<UDinoListButtonWidget>, this_facial_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget>, this_facial_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.facial_hair_style_entries_count
+        let v2 = (this_facial_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.facial_hair_style_entries.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_facial_hair_style_entries_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_facial_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_facial_hair_style_entries_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_Hairstyle::GetSelectedHeadHairStyleIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Hairstyle.get_selected_head_hair_style_index(this: UUI_Hairstyle, this_head_hair_style_entries_each_at: Vec<UDinoListButtonWidget>, this_head_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget>, this_head_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.head_hair_style_entries_count
+        let v2 = (this_head_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.head_hair_style_entries.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_head_hair_style_entries_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_head_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_head_hair_style_entries_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_Hairstyle::ResetCamera
 pub fn UUI_Hairstyle.reset_camera(this: UUI_Hairstyle, mut this_preview_widget: UUI_PreviewWidget, mut heard: Heard) {
     let was_b_auto_rotate_widget = this_preview_widget.b_auto_rotate_widget
@@ -1921,6 +2209,30 @@ pub fn UUI_Hairstyle.reset_camera(this: UUI_Hairstyle, mut this_preview_widget: 
         this_preview_widget.orbit_rotation_yaw = 0.0f32
         this_preview_widget.orbit_rotation_roll = 0.0f32
     }
+}
+
+/// @derived ShooterGame.exe UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex
+/// Holds where a `UTradeItemButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HexagonConversion.get_currently_selected_trade_item_widget_index(this: UUI_HexagonConversion, this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget>, this_available_items_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_available_items_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.available_items_widgets_count
+        let v2 = (this_available_items_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UTradeItemButtonWidget::IsSelected(${heard.thing((this.available_items_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_available_items_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTradeItemButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_available_items_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_available_items_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
 }
 
 /// @derived ShooterGame.exe UUI_HexagonConversion::GetWidgetIndexOfAssociatedItemIndex
@@ -1952,6 +2264,78 @@ pub fn UUI_HostSession.engram_double_clicked(this: UUI_HostSession, arg0: u64, m
         arg0_at.b_override_tint_color = !was_b_override_tint_color
         arg0_at.b_selected = (was_b_override_tint_color && was_b_selected)
     }
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedActiveModButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_active_mod_button_index(this: UUI_HostSession, this_active_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_active_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_active_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.active_mod_entry_widgets_count
+        let v2 = (this_active_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.active_mod_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_active_mod_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_active_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedModButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_mod_button_index(this: UUI_HostSession, this_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.mod_entry_widgets_count
+        let v2 = (this_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.mod_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_mod_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_mod_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedSlotButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_slot_button_index(this: UUI_HostSession, this_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
 }
 
 /// @derived ShooterGame.exe UUI_Hub::GetActiveSubMenu
@@ -1998,7 +2382,7 @@ pub fn UUI_Hub.is_sub_menu_active(this: UUI_Hub, arg0: u32, this_sub_menu_switch
         if v10 != 0u64 {
             heard.call(">UPrimalSubMenuUI::StaticClass()")
             heard.call(">UPrimalSubMenuUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v10)},${heard.thing(ark_place(5, 70))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v10)},${heard.thing(ark_place(5, 78))})")
         }
     }
     !(v8 || ((v11 || (!v12 || v11)) || ((if v11 { 0u64 } else { (if v12 { v10 } else { 0u64 }) }) != this.active_sub_menu)))
@@ -2118,6 +2502,98 @@ pub fn UUI_Hub.setup_special_widget_adjacents(this: UUI_Hub, arg0: u64, mut arg0
             arg0_at.adjacent_left_object_serial_number = 0i32
         }
     }
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::CanRemoveSkin
+pub fn UUI_Inventory.can_remove_skin(this: UUI_Inventory, arg0: UDataListEntryWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, every_u_primal_item: Map<u64, UPrimalItem>, program: ArkProgram, mut heard: Heard) -> bool {
+    let v1 = arg0.my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = arg0.my_data_list_entry_object_object_index.to_u32().wrapping_add((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = ((arg0.my_data_list_entry_object_object_serial_number == 0i32) || ((arg0.my_data_list_entry_object_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != arg0.my_data_list_entry_object_object_serial_number) || (((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64))))) || ((v5 != 0u64) && (((every_u_object.lookup(v5) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+    let v7 = (program.gu_object_array_obj_objects_objects.get_cloned(((v2 >> 16u32).to_u16().to_u32() | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v8 = if v1 { v7 } else { 0u64 }
+    let v9 = (every_fu_object_item.lookup(v7) ?? FUObjectItem {}).object
+    let v10 = v9 == 0u64
+    let v11 = (if (!v1 || (v7 == 0u64)) { v8 } else { (if v10 { v8 } else { (if (v10 || !(((every_u_object.lookup(v9) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v8 } else { 0u64 }) }) }) == 0u64
+    let v12 = v6 || (v11 || v10)
+    let v13 = v12 || (!heard.is_a((every_u_object.lookup(v9) ?? UObject {}).class, "UPrimalItem") || v12)
+    let v14 = (every_u_primal_item.lookup(v9) ?? UPrimalItem {}).b_non_removable_skin
+    let v15 = (every_u_primal_item.lookup(v9) ?? UPrimalItem {}).item_skin_template_class
+    let v16 = v15 == 0u64
+    let v17 = if v6 { 0u64 } else { (if v11 { 0u64 } else { v9 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(16, 720))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    heard.call(">Cast<UPrimalItem%3e(${heard.thing(v17)})")
+    if !v12 {
+        heard.call(">UPrimalItem::StaticClass()")
+        heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v17)},${heard.thing(ark_place(5, 53))})")
+    }
+    if !v13 {
+        if !v14 {
+            if v15 != 0u64 {
+                heard.call(">UPrimalItem::StaticClass()")
+                heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v15)},${heard.thing(ark_place(5, 53))})")
+            }
+        }
+    }
+    !(v13 || (v14 || (v16 || (!heard.is_a(v15, "UPrimalItem") || v16))))
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::CanRemoveWeaponAccessory
+pub fn UUI_Inventory.can_remove_weapon_accessory(this: UUI_Inventory, arg0: UDataListEntryWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, every_u_primal_item: Map<u64, UPrimalItem>, program: ArkProgram, mut heard: Heard) -> bool {
+    let v1 = arg0.my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = arg0.my_data_list_entry_object_object_index.to_u32().wrapping_add((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = ((arg0.my_data_list_entry_object_object_serial_number == 0i32) || ((arg0.my_data_list_entry_object_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != arg0.my_data_list_entry_object_object_serial_number) || (((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64))))) || ((v5 != 0u64) && (((every_u_object.lookup(v5) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+    let v7 = (program.gu_object_array_obj_objects_objects.get_cloned(((v2 >> 16u32).to_u16().to_u32() | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (arg0.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v8 = if v1 { v7 } else { 0u64 }
+    let v9 = (every_fu_object_item.lookup(v7) ?? FUObjectItem {}).object
+    let v10 = v9 == 0u64
+    let v11 = (if (!v1 || (v7 == 0u64)) { v8 } else { (if v10 { v8 } else { (if (v10 || !(((every_u_object.lookup(v9) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v8 } else { 0u64 }) }) }) == 0u64
+    let v12 = v6 || (v11 || v10)
+    let v13 = (every_u_primal_item.lookup(v9) ?? UPrimalItem {}).weapon_ammo_override_item_cdo
+    let v14 = if v6 { 0u64 } else { (if v11 { 0u64 } else { v9 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(16, 720))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    heard.call(">Cast<UPrimalItem%3e(${heard.thing(v14)})")
+    if !v12 {
+        heard.call(">UPrimalItem::StaticClass()")
+        heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 53))})")
+    }
+    !((v12 || (!heard.is_a((every_u_object.lookup(v9) ?? UObject {}).class, "UPrimalItem") || v12)) || ((v13 == 0u64) || (!(every_u_primal_item.lookup(v13) ?? UPrimalItem {}).b_consume_item_on_use || (every_u_primal_item.lookup(v13) ?? UPrimalItem {}).b_prevent_consume_item_on_drag)))
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::CanSplitItem
+pub fn UUI_Inventory.can_split_item(this: UUI_Inventory, arg0: u64, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object: Map<u64, UObject>, every_u_primal_item: Map<u64, UPrimalItem>, arg0_at: UDataListEntryWidget, program: ArkProgram, mut heard: Heard) -> bool {
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+    let v3 = arg0_at.my_data_list_entry_object_object_index.to_u32().wrapping_add((if (arg0_at.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v4 = program.gu_object_array_obj_objects_objects.get_cloned((v3 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v5 = v4.wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v6 = (every_fu_object_item.lookup(v5) ?? FUObjectItem {}).object
+    let v7 = ((arg0_at.my_data_list_entry_object_object_serial_number == 0i32) || ((arg0_at.my_data_list_entry_object_object_index < 0i32) || (!v2 || (((every_fu_object_item.lookup(v5) ?? FUObjectItem {}).serial_number != arg0_at.my_data_list_entry_object_object_serial_number) || (((v3 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v4) == 0u64))))) || ((v6 != 0u64) && (((every_u_object.lookup(v6) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+    let v8 = (program.gu_object_array_obj_objects_objects.get_cloned(((v3 >> 16u32).to_u16().to_u32() | ((if ((v3 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v3 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v3 & 0xffffu32).to_i32().wrapping_sub((if (arg0_at.my_data_list_entry_object_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v9 = if v2 { v8 } else { 0u64 }
+    let v10 = (every_fu_object_item.lookup(v8) ?? FUObjectItem {}).object
+    let v11 = v10 == 0u64
+    let v12 = (if (!v2 || (v8 == 0u64)) { v9 } else { (if v11 { v9 } else { (if (v11 || !(((every_u_object.lookup(v10) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v9 } else { 0u64 }) }) }) == 0u64
+    let v13 = v7 || (v12 || v11)
+    let v14 = if v7 { 0u64 } else { (if v12 { 0u64 } else { v10 }) }
+    if arg0 != 0u64 {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(arg0.wrapping_add(720u64))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">Cast<UPrimalItem%3e(${heard.thing(v14)})")
+        if !v13 {
+            heard.call(">UPrimalItem::StaticClass()")
+            heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v14)},${heard.thing(ark_place(5, 53))})")
+        }
+    }
+    !(v1 || ((v13 || (!heard.is_a((every_u_object.lookup(v10) ?? UObject {}).class, "UPrimalItem") || v13)) || (!(1i32 < (every_u_primal_item.lookup(v10) ?? UPrimalItem {}).item_quantity) || ((every_u_primal_item.lookup(v10) ?? UPrimalItem {}).b_is_blueprint || (every_u_primal_item.lookup(v10) ?? UPrimalItem {}).b_is_engram))))
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::GetCurrentSourceWidgetForCombineCheck
@@ -2469,6 +2945,30 @@ pub fn UUI_Inventory.setup_special_widget_adjacents(this: UUI_Inventory, arg0: u
     }
 }
 
+/// @derived ShooterGame.exe UUI_ListCharacterData::GetSelectedSlotButtonIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_ListCharacterData.get_selected_slot_button_index(this: UUI_ListCharacterData, this_entry_widgets_each_at: Vec<UDinoListButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_ListSessions::FindSessions
 pub fn UUI_ListSessions.find_sessions(mut this: UUI_ListSessions) {
     this.b_find_sessions = true
@@ -2619,6 +3119,30 @@ pub fn UUI_ListSessions.get_selected_map_type(this: UUI_ListSessions, this_map_c
     (if v1 { 0u32 } else { (if v13 { 0u32 } else { (this.show_server_map_combo_box_mapping.get_cloned((if v2 { (-1i32) } else { (if v3 { (-1i32) } else { (if (way2 == 1u8) { (this_map_combo_box.options_data.wrapping_add(((round2 & 0xfffffffffffffffu64) << 4u64)).wrapping_sub(this_map_combo_box.options_data) >> 4u64).to_u32().to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? 0u32) }) })
 }
 
+/// @derived ShooterGame.exe UUI_ListSessions::GetSelectedSlotButtonIndex
+/// Holds where a `UDataListEntryButton_ListSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_ListSessions.get_selected_slot_button_index(this: UUI_ListSessions, this_entry_widgets_each_at: Vec<UDataListEntryButton_ListSession>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_ListSession::IsSelected(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_ListSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_ListSessions::GetSelectedSortType
 pub fn UUI_ListSessions.get_selected_sort_type(this: UUI_ListSessions, this_sort_combo_box: UComboBoxString, mut heard: Heard) -> u32 {
     let round1: u64 = 0
@@ -2692,6 +3216,54 @@ pub fn UUI_ListTamedDinos.get_selected_slot_button_index(this: UUI_ListTamedDino
     (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
 }
 
+/// @derived ShooterGame.exe UUI_MainMenu::GetSelectedTCWidgetIndex
+/// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MainMenu.get_selected_tc_widget_index(this: UUI_MainMenu, this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu>, this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.total_conversions_entry_widgets_count
+        let v2 = (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_MainMenu::IsSelected(${heard.thing((this.total_conversions_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_MainMenu::GetSelectedTotalConversion
+/// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MainMenu.get_selected_total_conversion(this: UUI_MainMenu, this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu>, this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.total_conversions_entry_widgets_count
+        let v2 = (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_MainMenu::IsSelected(${heard.thing((this.total_conversions_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { 0u64 } else { (this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).mod_item_id })
+}
+
 /// @derived ShooterGame.exe UUI_MapMarkersEntry::GetInterpolatedMarkerColor
 pub fn UUI_MapMarkersEntry.get_interpolated_marker_color(this: UUI_MapMarkersEntry, arg0: f32, mut heard: Heard) -> FLinearColor {
     let x1: u32 = 0
@@ -2762,7 +3334,7 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
             if v1 != 0u64 {
                 heard.call(">UMissionRequirementEntryWidget::StaticClass()")
                 heard.call(">UMissionRequirementEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 71))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 79))})")
             }
         }
         way1 = if !v4 { 1u8 } else if v4 && (!(v2 || (!v3 || v2)) && ((v5.to_u32() == arg0.to_u32()) && ((v5 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()))) { 2u8 } else { 0u8 }
@@ -2829,8 +3401,8 @@ pub fn UUI_ProceduralSettings.set_host_session_ui(mut this: UUI_ProceduralSettin
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000016fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 72))},${heard.name(0x8000016fu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000171u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x80000171u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnHideSubtitles;)")
     heard.call(">folded-low32(nOnHideSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -2843,8 +3415,8 @@ pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_show_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000170u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 72))},${heard.name(0x80000170u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000172u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x80000172u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnShowSubtitles;)")
     heard.call(">folded-low32(nOnShowSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -2882,6 +3454,632 @@ pub fn UUI_SurvivorProfile.get_profile_settings_index_1(arg0: u32) -> i32 {
 /// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#2
 pub fn UUI_SurvivorProfile.get_profile_settings_index_2(arg0: u8) -> i32 {
     (if (8i32 < arg0.to_u32().to_i32()) { (-1i32) } else { arg0.to_u32().to_i32().wrapping_add(17i32) })
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::GetSelectedEntryWidget
+pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, every_fu_object_item: Map<u64, FUObjectItem>, every_u_generic_data_list_entry: Map<u64, UGenericDataListEntry>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_explorer_notes_panel0: UDataListPanel, this_explorer_notes_panel0_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel1: UDataListPanel, this_explorer_notes_panel1_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel2: UDataListPanel, this_explorer_notes_panel2_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel3: UDataListPanel, this_explorer_notes_panel3_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel_half0: UDataListPanel, this_explorer_notes_panel_half0_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel_half1: UDataListPanel, this_explorer_notes_panel_half1_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel_third0: UDataListPanel, this_explorer_notes_panel_third0_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel_third1: UDataListPanel, this_explorer_notes_panel_third1_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_panel_third2: UDataListPanel, this_explorer_notes_panel_third2_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_explorer_notes_single_panel: UDataListPanel, this_explorer_notes_single_panel_entry_widgets_each_at: Vec<UDataListEntryWidget>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u32 = 0
+    let way5: u8 = 0
+    let x6: u32 = 0
+    let way6: u8 = 0
+    let x7: u32 = 0
+    let way7: u8 = 0
+    let x8: u32 = 0
+    let way8: u8 = 0
+    let x9: u32 = 0
+    let way9: u8 = 0
+    let x10: u32 = 0
+    let way10: u8 = 0
+    let v1 = this.panel_slots_3 == (-1i32)
+    let v2 = this.panel_slots_2 == (-1i32)
+    let v3 = this.panel_slots_1 == (-1i32)
+    let v4 = if (this.panel_slots_0 == (-1i32)) { 0u8 } else { 1u8 }
+    let v5 = v4.to_u32().wrapping_add(1u32)
+    let v6 = if v3 { v4 } else { v5.to_u8() }
+    let v7 = if v3 { 0u32 } else { (v5 >> 8u32) }
+    let v8 = (v6.to_u32() | (v7 << 8u32)).wrapping_add(1u32)
+    let v9 = if v2 { v6 } else { v8.to_u8() }
+    let v10 = if v2 { v7 } else { (v8 >> 8u32) }
+    let v11 = (v9.to_u32() | (v10 << 8u32)).wrapping_add(1u32)
+    let v12 = if v1 { v9 } else { v11.to_u8() }
+    let v13 = (if v1 { v10 } else { (v11 >> 8u32) }) == 0u32
+    let v14 = (v12 == 1u8) && v13
+    let v15 = (v12 == 2u8) && v13
+    let v16 = (v12 == 3u8) && v13
+    let v17 = (v12 == 4u8) && v13
+    heard.call(">UUI_SurvivorProfile::GetNumPanels(${heard.thing(ark_place(1, 0))})")
+    if v14 {
+        heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_single_panel)},${"${this.currently_shown_entry}"})")
+        x1 = 0u32
+        loop {
+            let v18 = this_explorer_notes_single_panel.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v19 = v18 == 0u64
+            let v20 = x1.to_i32() < this_explorer_notes_single_panel.entry_widgets_count
+            let v21 = (this_explorer_notes_single_panel_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+            let v22 = (this_explorer_notes_single_panel_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+            let v23 = (this_explorer_notes_single_panel_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+            let v24 = v22.wrapping_add((if ((v22 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+            let v25 = program.gu_object_array_obj_objects_objects.get_cloned((v24 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+            let v26 = v25.wrapping_add(((v24 & 0xffffu32).to_i32().wrapping_sub((if ((v22 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+            let v27 = (every_fu_object_item.lookup(v26) ?? FUObjectItem {}).object
+            let v28 = ((v21 == 0u32) || (((v22 & 0x80000000u32) != 0u32) || (!v23 || (((every_fu_object_item.lookup(v26) ?? FUObjectItem {}).serial_number.to_u32() != v21) || (((v24 & 0xffffu32).to_i32().wrapping_sub((if ((v22 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v25) == 0u64))))) || ((v27 != 0u64) && (((every_u_object.lookup(v27) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+            let v29 = (program.gu_object_array_obj_objects_objects.get_cloned(((v24 >> 16u32).to_u16().to_u32() | ((if ((v24 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v24 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v24 & 0xffffu32).to_i32().wrapping_sub((if ((v22 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+            let v30 = if v23 { v29 } else { 0u64 }
+            let v31 = (every_fu_object_item.lookup(v29) ?? FUObjectItem {}).object
+            let v32 = v31 == 0u64
+            let v33 = (if (!v23 || (v29 == 0u64)) { v30 } else { (if v32 { v30 } else { (if (v32 || !(((every_u_object.lookup(v31) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v30 } else { 0u64 }) }) }) == 0u64
+            let v34 = v28 || (v33 || v32)
+            let v35 = !heard.is_a((every_u_object.lookup(v31) ?? UObject {}).class, "UGenericDataListEntry") || v34
+            let v36 = v34 || v35
+            let v37 = v20 && ((v18 != 0u64) && (!v36 && ((every_u_generic_data_list_entry.lookup(v31) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+            let v38 = v18.wrapping_add(720u64)
+            let v39 = if v28 { 0u64 } else { (if v33 { 0u64 } else { v31 }) }
+            if v20 {
+                if v37 {
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v38)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v39)})")
+                    if !v34 {
+                        heard.call(">UGenericDataListEntry::StaticClass()")
+                        heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v39)},${heard.thing(ark_place(5, 81))})")
+                    }
+                } else {
+                    if v18 != 0u64 {
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v38)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v39)})")
+                        if !v34 {
+                            heard.call(">UGenericDataListEntry::StaticClass()")
+                            heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v39)},${heard.thing(ark_place(5, 81))})")
+                        }
+                    }
+                }
+            }
+            way1 = if !v20 { 1u8 } else if v37 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+    } else {
+        if v15 {
+            heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_half0)},${"${this.currently_shown_entry}"})")
+            x2 = 0u32
+            loop {
+                let v40 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                let v41 = v40 == 0u64
+                let v42 = x2.to_i32() < this_explorer_notes_panel_half0.entry_widgets_count
+                let v43 = (this_explorer_notes_panel_half0_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                let v44 = (this_explorer_notes_panel_half0_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                let v45 = (this_explorer_notes_panel_half0_entry_widgets_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                let v46 = v44.wrapping_add((if ((v44 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                let v47 = program.gu_object_array_obj_objects_objects.get_cloned((v46 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                let v48 = v47.wrapping_add(((v46 & 0xffffu32).to_i32().wrapping_sub((if ((v44 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                let v49 = (every_fu_object_item.lookup(v48) ?? FUObjectItem {}).object
+                let v50 = ((v43 == 0u32) || (((v44 & 0x80000000u32) != 0u32) || (!v45 || (((every_fu_object_item.lookup(v48) ?? FUObjectItem {}).serial_number.to_u32() != v43) || (((v46 & 0xffffu32).to_i32().wrapping_sub((if ((v44 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v47) == 0u64))))) || ((v49 != 0u64) && (((every_u_object.lookup(v49) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                let v51 = (program.gu_object_array_obj_objects_objects.get_cloned(((v46 >> 16u32).to_u16().to_u32() | ((if ((v46 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v46 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v46 & 0xffffu32).to_i32().wrapping_sub((if ((v44 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                let v52 = if v45 { v51 } else { 0u64 }
+                let v53 = (every_fu_object_item.lookup(v51) ?? FUObjectItem {}).object
+                let v54 = v53 == 0u64
+                let v55 = (if (!v45 || (v51 == 0u64)) { v52 } else { (if v54 { v52 } else { (if (v54 || !(((every_u_object.lookup(v53) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v52 } else { 0u64 }) }) }) == 0u64
+                let v56 = v50 || (v55 || v54)
+                let v57 = !heard.is_a((every_u_object.lookup(v53) ?? UObject {}).class, "UGenericDataListEntry") || v56
+                let v58 = v56 || v57
+                let v59 = v42 && ((v40 != 0u64) && (!v58 && ((every_u_generic_data_list_entry.lookup(v53) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                let v60 = v40.wrapping_add(720u64)
+                let v61 = if v50 { 0u64 } else { (if v55 { 0u64 } else { v53 }) }
+                if v42 {
+                    if v59 {
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v60)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v61)})")
+                        if !v56 {
+                            heard.call(">UGenericDataListEntry::StaticClass()")
+                            heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v61)},${heard.thing(ark_place(5, 81))})")
+                        }
+                    } else {
+                        if v40 != 0u64 {
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v60)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v61)})")
+                            if !v56 {
+                                heard.call(">UGenericDataListEntry::StaticClass()")
+                                heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v61)},${heard.thing(ark_place(5, 81))})")
+                            }
+                        }
+                    }
+                }
+                way2 = if !v42 { 1u8 } else if v59 { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+            let v62 = way2 == 1u8
+            let v63 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+            let v64 = v63 == 0u64
+            let v65 = v62 || v64
+            if v65 {
+                heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_half1)},${"${this.currently_shown_entry}"})")
+                x3 = 0u32
+                loop {
+                    let v66 = this_explorer_notes_panel_half1.entry_widgets__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v67 = v66 == 0u64
+                    let v68 = x3.to_i32() < this_explorer_notes_panel_half1.entry_widgets_count
+                    let v69 = (this_explorer_notes_panel_half1_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                    let v70 = (this_explorer_notes_panel_half1_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                    let v71 = (this_explorer_notes_panel_half1_entry_widgets_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                    let v72 = v70.wrapping_add((if ((v70 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                    let v73 = program.gu_object_array_obj_objects_objects.get_cloned((v72 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                    let v74 = v73.wrapping_add(((v72 & 0xffffu32).to_i32().wrapping_sub((if ((v70 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                    let v75 = (every_fu_object_item.lookup(v74) ?? FUObjectItem {}).object
+                    let v76 = ((v69 == 0u32) || (((v70 & 0x80000000u32) != 0u32) || (!v71 || (((every_fu_object_item.lookup(v74) ?? FUObjectItem {}).serial_number.to_u32() != v69) || (((v72 & 0xffffu32).to_i32().wrapping_sub((if ((v70 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v73) == 0u64))))) || ((v75 != 0u64) && (((every_u_object.lookup(v75) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                    let v77 = (program.gu_object_array_obj_objects_objects.get_cloned(((v72 >> 16u32).to_u16().to_u32() | ((if ((v72 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v72 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v72 & 0xffffu32).to_i32().wrapping_sub((if ((v70 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                    let v78 = if v71 { v77 } else { 0u64 }
+                    let v79 = (every_fu_object_item.lookup(v77) ?? FUObjectItem {}).object
+                    let v80 = v79 == 0u64
+                    let v81 = (if (!v71 || (v77 == 0u64)) { v78 } else { (if v80 { v78 } else { (if (v80 || !(((every_u_object.lookup(v79) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v78 } else { 0u64 }) }) }) == 0u64
+                    let v82 = v76 || (v81 || v80)
+                    let v83 = !heard.is_a((every_u_object.lookup(v79) ?? UObject {}).class, "UGenericDataListEntry") || v82
+                    let v84 = v82 || v83
+                    let v85 = v68 && ((v66 != 0u64) && (!v84 && ((every_u_generic_data_list_entry.lookup(v79) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                    let v86 = v66.wrapping_add(720u64)
+                    let v87 = if v76 { 0u64 } else { (if v81 { 0u64 } else { v79 }) }
+                    if v68 {
+                        if v85 {
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v86)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v87)})")
+                            if !v82 {
+                                heard.call(">UGenericDataListEntry::StaticClass()")
+                                heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v87)},${heard.thing(ark_place(5, 81))})")
+                            }
+                        } else {
+                            if v66 != 0u64 {
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v86)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v87)})")
+                                if !v82 {
+                                    heard.call(">UGenericDataListEntry::StaticClass()")
+                                    heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v87)},${heard.thing(ark_place(5, 81))})")
+                                }
+                            }
+                        }
+                    }
+                    way3 = if !v68 { 1u8 } else if v85 { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    x3 = x3.wrapping_add(1u32)
+                }
+            }
+        } else {
+            if v16 {
+                heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third0)},${"${this.currently_shown_entry}"})")
+                x4 = 0u32
+                loop {
+                    let v88 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v89 = v88 == 0u64
+                    let v90 = x4.to_i32() < this_explorer_notes_panel_third0.entry_widgets_count
+                    let v91 = (this_explorer_notes_panel_third0_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                    let v92 = (this_explorer_notes_panel_third0_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                    let v93 = (this_explorer_notes_panel_third0_entry_widgets_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                    let v94 = v92.wrapping_add((if ((v92 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                    let v95 = program.gu_object_array_obj_objects_objects.get_cloned((v94 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                    let v96 = v95.wrapping_add(((v94 & 0xffffu32).to_i32().wrapping_sub((if ((v92 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                    let v97 = (every_fu_object_item.lookup(v96) ?? FUObjectItem {}).object
+                    let v98 = ((v91 == 0u32) || (((v92 & 0x80000000u32) != 0u32) || (!v93 || (((every_fu_object_item.lookup(v96) ?? FUObjectItem {}).serial_number.to_u32() != v91) || (((v94 & 0xffffu32).to_i32().wrapping_sub((if ((v92 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v95) == 0u64))))) || ((v97 != 0u64) && (((every_u_object.lookup(v97) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                    let v99 = (program.gu_object_array_obj_objects_objects.get_cloned(((v94 >> 16u32).to_u16().to_u32() | ((if ((v94 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v94 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v94 & 0xffffu32).to_i32().wrapping_sub((if ((v92 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                    let v100 = if v93 { v99 } else { 0u64 }
+                    let v101 = (every_fu_object_item.lookup(v99) ?? FUObjectItem {}).object
+                    let v102 = v101 == 0u64
+                    let v103 = (if (!v93 || (v99 == 0u64)) { v100 } else { (if v102 { v100 } else { (if (v102 || !(((every_u_object.lookup(v101) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v100 } else { 0u64 }) }) }) == 0u64
+                    let v104 = v98 || (v103 || v102)
+                    let v105 = !heard.is_a((every_u_object.lookup(v101) ?? UObject {}).class, "UGenericDataListEntry") || v104
+                    let v106 = v104 || v105
+                    let v107 = v90 && ((v88 != 0u64) && (!v106 && ((every_u_generic_data_list_entry.lookup(v101) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                    let v108 = v88.wrapping_add(720u64)
+                    let v109 = if v98 { 0u64 } else { (if v103 { 0u64 } else { v101 }) }
+                    if v90 {
+                        if v107 {
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v108)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v109)})")
+                            if !v104 {
+                                heard.call(">UGenericDataListEntry::StaticClass()")
+                                heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v109)},${heard.thing(ark_place(5, 81))})")
+                            }
+                        } else {
+                            if v88 != 0u64 {
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v108)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v109)})")
+                                if !v104 {
+                                    heard.call(">UGenericDataListEntry::StaticClass()")
+                                    heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v109)},${heard.thing(ark_place(5, 81))})")
+                                }
+                            }
+                        }
+                    }
+                    way4 = if !v90 { 1u8 } else if v107 { 2u8 } else { 0u8 }
+                    if way4 != 0u8 { break }
+                    x4 = x4.wrapping_add(1u32)
+                }
+                let v110 = way4 == 1u8
+                let v111 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                let v112 = v111 == 0u64
+                let v113 = v110 || v112
+                if v113 {
+                    heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third1)},${"${this.currently_shown_entry}"})")
+                    x5 = 0u32
+                    loop {
+                        let v114 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v115 = v114 == 0u64
+                        let v116 = x5.to_i32() < this_explorer_notes_panel_third1.entry_widgets_count
+                        let v117 = (this_explorer_notes_panel_third1_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                        let v118 = (this_explorer_notes_panel_third1_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                        let v119 = (this_explorer_notes_panel_third1_entry_widgets_each_at.get_cloned(x5.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                        let v120 = v118.wrapping_add((if ((v118 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                        let v121 = program.gu_object_array_obj_objects_objects.get_cloned((v120 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                        let v122 = v121.wrapping_add(((v120 & 0xffffu32).to_i32().wrapping_sub((if ((v118 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                        let v123 = (every_fu_object_item.lookup(v122) ?? FUObjectItem {}).object
+                        let v124 = ((v117 == 0u32) || (((v118 & 0x80000000u32) != 0u32) || (!v119 || (((every_fu_object_item.lookup(v122) ?? FUObjectItem {}).serial_number.to_u32() != v117) || (((v120 & 0xffffu32).to_i32().wrapping_sub((if ((v118 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v121) == 0u64))))) || ((v123 != 0u64) && (((every_u_object.lookup(v123) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                        let v125 = (program.gu_object_array_obj_objects_objects.get_cloned(((v120 >> 16u32).to_u16().to_u32() | ((if ((v120 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v120 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v120 & 0xffffu32).to_i32().wrapping_sub((if ((v118 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                        let v126 = if v119 { v125 } else { 0u64 }
+                        let v127 = (every_fu_object_item.lookup(v125) ?? FUObjectItem {}).object
+                        let v128 = v127 == 0u64
+                        let v129 = (if (!v119 || (v125 == 0u64)) { v126 } else { (if v128 { v126 } else { (if (v128 || !(((every_u_object.lookup(v127) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v126 } else { 0u64 }) }) }) == 0u64
+                        let v130 = v124 || (v129 || v128)
+                        let v131 = !heard.is_a((every_u_object.lookup(v127) ?? UObject {}).class, "UGenericDataListEntry") || v130
+                        let v132 = v130 || v131
+                        let v133 = v116 && ((v114 != 0u64) && (!v132 && ((every_u_generic_data_list_entry.lookup(v127) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                        let v134 = v114.wrapping_add(720u64)
+                        let v135 = if v124 { 0u64 } else { (if v129 { 0u64 } else { v127 }) }
+                        if v116 {
+                            if v133 {
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v134)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v135)})")
+                                if !v130 {
+                                    heard.call(">UGenericDataListEntry::StaticClass()")
+                                    heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v135)},${heard.thing(ark_place(5, 81))})")
+                                }
+                            } else {
+                                if v114 != 0u64 {
+                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v134)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                    heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v135)})")
+                                    if !v130 {
+                                        heard.call(">UGenericDataListEntry::StaticClass()")
+                                        heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v135)},${heard.thing(ark_place(5, 81))})")
+                                    }
+                                }
+                            }
+                        }
+                        way5 = if !v116 { 1u8 } else if v133 { 2u8 } else { 0u8 }
+                        if way5 != 0u8 { break }
+                        x5 = x5.wrapping_add(1u32)
+                    }
+                    let v136 = way5 == 1u8
+                    let v137 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v138 = v137 == 0u64
+                    let v139 = v136 || v138
+                    if v139 {
+                        heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel_third2)},${"${this.currently_shown_entry}"})")
+                        x6 = 0u32
+                        loop {
+                            let v140 = this_explorer_notes_panel_third2.entry_widgets_____.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v141 = v140 == 0u64
+                            let v142 = x6.to_i32() < this_explorer_notes_panel_third2.entry_widgets_count
+                            let v143 = (this_explorer_notes_panel_third2_entry_widgets_each_at.get_cloned(x6.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                            let v144 = (this_explorer_notes_panel_third2_entry_widgets_each_at.get_cloned(x6.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                            let v145 = (this_explorer_notes_panel_third2_entry_widgets_each_at.get_cloned(x6.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                            let v146 = v144.wrapping_add((if ((v144 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                            let v147 = program.gu_object_array_obj_objects_objects.get_cloned((v146 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                            let v148 = v147.wrapping_add(((v146 & 0xffffu32).to_i32().wrapping_sub((if ((v144 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                            let v149 = (every_fu_object_item.lookup(v148) ?? FUObjectItem {}).object
+                            let v150 = ((v143 == 0u32) || (((v144 & 0x80000000u32) != 0u32) || (!v145 || (((every_fu_object_item.lookup(v148) ?? FUObjectItem {}).serial_number.to_u32() != v143) || (((v146 & 0xffffu32).to_i32().wrapping_sub((if ((v144 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v147) == 0u64))))) || ((v149 != 0u64) && (((every_u_object.lookup(v149) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                            let v151 = (program.gu_object_array_obj_objects_objects.get_cloned(((v146 >> 16u32).to_u16().to_u32() | ((if ((v146 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v146 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v146 & 0xffffu32).to_i32().wrapping_sub((if ((v144 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                            let v152 = if v145 { v151 } else { 0u64 }
+                            let v153 = (every_fu_object_item.lookup(v151) ?? FUObjectItem {}).object
+                            let v154 = v153 == 0u64
+                            let v155 = (if (!v145 || (v151 == 0u64)) { v152 } else { (if v154 { v152 } else { (if (v154 || !(((every_u_object.lookup(v153) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v152 } else { 0u64 }) }) }) == 0u64
+                            let v156 = v150 || (v155 || v154)
+                            let v157 = !heard.is_a((every_u_object.lookup(v153) ?? UObject {}).class, "UGenericDataListEntry") || v156
+                            let v158 = v156 || v157
+                            let v159 = v142 && ((v140 != 0u64) && (!v158 && ((every_u_generic_data_list_entry.lookup(v153) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                            let v160 = v140.wrapping_add(720u64)
+                            let v161 = if v150 { 0u64 } else { (if v155 { 0u64 } else { v153 }) }
+                            if v142 {
+                                if v159 {
+                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v160)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                    heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v161)})")
+                                    if !v156 {
+                                        heard.call(">UGenericDataListEntry::StaticClass()")
+                                        heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v161)},${heard.thing(ark_place(5, 81))})")
+                                    }
+                                } else {
+                                    if v140 != 0u64 {
+                                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v160)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                        heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v161)})")
+                                        if !v156 {
+                                            heard.call(">UGenericDataListEntry::StaticClass()")
+                                            heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v161)},${heard.thing(ark_place(5, 81))})")
+                                        }
+                                    }
+                                }
+                            }
+                            way6 = if !v142 { 1u8 } else if v159 { 2u8 } else { 0u8 }
+                            if way6 != 0u8 { break }
+                            x6 = x6.wrapping_add(1u32)
+                        }
+                    }
+                }
+            } else {
+                if v17 {
+                    heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel0)},${"${this.currently_shown_entry}"})")
+                    x7 = 0u32
+                    loop {
+                        let v162 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v163 = v162 == 0u64
+                        let v164 = x7.to_i32() < this_explorer_notes_panel0.entry_widgets_count
+                        let v165 = (this_explorer_notes_panel0_entry_widgets_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                        let v166 = (this_explorer_notes_panel0_entry_widgets_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                        let v167 = (this_explorer_notes_panel0_entry_widgets_each_at.get_cloned(x7.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                        let v168 = v166.wrapping_add((if ((v166 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                        let v169 = program.gu_object_array_obj_objects_objects.get_cloned((v168 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                        let v170 = v169.wrapping_add(((v168 & 0xffffu32).to_i32().wrapping_sub((if ((v166 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                        let v171 = (every_fu_object_item.lookup(v170) ?? FUObjectItem {}).object
+                        let v172 = ((v165 == 0u32) || (((v166 & 0x80000000u32) != 0u32) || (!v167 || (((every_fu_object_item.lookup(v170) ?? FUObjectItem {}).serial_number.to_u32() != v165) || (((v168 & 0xffffu32).to_i32().wrapping_sub((if ((v166 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v169) == 0u64))))) || ((v171 != 0u64) && (((every_u_object.lookup(v171) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                        let v173 = (program.gu_object_array_obj_objects_objects.get_cloned(((v168 >> 16u32).to_u16().to_u32() | ((if ((v168 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v168 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v168 & 0xffffu32).to_i32().wrapping_sub((if ((v166 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                        let v174 = if v167 { v173 } else { 0u64 }
+                        let v175 = (every_fu_object_item.lookup(v173) ?? FUObjectItem {}).object
+                        let v176 = v175 == 0u64
+                        let v177 = (if (!v167 || (v173 == 0u64)) { v174 } else { (if v176 { v174 } else { (if (v176 || !(((every_u_object.lookup(v175) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v174 } else { 0u64 }) }) }) == 0u64
+                        let v178 = v172 || (v177 || v176)
+                        let v179 = !heard.is_a((every_u_object.lookup(v175) ?? UObject {}).class, "UGenericDataListEntry") || v178
+                        let v180 = v178 || v179
+                        let v181 = v164 && ((v162 != 0u64) && (!v180 && ((every_u_generic_data_list_entry.lookup(v175) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                        let v182 = v162.wrapping_add(720u64)
+                        let v183 = if v172 { 0u64 } else { (if v177 { 0u64 } else { v175 }) }
+                        if v164 {
+                            if v181 {
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v182)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v183)})")
+                                if !v178 {
+                                    heard.call(">UGenericDataListEntry::StaticClass()")
+                                    heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v183)},${heard.thing(ark_place(5, 81))})")
+                                }
+                            } else {
+                                if v162 != 0u64 {
+                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v182)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                    heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v183)})")
+                                    if !v178 {
+                                        heard.call(">UGenericDataListEntry::StaticClass()")
+                                        heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v183)},${heard.thing(ark_place(5, 81))})")
+                                    }
+                                }
+                            }
+                        }
+                        way7 = if !v164 { 1u8 } else if v181 { 2u8 } else { 0u8 }
+                        if way7 != 0u8 { break }
+                        x7 = x7.wrapping_add(1u32)
+                    }
+                    let v184 = way7 == 1u8
+                    let v185 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v186 = v185 == 0u64
+                    let v187 = v184 || v186
+                    if v187 {
+                        heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel1)},${"${this.currently_shown_entry}"})")
+                        x8 = 0u32
+                        loop {
+                            let v188 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v189 = v188 == 0u64
+                            let v190 = x8.to_i32() < this_explorer_notes_panel1.entry_widgets_count
+                            let v191 = (this_explorer_notes_panel1_entry_widgets_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                            let v192 = (this_explorer_notes_panel1_entry_widgets_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                            let v193 = (this_explorer_notes_panel1_entry_widgets_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                            let v194 = v192.wrapping_add((if ((v192 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                            let v195 = program.gu_object_array_obj_objects_objects.get_cloned((v194 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                            let v196 = v195.wrapping_add(((v194 & 0xffffu32).to_i32().wrapping_sub((if ((v192 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                            let v197 = (every_fu_object_item.lookup(v196) ?? FUObjectItem {}).object
+                            let v198 = ((v191 == 0u32) || (((v192 & 0x80000000u32) != 0u32) || (!v193 || (((every_fu_object_item.lookup(v196) ?? FUObjectItem {}).serial_number.to_u32() != v191) || (((v194 & 0xffffu32).to_i32().wrapping_sub((if ((v192 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v195) == 0u64))))) || ((v197 != 0u64) && (((every_u_object.lookup(v197) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                            let v199 = (program.gu_object_array_obj_objects_objects.get_cloned(((v194 >> 16u32).to_u16().to_u32() | ((if ((v194 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v194 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v194 & 0xffffu32).to_i32().wrapping_sub((if ((v192 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                            let v200 = if v193 { v199 } else { 0u64 }
+                            let v201 = (every_fu_object_item.lookup(v199) ?? FUObjectItem {}).object
+                            let v202 = v201 == 0u64
+                            let v203 = (if (!v193 || (v199 == 0u64)) { v200 } else { (if v202 { v200 } else { (if (v202 || !(((every_u_object.lookup(v201) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v200 } else { 0u64 }) }) }) == 0u64
+                            let v204 = v198 || (v203 || v202)
+                            let v205 = !heard.is_a((every_u_object.lookup(v201) ?? UObject {}).class, "UGenericDataListEntry") || v204
+                            let v206 = v204 || v205
+                            let v207 = v190 && ((v188 != 0u64) && (!v206 && ((every_u_generic_data_list_entry.lookup(v201) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                            let v208 = v188.wrapping_add(720u64)
+                            let v209 = if v198 { 0u64 } else { (if v203 { 0u64 } else { v201 }) }
+                            if v190 {
+                                if v207 {
+                                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v208)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                    heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v209)})")
+                                    if !v204 {
+                                        heard.call(">UGenericDataListEntry::StaticClass()")
+                                        heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v209)},${heard.thing(ark_place(5, 81))})")
+                                    }
+                                } else {
+                                    if v188 != 0u64 {
+                                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v208)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                        heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v209)})")
+                                        if !v204 {
+                                            heard.call(">UGenericDataListEntry::StaticClass()")
+                                            heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v209)},${heard.thing(ark_place(5, 81))})")
+                                        }
+                                    }
+                                }
+                            }
+                            way8 = if !v190 { 1u8 } else if v207 { 2u8 } else { 0u8 }
+                            if way8 != 0u8 { break }
+                            x8 = x8.wrapping_add(1u32)
+                        }
+                        let v210 = way8 == 1u8
+                        let v211 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v212 = v211 == 0u64
+                        let v213 = v210 || v212
+                        if v213 {
+                            heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel2)},${"${this.currently_shown_entry}"})")
+                            x9 = 0u32
+                            loop {
+                                let v214 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+                                let v215 = v214 == 0u64
+                                let v216 = x9.to_i32() < this_explorer_notes_panel2.entry_widgets_count
+                                let v217 = (this_explorer_notes_panel2_entry_widgets_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                                let v218 = (this_explorer_notes_panel2_entry_widgets_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                                let v219 = (this_explorer_notes_panel2_entry_widgets_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                                let v220 = v218.wrapping_add((if ((v218 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                                let v221 = program.gu_object_array_obj_objects_objects.get_cloned((v220 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                                let v222 = v221.wrapping_add(((v220 & 0xffffu32).to_i32().wrapping_sub((if ((v218 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                                let v223 = (every_fu_object_item.lookup(v222) ?? FUObjectItem {}).object
+                                let v224 = ((v217 == 0u32) || (((v218 & 0x80000000u32) != 0u32) || (!v219 || (((every_fu_object_item.lookup(v222) ?? FUObjectItem {}).serial_number.to_u32() != v217) || (((v220 & 0xffffu32).to_i32().wrapping_sub((if ((v218 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v221) == 0u64))))) || ((v223 != 0u64) && (((every_u_object.lookup(v223) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                                let v225 = (program.gu_object_array_obj_objects_objects.get_cloned(((v220 >> 16u32).to_u16().to_u32() | ((if ((v220 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v220 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v220 & 0xffffu32).to_i32().wrapping_sub((if ((v218 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                                let v226 = if v219 { v225 } else { 0u64 }
+                                let v227 = (every_fu_object_item.lookup(v225) ?? FUObjectItem {}).object
+                                let v228 = v227 == 0u64
+                                let v229 = (if (!v219 || (v225 == 0u64)) { v226 } else { (if v228 { v226 } else { (if (v228 || !(((every_u_object.lookup(v227) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v226 } else { 0u64 }) }) }) == 0u64
+                                let v230 = v224 || (v229 || v228)
+                                let v231 = !heard.is_a((every_u_object.lookup(v227) ?? UObject {}).class, "UGenericDataListEntry") || v230
+                                let v232 = v230 || v231
+                                let v233 = v216 && ((v214 != 0u64) && (!v232 && ((every_u_generic_data_list_entry.lookup(v227) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                                let v234 = v214.wrapping_add(720u64)
+                                let v235 = if v224 { 0u64 } else { (if v229 { 0u64 } else { v227 }) }
+                                if v216 {
+                                    if v233 {
+                                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v234)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                        heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v235)})")
+                                        if !v230 {
+                                            heard.call(">UGenericDataListEntry::StaticClass()")
+                                            heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v235)},${heard.thing(ark_place(5, 81))})")
+                                        }
+                                    } else {
+                                        if v214 != 0u64 {
+                                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v234)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                            heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v235)})")
+                                            if !v230 {
+                                                heard.call(">UGenericDataListEntry::StaticClass()")
+                                                heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v235)},${heard.thing(ark_place(5, 81))})")
+                                            }
+                                        }
+                                    }
+                                }
+                                way9 = if !v216 { 1u8 } else if v233 { 2u8 } else { 0u8 }
+                                if way9 != 0u8 { break }
+                                x9 = x9.wrapping_add(1u32)
+                            }
+                            let v236 = way9 == 1u8
+                            let v237 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+                            let v238 = v237 == 0u64
+                            let v239 = v236 || v238
+                            if v239 {
+                                heard.call(">GetSelectedDossierWidget(${heard.thing(this.explorer_notes_panel3)},${"${this.currently_shown_entry}"})")
+                                x10 = 0u32
+                                loop {
+                                    let v240 = this_explorer_notes_panel3.entry_widgets_________.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64
+                                    let v241 = v240 == 0u64
+                                    let v242 = x10.to_i32() < this_explorer_notes_panel3.entry_widgets_count
+                                    let v243 = (this_explorer_notes_panel3_entry_widgets_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_serial_number.to_u32()
+                                    let v244 = (this_explorer_notes_panel3_entry_widgets_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index.to_u32()
+                                    let v245 = (this_explorer_notes_panel3_entry_widgets_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UDataListEntryWidget {}).my_data_list_entry_object_object_index < program.gu_object_array_obj_objects_num_elements
+                                    let v246 = v244.wrapping_add((if ((v244 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+                                    let v247 = program.gu_object_array_obj_objects_objects.get_cloned((v246 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+                                    let v248 = v247.wrapping_add(((v246 & 0xffffu32).to_i32().wrapping_sub((if ((v244 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                                    let v249 = (every_fu_object_item.lookup(v248) ?? FUObjectItem {}).object
+                                    let v250 = ((v243 == 0u32) || (((v244 & 0x80000000u32) != 0u32) || (!v245 || (((every_fu_object_item.lookup(v248) ?? FUObjectItem {}).serial_number.to_u32() != v243) || (((v246 & 0xffffu32).to_i32().wrapping_sub((if ((v244 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v247) == 0u64))))) || ((v249 != 0u64) && (((every_u_object.lookup(v249) ?? UObject {}).object_flags & 0x100u32) != 0u32))
+                                    let v251 = (program.gu_object_array_obj_objects_objects.get_cloned(((v246 >> 16u32).to_u16().to_u32() | ((if ((v246 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v246 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v246 & 0xffffu32).to_i32().wrapping_sub((if ((v244 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+                                    let v252 = if v245 { v251 } else { 0u64 }
+                                    let v253 = (every_fu_object_item.lookup(v251) ?? FUObjectItem {}).object
+                                    let v254 = v253 == 0u64
+                                    let v255 = (if (!v245 || (v251 == 0u64)) { v252 } else { (if v254 { v252 } else { (if (v254 || !(((every_u_object.lookup(v253) ?? UObject {}).object_flags & 0x4000u32) != 0u32)) { v252 } else { 0u64 }) }) }) == 0u64
+                                    let v256 = v250 || (v255 || v254)
+                                    let v257 = !heard.is_a((every_u_object.lookup(v253) ?? UObject {}).class, "UGenericDataListEntry") || v256
+                                    let v258 = v256 || v257
+                                    let v259 = v242 && ((v240 != 0u64) && (!v258 && ((every_u_generic_data_list_entry.lookup(v253) ?? UGenericDataListEntry {}).custom_data == this.currently_shown_entry)))
+                                    let v260 = v240.wrapping_add(720u64)
+                                    let v261 = if v250 { 0u64 } else { (if v255 { 0u64 } else { v253 }) }
+                                    if v242 {
+                                        if v259 {
+                                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v260)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                            heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v261)})")
+                                            if !v256 {
+                                                heard.call(">UGenericDataListEntry::StaticClass()")
+                                                heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v261)},${heard.thing(ark_place(5, 81))})")
+                                            }
+                                        } else {
+                                            if v240 != 0u64 {
+                                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v260)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                                heard.call(">Cast<UGenericDataListEntry%3e(${heard.thing(v261)})")
+                                                if !v256 {
+                                                    heard.call(">UGenericDataListEntry::StaticClass()")
+                                                    heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v261)},${heard.thing(ark_place(5, 81))})")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    way10 = if !v242 { 1u8 } else if v259 { 2u8 } else { 0u8 }
+                                    if way10 != 0u8 { break }
+                                    x10 = x10.wrapping_add(1u32)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v262 = way1 == 1u8
+    let v263 = this_explorer_notes_single_panel.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v264 = v263 == 0u64
+    let v265 = way2 == 1u8
+    let v266 = this_explorer_notes_panel_half0.entry_widgets_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+    let v267 = v266 == 0u64
+    let v268 = v265 || v267
+    let v269 = way3 == 1u8
+    let v270 = this_explorer_notes_panel_half1.entry_widgets__.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    let v271 = v270 == 0u64
+    let v272 = way4 == 1u8
+    let v273 = this_explorer_notes_panel_third0.entry_widgets___.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+    let v274 = v273 == 0u64
+    let v275 = v272 || v274
+    let v276 = way5 == 1u8
+    let v277 = this_explorer_notes_panel_third1.entry_widgets____.get_cloned(x5.to_i32().to_i64().to_u64()) ?? 0u64
+    let v278 = v277 == 0u64
+    let v279 = v276 || v278
+    let v280 = way6 == 1u8
+    let v281 = this_explorer_notes_panel_third2.entry_widgets_____.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u64
+    let v282 = v281 == 0u64
+    let v283 = way7 == 1u8
+    let v284 = this_explorer_notes_panel0.entry_widgets______.get_cloned(x7.to_i32().to_i64().to_u64()) ?? 0u64
+    let v285 = v284 == 0u64
+    let v286 = v283 || v285
+    let v287 = way8 == 1u8
+    let v288 = this_explorer_notes_panel1.entry_widgets_______.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64
+    let v289 = v288 == 0u64
+    let v290 = v287 || v289
+    let v291 = way9 == 1u8
+    let v292 = this_explorer_notes_panel2.entry_widgets________.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+    let v293 = v292 == 0u64
+    let v294 = v291 || v293
+    let v295 = way10 == 1u8
+    let v296 = this_explorer_notes_panel3.entry_widgets_________.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64
+    let v297 = v296 == 0u64
+    (if v14 { (if (v262 || v264) { 0u64 } else { (if v262 { 0u64 } else { v263 }) }) } else { (if v15 { (if v268 { (if (v269 || v271) { 0u64 } else { (if v269 { 0u64 } else { v270 }) }) } else { (if v265 { 0u64 } else { v266 }) }) } else { (if v16 { (if v275 { (if v279 { (if (v280 || v282) { 0u64 } else { (if v280 { 0u64 } else { v281 }) }) } else { (if v276 { 0u64 } else { v277 }) }) } else { (if v272 { 0u64 } else { v273 }) }) } else { (if v17 { (if v286 { (if v290 { (if v294 { (if (v295 || v297) { 0u64 } else { (if v295 { 0u64 } else { v296 }) }) } else { (if v291 { 0u64 } else { v292 }) }) } else { (if v287 { 0u64 } else { v288 }) }) } else { (if v283 { 0u64 } else { v284 }) }) } else { 0u64 }) }) }) })
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::IsDisplayFull
@@ -2946,6 +4144,78 @@ pub fn UUI_SurvivorProfile.set_first_fit_display(mut this: UUI_SurvivorProfile, 
     }
 }
 
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedAllianceButtonIndex
+/// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_alliance_button_index(this: UUI_TribeManager, this_tribe_alliance_entry_widgets_each_at: Vec<UTribeManagerListButton>, this_tribe_alliance_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_alliance_entry_widgets_count
+        let v2 = (this_tribe_alliance_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_alliance_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_alliance_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeManagerListButton {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_alliance_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedAllianceMemberButtonIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_alliance_member_button_index(this: UUI_TribeManager, this_tribe_alliance_member_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_tribe_alliance_member_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_alliance_member_widgets_count
+        let v2 = (this_tribe_alliance_member_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_alliance_member_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_alliance_member_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_alliance_member_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedGroupRanksButtonIndex
+/// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_group_ranks_button_index(this: UUI_TribeManager, this_group_rank_widgets_each_at: Vec<UTribeManagerListButton>, this_group_rank_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_group_rank_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.group_rank_widgets_count
+        let v2 = (this_group_rank_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.group_rank_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_group_rank_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeManagerListButton {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_group_rank_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_group_rank_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_TribeManager::GetSelectedMemberRankButtonIndex
 pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeManager, this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
     let x1: u32 = 0
@@ -2954,6 +4224,84 @@ pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeMan
     loop {
         let v1 = x1.to_i32() < this.member_rank_widgets_count
         way1 = if !v1 { 1u8 } else if v1 && (this_member_rank_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedPlayerButtonIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_player_button_index(this: UUI_TribeManager, this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedPlayerIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_player_index(this: UUI_TribeManager, this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < this.entry_widgets_count
+        let v3 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v4 = v3 == 0u64
+        if v2 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing(v1)})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v3 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v3)})")
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v2 && (if v4 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v5 = way1 == 1u8
+    let v6 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    if way1 != 1u8 {
+        heard.call(">UTribeMemberButtonWidget::GetIndex(${heard.thing(v6)})")
+    }
+    (if v5 { (-1i32) } else { (this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).index })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedTribeWarButtonIndex
+/// Holds where a `UTribeWarButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_tribe_war_button_index(this: UUI_TribeManager, this_tribe_war_entry_widgets_each_at: Vec<UTribeWarButtonWidget>, this_tribe_war_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_war_entry_widgets_count
+        let v2 = (this_tribe_war_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_war_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_war_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeWarButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_war_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         x1 = x1.wrapping_add(1u32)
     }

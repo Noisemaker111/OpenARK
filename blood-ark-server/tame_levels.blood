@@ -32,6 +32,7 @@ pub fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) 
     }
     srv.gameplay.extra_level[i] = srv.gameplay.extra_level[i] + 1u16
     srv.log_net("[net-levelup] pi=$pi actor=$i stat=$stat extra_lvl=${srv.gameplay.extra_level[i]}")
+    if i != me { srv.class_hears_level(i) }
     if i == me { srv.replicate_engram_state(pi) }
     if srv.peers[pi].blood_compat { return }
     let sound = srv.montage_guid(LEVEL_POINT_SOUND)

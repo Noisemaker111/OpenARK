@@ -852,15 +852,23 @@ priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
             }
             let this = UHUDElementBarWidget { components: row1, components_count: f.number(["this.Components#num"]).to_i32(), helmet_bar_name: f.name(["this.HelmetBarName"]), shirt_bar_name: f.name(["this.ShirtBarName"]), gloves_bar_name: f.name(["this.GlovesBarName"]), pants_bar_name: f.name(["this.PantsBarName"]), boots_bar_name: f.name(["this.BootsBarName"]), boost_icon_name: f.name(["this.BoostIconName"]), shoulder_cannon_bar_name: f.name(["this.ShoulderCannonBarName"]), boost_icon_offset_x: f.f32(["this.boostIconOffset.X"]), boost_icon_offset_y: f.f32(["this.boostIconOffset.Y"]), helmet_bar: f.thing(["this.helmetBar"]), shirt_bar: f.thing(["this.shirtBar"]), gloves_bar: f.thing(["this.glovesBar"]), pants_bar: f.thing(["this.pantsBar"]), boots_bar: f.thing(["this.bootsBar"]), shoulder_cannon_bar: f.thing(["this.shoulderCannonBar"]), boost_icon: f.thing(["this.boostIcon"]), helmet_max_ammo: f.f32(["this.helmetMaxAmmo"]), shirt_max_ammo: f.f32(["this.shirtMaxAmmo"]), gloves_max_ammo: f.f32(["this.glovesMaxAmmo"]), pants_max_ammo: f.f32(["this.pantsMaxAmmo"]), boots_max_ammo: f.f32(["this.bootsMaxAmmo"]), shoulder_max_ammo: f.f32(["this.shoulderMaxAmmo"]) }
             let arg0 = f.thing(["arg0"])
-            let this_components_each_at: Vec<UWidget> = []
+            let this_components_each_at: Vec<UProgressBarWidget> = []
             for i in 0..f.count("this.Components") {
-                this_components_each_at.push(UWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), slot: f.thing(["this.Components.$i*.Slot"]) })
+                this_components_each_at.push(UProgressBarWidget { class: f.thing(["this.Components.$i*.Class"]), name: f.name(["this.Components.$i*.Name"]), slot: f.thing(["this.Components.$i*.Slot"]) })
             }
             let this_components_each_at_slot_at: Vec<UCanvasPanelSlot> = []
             for i in 0..f.count("this.Components") {
                 this_components_each_at_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*.Slot*.LayoutData.Offsets.Top"]) })
             }
-            UHUDElementBarWidget.initialize_me(mut this, arg0, this_components_each_at, this_components_each_at_slot_at, mut f.heard)
+            let this_components_each_at_u_image: Vec<UImage> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image.push(UImage { slot: f.thing(["this.Components.$i*~UImage.Slot"]) })
+            }
+            let this_components_each_at_u_image_slot_at: Vec<UCanvasPanelSlot> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at_u_image_slot_at.push(UCanvasPanelSlot { layout_data_offsets_left: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.Components.$i*~UImage.Slot*.LayoutData.Offsets.Top"]) })
+            }
+            UHUDElementBarWidget.initialize_me(mut this, arg0, this_components_each_at, this_components_each_at_slot_at, this_components_each_at_u_image, this_components_each_at_u_image_slot_at, mut f.heard)
             f.put(["this.boostIconOffset.X"], f.heard.f32(this.boost_icon_offset_x))
             f.put(["this.boostIconOffset.Y"], f.heard.f32(this.boost_icon_offset_y))
             f.put(["this.helmetBar"], f.heard.thing(this.helmet_bar))

@@ -41,6 +41,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDefaultLayoutBlock.get_location_offset(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "FDefaultLayoutBlock::GetRenderer" => {
+            let this = FDefaultLayoutBlock { renderer_object: f.thing(["this.Renderer.Object"]), renderer_shared_reference_count_reference_controller: f.thing(["this.Renderer.SharedReferenceCount.ReferenceController"]) }
+            let this_renderer_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Renderer.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FDefaultLayoutBlock.get_renderer(this, mut this_renderer_shared_reference_count_reference_controller)
+            f.put(["this.Renderer.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_renderer_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
+        }
         "FDefaultLayoutBlock::GetSize" => {
             let this = FDefaultLayoutBlock { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]) }
             let given = FDefaultLayoutBlock.get_size(this)
@@ -121,6 +128,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FPointerEvent.get_cursor_delta(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "FPointerEvent::GetEffectingButton" => {
+            let this = FPointerEvent { effecting_button_key_name: f.name(["this.EffectingButton.KeyName"]), effecting_button_key_details_object: f.thing(["this.EffectingButton.KeyDetails.Object"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["this.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let this_effecting_button_key_details_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FPointerEvent.get_effecting_button(this, mut this_effecting_button_key_details_shared_reference_count_reference_controller)
+            f.put(["this.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_effecting_button_key_details_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("(Key KeyName=${f.heard.name(given.key_name)},KeyDetails=${f.heard.thing(given.key_details_object)})")
+        }
         "FScrollBorderStyle::GetTypeName" => {
             let this = FScrollBorderStyle {  }
             let given = FScrollBorderStyle.get_type_name(this)
@@ -134,6 +148,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = FSlateApplication.calculate_popup_window_position(this, arg0, arg1, arg2, program, mut f.heard)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FSlateApplication::GetActiveTopLevelWindow" => {
+            let this = FSlateApplication { active_top_level_window_object: f.thing(["this.ActiveTopLevelWindow.Object"]), active_top_level_window_weak_reference_count_reference_controller: f.thing(["this.ActiveTopLevelWindow.WeakReferenceCount.ReferenceController"]) }
+            let this_active_top_level_window_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.ActiveTopLevelWindow.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FSlateApplication.get_active_top_level_window(this, mut this_active_top_level_window_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.ActiveTopLevelWindow.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_active_top_level_window_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
         }
         "FSlateApplication::GetApplicationScale" => {
             let this = FSlateApplication { scale: f.f32(["this.Scale"]) }
@@ -158,6 +179,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let this = FSlateApplication { current_time: f.f64(["this.CurrentTime"]), last_tick_time: f.f64(["this.LastTickTime"]) }
             let given = FSlateApplication.get_delta_time(this)
             f.give(f.heard.f32(given))
+        }
+        "FSlateApplication::GetGameViewport" => {
+            let this = FSlateApplication { game_viewport_widget_object: f.thing(["this.GameViewportWidget.Object"]), game_viewport_widget_weak_reference_count_reference_controller: f.thing(["this.GameViewportWidget.WeakReferenceCount.ReferenceController"]) }
+            let this_game_viewport_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.GameViewportWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FSlateApplication.get_game_viewport(this, mut this_game_viewport_widget_weak_reference_count_reference_controller, mut f.heard)
+            f.put(["this.GameViewportWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_game_viewport_widget_weak_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
         }
         "FSlateApplication::GetLastGamepadRightY" => {
             let row1: Vec<TSetElement_TPair_int_float> = []
@@ -432,6 +460,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FTextLayout::FRunModel::BinarySearchForEndIndex" => {
             let row1: Vec<FTextRange> = []
             for i in 0..f.count("arg0") {
@@ -473,13 +508,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = FTextLayout.is_empty(this, this_line_models_each_text_object_at)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FTextStoreACP::AddRef" => {
             let this = FTextStoreACP { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
             let given = FTextStoreACP.add_ref(mut this)
@@ -526,6 +554,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = FTextStoreACP.insert_embedded(this, arg0, arg1, arg2, arg3, arg4)
             f.give("${given}")
         }
+        "FUMGDragDropOp::GetDefaultDecorator" => {
+            let this = FUMGDragDropOp { decorator_widget_object: f.thing(["this.DecoratorWidget.Object"]), decorator_widget_shared_reference_count_reference_controller: f.thing(["this.DecoratorWidget.SharedReferenceCount.ReferenceController"]) }
+            let this_decorator_widget_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.DecoratorWidget.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FUMGDragDropOp.get_default_decorator(this, mut this_decorator_widget_shared_reference_count_reference_controller)
+            f.put(["this.DecoratorWidget.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_decorator_widget_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
+        }
         "FUMGViewportClient::GetWorld" => {
             let this = FUMGViewportClient { preview_scene: f.thing(["this.PreviewScene"]) }
             let program = ArkProgram { g_world_world: f.thing(["program.GWorld.World"]) }
@@ -537,6 +572,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = FWidgetLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
             let given = FWidgetLayoutBlock.get_location_offset(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FWidgetLayoutBlock::GetRenderer" => {
+            let this = FWidgetLayoutBlock { renderer_object: f.thing(["this.Renderer.Object"]), renderer_shared_reference_count_reference_controller: f.thing(["this.Renderer.SharedReferenceCount.ReferenceController"]) }
+            let this_renderer_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Renderer.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = FWidgetLayoutBlock.get_renderer(this, mut this_renderer_shared_reference_count_reference_controller)
+            f.put(["this.Renderer.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_renderer_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
         }
         "FWidgetLayoutBlock::SetLocationOffset" => {
             let this = FWidgetLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
@@ -605,6 +647,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = SCircularThrobber.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        "SColorSpectrum::OnMouseButtonDoubleClick" => {
+            let this = SColorSpectrum {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SColorSpectrum.on_mouse_button_double_click(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SConstraintCanvas::GetChildren" => {
             let this = SConstraintCanvas {  }
             let given = SConstraintCanvas.get_children(this)
@@ -624,6 +673,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = SGridPanel { total_desired_sizes_x: f.f32(["this.TotalDesiredSizes.X"]), total_desired_sizes_y: f.f32(["this.TotalDesiredSizes.Y"]) }
             let given = SGridPanel.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SKeyInputWidget::OnMouseButtonUp" => {
+            let this = SKeyInputWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SKeyInputWidget.on_mouse_button_up(this, arg0, arg1, mut f.heard)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "SListView<UObject_*___ptr64>::GetNumItemsBeingObserved" => {
             let this = SListView_UObject { items_source: f.thing(["this.ItemsSource"]) }
@@ -789,6 +845,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = UEngine.get_small_font(program_g_engine)
             f.give(f.heard.thing(given))
         }
+        "UMenuAnchor::GetSWidget" => {
+            let this = UMenuAnchor { my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]), my_menu_anchor_shared_reference_count_reference_controller: f.thing(["this.MyMenuAnchor.SharedReferenceCount.ReferenceController"]) }
+            let this_my_menu_anchor_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyMenuAnchor.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = UMenuAnchor.get_s_widget(this, mut this_my_menu_anchor_shared_reference_count_reference_controller)
+            f.put(["this.MyMenuAnchor.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_menu_anchor_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
+        }
         "UMenuAnchor::SetIgnoreClicksOutside" => {
             let this = UMenuAnchor { ignore_clicks_outside: f.bool(["this.IgnoreClicksOutside"]), my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]) }
             let arg0 = f.bool(["arg0"])
@@ -797,6 +860,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.IgnoreClicksOutside"], if this.ignore_clicks_outside { "T" } else { "F" })
             f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" })
             f.give("-")
+        }
+        "UScaleBox::GetSWidget" => {
+            let this = UScaleBox { my_scale_box_object: f.thing(["this.MyScaleBox.Object"]), my_scale_box_shared_reference_count_reference_controller: f.thing(["this.MyScaleBox.SharedReferenceCount.ReferenceController"]) }
+            let this_my_scale_box_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyScaleBox.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
+            let given = UScaleBox.get_s_widget(this, mut this_my_scale_box_shared_reference_count_reference_controller)
+            f.put(["this.MyScaleBox.SharedReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_scale_box_shared_reference_count_reference_controller.shared_reference_count}")
+            f.give("${f.heard.thing(given.object)}")
         }
         "UScaleBoxSlot::SynchronizeProperties" => {
             let this = UScaleBoxSlot { horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), scale_box_object: f.thing(["this.ScaleBox.Object"]) }
@@ -843,6 +913,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_full_screen_z_order(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UUserWidget::GetHandleFromFName" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Components") {
@@ -912,13 +989,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UWidget::UseCustomToolTip" => {
             let this = UWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]) }
             let arg0 = f.bool(["arg0"])

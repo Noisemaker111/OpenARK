@@ -43,7 +43,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
     if was_resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 47))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 53))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65671;"},${"${1i64}"})")
@@ -51,7 +51,7 @@ pub fn FCraftingResourceRequirement.net_serialize(mut this: FCraftingResourceReq
         if was_resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 47))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 53))})")
         }
         heard.call(">one of several functions with the same code()")
         heard.call(">one of several functions with the same code()")
@@ -1952,6 +1952,49 @@ pub fn UPackageMapClient.internal_load_object(this: UPackageMapClient, mut arg0:
     FNetworkGUID { value: 0u32 }
 }
 
+/// @derived ShooterGame.exe UPackageMapClient::ObjectLevelHasFinishedLoading
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClient, arg0: u64, every_u_level: Map<u64, ULevel>, every_u_object: Map<u64, UObject>, this_connection: UNetConnection, this_connection_driver: UNetDriver, this_connection_driver_world: UWorld, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = this.connection == 0u64
+    let v3 = this_connection.driver == 0u64
+    let v4 = this_connection_driver.world == 0u64
+    if arg0 != 0u64 {
+        if this.connection != 0u64 {
+            if this_connection.driver != 0u64 {
+                heard.call(">UNetDriver::GetWorld(${heard.thing(this_connection.driver)})")
+                if this_connection_driver.world != 0u64 {
+                    x1 = arg0
+                    loop {
+                        let v5 = x1 == 0u64
+                        let v6 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
+                        let v7 = v5 || (!v6 || v5)
+                        let v8 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                        heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
+                        if x1 != 0u64 {
+                            heard.call(">one of several functions with the same code()")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 54))})")
+                        }
+                        way1 = if !v7 { 1u8 } else if v7 && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x1 = v8
+                    }
+                    let v9 = way1 == 1u8
+                    if v9 {
+                        heard.call(">UNetDriver::GetWorld(${heard.thing(this_connection.driver)})")
+                    }
+                }
+            }
+        }
+    }
+    let v10 = way1 == 1u8
+    let v11 = x1 == 0u64
+    let v12 = heard.is_a((every_u_object.lookup(x1) ?? UObject {}).class, "ULevel")
+    (v1 || (v2 || (v3 || (v4 || ((way1 != 1u8) || (((if v11 { 0u64 } else { (if v12 { x1 } else { 0u64 }) }) == this_connection_driver_world.persistent_level) || (every_u_level.lookup(x1) ?? ULevel {}).b_is_visible))))))
+}
+
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.
@@ -1977,7 +2020,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
     if was_resource_item_type_class != 0u64 {
         heard.call(">UPrimalItem::StaticClass()")
         heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 47))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 53))})")
     }
     heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
     heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65719;"},${"${1i64}"})")
@@ -1985,7 +2028,7 @@ pub fn UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(th
         if was_resource_item_type_class != 0u64 {
             heard.call(">UPrimalItem::StaticClass()")
             heard.call(">UPrimalItem::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 47))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(was_resource_item_type_class)},${heard.thing(ark_place(5, 53))})")
         }
         heard.call(">one of several functions with the same code()")
         heard.call(">one of several functions with the same code()")

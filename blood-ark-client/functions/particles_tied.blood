@@ -457,15 +457,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDistributionFloatParameterBase.get_value(this, arg0, arg1, arg2, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "UDistributionFloatParticleParameter::GetParamValue" => {
-            let this = UDistributionFloatParticleParameter {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.name(["arg1"])
-            let arg2 = f.f32(["arg2"])
-            let arg0_at = UObject { class: f.thing(["arg0*.Class"]) }
-            let given = UDistributionFloatParticleParameter.get_param_value(this, arg0, arg1, arg2, arg0_at, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "UDistributionFloatUniformCurve::GetMinMaxValue" => {
             let row1: Vec<FInterpCurvePoint_FVector2D> = []
             for i in 0..f.count("this.ConstantCurve.Points") {
@@ -567,13 +558,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UParticleLODLevel.get_module_at_index(this, arg0)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleModuleAccelerationConstant::CompileModule" => {
             let this = UParticleModuleAccelerationConstant { acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]) }
             let arg0 = FParticleEmitterBuildInfo { constant_acceleration_x: f.f32(["arg0.ConstantAcceleration.X"]), constant_acceleration_y: f.f32(["arg0.ConstantAcceleration.Y"]), constant_acceleration_z: f.f32(["arg0.ConstantAcceleration.Z"]) }
@@ -583,6 +567,13 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg0.ConstantAcceleration.Z"], f.heard.f32(arg0.constant_acceleration_z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleModuleCameraOffset::RequiredBytes" => {
             let this = UParticleModuleCameraOffset {  }
             let arg0 = f.thing(["arg0"])

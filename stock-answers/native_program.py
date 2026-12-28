@@ -165,7 +165,22 @@ class Program:
     @lru_cache(maxsize=None)
     def below(self, kind):
         """The classes made from one."""
-        return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+        if kind in self.a.class_flags or kind in self.a.class_pointers:
+            return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+        return self.plain_below.get(kind, [])
+
+    @cached_property
+    def plain_below(self):
+        """The classes made from each that is no engine object, where both begin at the same place."""
+        def walk():
+            out = {}
+            for name in self.a.layouts.places:
+                if "<" not in name and self.a.layouts.known(name):
+                    for at, base in self.a.layouts.of(name)[2]:
+                        if not at:
+                            out.setdefault(base, []).append(name)
+            return out
+        return image.cached("native-plain-below", walk)
 
     @cached_property
     def class_of_bit(self):

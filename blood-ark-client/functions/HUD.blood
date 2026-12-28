@@ -1556,7 +1556,7 @@ pub fn UHUDCustomStatusWidget.set_hud_element_visibility(mut arg0: FHUDElement, 
 }
 
 /// @derived ShooterGame.exe UHUDElementBarWidget::InitializeMe
-pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: u64, this_components_each_at: Vec<UWidget>, this_components_each_at_slot_at: Vec<UCanvasPanelSlot>, mut heard: Heard) {
+pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: u64, this_components_each_at: Vec<UProgressBarWidget>, this_components_each_at_slot_at: Vec<UCanvasPanelSlot>, this_components_each_at_u_image: Vec<UImage>, this_components_each_at_u_image_slot_at: Vec<UCanvasPanelSlot>, mut heard: Heard) {
     let was_boost_icon_offset_x = this.boost_icon_offset_x
     let was_boost_icon_offset_y = this.boost_icon_offset_y
     let round1: u64 = 0
@@ -1577,7 +1577,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round1 = 0u64
     loop {
         let v1 = round1.to_u32().to_i32() == this.components_count
-        let v2 = (this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v2 = (this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way1 = if v1 { 1u8 } else if (round1.to_u32().to_i32() != this.components_count) && ((v2.to_u32() == this.helmet_bar_name.to_u32()) && ((v2 >> 32u64).to_u32() == (this.helmet_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
@@ -1596,7 +1596,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round2 = 0u64
     loop {
         let v7 = round2.to_u32().to_i32() == this.components_count
-        let v8 = (this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v8 = (this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way2 = if v7 { 1u8 } else if (round2.to_u32().to_i32() != this.components_count) && ((v8.to_u32() == this.shirt_bar_name.to_u32()) && ((v8 >> 32u64).to_u32() == (this.shirt_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way2 != 0u8 { break }
         round2 = round2.wrapping_add(1u64)
@@ -1604,10 +1604,10 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     let v9 = way2 == 1u8
     let v10 = this.components.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
     let v11 = v9 || (v10 == 0u64)
-    let v12 = heard.is_a((this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget")
+    let v12 = heard.is_a((this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget")
     let v13 = if v9 { 0u64 } else { v10 }
     let v14 = v11 || (!v12 || v11)
-    let v15 = (this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).slot
+    let v15 = (this_components_each_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).slot
     let v16 = v15 == 0u64
     heard.call(">Cast<UProgressBarWidget%3e(${heard.thing(v13)})")
     if !v11 {
@@ -1619,7 +1619,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round3 = 0u64
     loop {
         let v17 = round3.to_u32().to_i32() == this.components_count
-        let v18 = (this_components_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v18 = (this_components_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way3 = if v17 { 1u8 } else if (round3.to_u32().to_i32() != this.components_count) && ((v18.to_u32() == this.gloves_bar_name.to_u32()) && ((v18 >> 32u64).to_u32() == (this.gloves_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way3 != 0u8 { break }
         round3 = round3.wrapping_add(1u64)
@@ -1638,7 +1638,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round4 = 0u64
     loop {
         let v23 = round4.to_u32().to_i32() == this.components_count
-        let v24 = (this_components_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v24 = (this_components_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way4 = if v23 { 1u8 } else if (round4.to_u32().to_i32() != this.components_count) && ((v24.to_u32() == this.pants_bar_name.to_u32()) && ((v24 >> 32u64).to_u32() == (this.pants_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way4 != 0u8 { break }
         round4 = round4.wrapping_add(1u64)
@@ -1657,7 +1657,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round5 = 0u64
     loop {
         let v29 = round5.to_u32().to_i32() == this.components_count
-        let v30 = (this_components_each_at.get_cloned(round5.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v30 = (this_components_each_at.get_cloned(round5.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way5 = if v29 { 1u8 } else if (round5.to_u32().to_i32() != this.components_count) && ((v30.to_u32() == this.boots_bar_name.to_u32()) && ((v30 >> 32u64).to_u32() == (this.boots_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way5 != 0u8 { break }
         round5 = round5.wrapping_add(1u64)
@@ -1676,7 +1676,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round6 = 0u64
     loop {
         let v35 = round6.to_u32().to_i32() == this.components_count
-        let v36 = (this_components_each_at.get_cloned(round6.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v36 = (this_components_each_at.get_cloned(round6.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way6 = if v35 { 1u8 } else if (round6.to_u32().to_i32() != this.components_count) && ((v36.to_u32() == this.shoulder_cannon_bar_name.to_u32()) && ((v36 >> 32u64).to_u32() == (this.shoulder_cannon_bar_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way6 != 0u8 { break }
         round6 = round6.wrapping_add(1u64)
@@ -1695,7 +1695,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     round7 = 0u64
     loop {
         let v41 = round7.to_u32().to_i32() == this.components_count
-        let v42 = (this_components_each_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).name
+        let v42 = (this_components_each_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).name
         way7 = if v41 { 1u8 } else if (round7.to_u32().to_i32() != this.components_count) && ((v42.to_u32() == this.boost_icon_name.to_u32()) && ((v42 >> 32u64).to_u32() == (this.boost_icon_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
         if way7 != 0u8 { break }
         round7 = round7.wrapping_add(1u64)
@@ -1703,10 +1703,10 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     let v43 = way7 == 1u8
     let v44 = this.components.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? 0u64
     let v45 = v43 || (v44 == 0u64)
-    let v46 = heard.is_a((this_components_each_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UImage")
+    let v46 = heard.is_a((this_components_each_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UImage")
     let v47 = if v43 { 0u64 } else { v44 }
     let v48 = v45 || (!v46 || v45)
-    let v49 = (this_components_each_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).slot
+    let v49 = (this_components_each_at_u_image.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UImage {}).slot
     let v50 = v49 == 0u64
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
@@ -1735,8 +1735,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
         if !v14 {
             if v15 != 0u64 {
                 if v49 != 0u64 {
-                    this.boost_icon_offset_x = ((this_components_each_at_slot_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left - (this_components_each_at_slot_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left)
-                    this.boost_icon_offset_y = ((this_components_each_at_slot_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top - (this_components_each_at_slot_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top)
+                    this.boost_icon_offset_x = ((this_components_each_at_u_image_slot_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left - (this_components_each_at_slot_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_left)
+                    this.boost_icon_offset_y = ((this_components_each_at_u_image_slot_at.get_cloned(round7.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top - (this_components_each_at_slot_at.get_cloned(round2.to_u32().to_i32().to_i64().to_u64()) ?? UCanvasPanelSlot {}).layout_data_offsets_top)
                 }
             }
         }
@@ -1744,7 +1744,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if v5 {
         this.helmet_bar = 0u64
     } else {
-        if heard.is_a((this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget") {
+        if heard.is_a((this_components_each_at.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget") {
             if v3 {
                 this.helmet_bar = 0u64
             } else {
@@ -1770,7 +1770,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if v21 {
         this.gloves_bar = 0u64
     } else {
-        if heard.is_a((this_components_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget") {
+        if heard.is_a((this_components_each_at.get_cloned(round3.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget") {
             if v19 {
                 this.gloves_bar = 0u64
             } else {
@@ -1783,7 +1783,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if v27 {
         this.pants_bar = 0u64
     } else {
-        if heard.is_a((this_components_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget") {
+        if heard.is_a((this_components_each_at.get_cloned(round4.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget") {
             if v25 {
                 this.pants_bar = 0u64
             } else {
@@ -1796,7 +1796,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if v33 {
         this.boots_bar = 0u64
     } else {
-        if heard.is_a((this_components_each_at.get_cloned(round5.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget") {
+        if heard.is_a((this_components_each_at.get_cloned(round5.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget") {
             if v31 {
                 this.boots_bar = 0u64
             } else {
@@ -1809,7 +1809,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if v39 {
         this.shoulder_cannon_bar = 0u64
     } else {
-        if heard.is_a((this_components_each_at.get_cloned(round6.to_u32().to_i32().to_i64().to_u64()) ?? UWidget {}).class, "UProgressBarWidget") {
+        if heard.is_a((this_components_each_at.get_cloned(round6.to_u32().to_i32().to_i64().to_u64()) ?? UProgressBarWidget {}).class, "UProgressBarWidget") {
             if v37 {
                 this.shoulder_cannon_bar = 0u64
             } else {

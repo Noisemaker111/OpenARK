@@ -36,6 +36,15 @@ pub fn FDefaultLayoutBlock.get_location_offset(this: FDefaultLayoutBlock) -> FVe
     FVector2D { x: this.location_offset_x, y: this.location_offset_y }
 }
 
+/// @derived ShooterGame.exe FDefaultLayoutBlock::GetRenderer
+pub fn FDefaultLayoutBlock.get_renderer(this: FDefaultLayoutBlock, mut this_renderer_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_IRunRenderer_0 {
+    let was_shared_reference_count = this_renderer_shared_reference_count_reference_controller.shared_reference_count
+    if this.renderer_shared_reference_count_reference_controller != 0u64 {
+        this_renderer_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    TSharedPtr_IRunRenderer_0 { object: this.renderer_object, shared_reference_count_reference_controller: this.renderer_shared_reference_count_reference_controller }
+}
+
 /// @derived ShooterGame.exe FDefaultLayoutBlock::GetSize
 pub fn FDefaultLayoutBlock.get_size(this: FDefaultLayoutBlock) -> FVector2D {
     FVector2D { x: this.size_x, y: this.size_y }
@@ -127,9 +136,18 @@ pub fn FPointerEvent.get_cursor_delta(this: FPointerEvent) -> FVector2D {
     FVector2D { x: this.cursor_delta_x, y: this.cursor_delta_y }
 }
 
+/// @derived ShooterGame.exe FPointerEvent::GetEffectingButton
+pub fn FPointerEvent.get_effecting_button(this: FPointerEvent, mut this_effecting_button_key_details_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> FKey {
+    let was_shared_reference_count = this_effecting_button_key_details_shared_reference_count_reference_controller.shared_reference_count
+    if this.effecting_button_key_details_shared_reference_count_reference_controller != 0u64 {
+        this_effecting_button_key_details_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    FKey { key_name: this.effecting_button_key_name, key_details_object: this.effecting_button_key_details_object, key_details_shared_reference_count_reference_controller: this.effecting_button_key_details_shared_reference_count_reference_controller }
+}
+
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x800001f2u64
+    0x800001f5u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -161,6 +179,24 @@ pub fn FSlateApplication.calculate_popup_window_position(this: FSlateApplication
     }
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     FVector2D { x: (if v1 { (if v2 { arg0.left } else { v11 }) } else { v11 }), y: (if v1 { (if v2 { arg0.top } else { v14 }) } else { v14 }) }
+}
+
+/// @derived ShooterGame.exe FSlateApplication::GetActiveTopLevelWindow
+pub fn FSlateApplication.get_active_top_level_window(this: FSlateApplication, mut this_active_top_level_window_weak_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState, mut heard: Heard) -> TSharedPtr_SWindow_0 {
+    let was_shared_reference_count = this_active_top_level_window_weak_reference_count_reference_controller.shared_reference_count
+    let v1 = this.active_top_level_window_weak_reference_count_reference_controller == 0u64
+    let v2 = was_shared_reference_count == 0i32
+    let v3 = if v1 { this.active_top_level_window_weak_reference_count_reference_controller } else { (if (v2 && (was_shared_reference_count.to_u32().to_u8() == 0u8)) { 0u64 } else { this.active_top_level_window_weak_reference_count_reference_controller }) }
+    heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(2, 8))},${heard.thing(ark_place(1, 160))})")
+    if this.active_top_level_window_weak_reference_count_reference_controller != 0u64 {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.active_top_level_window_weak_reference_count_reference_controller)})")
+    }
+    if this.active_top_level_window_weak_reference_count_reference_controller != 0u64 {
+        if was_shared_reference_count != 0i32 {
+            this_active_top_level_window_weak_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+        }
+    }
+    TSharedPtr_SWindow_0 { object: (if (v3 == 0u64) { 0u64 } else { this.active_top_level_window_object }), shared_reference_count_reference_controller: v3 }
 }
 
 /// @derived ShooterGame.exe FSlateApplication::GetApplicationScale
@@ -212,6 +248,24 @@ pub fn FSlateApplication.get_controller_active(this: FSlateApplication, arg0: i3
 /// @derived ShooterGame.exe FSlateApplication::GetDeltaTime
 pub fn FSlateApplication.get_delta_time(this: FSlateApplication) -> f32 {
     (this.current_time - this.last_tick_time).to_f32()
+}
+
+/// @derived ShooterGame.exe FSlateApplication::GetGameViewport
+pub fn FSlateApplication.get_game_viewport(this: FSlateApplication, mut this_game_viewport_widget_weak_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState, mut heard: Heard) -> TSharedPtr_SViewport_0 {
+    let was_shared_reference_count = this_game_viewport_widget_weak_reference_count_reference_controller.shared_reference_count
+    let v1 = this.game_viewport_widget_weak_reference_count_reference_controller == 0u64
+    let v2 = was_shared_reference_count == 0i32
+    let v3 = if v1 { this.game_viewport_widget_weak_reference_count_reference_controller } else { (if (v2 && (was_shared_reference_count.to_u32().to_u8() == 0u8)) { 0u64 } else { this.game_viewport_widget_weak_reference_count_reference_controller }) }
+    heard.call(">SharedPointerInternals::FSharedReferencer<0%3e::FSharedReferencer<0%3e(${heard.thing(ark_place(2, 8))},${heard.thing(ark_place(1, 744))})")
+    if this.game_viewport_widget_weak_reference_count_reference_controller != 0u64 {
+        heard.call(">SharedPointerInternals::FReferenceControllerOps<0%3e::ConditionallyAddSharedReference(${heard.thing(this.game_viewport_widget_weak_reference_count_reference_controller)})")
+    }
+    if this.game_viewport_widget_weak_reference_count_reference_controller != 0u64 {
+        if was_shared_reference_count != 0i32 {
+            this_game_viewport_widget_weak_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+        }
+    }
+    TSharedPtr_SViewport_0 { object: (if (v3 == 0u64) { 0u64 } else { this.game_viewport_widget_object }), shared_reference_count_reference_controller: v3 }
 }
 
 /// @derived ShooterGame.exe FSlateApplication::GetLastGamepadRightY
@@ -451,9 +505,9 @@ pub fn FSlateRHIRenderingPolicy.get_material_pixel_shader(this: FSlateRHIRenderi
                 if v30 != 0xffffffffu32 {
                     x1 = v30
                     loop {
-                        let v58 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 408) } else { ark_place(3, 409) })
+                        let v58 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 409) } else { ark_place(3, 410) })
                         let v59 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                        way1 = if v58 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 408) } else { ark_place(3, 409) })) && (v59 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        way1 = if v58 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 409) } else { ark_place(3, 410) })) && (v59 == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v59
                     }
@@ -483,9 +537,9 @@ pub fn FSlateRHIRenderingPolicy.get_material_pixel_shader(this: FSlateRHIRenderi
                 if v56 != 0xffffffffu32 {
                     x2 = v56
                     loop {
-                        let v69 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 410) } else { ark_place(3, 411) })
+                        let v69 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 411) } else { ark_place(3, 412) })
                         let v70 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                        way2 = if v69 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 410) } else { ark_place(3, 411) })) && (v70 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        way2 = if v69 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 411) } else { ark_place(3, 412) })) && (v70 == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v70
                     }
@@ -792,6 +846,15 @@ pub fn FTextStoreACP.insert_embedded(this: FTextStoreACP, arg0: u32, arg1: i32, 
     (if (((this.lock_manager_lock_type >> 1u32).to_u8() & 0x3u8) == 3u8) { (-2147467263i32) } else { (-2147220991i32) })
 }
 
+/// @derived ShooterGame.exe FUMGDragDropOp::GetDefaultDecorator
+pub fn FUMGDragDropOp.get_default_decorator(this: FUMGDragDropOp, mut this_decorator_widget_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_SWidget_0 {
+    let was_shared_reference_count = this_decorator_widget_shared_reference_count_reference_controller.shared_reference_count
+    if this.decorator_widget_shared_reference_count_reference_controller != 0u64 {
+        this_decorator_widget_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    TSharedPtr_SWidget_0 { object: this.decorator_widget_object, shared_reference_count_reference_controller: this.decorator_widget_shared_reference_count_reference_controller }
+}
+
 /// @derived ShooterGame.exe FUMGViewportClient::GetWorld
 pub fn FUMGViewportClient.get_world(this: FUMGViewportClient, program: ArkProgram, this_preview_scene: FPreviewScene) -> u64 {
     (if (this.preview_scene == 0u64) { program.g_world_world } else { (if (this_preview_scene.preview_world == 0u64) { program.g_world_world } else { this_preview_scene.preview_world }) })
@@ -800,6 +863,15 @@ pub fn FUMGViewportClient.get_world(this: FUMGViewportClient, program: ArkProgra
 /// @derived ShooterGame.exe FWidgetLayoutBlock::GetLocationOffset
 pub fn FWidgetLayoutBlock.get_location_offset(this: FWidgetLayoutBlock) -> FVector2D {
     FVector2D { x: this.location_offset_x, y: this.location_offset_y }
+}
+
+/// @derived ShooterGame.exe FWidgetLayoutBlock::GetRenderer
+pub fn FWidgetLayoutBlock.get_renderer(this: FWidgetLayoutBlock, mut this_renderer_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_IRunRenderer_0 {
+    let was_shared_reference_count = this_renderer_shared_reference_count_reference_controller.shared_reference_count
+    if this.renderer_shared_reference_count_reference_controller != 0u64 {
+        this_renderer_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    TSharedPtr_IRunRenderer_0 { object: this.renderer_object, shared_reference_count_reference_controller: this.renderer_shared_reference_count_reference_controller }
 }
 
 /// @derived ShooterGame.exe FWidgetLayoutBlock::SetLocationOffset
@@ -869,6 +941,12 @@ pub fn SCircularThrobber.compute_desired_size(this: SCircularThrobber) -> FVecto
     FVector2D { x: v1, y: v1 }
 }
 
+/// @derived ShooterGame.exe SColorSpectrum::OnMouseButtonDoubleClick
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SColorSpectrum.on_mouse_button_double_click(this: SColorSpectrum, arg0: FGeometry, arg1: FPointerEvent) -> FReply {
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: true, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SConstraintCanvas::GetChildren
 pub fn SConstraintCanvas.get_children(this: SConstraintCanvas) -> u64 {
     ark_place(1, 512)
@@ -889,6 +967,13 @@ pub fn SGridPanel.compute_desired_size(this: SGridPanel) -> FVector2D {
     FVector2D { x: this.total_desired_sizes_x, y: this.total_desired_sizes_y }
 }
 
+/// @derived ShooterGame.exe SKeyInputWidget::OnMouseButtonUp
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SKeyInputWidget.on_mouse_button_up(this: SKeyInputWidget, arg0: FGeometry, arg1: FPointerEvent, mut heard: Heard) -> FReply {
+    heard.call(">FReply::Handled(${heard.thing(ark_place(2, 0))})")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: true, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SListView<UObject_*___ptr64>::GetNumItemsBeingObserved
 pub fn SListView_UObject.get_num_items_being_observed(this: SListView_UObject, this_items_source: TArray_UObject_TSizedDefaultAllocator_32) -> i32 {
     (if (this.items_source == 0u64) { this.items_source.to_u32().to_i32() } else { this_items_source.count })
@@ -905,7 +990,7 @@ pub fn SObjectWidget.on_cursor_query(this: SObjectWidget, arg0: FGeometry, arg1:
 pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent, arg1: u64, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 412))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 413))})")
     }
 }
 
@@ -915,7 +1000,7 @@ pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent
 pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: FDragDropEvent, mut heard: Heard) {
     if arg1.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 412))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 413))})")
     }
 }
 
@@ -925,7 +1010,7 @@ pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: F
 pub fn SObjectWidget.on_drag_leave(this: SObjectWidget, arg0: FDragDropEvent, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 412))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 413))})")
     }
 }
 
@@ -1050,14 +1135,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_screen_ps(this: TShaderMap_FGlo
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { (this.shaders_pairs_hash_secondary_data_data_.get_cloned(((v2.to_u8() & 0x7u8).to_u64() | ((if ((v2 & 0x10u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 4u64) | ((if ((v2 & 0x100u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 8u64) | ((if ((v2 & 0x800u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 11u64) | ((if ((v2 & 0x4000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if ((v2 & 0x10000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 16u64) | ((if ((v2 & 0x40000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 18u64) | (((v2 >> 22u32).to_u8() & 0x3u8).to_u64() << 22u64))) ?? FSetElementId {}).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 413))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 414))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 413)
+                let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 414)
                 let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 413)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 414)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6
             }
@@ -1077,14 +1162,14 @@ pub fn TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this: TShaderM
     let v2 = this.shaders_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v3 = if (this.shaders_pairs_hash_secondary_data_data == 0u64) { this.shaders_pairs_hash_inline_data_0.to_u32() } else { (this.shaders_pairs_hash_secondary_data_data_.get_cloned((((if ((v2 & 0x2u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 1u64) | (((v2 >> 3u32).to_u8() & 0x3u8).to_u64() << 3u64) | (((v2 >> 7u32).to_u8() & 0x7u8).to_u64() << 7u64) | ((if ((v2 & 0x800u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 11u64) | ((if ((v2 & 0x8000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 15u64) | ((if ((v2 & 0x20000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 17u64) | ((if ((v2 & 0x80000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if ((v2 & 0x200000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 21u64) | (((v2 >> 24u32).to_u8() & 0x3u8).to_u64() << 24u64) | ((if ((v2 & 0x20000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 29u64) | ((if ((v2 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32().to_u64() << 31u64))) ?? FSetElementId {}).index.to_u32() }
     let v4 = v3 == 0xffffffffu32
-    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 414))})")
+    heard.call(">TSet<TPair<FShaderType *%2cTRefCountPtr<FShader%3e %3e%2cTDefaultMapKeyFuncs<FShaderType *%2cTRefCountPtr<FShader%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ark_place(1, 0))},${"@stack65528;"},${heard.thing(ark_place(3, 415))})")
     if this.shaders_pairs_hash_size != 0i32 {
         if v3 != 0xffffffffu32 {
             x1 = v3
             loop {
-                let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 414)
+                let v5 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == ark_place(3, 415)
                 let v6 = (this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 414)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                way1 = if v5 { 1u8 } else if ((this.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != ark_place(3, 415)) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v6
             }
@@ -1100,6 +1185,15 @@ pub fn UEngine.get_small_font(program_g_engine: UEngine) -> u64 {
     program_g_engine.small_font
 }
 
+/// @derived ShooterGame.exe UMenuAnchor::GetSWidget
+pub fn UMenuAnchor.get_s_widget(this: UMenuAnchor, mut this_my_menu_anchor_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_SWidget_0 {
+    let was_shared_reference_count = this_my_menu_anchor_shared_reference_count_reference_controller.shared_reference_count
+    if this.my_menu_anchor_shared_reference_count_reference_controller != 0u64 {
+        this_my_menu_anchor_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    TSharedPtr_SWidget_0 { object: this.my_menu_anchor_object, shared_reference_count_reference_controller: this.my_menu_anchor_shared_reference_count_reference_controller }
+}
+
 /// @derived ShooterGame.exe UMenuAnchor::SetIgnoreClicksOutside
 pub fn UMenuAnchor.set_ignore_clicks_outside(mut this: UMenuAnchor, arg0: bool, mut this_my_menu_anchor_object: SMenuAnchor) {
     let was_ignore_clicks_outside = this_my_menu_anchor_object.ignore_clicks_outside
@@ -1107,6 +1201,15 @@ pub fn UMenuAnchor.set_ignore_clicks_outside(mut this: UMenuAnchor, arg0: bool, 
     if this.my_menu_anchor_object != 0u64 {
         this_my_menu_anchor_object.ignore_clicks_outside = arg0
     }
+}
+
+/// @derived ShooterGame.exe UScaleBox::GetSWidget
+pub fn UScaleBox.get_s_widget(this: UScaleBox, mut this_my_scale_box_shared_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> TSharedPtr_SWidget_0 {
+    let was_shared_reference_count = this_my_scale_box_shared_reference_count_reference_controller.shared_reference_count
+    if this.my_scale_box_shared_reference_count_reference_controller != 0u64 {
+        this_my_scale_box_shared_reference_count_reference_controller.shared_reference_count = was_shared_reference_count.wrapping_add(1i32)
+    }
+    TSharedPtr_SWidget_0 { object: this.my_scale_box_object, shared_reference_count_reference_controller: this.my_scale_box_shared_reference_count_reference_controller }
 }
 
 /// @derived ShooterGame.exe UScaleBoxSlot::SynchronizeProperties
@@ -1227,5 +1330,5 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 88)
+    ark_place(5, 94)
 }

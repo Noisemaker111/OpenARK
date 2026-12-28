@@ -5,6 +5,7 @@
 leaves in each field it writes. Anything not understood ends in `NotPlain`: nothing is ever guessed.
 """
 import bisect
+import copy
 import re
 import struct
 import sys
@@ -72,6 +73,12 @@ def const(v, w):
     return node("const", w, v & ((1 << w) - 1))
 
 
+def unwritten(w, place, lo):
+    """What lies in memory nobody has written yet. Nothing is known of it but that it stays what it is: put over itself it is
+    gone, which is how one bit is set and the others are left alone."""
+    return node("unk", w, place, lo)
+
+
 ZERO, ONE = const(0, 1), const(1, 1)
 FIRST_NODES = dict(Node.made)
 
@@ -98,8 +105,9 @@ def joined(parts):
             last = out[-1] if out else None
             if last is not None and last.op == q.op == "const":
                 out[-1] = const(last.a[0] | q.a[0] << last.w, last.w + q.w)
-            elif last is not None and last.op == q.op == "unk":
-                out[-1] = node("unk", last.w + q.w)
+            elif last is not None and last.op == q.op == "unk" and "xor" not in (last.a[:1] + q.a[:1]):
+                on = last.a and q.a and last.a[0] == q.a[0] and last.a[1] + last.w == q.a[1]
+                out[-1] = node("unk", last.w + q.w, *(last.a if on else ()))
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
             elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
@@ -128,7 +136,9 @@ def ext(n, lo, w):
     if n.op == "const":
         return const(n.a[0] >> lo, w)
     if n.op == "unk":
-        return node("unk", w)
+        if n.a and n.a[0] == "xor":
+            return bitwise("xor", ext(n.a[1], lo, w), ext(n.a[2], lo, w))
+        return node("unk", w, *((n.a[0], n.a[1] + lo) if n.a else ()))
     if n.op == "cat":
         out, at = [], 0
         for p in n.a:
@@ -280,6 +290,16 @@ def bitwise(op, a, b):
             return b
         if w == 1:
             return no(b)
+    if op == "xor":
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a:
+                if x is y:
+                    return const(0, w)
+                if x.a[0] == "xor" and y in x.a[1:] and (not y.hole or y.op == "unk" and y.a):
+                    return x.a[2] if x.a[1] is y else x.a[1]
+        for x, y in ((a, b), (b, a)):
+            if x.op == "unk" and x.a and x.a[0] != "xor" and (not y.hole or y.op == "unk" and y.a and y.a[0] != "xor"):
+                return node("unk", w, "xor", x, y)
     if "unk" in (a.op, b.op):
         return node("unk", w)
     for x, y in ((a, b), (b, a)):
@@ -1042,6 +1062,10 @@ class Reader:
 
     def is_object(self, kind):
         return kind in self.a.class_flags or kind in self.a.class_pointers
+
+    def is_class(self, kind):
+        """Whether others are made from it, so that a pointer to it may be to one of those."""
+        return self.is_object(kind) or bool(self.p.below(kind))
 
     def stored(self, sig):
         t = sig.result
@@ -1848,6 +1872,7 @@ class Reader:
         yes, over = s.copy(), s
         self.set_reg(yes, walked, node("unk", 64))
         self.set_reg(over, walked, const(0, 64))
+        yes.facts, over.facts = s.facts | {found}, s.facts | {no(found)}
         ends = {after[0]: (found, yes), back[1]: (no(found), over)}
         return {k: v for k, v in ends.items() if not is_const(v[0], 0)}
 
@@ -1917,7 +1942,7 @@ class Reader:
         if where == "round":
             return add(node("var", 64, key, "round", 0), const(1, 64))
         off, n = key
-        return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+        return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
 
     def named(self, loop, s):
         """The state at the head of a loop: what changes from round to round under a name."""
@@ -1969,6 +1994,18 @@ class Reader:
             done.update(range(off, off + n))
         for place in places:
             was, now = self.held(begin, place), self.held(back, place)
+            whole = (place, 0, 64)
+            if was.w == 64 and (whole in loop.steps or place not in loop.places):
+                # What moves on by one step is counted whole, before the bits a step of 8 never touches are told from the others.
+                step, begins = sub_const(now, was), self.held(s, place)
+                if step and whole not in loop.steps and (points(begins) or begins.op == "const"):
+                    loop.steps[whole] = step
+                    loop.pieces.add(whole)
+                    loop.places[place] = {0, 64}
+                    new = True
+                    continue
+                if step and step == loop.steps.get(whole):
+                    continue
             cuts = sorted(seams(was) | seams(now) | loop.places.get(place, set()))
             # What moves on by one step is one number, however the program takes it apart.
             cuts = [c for c in cuts if not any(at == place and lo < c < hi for at, lo, hi in loop.steps)]
@@ -2003,7 +2040,7 @@ class Reader:
         s = State()
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
-        s.stack = {k: ite(c, a.stack.get(k, node("unk", 8)), b.stack.get(k, node("unk", 8))) for k in {**a.stack, **b.stack}}
+        s.stack = {k: ite(c, a.stack.get(k) or unwritten(8, "stack", 8 * k), b.stack.get(k) or unwritten(8, "stack", 8 * k)) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
         s.facts = a.facts & b.facts
@@ -2026,7 +2063,7 @@ class Reader:
                 return cat(node("elem", 1, *base, leaf), const(0, 7))
             return node("elem", 1 if leaf.kind == "bool" else leaf.width, *base, leaf)
         if base == "result":
-            return node("unk", leaf.width)
+            return unwritten(leaf.width, "result", leaf.at)
         if leaf.paths == (".NetDriverName",) and "AActor" in self.p.receivers(self.kinds[base], 0):
             # Set by the class itself, and by nothing in the game to anything else: only a beacon speaks through another.
             self.assumed.add("an actor speaks through the game's own net driver")
@@ -2070,7 +2107,7 @@ class Reader:
 
     def load(self, s, base, off, n):
         if base == "stack":
-            return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+            return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
             whole = base
             base, index = base
@@ -2166,7 +2203,8 @@ class Reader:
             return self.told[fact]
         out = self.told[fact] = set()
         if fact.op == "isa":
-            out.add(fact.a)
+            # Asked of an object, or of the class read from one.
+            out |= {fact.a} | {(o, fact.a[1]) for o in self.whose_class(fact.a[0], set())}
         elif fact.op == "both":
             out |= self.tests(fact.a[0]) | self.tests(fact.a[1])
         elif fact.op == "not" and fact.a[0].op == "either":
@@ -2215,6 +2253,9 @@ class Reader:
                 if n.a[-1].to:
                     kinds.add(n.a[-1].to)
                 continue
+            if n.op == "var":
+                # What a loop carries is of the class it was when the loop began, and of what each round leaves.
+                todo.extend(x for x in (n.a[0].first.get(n), n.a[0].next.get(n)) if x is not None)
             todo.extend(x for x in n.a if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
@@ -2236,10 +2277,12 @@ class Reader:
         """A place past the end of a thing's class: the code takes it, unasked, for the one class below that has something there."""
         key = base[0] if isinstance(base, tuple) else base
         kind = self.kinds.get(key)
-        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_object(kind) or off < self.places.size(kind):
+        if key in ("stack", "program") or not kind or base not in self.pointers or not self.is_class(kind) or off < self.places.size(kind):
             return base, off
         some = [k for k in self.p.below(kind) if self.places.size(k) > off
                 and any(x.at < 8 * (off + n) and 8 * off < x.at + x.width for x in self.places.of(k))]
+        # What is read whole is a field of its own there, not the middle of another one.
+        some = [k for k in some if any((x.at, x.width) == (8 * off, 8 * n) or x.kind == "bool" and x.at == 8 * off and n == 1 for x in self.places.of(k))] or some
         top = [k for k in some if all(k in self.p.above(other) for other in some)]
         return (self.is_of(base, top[0], self.pointers[base]), off) if top else (base, off)
 
@@ -2248,7 +2291,7 @@ class Reader:
         fields of the lower one; what is taken for two that have nothing to do with each other is seen as each of them."""
         key, index = base if isinstance(base, tuple) else (base, None)
         was = self.kinds.get(key)
-        if was and was != kind and self.is_object(was):
+        if was and was != kind and self.is_class(was):
             if kind in self.p.above(was):
                 kind = was
             elif was not in self.p.above(kind):
@@ -2390,6 +2433,13 @@ class Reader:
             at = add(at, mul(self.reg(s, insn.reg_name(m.index)), const(m.scale, 64)))
         return add(at, const(m.disp, 64))
 
+    @staticmethod
+    def where(s, fact):
+        """The same moment, where a condition is known to hold."""
+        out = copy.copy(s)
+        out.facts = s.facts | {fact}
+        return out
+
     def fetch(self, p, n, s):
         if p.op == "const":
             at = p.a[0]
@@ -2421,7 +2471,7 @@ class Reader:
         if p.op == "add" and p.a[0].op == "ite":
             p, more = p.a
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
-            return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
+            return ite(p.a[0], self.fetch(add(p.a[1], more), n, self.where(s, p.a[0])), self.fetch(add(p.a[2], more), n, self.where(s, no(p.a[0]))))
         some, off = linear(add(p, more))
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)

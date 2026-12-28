@@ -1756,23 +1756,6 @@ pub fn UDistributionFloatParameterBase.get_value(this: UDistributionFloatParamet
     (if (this.param_mode == 2u8) { this.constant } else { ((((if (this.min_input <= v1) { (if (this.max_input <= v1) { this.max_input } else { v1 }) } else { this.min_input }) - this.min_input) * (if (this.min_input < this.max_input) { ((this.max_output - this.min_output) / (this.max_input - this.min_input)) } else { 0.0f32 })) + this.min_output) })
 }
 
-/// @derived ShooterGame.exe UDistributionFloatParticleParameter::GetParamValue
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFloatParticleParameter, arg0: u64, arg1: u64, arg2: f32, arg0_at: UObject, mut heard: Heard) -> bool {
-    let v1 = arg0 == 0u64
-    let v2 = heard.is_a(arg0_at.class, "UParticleSystemComponent")
-    let v3 = v1 || (!v2 || v1)
-    heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
-    if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 48))})")
-    }
-    if !v3 {
-        heard.call(">one of several functions with the same code()")
-    }
-    !(v3 && (v1 || (!v2 || (arg0.to_u8() == 0u8))))
-}
-
 /// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetMinMaxValue
 pub fn UDistributionFloatUniformCurve.get_min_max_value(this: UDistributionFloatUniformCurve, arg0: f32, arg1: u64, mut heard: Heard) -> FVector2D {
     let x1: u32 = 0

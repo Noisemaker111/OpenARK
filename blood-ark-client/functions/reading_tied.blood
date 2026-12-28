@@ -1959,6 +1959,12 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.XYOffsetTextureParameterSampler.NumResources"], "${this.xy_offset_texture_parameter_sampler_num_resources}")
             f.give("-")
         }
+        "FLegacyLightMap1D::GetInteraction" => {
+            let this = FLegacyLightMap1D {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FLegacyLightMap1D.get_interaction(this, arg0)
+            f.give("(LightMapInteraction HighQualityCoefficientScales=[(Vector4 X=${f.heard.f32(given.high_quality_coefficient_scales_0_x)},Y=${f.heard.f32(given.high_quality_coefficient_scales_0_y)},Z=${f.heard.f32(given.high_quality_coefficient_scales_0_z)},W=${f.heard.f32(given.high_quality_coefficient_scales_0_w)}),(Vector4 X=${f.heard.f32(given.high_quality_coefficient_scales_1_x)},Y=${f.heard.f32(given.high_quality_coefficient_scales_1_y)},Z=${f.heard.f32(given.high_quality_coefficient_scales_1_z)},W=${f.heard.f32(given.high_quality_coefficient_scales_1_w)})],HighQualityCoefficientAdds=[(Vector4 X=${f.heard.f32(given.high_quality_coefficient_adds_0_x)},Y=${f.heard.f32(given.high_quality_coefficient_adds_0_y)},Z=${f.heard.f32(given.high_quality_coefficient_adds_0_z)},W=${f.heard.f32(given.high_quality_coefficient_adds_0_w)}),(Vector4 X=${f.heard.f32(given.high_quality_coefficient_adds_1_x)},Y=${f.heard.f32(given.high_quality_coefficient_adds_1_y)},Z=${f.heard.f32(given.high_quality_coefficient_adds_1_z)},W=${f.heard.f32(given.high_quality_coefficient_adds_1_w)})],HighQualityTexture=${f.heard.thing(given.high_quality_texture)},SkyOcclusionTexture=${f.heard.thing(given.sky_occlusion_texture)},LowQualityCoefficientScales=[(Vector4 X=${f.heard.f32(given.low_quality_coefficient_scales_0_x)},Y=${f.heard.f32(given.low_quality_coefficient_scales_0_y)},Z=${f.heard.f32(given.low_quality_coefficient_scales_0_z)},W=${f.heard.f32(given.low_quality_coefficient_scales_0_w)}),(Vector4 X=${f.heard.f32(given.low_quality_coefficient_scales_1_x)},Y=${f.heard.f32(given.low_quality_coefficient_scales_1_y)},Z=${f.heard.f32(given.low_quality_coefficient_scales_1_z)},W=${f.heard.f32(given.low_quality_coefficient_scales_1_w)})],LowQualityCoefficientAdds=[(Vector4 X=${f.heard.f32(given.low_quality_coefficient_adds_0_x)},Y=${f.heard.f32(given.low_quality_coefficient_adds_0_y)},Z=${f.heard.f32(given.low_quality_coefficient_adds_0_z)},W=${f.heard.f32(given.low_quality_coefficient_adds_0_w)}),(Vector4 X=${f.heard.f32(given.low_quality_coefficient_adds_1_x)},Y=${f.heard.f32(given.low_quality_coefficient_adds_1_y)},Z=${f.heard.f32(given.low_quality_coefficient_adds_1_z)},W=${f.heard.f32(given.low_quality_coefficient_adds_1_w)})],LowQualityTexture=${f.heard.thing(given.low_quality_texture)},bAllowHighQualityLightMaps=${if given.b_allow_high_quality_light_maps { "T" } else { "F" }},NumLightmapCoefficients=${given.num_lightmap_coefficients},Type=${given.type_},CoordinateScale=(Vector2D X=${f.heard.f32(given.coordinate_scale_x)},Y=${f.heard.f32(given.coordinate_scale_y)}),CoordinateBias=(Vector2D X=${f.heard.f32(given.coordinate_bias_x)},Y=${f.heard.f32(given.coordinate_bias_y)}))")
+        }
         "FLegacyTextureLookup::Serialize" => {
             let this = FLegacyTextureLookup { tex_coord_index: f.number(["this.TexCoordIndex"]).to_i32(), texture_index: f.number(["this.TextureIndex"]).to_i32(), u_scale: f.f32(["this.UScale"]), v_scale: f.f32(["this.VScale"]) }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -2645,6 +2651,13 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FRuntimeMeshSectionInternal<4,0>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_4_0 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2654,13 +2667,6 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FRuntimeMeshSectionInternal<4,1>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_4_1 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -3349,6 +3355,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = FStreamingTexture.calc_priority(this)
             f.give(f.heard.f32(given))
         }
+        "FStreamingTexture::IsStreamingLightmap" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UShadowMapTexture2D { class: f.thing(["arg0*.Class"]), shadowmap_flags: f.number(["arg0*.ShadowmapFlags"]).to_u8() }
+            let arg0_at_u_light_map_texture2_d = ULightMapTexture2D { lightmap_flags: f.number(["arg0*~ULightMapTexture2D.LightmapFlags"]).to_u32() }
+            let given = FStreamingTexture.is_streaming_lightmap(arg0, arg0_at, arg0_at_u_light_map_texture2_d, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FTextHistory_Base::Serialize" => {
             let this = FTextHistory_Base {  }
             let arg0 = FArchive { ar_is_saving: f.bool(["arg0.ArIsSaving"]) }
@@ -3770,6 +3783,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.ScalingFactor"], f.heard.f32(this.scaling_factor))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "ULevelStreaming::GetLODPackageNameToLoad" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.LODPackageNamesToLoad") {
@@ -3784,13 +3804,51 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = ULevelStreaming.get_loaded_level(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
+        "ULevelStreamingBounds::ShouldBeLoaded" => {
+            let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let every_a_level_bounds: Map<u64, ALevelBounds> = Map.new()
+            for who in f.holders() {
+                every_a_level_bounds.insert(f.holder(who), ALevelBounds { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), root_component: f.thing(["$who.RootComponent"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["$who.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["$who.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["$who.ComponentToWorld.Scale3D.Z"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), persistent_level: f.thing(["this.Outer.PersistentLevel"]) }
+            let this_outer_persistent_level = ULevel { level_bounds_actor_object_index: f.number(["this.Outer.PersistentLevel.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.Outer.PersistentLevel.LevelBoundsActor.ObjectSerialNumber"]).to_i32() }
+            let given = ULevelStreamingBounds.should_be_loaded(mut this, arg0, every_a_level_bounds, every_fu_object_item, every_u_scene_component, program, this_outer, this_outer_persistent_level, mut f.heard)
+            f.put(["this.bShouldBeLoaded"], if this.b_should_be_loaded { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "ULevelStreamingBounds::ShouldBeVisible" => {
+            let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]), b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let every_a_level_bounds: Map<u64, ALevelBounds> = Map.new()
+            for who in f.holders() {
+                every_a_level_bounds.insert(f.holder(who), ALevelBounds { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), root_component: f.thing(["$who.RootComponent"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_scene_component: Map<u64, USceneComponent> = Map.new()
+            for who in f.holders() {
+                every_u_scene_component.insert(f.holder(who), USceneComponent { component_to_world_translation_x: f.f32(["$who.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["$who.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["$who.ComponentToWorld.Translation.Z"]), component_to_world_scale3_d_x: f.f32(["$who.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["$who.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["$who.ComponentToWorld.Scale3D.Z"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), persistent_level: f.thing(["this.Outer.PersistentLevel"]) }
+            let this_outer_persistent_level = ULevel { level_bounds_actor_object_index: f.number(["this.Outer.PersistentLevel.LevelBoundsActor.ObjectIndex"]).to_i32(), level_bounds_actor_object_serial_number: f.number(["this.Outer.PersistentLevel.LevelBoundsActor.ObjectSerialNumber"]).to_i32() }
+            let given = ULevelStreamingBounds.should_be_visible(mut this, arg0, every_a_level_bounds, every_fu_object_item, every_u_scene_component, program, this_outer, this_outer_persistent_level, mut f.heard)
+            f.put(["this.bShouldBeLoaded"], if this.b_should_be_loaded { "T" } else { "F" })
+            f.put(["this.bShouldBeVisible"], if this.b_should_be_visible { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "ULevelStreamingKismet::ShouldBeLoaded" => {
             let this = ULevelStreamingKismet { b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
             let arg0 = FVector {  }

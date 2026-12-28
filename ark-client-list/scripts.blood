@@ -1,0 +1,167 @@
+/// The two games load the same cooked classes. Only the client program decides what starts here.
+namespace ark_client_list
+
+const CLIENT_LIST: str = "ark-client-list"
+const SERVER_LIST: str = "ark-server-list"
+const NO_PACKAGE: str = "no map, game data, setting or client reference leads to this class"
+const NO_BODY: str = "its graph is empty"
+const SHARED_BODY: str = "the shared body runs through its events"
+const PARENT_BODY: str = "it only calls its parent's"
+const NOT_CALLED: str = "no event or call reaches it"
+const SERVER_RPC: str = "the receiving end of a server call"
+
+fn script_text(path: str) -> str needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $path" }
+        std.Malformed { .. } => fail ark_server_list.ReadFault { what: "$path is not text" }
+    }
+}
+
+/// The senders whose target is named in cooked data instead of a C++ call. Check their bodies, including the
+/// view's multicast, before using any of these routes. A server executable can't stand in for the client.
+fn check_dispatch(code: str, functions: Vec<ark_server_list.StockFunction>) needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let routes = [
+        ("FSceneView::StartFinalPostprocessSettings", "ProcessMulticastDelegate"),
+        ("UWidgetBlueprintGeneratedClass::InitializeWidget", "BindUFunction"),
+        ("UComponentDelegateBinding::BindDynamicDelegates", "ComponentDelegateBindings"),
+        ("UInputActionDelegateBinding::BindToInputComponent", "InputActionDelegateBindings"),
+        ("UInputAxisDelegateBinding::BindToInputComponent", "InputAxisDelegateBindings"),
+        ("UInputKeyDelegateBinding::BindToInputComponent", "InputKeyDelegateBindings"),
+        ("FObjectReplicator::ReceivedBunch_Old", "0x1004000"),
+        ("FRepLayout::CallRepNotifies", "FindFunctionByName"),
+        ("UAnimInstance::TriggerAnimNotifies", "FindFunctionByName"),
+        ("FAnimNode_SequencePlayer::Update", "FindFunctionByName"),
+        ("FTimeline::TickTimeline", "TimelineFinishedFunc"),
+        ("FTimeline::SetPlaybackPosition", "TimelinePostUpdateFunc"),
+        ("AMatineeActor::NotifyEventTriggered", "GetFunctionNameForEvent"),
+        ("UAnimInstance::TriggerAnimNotifies", "CachedOwner"),
+        ("UTimelineTemplate::GetUpdateFunctionName", "%s__UpdateFunc"),
+        ("UTimelineTemplate::GetFinishedFunctionName", "%s__FinishedFunc"),
+        ("UTimelineTemplate::GetEventTrackFunctionName", "%s__%s__EventFunc"),
+    ]
+    for i in 0..routes.len() {
+        if !ark_server_list.body_named(code, functions, routes[i].0)?.contains(routes[i].1) {
+            fail ark_server_list.ReadFault { what: "check client dispatch in ${routes[i].0} for ${routes[i].1}" }
+        }
+    }
+}
+
+fn script_reason(s: ark_server_list.ScriptFacts) -> str {
+    if !s.does_something { return NO_BODY }
+    if s.name.starts_with("ExecuteUbergraph_") { return SHARED_BODY }
+    if s.names.len() == 1u64 && s.names[0] == s.name { return PARENT_BODY }
+    if (s.flags & ark_server_list.FUNC_NET_SERVER) != 0u32 { return SERVER_RPC }
+    ""
+}
+
+fn client_event(s: ark_server_list.ScriptFacts, native: str, bases: Map<str, str>, events: Set<str>) -> bool {
+    if (s.flags & (0x100_0000u32 | ark_server_list.FUNC_NET_MULTICAST)) != 0u32 { return true }
+    let name = s.name
+    if name.starts_with("BndEvt__") || name.starts_with("OnRep_") || name.starts_with("InpActEvt_") || name.starts_with("InpAxisEvt_") || name.starts_with("InpKeyEvt_") || name.starts_with("InpTchEvt_") { return true }
+    if name.ends_with("__UpdateFunc") || name.ends_with("__FinishedFunc") || name.ends_with("__EventFunc") { return true }
+    if name.starts_with("K2Node_MatineeController_") { return true }
+    if events.contains("interface::$name") { return true }
+    let at = native.clone()
+    for _ in 0..64u64 {
+        if events.contains("$at::$name") { return true }
+        if at == "AActor" && name.starts_with("AnimNotify_") { return true }
+        if at == "UAnimInstance" && (name.starts_with("AnimNotify_") || name.starts_with("EvaluateGraphExposedInputs_")) { return true }
+        at = bases.lookup(at) ?? break
+    }
+    false
+}
+
+fn client_scripts(c: ark_server_list.Content, events: Set<str>) -> Vec<ark_server_list.ContentEntry> {
+    let calls = ark_server_list.all_calls(c.classes)
+    let out = Vec.new<ark_server_list.ContentEntry>()
+    let waiting: Map<str, Vec<u64>> = Map.new()
+    let todo = Vec.new<u64>()
+    for i in 0..c.classes.len() {
+        let cl = c.classes[i]
+        for k in 0..cl.scripts.len() {
+            let s = cl.scripts[k]
+            let key = "${cl.package}::${s.name}"
+            let why = if c.reached[i] { script_reason(s) } else { NO_PACKAGE.clone() }
+            let event = why.is_empty() && (cl.bindings.contains(s.name) || client_event(s, c.native[i], c.bases, events))
+            let names = Vec.new<str>()
+            if why.is_empty() {
+                let found = calls.lookup(key) ?? Set.new()
+                let seen = found.items_view()
+                for n in 0..seen.len() { names.push(seen[n].clone()) }
+                names.sort()
+                if event { todo.push(out.len()) } else {
+                    let list = waiting.remove(s.name) ?? Vec.new<u64>()
+                    list.push(out.len())
+                    waiting.insert(s.name.clone(), move list)
+                    why = NOT_CALLED
+                }
+            }
+            out.push(ark_server_list.ContentEntry { kind: "script", key, native: c.native[i].clone(), from: c.mods[i].clone(), left_out: move why, names: move names, is_event: event })
+        }
+    }
+    // The cooked reader keeps a virtual call's name, so take every possible receiver. Unstarted cycles stay out.
+    while !todo.is_empty() {
+        let i = todo.pop() catch { NotFound => break }
+        for k in 0..out[i].names.len() {
+            let targets = waiting.remove(out[i].names[k]) ?? continue
+            for n in 0..targets.len() { out[targets[n]].left_out = ""; todo.push(targets[n]) }
+        }
+    }
+    out
+}
+
+fn build_scripts(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    let code = args[1]
+    let functions = ark_server_list.read_index(code)?
+    check_dispatch(code, functions)?
+    let types = ark_server_list.read_types(args[3])?
+    let tables = ark_server_list.read_tables(script_text(args[4])?)
+    let facts = ark_server_list.FileFacts { calls: [], values: [], empty: [] }
+    let regs = script_text(args[5])?.lines()
+    for i in 0..regs.len() {
+        let r = regs[i].split("\t")
+        if r.len() != 3u64 { fail ark_server_list.ReadFault { what: "incomplete client registration" } }
+        let flags = std.num.parse_u64(r[2]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
+        if (flags & 0x800u64) == 0u64 { fail ark_server_list.ReadFault { what: "expected a client event" } }
+        facts.calls.push(ark_server_list.Registered { owner: r[0].clone(), name: r[1].clone(), flags: flags.to_u32(), gives: "" })
+    }
+    let words: Set<str> = Set.new()
+    for i in 0..facts.calls.len() { let _ = words.insert(facts.calls[i].name.clone()) }
+    let by = ark_server_list.read_mentions(code, functions, words)
+    let program = ark_server_list.read_program(args[2], functions, ark_server_list.read_gaps(code, functions), tables, types.bases)?
+    let silent = ark_server_list.silent_events(functions, facts, program, by)
+    let events: Set<str> = Set.new()
+    for i in 0..facts.calls.len() {
+        let r = facts.calls[i]
+        if silent.contains(r.name) { continue }
+        let _ = events.insert("${r.owner}::${r.name}")
+        if types.bases.lookup(r.owner) == .Some("UInterface") { let _ = events.insert("interface::${r.name}") }
+    }
+    ark_server_list.say("${functions.len()} client functions, ${events.len()} registered events")
+    let packages = Vec.new<ark_server_list.PackageFacts>()
+    for i in 6..args.len() {
+        let batch = ark_server_list.read_content(args[i])
+        ark_server_list.say("${batch.len()} packages in ${args[i]}")
+        for p in batch { if !p.classes.is_empty() || !p.fault.is_empty() { packages.push(p.clone()) } }
+    }
+    // The shared package walk includes references through assets that contain no classes themselves.
+    // Add the client program's own roots and follow their imports too. No server event list decides a start.
+    let roots = named_by_program(args[2])?
+    let stock = read_list(LIST)?
+    for i in 0..stock.len() {
+        if stock[i].key.starts_with("/Game/") && stock[i].left_out.is_empty() { roots.push(stock[i].key.split(" (")[0].clone()) }
+    }
+    let shared = script_text("$SERVER_LIST/content.tsv")?.lines()
+    let reached: Set<str> = Set.new()
+    for i in 0..shared.len() {
+        let c = shared[i].split("\t")
+        if c.len() >= 5u64 && c[0] != "tree node" && c[4] != "no map, setting or game data leads to it" { let _ = reached.insert(c[1].clone()) }
+    }
+    let content = ark_server_list.gather(move packages, move types.bases, std.text.join(roots, "\n"))
+    for i in 0..content.classes.len() {
+        if reached.contains(content.classes[i].package) { content.reached[i] = true }
+    }
+    if !content.faults.is_empty() { fail ark_server_list.ReadFault { what: content.faults[0].clone() } }
+    if !events.contains("AActor::ReceiveBeginPlay") { fail ark_server_list.ReadFault { what: "missing client event registrations" } }
+    save_scripts(client_scripts(content, events))?
+}

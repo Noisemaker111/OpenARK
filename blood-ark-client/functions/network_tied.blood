@@ -423,6 +423,23 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], f.heard.thing(arg1))
             f.give("(NetworkGUID Value=${given.value})")
         }
+        "UPackageMapClient::ObjectLevelHasFinishedLoading" => {
+            let this = UPackageMapClient { connection: f.thing(["this.Connection"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { b_is_visible: f.bool(["$who.bIsVisible"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
+            }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { world: f.thing(["this.Connection.Driver.World"]) }
+            let this_connection_driver_world = UWorld { persistent_level: f.thing(["this.Connection.Driver.World.PersistentLevel"]) }
+            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize" => {
             let this = UScriptStruct_TCppStructOps_FCraftingResourceRequirement {  }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
