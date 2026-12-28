@@ -20,11 +20,12 @@ if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   rm -f "$zip"
 fi
 mkdir -p "$part/ShooterGame/Content/Mods"
-# All at once: one after another the eight mods took a minute by themselves.
-(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; } &
+# All at once: one after another the eight mods took a minute by themselves. Each keeps its settings in a folder of its own:
+# started together on a fresh machine they all make the same one, and those that lose the race crash.
+(cd /opt/depotdownloader && XDG_DATA_HOME=$(mktemp -d) ./DepotDownloader -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; } &
 waits=$!
 for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}; do
-  { /opt/depotdownloader/DepotDownloader -app 346110 -pubfile "$id" -dir "$part.mod-$id" >"/tmp/depot-mod-$id.log" 2>&1 &&
+  { XDG_DATA_HOME=$(mktemp -d) /opt/depotdownloader/DepotDownloader -app 346110 -pubfile "$id" -dir "$part.mod-$id" >"/tmp/depot-mod-$id.log" 2>&1 &&
     bun "$(dirname "$0")/workshop-unpack.ts" "$part.mod-$id" "$part/ShooterGame/Content/Mods" "$id" &&
     rm -rf "$part.mod-$id"; } || { tail -5 "/tmp/depot-mod-$id.log"; exit 1; } &
   waits="$waits $!"
