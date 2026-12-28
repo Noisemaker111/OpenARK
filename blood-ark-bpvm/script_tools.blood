@@ -390,7 +390,7 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         "getmaxelement" => { let v = first.as_vector(); let m = if v.x < v.y { v.y } else { v.x }; .Some(.Float(if m < v.z { v.z } else { m })) }
         "vsizesquared2d" => { let v = as_vector2d(first); .Some(.Float(v.0 * v.0 + v.1 * v.1)) }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execProjectOnTo (0x029b8160)
-        "projectonto" => { let (v, to) = (first.as_vector(), arg_at(args, 1).as_vector()); .Some(.Vector(plus(Vec3.zero(), to, v.dot(to) / to.len_sq()))) }
+        "projectonto" => { let (v, to) = (first.as_vector(), arg_at(args, 1).as_vector()); let s = v.dot(to) / to.len_sq(); .Some(.Vector(Vec3.new(to.x * s, to.y * s, to.z * s))) }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execWrapAngle (0x029af7d0)
         "wrapangle" => { let a = first.as_f32(); .Some(.Float(if a < 0.0f32 || a > 360.0f32 { a % 360.0f32 } else { a })) }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execRandomIntegerInRangeFromStream (0x029b6ed0)

@@ -43,7 +43,8 @@ pub fn make_hit_result_value(hit: PhysicsHitResult, hit_actor: Option<ObjectId>)
             StructFieldEntry { name: "Actor", val: .Object(hit_actor) },
             StructFieldEntry { name: "Component", val: .Object(.None) },
             StructFieldEntry { name: "BoneName", val: .Name("None") },
-            StructFieldEntry { name: "Item", val: .Int(hit.face_index) },
+            StructFieldEntry { name: "Item", val: .Int(0i32) },
+            StructFieldEntry { name: "FaceIndex", val: .Int(hit.face_index) },
         ],
     }
 }
