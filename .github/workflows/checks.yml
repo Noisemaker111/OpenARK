@@ -1,12 +1,11 @@
 name: checks
-# Every push, trunk included: one small job.
+# Every push to a branch: one small job. Trunk's are not checked again: 44 such runs in a week found nothing.
 # Nobody outside can push a branch here, so no stranger's code runs with this repo's rights.
 # What no change may break (a recording, a secret, the recorded score) is judged by queue.yml, from trunk's copy.
 # So are the Rust tests and the tests that read the game's files: they take minutes and run once per batch, not per push.
 on:
   push:
-    branches: ["**"]
-  workflow_dispatch:
+    branches: ["**", "!main"]
 permissions:
   contents: read
 concurrency:
@@ -14,7 +13,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   changed:
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
@@ -24,9 +22,8 @@ jobs:
       - id: diff
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename')
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename')
           if grep -qE '^(openark-blood-ui/|\.github/(workflows/app\.yml$|actions/app-blood/))' <<<"$files"; then echo app=true >> "$GITHUB_OUTPUT"; fi
           if grep -qE '^blood-ark-client/' <<<"$files"; then echo client=true >> "$GITHUB_OUTPUT"; fi
   app:
@@ -44,9 +41,8 @@ jobs:
         # A change to none of these leaves the Blood tests as they came out on trunk. No answer, or more files than GitHub lists, runs them.
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'main' }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$GITHUB_SHA" --jq '.files[].filename') || files=workspace.blood
+          files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || files=workspace.blood
           if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|openark-blood-studio/|blood/cli/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
         with:

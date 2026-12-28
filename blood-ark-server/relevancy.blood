@@ -25,8 +25,8 @@ pub const CH_IDX_JOIN_DINOS: u32 = 4u32
 pub const NO_ACTOR: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
 
 /// New actors one client is sent per tick, nearest first, while its send queue keeps up: stock
-/// stops opening channels on a saturated connection. The byte budget itself is not read yet, so
-/// these two counts stand in for it.
+/// stops opening channels on a saturated connection. Only unreliable calls follow the byte budget
+/// (`NetConnection.is_net_ready`) so far; for new actors these two counts still stand in for it.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) UNetConnection::IsNetReady
 pub const ACTOR_OPENS_PER_TICK: u64 = 8u64
 pub const NET_BACKLOG_BUNCHES: u64 = 64u64
