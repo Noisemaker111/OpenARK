@@ -253,7 +253,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
             if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
                 srv.note_use(pi)
-                if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                     let char_guid = srv.peers[pi].char_guid
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                 }
@@ -263,7 +263,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
                 if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
                     srv.note_use(pi)
-                    if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                    if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                         let char_guid = srv.peers[pi].char_guid
                         let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                     }

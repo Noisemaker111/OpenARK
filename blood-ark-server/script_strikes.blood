@@ -5,6 +5,8 @@ namespace blood_ark_server
 /// `held_back`: its buffs keep it from running, or from taking off.
 const HOLDS_RUN: u8 = 1u8
 const HOLDS_FLIGHT: u8 = 2u8
+/// Its buffs keep it from jumping.
+const HOLDS_JUMP: u8 = 128u8
 /// A buff may hide it from whoever looks for prey.
 const HOLDS_HIDDEN: u8 = 4u8
 /// Its own buffs weigh its prey.
@@ -86,7 +88,9 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
     rt.host.buffs_see_blow(object, left, blow)
     rt.host.actor_hears_blow(object, left, blow)
     srv.take_body_changes(mut rt, at)
-    if left > 0.0f32 && left * imprint_takes(srv.gameplay, victim) * mate_takes(srv.gameplay, victim) >= srv.actors.health[victim] && srv.lives_on(mut rt, at, left, blow) {
+    let deadly = left > 0.0f32 && left * imprint_takes(srv.gameplay, victim) * mate_takes(srv.gameplay, victim) >= srv.actors.health[victim]
+    if deadly { rt.host.buffs_feel_death_near(object) }
+    if deadly && srv.lives_on(mut rt, at, left, blow) {
         srv.creature_scripts.rt = .Some(move rt)
         return CombatHitOutcome { damage_dealt: left, torpor_dealt: 0.0f32, knocked_out: false, killed: false, victim_new_state: srv.gameplay.ai_state[victim] }
     }
@@ -126,15 +130,17 @@ fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at:
     }
 }
 
-/// Lets the scripts on a falling body change how fast it falls. It has just moved for `dt`, so it is put where that speed takes it.
+/// Lets the scripts on a body change how fast it goes. It has just moved for `dt`, so it is put where that speed takes it.
 /// A survivor whose game is heard from moves by its own game's word, which runs the same scripts.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::NewFallVelocity, APrimalCharacter::OverrideNewFallVelocity (0x00544830)
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::NewFallVelocity, APrimalCharacter::OverrideNewFallVelocity (0x00544830); PhysWalking (0x024cac60), PhysSwimming (0x024c28a0), PhysFlying (0x024c0d90)
 /// @runs APrimalBuff::BPOverrideCharacterNewFallVelocity
-fn ArkServer.steer_fall(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, dt: f32) {
+fn ArkServer.steer_moves(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, dt: f32) {
     let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
-    if srv.actors.mode[ai] != MODE_FALLING || !rt.host.falls_its_own_way(object) { return }
+    let mode = srv.actors.mode[ai]
+    if !(if mode == MODE_FALLING { rt.host.falls_its_own_way(object) } else { rt.host.buffs_steer(object, mode) }) { return }
     let was = blood_ark_bpvm.Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai])
-    let now = rt.host.fall_velocity(object, was, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, GRAVITY_Z * srv.gameplay.gravity[ai]), dt)
+    let gravity = GRAVITY_Z * srv.gameplay.gravity[ai]
+    let now = if mode == MODE_FALLING { rt.host.fall_velocity(object, was, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, gravity), dt) } else { rt.host.steered_velocity(object, was, blood_ark_bpvm.MoveScene { mode, gravity, immersion: srv.immersion(ai), dt }) }
     if srv.actors.kind[ai] == KIND_PLAYER && srv.gameplay.unconscious[ai] == 0u8 { return }
     srv.actors.px[ai] += (now.x - was.x) * dt
     srv.actors.py[ai] += (now.y - was.y) * dt
