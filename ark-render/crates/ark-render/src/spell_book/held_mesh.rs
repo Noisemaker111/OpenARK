@@ -1,7 +1,8 @@
 //! A held Dino Book is a book: its weapon is stock's compass, so the GPS body, compass and map are
 //! swapped for the tier's cooked book meshes (`tools/mod/spell-book/art/cook.ts`). The first-person
 //! mesh carries the arm bones the survivor's arms follow, with the book under the right wrist, so
-//! stock's compass animations move both.
+//! stock's compass animations move both. While the holder learns, stores or places a dino, the bone
+//! hook poses that mesh through `dino_motion::spell_book`.
 
 use super::world_fx::find_or_load_object;
 use crate::game::field::{
@@ -13,7 +14,11 @@ use crate::ue::{player_character, sym};
 use ark_contracts::spell_book::BOOK_ITEM_CLASSES;
 use core::ffi::c_void;
 use game_toolkit::call::GameFn;
+use dino_motion::spell_book::BookAct;
 use game_toolkit::ptr::GamePtr;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 const SYM_SET_SKELETAL_MESH: &str = "?SetSkeletalMesh@USkeletalMeshComponent@@UEAAXPEAVUSkeletalMesh@@@Z";
 const SYM_SET_MATERIAL: &str = "?SetMaterial@UMeshComponent@@UEAAXHPEAVUMaterialInterface@@@Z";
@@ -70,6 +75,75 @@ fn wear(component: *mut c_void, mesh: &str, material: &str, worn: &mut usize) ->
     true
 }
 
+/// The first-person book mesh component, for the bone hook's one-load test.
+static FIRST_PERSON: AtomicUsize = AtomicUsize::new(0);
+static ACT: Mutex<Option<Act>> = Mutex::new(None);
+
+/// Which of the holder's acts is running.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActKind {
+    Learn,
+    Finish,
+    Store,
+    Place,
+}
+
+#[derive(Clone, Copy)]
+struct Act {
+    kind: ActKind,
+    started: Instant,
+    seconds: f32,
+    progress: f32,
+}
+
+fn act_now() -> std::sync::MutexGuard<'static, Option<Act>> {
+    ACT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts the holder's own act, timed by the server's cast; `None` puts the book back.
+pub fn perform(act: Option<(ActKind, u32)>) {
+    *act_now() = act.map(|(kind, duration_ms)| {
+        let cast = duration_ms as f32 * 0.001;
+        let seconds = match kind {
+            // Learning lasts as long as the server says; the other gestures need time to read.
+            ActKind::Learn => cast,
+            ActKind::Finish => 0.9,
+            ActKind::Store => cast.clamp(1.1, 1.6),
+            ActKind::Place => cast.clamp(1.5, 2.2),
+        };
+        Act { kind, started: Instant::now(), seconds: seconds.max(0.1), progress: 0.0 }
+    });
+}
+
+/// The server's discovery clock.
+pub fn learned(progress: f32) {
+    if let Some(act) = act_now().as_mut() {
+        act.progress = progress;
+    }
+}
+
+/// What the bone hook should pose `component` as, if it is the held book in the middle of an act.
+pub fn act_for(component: *mut c_void) -> Option<BookAct> {
+    if component.addr() != FIRST_PERSON.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut slot = act_now();
+    let act = (*slot)?;
+    let elapsed_s = act.started.elapsed().as_secs_f32();
+    let t = elapsed_s / act.seconds;
+    // A learn whose end never arrived closes a while after its clock ran out.
+    if t >= if act.kind == ActKind::Learn { 4.0 } else { 1.0 } {
+        *slot = None;
+        return None;
+    }
+    Some(match act.kind {
+        ActKind::Learn => BookAct::Learn { progress: act.progress, elapsed_s },
+        ActKind::Finish => BookAct::Finish { t },
+        ActKind::Store => BookAct::Store { t },
+        ActKind::Place => BookAct::Place { t },
+    })
+}
+
 /// The book meshes now on the held weapon, so a weapon already wearing them is left alone.
 #[derive(Default)]
 pub struct Worn {
@@ -89,7 +163,9 @@ pub fn apply(pc: *mut c_void, worn: &mut Worn) {
         *worn = Worn { weapon: weapon as usize, ..Worn::default() };
     }
     let [first, third, material] = ASSETS[tier];
-    if let Some(mesh) = object_at(weapon, AShooterWeapon_Mesh1P)
+    let mesh = object_at(weapon, AShooterWeapon_Mesh1P);
+    FIRST_PERSON.store(mesh.map_or(0, |m| m.addr()), Ordering::Relaxed);
+    if let Some(mesh) = mesh
         && wear(mesh, first, material, &mut worn.first)
     {
         // The arms copy bones by the index they had on the old mesh, so they are told to look again.

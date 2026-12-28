@@ -18,7 +18,7 @@ use dino_motion::discover::{
 use dino_motion::hand_grammar::{CastRecipe, apply_cast_to_skeleton, sample_cast};
 use dino_motion::math::Transform;
 use dino_motion::skeleton::{RigKind, Skeleton, SurvivorRig};
-use dino_motion::{CastAction, CastShowEvent, DinoMotionSettings};
+use dino_motion::{CastAction, CastShowEvent, DISCOVER_MAX_MS, DISCOVER_MIN_MS, DinoMotionSettings};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -158,7 +158,7 @@ pub fn on_show(ev: &CastShowEvent) {
                     audio_win::play_stereo_pcm(pcm);
                 }
                 CastAction::DiscoverStart => {
-                    let dur_s = (ev.duration_ms.clamp(10_000, 60_000) as f32) * 0.001;
+                    let dur_s = (ev.duration_ms.clamp(DISCOVER_MIN_MS, DISCOVER_MAX_MS) as f32) * 0.001;
                     let pcm = dino_motion::audio::synth_discover_underscore(&prof, ev, dur_s, vol * 0.72);
                     audio_win::play_stereo_pcm(pcm);
                 }

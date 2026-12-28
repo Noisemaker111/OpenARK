@@ -8,7 +8,7 @@
 //! - Renders the ground rune (`ark_ui::spell_book::rune`) under the holder's aim, relays it to
 //!   nearby players, and runs active cast/discover ground runes + `fx_timeline` emitters/sounds.
 
-mod held_mesh;
+pub(crate) mod held_mesh;
 mod seals;
 pub mod world_fx;
 
@@ -422,6 +422,9 @@ pub fn on_message(arg: &str) {
                 ensure_valid_selected_slot(st);
             }
             SpellBookMsg::Discover { dino, progress, paused, show_id } => {
+                if st.active_casts.iter().any(|c| c.show.is_local_player && (c.show.show_id == show_id || c.show.dino_id == dino)) {
+                    held_mesh::learned(progress);
+                }
                 disc_for_motion = Some((show_id, progress, paused));
                 for c in st.active_casts.iter_mut().filter(|c| c.show.show_id == show_id || c.show.dino_id == dino) {
                     c.discover_progress = Some(progress);
@@ -448,6 +451,17 @@ pub fn on_message(arg: &str) {
                 }
             }
             SpellBookMsg::Show(ev) => {
+                // The holder's own casts move their hands and book; a cancel names only the show.
+                let own = ev.is_local_player || st.active_casts.iter().any(|c| c.show.show_id == ev.show_id && c.show.is_local_player);
+                if own {
+                    held_mesh::perform(match ev.action {
+                        CastAction::DiscoverStart => Some((held_mesh::ActKind::Learn, ev.duration_ms)),
+                        CastAction::DiscoverComplete => Some((held_mesh::ActKind::Finish, ev.duration_ms)),
+                        CastAction::Reclaim => Some((held_mesh::ActKind::Store, ev.duration_ms)),
+                        CastAction::Deploy => Some((held_mesh::ActKind::Place, ev.duration_ms)),
+                        CastAction::Cancel => None,
+                    });
+                }
                 match ev.action {
                     CastAction::Cancel => {
                         st.active_casts.retain(|c| c.show.show_id != ev.show_id);
