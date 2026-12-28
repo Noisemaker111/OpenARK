@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 pub const SETTINGS_FILE: &str = "ark-map-settings.json";
 pub const SETTINGS_INI_FILE: &str = "ark-map-settings.ini";
-pub const SETTINGS_VERSION: u32 = 2;
+pub const SETTINGS_VERSION: u32 = 3;
 
 pub const MINIMAP_MIN_SIZE: f32 = 140.0;
 pub const MINIMAP_MAX_SIZE: f32 = 420.0;
@@ -281,14 +281,14 @@ impl Default for MinimapSettings {
         Self {
             enabled: true,
             size_px: MINIMAP_DEFAULT_SIZE,
-            opacity: 0.90,
+            opacity: 1.0,
             zoom: 3.0,
             shape: MinimapShape::Square,
             anchor: MinimapAnchor::TopRight,
             x_frac: 1.0,
             y_frac: 0.0,
             heading_up: false,
-            imagery: MapImageryMode::Terrain,
+            imagery: MapImageryMode::Stylized,
             margin_px: 14.0,
             show_edge_pins: true,
             show_player_names: true,
@@ -377,10 +377,10 @@ impl Default for FullMapSettings {
     fn default() -> Self {
         Self {
             enabled: true,
-            screen_fraction: 0.68,
-            opacity: 0.84,
+            screen_fraction: 0.74,
+            opacity: 1.0,
             open_interactive: true,
-            imagery: MapImageryMode::Terrain,
+            imagery: MapImageryMode::Stylized,
             zoom_in_vk: VK_OEM_6,     // ']'
             zoom_out_vk: VK_OEM_4,    // '['
             alt_zoom_in_vk: VK_OEM_PLUS,  // '='
@@ -683,11 +683,18 @@ impl MapSettings {
         // cycled directly into `player_overlay_mode: "off"`, which silently wiped friends off both
         // the minimap and full map even when `minimap_layers.players` / `fullmap_layers.players`
         // were enabled. Auto-heal stale v1 files back to `MapAndEsp` and upgrade schema to v2.
-        if loaded_version < SETTINGS_VERSION
+        if loaded_version < 2
             && s.player_overlay_mode == ClientPlayerMode::Off
             && (s.minimap_layers.players || s.fullmap_layers.players)
         {
             s.player_overlay_mode = ClientPlayerMode::MapAndEsp;
+        }
+        // Before v3 the map was glass over a photographed map. Paper needs ARK's drawn map and full
+        // strength ink; what the player picks from here on is kept.
+        if loaded_version < 3 {
+            let (minimap, fullmap) = (MinimapSettings::default(), FullMapSettings::default());
+            (s.minimap.imagery, s.minimap.opacity) = (minimap.imagery, minimap.opacity);
+            (s.fullmap.imagery, s.fullmap.opacity, s.fullmap.screen_fraction) = (fullmap.imagery, fullmap.opacity, fullmap.screen_fraction);
         }
         s.version = SETTINGS_VERSION;
         s
@@ -1198,7 +1205,7 @@ mod tests {
         s.minimap.zoom = 4.5;
         s.minimap.shape = MinimapShape::Circle;
         s.minimap.heading_up = true;
-        s.minimap.imagery = MapImageryMode::Stylized;
+        s.minimap.imagery = MapImageryMode::Terrain;
         s.minimap.show_edge_pins = false;
         s.minimap.show_player_names = false;
         s.fullmap.opacity = 0.72;
@@ -1248,8 +1255,8 @@ mod tests {
         assert!(fm.show_regions && fm.show_grid);
 
         let def = MapSettings::default();
-        assert_eq!(def.fullmap.imagery, MapImageryMode::Terrain);
-        assert_eq!(def.minimap.imagery, MapImageryMode::Terrain);
+        assert_eq!(def.fullmap.imagery, MapImageryMode::Stylized);
+        assert_eq!(def.minimap.imagery, MapImageryMode::Stylized);
         assert!(def.minimap.show_edge_pins && def.minimap.show_player_names);
 
         let mut toggled = LayerFilter::default_fullmap();
@@ -1393,6 +1400,14 @@ mod tests {
         let kept = MapSettings::from_json(explicit_v2_map);
         assert_eq!(kept.version, SETTINGS_VERSION);
         assert_eq!(kept.player_overlay_mode, ClientPlayerMode::MapOnly);
+
+        // The glass map's picture and strength go to the paper map's once, and are then the player's.
+        let glass = r#"{"version": 2, "minimap_opacity": 0.90, "minimap_imagery": "terrain", "fullmap_screen_fraction": 0.68, "fullmap_opacity": 0.84, "fullmap_imagery": "terrain"}"#;
+        let paper = MapSettings::from_json(glass);
+        assert_eq!((paper.fullmap.imagery, paper.fullmap.opacity), (MapImageryMode::Stylized, 1.0));
+        assert_eq!((paper.minimap.imagery, paper.minimap.opacity), (MapImageryMode::Stylized, 1.0));
+        let chosen = MapSettings::from_json(&glass.replace("\"version\": 2", "\"version\": 3"));
+        assert_eq!((chosen.fullmap.imagery, chosen.fullmap.opacity), (MapImageryMode::Terrain, 0.84));
 
         // v1 with both minimap and fullmap `players: false` keeps `Off`.
         let v1_both_false = r#"{

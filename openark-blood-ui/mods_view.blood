@@ -77,7 +77,8 @@ pub fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
         let end = std.num.min<u64>(top + shown, rows.len())
         v.col("mod_rows", ui.Box { w: .Fill, h: .Fill, gap: 2.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
             for k in top..end { draw_mod_row(s, mut v, rows[k]) }
-            if rows.is_empty() { draw_no_mods(s, mut v) }
+            // An unanswered search already says so above; it is not an empty result.
+            if rows.is_empty() && (s.mod_tab != .Workshop || s.workshop.error.is_empty()) { draw_no_mods(s, mut v) }
         }
         v.on_input(|move e| mod_wheel(move e))
         v.row("mod_foot", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>

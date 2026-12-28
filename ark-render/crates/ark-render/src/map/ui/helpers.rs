@@ -1,4 +1,5 @@
 use super::*;
+use ::ark_ui::paper_map::{self, INK, marks};
 
 /// Bulletproof drawing ownership predicate used by Undo, Clear, Eraser, and right-click delete.
 /// Allows editing own strokes (by Steam64 or `drw_<tail>_` ID prefix to heal legacy `owner_steam64 == 0`
@@ -100,8 +101,8 @@ pub(super) fn draw_styled_stroke(
         });
         if inside {
             let r = (width * 0.5).max(1.0);
-            let casing_col = Color::hex(0x00080D, casing_alpha);
-            ctx.fill_circle(p[0], p[1], r + 1.1, 10, casing_col);
+            let casing_col = INK.with_alpha(casing_alpha);
+            ctx.fill_circle(p[0], p[1], r + 0.8, 10, casing_col);
             ctx.fill_circle(p[0], p[1], r, 10, col);
         }
         return;
@@ -136,8 +137,8 @@ pub(super) fn draw_styled_stroke(
         chains.push(screen_pts.to_vec());
     }
 
-    let casing_col = Color::hex(0x00080D, casing_alpha);
-    let casing_w = width + 2.2;
+    let casing_col = INK.with_alpha(casing_alpha);
+    let casing_w = width + 1.6;
     let casing_r = casing_w * 0.5;
     let main_r = width * 0.5;
     for chain in &chains {
@@ -219,44 +220,6 @@ pub(super) fn remap_tile_uv(u: f32, v: f32, uv_half: f32, meta: TileMeta) -> (f3
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw_minimap_vector_grid(
-    ctx: &mut DrawList,
-    rect: MinimapRect,
-    pu: f32,
-    pv: f32,
-    uv_half: f32,
-    heading_up: bool,
-    yaw_deg: f32,
-    alpha: f32,
-) {
-    let grid_col = palette::BORDER.with_alpha(alpha * 0.55);
-    let step = 0.1f32;
-    for i in 1..10 {
-        let g = i as f32 * step;
-        let mut pts_v = Vec::new();
-        for s in 0..=8 {
-            let vv = (pv - uv_half) + (2.0 * uv_half) * (s as f32 / 8.0);
-            if let Some(p) = project_to_minimap(g, vv, pu, pv, 0.5 / uv_half, heading_up, yaw_deg, rect) {
-                pts_v.push(p);
-            }
-        }
-        if pts_v.len() >= 2 {
-            ctx.draw_polyline(&pts_v, 1.0, grid_col);
-        }
-        let mut pts_h = Vec::new();
-        for s in 0..=8 {
-            let uu = (pu - uv_half) + (2.0 * uv_half) * (s as f32 / 8.0);
-            if let Some(p) = project_to_minimap(uu, g, pu, pv, 0.5 / uv_half, heading_up, yaw_deg, rect) {
-                pts_h.push(p);
-            }
-        }
-        if pts_h.len() >= 2 {
-            ctx.draw_polyline(&pts_h, 1.0, grid_col);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_minimap_gps_grid(
     ctx: &mut DrawList,
     rect: MinimapRect,
@@ -268,7 +231,7 @@ pub(super) fn draw_minimap_gps_grid(
     yaw_deg: f32,
     alpha: f32,
 ) {
-    let grid_col = Color::hex(0xE0F7FF, (alpha * 0.22).clamp(0.08, 0.28));
+    let grid_col = INK.with_alpha(alpha * 0.20);
     let zoom = (0.5 / uv_half.max(1e-4)).max(1.0);
     for g in (10..=90).step_by(10) {
         let gf = g as f32;
@@ -296,17 +259,71 @@ pub(super) fn draw_minimap_gps_grid(
     }
 }
 
-pub(super) fn draw_fullmap_vector_grid(ctx: &mut DrawList, vp: FullMapViewport) {
-    ctx.fill_rect(vp.x, vp.y, vp.w, vp.h, palette::MAP_FALLBACK_BG);
+/// The map picture over paper. At full strength it is multiplied onto it, as ink and wash; a
+/// see-through map keeps the picture see-through too, since a multiply cannot fade.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn wash_with_strength(ctx: &mut DrawList, rect: [f32; 4], centre: [f32; 2], half: [f32; 2], rot: f32, circular: bool, strength: f32, tex: TextureRef) {
+    let [x, y, w, h] = rect;
+    if strength >= 0.995 {
+        paper_map::wash(ctx, rect, centre, half, rot, circular, tex);
+    } else if circular {
+        ctx.draw_textured_circle(x + w * 0.5, y + h * 0.5, w * 0.5, centre[0], centre[1], half[0], rot, Color::rgba(1.0, 0.96, 0.88, strength), tex);
+    } else {
+        ctx.draw_textured_rect(x, y, w, h, centre[0], centre[1], half[0], half[1], rot, Color::rgba(1.0, 0.96, 0.88, strength), tex);
+    }
 }
 
-pub(super) fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, snap: &WorldHudSnapshot) {
-    let major_line = Color::hex(0xE0F7FF, 0.24);
-    let center_line = Color::hex(0xE0F7FF, 0.36);
-    let major_tick = Color::hex(0xD8F6FF, 0.85);
-    let minor_tick = Color::hex(0xB8F2FF, 0.45);
-    let label_fg = Color::hex(0xD8F6FF, 0.94);
-    let label_out = Color::hex(0x000000, 0.82);
+/// Whether a place is under ground or in a cave; unknown until the server says where the ground is.
+pub(super) fn is_below(atlas: &MapAtlas, world: [f32; 3]) -> bool {
+    atlas.ground.as_ref().is_some_and(|g| g.below(world))
+}
+
+fn pin_look(below: bool) -> marks::Look {
+    if below { marks::Look::Below } else { marks::Look::Open }
+}
+
+pub(super) fn draw_bed_pin(ctx: &mut DrawList, [x, y]: [f32; 2], r: f32, ready: bool, below: bool) {
+    // A bed that cannot be used yet is only outlined.
+    marks::draw(ctx, "bed", x, y, r, if ready { pin_look(below) } else { marks::Look::Off });
+}
+
+pub(super) fn draw_waypoint_pin(ctx: &mut DrawList, x: f32, y: f32, wp: &Waypoint, r: f32, below: bool) {
+    let kind = match wp.icon {
+        _ if wp.is_death => return marks::draw(ctx, "skull", x, y, r * 1.15, pin_look(below)),
+        WaypointIcon::Pin => "pin",
+        WaypointIcon::Skull => "skull",
+        WaypointIcon::Cave => "cave",
+        WaypointIcon::Metal => "metal",
+        WaypointIcon::Crystal => "crystal",
+        _ => {
+            let col = Color::from_hex(&wp.color_hex, 0.98);
+            let col = if below { marks::buried(col) } else { col };
+            return ctx.draw_marker_shape(x, y, r * 0.9, wp.icon.shape(), col, INK);
+        }
+    };
+    marks::draw_tinted(ctx, kind, x, y, r, pin_look(below), Some(Color::from_hex(&wp.color_hex, 1.0)));
+}
+
+/// An obelisk in its own colour, or a cave's mouth.
+pub(super) fn draw_landmark_pin(ctx: &mut DrawList, x: f32, y: f32, side: f32, lm: &crate::map::atlas::LandmarkPin) {
+    if lm.kind == LandmarkKind::Obelisk {
+        marks::draw_tinted(ctx, "obelisk", x, y, side * 0.62, marks::Look::Open, Some(Color::from_hex(&lm.color_hex, 1.0)));
+    } else {
+        marks::draw(ctx, "cave", x, y, side * 0.46, marks::Look::Open);
+    }
+}
+
+/// The player: a red arrow on bare paper, which nothing else on the map is.
+pub(super) fn draw_you(ctx: &mut DrawList, x: f32, y: f32, angle: f32, r: f32) {
+    ctx.fill_circle(x, y, r + 3.5, 24, paper_map::PAPER.with_alpha(0.55));
+    ctx.draw_chevron(x, y, angle, r, paper_map::RED_INK, INK);
+}
+
+pub(super) fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, snap: &WorldHudSnapshot, lines: bool) {
+    let major_line = INK.with_alpha(0.17);
+    let center_line = INK.with_alpha(0.30);
+    let major_tick = INK.with_alpha(0.85);
+    let minor_tick = INK.with_alpha(0.55);
 
     // Subtle 5-degree intermediate edge ticks along left & bottom axes
     for g in (15..=85).step_by(10) {
@@ -331,47 +348,27 @@ pub(super) fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, sn
         let thick = if is_center { 1.2 } else { 1.0 };
 
         if sx > vp.x + 1.0 && sx < vp.x + vp.w - 1.0 {
-            ctx.draw_line(sx, vp.y, sx, vp.y + vp.h, thick, col);
+            if lines {
+                ctx.draw_line(sx, vp.y, sx, vp.y + vp.h, thick, col);
+            }
             ctx.draw_line(sx, vp.y + vp.h - 6.0, sx, vp.y + vp.h, 1.2, major_tick);
             if sx > vp.x + 42.0 && sx < vp.x + vp.w - 14.0 {
-                regions::draw_outlined_label(
-                    ctx,
-                    sx,
-                    vp.y + vp.h - 12.0,
-                    &format!("{g}"),
-                    TextStyle::StatValue,
-                    FontKind::Small,
-                    0.70,
-                    label_fg,
-                    label_out,
-                    TextAlign::Center,
-                    true,
-                );
+                paper_map::letter_on_map(ctx, sx, vp.y + vp.h - 12.0, &format!("{g}"), TextStyle::UiSemiBold, 0.80, INK, TextAlign::Center);
             }
         }
         if sy > vp.y + 1.0 && sy < vp.y + vp.h - 1.0 {
-            ctx.draw_line(vp.x, sy, vp.x + vp.w, sy, thick, col);
+            if lines {
+                ctx.draw_line(vp.x, sy, vp.x + vp.w, sy, thick, col);
+            }
             ctx.draw_line(vp.x, sy, vp.x + 6.0, sy, 1.2, major_tick);
             if sy > vp.y + 24.0 && sy < vp.y + vp.h - 24.0 {
-                regions::draw_outlined_label(
-                    ctx,
-                    vp.x + 9.0,
-                    sy,
-                    &format!("{g}"),
-                    TextStyle::StatValue,
-                    FontKind::Small,
-                    0.70,
-                    label_fg,
-                    label_out,
-                    TextAlign::Left,
-                    true,
-                );
+                paper_map::letter_on_map(ctx, vp.x + 9.0, sy, &format!("{g}"), TextStyle::UiSemiBold, 0.80, INK, TextAlign::Left);
             }
         }
     }
 
     // Corner `Lat` (top-left with cyan down-triangle) and `Lon` (bottom-left with cyan right-triangle)
-    let tri_col = Color::hex(0x52E8FF, 0.95);
+    let tri_col = INK;
     let corner_tris = vec![
         // Downward Lat triangle at top-left
         solid_tri(
@@ -382,45 +379,21 @@ pub(super) fn draw_fullmap_gps_ticks(ctx: &mut DrawList, vp: FullMapViewport, sn
         ),
         // Rightward Lon triangle at bottom-left
         solid_tri(
-            [vp.x + 31.0, vp.y + vp.h - 16.0],
-            [vp.x + 31.0, vp.y + vp.h - 8.0],
-            [vp.x + 38.0, vp.y + vp.h - 12.0],
+            [vp.x + 34.0, vp.y + vp.h - 16.0],
+            [vp.x + 34.0, vp.y + vp.h - 8.0],
+            [vp.x + 41.0, vp.y + vp.h - 12.0],
             tri_col,
         ),
     ];
     ctx.draw_fcanvas_tris(corner_tris, TextureRef::White, BlendMode::Translucent);
-    regions::draw_outlined_label(
-        ctx,
-        vp.x + 18.0,
-        vp.y + 10.5,
-        "Lat",
-        TextStyle::UiSemiBold,
-        FontKind::Small,
-        0.68,
-        Color::hex(0xE8FAFF, 0.95),
-        label_out,
-        TextAlign::Left,
-        true,
-    );
-    regions::draw_outlined_label(
-        ctx,
-        vp.x + 7.0,
-        vp.y + vp.h - 12.0,
-        "Lon",
-        TextStyle::UiSemiBold,
-        FontKind::Small,
-        0.68,
-        Color::hex(0xE8FAFF, 0.95),
-        label_out,
-        TextAlign::Left,
-        true,
-    );
+    paper_map::letter_on_map(ctx, vp.x + 18.0, vp.y + 10.5, "Lat", TextStyle::UiSemiBold, 0.80, INK, TextAlign::Left);
+    paper_map::letter_on_map(ctx, vp.x + 7.0, vp.y + vp.h - 12.0, "Lon", TextStyle::UiSemiBold, 0.80, INK, TextAlign::Left);
 }
 
 pub(super) fn draw_custom_cursor(ctx: &mut DrawList, x: f32, y: f32) {
     let tris = vec![
-        solid_tri([x - 1.0, y - 1.0], [x + 14.0, y + 6.0], [x + 5.0, y + 14.0], palette::OUTLINE),
-        solid_tri([x, y], [x + 12.0, y + 5.5], [x + 4.8, y + 12.0], palette::TEXT_PRIMARY),
+        solid_tri([x - 1.0, y - 1.0], [x + 14.0, y + 6.0], [x + 5.0, y + 14.0], INK),
+        solid_tri([x, y], [x + 12.0, y + 5.5], [x + 4.8, y + 12.0], paper_map::PAPER),
     ];
     ctx.draw_fcanvas_tris(tris, TextureRef::White, BlendMode::Translucent);
 }
@@ -444,13 +417,15 @@ pub(super) fn draw_map_ping_pin(
     fade: f32,
     p: &ActivePing,
     show_label: bool,
+    below: bool,
 ) {
     let creature = crate::pings::creature_summary(p.ping.id);
     let accent_hex = creature
         .as_ref()
         .map_or(p.ping.color_hex.as_str(), |(_, k)| k.accent_hex());
     let col = Color::from_hex(accent_hex, 0.96 * fade);
-    let out = palette::OUTLINE.with_alpha(fade);
+    let col = if below { marks::buried(col) } else { col };
+    let out = INK.with_alpha(fade);
 
     if creature.is_some() {
         let r = 7.5 * scale;
@@ -480,16 +455,7 @@ pub(super) fn draw_map_ping_pin(
         let lbl = ping_map_label(&p.ping, creature.as_ref().map(|(l, _)| l.as_str()));
         if !lbl.is_empty() {
             let lbl_y = if creature.is_some() { sy - 24.0 } else { sy - 20.0 };
-            ctx.draw_text_centered(
-                sx,
-                lbl_y,
-                &lbl,
-                FontKind::Small,
-                0.75,
-                if creature.is_some() { col } else { palette::TEXT_PRIMARY },
-                true,
-                false,
-            );
+            paper_map::letter_on_map(ctx, sx, lbl_y, &lbl, TextStyle::UiSemiBold, 0.75, paper_map::dye(col), TextAlign::Center);
         }
     }
 }

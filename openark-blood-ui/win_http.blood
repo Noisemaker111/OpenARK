@@ -94,6 +94,9 @@ priv fn win_open_request(connection: u64, verb: [u8], url: WinUrl) -> u64 needs 
     WinHostSys.http_open_request(connection, wide_verb.view_of(), url.path.view_of(), 0u64, 0u64, 0u64, flags)
 }
 
+/// A request the player no longer waits for, because OpenARK is closing.
+pub const WIN_HTTP_CLOSING: i32 = -20i32
+
 /// Sends, receives the response head and returns its status, or the step that failed.
 priv fn win_send(request: u64, headers: [u8], body: [u8]) -> Result<u32, i32> needs { WinHostSys } {
     if headers.len() > 0u64 {
@@ -101,6 +104,7 @@ priv fn win_send(request: u64, headers: [u8], body: [u8]) -> Result<u32, i32> ne
         // ADD | REPLACE
         let _ = WinHostSys.http_add_headers(request, wide.view_of(), 0xFFFF_FFFFu32, 0xA000_0000u32)
     }
+    if win_closing() { return .Err(WIN_HTTP_CLOSING) }
     let n = body.len().to_u32()
     if WinHostSys.http_send(request, 0u64, 0u32, body, n, n, 0u64) == 0i32 {
         return .Err(-8i32)
@@ -141,6 +145,7 @@ priv fn win_read_body(request: u64, mut out: [u8], mut out_len: u64) -> i32 need
     let cap = out.len()
     let total: u64 = 0u64
     while total < cap {
+        if win_closing() { return WIN_HTTP_CLOSING }
         let available = WinU32 {}
         if WinHostSys.http_available(request, mut available) == 0i32 {
             return -11i32
@@ -286,6 +291,7 @@ pub fn win_download_stream(
 priv fn win_copy_body(request: u64, file: u64, cap: u64, mut total: u64) -> i32 needs { WinHostSys } {
     let chunk = std.bytes.Bytes.zeroed(65536u64)
     loop {
+        if win_closing() { return WIN_HTTP_CLOSING }
         let available = WinU32 {}
         if WinHostSys.http_available(request, mut available) == 0i32 {
             return -11i32
