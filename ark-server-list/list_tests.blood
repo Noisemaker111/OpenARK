@@ -86,6 +86,25 @@ test "a part that is only drawn is found from the code, and one with a body is n
     assert(screen_reason(bases, "USkinnedMeshComponent").is_empty())
 }
 
+test "a server never makes an effect, but makes a buff, which decides for itself" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("APrimalEmitterSpawnable", "AEmitter")
+    bases.insert("AFlash", "APrimalEmitterSpawnable")
+    bases.insert("APrimalBuff", "APrimalEmitterSpawnable")
+    bases.insert("APrimalBuff_Grappled", "APrimalBuff")
+    let functions = Vec.new<StockFunction>()
+    let owners = ["APrimalEmitterSpawnable", "APrimalBuff"]
+    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    let deciders = own_spawn_rules(functions)
+    assert(!unmade_reason(bases, deciders, "APrimalEmitterSpawnable").is_empty() && !unmade_reason(bases, deciders, "AFlash").is_empty())
+    assert(unmade_reason(bases, deciders, "APrimalBuff").is_empty() && unmade_reason(bases, deciders, "APrimalBuff_Grappled").is_empty() && unmade_reason(bases, deciders, "AEmitter").is_empty())
+}
+
+test "which part is which decides nothing, alone or in a list" {
+    assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
+    assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
+}
+
 test "a virtual timer's slot is read from its jump, and a class's main table is its engine base's" {
     assert(slot_of([0x48u8, 0x8bu8, 0x01u8, 0xffu8, 0xa0u8, 0x50u8, 0x0au8, 0x00u8, 0x00u8]) == .Some(2640u64))
     assert(slot_of([0x48u8, 0x89u8, 0x5cu8, 0x24u8, 0x08u8, 0x48u8, 0x89u8, 0x74u8, 0x24u8]) == .None)
