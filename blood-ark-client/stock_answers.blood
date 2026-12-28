@@ -65,6 +65,29 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
     // The size of a bone is decoded nowhere in the client yet.
+    if function == "FDirectionalLightSceneProxy::ComputeAccumulatedScale" { return .Some([gc_accumulated_scale(n[0], n[1].to_u32(), n[2].to_u32())]) }
+    if function == "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue" {
+        let settings = Vec.filled(80u64, 0.0f32)
+        settings[8] = n[0]
+        settings[9] = n[1]
+        settings[79] = n[2]
+        return .Some([exposure_scale_value(settings.view_of())])
+    }
+    if function == "FMatrix::Inverse" { return .Some(gp_mat4_inv(n.view_of())) }
+    if function == "FMatrix::GetMaximumAxisScale" {
+        // An instance in our buffers has its axes as columns.
+        let b = std.bytes.Bytes.new()
+        for r in 0..4u64 { for c in 0..4u64 { b.push_u32_le(n[c * 4u64 + r].to_bits()) } }
+        return .Some([ge_instance_scale(b.view_of())])
+    }
+    if function == "ABiomeZoneVolume::GetBiomeTemperature" {
+        let z = BiomeZone {
+            hulls: [], priority: 0i64, pre_multiplier: n[1], pre_exponent: n[2], pre_add: n[3], above_threshold: n[4], above_multiplier: n[5], above_exponent: n[6],
+            below_threshold: n[7], below_multiplier: n[8], below_exponent: n[9], final_multiplier: n[10], final_exponent: n[11], final_add: n[12],
+            override_temperature: n[13], hottest: n[14], coldest: n[15], max_multiplier: n[16],
+        }
+        return .Some([z.adjust(n[0])])
+    }
     if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
     sky_like_ark(function, n)
 }

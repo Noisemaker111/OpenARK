@@ -241,3 +241,77 @@ def animation_keys(a, s):
                 s.each([(f"keys {keys} frames {frames}", packed_keys(rng, 1 if plain(keys) else form, mask if keys > 1 else 7, keys, frames, reach, header=False), frames, keys)
                         for keys, frames in ((1, 30), (2, 30), (5, 30), (6, 300), (9, 40))
                         if keys > 1 or part == "Rotation" or form != 3], ask)
+
+
+@family("light")
+def light(a, s):
+    """What decides how bright the picture is and how far the sun's shadows reach."""
+    split = "FDirectionalLightSceneProxy::ComputeAccumulatedScale"
+    s.function(split, "exponent index count", "part")
+    s.each([(exponent, index, count) for exponent in (1.0, 2.0, 3.0, 4.0) for count in range(1, 11) for index in range(count + 1)],
+           lambda q: s.add(split, "slice", [q[0], float(q[1]), float(q[2])], [a.call(split, *q, returns="float")]))
+
+    name, view = "FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue", "FViewInfo"
+    s.function(name, "darkest brightest bias", "scale")
+
+    def exposure(q):
+        family = a.alloc(a.layouts.size("FSceneViewFamily"), "FSceneViewFamily")
+        # The flag that lets the eye adapt, as in every picture of the game, and the graphics cards of today.
+        a.write(family + a.layouts.field("FSceneViewFamily", "EngineShowFlags")[0], bytes([0x20]))
+        at = a.alloc(a.layouts.size(view), view)
+        a.set(at, view, "Family", family)
+        a.set(at, view, "FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"])
+        final = at + a.layouts.field(view, "FinalPostProcessSettings")[0]
+        for field, value in zip(("AutoExposureMinBrightness", "AutoExposureMaxBrightness", "AutoExposureBias"), q):
+            a.set(final, "FPostProcessSettings", field, value)
+        s.add(name, "exposure", list(q), [a.call(name, at, returns="float")])
+    s.each([(low, high, bias) for low in (0.0, 0.00005, 0.03, 0.4, 1.0, 2.9) for high in (0.0, 0.03, 0.995, 2.0, 8.0) for bias in (-3.0, 0.0, 0.5, 1.0, 2.7)], exposure)
+
+
+@family("matrices")
+def matrices(a, s):
+    """Turning a matrix round, from the screen back into the world, and how far a placed object reaches."""
+    inverse, longest = "FMatrix::Inverse", "FMatrix::GetMaximumAxisScale"
+    s.function(inverse, "matrix...", " ".join(f"m{r}{c}" for r in range(4) for c in range(4)))
+    s.function(longest, "matrix...", "scale")
+
+    def ask(m):
+        out = a.alloc(64)
+        a.call(inverse, floats(a, *m), out)
+        s.add(inverse, "matrix", list(m), read_floats(a, out, 16))
+        s.add(longest, "matrix", list(m), [a.call(longest, floats(a, *m), returns="float")])
+    placed = []
+    for pitch in (-60.0, 0.0, 25.0):
+        for yaw in YAWS[::3]:
+            for place in ((0.0, 0.0, 0.0), (-512.0, 800.0, -135.0)):
+                for scale in ((1.0, 1.0, 1.0), (0.4, 2.5, 1.2), (30.0, 30.0, 6.0)):
+                    x, y, z, w = quaternion(pitch, yaw, 15.0)
+                    rows = [(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)), (2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)),
+                            (2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y))]
+                    placed.append([v for k in range(3) for v in (*(n * scale[k] for n in rows[k]), 0.0)] + [*place, 1.0])
+    s.each(placed, ask)
+
+
+@family("biomes")
+def biomes(a, s):
+    """How warm a part of the map is, from the day's temperature: what a survivor feels, and what the HUD shows."""
+    name, kind = "ABiomeZoneVolume::GetBiomeTemperature", "ABiomeZoneVolume"
+    fields = ("PreOffsetTemperatureMultiplier", "PreOffsetTemperatureExponent", "PreOffsetTemperatureAddition", "AboveTemperatureOffsetThreshold",
+              "AboveTemperatureOffsetMultiplier", "AboveTemperatureOffsetExponent", "BelowTemperatureOffsetThreshold", "BelowTemperatureOffsetMultiplier",
+              "BelowTemperatureOffsetExponent", "FinalTemperatureMultiplier", "FinalTemperatureExponent", "FinalTemperatureAddition", "AbsoluteTemperatureOverride",
+              "AbsoluteMaxTemperature", "AbsoluteMinTemperature", "MaxMultiplier")
+    s.function(name, "day " + " ".join(fields), "temperature")
+    native = dict(zip(fields, (1.0, 1.0, 0.0, 1e6, 1.0, 1.0, -1e6, 1.0, 1.0, 1.0, 1.0, 0.0, -1e6, 70.0, -999.0, 1.4)))
+    zones = [{}, {"PreOffsetTemperatureAddition": -35.0}, {"PreOffsetTemperatureAddition": 12.0, "AboveTemperatureOffsetThreshold": 30.0, "AboveTemperatureOffsetMultiplier": 1.25},
+             {"AboveTemperatureOffsetThreshold": 20.0, "AboveTemperatureOffsetExponent": 1.3, "BelowTemperatureOffsetThreshold": 10.0, "BelowTemperatureOffsetExponent": 1.2, "BelowTemperatureOffsetMultiplier": 1.9},
+             {"PreOffsetTemperatureMultiplier": 1.7, "FinalTemperatureMultiplier": 0.6, "FinalTemperatureAddition": 5.0}, {"FinalTemperatureExponent": 1.1},
+             {"AbsoluteTemperatureOverride": 24.0}, {"AbsoluteMaxTemperature": 25.0, "AbsoluteMinTemperature": 12.0}, {"MaxMultiplier": 1.0, "PreOffsetTemperatureMultiplier": 1.3}]
+
+    def ask(zone):
+        at = a.alloc(a.layouts.size(kind), kind)
+        values = [zone.get(f, native[f]) for f in fields]
+        for f, v in zip(fields, values):
+            a.set(at, kind, f, v)
+        for day in (-60.0, -5.0, 0.0, 8.0, 14.0, 21.5, 33.0, 48.0, 90.0):
+            s.add(name, "zone", [day, *values], [a.call(name, at, day, returns="float")])
+    s.each(zones, ask)
