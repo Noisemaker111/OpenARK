@@ -89,7 +89,8 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "addcompanionreaction"
         | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
         // AIModule & PrimalDinoAIController
-        | "finishexecute" | "finishconditioncheck" | "getblackboard"
+        | "finishexecute" | "finishabort" | "istaskexecuting" | "setfinishonmessage" | "setfinishonmessagewithid"
+        | "finishconditioncheck" | "getblackboard"
         | "getblackboardvalueasactor" | "getblackboardvalueasobject"
         | "getblackboardvalueasvector" | "getblackboardvalueasbool"
         | "getblackboardvalueasint" | "getblackboardvalueasfloat"
@@ -1354,7 +1355,23 @@ pub fn call_primal_thunk(
         }
 
         // --- AIModule & PrimalDinoAIController ---
-        "finishexecute" | "finishconditioncheck" => {
+        "finishexecute" => {
+            if target is .Some(id) { host.finish_tree_task(id, .Executed(arg_at(args, 0).as_bool())) }
+            .None
+        }
+        "finishabort" => {
+            if target is .Some(id) { host.finish_tree_task(id, .Aborted) }
+            .None
+        }
+        "istaskexecuting" => .Some(.Bool(target is .Some(id) && host.tree_task_status(id) == .Active))
+        "setfinishonmessage" | "setfinishonmessagewithid" => {
+            if target is .Some(id) {
+                let request: Option<i32> = if lower_name == "setfinishonmessagewithid" { .Some(arg_at(args, 1).as_i32()) } else { .None }
+                host.observe_tree_message(id, arg_at(args, 0).as_str_value(), request)
+            }
+            .None
+        }
+        "finishconditioncheck" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "__BTReturn", .Bool(arg_at(args, 0).as_bool())) }
             .None
         }
