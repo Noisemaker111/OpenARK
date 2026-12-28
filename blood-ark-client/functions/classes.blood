@@ -69,6 +69,11 @@ pub struct ADroppedItemMission {
 /// @derived ShooterGame.pdb AEFConstantKeyLerp<6>
 pub struct AEFConstantKeyLerp_6 {}
 
+/// @derived ShooterGame.pdb AGameMode
+pub struct AGameMode {
+    pub match_state: u64 = 0
+}
+
 /// @derived ShooterGame.pdb AGameState
 pub struct AGameState {
     pub class: u64 = 0
@@ -94,6 +99,12 @@ pub struct AInstancedFoliageActor {}
 pub struct ALevelBounds {
     pub object_flags: u32 = 0
     pub root_component: u64 = 0
+}
+
+/// @derived ShooterGame.pdb AMatineeActor
+pub struct AMatineeActor {
+    pub group_inst: Vec<u64> = []
+    pub group_inst_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb AMissionDispatcher
@@ -135,9 +146,16 @@ pub struct AOnlineBeacon {
     pub beacon_connection: u64 = 0
 }
 
+/// @derived ShooterGame.pdb AOnlineBeaconClient
+pub struct AOnlineBeaconClient {
+    pub beacon_connection: u64 = 0
+}
+
 /// @derived ShooterGame.pdb AOnlineBeaconHost
 pub struct AOnlineBeaconHost {
     pub listen_port: i32 = 0
+    pub client_actors: Vec<u64> = []
+    pub client_actors_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb APartyBeaconHost
@@ -162,7 +180,11 @@ pub struct APhysicsVolume {
 
 /// @derived ShooterGame.pdb APlayerController
 pub struct APlayerController {
+    pub object_flags: u32 = 0
     pub class: u64 = 0
+    pub b_pending_kill_pending: bool = false
+    pub creation_time: f64 = 0.0
+    pub player_state: u64 = 0
     pub pawn: u64 = 0
     pub control_rotation_pitch: f32 = 0.0
     pub control_rotation_yaw: f32 = 0.0
@@ -820,7 +842,7 @@ pub struct ArkProgram {
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
     pub f_slate_application_base_platform_application_object: u64 = 0
     pub g_world_world: u64 = 0
-    pub u_collision_profile_custom_collision_profile_name: u64 = 0x80000009u64
+    pub u_collision_profile_custom_collision_profile_name: u64 = 0x8000000au64
     pub f_collision_response_container_default_response_container_world_static: u8 = 2
     pub f_collision_response_container_default_response_container_world_dynamic: u8 = 2
     pub f_collision_response_container_default_response_container_visibility: u8 = 2
@@ -894,6 +916,13 @@ pub struct FAccumulateDiffuseIrradiancePS {
     pub sample23_buffer_index: u16 = 0
     pub sample23_base_index: u16 = 0
     pub sample23_num_bytes: u16 = 0
+}
+
+/// @derived ShooterGame.pdb FActiveVertexAnim
+pub struct FActiveVertexAnim {
+    pub vert_anim: u64 = 0
+    pub weight: f32 = 0.0
+    pub time: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FAnchors
@@ -3038,6 +3067,12 @@ pub struct FDynamicSkelMeshObjectDataCPUSkin {
     pub lod_index: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FDynamicSkelMeshObjectDataGPUSkin
+pub struct FDynamicSkelMeshObjectDataGPUSkin {
+    pub active_vertex_anims: Vec<FActiveVertexAnim> = []
+    pub active_vertex_anims_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FDynamicSpriteEmitterData
 pub struct FDynamicSpriteEmitterData {}
 
@@ -4354,6 +4389,9 @@ pub struct FLayoutGeometry {
     pub local_size_y: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FLegacyLightMap1D
+pub struct FLegacyLightMap1D {}
+
 /// @derived ShooterGame.pdb FLegacyTextureLookup
 pub struct FLegacyTextureLookup {
     pub tex_coord_index: i32 = 0
@@ -4362,8 +4400,57 @@ pub struct FLegacyTextureLookup {
     pub v_scale: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FLevelUtils
+pub struct FLevelUtils {}
+
 /// @derived ShooterGame.pdb FLightMap2D
 pub struct FLightMap2D {
+    pub coordinate_scale_x: f32 = 0.0
+    pub coordinate_scale_y: f32 = 0.0
+    pub coordinate_bias_x: f32 = 0.0
+    pub coordinate_bias_y: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FLightMapInteraction
+pub struct FLightMapInteraction {
+    pub high_quality_coefficient_scales_0_x: f32 = 0.0
+    pub high_quality_coefficient_scales_0_y: f32 = 0.0
+    pub high_quality_coefficient_scales_0_z: f32 = 0.0
+    pub high_quality_coefficient_scales_0_w: f32 = 0.0
+    pub high_quality_coefficient_scales_1_x: f32 = 0.0
+    pub high_quality_coefficient_scales_1_y: f32 = 0.0
+    pub high_quality_coefficient_scales_1_z: f32 = 0.0
+    pub high_quality_coefficient_scales_1_w: f32 = 0.0
+    pub high_quality_coefficient_adds_0_x: f32 = 0.0
+    pub high_quality_coefficient_adds_0_y: f32 = 0.0
+    pub high_quality_coefficient_adds_0_z: f32 = 0.0
+    pub high_quality_coefficient_adds_0_w: f32 = 0.0
+    pub high_quality_coefficient_adds_1_x: f32 = 0.0
+    pub high_quality_coefficient_adds_1_y: f32 = 0.0
+    pub high_quality_coefficient_adds_1_z: f32 = 0.0
+    pub high_quality_coefficient_adds_1_w: f32 = 0.0
+    pub high_quality_texture: u64 = 0
+    pub sky_occlusion_texture: u64 = 0
+    pub low_quality_coefficient_scales_0_x: f32 = 0.0
+    pub low_quality_coefficient_scales_0_y: f32 = 0.0
+    pub low_quality_coefficient_scales_0_z: f32 = 0.0
+    pub low_quality_coefficient_scales_0_w: f32 = 0.0
+    pub low_quality_coefficient_scales_1_x: f32 = 0.0
+    pub low_quality_coefficient_scales_1_y: f32 = 0.0
+    pub low_quality_coefficient_scales_1_z: f32 = 0.0
+    pub low_quality_coefficient_scales_1_w: f32 = 0.0
+    pub low_quality_coefficient_adds_0_x: f32 = 0.0
+    pub low_quality_coefficient_adds_0_y: f32 = 0.0
+    pub low_quality_coefficient_adds_0_z: f32 = 0.0
+    pub low_quality_coefficient_adds_0_w: f32 = 0.0
+    pub low_quality_coefficient_adds_1_x: f32 = 0.0
+    pub low_quality_coefficient_adds_1_y: f32 = 0.0
+    pub low_quality_coefficient_adds_1_z: f32 = 0.0
+    pub low_quality_coefficient_adds_1_w: f32 = 0.0
+    pub low_quality_texture: u64 = 0
+    pub b_allow_high_quality_light_maps: bool = false
+    pub num_lightmap_coefficients: u32 = 0
+    pub type_: u32 = 0
     pub coordinate_scale_x: f32 = 0.0
     pub coordinate_scale_y: f32 = 0.0
     pub coordinate_bias_x: f32 = 0.0
@@ -4694,6 +4781,9 @@ pub struct FMaterialUniformExpressionVectorParameter {
 /// @derived ShooterGame.pdb FMath
 pub struct FMath {}
 
+/// @derived ShooterGame.pdb FMatineeUtils
+pub struct FMatineeUtils {}
+
 /// @derived ShooterGame.pdb FMatrix
 pub struct FMatrix {
     pub m_0: f32 = 0.0
@@ -4906,6 +4996,12 @@ pub struct FNULLSceneInterface {
 /// @derived ShooterGame.pdb FNameEntry
 pub struct FNameEntry {}
 
+/// @derived ShooterGame.pdb FNamedEmitterMaterial
+pub struct FNamedEmitterMaterial {
+    pub name: u64 = 0
+    pub material: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FNamedTeamDefinition
 pub struct FNamedTeamDefinition {
     pub team_name: u64 = 0
@@ -4940,6 +5036,12 @@ pub struct FNetGUIDCache {
 /// @derived ShooterGame.pdb FNetworkGUID
 pub struct FNetworkGUID {
     pub value: u32 = 0
+}
+
+/// @derived ShooterGame.pdb FNetworkPredictionData_Client_Character
+pub struct FNetworkPredictionData_Client_Character {
+    pub saved_moves_count: i32 = 0
+    pub last_acked_move_object: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FNetworkPredictionData_Server_Character
@@ -5175,7 +5277,12 @@ pub struct FParticleBeam2EmitterInstance {
     pub particle_stride: i32 = 0
     pub active_particles: i32 = 0
     pub max_active_particles: i32 = 0
+    pub beam_module_source: u64 = 0
+    pub beam_module_target: u64 = 0
+    pub source_actor: u64 = 0
     pub source_emitter: u64 = 0
+    pub target_actor: u64 = 0
+    pub target_emitter: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FParticleBeamTrailVertexFactory
@@ -5196,6 +5303,12 @@ pub struct FParticleBoundsCS {
 /// @derived ShooterGame.pdb FParticleBurst
 pub struct FParticleBurst {
     pub count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FParticleDynamicData
+pub struct FParticleDynamicData {
+    pub dynamic_emitter_data_array: Vec<u64> = []
+    pub dynamic_emitter_data_array_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FParticleEmitterBuildInfo
@@ -5227,6 +5340,7 @@ pub struct FParticleEmitterBuildInfo {
 pub struct FParticleEmitterInstance {
     pub sprite_template: u64 = 0
     pub component: u64 = 0
+    pub current_lod_level: u64 = 0
     pub type_data_instance_offset: i32 = 0
     pub camera_payload_offset: i32 = 0
     pub b_halt_spawning: bool = false
@@ -5245,6 +5359,7 @@ pub struct FParticleEmitterInstance {
     pub particle_bounding_box_max_z: f32 = 0.0
     pub particle_bounding_box_is_valid: u8 = 0
     pub emitter_duration: f32 = 0.0
+    pub current_material: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FParticleEvent_GenerateInfo
@@ -5309,6 +5424,14 @@ pub struct FParticleSpriteEmitterInstance {
 /// @derived ShooterGame.pdb FParticleSpriteVertexFactory
 pub struct FParticleSpriteVertexFactory {}
 
+/// @derived ShooterGame.pdb FParticleSysParam
+pub struct FParticleSysParam {
+    pub name: u64 = 0
+    pub param_type: u8 = 0
+    pub actor: u64 = 0
+    pub material: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FParticleSystemOcclusionSceneProxy
 pub struct FParticleSystemOcclusionSceneProxy {
     pub material_relevance_b_disable_depth_test: bool = false
@@ -5318,6 +5441,7 @@ pub struct FParticleSystemOcclusionSceneProxy {
 /// @derived ShooterGame.pdb FParticleSystemSceneProxy
 pub struct FParticleSystemSceneProxy {
     pub owners_room: i32 = 0
+    pub dynamic_data: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FPartyReservation
@@ -5382,6 +5506,7 @@ pub struct FPointLightSceneProxyBase {
 pub struct FPointerEvent {
     pub cursor_delta_x: f32 = 0.0
     pub cursor_delta_y: f32 = 0.0
+    pub b_is_touch_event: bool = false
     pub wheel_or_gesture_delta_y: f32 = 0.0
 }
 
@@ -5477,6 +5602,7 @@ pub struct FPrimitiveRemoveInfo {
 /// @derived ShooterGame.pdb FPrimitiveSceneInfo
 pub struct FPrimitiveSceneInfo {
     pub proxy: u64 = 0
+    pub packed_index: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FPrimitiveSceneProxy
@@ -5540,6 +5666,11 @@ pub struct FPrimitiveViewRelevance {
 /// @derived ShooterGame.pdb FProjectManager
 pub struct FProjectManager {
     pub b_restart_required: bool = false
+}
+
+/// @derived ShooterGame.pdb FProjectedShadowInfo
+pub struct FProjectedShadowInfo {
+    pub subject_primitives_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FProjectileArc
@@ -5973,9 +6104,41 @@ pub struct FReplicatePingData {}
 
 /// @derived ShooterGame.pdb FReply
 pub struct FReply {
+    pub requested_mouse_pos_b_is_set: bool = false
+    pub requested_mouse_pos_value_padding_pad_0: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_1: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_2: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_3: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_4: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_5: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_6: u8 = 0
+    pub requested_mouse_pos_value_padding_pad_7: u8 = 0
+    pub event_handler_object: u64 = 0
+    pub event_handler_shared_reference_count_reference_controller: u64 = 0
+    pub mouse_captor_object: u64 = 0
+    pub mouse_captor_shared_reference_count_reference_controller: u64 = 0
+    pub joystick_captor_object: u64 = 0
+    pub joystick_captor_shared_reference_count_reference_controller: u64 = 0
+    pub focus_recipient_object: u64 = 0
+    pub focus_recipient_shared_reference_count_reference_controller: u64 = 0
+    pub mouse_lock_widget_object: u64 = 0
+    pub mouse_lock_widget_shared_reference_count_reference_controller: u64 = 0
+    pub detect_drag_for_widget_object: u64 = 0
+    pub detect_drag_for_widget_shared_reference_count_reference_controller: u64 = 0
+    pub detect_drag_for_mouse_button_key_name: u64 = 0
+    pub detect_drag_for_mouse_button_key_details_object: u64 = 0
+    pub detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: u64 = 0
+    pub drag_drop_content_object: u64 = 0
+    pub drag_drop_content_shared_reference_count_reference_controller: u64 = 0
+    pub focus_change_reason: u32 = 0
     pub b_is_handled: bool = false
     pub b_release_mouse_capture: bool = false
+    pub b_release_joystick_capture: bool = false
+    pub b_all_joysticks: bool = false
+    pub b_should_release_mouse_lock: bool = false
     pub b_use_high_precision_mouse: bool = false
+    pub b_prevent_throttling: bool = false
+    pub b_end_drag_drop: bool = false
 }
 
 /// @derived ShooterGame.pdb FRichCurveKey
@@ -6182,6 +6345,8 @@ pub struct FSavedMove_Character {
     pub b_pressed_jump: bool = false
     pub b_wants_to_crouch: bool = false
     pub b_wants_to_prone: bool = false
+    pub b_old_time_stamp_before_reset: bool = false
+    pub time_stamp: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FSavingTaskInfo
@@ -6199,6 +6364,8 @@ pub struct FScale2D {
 pub struct FScene {
     pub fx_system: u64 = 0
     pub atmospheric_fog: u64 = 0
+    pub wind_sources: Vec<u64> = []
+    pub wind_sources_count: i32 = 0
     pub speed_tree_default_uniform_buffer_uniform_buffer_rhi_reference: u64 = 0
     pub num_visible_lights: i32 = 0
     pub b_has_sky_light: bool = false
@@ -7714,6 +7881,24 @@ pub struct FViewInfo {
     pub state: u64 = 0
     pub stereo_pass: u32 = 0
     pub b_static_scene_only: bool = false
+    pub primitive_visibility_map_inline_data_0_padding_pad_0: u8 = 0
+    pub primitive_visibility_map_inline_data_0_padding_pad_1: u8 = 0
+    pub primitive_visibility_map_inline_data_0_padding_pad_2: u8 = 0
+    pub primitive_visibility_map_inline_data_0_padding_pad_3: u8 = 0
+    pub primitive_visibility_map_inline_data_1_padding_pad_0: u8 = 0
+    pub primitive_visibility_map_inline_data_1_padding_pad_1: u8 = 0
+    pub primitive_visibility_map_inline_data_1_padding_pad_2: u8 = 0
+    pub primitive_visibility_map_inline_data_1_padding_pad_3: u8 = 0
+    pub primitive_visibility_map_inline_data_2_padding_pad_0: u8 = 0
+    pub primitive_visibility_map_inline_data_2_padding_pad_1: u8 = 0
+    pub primitive_visibility_map_inline_data_2_padding_pad_2: u8 = 0
+    pub primitive_visibility_map_inline_data_2_padding_pad_3: u8 = 0
+    pub primitive_visibility_map_inline_data_3_padding_pad_0: u8 = 0
+    pub primitive_visibility_map_inline_data_3_padding_pad_1: u8 = 0
+    pub primitive_visibility_map_inline_data_3_padding_pad_2: u8 = 0
+    pub primitive_visibility_map_inline_data_3_padding_pad_3: u8 = 0
+    pub primitive_visibility_map_secondary_data_data: u64 = 0
+    pub primitive_visibility_map_secondary_data_data_: Vec<u32> = []
     pub translucent_prim_set_sorted_prims_count: i32 = 0
     pub translucent_prim_set_sorted_separate_translucency_prims_count: i32 = 0
     pub visible_light_infos: Vec<FVisibleLightViewInfo> = []
@@ -7865,6 +8050,9 @@ pub struct SCircularThrobber {
     pub radius: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb SColorSpectrum
+pub struct SColorSpectrum {}
+
 /// @derived ShooterGame.pdb SColorThemesViewer
 pub struct SColorThemesViewer {}
 
@@ -7917,6 +8105,9 @@ pub struct SHorizontalBox_FSlot {
 
 /// @derived ShooterGame.pdb SHyperlink
 pub struct SHyperlink {}
+
+/// @derived ShooterGame.pdb SKeyInputWidget
+pub struct SKeyInputWidget {}
 
 /// @derived ShooterGame.pdb SLeafWidget
 pub struct SLeafWidget {}
@@ -8011,7 +8202,9 @@ pub struct SSplitter {
 
 /// @derived ShooterGame.pdb STableViewBase
 pub struct STableViewBase {
+    pub b_started_touch_interaction: bool = false
     pub amount_scrolled_while_right_mouse_down: f32 = 0.0
+    pub inertial_scroll_manager_scroll_velocity: f32 = 0.0
     pub b_show_software_cursor: bool = false
 }
 
@@ -8039,6 +8232,12 @@ pub struct SharedPointerInternals_FReferenceControllerState {
     pub shared_reference_count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb TArray<FActiveVertexAnim,TSizedDefaultAllocator<32>>
+pub struct TArray_FActiveVertexAnim_TSizedDefaultAllocator_32 {
+    pub items: Vec<FActiveVertexAnim> = []
+    pub count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb TArray<FHitResult,TSizedDefaultAllocator<32>>
 pub struct TArray_FHitResult_TSizedDefaultAllocator_32 {
     pub count: i32 = 0
@@ -8060,6 +8259,12 @@ pub struct TArray_FMatrix_TSizedDefaultAllocator_32 {}
 
 /// @derived ShooterGame.pdb TArray<FMultiUseEntry,TSizedDefaultAllocator<32>>
 pub struct TArray_FMultiUseEntry_TSizedDefaultAllocator_32 {}
+
+/// @derived ShooterGame.pdb TArray<FName,TSizedDefaultAllocator<32>>
+pub struct TArray_FName_TSizedDefaultAllocator_32 {
+    pub items: Vec<u64> = []
+    pub count: i32 = 0
+}
 
 /// @derived ShooterGame.pdb TArray<FParticleAnimTrailEmitterInstance *,TSizedDefaultAllocator<32>>
 pub struct TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32 {}
@@ -8097,6 +8302,18 @@ pub struct TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32 {
 /// @derived ShooterGame.pdb TArray<TSubclassOf<UObject>,TSizedDefaultAllocator<32>>
 pub struct TArray_TSubclassOf_UObject_TSizedDefaultAllocator_32 {
     pub items: Vec<TSubclassOf_UObject> = []
+    pub count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TArray<UClass *,TSizedDefaultAllocator<32>>
+pub struct TArray_UClass_TSizedDefaultAllocator_32 {
+    pub items: Vec<u64> = []
+    pub count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb TArray<UDinoListButtonWidget *,TSizedDefaultAllocator<32>>
+pub struct TArray_UDinoListButtonWidget_TSizedDefaultAllocator_32 {
+    pub items: Vec<u64> = []
     pub count: i32 = 0
 }
 
@@ -8209,6 +8426,12 @@ pub struct TGPUSkinAPEXClothVertexFactoryShaderParameters {
 /// @derived ShooterGame.pdb TSharedPtr<FArchive,1>
 pub struct TSharedPtr_FArchive_1 {
     pub object: u64 = 0
+}
+
+/// @derived ShooterGame.pdb TSharedPtr<FItemWidgetDragDropOp,0>
+pub struct TSharedPtr_FItemWidgetDragDropOp_0 {
+    pub object: u64 = 0
+    pub shared_reference_count_reference_controller: u64 = 0
 }
 
 /// @derived ShooterGame.pdb TSharedPtr<FString,0>
@@ -8555,6 +8778,12 @@ pub struct UControlChannel {
     pub b_needs_endian_inspection: bool = false
 }
 
+/// @derived ShooterGame.pdb UCustomButtonWidget
+pub struct UCustomButtonWidget {
+    pub my_button_object: u64 = 0
+    pub is_toggled_on: bool = false
+}
+
 /// @derived ShooterGame.pdb UDataListEntryButton
 pub struct UDataListEntryButton {
     pub b_selected: bool = false
@@ -8574,6 +8803,7 @@ pub struct UDataListEntryButton_ListSession {
 
 /// @derived ShooterGame.pdb UDataListEntryButton_MainMenu
 pub struct UDataListEntryButton_MainMenu {
+    pub mod_item_id: u64 = 0
     pub button: u64 = 0
 }
 
@@ -8685,6 +8915,11 @@ pub struct UDragDropOperation {
     pub object_flags: u32 = 0
 }
 
+/// @derived ShooterGame.pdb UDyeRegionButtonWidget
+pub struct UDyeRegionButtonWidget {
+    pub button: u64 = 0
+}
+
 /// @derived ShooterGame.pdb UE4Function_Private::FFunctionStorage
 pub struct UE4Function_Private_FFunctionStorage {
     pub allocator_secondary_data_data: u64 = 0
@@ -8709,6 +8944,8 @@ pub struct UFont {
     pub textures: Vec<u64> = []
     pub textures_count: i32 = 0
     pub font_data_object: u64 = 0
+    pub max_char_height: Vec<i32> = []
+    pub max_char_height_count: i32 = 0
     pub scaling_factor: f32 = 0.0
 }
 
@@ -8810,6 +9047,33 @@ pub struct UInputComponent {
     pub axis_bindings: Vec<FInputAxisBinding> = []
     pub axis_bindings_: Vec<FInputAxisBinding> = []
     pub axis_bindings_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpGroup
+pub struct UInterpGroup {
+    pub interp_tracks_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpGroupDirector
+pub struct UInterpGroupDirector {
+    pub interp_tracks: Vec<u64> = []
+    pub interp_tracks_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpGroupInst
+pub struct UInterpGroupInst {
+    pub group_actor: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpTrack
+pub struct UInterpTrack {
+    pub class: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UInterpTrackAudioMaster
+pub struct UInterpTrackAudioMaster {
+    pub class: u64 = 0
+    pub b_disable_track: bool = false
 }
 
 /// @derived ShooterGame.pdb UInterpTrackInstProperty
@@ -8921,6 +9185,8 @@ pub struct UMaterial {
     pub b_used_with_ui: bool = false
     pub b_opt_out_of_material_used_with_flag_optimizations: bool = false
     pub d3_d11_tessellation_mode: u8 = 0
+    pub expressions: Vec<u64> = []
+    pub expressions_count: i32 = 0
     pub b_is_masked: bool = false
     pub usage_flag_warnings: u32 = 0
     pub downsample_factor: i32 = 0
@@ -8932,8 +9198,82 @@ pub struct UMaterial {
 /// @derived ShooterGame.pdb UMaterialBillboardComponent
 pub struct UMaterialBillboardComponent {}
 
+/// @derived ShooterGame.pdb UMaterialExpression
+pub struct UMaterialExpression {
+    pub class: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionFontSampleParameter
+pub struct UMaterialExpressionFontSampleParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionLandscapeLayerWeight
+pub struct UMaterialExpressionLandscapeLayerWeight {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionScalarParameter
+pub struct UMaterialExpressionScalarParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionStaticBoolParameter
+pub struct UMaterialExpressionStaticBoolParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionStaticComponentMaskParameter
+pub struct UMaterialExpressionStaticComponentMaskParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
 /// @derived ShooterGame.pdb UMaterialExpressionTextureBase
 pub struct UMaterialExpressionTextureBase {}
+
+/// @derived ShooterGame.pdb UMaterialExpressionTextureSampleParameter
+pub struct UMaterialExpressionTextureSampleParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialExpressionVectorParameter
+pub struct UMaterialExpressionVectorParameter {
+    pub class: u64 = 0
+    pub expression_guid_a: u32 = 0
+    pub expression_guid_b: u32 = 0
+    pub expression_guid_c: u32 = 0
+    pub expression_guid_d: u32 = 0
+}
+
+/// @derived ShooterGame.pdb UMaterialFunction
+pub struct UMaterialFunction {
+    pub function_expressions: Vec<u64> = []
+    pub function_expressions_count: i32 = 0
+}
 
 /// @derived ShooterGame.pdb UMaterialInstance
 pub struct UMaterialInstance {
@@ -9050,17 +9390,31 @@ pub struct UNavigationSystem {
 
 /// @derived ShooterGame.pdb UNetConnection
 pub struct UNetConnection {
+    pub player_controller: u64 = 0
     pub driver: u64 = 0
     pub negotiated_ver: i32 = 0
+    pub last_receive_time: f64 = 0.0
     pub queued_bytes: i32 = 0
+    pub last_recv_ack_time: f32 = 0.0
     pub send_buffer_num: i64 = 0
 }
 
 /// @derived ShooterGame.pdb UNetDriver
 pub struct UNetDriver {
     pub server_connection: u64 = 0
+    pub client_connections: Vec<u64> = []
+    pub client_connections_count: i32 = 0
     pub world: u64 = 0
     pub time: f64 = 0.0
+    pub b_is_standby_checking_enabled: bool = false
+    pub b_has_standby_cheat_triggered: bool = false
+    pub standby_rx_cheat_time: f32 = 0.0
+    pub standby_tx_cheat_time: f32 = 0.0
+    pub bad_ping_threshold: i32 = 0
+    pub percent_missing_for_rx_standby: f32 = 0.0
+    pub percent_missing_for_tx_standby: f32 = 0.0
+    pub percent_for_bad_ping: f32 = 0.0
+    pub join_in_progress_standby_wait_time: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb UNumericProperty
@@ -9140,6 +9494,18 @@ pub struct UParticleModuleAccelerationConstant {
     pub acceleration_z: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb UParticleModuleBeamSource
+pub struct UParticleModuleBeamSource {
+    pub source_method: u8 = 0
+    pub source_name: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UParticleModuleBeamTarget
+pub struct UParticleModuleBeamTarget {
+    pub target_method: u8 = 0
+    pub target_name: u64 = 0
+}
+
 /// @derived ShooterGame.pdb UParticleModuleCameraOffset
 pub struct UParticleModuleCameraOffset {}
 
@@ -9217,6 +9583,8 @@ pub struct UParticleModuleRequired {
     pub emitter_loops: i32 = 0
     pub b_use_max_draw_count: bool = false
     pub max_draw_count: i32 = 0
+    pub named_material_overrides: Vec<u64> = []
+    pub named_material_overrides_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UParticleModuleSizeScaleBySpeed
@@ -9267,23 +9635,39 @@ pub struct UParticleModuleVectorFieldRotationRate {
 
 /// @derived ShooterGame.pdb UParticleSpriteEmitter
 pub struct UParticleSpriteEmitter {
+    pub emitter_name: u64 = 0
     pub emitter_render_mode: u8 = 0
 }
 
 /// @derived ShooterGame.pdb UParticleSystem
 pub struct UParticleSystem {
     pub emitters_count: i32 = 0
+    pub named_material_slots: Vec<FNamedEmitterMaterial> = []
+    pub named_material_slots_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UParticleSystemComponent
 pub struct UParticleSystemComponent {
     pub b_is_active: bool = false
     pub template: u64 = 0
+    pub emitter_materials: Vec<u64> = []
+    pub emitter_materials_count: i32 = 0
     pub b_was_completed: bool = false
     pub b_was_deactivated: bool = false
+    pub instance_parameters: Vec<FParticleSysParam> = []
+    pub instance_parameters_: Vec<FParticleSysParam> = []
+    pub instance_parameters_count: i32 = 0
     pub lod_level: i32 = 0
+    pub replay_clips: Vec<u64> = []
+    pub replay_clips_count: i32 = 0
     pub emitter_instances: Vec<u64> = []
+    pub emitter_instances_: Vec<u64> = []
     pub emitter_instances_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UParticleSystemReplay
+pub struct UParticleSystemReplay {
+    pub clip_id_number: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UPartyBeaconState
@@ -9805,6 +10189,7 @@ pub struct USceneComponent {
 
 /// @derived ShooterGame.pdb UScriptStruct
 pub struct UScriptStruct {
+    pub name: u64 = 0
     pub struct_flags: u32 = 0
 }
 
@@ -10011,6 +10396,7 @@ pub struct USkeletalMeshComponent {
     pub b_force_refpose: bool = false
     pub b_old_force_ref_pose: bool = false
     pub root_body_index: i32 = 0
+    pub bodies_count: i32 = 0
     pub morph_target_curves_pairs_elements_data_count: i32 = 0
     pub morph_target_curves_pairs_elements_num_free_indices: i32 = 0
     pub ignore_staggered_updates_this_tick: bool = false
@@ -10077,6 +10463,7 @@ pub struct UStaticMesh {
     pub materials_count: i32 = 0
     pub light_map_resolution: i32 = 0
     pub body_setup: u64 = 0
+    pub sockets: Vec<u64> = []
     pub sockets_count: i32 = 0
 }
 
@@ -10091,6 +10478,11 @@ pub struct UStaticMeshComponent {
     pub lightmass_settings_b_shadow_indirect_only: bool = false
     pub lightmass_settings_emissive_boost: f32 = 0.0
     pub lightmass_settings_diffuse_boost: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb UStaticMeshSocket
+pub struct UStaticMeshSocket {
+    pub socket_name: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UStatsPanelWidget
@@ -10118,7 +10510,9 @@ pub struct UStruct {
 }
 
 /// @derived ShooterGame.pdb UStructProperty
-pub struct UStructProperty {}
+pub struct UStructProperty {
+    pub class: u64 = 0
+}
 
 /// @derived ShooterGame.pdb UStructurePaintingComponent
 pub struct UStructurePaintingComponent {
@@ -10171,9 +10565,20 @@ pub struct UTradeItemButtonWidget {
     pub button: u64 = 0
 }
 
+/// @derived ShooterGame.pdb UTribeManagerListButton
+pub struct UTribeManagerListButton {
+    pub button: u64 = 0
+}
+
 /// @derived ShooterGame.pdb UTribeMemberButtonWidget
 pub struct UTribeMemberButtonWidget {
     pub index: i32 = 0
+    pub button: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UTribeWarButtonWidget
+pub struct UTribeWarButtonWidget {
+    pub button: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_AdminMangment
@@ -10195,6 +10600,8 @@ pub struct UUI_DyeItem {
     pub b_cached_is_gamepad_active: bool = false
     pub target_actor_object_index: i32 = 0
     pub target_actor_object_serial_number: i32 = 0
+    pub dye_region_buttons: Vec<u64> = []
+    pub dye_region_buttons_count: i32 = 0
     pub preview_widget: u64 = 0
     pub b_was_left_mouse_button_down_last_frame: bool = false
     pub b_was_right_mouse_button_down_last_frame: bool = false
@@ -10205,9 +10612,41 @@ pub struct UUI_DyeItem {
     pub gamepad_was_erasing_last_frame: bool = false
 }
 
+/// @derived ShooterGame.pdb UUI_EngramsMenu
+pub struct UUI_EngramsMenu {
+    pub ark_prime_engrams_button: u64 = 0
+    pub scorched_earth_engrams_button: u64 = 0
+    pub tek_engrams_button: u64 = 0
+    pub unlearned_engrams_button: u64 = 0
+    pub aberration_engrams_button: u64 = 0
+    pub extinction_engrams_button: u64 = 0
+    pub genesis_engrams_button: u64 = 0
+    pub gen2_engram_button: u64 = 0
+    pub aquatica_engram_button: u64 = 0
+}
+
+/// @derived ShooterGame.pdb UUI_Hairstyle
+pub struct UUI_Hairstyle {
+    pub head_hair_style_entries: Vec<u64> = []
+    pub head_hair_style_entries_count: i32 = 0
+    pub facial_hair_style_entries: Vec<u64> = []
+    pub facial_hair_style_entries_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb UUI_HexagonConversion
 pub struct UUI_HexagonConversion {
+    pub available_items_widgets: Vec<u64> = []
     pub available_items_widgets_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UUI_HostSession
+pub struct UUI_HostSession {
+    pub entry_widgets: Vec<u64> = []
+    pub entry_widgets_count: i32 = 0
+    pub mod_entry_widgets: Vec<u64> = []
+    pub mod_entry_widgets_count: i32 = 0
+    pub active_mod_entry_widgets: Vec<u64> = []
+    pub active_mod_entry_widgets_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_Hub
@@ -10243,6 +10682,7 @@ pub struct UUI_Inventory {
 pub struct UUI_ListCharacterData {
     pub player_context_local_player_object_index: i32 = 0
     pub player_context_local_player_object_serial_number: i32 = 0
+    pub entry_widgets: Vec<u64> = []
     pub entry_widgets_count: i32 = 0
     pub b_from_initial_character_creation: bool = false
 }
@@ -10250,6 +10690,8 @@ pub struct UUI_ListCharacterData {
 /// @derived ShooterGame.pdb UUI_ListSessions
 pub struct UUI_ListSessions {
     pub b_find_sessions: bool = false
+    pub entry_widgets: Vec<u64> = []
+    pub entry_widgets_count: i32 = 0
     pub map_combo_box: u64 = 0
     pub game_mode_combo_box: u64 = 0
     pub sort_combo_box: u64 = 0
@@ -10264,6 +10706,12 @@ pub struct UUI_ListSessions {
 /// @derived ShooterGame.pdb UUI_ListTamedDinos
 pub struct UUI_ListTamedDinos {
     pub entry_widgets_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UUI_MainMenu
+pub struct UUI_MainMenu {
+    pub total_conversions_entry_widgets: Vec<u64> = []
+    pub total_conversions_entry_widgets_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb UUI_MissionList
@@ -10314,7 +10762,17 @@ pub struct UUI_SurvivorProfile {
 
 /// @derived ShooterGame.pdb UUI_TribeManager
 pub struct UUI_TribeManager {
+    pub entry_widgets: Vec<u64> = []
+    pub entry_widgets_count: i32 = 0
+    pub tribe_war_entry_widgets: Vec<u64> = []
+    pub tribe_war_entry_widgets_count: i32 = 0
+    pub tribe_alliance_entry_widgets: Vec<u64> = []
+    pub tribe_alliance_entry_widgets_count: i32 = 0
+    pub tribe_alliance_member_widgets: Vec<u64> = []
+    pub tribe_alliance_member_widgets_count: i32 = 0
     pub member_rank_widgets_count: i32 = 0
+    pub group_rank_widgets: Vec<u64> = []
+    pub group_rank_widgets_count: i32 = 0
     pub source_of_text_entry: u32 = 0
 }
 
@@ -10381,6 +10839,9 @@ pub struct UWorld {
     pub persistent_level: u64 = 0
     pub net_driver: u64 = 0
     pub game_state: u64 = 0
+    pub network_manager: u64 = 0
+    pub streaming_levels: Vec<u64> = []
+    pub streaming_levels_count: i32 = 0
     pub default_physics_volume: u64 = 0
     pub authority_game_mode: u64 = 0
     pub owning_game_instance: u64 = 0

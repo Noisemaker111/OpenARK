@@ -9,6 +9,17 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = FBodyInstance.is_instance_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FNetworkPredictionData_Client_Character::GetSavedMoveIndex" => {
+            let this = FNetworkPredictionData_Client_Character { saved_moves_count: f.number(["this.SavedMoves#num"]).to_i32(), last_acked_move_object: f.thing(["this.LastAckedMove.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_last_acked_move_object = FSavedMove_Character { b_old_time_stamp_before_reset: f.bool(["this.LastAckedMove.Object.bOldTimeStampBeforeReset"]), time_stamp: f.f32(["this.LastAckedMove.Object.TimeStamp"]) }
+            let this_saved_moves_each_object_at: Vec<FSavedMove_Character> = []
+            for i in 0..f.count("this.SavedMoves") {
+                this_saved_moves_each_object_at.push(FSavedMove_Character { time_stamp: f.f32(["this.SavedMoves.$i.Object*.TimeStamp"]) })
+            }
+            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "FSavedMove_Character::GetCompressedFlags" => {
             let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
             let given = FSavedMove_Character.get_compressed_flags(this)

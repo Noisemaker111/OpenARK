@@ -134,6 +134,25 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             ADroppedItemMission.setup_dropped_item_life_span(this)
             f.give("-")
         }
+        "AMatineeActor::FindGroupInst" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.GroupInst") {
+                row1.push(f.thing(["this.GroupInst.$i"]))
+            }
+            let this = AMatineeActor { group_inst: row1, group_inst_count: f.number(["this.GroupInst#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = AActor { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
+            let this_group_inst_each_at: Vec<UInterpGroupInst> = []
+            for i in 0..f.count("this.GroupInst") {
+                this_group_inst_each_at.push(UInterpGroupInst { group_actor: f.thing(["this.GroupInst.$i*.GroupActor"]) })
+            }
+            let this_group_inst_each_at_group_actor_at: Vec<AActor> = []
+            for i in 0..f.count("this.GroupInst") {
+                this_group_inst_each_at_group_actor_at.push(AActor { object_flags: f.number(["this.GroupInst.$i*.GroupActor*.ObjectFlags"]).to_u32() })
+            }
+            let given = AMatineeActor.find_group_inst(this, arg0, arg0_at, this_group_inst_each_at, this_group_inst_each_at_group_actor_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AMissionType::GetRemainingTime" => {
             let this = AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), mission_max_duration_seconds: f.f32(["this.MissionMaxDurationSeconds"]), mission_start_network_time: f.f64(["this.MissionStartNetworkTime"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
@@ -520,12 +539,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalDinoCharacter.is_taming(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "APrimalDinoCharacter::ResetCurrentAttackIndex" => {
-            let this = APrimalDinoCharacter { current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8() }
-            APrimalDinoCharacter.reset_current_attack_index(mut this)
-            f.put(["this.CurrentAttackIndex"], "${this.current_attack_index}")
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -533,6 +546,12 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "APrimalDinoCharacter::ResetCurrentAttackIndex" => {
+            let this = APrimalDinoCharacter { current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8() }
+            APrimalDinoCharacter.reset_current_attack_index(mut this)
+            f.put(["this.CurrentAttackIndex"], "${this.current_attack_index}")
+            f.give("-")
+        }
         "APrimalDinoCharacter::UpdateAttackTargets" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
             APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
@@ -1142,13 +1161,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.respond_to_ping(this, arg0, mut f.heard)
             f.give("-")
         }
-        "AShooterPlayerController::SetGodMode" => {
-            let this = AShooterPlayerController { b_god_mode: f.bool(["this.bGodMode"]) }
-            let arg0 = f.bool(["arg0"])
-            AShooterPlayerController.set_god_mode(mut this, arg0)
-            f.put(["this.bGodMode"], if this.b_god_mode { "T" } else { "F" })
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -1156,6 +1168,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterPlayerController::SetGodMode" => {
+            let this = AShooterPlayerController { b_god_mode: f.bool(["this.bGodMode"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterPlayerController.set_god_mode(mut this, arg0)
+            f.put(["this.bGodMode"], if this.b_god_mode { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterPlayerController::SetMissionWaypointVisible" => {
             let this = AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
             let arg0 = f.bool(["arg0"])
@@ -1593,6 +1612,22 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FCollisionShape.make_box(arg0)
             f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
         }
+        "FCollisionShape::MakeCapsule#1" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let given = FCollisionShape.make_capsule_1(arg0, arg1)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
+        "FCollisionShape::MakeCapsule#2" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let given = FCollisionShape.make_capsule_2(arg0)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
+        "FCollisionShape::MakeSphere" => {
+            let arg0 = f.f32(["arg0"])
+            let given = FCollisionShape.make_sphere(arg0)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
         "FCollisionShape::SetSphere" => {
             let this = FCollisionShape { shape_type: f.number(["this.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["this.Box.HalfExtentX"]) }
             let arg0 = f.f32(["arg0"])
@@ -1683,6 +1718,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FGenericPlatformChunkInstall.get_chunk_location(this, arg0)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FGenericPlatformString::ConvertedLength<wchar_t,char>" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
@@ -1706,13 +1748,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FGenericSaveGameSystem.get_saved_files(this, arg0, arg1)
             f.give("${f.empty(given.count, "[]")}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FGeometry::AbsoluteToLocal" => {
             let this = FGeometry { accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
             let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -1862,6 +1897,21 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u16()
             let given = FItemStatInfo.get_item_stat_modifier(this, arg0)
             f.give(f.heard.f32(given))
+        }
+        "FLevelUtils::FindStreamingLevel" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = ULevel { owning_world: f.thing(["arg0*.OwningWorld"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.OwningWorld.StreamingLevels") {
+                row1.push(f.thing(["arg0*.OwningWorld.StreamingLevels.$i"]))
+            }
+            let arg0_at_owning_world = UWorld { streaming_levels: row1, streaming_levels_count: f.number(["arg0*.OwningWorld.StreamingLevels#num"]).to_i32() }
+            let arg0_at_owning_world_streaming_levels_each_at: Vec<ULevelStreaming> = []
+            for i in 0..f.count("arg0*.OwningWorld.StreamingLevels") {
+                arg0_at_owning_world_streaming_levels_each_at.push(ULevelStreaming { loaded_level: f.thing(["arg0*.OwningWorld.StreamingLevels.$i*.LoadedLevel"]) })
+            }
+            let given = FLevelUtils.find_streaming_level(arg0, arg0_at, arg0_at_owning_world, arg0_at_owning_world_streaming_levels_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "FLinearColor::IsAlmostBlack" => {
             let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
@@ -2183,6 +2233,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPingData.is_valid_ping_data(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FPointDamageEvent::IsOfType" => {
             let this = FPointDamageEvent {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2220,13 +2277,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FPrimalPersistentCharacterStatsStruct.is_per_map_explorer_note_unlocked(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FPrimitiveSceneProxy::GetDepthPriorityGroup" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Owners") {
@@ -2300,6 +2350,14 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FRenderCommand.get_subsequents_mode()
             f.give("${given}")
         }
+        "FReply::Handled" => {
+            let given = FReply.handled()
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
+        "FReply::Unhandled" => {
+            let given = FReply.unhandled()
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "FRotationMatrix::MakeFromX" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let given = FRotationMatrix.make_from_x(arg0)
@@ -2359,6 +2417,10 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             FSlateBrush.set_resource_object(mut this, arg0)
             f.put(["this.ResourceObject"], f.heard.thing(this.resource_object))
             f.give("-")
+        }
+        "FSlateColor::UseForeground" => {
+            let given = FSlateColor.use_foreground()
+            f.give("(SlateColor SpecifiedColor=(LinearColor R=${f.heard.f32(given.specified_color_r)},G=${f.heard.f32(given.specified_color_g)},B=${f.heard.f32(given.specified_color_b)},A=${f.heard.f32(given.specified_color_a)}),ColorUseRule=${given.color_use_rule},LinkedSpecifiedColor=${f.heard.thing(given.linked_specified_color_object)})")
         }
         "FSlateRect::GetSize" => {
             let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
@@ -2576,6 +2638,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FUniqueNetIdUInt64.get_size(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FUniqueNetIdUInt64::IsValid" => {
             let this = FUniqueNetIdUInt64 { unique_net_id: f.number(["this.UniqueNetId"]) }
             let given = FUniqueNetIdUInt64.is_valid(this)
@@ -2667,13 +2736,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_1(this, arg0, arg1, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "FWeakObjectPtr::IsValid#2" => {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
@@ -2820,6 +2882,16 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = STableViewBase.is_right_click_scrolling(this, this_scroll_bar_object_track_object)
             f.give(if given { "T" } else { "F" })
         }
+        "STableViewBase::OnPreviewMouseButtonDown" => {
+            let this = STableViewBase { b_started_touch_interaction: f.bool(["this.bStartedTouchInteraction"]), amount_scrolled_while_right_mouse_down: f.f32(["this.AmountScrolledWhileRightMouseDown"]), inertial_scroll_manager_scroll_velocity: f.f32(["this.InertialScrollManager.ScrollVelocity"]) }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent { b_is_touch_event: f.bool(["arg1.bIsTouchEvent"]) }
+            let given = STableViewBase.on_preview_mouse_button_down(mut this, arg0, arg1)
+            f.put(["this.bStartedTouchInteraction"], if this.b_started_touch_interaction { "T" } else { "F" })
+            f.put(["this.AmountScrolledWhileRightMouseDown"], f.heard.f32(this.amount_scrolled_while_right_mouse_down))
+            f.put(["this.InertialScrollManager.ScrollVelocity"], f.heard.f32(this.inertial_scroll_manager_scroll_velocity))
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
+        }
         "SThrobber::GetPieceBrush" => {
             let this = SThrobber { piece_image: f.thing(["this.PieceImage"]) }
             let given = SThrobber.get_piece_brush(this)
@@ -2839,6 +2911,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let given = SWidget.is_hovered(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "SWidget::OnControllerAnalogValueChanged" => {
+            let this = SWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FControllerEvent {  }
+            let given = SWidget.on_controller_analog_value_changed(this, arg0, arg1)
+            f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
         "UActorComponent::ComponentHasTag" => {
             let row1: Vec<u64> = []
@@ -3037,6 +3116,21 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UInputComponent.get_axis_value(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        "UInterpGroup::HasMoveTrack" => {
+            let this = UInterpGroup { interp_tracks_count: f.number(["this.InterpTracks#num"]).to_i32() }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_interp_tracks_each_at: Vec<UInterpTrack> = []
+            for i in 0..f.count("this.InterpTracks") {
+                this_interp_tracks_each_at.push(UInterpTrack { class: f.thing(["this.InterpTracks.$i*.Class"]) })
+            }
+            let given = UInterpGroup.has_move_track(this, every_u_class, this_interp_tracks_each_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UMissionMetaTagInfo::GetMetaTagTypeFromID" => {
             let this = UMissionMetaTagInfo { meta_tag_info_0_meta_tag_enum_index: f.number(["this.MetaTagInfo.0.MetaTagEnumIndex"]).to_i32(), meta_tag_info_1_meta_tag_enum_index: f.number(["this.MetaTagInfo.1.MetaTagEnumIndex"]).to_i32(), meta_tag_info_2_meta_tag_enum_index: f.number(["this.MetaTagInfo.2.MetaTagEnumIndex"]).to_i32(), meta_tag_info_3_meta_tag_enum_index: f.number(["this.MetaTagInfo.3.MetaTagEnumIndex"]).to_i32(), meta_tag_info_4_meta_tag_enum_index: f.number(["this.MetaTagInfo.4.MetaTagEnumIndex"]).to_i32(), meta_tag_info_5_meta_tag_enum_index: f.number(["this.MetaTagInfo.5.MetaTagEnumIndex"]).to_i32(), meta_tag_info_6_meta_tag_enum_index: f.number(["this.MetaTagInfo.6.MetaTagEnumIndex"]).to_i32(), meta_tag_info_7_meta_tag_enum_index: f.number(["this.MetaTagInfo.7.MetaTagEnumIndex"]).to_i32(), meta_tag_info_8_meta_tag_enum_index: f.number(["this.MetaTagInfo.8.MetaTagEnumIndex"]).to_i32(), meta_tag_info_9_meta_tag_enum_index: f.number(["this.MetaTagInfo.9.MetaTagEnumIndex"]).to_i32(), meta_tag_info_10_meta_tag_enum_index: f.number(["this.MetaTagInfo.10.MetaTagEnumIndex"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -3054,6 +3148,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UMovieScene::GetPossessableCount" => {
             let this = UMovieScene { possessables_count: f.number(["this.Possessables#num"]).to_i32() }
             let given = UMovieScene.get_possessable_count(this)
@@ -3167,13 +3268,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPaintingCache.is_saving(this, arg0, this_pending_saving_tasks_each_object_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPaintingTexture::DestroyTexture" => {
             let this = UPaintingTexture { texture: f.thing(["this.Texture"]) }
             UPaintingTexture.destroy_texture(mut this)
@@ -3747,6 +3841,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UTexture2D::GetMaterialType" => {
             let this = UTexture2D {  }
             let given = UTexture2D.get_material_type(this)
@@ -3869,13 +3970,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_auth_game_mode(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UWorld::GetDeltaSeconds" => {
             let this = UWorld { delta_time_seconds: f.f32(["this.DeltaTimeSeconds"]) }
             let given = UWorld.get_delta_seconds(this)

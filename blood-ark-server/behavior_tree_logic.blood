@@ -1,0 +1,94 @@
+/// Decorator programs live on the child edge. Test numbers are indices into that
+/// edge's decorators, not package exports or indices into the component's stack.
+namespace blood_ark_server
+
+@derive(Copy, Eq, Show)
+pub enum BtOperation {
+    Test(u64)
+    And(u64)
+    Or(u64)
+    Not
+}
+
+/// @derived ShooterGameServer.pdb FBTDecoratorLogic, EBTDecoratorLogic::Type
+fn bt_operations(values: Vec<blood_ark_bpvm.Value>, count: u64) -> Option<Vec<BtOperation>> {
+    let out = Vec.new<BtOperation>()
+    let needs_input = 1u64
+    for i in 0..values.len() {
+        if needs_input == 0u64 { return .None }
+        needs_input -= 1u64
+        let name = values[i].get_struct_field("Operation").as_str_value()
+        let .Int(raw) = values[i].get_struct_field("Number") else { return .None }
+        if raw < 0i32 { return .None }
+        let number = raw.to_u64()
+        if name == "EBTDecoratorLogic::Test" {
+            if number >= count { return .None }
+            out.push(.Test(number))
+        } else if name == "EBTDecoratorLogic::Not" && number == 1u64 {
+            needs_input += 1u64
+            out.push(.Not)
+        } else if name == "EBTDecoratorLogic::And" && number > 0u64 {
+            needs_input += number
+            out.push(.And(number))
+        } else if name == "EBTDecoratorLogic::Or" && number > 0u64 {
+            needs_input += number
+            out.push(.Or(number))
+        } else { return .None }
+    }
+    if !out.is_empty() && needs_input != 0u64 { return .None }
+    .Some(move out)
+}
+
+@derive(Copy)
+struct BtLogicFrame {
+    operation: BtOperation
+    remaining: u64
+    forced: Option<bool> = .None
+}
+
+/// Only the top operation suppresses direct tests after it has a result. Nested
+/// operations push their own frame and report back when their last input arrives.
+/// @derived ShooterGameServer.pdb UBTCompositeNode::DoDecoratorsAllowExecution, UpdateOperationStack
+fn BtRun.permits<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, parent: u64, child: u64) -> bool {
+    let edge = tree.nodes[parent].children[child]
+    if edge.operations.is_empty() {
+        for i in 0..edge.decorators.len() {
+            let d = edge.decorators[i]
+            if tree.nodes[d].unsupported { run.blocked = .Some(d); return false }
+            let answer = run.allows(tree, mut host, d)
+            run.remember(tree, mut host, d, answer)
+            if !answer { return false }
+        }
+        return true
+    }
+    let stack = Vec.new<BtLogicFrame>()
+    for i in 0..edge.operations.len() {
+        let operation = edge.operations[i]
+        let selected = match operation {
+            .Test(index) => index
+            .Not => { stack.push(BtLogicFrame { operation, remaining: 1u64 }); continue }
+            .And(n) => { stack.push(BtLogicFrame { operation, remaining: n }); continue }
+            .Or(n) => { stack.push(BtLogicFrame { operation, remaining: n }); continue }
+        }
+        let forced: Option<bool> = if stack.is_empty() { .None } else { stack[stack.len() - 1u64].forced }
+        let result = if forced is .Some(value) { value } else {
+            let d = edge.decorators[selected]
+            if tree.nodes[d].unsupported { run.blocked = .Some(d); return false }
+            let answer = run.allows(tree, mut host, d)
+            run.remember(tree, mut host, d, answer)
+            answer
+        }
+        while !stack.is_empty() {
+            let frame = stack.pop() catch { NotFound => { assert false; return false } }
+            if frame.operation == .Not { result = !result }
+            if frame.forced is .Some(value) { result = value }
+            else if frame.operation is .And(_) && !result || frame.operation is .Or(_) && result { frame.forced = .Some(result) }
+            frame.remaining -= 1u64
+            if frame.remaining > 0u64 { stack.push(frame); break }
+        }
+        if stack.is_empty() { return result }
+    }
+    // The loader rejects incomplete programs before a tree can run.
+    assert false
+    false
+}

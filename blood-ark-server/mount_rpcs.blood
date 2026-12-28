@@ -17,6 +17,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
     let ride = ride_of(srv.gameplay, di)
     let second = attack_index == MOUNT_ATTACK_SECONDARY
     srv.gameplay.swing[di] = attack_swing(if second { 1u8 } else { 0u8 }, if second { ride.secondary_anims } else { ride.primary_anims }, srv.total_mount_attacks.to_u32())
+    srv.class_picks_swing(di)
     if out.targets_hit > 0u32 { srv.total_weapon_hits += out.targets_hit.to_u64() }
     if out.harvested_node {
         srv.total_harvests += 1u64
@@ -36,7 +37,10 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
             srv.total_harvests += 1u64
             if got.depleted_now { srv.note_foliage_depleted() }
             if di < srv.inventories.len() {
-                for i in 0..got.items.len() { srv.give_mount_item(pi, di, got.items[i].kind, got.items[i].amount) }
+                for i in 0..got.items.len() {
+                    let amount = srv.class_weighs_harvest(di, got.items[i].kind, got.items[i].amount)
+                    srv.give_mount_item(pi, di, got.items[i].kind, amount)
+                }
                 srv.weigh(di)
             }
             let _ = srv.add_experience(di, got.xp, false, .Harvest)

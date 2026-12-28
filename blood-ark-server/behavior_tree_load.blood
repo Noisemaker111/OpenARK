@@ -164,14 +164,23 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
         let decorators = Vec.new<u64>()
         let listed = match child.get_struct_field("Decorators") { .Array(items) => items.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
         for d in 0..listed.len() {
-            let .Some(o) = bt_export(all, bt_object(listed[d])) else { continue }
+            let .Some(o) = bt_export(all, bt_object(listed[d])) else {
+                b.unrun.push("missing decorator ${x.name} child $k index $d")
+                return .None
+            }
             let at_decorator = b.plain(all[o])
             if b.nodes[at_decorator].package.starts_with("/Game/") { b.nodes[at_decorator].kind = .Decorator }
             decorators.push(at_decorator)
         }
-        // `DecoratorOps` joins decorators with and, or and not; none of ARK's creature trees do.
-        if child.get_struct_field("DecoratorOps") is .Array(ops) && !ops.is_empty() { b.unrun.push("DecoratorOps") }
-        b.nodes[here].children.push(BtChild { node: below, decorators: move decorators })
+        let operations: Vec<BtOperation> = match child.get_struct_field("DecoratorOps") {
+            .None => []
+            .Array(ops) => bt_operations(ops, decorators.len()) ?? {
+                b.unrun.push("invalid DecoratorOps ${x.name} child $k")
+                return .None
+            }
+            _ => { b.unrun.push("unreadable DecoratorOps ${x.name} child $k"); return .None }
+        }
+        b.nodes[here].children.push(BtChild { node: below, decorators: move decorators, operations: move operations })
     }
     .Some(here)
 }

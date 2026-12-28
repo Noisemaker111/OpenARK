@@ -183,13 +183,20 @@ fn CreatureSpeeds.pace(p: CreatureSpeeds, s: PaceScene) -> f32 {
     own * p.modifier(s) * p.top / (own * p.grown_part(s.age))
 }
 
+/// Whether creature `i` runs: as it wants to, unless its class has it otherwise.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005d6820) bUseBPOverrideWantsToRun
+@budget(max_heap_allocs: 0)
+fn wants_to_run(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
+    match gp.class_pace[i].runs { .Runs => true, .Walks => false, .AsItLikes => (actors.flags[i] & FLAG_SPRINT) != 0u8 }
+}
+
 /// How creature `i` is moving now.
 @budget(max_heap_allocs: 0)
 fn pace_scene(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> PaceScene {
     let mode = actors.mode[i]
     PaceScene {
         mode, tamed: gp.is_tamed[i] != 0u8, female: gp.is_female[i] != 0u8, ridden: gp.rider_actor_idx[i] >= 0i32,
-        runs: (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
+        runs: wants_to_run(actors, gp, i) && (gp.held_back[i] & HOLDS_RUN) == 0u8
             && gp.ai[i].speeds.runs(mode, !is_under_way(actors, i), actors.vx[i], actors.vy[i], actors.yaw[i], gp.to_turn[i]),
         charges: gp.ride[i].charging, bombed: false, age: if gp.is_baby[i] != 0u8 { gp.baby_age[i] } else { 1.0f32 },
         body: gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i], size: 0.0f32,

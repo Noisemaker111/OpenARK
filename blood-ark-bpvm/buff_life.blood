@@ -136,7 +136,7 @@ pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str
 
 /// As `raise`, with what the script gave back in the parameters it may change.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent CPF_OutParm
-fn ArkNativeHost.raise_whole(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<CallResult> {
+pub fn ArkNativeHost.raise_whole(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<CallResult> {
     let .Some(.Blueprint(_)) = host.memory.resolve_function(.Some(object), .None, event) else { return .None }
     let class = host.memory.get_class_name(object) ?? "?"
     if host.nested_scripts >= NESTED_SCRIPTS {

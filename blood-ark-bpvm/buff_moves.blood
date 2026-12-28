@@ -29,13 +29,13 @@ priv fn ArkNativeHost.may_steer(host: ArkNativeHost, who: ObjectId, what: str) -
 pub fn ArkNativeHost.buffs_steer(host: ArkNativeHost, who: ObjectId, mode: u8) -> bool {
     if mode == MOVE_WALKING { return host.may_steer(who, "WalkingVelocity") }
     if mode == MOVE_SWIMMING { return host.may_steer(who, "SwimmingVelocity") || host.may_steer(who, "SwimmingBuoyancy") }
-    mode == MOVE_FLYING && host.may_steer(who, "FlyingVelocity")
+    mode == MOVE_FLYING && (host.held_flag(who, "bUseBPOverrideFlyingVelocity") || host.may_steer(who, "FlyingVelocity"))
 }
 
 /// How fast `who` goes, when it would be `speed`: every buff that steers is asked, the newest first, each of what the last one left.
 /// @derived ShooterGameServer.pdb APrimalCharacter::OverrideWalkingVelocity (0x00544550), OverrideSwimmingBuoyancy (0x00544610), OverrideSwimmingVelocity (0x00544710), OverrideFlyingVelocity (0x00544bb0) bForceOverrideCharacterFlyingVelocity; UCharacterMovementComponent::PhysSwimming (0x024c28a0) Buoyancy, ExtraFrictionModifier, PhysWalking (0x024cac60) GroundFriction
 /// @runs APrimalBuff::BP_OverrideCharacterWalkingVelocity APrimalBuff::BP_OverrideCharacterSwimmingVelocity APrimalBuff::BP_OverrideCharacterFlyingVelocity
-/// @runs APrimalBuff::BP_OverrideCharacterSwimmingBuoyancy
+/// @runs APrimalBuff::BP_OverrideCharacterSwimmingBuoyancy APrimalCharacter::BPOverrideFlyingVelocity
 pub fn ArkNativeHost.steered_velocity(mut host: ArkNativeHost, who: ObjectId, speed: Vec3, scene: MoveScene) -> Vec3 {
     let on = host.active_buff_actors(who)
     let slows = match host.held(who, "ExtraFrictionModifier") { .None => 1.0f32, v => v.as_f32() }
@@ -63,6 +63,7 @@ pub fn ArkNativeHost.steered_velocity(mut host: ArkNativeHost, who: ObjectId, sp
             else { .None }
         if said is .Some(v) { out = v.as_vector() }
     }
+    if scene.mode == MOVE_FLYING && host.raise_if(who, "bUseBPOverrideFlyingVelocity", "BPOverrideFlyingVelocity", [.Vector(out), .Vector(pull), .Float(scene.dt)]) is .Some(v) { out = v.as_vector() }
     out
 }
 

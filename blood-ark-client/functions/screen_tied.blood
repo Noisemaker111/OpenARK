@@ -67,6 +67,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = FControllerEvent.get_analog_value(this)
             f.give(f.heard.f32(given))
         }
+        "FDragDropEvent::GetOperationAs<FItemWidgetDragDropOp>" => {
+            let this = FDragDropEvent { content_object: f.thing(["this.Content.Object"]) }
+            let given = FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this, mut f.heard)
+            f.give("${f.heard.thing(given.object)}")
+        }
         "FEngineShowFlags::SetAmbientOcclusion" => {
             let this = FEngineShowFlags { ambient_occlusion: f.bool(["this.AmbientOcclusion"]) }
             let arg0 = f.bool(["arg0"])
@@ -463,6 +468,30 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UDinoListButtonWidget.get_dino_info(this)
             f.give(f.heard.thing(given))
         }
+        "UDinoListButtonWidget::GetSelectedDinoListWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.thing(["arg0.$i"]))
+            }
+            let arg0 = TArray_UDinoListButtonWidget_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg0_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at.push(UDinoListButtonWidget { button: f.thing(["arg0.$i*.Button"]) })
+            }
+            let arg0_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["arg0.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["arg0.$i*.Button*.IsToggledOn"]) })
+            }
+            let arg0_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("arg0") {
+                arg0_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["arg0.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let arg1_at = f.thing(["arg1*"])
+            let given = UDinoListButtonWidget.get_selected_dino_list_widget_index(arg0, arg1, arg0_each_at, arg0_each_at_button_at, arg0_each_at_button_at_my_button_object_at, mut arg1_at, mut f.heard)
+            f.put(["arg1*"], f.heard.thing(arg1_at))
+            f.give("${given}")
+        }
         "UDinoListButtonWidget::IsValidForUpload" => {
             let this = UDinoListButtonWidget { b_is_ready_to_upload: f.bool(["this.bIsReadyToUpload"]) }
             let given = UDinoListButtonWidget.is_valid_for_upload(this)
@@ -493,6 +522,13 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryArkCreaturesPanel.get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UInventoryPanelWidget::GetArkCreaturesPanel" => {
             let this = UInventoryPanelWidget { ark_creatures_panel: f.thing(["this.ArkCreaturesPanel"]) }
             let given = UInventoryPanelWidget.get_ark_creatures_panel(this)
@@ -503,13 +539,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UInventoryPanelWidget.get_crafting_data_list(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UInventoryPanelWidget::GetCreaturesTabButton" => {
             let this = UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
             let given = UInventoryPanelWidget.get_creatures_tab_button(this)
@@ -560,6 +589,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UMissionBiomeCompletionWidget.get_button(this)
             f.give(f.heard.thing(given))
         }
+        "UMissionBiomeCompletionWidget::IsSelected" => {
+            let this = UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
+            let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
+            let this_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
+            let given = UMissionBiomeCompletionWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UMissionListEntryWidget::GetButton" => {
             let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let given = UMissionListEntryWidget.get_button(this)
@@ -569,6 +605,13 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
             let given = UMissionListEntryWidget.get_distance_to_dispatcher(this)
             f.give(f.heard.f32(given))
+        }
+        "UMissionListEntryWidget::IsSelected" => {
+            let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
+            let this_button = UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
+            let this_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
+            let given = UMissionListEntryWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UMissionListEntryWidget::SetDistanceToDispatcher" => {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
@@ -1126,6 +1169,34 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bLimitCharacters"], if this.b_limit_characters { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "UUI_DyeItem::GetSelectedDyeRegionButton" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                row1.push(f.thing(["this.DyeRegionButtons.$i"]))
+            }
+            let this = UUI_DyeItem { dye_region_buttons: row1, dye_region_buttons_count: f.number(["this.DyeRegionButtons#num"]).to_i32() }
+            let this_dye_region_buttons_each_at: Vec<UDyeRegionButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at.push(UDyeRegionButtonWidget { button: f.thing(["this.DyeRegionButtons.$i*.Button"]) })
+            }
+            let this_dye_region_buttons_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.DyeRegionButtons.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.DyeRegionButtons.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_dye_region_buttons_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.DyeRegionButtons") {
+                this_dye_region_buttons_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.DyeRegionButtons.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_DyeItem.get_selected_dye_region_button(this, this_dye_region_buttons_each_at, this_dye_region_buttons_each_at_button_at, this_dye_region_buttons_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_DyeItem::GetTargetDinoCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -1167,13 +1238,6 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.is_painting(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UUI_DyeItem::IsTargetCharacter" => {
             let this = UUI_DyeItem { target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -1262,6 +1326,92 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UUI_EngramsMenu::GetEngramsFilterBitmask" => {
+            let this = UUI_EngramsMenu { ark_prime_engrams_button: f.thing(["this.ARKPrimeEngramsButton"]), scorched_earth_engrams_button: f.thing(["this.ScorchedEarthEngramsButton"]), tek_engrams_button: f.thing(["this.TekEngramsButton"]), unlearned_engrams_button: f.thing(["this.UnlearnedEngramsButton"]), aberration_engrams_button: f.thing(["this.AberrationEngramsButton"]), extinction_engrams_button: f.thing(["this.ExtinctionEngramsButton"]), genesis_engrams_button: f.thing(["this.GenesisEngramsButton"]), gen2_engram_button: f.thing(["this.Gen2EngramButton"]), aquatica_engram_button: f.thing(["this.AquaticaEngramButton"]) }
+            let this_ark_prime_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ARKPrimeEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ARKPrimeEngramsButton.IsToggledOn"]) }
+            let this_ark_prime_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ARKPrimeEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_aberration_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.AberrationEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.AberrationEngramsButton.IsToggledOn"]) }
+            let this_aberration_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AberrationEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_aquatica_engram_button = UCustomButtonWidget { my_button_object: f.thing(["this.AquaticaEngramButton.MyButton.Object"]), is_toggled_on: f.bool(["this.AquaticaEngramButton.IsToggledOn"]) }
+            let this_aquatica_engram_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AquaticaEngramButton.MyButton.Object.bIsToggledOn"]) }
+            let this_extinction_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ExtinctionEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ExtinctionEngramsButton.IsToggledOn"]) }
+            let this_extinction_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ExtinctionEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_gen2_engram_button = UCustomButtonWidget { my_button_object: f.thing(["this.Gen2EngramButton.MyButton.Object"]), is_toggled_on: f.bool(["this.Gen2EngramButton.IsToggledOn"]) }
+            let this_gen2_engram_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Gen2EngramButton.MyButton.Object.bIsToggledOn"]) }
+            let this_genesis_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.GenesisEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.GenesisEngramsButton.IsToggledOn"]) }
+            let this_genesis_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.GenesisEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_scorched_earth_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.ScorchedEarthEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.ScorchedEarthEngramsButton.IsToggledOn"]) }
+            let this_scorched_earth_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ScorchedEarthEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_tek_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.TekEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.TekEngramsButton.IsToggledOn"]) }
+            let this_tek_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TekEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let this_unlearned_engrams_button = UCustomButtonWidget { my_button_object: f.thing(["this.UnlearnedEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.UnlearnedEngramsButton.IsToggledOn"]) }
+            let this_unlearned_engrams_button_my_button_object = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.UnlearnedEngramsButton.MyButton.Object.bIsToggledOn"]) }
+            let given = UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Hairstyle::GetSelectedFacialHairStyleIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                row1.push(f.thing(["this.FacialHairStyleEntries.$i"]))
+            }
+            let this = UUI_Hairstyle { facial_hair_style_entries: row1, facial_hair_style_entries_count: f.number(["this.FacialHairStyleEntries#num"]).to_i32() }
+            let this_facial_hair_style_entries_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at.push(UDinoListButtonWidget { button: f.thing(["this.FacialHairStyleEntries.$i*.Button"]) })
+            }
+            let this_facial_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.FacialHairStyleEntries.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.FacialHairStyleEntries.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_facial_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.FacialHairStyleEntries") {
+                this_facial_hair_style_entries_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.FacialHairStyleEntries.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_Hairstyle.get_selected_facial_hair_style_index(this, this_facial_hair_style_entries_each_at, this_facial_hair_style_entries_each_at_button_at, this_facial_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Hairstyle::GetSelectedHeadHairStyleIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                row1.push(f.thing(["this.HeadHairStyleEntries.$i"]))
+            }
+            let this = UUI_Hairstyle { head_hair_style_entries: row1, head_hair_style_entries_count: f.number(["this.HeadHairStyleEntries#num"]).to_i32() }
+            let this_head_hair_style_entries_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at.push(UDinoListButtonWidget { button: f.thing(["this.HeadHairStyleEntries.$i*.Button"]) })
+            }
+            let this_head_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.HeadHairStyleEntries.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.HeadHairStyleEntries.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_head_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.HeadHairStyleEntries") {
+                this_head_hair_style_entries_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.HeadHairStyleEntries.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_Hairstyle.get_selected_head_hair_style_index(this, this_head_hair_style_entries_each_at, this_head_hair_style_entries_each_at_button_at, this_head_hair_style_entries_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                row1.push(f.thing(["this.AvailableItemsWidgets.$i"]))
+            }
+            let this = UUI_HexagonConversion { available_items_widgets: row1, available_items_widgets_count: f.number(["this.AvailableItemsWidgets#num"]).to_i32() }
+            let this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at.push(UTradeItemButtonWidget { button: f.thing(["this.AvailableItemsWidgets.$i*.Button"]) })
+            }
+            let this_available_items_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.AvailableItemsWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.AvailableItemsWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_available_items_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.AvailableItemsWidgets") {
+                this_available_items_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.AvailableItemsWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HexagonConversion.get_currently_selected_trade_item_widget_index(this, this_available_items_widgets_each_at, this_available_items_widgets_each_at_button_at, this_available_items_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_HexagonConversion::GetWidgetIndexOfAssociatedItemIndex" => {
             let this = UUI_HexagonConversion { available_items_widgets_count: f.number(["this.AvailableItemsWidgets#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -1270,6 +1420,69 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 this_available_items_widgets_each_at.push(UTradeItemButtonWidget { associated_option_index: f.number(["this.AvailableItemsWidgets.$i*.AssociatedOptionIndex"]).to_i32() })
             }
             let given = UUI_HexagonConversion.get_widget_index_of_associated_item_index(this, arg0, this_available_items_widgets_each_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedActiveModButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                row1.push(f.thing(["this.ActiveModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { active_mod_entry_widgets: row1, active_mod_entry_widgets_count: f.number(["this.ActiveModEntryWidgets#num"]).to_i32() }
+            let this_active_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ActiveModEntryWidgets.$i*.Button"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_active_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ActiveModEntryWidgets") {
+                this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ActiveModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_active_mod_button_index(this, this_active_mod_entry_widgets_each_at, this_active_mod_entry_widgets_each_at_button_at, this_active_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedModButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                row1.push(f.thing(["this.ModEntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { mod_entry_widgets: row1, mod_entry_widgets_count: f.number(["this.ModEntryWidgets#num"]).to_i32() }
+            let this_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.ModEntryWidgets.$i*.Button"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.ModEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.ModEntryWidgets") {
+                this_mod_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.ModEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_mod_button_index(this, this_mod_entry_widgets_each_at, this_mod_entry_widgets_each_at_button_at, this_mod_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_HostSession::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_HostSession { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryButton_HostSession { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_HostSession.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_Hub::GetActiveSubMenu" => {
@@ -1609,6 +1822,27 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             UUI_Inventory.rename_folder(this, arg0)
             f.give("-")
         }
+        "UUI_ListCharacterData::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_ListCharacterData { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDinoListButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDinoListButtonWidget { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_ListCharacterData.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_ListCharacterData::WantsVisible" => {
             let this = UUI_ListCharacterData { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), b_from_initial_character_creation: f.bool(["this.bFromInitialCharacterCreation"]) }
             let every_a_player_controller: Map<u64, APlayerController> = Map.new()
@@ -1699,6 +1933,27 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_ListSessions.get_selected_map_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
+        "UUI_ListSessions::GetSelectedSlotButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_ListSessions { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UDataListEntryButton_ListSession> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UDataListEntryButton_ListSession { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_ListSessions.get_selected_slot_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_ListSessions::GetSelectedSortType" => {
             let row1: Vec<u32> = []
             for i in 0..f.count("this.ShowServerSortComboBox_Mapping") {
@@ -1727,6 +1982,48 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 this_entry_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.EntryWidgets.$i*.MyDataListButton*.bSelected"]) })
             }
             let given = UUI_ListTamedDinos.get_selected_slot_button_index(this, this_entry_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_MainMenu::GetSelectedTCWidgetIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                row1.push(f.thing(["this.TotalConversionsEntryWidgets.$i"]))
+            }
+            let this = UUI_MainMenu { total_conversions_entry_widgets: row1, total_conversions_entry_widgets_count: f.number(["this.TotalConversionsEntryWidgets#num"]).to_i32() }
+            let this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at.push(UDataListEntryButton_MainMenu { button: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_MainMenu.get_selected_tc_widget_index(this, this_total_conversions_entry_widgets_each_at, this_total_conversions_entry_widgets_each_at_button_at, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_MainMenu::GetSelectedTotalConversion" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                row1.push(f.thing(["this.TotalConversionsEntryWidgets.$i"]))
+            }
+            let this = UUI_MainMenu { total_conversions_entry_widgets: row1, total_conversions_entry_widgets_count: f.number(["this.TotalConversionsEntryWidgets#num"]).to_i32() }
+            let this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at.push(UDataListEntryButton_MainMenu { mod_item_id: f.number(["this.TotalConversionsEntryWidgets.$i*.ModItemId"]), button: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TotalConversionsEntryWidgets") {
+                this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TotalConversionsEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_MainMenu.get_selected_total_conversion(this, this_total_conversions_entry_widgets_each_at, this_total_conversions_entry_widgets_each_at_button_at, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_MissionList::GetListOnlyInfo" => {
@@ -1929,6 +2226,13 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUI_SurvivorProfile.get_selected_entry_widget(this, every_fu_object_item, every_u_class, every_u_generic_data_list_entry, every_u_object, program, this_explorer_notes_panel0, this_explorer_notes_panel0_entry_widgets_each_at, this_explorer_notes_panel1, this_explorer_notes_panel1_entry_widgets_each_at, this_explorer_notes_panel2, this_explorer_notes_panel2_entry_widgets_each_at, this_explorer_notes_panel3, this_explorer_notes_panel3_entry_widgets_each_at, this_explorer_notes_panel_half0, this_explorer_notes_panel_half0_entry_widgets_each_at, this_explorer_notes_panel_half1, this_explorer_notes_panel_half1_entry_widgets_each_at, this_explorer_notes_panel_third0, this_explorer_notes_panel_third0_entry_widgets_each_at, this_explorer_notes_panel_third1, this_explorer_notes_panel_third1_entry_widgets_each_at, this_explorer_notes_panel_third2, this_explorer_notes_panel_third2_entry_widgets_each_at, this_explorer_notes_single_panel, this_explorer_notes_single_panel_entry_widgets_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UUI_SurvivorProfile::IsDisplayFull" => {
             let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
             let given = UUI_SurvivorProfile.is_display_full(this)
@@ -1959,6 +2263,69 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
             f.give("-")
         }
+        "UUI_TribeManager::GetSelectedAllianceButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                row1.push(f.thing(["this.TribeAllianceEntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_alliance_entry_widgets: row1, tribe_alliance_entry_widgets_count: f.number(["this.TribeAllianceEntryWidgets#num"]).to_i32() }
+            let this_tribe_alliance_entry_widgets_each_at: Vec<UTribeManagerListButton> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at.push(UTribeManagerListButton { button: f.thing(["this.TribeAllianceEntryWidgets.$i*.Button"]) })
+            }
+            let this_tribe_alliance_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeAllianceEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeAllianceEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceEntryWidgets") {
+                this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeAllianceEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_alliance_button_index(this, this_tribe_alliance_entry_widgets_each_at, this_tribe_alliance_entry_widgets_each_at_button_at, this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedAllianceMemberButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                row1.push(f.thing(["this.TribeAllianceMemberWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_alliance_member_widgets: row1, tribe_alliance_member_widgets_count: f.number(["this.TribeAllianceMemberWidgets#num"]).to_i32() }
+            let this_tribe_alliance_member_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at.push(UTribeMemberButtonWidget { button: f.thing(["this.TribeAllianceMemberWidgets.$i*.Button"]) })
+            }
+            let this_tribe_alliance_member_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeAllianceMemberWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeAllianceMemberWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeAllianceMemberWidgets") {
+                this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeAllianceMemberWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_alliance_member_button_index(this, this_tribe_alliance_member_widgets_each_at, this_tribe_alliance_member_widgets_each_at_button_at, this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedGroupRanksButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                row1.push(f.thing(["this.GroupRankWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { group_rank_widgets: row1, group_rank_widgets_count: f.number(["this.GroupRankWidgets#num"]).to_i32() }
+            let this_group_rank_widgets_each_at: Vec<UTribeManagerListButton> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at.push(UTribeManagerListButton { button: f.thing(["this.GroupRankWidgets.$i*.Button"]) })
+            }
+            let this_group_rank_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.GroupRankWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.GroupRankWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_group_rank_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.GroupRankWidgets") {
+                this_group_rank_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.GroupRankWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_group_ranks_button_index(this, this_group_rank_widgets_each_at, this_group_rank_widgets_each_at_button_at, this_group_rank_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "UUI_TribeManager::GetSelectedMemberRankButtonIndex" => {
             let this = UUI_TribeManager { member_rank_widgets_count: f.number(["this.MemberRankWidgets#num"]).to_i32() }
             let this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton> = []
@@ -1966,6 +2333,69 @@ priv fn screen_tied_3(function: str, mut f: Frame) -> bool {
                 this_member_rank_widgets_each_at_my_data_list_button_at.push(UDataListEntryButton { b_selected: f.bool(["this.MemberRankWidgets.$i*.MyDataListButton*.bSelected"]) })
             }
             let given = UUI_TribeManager.get_selected_member_rank_button_index(this, this_member_rank_widgets_each_at_my_data_list_button_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedPlayerButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UTribeMemberButtonWidget { button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_player_button_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedPlayerIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                row1.push(f.thing(["this.EntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { entry_widgets: row1, entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32() }
+            let this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at.push(UTribeMemberButtonWidget { index: f.number(["this.EntryWidgets.$i*.Index"]).to_i32(), button: f.thing(["this.EntryWidgets.$i*.Button"]) })
+            }
+            let this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.EntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.EntryWidgets") {
+                this_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.EntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_player_index(this, this_entry_widgets_each_at, this_entry_widgets_each_at_button_at, this_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_TribeManager::GetSelectedTribeWarButtonIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                row1.push(f.thing(["this.TribeWarEntryWidgets.$i"]))
+            }
+            let this = UUI_TribeManager { tribe_war_entry_widgets: row1, tribe_war_entry_widgets_count: f.number(["this.TribeWarEntryWidgets#num"]).to_i32() }
+            let this_tribe_war_entry_widgets_each_at: Vec<UTribeWarButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at.push(UTribeWarButtonWidget { button: f.thing(["this.TribeWarEntryWidgets.$i*.Button"]) })
+            }
+            let this_tribe_war_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at_button_at.push(UCustomButtonWidget { my_button_object: f.thing(["this.TribeWarEntryWidgets.$i*.Button*.MyButton.Object"]), is_toggled_on: f.bool(["this.TribeWarEntryWidgets.$i*.Button*.IsToggledOn"]) })
+            }
+            let this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget> = []
+            for i in 0..f.count("this.TribeWarEntryWidgets") {
+                this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at.push(SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TribeWarEntryWidgets.$i*.Button*.MyButton.Object*.bIsToggledOn"]) })
+            }
+            let given = UUI_TribeManager.get_selected_tribe_war_button_index(this, this_tribe_war_entry_widgets_each_at, this_tribe_war_entry_widgets_each_at_button_at, this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at, mut f.heard)
             f.give("${given}")
         }
         "UUI_TribeManager::GetSourceOfTextEntry" => {
