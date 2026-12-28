@@ -2,7 +2,8 @@
 //! `OPENARK_MAP_PREVIEW_OUT=<dir> cargo test -p ark-render render_map_screens`, with
 //! `OPENARK_UI_TEXTURES` (ARK's UI art as PNGs named by object), `OPENARK_PREVIEW_MAP` (the map
 //! picture a player's client downloads) and `OPENARK_PREVIEW_ATLAS` (the `atlas.json` it reads:
-//! every resource where the server really has it). The dinos, tames, beds and people are test data.
+//! every resource where the server really has it). With `ARK_DIR` the survivor's arms hold the map.
+//! The dinos, tames, beds and people are test data.
 
 use super::super::{MapDrawExtras, WorldHudSnapshot};
 use super::*;
@@ -66,6 +67,8 @@ struct Screen {
     /// A screen of 800 by 600.
     small: bool,
     counted: bool,
+    /// How long ago the map was opened, when it is still coming up.
+    raising: Option<f32>,
 }
 
 const MANY: &[&str] = &["rich_metal", "crystal", "obsidian", "oil", "silica_pearls", "organic_polymer", "beaver_dam", "artifact", "loot_crate", "explorer_note"];
@@ -157,6 +160,9 @@ fn render_map_screens() {
     let base = Screen { zoom: 1.0, counted: true, ..Default::default() };
     let screens = [
         Screen { name: "map", ..base },
+        Screen { name: "map-raise-1", raising: Some(0.09), resources: MANY, ..base },
+        Screen { name: "map-raise-2", raising: Some(0.13), resources: MANY, ..base },
+        Screen { name: "map-raise-3", raising: Some(0.18), resources: MANY, ..base },
         Screen { name: "map-resources", resources: MANY, drawer: true, ..base },
         Screen { name: "map-resources-zoomed", resources: MANY, zoom: 4.0, at: Some([29.0, 44.0]), ..base },
         Screen { name: "map-all-dinos", heat: Some("*"), drawer: true, ..base },
@@ -172,6 +178,7 @@ fn render_map_screens() {
         Screen { name: "map-small", small: true, drawer: true, drawing: true, resources: MANY, ..base },
         Screen { name: "minimap-heat", minimap: true, heat: Some("*"), ..base },
     ];
+    let arms = ark_mesh_preview::Content::find().and_then(|c| super::hands_preview::Arms::load(&c)).inspect_err(|e| println!("PREVIEW without hands: {e}")).ok();
     let only = std::env::var("OPENARK_PREVIEW_ONLY").ok();
     for s in screens {
         if only.as_deref().is_some_and(|names| !names.split(',').any(|n| n == s.name)) {
@@ -216,9 +223,12 @@ fn render_map_screens() {
             ui.heat.poll(now - std::time::Duration::from_secs(20), true);
         }
         let mut list = if s.small { DrawList::new(800.0, 600.0) } else { DrawList::new(1920.0, 1080.0) };
+        let size = [list.clip_x as usize, list.clip_y as usize];
+        let view = arms.as_ref().filter(|_| ui.full_open).map(|a| a.hold(&ui, &cfg, size, s.raising.unwrap_or(2.0)));
+        let extras = MapDrawExtras { held: view.as_ref().map(|v| &v.1), ..extras };
         ui.draw_to_list(&mut list, &snap, &cfg, &atlas, &[], &waypoints, &strokes, &tames, &extras, &|_| false);
         let path = out.join(format!("{}.png", s.name));
-        render(&list, &textures, &fonts, None).write_png(&path).expect("write preview");
+        render(&list, &textures, &fonts, view.as_ref().map(|v| &v.0)).write_png(&path).expect("write preview");
         println!("PREVIEW {}", path.display());
     }
 }

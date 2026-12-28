@@ -1,0 +1,186 @@
+/// The condition and buff icons at the bottom right of the screen: what the survivor suffers from, then what is on them.
+namespace blood_ark_client
+
+/// `EPrimalCharacterStatusState`, in its own order.
+/// @derived EPrimalCharacterStatusState (ShooterGame.pdb)
+priv const CONDITION_STATES: [str; 14] = [
+    "Dead", "Winded", "Starvation", "Dehydration", "Suffocation", "Encumbered", "Hypothermia",
+    "Hyperthermia", "Injured", "KnockedOut", "Sleeping", "Cold", "Hot", "Crafting",
+]
+/// `EPrimalCharacterStatusValue` has twelve; these are the ones with thresholds here.
+priv const STATUS_VALUES: u64 = 12u64
+priv const STATUS_TEMPERATURE: u64 = 6u64
+priv const STATUS_WEIGHT: u64 = 7u64
+
+/// The canvas is 720 lines tall whatever the screen.
+/// The recordings measure it: at 1080 lines both tiles of the night scene sit on 1.5 to the pixel.
+priv const HUD_CANVAS_LINES: f32 = 720.0f32
+
+/// One icon: its texture and which of the three splashes lies behind it (0 neutral, 1 good, 2 bad).
+/// @derived FHUDStatusEntry (ShooterGame.pdb)
+pub struct ConditionTile {
+    pub icon: str
+    pub buff_type: u64
+}
+
+/// When a status value brings a state on, and how its icon looks, from the cooked game data.
+/// @derived FPrimalCharacterStatusStateThresholds, FPrimalCharacterStatusStateDefinition (ShooterGame.pdb)
+pub struct ConditionRules {
+    /// By state: its icon and splash. An empty icon is a state nobody sees.
+    pub states: Vec<ConditionTile>
+    pub thresholds: Vec<ConditionThreshold>
+    pub backgrounds: Vec<str>
+}
+
+/// @derived FPrimalCharacterStatusStateThresholds (ShooterGame.pdb)
+pub struct ConditionThreshold {
+    pub value: u64
+    pub at: f32
+    pub high: bool
+    /// Against the value itself, else against its share of the maximum.
+    pub absolute: bool
+    pub state: u64
+}
+
+/// @derived FObjectImport (PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP.uasset)
+priv fn ct_object_path(v: UmgPropVal) -> str {
+    if v is .Obj { v: o } { if o is .Some(r) { return r.package.clone() } }
+    ""
+}
+
+/// The class defaults of a blueprint package.
+/// @derived UBlueprintGeneratedClass::ClassDefaultObject (PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP.uasset)
+priv fn ct_class_defaults(content_root: str, rel: str) -> Option<UmgProps> needs { std.sys.Fs } {
+    let raw: Vec<u8> = try { std.sys.Fs.read(std.path.join(content_root, rel))? } catch { std.sys.IoError { .. } => return .None }
+    let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }
+    for i in 0..pkg.exports.len() {
+        if !pkg.exports[i].object_name.starts_with("Default__") { continue }
+        let .Ok((props, _tail)) = try umg_read_export_properties(pkg, raw.view_of(), i) else { return .None }
+        return .Some(move props)
+    }
+    .None
+}
+
+/// @derived FPrimalCharacterStatusStateThresholds (PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP.uasset)
+priv fn ct_push_thresholds(mut out: Vec<ConditionThreshold>, value: u64, high: bool, absolute: bool, at: UmgPropVal, kinds: UmgPropVal) {
+    let .Array { items: levels } = at else { return }
+    let .Array { items: names } = kinds else { return }
+    for i in 0..std.num.min(levels.len(), names.len()) {
+        let .Float { v: level } = levels[i] else { continue }
+        let name = match names[i] { .Name { v } => v.clone(), .Str { v } => v.clone(), _ => "" }
+        for s in 0u64..14u64 {
+            if name.ends_with("::${CONDITION_STATES[s]}") || name == CONDITION_STATES[s] {
+                out.push(ConditionThreshold { value, at: level, high, absolute, state: s })
+            }
+        }
+    }
+}
+
+/// Reads the rules from the cooked game data and the survivor's status component; `.None` when either is missing.
+/// @derived StatusStateDefinitions, BuffTypeBackgrounds (COREMEDIA_PrimalGameData_BP), StatusStateThresholds (PlayerCharacterStatusComponent_BP)
+pub fn load_condition_rules(content_root: str) -> Option<ConditionRules> needs { std.sys.Fs } {
+    let .Some(data) = ct_class_defaults(content_root, "PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP.uasset") else { return .None }
+    let .Some(status) = ct_class_defaults(content_root, "PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP.uasset") else { return .None }
+    let out = ConditionRules { states: Vec.new<ConditionTile>(), thresholds: Vec.new<ConditionThreshold>(), backgrounds: ["", "", ""] }
+    for _ in 0u64..14u64 { out.states.push(ConditionTile { icon: "", buff_type: 0u64 }) }
+    for i in 0..data.entries.len() {
+        let slot = data.entries[i].slot.to_u64()
+        if data.entries[i].name == "BuffTypeBackgrounds" && slot < 3u64 { out.backgrounds[slot] = ct_object_path(data.entries[i].value) }
+        if data.entries[i].name != "StatusStateDefinitions" || slot >= 14u64 { continue }
+        let .Struct { props } = data.entries[i].value else { continue }
+        if props.get_idx("StatusStateIcon") is .Some(at) { out.states[slot].icon = ct_object_path(props.entries[at].value) }
+        out.states[slot].buff_type = (props.int_opt("BuffType") ?? 0i64).to_u64()
+    }
+    for i in 0..status.entries.len() {
+        if status.entries[i].name != "StatusStateThresholds" { continue }
+        let .Struct { props } = status.entries[i].value else { continue }
+        let absolute = props.bool_opt("StatusStateThresholdValuesAbsolute") ?? false
+        let value = status.entries[i].slot.to_u64()
+        for side in 0u64..2u64 {
+            let which = if side == 0u64 { "High" } else { "Low" }
+            let .Some(levels) = props.get_idx("${which}ThresholdStatusStateValues") else { continue }
+            let .Some(kinds) = props.get_idx("${which}ThresholdStatusStateType") else { continue }
+            ct_push_thresholds(mut out.thresholds, value, side == 0u64, absolute, props.entries[levels].value, props.entries[kinds].value)
+        }
+    }
+    .Some(move out)
+}
+
+/// The icon a buff shows, from its blueprint.
+/// @derived APrimalBuff::BuffDescription (PrimalEarth/CoreBlueprints/Buffs/Buff_CreativeModeHelper.uasset)
+pub fn load_buff_tile(content_root: str, rel: str) -> Option<ConditionTile> needs { std.sys.Fs } {
+    let .Some(buff) = ct_class_defaults(content_root, rel) else { return .None }
+    let .Some(di) = buff.get_idx("BuffDescription") else { return .None }
+    let .Struct { props } = buff.entries[di].value else { return .None }
+    let .Some(ii) = props.get_idx("ModifierIcon") else { return .None }
+    .Some(ConditionTile { icon: ct_object_path(props.entries[ii].value), buff_type: (props.int_opt("BuffType") ?? 0i64).to_u64() })
+}
+
+/// The states on now, in the order of the status values. Each value has one at a time: the first threshold it passes,
+/// and the cooked lists put the worse one first.
+/// @derived UPrimalCharacterStatusComponent::UpdateStatusValue (ShooterGame.pdb), CurrentStatusStates
+pub fn ConditionRules.conditions(rules: ConditionRules, status: ReplicatedPlayerStatus, temperature: Option<f32>) -> Vec<ConditionTile> {
+    let out = Vec.new<ConditionTile>()
+    for value in 0..STATUS_VALUES {
+        let reading: Option<(f32, f32)> = if value == 0u64 { .Some((status.current_health, status.max_health)) }
+            else if value == 1u64 { .Some((status.current_stamina, status.max_stamina)) }
+            else if value == 3u64 { .Some((status.current_oxygen, status.max_oxygen)) }
+            else if value == 4u64 { .Some((status.current_food, status.max_food)) }
+            else if value == 5u64 { .Some((status.current_water, status.max_water)) }
+            else if value == STATUS_TEMPERATURE { if temperature is .Some(t) { .Some((t, 1.0f32)) } else { .None } }
+            else if value == STATUS_WEIGHT { .Some((status.current_weight, status.max_weight)) }
+            else { .None }
+        let .Some((now, most)) = reading else { continue }
+        for i in 0..rules.thresholds.len() {
+            let t = rules.thresholds[i]
+            if t.value != value { continue }
+            let x = if t.absolute { now } else if most > 0.0f32 { now / most } else { continue }
+            if (t.high && x >= t.at) || (!t.high && x <= t.at) {
+                if t.state < rules.states.len() && !rules.states[t.state].icon.is_empty() {
+                    out.push(ConditionTile { icon: rules.states[t.state].icon.clone(), buff_type: rules.states[t.state].buff_type })
+                }
+                break
+            }
+        }
+    }
+    out
+}
+
+/// Draws `tiles` from the right: a 64 unit splash 160 from the right edge and 66 above the bottom, the icon at 0.8 of its
+/// size in the middle, each next one 80 further left.
+/// @derived UPrimalCharacterStatusComponent::DrawLocalPlayerHUD (ShooterGame.exe rva 0x5b3b60)
+pub fn condition_tiles_submit(content_root: str, rules: ConditionRules, tiles: [ConditionTile], width: u32, height: u32) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+    if tiles.is_empty() { return }
+    let bank = UmgAssetBank.new()
+    // After the minimap's.
+    bank.next_gpu_slot = 220u32
+    let quads = Vec.new<UmgDrawQuad>()
+    let scale = height.to_f32() / HUD_CANVAS_LINES
+    let all = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+    let y = height.to_f32() - 66.0f32 * scale
+    for i in 0..tiles.len() {
+        let x = width.to_f32() - (160.0f32 + 80.0f32 * i.to_f32()) * scale
+        let behind = if tiles[i].buff_type < rules.backgrounds.len() { rules.backgrounds[tiles[i].buff_type].clone() } else { "" }
+        for layer in 0u64..2u64 {
+            let path = if layer == 0u64 { behind.clone() } else { tiles[i].icon.clone() }
+            if path.is_empty() { continue }
+            let .Some(slot) = bank.get_or_load_texture(content_root, path, false) else {
+                std.sys.Stdio.eprintln("condition icon not drawn: $path is missing or unreadable")
+                continue
+            }
+            let inset = if layer == 0u64 { 0.0f32 } else { 6.4f32 * scale }
+            let size = 64.0f32 * scale - inset * 2.0f32
+            umg_push_quad_clipped(
+                mut quads, 0i32, slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                x + inset, y + inset, x + inset + size, y + inset + size, 0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32), all,
+            )
+        }
+    }
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let _ = bank.sync_gpu_textures()
+    for bi in 0..batches.len() {
+        let b = batches[bi]
+        let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+    }
+}

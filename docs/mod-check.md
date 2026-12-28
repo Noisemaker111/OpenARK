@@ -24,6 +24,9 @@ released), `openark mod check` ends with it, and `openark mod pack build` packs 
 | `stage.blood`, `engine_answers.blood` | The library's calls into the game, each answered as the stock function does it. |
 | `blood-ark-core/change_check.blood` | The comparison and the judgement. |
 
+What is moved, split or turned into another kind is said with one name in `even`: as many must appear as go, so a
+mod that turns 7,000 berries into 6,400 is caught.
+
 **A call this has no answer for makes the action "could not be checked"**, and the mod is held back the same as for a
 loss. Port the stock function (`openark pdb server src <Class::Method>`) into `engine_answers.blood`; never answer
 with a guess.
