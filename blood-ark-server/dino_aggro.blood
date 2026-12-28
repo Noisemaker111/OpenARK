@@ -14,10 +14,14 @@ pub const AGGRO_ON_DROPPING_TARGET: f32 = -0.15f32
 pub const AGGRO_ON_TAKING_TARGET: f32 = 0.17f32
 pub const AGGRO_BEYOND_SIGHT: f32 = -0.2f32
 
+/// A creature that has started on a target keeps at it a little past its attack's own range.
+pub const ATTACK_REACH_SLACK: f32 = 1.15f32
+
 pub const ATTACK_SKIP_UNTAMED: u8 = 1
 pub const ATTACK_SKIP_TAMED: u8 = 2
 pub const ATTACK_PLAYERS_ONLY: u8 = 4
 pub const ATTACK_SKIP_FLYERS: u8 = 8
+pub const ATTACK_HOLDS_STILL: u8 = 16
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -150,7 +154,7 @@ pub fn attack_animation(a: AttackSpec, mode: u8, roll: f32) -> u32 {
 /// Puts attack `k`'s animation on `i`, to be sent to the clients.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayAttackAnimationOfAnimationArray
 @budget(max_heap_allocs: 0)
-fn start_swing(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: u64) {
+pub fn start_swing(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: u64) {
     let a = gp.ai[i].attacks[k]
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2246822519u32) ^ i.to_u32())
     gp.swing[i] = if a.anims == 0u8 { 0u32 } else { 65536u32 | (a.slot.to_u32() << 8u32) | attack_animation(a, mode, roll) }
@@ -210,6 +214,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackStateTypeClass" && p.value is .Object { index } { a.special = special_of(import_package_path(body[c].pkg, index)) }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
+            else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
             else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY }
@@ -235,7 +240,7 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, tamed: bool,
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
-        if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range * 1.15f32 { continue }
+        if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range * ATTACK_REACH_SLACK { continue }
         if (tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u8) || (!tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u8) { continue }
         if !at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u8 { continue }
         total += a.weight
@@ -342,27 +347,31 @@ pub fn dino_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
     if own > 0.0f32 { gp.base_melee_damage[i] / own } else { 1.0f32 }
 }
 
-/// One swing: the chosen attack's damage, scaled as the dino's own melee damage was.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, APrimalDinoCharacter::DoAttack
+/// One look at a target in reach: the first settles on an attack, the next starts it, and the
+/// server's bite step plays and lands it. A creature with no cooked attacks hits at once.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, APrimalDinoCharacter::DoAttack; cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset
 pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, target: u64, distance: f32, tick_num: u64, mults: GameplayMultipliers) -> bool {
-    let damage = gp.base_melee_damage[i]
-    if gp.ai[i].attack_count > 0u8 {
+    if gp.ai[i].attack_count == 0u8 {
+        let _ = apply_damage_and_torpor(mut actors, mut gp, target, i.to_i32(), gp.base_melee_damage[i], 0.0f32, mults)
+        gp.attack_cooldown[i] = 1.1f32
+        return true
+    }
+    if gp.picked[i] == 0u8 {
         let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
         let ready = gp.attack_ready[i]
         for n in 0..gp.ai[i].attack_count.to_u64() {
             if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u8 { ready[n] = 1.0f32 }
         }
         let .Some(k) = choose_attack(gp.ai[i], ready, distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
-        if gp.ai[i].attacks[k].special != SPECIAL_NONE {
-            start_special(mut gp, i, k, actors.mode[i], tick_num)
-            return false
-        }
-        damage = gp.ai[i].attacks[k].damage * dino_power(gp, i)
-        gp.attack_ready[i][k] = gp.ai[i].attacks[k].interval
-        start_swing(mut gp, i, k, actors.mode[i], tick_num)
+        gp.picked[i] = k.to_u8() + 1u8
+        return false
     }
-    // @derived ShooterGameServer.pdb UPrimalDamageType: standard dino melee deals 0 torpor unless DamageType sets TorpidityToDamageRatio
-    let _ = apply_damage_and_torpor(mut actors, mut gp, target, i.to_i32(), damage, 0.0f32, mults)
-    gp.attack_cooldown[i] = 1.1f32
-    true
+    let k = gp.picked[i].to_u64() - 1u64
+    gp.picked[i] = 0u8
+    if gp.ai[i].attacks[k].special != SPECIAL_NONE {
+        start_special(mut gp, i, k, actors.mode[i], tick_num)
+    } else {
+        gp.bite[i] = Bite { attack: k.to_u8() + 1u8, lands_in: -1.0f32, target: target.to_i32() }
+    }
+    false
 }

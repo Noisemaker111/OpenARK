@@ -91,22 +91,28 @@ fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
     ""
 }
 
-/// When in `montage` the notify `event` begins, how long it lasts, and the montage's length.
-/// @derived cooked UAnimMontage SequenceLength, Notifies[NotifyName, DisplayTime, Duration]
-fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
-    let none = (0.0f32, 0.0f32, 0.0f32)
-    let .Some(raw) = read_cooked_package(roots, montage) else { return none }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return none }
+/// A montage's length and play rate, and when the notify `event` begins in it (negative when it
+/// has none) and how long that lasts.
+pub struct MontageFacts {
+    pub event_at: f32
+    pub event_lasts: f32
+    pub lasts: f32
+    pub rate: f32
+}
+
+/// @derived cooked UAnimMontage SequenceLength, RateScale, Notifies[NotifyName, DisplayTime, Duration]
+fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts needs { std.sys.Fs } {
+    let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32 }
+    let .Some(raw) = read_cooked_package(roots, montage) else { return out }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
-        let length = 0.0f32
-        let start = -1.0f32
-        let window = 0.0f32
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = pkg.name(p.name)
-            if name == "SequenceLength" { length = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "SequenceLength" { out.lasts = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "RateScale" { out.rate = cooked_f32(p.value) ?? 1.0f32 }
             if name != "Notifies" { continue }
             let .Array { items } = p.value else { continue }
             for k in 0..items.len() {
@@ -121,12 +127,20 @@ fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f3
                     if field == "DisplayTime" { at = cooked_f32(f.value) ?? 0.0f32 }
                     if field == "Duration" { lasts = cooked_f32(f.value) ?? 0.0f32 }
                 }
-                if ours { start = at; window = lasts }
+                if ours { out.event_at = at; out.event_lasts = lasts }
             }
         }
-        if start >= 0.0f32 { return (start, window, length) }
+        return out
     }
-    none
+    out
+}
+
+/// When in `montage` the notify `event` begins, how long it lasts, and the montage's length; all
+/// zero when it has none.
+/// @derived cooked UAnimMontage SequenceLength, Notifies[NotifyName, DisplayTime, Duration]
+fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
+    let m = montage_facts(roots, montage, event)
+    if m.event_at < 0.0f32 { (0.0f32, 0.0f32, 0.0f32) } else { (m.event_at, m.event_lasts, m.lasts) }
 }
 
 /// @derived cooked attack state defaults (PrimalEarth/CoreAI/DinoAttackStateSpiderWebWide, ...Acid, ...Minions_Spider)

@@ -114,10 +114,6 @@ pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { 
     srv.replicate_tick_ms(game_fd, srv.last_now_ms)
 }
 
-/// `APrimalCharacter` updates at 7 Hz: every fourth 30 Hz tick.
-/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7
-pub const DINO_UPDATE_TICKS: u64 = 4u64
-
 /// Replicates authoritative UE 4.5 `FRepLayout` deltas and emits SNS/UE4 keepalives so
 /// `GameNetworkingSockets.dll` never times out during long map loads.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
@@ -140,6 +136,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
     if srv.tick_count % GAME_STATE_UPDATE_TICKS == 0u64 { srv.replicate_game_state() }
     let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     let sim_flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    let players = 0u64
+    for p in srv.peers { if p.handshake.state == .Joined { players += 1u64 } }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined {
             // Drain any pending control ACKs/bunches for peers in handshake/loading.
@@ -214,37 +212,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         for di in 0..srv.peers[pi].dino_channels.len() {
             let ai = srv.peers[pi].dino_actor_indices[di]
             if ai == NO_ACTOR { continue }
-            let force_net = ai < srv.gameplay.len() && (
-                srv.gameplay.unconscious[ai] != 0u8
-                || srv.gameplay.rider_actor_idx[ai] >= 0i32
-                || srv.peers[pi].view.ridden == .Some(ai)
-                || srv.gameplay.mating_enabled[ai] != 0u8
-                || srv.gameplay.is_dead[ai] != 0u8
-                || srv.actors.health[ai] < srv.actors.max_health[ai]
-            )
-            // @derived ShooterGameServer.pdb APawn::GetNetPriority (0x0261b4e0): 6.4e+07 (8000 cm) drops the 2x FOV boost; 9998244 cm^2 (3162 cm) scales by 0.5; behind viewer beyond 4e6 cm^2 (2000 cm) scales by 0.3
-            let update_ticks = if !force_net && srv.peers[pi].player_actor_idx is .Some(viewer) {
-                let dx = srv.actors.px[ai] - srv.actors.px[viewer]
-                let dy = srv.actors.py[ai] - srv.actors.py[viewer]
-                let dz = srv.actors.pz[ai] - srv.actors.pz[viewer]
-                let dsq = dx * dx + dy * dy + dz * dz
-                let vyaw = srv.actors.yaw[viewer] * (std.f32.PI / 180.0f32)
-                let dot = dx * std.f32.cos(vyaw) + dy * std.f32.sin(vyaw)
-                if dsq > 64000000.0f32 {
-                    30u64
-                } else if dot < 0.0f32 && dsq > 4000000.0f32 {
-                    24u64
-                } else if dsq > 9998244.0f32 {
-                    16u64
-                } else {
-                    DINO_UPDATE_TICKS
-                }
-            } else {
-                DINO_UPDATE_TICKS
-            }
-            if (srv.tick_count + ai) % update_ticks != 0u64 && !force_net {
-                continue
-            }
+            if !srv.creature_due(pi, di, players) { continue }
             let dvals = srv.build_dino_props(ai)
             srv.set_dino_identity_props(ai, srv.peers[pi].dino_guids[di], mut dvals)
             srv.set_dino_movement_base(ai, mut dvals)
