@@ -25,6 +25,8 @@ pub struct DinoAi {
     pub drag_weight: f32
     pub draggable: bool
     pub attack_range: f32
+    /// `AttackRangeOffset`: what this class's own size takes off the distance to it.
+    pub reach_offset: f32
     pub melee_damage: f32
     /// `bDamageImpulseOnly` on the dino's primary `MeleeDamageType` (e.g. Diplodocus nudge deals 0 HP).
     pub impulse_only_melee: bool
@@ -109,6 +111,7 @@ pub fn DinoAi.unread() -> DinoAi {
         drag_weight: SURVIVOR_DRAG_WEIGHT,
         draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
+        reach_offset: 0.0f32,
         melee_damage: 0.0f32,
         impulse_only_melee: false,
         notify_range: 0.0f32,
@@ -302,6 +305,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
+        reach_offset: chain_f32(body, "AttackRangeOffset", 0i32, 0.0f32),
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
         impulse_only_melee: impulse_only,
