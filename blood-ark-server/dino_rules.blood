@@ -18,13 +18,9 @@ pub struct TameParams {
     pub health_multiplier: f32
     /// What each base level adds to max torpor, as a part of the level-1 max.
     pub torpor_per_level: f32
-    /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
-    pub asleep_food_drain: f32
     /// Cooked max torpor at this level over the level-1 max.
     pub torpor_scale: f32
-    /// Health regained per second, and the seconds unhurt before it starts to come back.
-    pub heals: f32
-    pub heals_after: f32
+    pub body: CreatureBody
     /// Tames on its feet, fed by hand within `waking_reach` by a survivor of at least `waking_level`.
     pub waking: bool
     pub waking_reach: f32
@@ -56,10 +52,8 @@ pub fn TameParams.native() -> TameParams {
         tamed_level_multiplier: 0.5f32,
         health_multiplier: 1.0f32,
         torpor_per_level: 0.0f32,
-        asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
-        heals: 1.0f32,
-        heals_after: 5.0f32,
+        body: CreatureBody.native(),
         waking: false,
         waking_reach: 400.0f32,
         waking_level: 0i32,
@@ -220,7 +214,7 @@ fn chain_object(chain: Vec<ChainLink>, prop: str) -> str {
 }
 
 /// One `FDinoFoodEffectivenessMultipliers` row.
-priv struct FoodRule {
+struct FoodRule {
     parent: str
     category: i32
     food_mult: f32
@@ -350,7 +344,7 @@ priv fn matching_rule(rules: Vec<FoodRule>, item: FoodItemFacts) -> Option<u64> 
 /// One unit's food and affinity: the base row decides whether the dino eats it at all, an extra row
 /// then scales it (or replaces the affinity when it carries an override).
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ConsumeInventoryFoodItem, APrimalDinoCharacter::GetFoodItemEffectivenessMultipliersIndex (0x006370d0)
-priv fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts) -> Option<DinoFood> {
+fn food_for(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts) -> Option<DinoFood> {
     let .Some(b) = matching_rule(base, item) else { return .None }
     let food = item.food_value * base[b].food_mult
     let affinity = if base[b].affinity_override == 0.0f32 { item.food_value * base[b].affinity_mult } else { base[b].affinity_override }
@@ -432,10 +426,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         tamed_level_multiplier: chain_f32(status, "MaxTamingEffectivenessBaseLevelMultiplier", 0i32, native.tamed_level_multiplier),
         health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
         torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
-        asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
-        heals: chain_f32(status, "RecoveryRateStatusValue", 0i32, 100.0f32),
-        heals_after: chain_f32(status, "TimeToRecoverAfterDecreaseStatusValue", 0i32, native.heals_after),
+        body: load_creature_body(body, status),
         waking: chain_mark(body, "bSupportWakingTame", false) && !chain_mark(body, "bPreventWakingTameFeeding", false),
         waking_reach: chain_f32(body, "WakingTameMaxDistance", 0i32, native.waking_reach),
         waking_level: chain_count(body, "MinPlayerLevelForWakingTame", native.waking_level),
@@ -455,7 +447,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         required_affinity_per_level: chain_f32(body, "RequiredTameAffinityPerBaseLevel", 0i32, 5.0f32),
         food_drain_per_sec: food_rate,
         torpor_recovery: -chain_f32(status, "RecoveryRateStatusValue", 2i32, 0.0f32) * chain_f32(status, "KnockedOutTorpidityRecoveryRateMultiplier", 0i32, 3.0f32),
-        torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.0f32),
+        torpor_increase_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         foods: move foods,
         eats: move eats,
         levels: load_level_rules(body, status),

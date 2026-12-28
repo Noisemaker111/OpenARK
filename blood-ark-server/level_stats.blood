@@ -71,7 +71,7 @@ pub fn LevelRules.native() -> LevelRules {
 }
 
 /// @derived UE4.5 FByteProperty static array default
-priv fn chain_level_flag(chain: Vec<ChainLink>, prop: str, index: i32) -> u8 {
+fn chain_level_flag(chain: Vec<ChainLink>, prop: str, index: i32) -> u8 {
     let .Some((_, v)) = chain_value(chain, prop, index) else { return 0u8 }
     match v { .Byte { v: b } => b, _ => 0u8 }
 }
