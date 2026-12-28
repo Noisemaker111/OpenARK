@@ -336,7 +336,8 @@ fn call_player_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: 
         return .Some(.None)
     }
     if host.is_a(id, "PrimalCharacterStatusComponent") { return host.status_answer(id, lower, args) }
-    if host.is_a(id, "PrimalItem") { return host.item_answer(id, lower, mut args) }
+    // An item in an inventory the server keeps is one, whether its class's file was read or not.
+    if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_answer(id, lower, mut args) }
     if host.is_a(id, "ShooterWeapon") { return host.weapon_field_answer(id, lower) }
     if host.is_a(id, "PrimalInventoryComponent") { return host.inventory_field_answer(id, lower, args) }
     .None
