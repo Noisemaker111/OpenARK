@@ -325,6 +325,16 @@ test "a DEFAULT object reference names the class a client asks to learn" {
     assert class_ref == .Str { v: bp }
 }
 
+test "a component a class parameter names under its owner arrives as the owner" {
+    let w = BitWriter.new()
+    w.write_u32(1u32)
+    w.write_u32(50u32)
+    w.write_fstring("PrimalInventoryBP_PreservingBin_C1")
+    let r = BitReader.new(w.buf.len(), w.num_bits) catch { NetError { .. } => { assert false; return } }
+    let value = read_prop_value(mut r, w.buf.view_of(), .ClassRef, PackageMapClient.new()) catch { NetError { .. } => { assert false; return } }
+    assert value == .NetworkGuid { v: NetworkGuid { val: 50u32 } }
+}
+
 priv fn asset_exists(roots: ArkMapRoots, class_or_package: str) -> bool needs { std.sys.Fs } {
     let dot = class_or_package.find(".") catch { std.NotFound { .. } => class_or_package.len() }
     read_cooked_package(roots, class_or_package[0u64..dot].clone()).is_some()

@@ -62,6 +62,16 @@ pub fn PackageMapClient.read_object_param(pm: PackageMapClient, mut r: BitReader
     if owner.is_valid() && !owner.is_default() { .NetworkGuid { v: owner } } else { .Object { v: guid } }
 }
 
+/// An `.Object` parameter that also keeps the name of an object the client has no NetGUID for, as
+/// `.Str`: a map actor is found by it. A component named under its owner still arrives as the owner.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20) FindObject by outer and name
+pub fn PackageMapClient.read_named_object_param(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> RepPropValue fails { NetError } {
+    let _ = pm
+    let (guid, owner, path) = read_object_ref_depth(mut r, buf, 0u32)?
+    if owner.is_valid() && !owner.is_default() { return .NetworkGuid { v: owner } }
+    if guid.is_default() { .Str { v: move path } } else { .Object { v: guid } }
+}
+
 /// A guid for a default component of the actor `outer`: it is dynamic like its owner, but the client
 /// is told its name and finds it on its own copy of the actor.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30) IsNameStableForNetworking
