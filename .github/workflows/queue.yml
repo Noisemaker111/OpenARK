@@ -110,13 +110,6 @@ jobs:
           rustup toolchain install
           cd ~/.queue/OpenARK && bash tools/rust-warm.sh use
       - if: steps.needs.outputs.heavy == 'true'
-        name: Scores already played
-        # A score belongs to one server source and one set of recordings, and its file's name says both: what an earlier run
-        # played is not played again. Kept on a branch, because a run that another run's end starts may save no cache.
-        run: |
-          mkdir -p ~/.local/share/OpenARK-accept/truth/scores
-          if git fetch -q origin score-kept; then git archive FETCH_HEAD | tar -x -C ~/.local/share/OpenARK-accept/truth/scores; fi
-      - if: steps.needs.outputs.heavy == 'true'
         name: Trunk's server and its score
         # Kept on this machine, so the 5 minutes a judged score gets are spent on the change alone.
         # It names what trunk still gets wrong: the only place to read that without the game's files.
@@ -128,12 +121,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BLOOD_TEST_TIMEOUT_MS: "120000"
-      - if: always() && steps.needs.outputs.heavy == 'true'
-        name: Keep the newest scores for the next run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          kept=$HOME/.local/share/OpenARK-accept/truth/scores
-          tree=$(ls -t "$kept" | grep -v '^any-' | grep '\.json$' | head -30 | while read -r f; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "$kept/$f")" "$f"; done | git mktree)
-          commit=$(git -c user.name=queue -c user.email=queue@localhost commit-tree "$tree" -m "Scores already played, kept by the queue")
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -q -f "https://github.com/$GITHUB_REPOSITORY" "$commit:refs/heads/score-kept"
