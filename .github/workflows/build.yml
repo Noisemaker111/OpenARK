@@ -180,6 +180,20 @@ jobs:
           bun tools/app-files.ts stamp $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw 'the version was not set' }
           ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\openark-build" -ReleaseDir "$env:GITHUB_WORKSPACE\app" -Bundle "$env:GITHUB_WORKSPACE\packed\bundle.zip"
+      - name: Prove it where it once broke on players' PCs
+        # The real window: updating from v0.1.20, closing it mid-download or behind the folder picker, starting it twice.
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
+          ./openark-blood-ui/player-check.ps1 -Exe app\OpenARK.exe -Out seen
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: player-check
+          path: seen
+          retention-days: 7
       - name: What it says it is
         shell: bash
         env:

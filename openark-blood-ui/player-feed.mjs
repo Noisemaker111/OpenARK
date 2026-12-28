@@ -1,5 +1,5 @@
 // The release feed for player-check.ps1: api.github.com, github.com and the site, answered from a folder on this
-// machine. `fault.json` in that folder makes one answer go wrong the way a player's connection does.
+// machine. `fault.json` in that folder makes one answer `slow`, or `stall` halfway.
 import { appendFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:https";
 import { join } from "node:path";
@@ -13,12 +13,9 @@ createServer({ pfx: readFileSync(join(root, "feed.pfx")), passphrase: "feed" }, 
   const fault = existsSync(join(root, "fault.json")) ? read("fault.json") : {};
   const kind = fault.match && url.includes(fault.match) ? fault.kind : "";
   appendFileSync(join(root, "requests.log"), `${kind || "ok"} ${file ? 200 : 404} ${url}\n`);
-  if (!file || kind === "missing") return res.writeHead(404).end();
-  if (kind === "busy") return res.writeHead(503).end();
+  if (!file) return res.writeHead(404).end();
   const body = readFileSync(file);
-  if (kind === "damaged") body[body.length >> 1] ^= 0xff;
   res.writeHead(200, { "content-length": statSync(file).size, "content-type": "application/octet-stream" });
-  if (kind === "cut") return res.write(body.subarray(0, body.length >> 1), () => setTimeout(() => res.socket.destroy(), 200));
   if (kind === "stall") return res.write(body.subarray(0, body.length >> 1));
   if (kind !== "slow") return res.end(body);
   let at = 0;

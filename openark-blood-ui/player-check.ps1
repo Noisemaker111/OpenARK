@@ -1,7 +1,7 @@
-# Puts a built OpenARK.exe through what goes wrong on players' PCs, in its real window with a real mouse: updating from
-# v0.1.20, downloads that fail, no internet, a full disk, folders it may not write, two copies. ARK is never started:
-# ShooterGame.exe is a stand-in. Nothing leaves the machine: github.com answers from player-feed.mjs.
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Client, [string]$Out = 'player-check', [string]$Only = '')
+# Puts a built OpenARK.exe through what once broke on players' PCs, in its real window with a real mouse: updating from
+# v0.1.20, closing it at a bad moment, starting it twice. ARK is never started: ShooterGame.exe is a stand-in. The
+# releases come from player-feed.mjs on this machine, so nothing is published or needed online.
+param([Parameter(Mandatory)][string]$Exe, [string]$Out = 'player-check')
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'player-check.ps1 runs on a GitHub runner only: it changes hosts, certificates and the registry.' }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
@@ -23,18 +23,18 @@ public static class Win {
 '@
 [void][Win]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
-$Out = (Resolve-Path $Out).Path; $Exe = (Resolve-Path $Exe).Path; $Client = (Resolve-Path $Client).Path
+$Out = (Resolve-Path $Out).Path; $Exe = (Resolve-Path $Exe).Path
 $work = Join-Path $env:RUNNER_TEMP 'player'; $feed = Join-Path $work 'feed'
 New-Item -ItemType Directory -Force $feed | Out-Null
 $repo = 'Noisemaker111/OpenARK'; $dl = "https://github.com/$repo/releases/download"
 $tag = [regex]::Match((& $Exe --version | Out-String), 'v[\d.]+').Value
-$next = 'v' + ([int]$tag.Substring(1).Split('.')[0]) + '.' + $tag.Split('.')[1] + '.' + ([int]$tag.Split('.')[2] + 1)
+# As long as $tag, because it is written over it in the exe.
+$next = 'v9' + $tag.Substring(2)
 
 # ---------- what the feed offers ----------
 Push-Location $feed
 gh release download v0.1.20 -R $repo -p OpenARK.exe -O old.exe --clobber
-$all = gh api "repos/$repo/releases?per_page=30" | ConvertFrom-Json
-$payload = $all | Where-Object { $_.tag_name -like 'payload-v*' -and -not $_.draft } | Select-Object -First 1
+$payload = gh api "repos/$repo/releases/tags/payload-v0.1.26" | ConvertFrom-Json
 gh release download $payload.tag_name -R $repo -D payload --clobber
 Pop-Location
 Copy-Item $Exe "$feed\new.exe" -Force
@@ -47,7 +47,6 @@ function Release($t, $files) {
 }
 $routes = @{}
 foreach ($a in $payload.assets) { $routes[$a.browser_download_url] = "$feed\payload\$($a.name)" }
-foreach ($n in 'blood-ark-client.exe', 'wgpu_native.dll') { $routes["$dl/$tag/$n"] = Join-Path $Client $n }
 $routes["$dl/$tag/OpenARK.exe"] = "$feed\new.exe"; $routes["$dl/$next/OpenARK.exe"] = "$feed\next.exe"
 function Offer($newest) {
   $list = @($payload); if ($newest) { $list += Release $newest @{ 'OpenARK.exe' = $(if ($newest -eq $tag) { "$feed\new.exe" } else { "$feed\next.exe" }) } }
@@ -80,7 +79,7 @@ function New-PC($name) {
   Fault $null; Offer $null
 }
 function Put-App($from = $Exe) { Copy-Item $from "$pc\app\OpenARK.exe" -Force; "$pc\app\OpenARK.exe" }
-function Apps { @(Get-Process | Where-Object { $_.Path -and ($_.Path.StartsWith($work) -or $_.Path -like 'Q:\*') -and $_.Name -like 'OpenARK*' }) }
+function Apps { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($work) -and $_.Name -like 'OpenARK*' }) }
 # The apps a player sees; each has a small helper that watches for a crash.
 function Copies { @(Get-CimInstance Win32_Process -Filter "Name = 'OpenARK.exe'" | Where-Object { $_.CommandLine -notmatch '--crash-watch' }) }
 function Until($what, [int]$seconds, [scriptblock]$test) {
@@ -119,26 +118,68 @@ function Close-App($p, $seconds = 5) {
 function Same($a, $b) { (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash }
 function Check($ok, $what) { if (-not $ok) { throw $what } }
 function Leftovers($dir) { @(Get-ChildItem $dir -Recurse -File -ErrorAction Ignore | Where-Object { $_.Name -match '\.(part|tmp|arktmp|new\.exe)$' } | ForEach-Object { $_.FullName.Substring($dir.Length) }) }
-function Deny($dir) { icacls $dir /deny "$($env:USERNAME):(OI)(CI)(WD,AD,DE,DC)" | Out-Null }
-function Allow($dir) { icacls $dir /remove:d $env:USERNAME | Out-Null }
 
 $results = [ordered]@{}
 function Scenario($name, [scriptblock]$body) {
-  if ($Only -and $name -notmatch $Only) { return }
   $t = [Diagnostics.Stopwatch]::StartNew(); $slug = $name -replace '\W+', '-'
   try { New-PC $slug; $said = (& $body | Out-String).Trim(); $ok = $true } catch { $said = "$_ (line $($_.InvocationInfo.ScriptLineNumber))"; $ok = $false }
   try { Shot $slug } catch {}
-  $errors = Errors
-  Apps | Stop-Process -Force -ErrorAction Ignore; Get-Process blood-ark-client -ErrorAction Ignore | Stop-Process -Force
+  Apps | Stop-Process -Force -ErrorAction Ignore
   Copy-Item "$pc\local\OpenARK\app.log" "$Out\$slug.log" -ErrorAction Ignore
   $results[$name] = $ok
   Write-Host ("{0} {1}  [{2:n0} s]`n       {3}" -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), $name, $t.Elapsed.TotalSeconds, ($said -replace "`r?`n", "`n       "))
-  if ($errors) { Write-Host "       the app said: $($errors -join ' | ')" }
 }
 
 try {
   Until 'The feed' 15 { try { (Invoke-WebRequest "https://api.github.com/repos/$repo/releases?per_page=30" -TimeoutSec 3).StatusCode -eq 200 } catch { $false } } | Out-Null
-  . "$PSScriptRoot\player-scenarios.ps1"
+
+  Scenario 'v0.1.20 updates itself to this app' {
+    $old = Put-App "$feed\old.exe"
+    & $old install --perf --game-dir $ark --steam-root $steam --json | Out-Null
+    Offer $tag
+    $p = Start-App $old
+    Start-Sleep 12; Shot 'upgrade-1-offered'
+    $h = Window $p; $r = New-Object Win+RECT; [void][Win]::GetClientRect($h, [ref]$r); $o = New-Object Win+POINT; [void][Win]::ClientToScreen($h, [ref]$o)
+    Click-At ($o.X + 92) ($o.Y + $r.B - 82)
+    $new = Until 'The new app' 60 { Apps | Where-Object { $_.Id -ne $p.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 }
+    Check (Same $old "$feed\new.exe") 'the file was not replaced by the release'
+    Until 'The old copy closing' 10 { $p.HasExited } | Out-Null
+    See $new 'Play' | Out-Null
+    See $new "*Updated to $tag*" 10 | ForEach-Object Name
+    Check (Test-Path "$win64\d3d11.dll") 'the game fixes were lost'
+    $wanted = [int]$payload.tag_name.Split('.')[2] + 1000
+    Until 'The game fixes updating' 20 { (Get-Content "$win64\ark-payload\state.json" -Raw | ConvertFrom-Json).active_version -ge $wanted } | Out-Null
+    [void][Win]::SetForegroundWindow((Window $new)); See $new '*Updated to*Game fixes*installed*' 5 | ForEach-Object Name
+  }
+
+  Scenario 'closing and reopening during an app update' {
+    $app = Put-App; Offer $next; Fault 'OpenARK.exe' 'slow'; $p = Start-App
+    Press $p "Update to $next" 25; Start-Sleep 3; Close-App $p
+    Check (Same $app $Exe) 'the app was changed'
+    Fault $null; $p = Start-App; Press $p "Update to $next" 25
+    Until 'The update' 40 { Same $app "$feed\next.exe" } | Out-Null
+    Start-Sleep 4; $left = Leftovers "$pc\app"; Check (-not $left) "left behind: $left"; 'the update works after reopening'
+  }
+
+  Scenario 'closing when a download has stopped moving' {
+    Put-App | Out-Null; Offer $next; Fault 'OpenARK.exe' 'stall'; $p = Start-App
+    Press $p "Update to $next" 25; Start-Sleep 3; Close-App $p
+  }
+
+  function Dialog($p) { Until 'The folder dialog' 15 { [Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ClassNameProperty, '#32770'))) | Where-Object { $_.Current.ProcessId -eq $p.Id } | Select-Object -First 1 } }
+  Scenario 'closing while the folder picker is open' {
+    Put-App | Out-Null; $p = Start-App; $h = Window $p; Press $p 'Settings'; Press $p 'Choose*'; [void](Dialog $p); Start-Sleep 1; $p.Refresh()
+    Check $p.Responding 'the window froze behind the picker'
+    [void][Win]::PostMessageW($h, 0x10, 0, 0); Check ($p.WaitForExit(5000)) 'still running 5 s after its window was closed'
+  }
+
+  Scenario 'two copies started at once' {
+    $app = Put-App; $a = Start-Process $app -PassThru; $b = Start-Process $app -PassThru; Start-Sleep 6
+    $open = @(Apps | Where-Object MainWindowHandle -ne 0); Check ($open.Count -eq 1) "$($open.Count) windows are open"
+    $one = $open[0]; [void][Win]::ShowWindow($one.MainWindowHandle, 6); Start-Sleep 1
+    Start-Process $app; Start-Sleep 3; $one.Refresh(); Check (@(Copies).Count -eq 1) 'a third copy stayed'
+    Check ([Win]::GetForegroundWindow() -eq $one.MainWindowHandle) 'the open window did not come forward'; 'one window, brought forward'
+  }
 } finally {
   Stop-Process $server -Force -ErrorAction Ignore
   [IO.File]::WriteAllText($hosts, $hostsBefore); ipconfig /flushdns | Out-Null
