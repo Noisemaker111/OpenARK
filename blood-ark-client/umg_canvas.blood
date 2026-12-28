@@ -80,8 +80,8 @@ pub fn umg_canvas_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_
 /// The picture of a button's state.
 /// @derived SButton::GetBorder, SCustomButtonWidget::GetBorder (ShooterGame.pdb)
 fn UmgWidgetNode.button_brush(n: UmgWidgetNode, enabled: bool) -> UmgBrush {
-    if !enabled { return n.brush_disabled.clone() }
-    if n.is_pressed || n.is_selected { return n.brush_pressed.clone() }
+    if !enabled && n.undimmed { return n.brush_disabled.clone() }
+    if n.is_down() { return n.brush_pressed.clone() }
     if n.is_hovered { n.brush_hovered.clone() } else { n.brush.clone() }
 }
 

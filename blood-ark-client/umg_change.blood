@@ -93,7 +93,7 @@ pub fn UmgDocument.children_count(doc: UmgDocument, id: u64) -> i32 { doc.nodes[
 /// @derived UPanelWidget::RemoveChildAt, UPanelWidget::RemoveChild (ShooterGame.pdb)
 pub fn UmgDocument.remove_child_at(mut doc: UmgDocument, id: u64, at: u64) -> bool {
     if at >= doc.nodes[id].children.len() { return false }
-    let child = doc.nodes[id].children.remove(at)
+    let child = doc.nodes[id].children.remove(at) catch { std.NotFound => { return false } }
     doc.nodes[child].parent_id = .None
     true
 }
@@ -252,7 +252,114 @@ pub fn UmgDocument.set_fill_color(mut doc: UmgDocument, id: u64, c: UmgColor) { 
 pub fn UmgDocument.slider_value(doc: UmgDocument, id: u64) -> f32 { doc.nodes[id].percent }
 
 /// @derived UWidgetSwitcher::SetActiveWidgetIndex (ShooterGame.pdb)
-pub fn UmgDocument.set_active_child(mut doc: UmgDocument, id: u64, k: i32) { doc.nodes[id].active_widget_index = k }
+pub fn UmgDocument.set_active_child(mut doc: UmgDocument, id: u64, k: i32) {
+    doc.nodes[id].active_widget_index = std.num.clamp(k, 0i32, std.num.max(doc.children_count(id) - 1i32, 0i32))
+}
 
 /// @derived UWidgetSwitcher::GetActiveWidgetIndex (ShooterGame.pdb)
 pub fn UmgDocument.active_child(doc: UmgDocument, id: u64) -> i32 { doc.nodes[id].active_widget_index }
+
+// ---- what it is while it stands ------------------------------------------------------------------------------------------
+
+/// The pictures of a box to tick, by its state: not ticked, ticked, and neither.
+/// @derived ESlateCheckBoxState::Type, FCheckBoxStyle (ShooterGame.pdb)
+pub struct UmgCheck {
+    pub state: u32
+    pub pictures: Vec<UmgBrush>
+}
+
+/// What the player and the game change of an element, beside its look.
+pub struct UmgLive {
+    pub check: UmgCheck
+    /// A button that stays down when it is pressed, and whether it is down.
+    pub toggles: bool
+    pub toggled: bool
+    /// The pad's stick can come to it, and can go from what is in it to another panel.
+    pub highlightable: bool
+    pub leads_out: bool
+    pub is_password: bool
+    pub told_error: bool
+    /// How far a list is scrolled, in its own units.
+    pub scrolled: f32
+}
+
+pub fn UmgLive.plain() -> UmgLive {
+    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32 }
+}
+
+/// @derived UWidget::UWidget, UCustomButtonWidget::SynchronizeProperties (ShooterGame.pdb)
+fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
+    UmgLive {
+        check
+        toggles: props.bool_opt("IsToggleButton") ?? false
+        toggled: props.bool_opt("IsToggledOn") ?? false
+        highlightable: props.bool_opt("Highlightable") ?? true
+        // Only a canvas is asked.
+        leads_out: cls != "CanvasPanel" || (props.bool_opt("bCanNavigateToDifferentPanel") ?? true)
+        is_password: props.bool_opt("IsPassword") ?? false
+        told_error: false
+        scrolled: 0.0f32
+    }
+}
+
+/// Whether a button is drawn pressed: the pointer is on it, or it is one that stays down.
+/// @derived SCustomButtonWidget::GetBorder (ShooterGame.pdb)
+pub fn UmgWidgetNode.is_down(n: UmgWidgetNode) -> bool { n.is_pressed || n.is_selected || n.live.toggles && n.live.toggled }
+
+/// @derived UCustomButtonWidget::SetToggledState (ShooterGame.pdb)
+pub fn UmgDocument.set_toggled(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].live.toggled = yes }
+
+/// @derived UEditableText::SetIsPassword (ShooterGame.pdb)
+pub fn UmgDocument.set_password(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].live.is_password = yes }
+
+/// @derived UEditableTextBox::ClearError, SEditableTextBox::SetError (ShooterGame.pdb)
+pub fn UmgDocument.clear_error(mut doc: UmgDocument, id: u64) { doc.nodes[id].live.told_error = true }
+
+/// @derived UScrollBox::SetScrollOffset (ShooterGame.pdb)
+pub fn UmgDocument.scroll_to(mut doc: UmgDocument, id: u64, y: f32) { doc.nodes[id].live.scrolled = y }
+
+/// @derived UScrollBox::ScrollBy (ShooterGame.pdb)
+pub fn UmgDocument.scroll_by(mut doc: UmgDocument, id: u64, y: f32) { doc.scroll_to(id, std.f32.max(doc.nodes[id].live.scrolled + y, 0.0f32)) }
+
+/// @derived USlider::SetValue (ShooterGame.pdb)
+pub fn UmgDocument.set_slider(mut doc: UmgDocument, id: u64, v: f32) { doc.nodes[id].percent = v }
+
+/// @derived UCheckBox::SetCheckedState, UCheckBox::SetIsChecked (ShooterGame.pdb)
+pub fn UmgDocument.set_checked(mut doc: UmgDocument, id: u64, state: u32) {
+    if state.to_u64() >= doc.nodes[id].live.check.pictures.len() { return }
+    doc.nodes[id].live.check.state = state
+    let picture = doc.nodes[id].live.check.pictures[state.to_u64()].clone()
+    doc.nodes[id].own_size = .Some((picture.image_w, picture.image_h))
+    doc.nodes[id].brush = move picture
+}
+
+/// @derived UBorder::SetHorizontalAlignment (ShooterGame.pdb)
+pub fn UmgDocument.set_inside_h_align(mut doc: UmgDocument, id: u64, a: UmgHAlign) {
+    doc.nodes[id].content_h_align = a
+    if !doc.nodes[id].children.is_empty() { doc.nodes[doc.nodes[id].children[0]].slot.h_align = a }
+}
+
+/// Whether the pad's stick may go from an element to another panel: no canvas around it says no.
+/// @derived UWidget::CanNavigateToDifferentPanelRecursive (ShooterGame.pdb)
+pub fn UmgDocument.may_leave_panel(doc: UmgDocument, id: u64) -> bool {
+    let at = id
+    loop {
+        // ARK asks what is around it, and the element itself only when nothing is.
+        let up = doc.nodes[at].parent_id ?? return doc.nodes[at].live.leads_out
+        if !doc.nodes[up].live.leads_out { return false }
+        at = up
+    }
+}
+
+/// @derived UScrollBox::GetVisibleChildrenCount (ShooterGame.pdb)
+pub fn UmgDocument.scrolled_children(doc: UmgDocument, id: u64) -> u64 {
+    let out = 0u64
+    for i in 0u64..doc.nodes[id].children.len() { if doc.nodes[doc.nodes[id].children[i]].visibility.takes_layout_space() { out += 1u64 } }
+    out
+}
+
+/// How large all that is in a list is, seen or not.
+/// @derived UScrollBox::GetScrollContentSize (ShooterGame.pdb)
+pub fn UmgDocument.scroll_content(doc: UmgDocument, id: u64, p: SlatePaint) -> (f32, f32) {
+    umg_scroll_inside(doc, doc.nodes[id], p.sizes(doc.nodes[id]), 1.0f32)
+}

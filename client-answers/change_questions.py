@@ -16,12 +16,6 @@ from pathlib import Path
 
 import screen_questions as q
 
-try:
-    from ask import family
-except ImportError:
-    def family(_):
-        return lambda f: f
-
 # What each kind of input is asked with, by the letters the compiler writes for it.
 NUMBERS = {"_N": [(0,), (1,)], "M": [(0.0,), (37.5,), (-12.0,), (0.25,)], "H": [(0,), (1,), (2,)],
            "UFVector2D@@": [(0.0, 0.0), (13.5, -7.0), (0.5, 2.0)], "AEBUFVector2D@@": [(0.0, 0.0), (13.5, -7.0), (0.5, 2.0)],
@@ -205,21 +199,121 @@ def cross(kinds):
     return [tuple(v[k % len(v)] for v in lists) for k in range(most)]
 
 
-def questions(ark, rows):
-    """Each function on elements of two screens; `rows` is how many things each screen that ours draws the same has on it."""
-    known, asked = {k: [f for f in v if f[2] or f[3] == "X"] for k, v in KNOWN.items()}, {}
+def places(ark, rows):
+    """Where each function that changes something can be asked, the screens with the fewest things first: `{function: (function,
+    [(screen, element)])}`. `rows` is how many things each screen that ours draws the same has on it. What holds a whole screen is
+    placed by whoever shows it, so it is not asked."""
+    out = {}
     for package in sorted(rows, key=lambda p: (rows[p], p)):
         for element, kind in elements(ark, SCREENS[package]):
+            if element.endswith(f"#{SCREENS[package]['root']}"):
+                continue
             for owner in parents(ark, kind):
-                for f in known.get(owner, ()):
-                    places = asked.setdefault(f[0], (f, []))[1]
-                    if len(places) < 3 and all(p != package for p, *_ in places):
-                        places.append((package, element))
-    return [(*f, *place, inputs) for f, places in asked.values() for place in places for inputs in cross(f[2])]
+                for f in KNOWN.get(owner, ()):
+                    if f[2] or f[3] == "X":
+                        out.setdefault(f[0], (f, []))[1].append((package, element))
+    return out
+
+
+def next_questions(where, tried):
+    """A function is asked on one element after the other until it moved something on two of them, or on none of eight. The next
+    one is on another screen, or where all were, on the one with the fewest things."""
+    jobs = []
+    for name, (f, candidates) in where.items():
+        asked = {}
+        for place, moved in tried.get(name, ()):
+            asked[place] = asked.get(place, False) or moved
+        # What was stopped in the middle of an element goes on there: what is asked already is left out by whoever calls this.
+        if sum(asked.values()) >= 2 or len(asked) >= 8:
+            continue
+        screens = {p for p, _ in asked}
+        left = [c for c in candidates if c not in asked]
+        if left:
+            place = next((c for c in left if c[0] not in screens), left[0])
+            jobs += [(*f, *place, inputs) for inputs in cross(f[2])]
+    return jobs
+
+
+def write(changes, says_file):
+    """answers/changes.tsv. What changes nothing on any screen was not asked, and neither was what always says the same."""
+    import reached
+    objects = json.loads(Path("/var/tmp/stock-answers/screen-objects.json").read_text())
+    before = reached.answers()
+
+    def node(package, element):
+        """The number of the element in its file; of a place, that of the element in it."""
+        at = element.split("#")[1]
+        o = objects[q.file_of(package)]["objects"]
+        return str(o[at]["values"]["Content"]["at"]) if "." in element.split("#")[0] and "Content" in o[at]["values"] else at
+    done, said = {}, {}
+    for job, answer, _ in reached.lines_of(changes):
+        name, _, takes, gives, package, element, inputs = job
+        if "stopped" in answer:
+            continue
+        words = [v for k, v in zip(takes, inputs) if k in WORDS]
+        numbers = [float(x) for k, v in zip(takes, inputs) if k not in WORDS for x in v]
+        rows = [" ".join(map(q.number_text, r)) for r in q.told(answer["drawn"])]
+        subject = " ".join([package, node(package, element)]) + "".join(f"|{w}" for w in words)
+        entry = done.setdefault(name, {"moves": False, "asks": []})
+        moved = rows != before[package]
+        entry["moves"] |= moved
+        entry["asks"].append((subject, numbers, moved, rows))
+        for f, value in answer["after"]:
+            if isinstance(value, list):
+                said.setdefault(f, []).append((" ".join([subject.split("|")[0], name, *map(repr, numbers)]) + "".join(f"|{w}" for w in words), value))
+    for package, all_of_it, _ in reached.lines_of(says_file):
+        for f, _, element, value in all_of_it:
+            if f and isinstance(value, list):
+                said.setdefault(f, []).insert(0, (" ".join([package, node(package, element)]), value))
+    out = []
+    for name, e in sorted(done.items()):
+        if not e["moves"]:
+            print("moves nothing:", name)
+            continue
+        count = max(len(n) for _, n, *_ in e["asks"])
+        # The elements it moved something on, and one it moved nothing on.
+        moved = {s.split("|")[0] for s, _, m, _ in e["asks"] if m}
+        still = [s.split("|")[0] for s, *_ in e["asks"] if s.split("|")[0] not in moved][:1]
+        out.append(f"# {name}\t{' '.join([f'input{k + 1}' for k in range(count)] + ['number'])}\t{q.TOLD}")
+        for subject, numbers, _, rows in e["asks"]:
+            if subject.split("|")[0] not in moved | set(still):
+                continue
+            out += ["\t".join((name, subject, " ".join(map(q.number_text, [*numbers, k])), row)) for k, row in enumerate(rows)]
+    for name, asks in sorted(said.items()):
+        if len({str(v) for _, v in asks}) < 2:
+            print("says one thing:", name, asks[0][1])
+            continue
+        out.append(f"# {name}\tof\t{' '.join(f'said{k + 1}' for k in range(len(asks[0][1])))}")
+        # Every answer there is, each from the first few elements that gave it, and the first hundred of all.
+        times, kept = {}, []
+        for k, (subject, value) in enumerate(asks):
+            times[str(value)] = times.get(str(value), 0) + 1
+            if times[str(value)] <= 5 and len(times) <= 60 or k < 100:
+                kept.append((subject, value))
+        # What a function changed is said by another: asked on one element with two inputs, it says two things.
+        shown, by = [], {}
+        for subject, value in asks:
+            words = subject.split("|")[0].split(" ")
+            if len(words) > 2:
+                by.setdefault(words[2], {}).setdefault(" ".join(words[:2]), []).append((subject, value))
+        for setter, on in sorted(by.items()):
+            for element in [e for e, said_there in on.items() if len({str(v) for _, v in said_there}) > 1][:2]:
+                kept += on[element]
+                shown += [f"%= {name}\t{subject}\t{setter}" for subject, _ in on[element]]
+        # After what changed nothing it only says what it said before.
+        changed = {setter for setter in by if done[setter]["moves"]} | {line.split("\t")[2] for line in shown}
+        kept = [(s, v) for s, v in kept if len(s.split("|")[0].split(" ")) == 2 or s.split("|")[0].split(" ")[2] in changed]
+        out += ["\t".join((name, subject, "0", " ".join(map(q.number_text, value)))) for subject, value in dict((s, v) for s, v in kept).items()]
+        out += shown
+    (q.HERE / "answers/changes.tsv").write_text("\n".join(out) + "\n")
+    print(len(out), "lines")
 
 
 if __name__ == "__main__":
     import reached
+    if sys.argv[1] == "write":
+        write(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit()
     out = Path(sys.argv[1])
     q.PLACED = q.load_placed()
     packages = q.cooked_screens()
@@ -244,11 +338,21 @@ if __name__ == "__main__":
             for r in pool.imap_unordered(all_said, some):
                 print(json.dumps(r), file=f, flush=True)
         sys.exit()
-    jobs = questions(q.ARK, {p: len(told[p]) for p in good if 4 <= len(told[p]) <= 40})
-    jobs = [j for j in jobs if len(sys.argv) < 3 or re.search(sys.argv[2], j[0])]
-    done = {json.dumps(json.loads(line)[0]) for line in out.read_text().splitlines()} if out.exists() else set()
-    jobs = [j for j in jobs if json.dumps(j) not in done]
-    print(len(jobs), "to ask of", len({j[0] for j in jobs}), "functions", flush=True)
-    with multiprocessing.get_context("fork").Pool(2, maxtasksperchild=1) as pool, out.open("a") as f:
-        for r in pool.imap_unordered(one, jobs):
-            print(json.dumps(r), file=f, flush=True)
+    where = places(q.ARK, {p: len(told[p]) for p in good if 4 <= len(told[p]) <= 40})
+    where = {n: w for n, w in where.items() if len(sys.argv) < 3 or re.search(sys.argv[2], n)}
+    done, tried = set(), {}
+
+    def took(job, answer):
+        done.add(json.dumps(job))
+        moved = "stopped" not in answer and [" ".join(map(q.number_text, r)) for r in q.told(answer["drawn"])] != told[job[4]]
+        tried.setdefault(job[0], []).append(((job[4], job[5]), moved))
+    for job, answer, _ in reached.lines_of(out):
+        took(job, answer)
+    with out.open("a") as f:
+        while jobs := [j for j in next_questions(where, tried) if json.dumps(j) not in done]:
+            print(len(jobs), "to ask of", len({j[0] for j in jobs}), "functions", flush=True)
+            with multiprocessing.get_context("fork").Pool(2, maxtasksperchild=1) as pool:
+                for r in pool.imap_unordered(one, jobs):
+                    r = json.loads(json.dumps(r))
+                    print(json.dumps(r), file=f, flush=True)
+                    took(r[0], r[1])
