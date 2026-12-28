@@ -60,6 +60,8 @@ pub fn needs_password_prompt(
 pub struct LaunchConfig {
     pub skip_intro: bool = true
     pub patch_installed: bool = false
+    /// The join came from `OpenARK.exe --join`, not the JOIN button.
+    pub from_cli: bool = false
 }
 
 /// Parsed result from user direct-connect / invite link input:
@@ -348,30 +350,33 @@ pub fn build_openark_game_args(sv: ServerInfo, skip_intro: bool) -> Vec<str> {
     args
 }
 
-/// Builds the JSON payload for `<win64>\openark-join-request.json` (schema 1, matching `ark_contracts::join::JoinRequest`).
+/// The `<win64>\openark-join-request.json` payload: `ark_contracts::join::JoinRequest`, field for field.
+/// `source` must be one of its `JoinSource` values or the game deletes the whole request.
 pub fn build_join_request_json(
     sv: ServerInfo,
     password: Option<str>,
     started_unix_ms: u64,
     join_id: str,
+    from_cli: bool,
 ) -> str {
     let w = std.json.Writer.with_capacity(320u64)
     w.object { mut w =>
         w.field_u64("schema", 1u64)
         w.field_str("join_id", join_id)
-        w.field_str("source", "app_join")
-        w.field_str("server_label", if !sv.map.is_empty() { sv.map } else { sv.name })
+        w.field_str("source", if from_cli { "cli_join" } else { "app_button" })
+        // "ARK Server" is the placeholder for a map no query has told us yet.
+        let map = if sv.map == "ARK Server" { "" } else { sv.map.clone() }
+        w.field_str("server_label", if !map.is_empty() { map.clone() } else if !sv.name.is_empty() { sv.name.clone() } else { "${sv.host}:${sv.game_port}" })
         w.field_str("address", "${sv.host}:${sv.game_port}")
         w.field_u64("query_port", sv.query_port.to_u64())
-        if !sv.map.is_empty() {
-            w.field_str("expected_map", sv.map)
+        if !map.is_empty() {
+            w.field_str("expected_map", map)
         } else {
             w.key("expected_map")
             w.null()
         }
-        match password {
-            .Some(pw) if !pw.is_empty() => w.field_str("password", pw)
-            _ => { w.key("password"); w.null() }
+        if password is .Some(pw) {
+            if !pw.is_empty() { w.field_str("password", pw) }
         }
         w.field_u64("started_unix_ms", started_unix_ms)
     }
@@ -399,7 +404,7 @@ pub fn build_launch_plan(
         let joined_args = std.text.join(game_args, " ")
         let encoded_args = percent_encode_uri(joined_args)
         let uri = "steam://run/${ARK_STEAM_APP_ID}//${encoded_args}"
-        let req_json = build_join_request_json(sv, password, started_unix_ms, join_id)
+        let req_json = build_join_request_json(sv, password, started_unix_ms, join_id, opts.from_cli)
         return LaunchPlan {
             server_name: sv.name.clone()
             host: sv.host.clone()
@@ -646,6 +651,11 @@ pub fn format_launch_plan_json(
     w.finish()
 }
 
+/// Atomically writes `<ark_dir>\ShooterGame\Binaries\Win64\openark-join-request.json`.
+pub fn write_join_request(ark_dir: str, json: str) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file("${ark_dir}\\ShooterGame\\Binaries\\Win64\\${JOIN_REQUEST_FILENAME}", json)
+}
+
 /// Executes a `LaunchPlan` via Win32 `ShellExecuteW` (or returns the redacted URI in `dry_run` mode
 /// without spawning Steam or touching disk).
 pub fn execute_launch_plan(
@@ -667,19 +677,13 @@ pub fn execute_launch_plan(
         }
     }
     if plan.join_request_json is .Some(jjson) {
-        if ark_dir is .Some(adir) {
-            let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
-            let req_path = "${win64}\\${JOIN_REQUEST_FILENAME}"
-            let tmp_path = "${win64}\\.${JOIN_REQUEST_FILENAME}.tmp"
-            let wrote = try {
-                std.sys.Fs.write(tmp_path, std.bytes.of_str(jjson))?
-                true
-            } catch { std.sys.IoError { .. } => false }
-            if wrote {
-                if !win_move_replace(tmp_path, req_path) {
-                    let _ = fs_try_remove(tmp_path)
-                }
-            }
+        let written = match ark_dir {
+            .Some(dir) => write_join_request(dir, jjson)
+            .None => false
+        }
+        // Without the request the game never learns the password: say so instead of joining without it.
+        if !written && plan.uses_password {
+            return .Err("Could not hand the server password to ARK. Check your ARK folder in Settings, then join again.")
         }
     }
     if tiny is .Some(args) {
@@ -703,5 +707,48 @@ pub fn execute_launch_plan(
         .Err("Could not open Steam (${plan.redacted_uri}). Steam/ARK was not detected — install Steam or pick your ARK folder in Settings.")
     } else {
         .Err("Could not open Steam URI (${plan.redacted_uri}). Verify Steam is installed and running.")
+    }
+}
+
+/// ARK's own arguments for a launch without a server.
+pub fn menu_game_args(skip_intro: bool) -> Vec<str> {
+    let args: Vec<str> = ["-NoBattlEye"]
+    if skip_intro { args.push("-nosplash") }
+    args
+}
+
+/// Launches ARK to its main menu: a Tiny Install runs its own `ShooterGame.exe`, else Steam starts it.
+pub fn execute_menu_launch(ark_dir: str, opts: LaunchConfig, dry_run: bool) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let args = menu_game_args(opts.skip_intro)
+    let tiny = match tiny_launch_args(ark_dir, args) {
+        .Ok(t) => t
+        .Err(why) => return .Err(why)
+    }
+    if dry_run {
+        return match tiny {
+            .Some(t) => .Ok("Dry-run launch ready: Tiny Install ${std.text.join(t, " ")}")
+            .None => .Ok("Dry-run launch ready: ${std.text.join(menu_game_args(opts.skip_intro), " ")}")
+        }
+    }
+    if win_process_running("ShooterGame.exe") {
+        return .Err("ARK is already running. Close it before launching again.")
+    }
+    if tiny is .Some(t) {
+        if !win_process_running("steam.exe") {
+            let _ = win_shell_open_uri("steam://open/main")
+            return .Err("Opening Steam. Once you're signed in, press Launch ARK again.")
+        }
+        let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
+        let exe = "${win64}\\ShooterGame.exe"
+        return match win_spawn_process(exe, format_windows_cmdline(exe, t), win64, false) {
+            .Ok(_) => .Ok("Launching your Tiny Install of ARK.")
+            .Err(rc) => .Err("Could not start the Tiny Install's ShooterGame.exe (Windows error ${rc}).")
+        }
+    }
+    let joined = std.text.join(menu_game_args(opts.skip_intro), " ")
+    if win_shell_open_uri("steam://run/${ARK_STEAM_APP_ID}//${percent_encode_uri(joined)}") {
+        .Ok("Launching ARK through Steam.")
+    } else {
+        .Err("Could not open Steam. Verify Steam is installed and running.")
     }
 }
