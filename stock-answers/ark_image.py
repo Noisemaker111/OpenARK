@@ -217,11 +217,11 @@ class Ark:
         self.filled = bytearray(HEAP_SIZE)
         self.objects, self.lasting, self.lasting_kinds = [], [], {}
         self.kept = HEAP + HEAP_SIZE
-        self.registered = 0
+        self.registered, self.watchers = 0, []
         uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
-        uc.hook_add(U.UC_HOOK_MEM_READ, self._read_heap, begin=HEAP, end=HEAP + HEAP_SIZE - 1)
-        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_heap, begin=HEAP, end=HEAP + HEAP_SIZE - 1)
+        self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)
+        self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
         self.initialisers = cached("initialisers", self._initialisers)
@@ -519,6 +519,35 @@ class Ark:
         return struct.unpack("<d", struct.pack("<Q", self.uc.reg_read(XMM[k]) & (2**64 - 1)))[0]
 
     # ---- watching reads ----------------------------------------------------------------------------------------------
+
+    def _watch_memory(self, kind, handler, begin, end):
+        """What `hook_add` does, without the two calls it puts around each of ours: ARK touches this memory tens of millions
+        of times, and those calls took most of the time."""
+        import ctypes
+        from unicorn.unicorn_py3 import unicorn as inside
+        uc, filled = self.uc, self.filled
+        reads = kind == U.UC_HOOK_MEM_READ
+
+        def touched(_, access, address, size, value, key):
+            try:
+                if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
+                    return
+                # Nothing was here when the call began, so there is nothing to note.
+                if not reads and address >= self.began:
+                    filled[address - HEAP:address - HEAP + size] = b"\1" * size
+                    return
+                handler(uc, access, address, size, value, None)
+            except BaseException as e:  # noqa: BLE001 - raised by `emu_start` once the emulator has stopped
+                if uc._hook_exception is None:
+                    uc._hook_exception = e
+                uc.emu_stop()
+
+        # The emulator keeps only the address of this, so it has to live as long as the emulator does.
+        kept = inside.HOOK_MEM_ACCESS_CFUNC(touched)
+        self.watchers.append(kept)
+        status = inside.uclib.uc_hook_add(uc._uch, ctypes.byref(ctypes.c_size_t()), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
+        if status != U.UC_ERR_OK:
+            raise U.UcError(status)
 
     def _read_global(self, uc, access, address, size, value, _):
         at = address - self.unset_from
