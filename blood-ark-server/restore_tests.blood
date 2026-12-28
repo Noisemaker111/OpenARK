@@ -1,0 +1,191 @@
+/// `ark restore`: a creature carried out of a made-up save, whole, and what is refused instead.
+namespace blood_ark_server
+
+/// A save under construction whose names are added as they are used.
+priv struct MadeSave {
+    save: ArkSave
+    index: Map<str, i32>
+}
+
+priv fn MadeSave.new() -> MadeSave {
+    let s = build_synthetic_save(0u64)
+    s.names = Vec.new<ArkStr>()
+    MadeSave { save: move s, index: Map.new<str, i32>() }
+}
+
+priv fn MadeSave.name(mut m: MadeSave, s: str) -> NameRef {
+    if m.index.lookup(s) is .Some(i) { return NameRef { index: i, instance: 0i32 } }
+    m.save.names.push(ArkStr.from_str(s))
+    let i = m.save.names.len().to_i32()
+    m.index.insert(s.clone(), i)
+    NameRef { index: i, instance: 0i32 }
+}
+
+priv fn MadeSave.prop(mut m: MadeSave, name: str, ty: str, index: i32, tag: PropertyTag, value: Vec<u8>) -> SaveProperty {
+    SaveProperty { name: m.name(name), ty: m.name(ty), size: value.len().to_i32(), index, tag, value: value.clone() }
+}
+
+priv fn double_bytes(v: f64) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u64_le(v.to_bits())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn link_bytes(count_first: bool, targets: Vec<i32>) -> Vec<u8> {
+    let b = std.bytes.Bytes.with_capacity(16u64)
+    if count_first { b.push_u32_le(targets.len().to_u32()) }
+    for i in 0..targets.len() {
+        b.push_u32_le(0u32)
+        b.push_u32_le(targets[i].to_u32())
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn MadeSave.object(mut m: MadeSave, class_name: str, names: Vec<str>, item: bool, actor: bool, props: Vec<SaveProperty>) {
+    let refs = Vec.new<NameRef>()
+    for i in 0..names.len() { refs.push(m.name(names[i])) }
+    let extra = Vec.new<u8>()
+    for i in 0..(if actor { 8u64 } else { 4u64 }) { extra.push(if i == 4u64 { 1u8 } else { 0u8 }) }
+    m.save.objects.push(SaveObject {
+        guid: Guid.zero(),
+        class_name: m.name(class_name),
+        is_item: if item { 1i32 } else { 0i32 },
+        names: move refs,
+        from_data_file: 0i32,
+        data_file_index: 0i32,
+        location: if actor { .Some(ActorTransform { x: 1.0f32, y: 2.0f32, z: 3.0f32, pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 }) } else { .None },
+        properties_offset: 0i32,
+        trailing: 0i32,
+        properties: props.clone(),
+        extra: move extra,
+    })
+}
+
+/// A stranger, then "Biscuit" with a status and an inventory component, a worn saddle and berries, and
+/// a follow link to the stranger. `clock` is the name of Biscuit's one saved time.
+priv fn made_biscuit(clock: str) -> MadeSave {
+    let m = MadeSave.new()
+    let none = m.name("None")
+    let objects = m.name("ObjectProperty")
+    let kind = m.name("ItemNetID")
+    m.object("Rex_Character_BP_C", ["Rex_9"].to_vec(), false, true, [m.prop("DinoID1", "UInt32Property", 0i32, .None, make_u32_bytes(1u32))].to_vec())
+    m.object("Ptero_Character_BP_C", ["Ptero_6"].to_vec(), false, true, [
+        m.prop("TamedName", "StrProperty", 0i32, .None, make_fstring_bytes("Biscuit")),
+        m.prop("bIsFemale", "BoolProperty", 0i32, .Bool { value: 1u8 }, Vec.new<u8>()),
+        m.prop("ColorSetIndices", "ByteProperty", 3i32, .Byte { enum_name: none }, [14u8].to_vec()),
+        m.prop("DinoID1", "UInt32Property", 0i32, .None, make_u32_bytes(339964870u32)),
+        m.prop("DinoID2", "UInt32Property", 0i32, .None, make_u32_bytes(327224776u32)),
+        m.prop(clock, "DoubleProperty", 0i32, .None, double_bytes(263289.25)),
+        m.prop("MyCharacterStatusComponent", "ObjectProperty", 0i32, .None, link_bytes(false, [2i32].to_vec())),
+        m.prop("MyInventoryComponent", "ObjectProperty", 0i32, .None, link_bytes(false, [3i32].to_vec())),
+        m.prop("TargetingTeam", "IntProperty", 0i32, .None, make_i32_bytes(1000000001i32)),
+        m.prop("FollowTarget", "ObjectProperty", 0i32, .None, link_bytes(false, [0i32].to_vec())),
+    ].to_vec())
+    m.object("Status_C", ["Status_1", "Ptero_6"].to_vec(), false, false, [
+        m.prop("BaseCharacterLevel", "IntProperty", 0i32, .None, make_i32_bytes(169i32)),
+        m.prop("CurrentStatusValues", "FloatProperty", 4i32, .None, make_f32_bytes(4657.0f32)),
+    ].to_vec())
+    m.object("Inventory_C", ["Inv_0", "Ptero_6"].to_vec(), false, false, [
+        m.prop("InventoryItems", "ArrayProperty", 0i32, .Array { elem_type: objects }, link_bytes(true, [4i32].to_vec())),
+        m.prop("EquippedItems", "ArrayProperty", 0i32, .Array { elem_type: objects }, link_bytes(true, [5i32].to_vec())),
+    ].to_vec())
+    m.object("Berry_C", ["Berry_C_3"].to_vec(), true, false, [m.prop("ItemQuantity", "IntProperty", 0i32, .None, make_i32_bytes(40i32))].to_vec())
+    let id = [
+        m.prop("ItemID1", "UInt32Property", 0i32, .None, make_u32_bytes(713001152u32)),
+        m.prop("ItemID2", "UInt32Property", 0i32, .None, make_u32_bytes(607619136u32)),
+    ].to_vec()
+    let fields = encode_struct_array([id].to_vec(), none)
+    m.object("Saddle_C", ["Saddle_C_8"].to_vec(), true, false, [
+        m.prop("ItemId", "StructProperty", 0i32, .Struct { struct_name: kind }, fields.slice(4u64, fields.len())),
+        m.prop("OwnerInventory", "ObjectProperty", 0i32, .None, link_bytes(false, [3i32].to_vec())),
+    ].to_vec())
+    m
+}
+
+priv fn holds(data: Vec<u8>, want: Vec<u8>) -> bool { std.bytes.find(data.view_of(), 0u64, data.len(), want.view_of()) < data.len() }
+
+priv fn tagged(name: str, ty: str, sub: str, index: u32, value: Vec<u8>) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    write_ark_str_le(mut b, ArkStr.from_str(name))
+    write_ark_str_le(mut b, ArkStr.from_str(ty))
+    b.push_u32_le(value.len().to_u32())
+    b.push_u32_le(index)
+    if !sub.is_empty() { write_ark_str_le(mut b, ArkStr.from_str(sub)) }
+    b.push_bytes(value.view_of())
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv fn why_not(m: MadeSave, root: u64) -> str {
+    try {
+        let _ = restore_record(m.save, root, 7u32)?
+        ""
+    } catch { SaveError { detail } => detail }
+}
+
+test "a creature leaves the save with its components, inventory and worn saddle, links renumbered" {
+    let m = made_biscuit("TamedAtTime")
+    let sheet = find_creatures(m.save, "biscuit")
+    assert sheet.len() == 1u64
+    assert sheet[0].object == 1u64 && sheet[0].level == 169i64 && sheet[0].female && sheet[0].food == 4657.0f32
+    assert find_creatures(m.save, "339964870:327224776").len() == 1u64
+    assert find_creatures(m.save, "339964870:1").is_empty()
+
+    let r = restore_record(m.save, 1u64, 1_500_000_000u32)?
+    assert r.components == 2u64 && r.items == 2u64
+    assert r.name == "Ptero_6" && r.class_name == "Ptero_Character_BP_C"
+    assert std.bytes.load_u32_le(r.bytes.view_of(), 0u64) == 5u32
+    // In the save the inventory is object 3 and the items 4 and 5; in the record they follow the creature.
+    assert holds(r.bytes, tagged("InventoryItems", "ArrayProperty", "ObjectProperty", 0u32, link_bytes(true, [3i32].to_vec())))
+    assert holds(r.bytes, tagged("EquippedItems", "ArrayProperty", "ObjectProperty", 0u32, link_bytes(true, [4i32].to_vec())))
+    assert holds(r.bytes, tagged("OwnerInventory", "ObjectProperty", "", 0u32, link_bytes(false, [2i32].to_vec())))
+    assert holds(r.bytes, tagged("ItemID1", "UInt32Property", "", 0u32, make_u32_bytes(713001152u32)))
+    assert holds(r.bytes, tagged("ColorSetIndices", "ByteProperty", "None", 3u32, [14u8].to_vec()))
+    assert holds(r.bytes, make_fstring_bytes("Saddle_C_1500000001"))
+    assert !holds(r.bytes, make_fstring_bytes("Saddle_C_8"))
+    // The one saved time is pointed at, so the map can move it to its own clock.
+    assert r.clocks.len() == 1u64
+    assert std.f64.from_bits(std.bytes.load_u64_le(r.bytes.view_of(), r.clocks[0])) == 263289.25
+    // The stranger stays behind, and that is said.
+    assert r.severed.len() == 1u64 && r.severed[0] == "FollowTarget -> Rex_9"
+}
+
+test "what cannot be carried whole is refused by name" {
+    let unknown = why_not(made_biscuit("SomeNewTime"), 1u64)
+    assert unknown.contains("SomeNewTime")
+
+    let odd = made_biscuit("TamedAtTime")
+    let ty = odd.name("MapProperty")
+    odd.save.objects[5].properties[0].ty = ty
+    assert why_not(odd, 1u64).contains("ItemId: unknown property type MapProperty")
+
+    let tail = made_biscuit("TamedAtTime")
+    tail.save.objects[3].extra.push(9u8)
+    assert why_not(tail, 1u64).contains("Inv_0: 5 unknown bytes")
+
+    let built = made_biscuit("TamedAtTime")
+    let saddle = built.prop("SaddleDino", "ObjectProperty", 0i32, .None, link_bytes(false, [1i32].to_vec()))
+    built.object("Foundation_C", ["Foundation_1"].to_vec(), false, true, [saddle].to_vec())
+    assert why_not(built, 1u64).contains("carries buildings")
+}
+
+test "a creature kept in a cryopod or book is found, another one is not" {
+    let r = restore_record(made_biscuit("TamedAtTime").save, 1u64, 7u32)?
+    let pod = std.bytes.Bytes.new()
+    pod.push_str("something before")
+    pod.push_bytes(r.bytes.view_of())
+    assert holds_stored_copy(pod.view_of(), 339964870u32, 327224776u32)
+    assert !holds_stored_copy(pod.view_of(), 339964870u32, 5u32)
+    assert !holds_stored_copy(pod.view_of(), 5u32, 327224776u32)
+}
+
+test "the request is a heading of plain lines, then the record" {
+    let m = made_biscuit("TamedAtTime")
+    let r = restore_record(m.save, 1u64, 7u32)?
+    let q = restore_request("1-2-3", find_creatures(m.save, "Biscuit")[0], 1500.5f32, r)
+    let head = std.bytes.find(q.view_of(), 0u64, q.len(), std.bytes.of_str("\n\n").view_of())
+    let text = std.text.from_utf8(q.slice(0u64, head))?
+    assert text.starts_with("restore 1\nid 1-2-3\nkind creature\n")
+    assert text.contains("\ncreature 339964870 327224776\nteam 1000000001\nsaved_at_bits ${1500.5f32.to_bits()}\nclocks ${r.clocks[0]}\n")
+    assert text.ends_with("\nlength ${r.bytes.len()}")
+    assert q.slice(head + 2u64, q.len()) == r.bytes
+}

@@ -10,6 +10,7 @@ import {
   buildAndStageBloodPanel,
   builtinModSyncScript,
   discoverBuiltinMods,
+  installRestoreTool,
   panelInstallScript,
   panelUploadScript,
   parseBuiltinModSync,
@@ -139,6 +140,37 @@ describe("Blood openark-panel build and upload", () => {
         }),
       ).rejects.toThrow(/not a Linux ELF executable/);
       expect(nonElfSshCalled).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("ark-restore install", () => {
+  test("goes to /srv/ark/bin in one move, and a failed upload is an error", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "restore-build-test-"));
+    const elf = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.from("restore")]);
+    const sha = createHash("sha256").update(elf).digest("hex");
+    const run = (stdout: string, calls: string[] = []) =>
+      installRestoreTool({
+        repoRoot: tmp,
+        label: () => "unit",
+        runBloodT3: async (args) => {
+          expect(args[0]).toBe(".");
+          expect(args).toContain("blood_ark_restore.main");
+          writeFileSync(args[args.indexOf("--pull") + 1]!.slice("build/ark-restore:".length), elf);
+          return { code: 0, log: "ok" };
+        },
+        runSsh: async (cmd) => {
+          calls.push(cmd);
+          return { status: 0, stdout, stderr: "" };
+        },
+      });
+    try {
+      const calls: string[] = [];
+      expect((await run(`${sha}  /srv/ark/bin/ark-restore\n`, calls)).sha256).toBe(sha);
+      expect(calls).toEqual([panelUploadScript("/srv/ark/bin/ark-restore")]);
+      await expect(run("no space left")).rejects.toThrow(/not installed: no space left/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

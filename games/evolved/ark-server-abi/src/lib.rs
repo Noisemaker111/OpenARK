@@ -23,6 +23,7 @@ pub mod physx_bitmaps;
 pub mod prefetch;
 pub mod reflect_call;
 pub mod removal;
+pub mod saved_object;
 pub mod sockets;
 pub mod steam;
 pub mod structures;

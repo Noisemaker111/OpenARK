@@ -142,6 +142,7 @@ priv fn process_rows(mut t: Vec<CmdSpec>) {
     t.push(row("gate state", "view", "work", "staging passes, blocked hashes, known-good builds and circuit breakers as JSON (`ark gate` prints it as text)", []))
     t.push(row("gate", "own", "process", "staging passes, blocked hashes and the live-change log (status, log [N], unblock <sha256>, reset-breaker <map>)", [rest_args()]))
     t.push(row("vigil", "own", "process", "Vigil read-only anti-cheat CLI (status, players, inspect, label, watch...)", [rest_args()]))
+    t.push(row("restore creature", "own", "process", "a lost creature back beside its owner exactly as a save holds it, the map not rolled back (a name or id; [map]; --from <save>; --list only looks)", [arg("positional", "name", "the creature's name, or its id from --list"), rest_args()]))
     t.push(row("save-census", "own", "process", "what a world save holds; with two saves, every class whose count differs", [rest_args()]))
 }
 

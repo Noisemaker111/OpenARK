@@ -13,6 +13,7 @@
 //   install  keep the running binaries as /srv/ark/releases/{openark-panel,ark,arkswarm}.prev, atomic mv
 //            into /srv/ark/bin, `systemctl restart ark-panel`, wait for /api/auth/info and verify
 //            MainPID's /proc/$PID/exe matches the new `openark-panel`; on failure roll back all three
+//   restore  `ark-restore` (the program behind `ark restore`) into /srv/ark/bin when its sources changed; nothing restarts
 //   mods     sync declared built-in mod files (`BUILTIN_MODS_JSON` in `blood/panel/builtin_mods.blood`)
 //            atomically into /srv/ark/server/ShooterGame/Content/Mods/ if missing or changed
 //   reload   running maps that show older files of those mods take the new ones in place, players on
@@ -27,12 +28,13 @@ import { builtinModDirs, checkBuiltinCookedMods, parseManifest } from "../../../
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { packDeltaFiles, REPO, shQuote, sshRun, type SshResult } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
-import { PANEL_BLOOD_INPUTS, panelRustInputs } from "../../../tools/ship-inputs.ts";
+import { PANEL_BLOOD_INPUTS, panelRustInputs, RESTORE_BLOOD_INPUTS } from "../../../tools/ship-inputs.ts";
 import { buildGateTools, liveWorkspace } from "./live.ts";
 import { changedFiles, panelCommit, readLiveBuild } from "./live-build.ts";
 import { reloadMods, staleMods } from "./mod-reload.ts";
 
 export const PANEL_BIN_NAME = "openark-panel";
+export const RESTORE_BIN = "/srv/ark/bin/ark-restore";
 export const REMOTE_MODS_ROOT = "/srv/ark/server/ShooterGame/Content/Mods";
 const BLOOD_PANEL_REL = "blood";
 const BLOOD_PANEL_ENTRY = "openark_panel.main";
@@ -171,18 +173,22 @@ export function panelUploadScript(remotePath: string): string {
 
 /** `blood-t3` argv that builds the Linux `openark-panel` binary on compute and pulls it to `localOutPath`. */
 export function bloodPanelBuildArgs(localOutPath: string): string[] {
+  return bloodBuildArgs(BLOOD_PANEL_REL, BLOOD_PANEL_ENTRY, PANEL_BIN_NAME, localOutPath);
+}
+
+function bloodBuildArgs(workspace: string, entry: string, name: string, localOutPath: string): string[] {
   return [
-    BLOOD_PANEL_REL,
+    workspace,
     "--pull",
-    `build/${PANEL_BIN_NAME}:${localOutPath}`,
+    `build/${name}:${localOutPath}`,
     "--",
     "build",
-    BLOOD_PANEL_ENTRY,
+    entry,
     "--release",
     "--target",
     BLOOD_PANEL_TARGET,
     "-o",
-    `build/${PANEL_BIN_NAME}`,
+    `build/${name}`,
   ];
 }
 
@@ -238,16 +244,7 @@ export async function buildAndStageBloodPanel(deps: BloodPanelBuildDeps = {}): P
   mkdirSync(tmpDir, { recursive: true });
   const t0 = performance.now();
   try {
-    const { code, log } = await runBloodT3(bloodPanelBuildArgs(localOut), repoRoot);
-    if (code !== 0 || !existsSync(localOut)) {
-      const tail = log.trim().split(/\r?\n/).slice(-30).join("\n");
-      throw new Error(`blood-t3 ${BLOOD_PANEL_REL} build failed (exit ${code}):\n${tail}`);
-    }
-    const bytes = readFileSync(localOut);
-    if (bytes.length < 4 || bytes[0] !== 0x7f || bytes[1] !== 0x45 || bytes[2] !== 0x4c || bytes[3] !== 0x46) {
-      throw new Error(`built ${PANEL_BIN_NAME} is not a Linux ELF executable (${bytes.length} bytes)`);
-    }
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const { bytes, sha256 } = await builtProgram(runBloodT3, bloodPanelBuildArgs(localOut), localOut, repoRoot);
     const remotePath = `${liveWorkspace().ws}/live/panel-${sha256.slice(0, 12)}/${PANEL_BIN_NAME}`;
     const probe = await runSsh(`test -x ${shQuote(remotePath)} && sha256sum ${shQuote(remotePath)} 2>/dev/null || true`, { capture: true });
     const existingSha = String(probe.stdout).match(/([0-9a-f]{64})/)?.[1] ?? "";
@@ -261,6 +258,38 @@ export async function buildAndStageBloodPanel(deps: BloodPanelBuildDeps = {}): P
     }
     const ms = Math.round(performance.now() - t0);
     return { panelBin: remotePath, sha256, sizeBytes: bytes.length, ms };
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Runs one `blood-t3` build and returns the Linux program it pulled to `localOut`. */
+async function builtProgram(runBloodT3: RunBloodT3, args: string[], localOut: string, repoRoot: string): Promise<{ bytes: Buffer; sha256: string }> {
+  const { code, log } = await runBloodT3(args, repoRoot);
+  if (code !== 0 || !existsSync(localOut)) {
+    const tail = log.trim().split(/\r?\n/).slice(-30).join("\n");
+    throw new Error(`blood-t3 ${args[0]} build failed (exit ${code}):\n${tail}`);
+  }
+  const bytes = readFileSync(localOut);
+  if (bytes.length < 4 || bytes[0] !== 0x7f || bytes[1] !== 0x45 || bytes[2] !== 0x4c || bytes[3] !== 0x46) {
+    throw new Error(`built ${localOut.split(/[\\/]/).pop()} is not a Linux ELF executable (${bytes.length} bytes)`);
+  }
+  return { bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
+/** Builds `ark-restore` and puts it on the host in one move. It runs only when asked, so nothing restarts. */
+export async function installRestoreTool(deps: BloodPanelBuildDeps = {}): Promise<{ sha256: string; sizeBytes: number }> {
+  const repoRoot = deps.repoRoot ?? join(REPO, "..");
+  const label = deps.label?.() ?? `${process.pid}-${Date.now().toString(36)}`;
+  const tmpDir = resolve(repoRoot, "target", "vps-restore-build", label);
+  const localOut = join(tmpDir, "ark-restore");
+  mkdirSync(tmpDir, { recursive: true });
+  try {
+    const args = bloodBuildArgs(".", "blood_ark_restore.main", "ark-restore", localOut);
+    const { bytes, sha256 } = await builtProgram(deps.runBloodT3 ?? spawnBloodT3, args, localOut, repoRoot);
+    const up = await (deps.runSsh ?? sshRun)(panelUploadScript(RESTORE_BIN), { input: bytes, capture: true });
+    if (up.status !== 0 || !String(up.stdout).includes(sha256)) throw new Error(`${RESTORE_BIN} was not installed: ${String(up.stderr || up.stdout).trim()}`);
+    return { sha256, sizeBytes: bytes.length };
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -549,6 +578,16 @@ export async function cmdPanel(args: string[]) {
       }
       say(`panel ${res.state}: ${res.state === "rolled-back" ? `new openark-panel ${short(res.newHash)} failed its health check; ${short(res.oldHash)} restored` : "install failed"}\n${res.detail}`);
       process.exit(1);
+    }
+
+    const hasRestore = (await sshRun(`test -x ${RESTORE_BIN}`, { capture: true })).status === 0;
+    if (hasRestore && (await unchanged(RESTORE_BLOOD_INPUTS))) {
+      say(`ark-restore: skipped, sources unchanged since the live ${builtFrom}`);
+    } else if (dryRun) {
+      say(`ark-restore dry run: would build and install ${RESTORE_BIN}`);
+    } else {
+      const tool = await installRestoreTool();
+      say(`ark-restore installed: ${tool.sha256.slice(0, 12)}, ${(tool.sizeBytes / 1_048_576).toFixed(2)} MiB`);
     }
 
     await syncBuiltinMods(dryRun, say, undefined, undefined, builtins);
