@@ -1,0 +1,60 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe ADayCycleManager::AdjustStructureItemInsulation_Implementation
+pub fn ADayCycleManager.adjust_structure_item_insulation_implementation(this: ADayCycleManager, arg0: u64, arg1: u64, arg2: u32, arg3: f32) -> f32 {
+    arg3
+}
+
+/// @derived ShooterGame.exe ADayCycleManager::BPAdjustTemperature_Implementation
+pub fn ADayCycleManager.bp_adjust_temperature_implementation(this: ADayCycleManager, arg0: f32, arg1: u64, arg2: FVector, arg3: u64) -> f32 {
+    arg0
+}
+
+/// @derived ShooterGame.exe ADayCycleManager::BPOverrideGameStateMatineePlayRate_Implementation
+pub fn ADayCycleManager.bp_override_game_state_matinee_play_rate_implementation(this: ADayCycleManager, arg0: u64, arg1: f32) -> f32 {
+    arg1
+}
+
+/// @derived ShooterGame.exe ADayCycleManager::IsDaytime
+pub fn ADayCycleManager.is_daytime(this: ADayCycleManager) -> bool {
+    (!(this.current_time <= (this.day_time_start / this.day_time_length_multiplier)) && (this.current_time < (this.day_time_end * this.day_time_length_multiplier)))
+}
+
+/// @derived ShooterGame.exe ADayCycleManager::IsRainingAtLocation_Implementation
+pub fn ADayCycleManager.is_raining_at_location_implementation(this: ADayCycleManager, arg0: FVector) -> bool {
+    this.b_is_raining
+}
+
+/// @derived ShooterGame.exe FCullObjectsForShadowCS<1>::GetTypeSize
+pub fn FCullObjectsForShadowCS_1.get_type_size(this: FCullObjectsForShadowCS_1) -> u32 {
+    280u32
+}
+
+/// @derived ShooterGame.exe FShader::GetAllocatedSize
+pub fn FShader.get_allocated_size(this: FShader, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 24))},${"${this.uniform_buffer_parameters_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 8))},${"${this.uniform_buffer_parameter_structs_room}"},${"${8u64}"})")
+    ((this.uniform_buffer_parameter_structs_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(((this.uniform_buffer_parameters_room.to_u32() & 0x1fffffffu32) << 3u32))
+}
+
+/// @derived ShooterGame.exe FShader::GetTypeSize
+pub fn FShader.get_type_size(this: FShader) -> u32 {
+    176u32
+}
+
+/// @derived ShooterGame.exe FTrueSkyPlugin::GetActiveSequence
+pub fn FTrueSkyPlugin.get_active_sequence(this: FTrueSkyPlugin) -> u64 {
+    ark_place(3, 21)
+}
+
+/// @derived ShooterGame.exe FTrueSkyPlugin::SetCloudShadowRenderTarget
+pub fn FTrueSkyPlugin.set_cloud_shadow_render_target(mut this: FTrueSkyPlugin, arg0: u64) {
+    this.cloud_shadow_render_target = arg0
+}
+
+/// @derived ShooterGame.exe FTrueSkyPlugin::SetRenderingEnabled
+pub fn FTrueSkyPlugin.set_rendering_enabled(mut this: FTrueSkyPlugin, arg0: bool) {
+    this.rendering_enabled = arg0
+}

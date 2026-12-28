@@ -1,0 +1,347 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "reading".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FArchive::HasExtraDataArchives" => {
+            let this = FArchive { extra_data_archives_myfirst: f.thing(["this.ExtraDataArchives._Myfirst"]), extra_data_archives_mylast: f.thing(["this.ExtraDataArchives._Mylast"]) }
+            let given = FArchive.has_extra_data_archives(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchiveFileWriterDummy::Serialize" => {
+            let this = FArchiveFileWriterDummy { pos: f.number(["this.Pos"]).to_i64() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i64()
+            FArchiveFileWriterDummy.serialize(mut this, arg0, arg1)
+            f.put(["this.Pos"], "${this.pos}")
+            f.give("-")
+        }
+        "FConfigCacheIni::AreFileOperationsDisabled" => {
+            let this = FConfigCacheIni { b_are_file_operations_disabled: f.bool(["this.bAreFileOperationsDisabled"]) }
+            let given = FConfigCacheIni.are_file_operations_disabled(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FProjectManager::IsRestartRequired" => {
+            let this = FProjectManager { b_restart_required: f.bool(["this.bRestartRequired"]) }
+            let given = FProjectManager.is_restart_required(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<2,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<4,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<6,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSection<FRuntimeMeshVertex<8,1,1>_>::GetVertexType" => {
+            let this = FRuntimeMeshSection_FRuntimeMeshVertex_8_1_1 {  }
+            let given = FRuntimeMeshSection_FRuntimeMeshVertex_8_1_1.get_vertex_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FRuntimeMeshSectionInternal<1,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_1_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_1_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<1,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_1_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_1_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<2,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_2_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_2_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<2,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_2_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_2_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<3,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_3_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_3_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<3,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_3_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_3_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<4,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_4_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_4_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<4,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_4_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_4_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<5,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_5_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_5_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<5,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_5_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_5_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<6,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_6_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_6_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<6,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_6_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_6_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<7,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_7_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_7_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<7,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_7_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_7_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<8,0>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_8_0 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_8_0.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionInternal<8,1>::GetInternalVertexComponents" => {
+            let this = FRuntimeMeshSectionInternal_8_1 {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            FRuntimeMeshSectionInternal_8_1.get_internal_vertex_components(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], if arg1 { "T" } else { "F" })
+            f.give("-")
+        }
+        "FRuntimeMeshSectionProxy<FRuntimeMeshVertex<1,1,1>,1>::ShouldRender" => {
+            let this = FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1 { b_is_visible: f.bool(["this.bIsVisible"]), vertex_buffer_vertex_count: f.number(["this.VertexBuffer.VertexCount"]).to_i32(), index_buffer_index_count: f.number(["this.IndexBuffer.IndexCount"]).to_i32() }
+            let given = FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1.should_render(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRuntimeMeshSectionProxy<FRuntimeMeshVertex<1,1,1>,1>::WantsToRenderInStaticPath" => {
+            let this = FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1 { update_frequency: f.number(["this.UpdateFrequency"]).to_u8() }
+            let given = FRuntimeMeshSectionProxy_FRuntimeMeshVertex_1_1_1_1.wants_to_render_in_static_path(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSignedArchiveReader::CalculateChunkSize" => {
+            let this = FSignedArchiveReader { signature_size: f.number(["this.SignatureSize"]).to_i64(), chunk_count: f.number(["this.ChunkCount"]).to_i32(), size_on_disk: f.number(["this.SizeOnDisk"]).to_i64() }
+            let arg0 = f.number(["arg0"]).to_i64()
+            let given = FSignedArchiveReader.calculate_chunk_size(this, arg0)
+            f.give("${given}")
+        }
+        "FStreamingTexture::CalcPriority" => {
+            let this = FStreamingTexture { resident_mips: f.number(["this.ResidentMips"]).to_i32(), wanted_mips: f.number(["this.WantedMips"]).to_i32(), lod_group: f.number(["this.LODGroup"]).to_u32(), last_render_time: f.f64(["this.LastRenderTime"]), b_force_fully_load: f.bool(["this.bForceFullyLoad"]), b_uses_dynamic_heuristics: f.bool(["this.bUsesDynamicHeuristics"]) }
+            let given = FStreamingTexture.calc_priority(this)
+            f.give(f.heard.f32(given))
+        }
+        "FUniqueNetIdSteam::IsValid" => {
+            let this = FUniqueNetIdSteam { unique_id_as_uint64: f.number(["this.UniqueIdAsUint64"]) }
+            let given = FUniqueNetIdSteam.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FUniqueNetIdSteamOrEOS::GetBytes" => {
+            let this = FUniqueNetIdSteamOrEOS {  }
+            let given = FUniqueNetIdSteamOrEOS.get_bytes(this)
+            f.give(f.heard.thing(given))
+        }
+        "FUniqueNetIdSteamOrEOS::IsStadia" => {
+            let this = FUniqueNetIdSteamOrEOS { b_is_stadia: f.bool(["this.bIsStadia"]) }
+            let given = FUniqueNetIdSteamOrEOS.is_stadia(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FWindowsApplication::IsMouseAttached" => {
+            let this = FWindowsApplication { b_is_mouse_attached: f.bool(["this.bIsMouseAttached"]) }
+            let given = FWindowsApplication.is_mouse_attached(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UFont::GetDistanceFieldScreenSpaceScalar" => {
+            let this = UFont { font_data_object: f.thing(["this.FontData.Object"]) }
+            let given = UFont.get_distance_field_screen_space_scalar(this)
+            f.give(f.heard.f32(given))
+        }
+        "UFont::GetFontScalingFactor" => {
+            let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
+            let given = UFont.get_font_scaling_factor(this)
+            f.give(f.heard.f32(given))
+        }
+        "UFont::GetKerning" => {
+            let this = UFont { font_data_object: f.thing(["this.FontData.Object"]) }
+            let arg0 = f.number(["arg0"]).to_u16()
+            let arg1 = f.number(["arg1"]).to_u16()
+            let arg2 = FSlateFontKey {  }
+            let given = UFont.get_kerning(this, arg0, arg1, arg2)
+            f.give("${given}")
+        }
+        "UFont::SetFontScalingFactor" => {
+            let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
+            let arg0 = f.f32(["arg0"])
+            UFont.set_font_scaling_factor(mut this, arg0)
+            f.put(["this.ScalingFactor"], f.heard.f32(this.scaling_factor))
+            f.give("-")
+        }
+        "ULevelStreaming::GetLoadedLevel" => {
+            let this = ULevelStreaming { loaded_level: f.thing(["this.LoadedLevel"]) }
+            let given = ULevelStreaming.get_loaded_level(this)
+            f.give(f.heard.thing(given))
+        }
+        "ULevelStreamingKismet::ShouldBeLoaded" => {
+            let this = ULevelStreamingKismet { b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
+            let arg0 = FVector {  }
+            let given = ULevelStreamingKismet.should_be_loaded(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ULevelStreamingKismet::ShouldBeVisible" => {
+            let this = ULevelStreamingKismet { b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
+            let arg0 = FVector {  }
+            let given = ULevelStreamingKismet.should_be_visible(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStructProperty::UseBinaryOrNativeSerialization" => {
+            let this = UStructProperty {  }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_is_saving: f.bool(["arg0.ArIsSaving"]), ar_want_binary_property_serialization: f.bool(["arg0.ArWantBinaryPropertySerialization"]) }
+            let this_struct = UScriptStruct { struct_flags: f.number(["this.Struct.StructFlags"]).to_u32() }
+            let given = UStructProperty.use_binary_or_native_serialization(this, arg0, this_struct)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
