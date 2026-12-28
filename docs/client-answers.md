@@ -230,6 +230,13 @@ each object's starting fields and clocks, and checks each for writes after dispa
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
+Pass `--components` on either side to run the actual constructors of actor components.
+For a placed actor, the allocation, class, owner and layout must agree before a part gets
+a name. A reference such as `@part2;` always points to the same component in that frame.
+The frame supplies its class and the fields ARK used. The Blood interpreter binds the class
+before resolving pointers, then compares the component's writes alongside the actor's.
+Numbers are local to the actor and its construction order. A class default gets no placed parts.
+
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
