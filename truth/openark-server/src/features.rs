@@ -1213,6 +1213,21 @@ pub fn whole(v: &WireValue) -> String {
     }
 }
 
+/// What tells a player that their shot has struck. It comes when the shot has flown there, which is no answer to what they pressed by then.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::PlayHitMarkerCharacter, PlayHitMarkerStructure, PlayHitMarkerStructureAlly
+const STRIKES: [&str; 3] = ["PlayHitMarkerCharacter", "PlayHitMarkerStructure", "PlayHitMarkerStructureAlly"];
+
+/// When a call counts as said. A creature stands nearer in one recording than in the next, so a shot strikes before the trigger is let go
+/// or after: either way it counts with the release of that shot.
+fn counts_at(v: &View, t: u64, call: &str) -> u64 {
+    if !STRIKES.contains(&call) { return t }
+    let Some(shot) = v.requests.iter().rposition(|(at, n)| *at <= t && n == "ServerFireProjectile") else { return t };
+    // Another pull of the trigger before it struck: a blow of its own, for all anyone can tell.
+    let after = &v.requests[shot + 1..];
+    if after.iter().any(|(at, n)| *at <= t && n == "ServerStartFire") { return t }
+    after.iter().find(|(_, n)| ["ServerStopFire", "ServerStartFire", "ServerFireProjectile"].contains(&n.as_str())).filter(|(_, n)| n == "ServerStopFire").map_or(t, |(at, _)| *at)
+}
+
 /// The calls that answer the `nth` time the player made `request`; None when it was never made.
 fn replies<'a>(v: &'a View, polls: &BTreeSet<String>, request: &str, nth: usize) -> Option<Vec<Reply<'a>>> {
     let acts: Vec<&(u64, String)> = v.requests.iter().filter(|(_, n)| is_action(n) && !polls.contains(n)).collect();
@@ -1221,7 +1236,7 @@ fn replies<'a>(v: &'a View, polls: &BTreeSet<String>, request: &str, nth: usize)
     let next = (at + 1..acts.len()).find(|k| acts[*k].0 > acts[k - 1].0 + BURST_MS);
     let from = acts[first].0.saturating_sub(EARLY_MS);
     let until = next.map_or(u64::MAX, |k| acts[k].0 - EARLY_MS).min(acts[next.map_or(acts.len(), |k| k) - 1].0 + REPLY_MS);
-    Some(v.calls.iter().filter(|(t, ..)| *t >= from && *t < until).map(|(_, _, n, a)| (n, a)).collect())
+    Some(v.calls.iter().filter(|(t, _, n, _)| (from..until).contains(&counts_at(v, *t, n))).map(|(_, _, n, a)| (n, a)).collect())
 }
 
 /// What the player's game asks over and over while a screen is open. One answer now and then serves them all, so they are
@@ -1526,5 +1541,25 @@ mod tests {
         assert!(ours(&stock, 800, 200_000).is_some(), "longer, and twice as often");
         stock.walks(&[1_000, 2_000]);
         assert!(ours(&stock, 400, 200_000).is_some(), "stock's was gone too soon to tell");
+    }
+    #[test]
+    fn a_shot_that_strikes_counts_with_its_release_however_long_it_flew() {
+        let marks = |at: &[u64], request: &str, asked: &[(u64, &str)]| {
+            let v = View {
+                requests: asked.iter().map(|(t, n)| (*t, n.to_string())).collect(),
+                calls: at.iter().map(|t| (*t, String::new(), "PlayHitMarkerCharacter".to_string(), Vec::new())).collect(),
+                ..View::default()
+            };
+            replies(&v, &BTreeSet::new(), request, 0).unwrap().len()
+        };
+        let shot = [(1000, "ServerStartFire"), (1000, "ServerFireProjectile"), (1166, "ServerStopFire"), (1366, "ServerStartReload")];
+        for flown in [1020, 1160, 1290, 2000] {
+            assert_eq!((marks(&[flown], "ServerFireProjectile", &shot), marks(&[flown], "ServerStopFire", &shot), marks(&[flown], "ServerStartReload", &shot)), (0, 1, 0), "{flown}");
+        }
+        assert_eq!(marks(&[1020, 1290], "ServerStopFire", &shot), 2, "one too many is still seen");
+        let blow = [(1000, "ServerStartFire"), (1500, "ServerStopFire")];
+        assert_eq!(marks(&[1020], "ServerStartFire", &blow), 1, "a fist does not fly");
+        let again = [(1000, "ServerFireProjectile"), (1100, "ServerStopFire"), (2000, "ServerStartFire"), (2600, "ServerStopFire")];
+        assert_eq!(marks(&[2050], "ServerStartFire", &again), 1, "nor does the next blow belong to the last shot");
     }
 }
