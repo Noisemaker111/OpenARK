@@ -35,6 +35,7 @@ class World:
         # A dedicated server shows no game and plays no sound.
         a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
         a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "bUseSound", 0)
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
@@ -45,6 +46,8 @@ class World:
         for kind in ("Float", "Int", "Bool", "String"):
             a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
         a.set_global("GIsOfficialServer", b"\0")
+        # What the game mode's start reads when no settings line names another.
+        a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
         # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
         self.world = a.alloc(a.layouts.size("UWorld"), "UWorld")
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
