@@ -33,6 +33,62 @@ fn too_deep_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: Collis
     surface - bottom > deepest
 }
 
+/// What a controller says of prey in water, out of it, or far above and below.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) NaturalMaxDepthZ, bTotallyIgnoreWaterTargets, bWaterDinoAllowUnsubmergedTargets, DieIfLeftWaterTargetingRequiresFreeDepth, MaxFlyingTargetDeltaZ
+@derive(Copy, Eq, Show)
+pub struct WaterTargets {
+    /// A wild one leaves whatever is higher than this; 0 for no limit.
+    pub highest: f32
+    pub ignores_swimmers: bool
+    /// A swimmer that takes prey out of the water too.
+    pub takes_dry: bool
+    /// It takes prey in water only where the water is this deep; 0 for any.
+    pub free_depth: f32
+    /// How far above or below a swimming or flying prey may be; 0 for any distance.
+    pub fly_delta: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310)
+pub fn WaterTargets.native() -> WaterTargets { WaterTargets { highest: 0.0f32, ignores_swimmers: false, takes_dry: false, free_depth: 0.0f32, fly_delta: 0.0f32 } }
+
+/// Where a prey is as these rules see it. `depth` is the water from its surface to the bottom under the prey, none when the
+/// prey is not in water.
+pub struct PreyPlace {
+    pub z: f32
+    pub depth: Option<f32>
+    pub swims_or_flies: bool
+    pub above: f32
+}
+
+/// Whether the rules leave this prey alone. Whoever the creature is already angry at is let off all but the height limit.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) GetAggroDesirability
+@budget(max_heap_allocs: 0)
+pub fn WaterTargets.leaves(w: WaterTargets, wild: bool, angry: bool, prey: PreyPlace) -> bool {
+    if prey.swims_or_flies && w.fly_delta > 0.0f32 && std.f32.abs(prey.above) > w.fly_delta { return true }
+    if angry { return false }
+    if wild && w.highest != 0.0f32 && prey.z > w.highest { return true }
+    let .Some(depth) = prey.depth else { return false }
+    w.ignores_swimmers || w.free_depth > 0.0f32 && depth < w.free_depth
+}
+
+/// `WaterTargets.leaves` asked of the world: the bottom is looked for down to twice the depth the creature needs.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) LineTraceSingle below the target
+fn water_refuses(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
+    let w = gp.ai[i].water
+    if w == WaterTargets.native() { return false }
+    let at = middle_of(actors, gp, shapes, j)
+    let depth = match collision.water_z_at(at.x, at.y, at.z) {
+        .Some(surface) => if at.z > surface { .None } else {
+            let below = Vec3.new(0.0f32, 0.0f32, -2.0f32 * w.free_depth)
+            let bottom = match collision.raycast(at, below, 1.0f32) { .Some(hit) => hit.impact_point.z, .None => at.z + below.z }
+            .Some(surface - bottom)
+        }
+        .None => .None
+    }
+    let prey = PreyPlace { z: at.z, depth, swims_or_flies: actors.mode[j] == MODE_SWIMMING || actors.mode[j] == MODE_FLYING, above: at.z - middle_of(actors, gp, shapes, i).z }
+    w.leaves(gp.is_tamed[i] == 0u8, gp.aggro[i].of(j.to_i32()) > 0.0f32, prey)
+}
+
 /// What a creature's Blueprint and its controller's say about choosing and being chosen.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @derive(Copy, Eq, Show)
@@ -151,7 +207,7 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     let marks = if gp.ai[i].cooked { gp.ai[i].traits.marks } else { 0u8 }
     if actors.kind[j] != KIND_PLAYER && ((marks & TRAIT_ONLY_PLAYERS) != 0u8 || (gp.is_tamed[j] == 0u8 && (marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)) { return -1.0f32 }
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-    if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
+    if !gp.ai[i].water.takes_dry && (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
     if gp.aggro[i].of(j.to_i32()) < 0.0f32 { return -1.0f32 }
     // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): grounded wild dinos do not aggro flying dinos out of reach
@@ -235,7 +291,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                 let near_y = actors.py[j] - my_y
                 if std.f32.abs(near_y) > range { continue }
                 let desire = prey_desire(actors, gp, i, j)
-                if desire > best_desire && !too_deep_for(actors, gp, collision, shapes, i, j) && in_sight(actors, gp, collision, shapes, i, j) {
+                if desire > best_desire && !water_refuses(actors, gp, collision, shapes, i, j) && !too_deep_for(actors, gp, collision, shapes, i, j) && in_sight(actors, gp, collision, shapes, i, j) {
                     best_desire = desire
                     best_pi = j.to_i32()
                 }

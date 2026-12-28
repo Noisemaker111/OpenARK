@@ -37,6 +37,7 @@ pub struct DinoAi {
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    pub water: WaterTargets
     /// `FleeFromAttackCoolDownTime`: once it has run from being hurt it fights for this long before it runs again.
     pub flee_rest: f32
     pub fear: FearRules
@@ -126,6 +127,7 @@ pub fn DinoAi.unread() -> DinoAi {
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        water: WaterTargets.native(),
         flee_rest: 60.0f32,
         fear: FearRules.native(),
         flee_health: 0.0f32,
@@ -332,6 +334,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
         flee_rest: chain_f32(controller, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
+        water: read_water_targets(roots, chain_object(body, "AIControllerClass"), controller),
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
@@ -376,6 +379,17 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
     })
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0); cooked AIController Blueprints
+priv fn read_water_targets(roots: ArkMapRoots, brain: str, controller: Vec<ChainLink>) -> WaterTargets needs { std.sys.Fs } {
+    WaterTargets {
+        highest: chain_f32(controller, "NaturalMaxDepthZ", 0i32, 0.0f32),
+        ignores_swimmers: read_cooked_class_bool(roots, brain.clone(), "bTotallyIgnoreWaterTargets") ?? false,
+        takes_dry: read_cooked_class_bool(roots, brain.clone(), "bWaterDinoAllowUnsubmergedTargets") ?? false,
+        free_depth: chain_f32(controller, "DieIfLeftWaterTargetingRequiresFreeDepth", 0i32, 0.0f32),
+        fly_delta: chain_f32(controller, "MaxFlyingTargetDeltaZ", 0i32, 0.0f32),
+    }
 }
 
 /// What the controller of `dino` says of anger, and the family `dino` is of.
