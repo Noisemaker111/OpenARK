@@ -1,6 +1,8 @@
 # OpenARK client: 749 of 811 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`19991acdc`](https://github.com/Noisemaker111/OpenARK/commit/19991acdc89d320895c17a921d7595bd75502276), 2026-12-28 08:32 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+# OpenARK client: 1249 of 1653 recorded features match
+
+Written by the merge queue from the locked scorer's own output at [`19991acdc`](https://github.com/Noisemaker111/OpenARK/commit/19991acdc89d320895c17a921d7595bd75502276), 2026-12-28 09:43 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -13,4 +15,3 @@ Written by the merge queue from the locked scorer's own output at [`19991acdc`](
 | shows | 102 of 113 |
 | state | 435 of 478 |
 | walks | 11 of 15 |
-| OpenARK client | 415 of 861 |
