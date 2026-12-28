@@ -51,7 +51,9 @@ The frame... column carries a length and pairs of bytes, low byte first, through
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
 reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
-including this and any hidden return buffer. Pointer values name objects and offsets. Fields come from the PDB, and
+including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
+takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
+remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
 the constructor or the program's identity constant supplies initial values where available. Each input starts with the
 previous call's writes undone. Blood only
 receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
