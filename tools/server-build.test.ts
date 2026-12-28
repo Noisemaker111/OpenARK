@@ -36,6 +36,7 @@ describe("a build for the server", () => {
     expect(of(["ark-render/crates/ark-render/generated/rhi.rs"]).client).toBe(true);
     expect(of(["ark-render/tools/mod/spell-book/dist/999000095.mod"])).toEqual({ any: true, server: false, panel: false, client: false });
     expect(of(["openark-blood-ui/main.blood"])).toEqual({ any: true, server: false, panel: false, client: false });
+    expect(of(["ark-render/maps-art/TheIsland_relief.jpg"])).toEqual({ any: true, server: false, panel: false, client: false });
     expect(of([], true)).toEqual({ any: true, server: false, panel: false, client: false });
   });
 

@@ -3,6 +3,7 @@
 //! ARK UI conflict gating, live `FriendEspTracker` wiring, and hot-swap cleanup.
 
 pub mod atlas;
+mod known_notes;
 pub mod coords;
 pub mod heat;
 pub mod protocol;
@@ -617,6 +618,7 @@ struct MapRuntime {
     last_loader_update_state: i32,
     tames: TameRoster,
     death_state: DeathWaypointState,
+    known_notes: known_notes::KnownNotes,
     beds: Vec<MapBedPin>,
     beds_assembler: MapBedsAssembler,
     has_server_beds: bool,
@@ -660,6 +662,7 @@ impl Default for MapRuntime {
             last_loader_update_state: crate::host::UPDATE_IDLE,
             tames: TameRoster::default(),
             death_state: DeathWaypointState::default(),
+            known_notes: Default::default(),
             beds: Vec::new(),
             beds_assembler: MapBedsAssembler::default(),
             has_server_beds: false,
@@ -1577,18 +1580,6 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
                 UiAction::PersistLocalData => persist = true,
                 UiAction::QueueWorldPing(pos) => crate::pings::queue_world_ping(pos),
                 UiAction::CloseFullMap => close_full_map_runtime(&mut rt),
-                UiAction::ToggleInteractive => {
-                    rt.ui.interactive = !rt.ui.interactive;
-                    if !rt.ui.interactive {
-                        let was_inspect = rt.ui.inspect.open;
-                        rt.ui.close_all_modals();
-                        if was_inspect {
-                            rt.preview_3d.cleanup();
-                        }
-                    } else if let Some(pos) = seed_cursor_from_os(rt.last_clip) {
-                        rt.ui.cursor = pos;
-                    }
-                }
                 UiAction::DismissDeathWaypoint(id) => {
                     if rt.death_state.dismiss_id(&id) {
                         rt.outbox.push_back(format!("death_wp_clear {id}"));
@@ -1721,8 +1712,10 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         beds,
         esp,
         preview_3d,
+        known_notes,
         ..
     } = &mut *rt;
+    known_notes.refresh(&atlas, ui.notes_showing(&cfg), now);
     let inspect_rt_res = if ui.inspect.open {
         unsafe { tick_inspect_3d_preview(pc, &snap, preview_3d, &ui.inspect, dt_s) }
     } else {
@@ -1734,6 +1727,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         server_policy: esp.server_policy(),
         is_admin,
         inspect_rt_res,
+        known_notes: &known_notes.have,
         force_map_tile_tex: None,
     };
     ui.draw_to_list(
