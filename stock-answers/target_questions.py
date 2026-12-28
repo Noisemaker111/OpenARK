@@ -66,6 +66,7 @@ def targets(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         hunter = Body(w, ground, DINO, package)
         if a.get(hunter.who, DINO, "bIsWaterDino"):
             raise Unanswered("a swimmer: no water is laid yet")
@@ -74,8 +75,9 @@ def targets(w, rows):
         stands(hunter, 0.0)
         nearby.clear()
         nearby.add(hunter, package)
-        mark = a.mark()
+        fresh = a.between_questions(start, as_they_were)
         for name, away in TARGETS:
+            fresh()
             if name == "itself":
                 target = Body(w, ground, DINO, package)
                 target.package = package
@@ -95,7 +97,6 @@ def targets(w, rows):
                      *(a.get(brain, CONTROLLER, f) for f in REACH), *map(float, marks)]
             rows.add(DESIRE, package, [name, *asked], [a.call(DESIRE, brain, target.who, returns="float")])
             nearby.bodies.pop()
-            a.release(mark)
 
     rows.each(w.creatures(), one)
 
@@ -130,6 +131,7 @@ def find_target(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         hunter = Body(w, ground, DINO, package)
         if a.get(hunter.who, DINO, "bIsWaterDino"):
             raise Unanswered("a swimmer: no water is laid yet")
@@ -139,8 +141,9 @@ def find_target(w, rows):
         hunter.put(0.0, 0.0, 0.0)
         far = a.get(brain, CONTROLLER, "NaturalTargetingRange")
         gates = [float(a.get(brain, CONTROLLER, g)) for g in GATES] + [float(a.get(hunter.who, DINO, g)) for g in ("bIsBigDino", "bIsFlyerDino")]
-        mark = a.mark()
+        fresh = a.between_questions(start, as_they_were)
         for scene in SCENES:
+            fresh()
             nearby.clear()
             nearby.add(hunter, package)
             asked, around = [*gates], []
@@ -154,7 +157,6 @@ def find_target(w, rows):
             asked += ["nobody", 0.0, 0.0, 0.0, -1.0] * (2 - len(scene))
             found = a.call(FIND, brain, 1)
             rows.add(FIND, package, asked, [float(1 + [b.who for b in around].index(found) if found else 0)])
-            a.release(mark)
 
     rows.each(w.creatures(), one)
 
