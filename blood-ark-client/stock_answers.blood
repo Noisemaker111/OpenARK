@@ -1,6 +1,6 @@
 /// Compares this client with what ARK's own functions answered (`client-answers/answers/*.tsv`, written by
 /// `bash tools/client-answers.sh ask`): the same question to the Blood function that does that job, number by number.
-/// To compare another ARK function, add it to `answer_like_ark`.
+/// To compare another ARK function, add it to `answer_like_ark`, or to the file of its subject (`stock_answers_detail.blood`).
 namespace blood_ark_client
 
 /// How the numbers of one ARK function compare.
@@ -40,16 +40,23 @@ priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
 priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
-    if function == "ComputeLODForMeshes" { return .Some([level_like_ark(n)]) }
-    if function == "FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced" {
-        // Ours goes by the metres to the middle of the patch; a square of land is a metre.
-        let x = n[0] - n[2] * 0.5f32
-        let y = n[1] - n[2] * 0.5f32
-        let (_, every) = select_terrain_lod_stride(std.f32.sqrt(x * x + y * y))
-        // Level 0 is every point of the land, 1 every second, 2 every fourth.
-        let level = 0u64
-        while every > (1u64 << level) { level += 1u64 }
-        return .Some([level.to_f64().to_f32()])
+    if function == "FAnimationRuntime::TickBlendWeight" {
+        let (weight, left) = tick_blend_weight(n[0], n[1], n[2], n[3])
+        return .Some([weight, left])
+    }
+    if function == "FAnimNode_StateMachine::GetStateWeight" {
+        let graph = AnimStates { current: n[1].to_u64() }
+        for k in 0u64..3u64 {
+            let at = 2u64 + k * 3u64
+            if n[at] >= 0.0f32 { graph.fades.push(AnimFade { from: n[at].to_u64(), to: n[at + 1u64].to_u64(), whole_s: 1.0f32, alpha: n[at + 2u64] }) }
+        }
+        return .Some([graph.weight(n[0].to_u64())])
+    }
+    if function == "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange" {
+        let x = std.f32.tan(n[2] * 0.008726646f32)
+        let y = x * n[4] / n[3]
+        let (depth, radius) = gc_split_ball(n[0], n[1], x * x + y * y)
+        return .Some([depth, radius])
     }
     if function == "FRotator::Vector" {
         let c = Camera.from_ue_pose(0.0f32, 0.0f32, 0.0f32, 0.0f32, n[1], n[0], 90.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1920u32, 1080u32, 1000.0f32)
@@ -101,6 +108,8 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
         return .Some([z.adjust(n[0])])
     }
     if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
+    // A subject of its own has a file of its own: `.None` from one asks the next.
+    if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
     sky_like_ark(function, tables, n)
 }
 
@@ -127,27 +136,6 @@ priv fn curve_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FInterpCurve<float>::Eval" { return .Some([eval_curve_f32(scene.view_of(), n[0]) ?? return .None]) }
     if function == "FRichCurve::Eval" { return .Some([eval_rich_curve(rich.view_of(), n[0]) ?? return .None]) }
     .None
-}
-
-/// The level of detail we draw a rock at that has `n[7]` of them, each with enough in it to be drawn.
-priv fn level_like_ark(n: Vec<f32>) -> f32 {
-    let lods = Vec.new<StaticMeshLod>()
-    for _ in 0..n[7].to_u64() {
-        lods.push(StaticMeshLod {
-            global_strip_flags: 0u8, class_strip_flags: 0u8, max_deviation: 0.0f32, num_tex_coords: 1u32, full_precision_uvs: false,
-            has_vertex_colors: false, is_32bit_indices: false, uv_stream: (0u64, 0u64),
-            sections: [StaticMeshSection {
-                material_index: 0i32, first_index: 0u32, num_triangles: 30u32, min_vertex_index: 0u32, max_vertex_index: 0u32, enable_collision: true, cast_shadow: true,
-            }],
-            vertices: [StaticMeshVertex {
-                px: 0.0f32, py: 0.0f32, pz: 0.0f32, nx: 0.0f32, ny: 0.0f32, nz: 1.0f32, tx: 1.0f32, ty: 0.0f32, tz: 0.0f32, tangent_sign: 1.0f32,
-                u: 0.0f32, v: 0.0f32, r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32,
-            }],
-            indices: Vec.filled(90u64, 0u32),
-        })
-    }
-    let none: Vec<bool> = [false]
-    select_prop_cluster_lod(lods.view_of(), none.view_of(), std.f32.sqrt(n[1] * n[1] + n[2] * n[2]) / 100.0f32, false).to_f64().to_f32()
 }
 
 /// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
