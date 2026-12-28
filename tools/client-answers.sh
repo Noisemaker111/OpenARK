@@ -31,7 +31,7 @@ if [ "${1:-}" = ask ]; then
     cabextract -q -d "$placing/files" "$placing/cabs/Feb2010_X3DAudio_x64.cab" 2>/dev/null
   fi
   [[ " ${*:-effects} " != *" effects "* ]] || bash tools/effect-files.sh
-  [[ " ${*:-poses} " != *" poses "* ]] || bash tools/pose-files.sh
+  [[ ! " ${*:-poses} " =~ " "(poses|slots)" " ]] || bash tools/pose-files.sh
   # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
   voices=$HOME/.cache/openark/vorbis
   if [[ " ${*:-recordings} " == *" recordings "* ]]; then
@@ -50,7 +50,7 @@ mkdir -p "$out"
 # With the effects among the questions ours is built to be fast.
 how=--dev
 if [[ "UParticleSystemComponent::TickComponent" == *"${1:-}"* ]]; then how=--release && bash tools/effect-files.sh; fi
-if [[ "UAnimSequence::GetAnimationPose" == *"${1:-}"* ]]; then bash tools/pose-files.sh; fi
+if [[ "UAnimSequence::GetAnimationPose UAnimInstance::SlotEvaluatePose" == *"${1:-}"* ]]; then bash tools/pose-files.sh; fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
 blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
