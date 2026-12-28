@@ -796,6 +796,7 @@ priv fn drop_skeletal_lod(sk: DecodedSkeletalMesh) -> StaticMeshLod {
     StaticMeshLod {
         global_strip_flags: 0u8, class_strip_flags: 0u8, max_deviation: 0.0f32, num_tex_coords: 1u32,
         full_precision_uvs: sk.full_precision_uvs, has_vertex_colors: false, is_32bit_indices: true,
+ uv_stream: (0u64, 0u64),
         sections, vertices, indices: sk.indices.clone(),
     }
 }
@@ -965,6 +966,7 @@ priv fn drop_transform_lod(lod: StaticMeshLod, tf: UeAffineTransform) -> StaticM
         max_deviation: lod.max_deviation, num_tex_coords: lod.num_tex_coords,
         full_precision_uvs: lod.full_precision_uvs, has_vertex_colors: lod.has_vertex_colors,
         is_32bit_indices: lod.is_32bit_indices, sections: lod.sections.clone(), vertices, indices,
+        uv_stream: (0u64, 0u64),
     }
 }
 
@@ -1004,16 +1006,33 @@ priv fn upload_drop_model(
     norm: str,
     mut slot: u32,
 ) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
+    let (ax, ay, az, bx, by, _) = drop_bounds(m)
+    upload_model_about(m, content_root, math.Vec3.new((ax + bx) * 0.5f32, (ay + by) * 0.5f32, az), px, py, pz, scale, yaw_rad, max_tex, diff, norm, mut slot)
+}
+
+/// `upload_drop_model` with `pivot`, a point of the model's own space, put on `(px, py, pz)`.
+/// @derived UPrimitiveComponent::CreateSceneProxy (ShooterGame.pdb)
+priv fn upload_model_about(
+    m: DropModel,
+    content_root: str,
+    pivot: math.Vec3,
+    px: f32,
+    py: f32,
+    pz: f32,
+    scale: f32,
+    yaw_rad: f32,
+    max_tex: u64,
+    diff: str,
+    norm: str,
+    mut slot: u32,
+) -> Result<(), str> needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
     let c = drop_content(content_root)
     for i in 0..m.warnings.len() { write_line("drop_warning: ${m.warnings[i]}") }
-    let (ax, ay, az, bx, by, _) = drop_bounds(m)
-    let cx = (ax + bx) * 0.5f32
-    let cy = (ay + by) * 0.5f32
     for p in 0..m.parts.len() {
         let tf = m.parts[p].tf
         let shifted = UeAffineTransform {
             xx: tf.xx, xy: tf.xy, xz: tf.xz, yx: tf.yx, yy: tf.yy, yz: tf.yz, zx: tf.zx, zy: tf.zy, zz: tf.zz,
-            tx: tf.tx - cx, ty: tf.ty - cy, tz: tf.tz - az,
+            tx: tf.tx - pivot.x, ty: tf.ty - pivot.y, tz: tf.tz - pivot.z,
         }
         let lod = drop_transform_lod(m.parts[p].lod, shifted)
         for s in 0..lod.sections.len() {

@@ -51,8 +51,8 @@ fn ArkServer.held_weapon(mut srv: ArkServer, kind: u16) -> Option<u64> needs { s
         if srv.held.weapons[i].kind == kind { return .Some(i) }
     }
     let roots = srv.dino_registry.roots.clone()
-    if roots.content_root.is_empty() || !item_spec(kind).equippable { return .None }
-    let package = read_cooked_class_reference(roots.clone(), item_spec(kind).blueprint_path, "WeaponTemplate")
+    if roots.content_root.is_empty() || (kind <= MAX_ITEM_KIND && !item_spec(kind).equippable) { return .None }
+    let package = read_cooked_class_reference(roots.clone(), srv.item_guids.class_path_of(kind), "WeaponTemplate")
     let native = if package.is_empty() { "" } else { native_class_of(roots.clone(), package.clone()) }
     let views = Vec.new<str>()
     if native == GPS_NATIVE {

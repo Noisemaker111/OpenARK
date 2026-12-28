@@ -103,7 +103,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if ai >= srv.inventories.len() { return }
             if srv.toggle_worn_armor(pi, ai, item_id) { return }
             let .Some(slot) = srv.inventories[ai].find_by_id(item_id) else { return }
-            if !item_spec(srv.inventories[ai].items[slot].kind).equippable { return }
+            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) { return }
             srv.start_weapon_switch(pi)
             let _ = srv.inventories[ai].equip_item(item_id)
         }
@@ -121,8 +121,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
-                let sp = item_spec(it.kind)
-                if sp.equippable {
+                if srv.goes_in_hand(it.kind) {
                     // Only a weapon the survivor carries comes to hand.
                     if target_ai != ai { return }
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
@@ -458,7 +457,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                         .Denied { .. } => .None
                     }
                 } else {
-                    let pt = resolve_island_spawn_point(spawn_point_id, spawn_region_index, srv.collision)
+                    let pt = srv.start_point(spawn_point_id, spawn_region_index)
                     .Some((pt, 0.0f32))
                 }
                 if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }

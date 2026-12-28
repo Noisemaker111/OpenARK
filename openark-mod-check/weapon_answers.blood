@@ -1,0 +1,399 @@
+/// What the game does with weapons: taking one in hand, loading, shooting, changing what it shoots, and what an arrow
+/// does where it lands. Each is the stock function it names; what only a Blueprint decides is said to be unknown.
+///
+/// How hard a blow lands (armour, where it hit) is the game's own affair: here an arrow does what is written on it.
+namespace openark_mod_check
+
+/// EWeaponState::Type
+priv const IDLE: u32 = 0
+priv const FIRING: u32 = 1
+priv const RELOADING: u32 = 2
+priv const EQUIPPING: u32 = 3
+
+/// Something the game has set a timer for.
+pub struct Later { pub at: f64, pub what: str, pub who: u64 }
+
+/// What the game remembers of a weapon or an arrow in values it has no name for.
+@derive(Copy)
+pub struct Remembered { pub last_shot: f64 = -1000.0, pub empty_shots: i64 = 0, pub burst_at: f64 = 0.0, pub hit_ground: bool = false, pub hit_first: u64 = 0, pub hit_second: u64 = 0 }
+
+priv fn Game.remembered(g: Game, who: u64) -> Remembered { g.memory.lookup(who) ?? Remembered {} }
+
+/// CurrentState and LastFireTime have no names; they lie just before CurrentAmmo.
+priv fn Game.state_at(g: Game, weapon: u64) -> u64 needs { std.Unsafe } { if g.slot(g.class_of(weapon), "CurrentAmmo") is .Some(s) { weapon + s.at - 0x10 } else { weapon } }
+priv fn Game.state_of(g: Game, weapon: u64) -> u32 needs { std.Unsafe } { get32(g.state_at(weapon)) }
+
+/// bIsEquipped, bWantsToFire, bWantsToAltFire, bPendingReload and bPendingEquip have no names; they follow
+/// bDontActuallyConsumeItemAmmo in its byte.
+priv const EQUIPPED: u8 = 8
+priv const PENDING_RELOAD: u8 = 64
+priv const PENDING_EQUIP: u8 = 128
+priv fn Game.mark(mut g: Game, weapon: u64, bit: u8, on: bool) needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(weapon), "bDontActuallyConsumeItemAmmo") else { return }
+    put8(weapon + s.at, (get8(weapon + s.at) & (255 - bit)) | if on { bit } else { 0 })
+}
+priv fn Game.marked(g: Game, weapon: u64, bit: u8) -> bool needs { std.Unsafe } { if g.slot(g.class_of(weapon), "bDontActuallyConsumeItemAmmo") is .Some(s) { get8(weapon + s.at) & bit != 0 } else { false } }
+
+/// One value of the weapon's or the arrow's WeaponConfig.
+priv fn Game.config(g: Game, of: u64, field: str) -> f64 needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(of), "WeaponConfig") else { return 0.0 }
+    let .Some(inner) = g.slot(s.of, field) else { return 0.0 }
+    let text = number_text(of + s.at + inner.at, inner)
+    if text == "true" { 1.0 } else { std.num.parse_f64(text) ?? 0.0 }
+}
+
+/// Runs what is due by now, in the order it was set.
+pub fn Game.run_due(mut g: Game) needs { std.Unsafe } {
+    let due: Vec<(str, u64)> = []
+    let waits: Vec<Later> = []
+    for l in g.later { if l.at <= g.time { due.push((l.what.clone(), l.who)) } else { waits.push(Later { at: l.at, what: l.what.clone(), who: l.who }) } }
+    g.later = move waits
+    for (what, who) in due {
+        if g.objects[get32(who + OBJECT_NUMBER).to_u64()] != who { continue }
+        if what == "in hand" {
+            // AShooterWeapon::OnEquipFinished
+            g.mark(who, EQUIPPED, true)
+            g.mark(who, PENDING_EQUIP, false)
+            if g.state_of(who) == EQUIPPING { put32(g.state_at(who), IDLE) }
+        } else if what == "loaded" {
+            g.load_weapon(who)
+            put32(g.state_at(who), IDLE)
+        } else if what == "pick up" { g.pick_up(who) } else if what == "gone" { let _ = g.end_arrow(who) }
+    }
+}
+
+priv fn Game.set_timer(mut g: Game, seconds: f64, what: str, who: u64) { g.later.push(Later { at: g.time + seconds, what: what.clone(), who }) }
+
+/// AShooterCharacter::GivePrimalItemWeapon.
+pub fn Game.take_in_hand(mut g: Game, body: u64, item: u64) needs { std.Unsafe } {
+    let now = g.get_pointer(body, "CurrentWeapon")
+    if now != 0 && g.whole(g.get_pointer(now, "AssociatedPrimalItem"), "MyItemType") == 1 { g.note_unknown("taking a weapon in hand with that in the way") }
+    let kind = if item == 0 { "" } else { g.class_named(g.get_pointer(item, "WeaponTemplate")) }
+    if kind.is_empty() || g.is_broken(item) { g.take_nothing_in_hand(body, false); return }
+    if now != 0 && g.get_pointer(now, "AssociatedPrimalItem") == item { return }
+    let made = g.make(kind, "${kind}_${g.objects.len()}", 0)
+    if g.flag(made, "bUseBPCanEquip") { g.note_unknown("whether $kind may be taken in hand") }
+    g.set_pointer(made, "AssociatedPrimalItem", item)
+    if g.slot(g.class_of(item), "AssociatedWeapon") is .Some(s) { g.put_weak(item + s.at, made) }
+    g.put_in_hand(body, made)
+}
+
+/// AShooterCharacter::GiveDefaultWeapon: the bare hands.
+priv fn Game.take_nothing_in_hand(mut g: Game, body: u64, force: bool) needs { std.Unsafe } {
+    let now = g.get_pointer(body, "CurrentWeapon")
+    let hands = g.get_pointer(body, "DefaultWeapon")
+    if now != 0 && get64(now + OBJECT_CLASS) == hands { return }
+    if !force && now != 0 && g.flag(now, "bPreventOpeningInventory") { g.note_unknown("putting away a weapon that keeps the hands busy") }
+    if hands == 0 { g.put_in_hand(body, 0); return }
+    let kind = g.class_named(hands)
+    let made = g.make(kind, "${kind}_${g.objects.len()}", 0)
+    g.put_in_hand(body, made)
+}
+
+/// AShooterCharacter::SetCurrentWeapon, with AShooterWeapon::ApplyPrimalItemSettingsToWeapon and OnEquip.
+priv fn Game.put_in_hand(mut g: Game, body: u64, weapon: u64) needs { std.Unsafe } {
+    let old = g.get_pointer(body, "CurrentWeapon")
+    if old != 0 && old != weapon { g.end_weapon(old) }
+    g.set_pointer(body, "CurrentWeapon", weapon)
+    if weapon == 0 { return }
+    g.add_actor(weapon)
+    g.set_pointer(weapon, "MyPawn", body)
+    g.set_pointer(weapon, "Instigator", body)
+    g.set_pointer(weapon, "Owner", body)
+    g.set(weapon, "TargetingTeam", g.value_in(body, "TargetingTeam"))
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    if item != 0 { g.set(weapon, "CurrentAmmoInClip", g.value_in(item, "WeaponClipAmmo")) }
+    g.count_ammo(weapon)
+    g.mark(weapon, PENDING_EQUIP, true)
+    put32(g.state_at(weapon), EQUIPPING)
+    g.set_timer(g.real(weapon, "EquipTime"), "in hand", weapon)
+}
+
+/// AShooterWeapon::Destroyed.
+priv fn Game.end_weapon(mut g: Game, weapon: u64) needs { std.Unsafe } {
+    if g.flag(weapon, "bForceReloadOnDestruction") && g.can_load(weapon) { g.load_weapon(weapon) }
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    if item != 0 && g.slot(g.class_of(item), "AssociatedWeapon") is .Some(s) && g.weak_at(item + s.at) == weapon { g.put_weak(item + s.at, 0) }
+    g.destroy(weapon)
+}
+
+/// UPrimalItem::UnequipWeapon, at once.
+pub fn Game.put_away(mut g: Game, item: u64) needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(item), "AssociatedWeapon") else { return }
+    let weapon = g.weak_at(item + s.at)
+    if weapon == 0 { return }
+    let body = g.get_pointer(weapon, "MyPawn")
+    if body != 0 { g.take_nothing_in_hand(body, true) }
+}
+
+/// The inventory a weapon is loaded from.
+priv fn Game.pockets_of(g: Game, weapon: u64) -> u64 needs { std.Unsafe } { g.get_pointer(g.get_pointer(weapon, "MyPawn"), "MyInventoryComponent") }
+
+/// AShooterWeapon::RefreshAmmoItemQuantity: how many more shots the player carries.
+priv fn Game.count_ammo(mut g: Game, weapon: u64) needs { std.Unsafe } {
+    let kind = g.class_named(g.get_pointer(weapon, "WeaponAmmoItemTemplate"))
+    let pockets = g.pockets_of(weapon)
+    if g.config(weapon, "bUsesAmmo") == 0.0 || kind.is_empty() || pockets == 0 { return }
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    let count = if item != 0 && g.is_a(item, kind) { g.whole(item, "ItemQuantity") } else { g.count_of_kind(pockets, kind, 0, true, true) }
+    g.set(weapon, "CurrentAmmo", "$count")
+}
+
+/// AShooterWeapon::CanReload, for a weapon that is not the server's own player's.
+priv fn Game.can_load(mut g: Game, weapon: u64) -> bool needs { std.Unsafe } {
+    g.count_ammo(weapon)
+    if g.config(weapon, "bNeverReload") != 0.0 { return false }
+    let room = g.whole(weapon, "CurrentAmmoInClip") < g.config(weapon, "AmmoPerClip").to_i64() || g.flag(weapon, "bAllowFullClipReload")
+    let some = g.whole(weapon, "CurrentAmmo") > 0 || g.config(weapon, "bDontTakeAmmoOnReload") != 0.0
+    let state = g.state_of(weapon)
+    room && some && (state == IDLE || state == FIRING || state == EQUIPPING)
+}
+
+/// AShooterWeapon::StartReload on the server.
+pub fn Game.start_load(mut g: Game, weapon: u64) needs { std.Unsafe } {
+    if g.state_of(weapon) == RELOADING || !g.can_load(weapon) { return }
+    g.mark(weapon, PENDING_RELOAD, true)
+    g.sent.push("ClientStartReload")
+    if g.flag(weapon, "bIgnoreReloadState") { g.load_weapon(weapon); return }
+    put32(g.state_at(weapon), RELOADING)
+    if g.config(weapon, "bForceReloadDuration") == 0.0 { g.note_unknown("how long loading a ${g.class_of(weapon)} takes") }
+    g.set_timer(std.num.max(g.config(weapon, "NoAnimReloadDuration") - 0.1, 0.01), "loaded", weapon)
+}
+
+/// AShooterWeapon::ReloadWeapon.
+priv fn Game.load_weapon(mut g: Game, weapon: u64) needs { std.Unsafe } {
+    g.mark(weapon, PENDING_RELOAD, false)
+    g.count_ammo(weapon)
+    let most = g.config(weapon, "AmmoPerClip").to_i64()
+    let clip = g.whole(weapon, "CurrentAmmoInClip")
+    let has = g.whole(weapon, "CurrentAmmo")
+    let used = 0i64
+    if g.config(weapon, "bDontTakeAmmoOnReload") != 0.0 {
+        clip = most
+    } else if g.config(weapon, "bFullReloadFromSingleItem") != 0.0 {
+        if has > 0 && clip < most { used = 1; clip = most }
+    } else {
+        used = std.num.min(has, most - clip)
+        clip += used
+    }
+    g.set_clip(weapon, clip)
+    g.set(weapon, "CurrentAmmo", "${has - used}")
+    if g.flag(weapon, "bConsumeAmmoItemOnReload") { g.use_ammo_item(weapon, used) }
+}
+
+/// The weapon and the item it is of are loaded with this many.
+priv fn Game.set_clip(mut g: Game, weapon: u64, clip: i64) needs { std.Unsafe } {
+    g.set(weapon, "CurrentAmmoInClip", "$clip")
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    if item == 0 { return }
+    g.set(item, "WeaponClipAmmo", "$clip")
+    g.set(item, "UploadEarliestValidTime", "${g.time}")
+}
+
+/// AShooterWeapon::ConsumeAmmoItem.
+priv fn Game.use_ammo_item(mut g: Game, weapon: u64, count: i64) needs { std.Unsafe } {
+    let pockets = g.pockets_of(weapon)
+    if count < 1 || pockets == 0 || g.flag(weapon, "bDontActuallyConsumeItemAmmo") { return }
+    let kind = g.class_named(g.get_pointer(weapon, "WeaponAmmoItemTemplate"))
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    let _ = g.change_kind(pockets, kind, 0 - count, Taking { item: if item != 0 && g.class_of(item) == kind { item } else { 0 }, used: true })
+    g.count_ammo(weapon)
+}
+
+/// AShooterWeapon::UseAmmo.
+priv fn Game.use_shot(mut g: Game, weapon: u64, count: i64) needs { std.Unsafe } {
+    if g.config(weapon, "bInfiniteAmmo") != 0.0 { return }
+    let clip = g.whole(weapon, "CurrentAmmoInClip")
+    let used = std.num.min(clip, std.num.max(count, 1))
+    g.set_clip(weapon, clip - used)
+    if g.flag(weapon, "bConsumeAmmoOnUseAmmo") { g.use_ammo_item(weapon, used) }
+}
+
+/// AShooterWeapon::CanFire, for a player on foot and not under water.
+priv fn Game.can_shoot(mut g: Game, weapon: u64) -> bool needs { std.Unsafe } {
+    let state = g.state_of(weapon)
+    if g.get_pointer(weapon, "MyPawn") == 0 || g.flag(g.get_pointer(weapon, "MyPawn"), "bIsSleeping") { return false }
+    if g.flag(weapon, "bBPUseWeaponCanFire") { g.note_unknown("whether a ${g.class_of(weapon)} may shoot") }
+    (state == IDLE || state == FIRING) && !g.marked(weapon, PENDING_RELOAD)
+}
+
+/// AShooterWeapon::HandleFiring for a shot the player's game has already shown.
+priv fn Game.count_shot(mut g: Game, weapon: u64) needs { std.Unsafe } {
+    if g.flag(weapon, "bUseBPAdjustAmmoPerShot") { g.note_unknown("how many shots a ${g.class_of(weapon)} uses at once") }
+    let needs = std.num.max(g.config(weapon, "AmmoPerShot").to_i64(), 1)
+    if g.whole(weapon, "CurrentAmmoInClip") < needs && g.config(weapon, "bInfiniteAmmo") == 0.0 { return }
+    let m = g.remembered(weapon)
+    m.empty_shots = 0
+    g.memory.insert(weapon, m)
+    put64(g.state_at(weapon) + 8, std.f64.to_bits(g.time))
+    if g.flag(weapon, "bUseAmmoOnFiring") { g.use_shot(weapon, needs) }
+    // UPrimalItem::AddItemDurability
+    let item = g.get_pointer(weapon, "AssociatedPrimalItem")
+    if item == 0 || !g.flag(item, "bUseItemDurability") { return }
+    let left = g.real(item, "ItemDurability") - g.config(weapon, "ItemDurabilityToConsumePerShot")
+    if left <= 0.0 { g.note_unknown("a weapon that breaks in the hand") }
+    g.set(item, "ItemDurability", "${std.num.max(left, 0.0)}")
+}
+
+/// AShooterWeapon_Projectile::ServerFireProjectile_Implementation, and ServerFireProjectileEx_Implementation when `drawn`.
+pub fn Game.shoot_arrow(mut g: Game, weapon: u64, from: u64, toward: u64, drawn: bool) needs { std.Unsafe } {
+    let m = g.remembered(weapon)
+    let empty = g.whole(weapon, "CurrentAmmoInClip") < 1 && g.config(weapon, "bInfiniteAmmo") == 0.0
+    let between = g.config(weapon, "TimeBetweenShots")
+    if empty && (m.empty_shots > 0 || !drawn) { return }
+    if g.time - m.last_shot < between * (if drawn { 0.6 } else { 0.67 }) { return }
+    if !drawn && g.time - m.last_shot < between * 0.75 { g.note_unknown("a shot the game keeps for a moment") }
+    if !g.flag(weapon, "bServerIgnoreCheckCanFire") && !g.can_shoot(weapon) { return }
+    if !drawn && g.flag(weapon, "bUseAmmoOnFiring") {
+        g.count_shot(weapon)
+        g.sent.push("ClientSetClipAmmo NewClipAmmo=${g.whole(weapon, "CurrentAmmoInClip")}")
+    }
+    m = g.remembered(weapon)
+    m.last_shot = g.time
+    g.memory.insert(weapon, m)
+    // AShooterWeapon_Projectile::FireProjectile
+    if g.flag(weapon, "bUseAmmoOnFireProjectile") { g.use_shot(weapon, 1) }
+    if drawn && g.whole(weapon, "CurrentAmmoInClip") < 1 { m.empty_shots += 1; g.memory.insert(weapon, m) }
+    if g.flag(weapon, "bUseBPSelectProjectileToFire") { g.note_unknown("what a ${g.class_of(weapon)} shoots") }
+    let kind = g.class_named(g.get_pointer(weapon, "ProjectileClass"))
+    if kind.is_empty() { return }
+    let body = g.get_pointer(weapon, "MyPawn")
+    let arrow = g.make(kind, "${kind}_${g.objects.len()}", 0)
+    let place = place_at(from, g.heap.take(12))
+    g.put_place(arrow, place)
+    g.set_pointer(arrow, "Instigator", body)
+    g.set_pointer(arrow, "Owner", weapon)
+    g.set(arrow, "CreationTime", "${g.time}")
+    if g.slot(kind, "DamageCauser") is .Some(s) { g.put_weak(arrow + s.at, body) }
+    g.add_actor(arrow)
+    g.arrow = arrow
+    let life = g.config(arrow, "ProjectileLife")
+    if life > 0.0 { g.set_timer(life, "gone", arrow) }
+    let _ = toward
+}
+
+/// AShooterWeapon_Instant::ServerProcessShotsInternal for a shot that hit nothing.
+pub fn Game.shoot_bullet(mut g: Game, weapon: u64, hits: u64) needs { std.Unsafe } {
+    if hits > 0 { g.note_unknown("what a bullet does to what it hits") }
+    if g.get_pointer(weapon, "Instigator") == 0 || g.whole(weapon, "CurrentAmmoInClip") < 1 { return }
+    if g.flag(weapon, "bClientTriggersHandleFiring") {
+        if !g.can_shoot(weapon) { return }
+        g.count_shot(weapon)
+        g.sent.push("ClientSetClipAmmo NewClipAmmo=${g.whole(weapon, "CurrentAmmoInClip")}")
+    }
+    let m = g.remembered(weapon)
+    if g.time - m.last_shot < g.config(weapon, "TimeBetweenShots") * 0.75 { g.note_unknown("a shot the game keeps for a moment") }
+    m.last_shot = g.time
+    g.memory.insert(weapon, m)
+}
+
+/// APrimalProjectileArrow::OnImpact_Implementation with AShooterProjectile's and its Explode: `actor` is what it hit, 0 for
+/// the ground. Whether an arrow breaks is a roll of the dice; this one does not.
+pub fn Game.arrow_lands(mut g: Game, arrow: u64, actor: u64) needs { std.Unsafe } {
+    let m = g.remembered(arrow)
+    if g.flag(arrow, "bHasImpacted") && g.flag(arrow, "bExploded") { return }
+    // the same thing is not hit twice by one arrow, the ground neither
+    if (if actor == 0 { m.hit_ground } else { m.hit_first == actor || m.hit_second == actor }) { return }
+    if actor == 0 { m.hit_ground = true } else if m.hit_first == 0 { m.hit_first = actor } else { m.hit_second = actor }
+    if m.burst_at == 0.0 && g.get_pointer(arrow, "PickupItemClass") != 0 { g.set_timer(0.25, "pick up", arrow) }
+    m.burst_at = g.time
+    g.memory.insert(arrow, m)
+    g.set(arrow, "bHasImpacted", "true")
+    if !g.flag(arrow, "bExplodeOnImpact") || g.flag(arrow, "bExploded") { return }
+    g.set(arrow, "bExploded", "true")
+    if g.config(arrow, "ExplosionDamage") > 0.0 { g.note_unknown("what a ${g.class_of(arrow)} does all around it") }
+    if actor != 0 && g.class_of(arrow).contains("Tranq") { g.note_unknown("how much sleepier an arrow makes what it hits") }
+    if actor != 0 { g.strike(actor, g.config(arrow, "DirectDamage")) }
+    if g.flag(arrow, "bDestroyOnExplode") {
+        // AShooterProjectile::DisableAndDestroy
+        let stays = g.real(arrow, "TornOffLifeSpan")
+        if stays >= 0.0 { g.set_timer(stays, "gone", arrow) } else { let _ = g.end_arrow(arrow) }
+    }
+}
+
+/// AShooterProjectile::Destroy: an arrow that is to be kept for a while after it burst does not go yet.
+priv fn Game.end_arrow(mut g: Game, arrow: u64) -> bool needs { std.Unsafe } {
+    let keeps = g.real(arrow, "PostExplosionKeepAliveLifeSpan")
+    let burst = g.remembered(arrow).burst_at
+    if keeps > 0.0 && burst > 0.0 && g.time - burst < keeps { return false }
+    g.destroy(arrow)
+    true
+}
+
+/// APrimalProjectileArrow::PickUpCheck_Implementation, four times a second, and PickedUp_Implementation.
+priv fn Game.pick_up(mut g: Game, arrow: u64) needs { std.Unsafe } {
+    g.set_timer(0.25, "pick up", arrow)
+    let m = g.remembered(arrow)
+    let stuck_in = if m.hit_second != 0 { m.hit_second } else { m.hit_first }
+    if stuck_in != 0 && !g.flag(stuck_in, "bIsDead") && !g.flag(stuck_in, "bIsSleeping") { return }
+    let kind = g.class_named(g.get_pointer(arrow, "PickupItemClass"))
+    let root = g.get_pointer(arrow, "RootComponent")
+    if kind.is_empty() || root == 0 { return }
+    for state in g.every("ShooterPlayerController") {
+        let body = g.get_pointer(state, "Pawn")
+        if body == 0 || g.flag(body, "bIsDead") || g.flag(body, "bIsSleeping") || g.distance(body, root + 0xe0) > g.real(arrow, "PickUpRadius") { continue }
+        let _ = g.change_kind(g.get_pointer(body, "MyInventoryComponent"), kind, g.whole(arrow, "PickUpQuantity"), Taking {})
+        let _ = g.end_arrow(arrow)
+        return
+    }
+}
+
+/// UGameplayStatics::ApplyPointDamage.
+pub fn Game.strike(mut g: Game, body: u64, amount: f64) needs { std.Unsafe } {
+    let status = g.get_pointer(body, "MyCharacterStatusComponent")
+    if status == 0 || g.flag(body, "bIsDead") { return }
+    let .Some(s) = g.slot(g.class_of(status), "CurrentStatusValues") else { return }
+    let left = std.f32.from_bits(get32(status + s.at)).to_f64() - amount
+    if left <= 0.0 { g.die(body); return }
+    put32(status + s.at, std.f32.to_bits(left.to_f32()))
+    g.set(body, "ReplicatedCurrentHealth", "$left")
+}
+
+/// UPrimalInventoryComponent::ServerUseItemWithItem and UPrimalItem::UseItemOntoItem, for ammunition put on a weapon.
+pub fn Game.use_item_on(mut g: Game, inventory: u64, first: u64, second: u64) needs { std.Unsafe } {
+    let from = g.item_numbered(inventory, first, false)
+    let onto = g.item_numbered(inventory, second, true)
+    if from == 0 || onto == 0 || from == onto { return }
+    // UPrimalItem::CanUseWithItemSource
+    if g.flag(from, "bIsBlueprint") || g.flag(onto, "bIsBlueprint") || !g.flag(from, "bSupportDragOntoOtherItem") { return }
+    if g.flag(from, "bUseBPPreventUseOntoItem") { g.note_unknown("whether this may be put on that") }
+    let kind = get64(from + OBJECT_CLASS)
+    if g.flag(from, "bPreventDragOntoOtherItemIfSameCustomData") && g.get_pointer(onto, "ItemCustomClass") == kind { return }
+    let fits = g.is_a(onto, g.class_named(g.get_pointer(from, "SupportDragOntoItemClass")))
+    for k in g.list(from, "SupportDragOntoItemClasses") { if g.is_a(onto, g.class_named(k)) { fits = true } }
+    if !fits { return }
+    // UPrimalItem::Used
+    if !g.flag(from, "bUseOnItemSetIndexAsDestinationItemCustomData") || g.flag(from, "bIsItemSkin") { g.note_unknown("what putting a ${g.class_of(from)} on a ${g.class_of(onto)} does"); return }
+    if g.flag(from, "bConsumeItemOnUse") && !g.flag(from, "bPreventConsumeItemOnDrag") { let _ = g.change_quantity(from, -1, true, false) }
+    if g.flag(from, "bUseOnItemWeaponRemoveClipAmmo") { g.unload(onto) }
+    g.set_pointer(onto, "ItemCustomClass", kind)
+    g.settle_template(onto)
+}
+
+/// UPrimalItem::RemoveClipAmmo: what is in the clip goes back in the pocket and the weapon out of the hand.
+priv fn Game.unload(mut g: Game, item: u64) needs { std.Unsafe } {
+    let template = g.get_pointer(item, "WeaponTemplate")
+    if template == 0 { return }
+    let made = g.default_of(g.class_named(template))
+    let ammo = g.class_named(g.get_pointer(made, "WeaponAmmoItemTemplate"))
+    if ammo == g.class_of(item) || g.config(made, "bInfiniteAmmo") != 0.0 { return }
+    let clip = g.whole(item, "WeaponClipAmmo")
+    if !ammo.is_empty() && clip > 0 { let _ = g.change_kind(g.holding(item), ammo, clip, Taking {}) }
+    g.put_away(item)
+    g.set(item, "WeaponClipAmmo", "0")
+}
+
+/// UPrimalItem::InitializeItem's last word on a weapon: which of its forms it takes with the ammunition put on it.
+pub fn Game.settle_template(mut g: Game, item: u64) needs { std.Unsafe } {
+    let with = g.get_pointer(item, "ItemCustomClass")
+    if with == 0 { return }
+    let ammo = g.default_of(g.class_named(with))
+    let forms = g.list(ammo, "AmmoSupportDragOntoWeaponItemWeaponTemplates")
+    let kinds = g.list(ammo, "SupportDragOntoItemClasses")
+    let to = 0u64
+    for i in 0..kinds.len() { if kinds[i] == get64(item + OBJECT_CLASS) && i < forms.len() { to = forms[i]; break } }
+    if to == 0 { to = g.get_pointer(ammo, "AmmoSupportDragOntoWeaponItemWeaponTemplate") }
+    if to == 0 || to == g.get_pointer(item, "WeaponTemplate") { return }
+    g.put_away(item)
+    g.set_pointer(item, "WeaponTemplate", to)
+}

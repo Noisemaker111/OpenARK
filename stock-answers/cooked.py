@@ -3,10 +3,12 @@
 A class's value is the most derived one its Blueprint chain sets; what no Blueprint sets is what the C++ constructor
 left, which `engine_calls.construct` runs for real.
 """
+import hashlib
 import json
 import os
 import re
 import struct
+import pickle
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,6 +16,7 @@ from pathlib import Path
 from ark_image import KEEP, Unanswered
 from engine_calls import class_of, name_bytes
 
+THIS_CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 CONTENT = Path(os.environ.get("ARK_CONTENT", KEEP / "content/ShooterGame/Content"))
 
 
@@ -50,6 +53,26 @@ class Cooked:
             packages = [self.parent(p) for p, _ in files]
 
     def _dump(self, files):
+        """What is kept of each package, from disk when the same file was dumped before by the same code."""
+        out, new = {}, []
+        for p, f in files:
+            stamp = f.stat()
+            at = KEEP / "cooked" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {THIS_CODE}".encode()).hexdigest()
+            if at.exists():
+                out[p] = pickle.loads(at.read_bytes())
+            else:
+                new.append((p, f, at))
+        if new:
+            (KEEP / "cooked").mkdir(parents=True, exist_ok=True)
+            fresh = self._dump_new([(p, f) for p, f, _ in new])
+            for p, _, at in new:
+                part = at.with_suffix(f".{os.getpid()}")
+                part.write_bytes(pickle.dumps(fresh[p]))
+                part.replace(at)
+            out.update(fresh)
+        return out
+
+    def _dump_new(self, files):
         run = subprocess.run(["openark", "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
         rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
         by_file = {r["path"]: r for r in rows}

@@ -14,7 +14,8 @@ HIT = "FHitResult"
 
 
 class Ground:
-    """Planes that are solid below: each a point on it and its slope, as the rise along X and along Y."""
+    """Planes, each a point on it and its slope, as the rise along X and along Y. As a landscape they are a surface and
+    nothing below it: what is wholly under one touches nothing and falls away from it."""
 
     def __init__(self, w):
         self.a, self.planes, self.asked = w.ark, [], []
@@ -44,8 +45,14 @@ class Ground:
         best = None
         for n, d in self.planes:
             far = reach(n)
-            gap = sum(a * b for a, b in zip(n, start)) + sum(a * b for a, b in zip(n, far)) - d
+            middle = sum(a * b for a, b in zip(n, start)) - d
+            gap = middle + sum(a * b for a, b in zip(n, far))
+            top = middle + sum(a * b for a, b in zip(n, reach(tuple(-c for c in n))))
             going = sum(a * (e - s) for a, s, e in zip(n, start, end))
+            if gap < 0 and top <= 0:
+                if top + going > 0:
+                    raise Unanswered("a sweep up through the ground from under it")
+                continue
             if gap < 0:
                 best = (0.0, n, far, True, -gap)
                 break
@@ -54,7 +61,12 @@ class Ground:
         return best
 
     def touches(self, at, reach):
-        return any(sum(a * b for a, b in zip(n, at)) + sum(a * b for a, b in zip(n, reach(n))) < d for n, d in self.planes)
+        for n, d in self.planes:
+            middle = sum(a * b for a, b in zip(n, at)) - d
+            low, high = (middle + sum(a * b for a, b in zip(n, reach(way))) for way in (n, tuple(-c for c in n)))
+            if low < 0 < high:
+                return True
+        return False
 
     def reach(self, shape):
         """The lowest point of an `FCollisionShape` against a normal, from its middle."""
