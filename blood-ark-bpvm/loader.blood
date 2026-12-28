@@ -956,7 +956,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
 }
 
 /// One package's classes, functions and variables as the running game holds them, one tab-separated line each:
-/// `class path parent flags`, `variable owner name kind count flags holds`, `function path flags parent size bytes places`.
+/// `class path parent flags interfaces`, `variable owner name kind count flags holds`, `function path flags parent size bytes places`.
 /// A function's bytes are its script in memory. Where one names an object or a text the bytes are zero and `places`
 /// says what belongs there: `offset object path`, or `offset name number text`. Variables come in their owner's order.
 /// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
@@ -983,7 +983,9 @@ pub fn package_in_memory(data: [u8]) -> Vec<str> fails { LoaderError } {
             }
             out.push("function\t$path\t${df.func_flags}\t$parent\t${bytes.len()}\t${std.text.from_utf8_lossy(hex.view_of())}\t${std.text.join(places, "|")}")
         } else {
-            out.push("class\t$path\t$parent\t${df.func_flags}")
+            let interfaces: Vec<str> = []
+            for k in 0..df.interfaces.len() { interfaces.push(pkg_full_path(pkg, df.interfaces[k])) }
+            out.push("class\t$path\t$parent\t${df.func_flags}\t${std.text.join(interfaces, "|")}")
         }
         let next = df.children
         while next > 0i32 && next.to_u64() <= pkg.exports.len() {

@@ -55,7 +55,7 @@ class Package:
         for line in lines:
             what, *f = line.split("\t")
             if what == "class":
-                self.classes[full(f[0])] = full(f[1]), int(f[2])
+                self.classes[full(f[0])] = full(f[1]), int(f[2]), [full(i) for i in f[3].split("|") if i]
             elif what == "function":
                 places = [p.split(" ", 2) for p in f[5].split("|")] if f[5] else []
                 places = [(int(at), full(rest[0] if len(rest) == 1 else " ".join(rest))) if of == "object" else (int(at), (int(rest[0]), " ".join(rest[1:]))) for at, of, *rest in
@@ -112,6 +112,10 @@ class Blueprints:
     def class_flags(self, package):
         return self.of(package).classes[self.class_path(package)][1]
 
+    def interfaces(self, package):
+        """The interface classes its Blueprint says it has."""
+        return [self.named(i) for i in self.of(package).classes[self.class_path(package)][2]]
+
     # ---- what a script names -----------------------------------------------------------------------------------------
 
     def named(self, path):
@@ -145,7 +149,7 @@ class Blueprints:
                 # A struct is one, whichever class's header it stands in.
                 return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
-            return self.native_function(kind, name) or self.member(kind, name)
+            return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
         cooked = self.of(package)
         if path in cooked.classes:
             return self.w.blueprint_class(package)
@@ -203,6 +207,21 @@ class Blueprints:
             at = self.things[key] = self._function(name, class_of(a, kind), f"function {kind}::{name}")
             a.set(at, "UFunction", "FunctionFlags", NATIVE)
             a.set(at, "UFunction", "Func", BASE + self.native[kind, name.lower()])
+            self._native_parameters(at, kind, name)
+        return self.things[key]
+
+    def event_without_body(self, kind, name):
+        """An event of a C++ class that only Blueprints give a body. A script may call its parent's: it has no script, so
+        `CallFunction` reads the arguments and runs nothing."""
+        kind = next((k for k in self.native_chain(kind) if self.a.layouts.known(f"{k[1:]}_event{name}_Parms")), None)
+        if not kind:
+            return 0
+        key = f"{kind}::event{name.lower()}"
+        if key not in self.things:
+            at = self.things[key] = self._function(name, class_of(self.a, kind), f"event {kind}::{name}")
+            for field in ("FunctionFlags", "FirstPropertyToInit"):
+                self.a.set(at, "UFunction", field, 0)
+            self.a.set(at, "UFunction", "Script", bytes(16))
             self._native_parameters(at, kind, name)
         return self.things[key]
 
@@ -348,9 +367,10 @@ class Blueprints:
         of = element_type(decl) if what == "ArrayProperty" else None
         if of and member_kind(of):
             a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, member_kind(of), 1, 0, struct_of(of, member_kind(of))))
-        a.set(at, "UProperty", "Offset_Internal", offset)
+        # ARK keeps a flag by the very byte it is in: a script tests the first byte it is given and no other.
+        a.set(at, "UProperty", "Offset_Internal", offset + bit // 8)
         if nbits:
-            for field, value in (("ByteOffset", bit // 8), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
+            for field, value in (("ByteOffset", 0), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
                 a.set(at, "UBoolProperty", field, value)
             # Its byte holds other flags too, so it may not be copied whole.
             a.set(at, "UProperty", "PropertyFlags", a.get(at, "UProperty", "PropertyFlags") & ~PLAIN)

@@ -26,7 +26,8 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 3. Run it again until no answers differ.
 
 `answers/` is what ARK said: never edit it. An input of eight digits is one of ARK's floats, bit for bit; any other is a
-word or a whole number.
+word or a whole number. A line that starts with `@` is something many questions share, such as a creature's cooked damage
+rows: `answer_like_ark` gets it by its name.
 
 ## To add a function
 

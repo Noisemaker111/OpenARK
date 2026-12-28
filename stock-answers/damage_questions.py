@@ -1,0 +1,165 @@
+"""What a hit takes from a creature or a structure: ARK's own say of every kind of damage against each."""
+import struct
+
+from ark_image import BASE, Unanswered
+from cooked import CONTENT, class_package
+from ground import Ground
+from nearby import Nearby
+from place_questions import Body
+from questions import family
+from target_questions import PLAYER_TEAM, cast, wild_team
+from world import DINO
+
+HURT = "APrimalDinoCharacter::AdjustDamage"
+STRUCK = "APrimalTargetableActor::AdjustDamage"
+WHO_FROM = {"bIgnoreMultiplierIfWildDinoAttacker": "not_wild", "bIgnoreMultiplierIfTamedDinoAttacker": "not_tamed", "bOnlyUseMultiplierIfWildDinoAttacker": "only_wild",
+            "bOnlyUseMultiplierIfTamedDinoAttacker": "only_tamed", "bOnlyUseMultiplierIfTamed": "if_tamed"}
+# Who hits whom: the attacker, whether it is tamed, and whether the creature hit is.
+HITS = [("Player", 1, 0), ("Player", 1, 1), ("Rex", 0, 0), ("Rex", 0, 1), ("Rex", 1, 0), ("Rex", 1, 1), ("nobody", 0, 0)]
+# Who strikes a structure, and whether they are in the tribe that owns it.
+STRIKES = [("Player", 1), ("Player", 0), ("Rex", 0), ("nobody", 0)]
+
+
+def settings_of(w, package, field):
+    return class_package(w.cooked.defaults(package).get((field, 0), {"value": ""})["value"] or "")
+
+
+def adjusters(w, package, settings):
+    """The rows a class and its settings class cook."""
+    own = w.cooked.defaults(package)
+    lists = [own.get(("DamageTypeAdjusters", 0))]
+    if settings:
+        w.cooked.read([settings])
+        lists += [w.cooked.defaults(settings).get((f"{which}DamageTypeAdjusters", 0)) for which in ("Base", "Extra")]
+    out = []
+    for listed in lists:
+        for row in (listed or {"value": []})["value"]:
+            kind = row.get("DamageTypeClass") or ""
+            out.append((class_package(kind) or kind.split("'")[1] if "'" in kind else "", float(row.get("DamageMultiplier", 1.0)), [short for flag, short in WHO_FROM.items() if row.get(flag)]))
+    return out
+
+
+def kinds_of_damage(w):
+    """Every damage type, with itself and its parents, whom it hurts more or less, and its marks:
+    `script`, its own has a say; `no_friendly`, it spares its own tribe."""
+    packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("DmgType*.uasset"))
+    w.cooked.read(packages)
+    out = {}
+    for p in packages:
+        if w.cooked.native(p):
+            scalers = w.cooked.defaults(p).get(("TargetClassDamageScalers", 0), {"value": []})["value"]
+            out[p] = (w.cooked.chain(p), [(class_package(s.get("TargetClass") or "") or "", float(s.get("DamageScale", 1.0))) for s in scalers],
+                      tuple(mark for field, mark in (("bUseBPAdjustDamage", "script"), ("bNoFriendlyDamage", "no_friendly")) if w.cooked.defaults(p).get((field, 0), {"value": False})["value"]))
+    return out
+
+
+def told_apart(types, listed, line, marked=False):
+    """One damage type of each group that these rows, and the types' own, tell apart; with `marked`, their marks too."""
+    groups = {}
+    for kind, (parents, scalers, marks) in types.items():
+        groups.setdefault((tuple(row[0] in parents for row in listed), tuple(s for s in scalers if s[0] in line), marks if marked else ()), kind)
+    return groups.values()
+
+
+class Hit:
+    """The damage event: plain damage of one type, and what is left of it."""
+
+    def __init__(self, w, rows):
+        a = w.ark
+        self.w, self.rows, self.types = w, rows, kinds_of_damage(w)
+        self.event, self.amount = a.alloc(a.layouts.size("FDamageEvent"), "FDamageEvent", keep=True), a.alloc(8, keep=True)
+        a.write(self.event, struct.pack("<Q", BASE + a.by_mangled["??_7FDamageEvent@@6B@"]))
+
+    def left(self, function, victim, kind, attacker):
+        w, a = self.w, self.w.ark
+        parents, scalers, marks = self.types[kind]
+        self.rows.given(f"type {kind}", " ".join((",".join(parents), *(f"{of},{times!r}" for of, times in scalers), *marks)))
+        cls = w.blueprint_class(kind)
+        a.set(cls, "UClass", "ClassDefaultObject", w.thing("U" + w.cooked.native(kind), kind))
+        a.set(self.event, "FDamageEvent", "DamageTypeClass", struct.pack("<Q", cls))
+        a.write(self.amount, struct.pack("<f", 100.0))
+        a.call(function, victim, self.amount, self.event, 0, attacker.who if attacker else 0)
+        return a.f32(self.amount)
+
+    def describe(self, package, listed, line):
+        self.rows.given(f"damage {package}", " ".join(",".join((kind, repr(times), *marks)) for kind, times, marks in listed))
+        self.rows.given(f"class {package}", " ".join(line))
+
+
+@family("hurt", HURT)
+def hurt(w, rows):
+    """What is left of 100 damage. A creature is asked about one damage type of each group its own rows, and the type's,
+    tell apart. The rows themselves are given in the file: `damage <creature>`, `type <damage type>`, `class <creature>`.
+    `always <creature>` is what multiplies every hit on it, and `script` there or at a type says that a script decides last."""
+    a = w.ark
+    rows.head(HURT, ["type", "attacker", "attacker_tamed", "tamed", "damage"], ["damage"])
+    ground = Ground(w)
+    ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
+    nearby = Nearby(w)
+    others, as_they_were = cast(w, ground, nearby, ["Player", "Rex"])
+    wild_rex = a.get(others["Rex"].who, DINO, "TargetingTeam")
+    hit = Hit(w, rows)
+
+    def one(package):
+        as_they_were()
+        settings = settings_of(w, package, "DinoSettingsClass")
+        listed, line = adjusters(w, package, settings), w.cooked.chain(package)
+        hit.describe(package, listed, line)
+        victim = Body(w, ground, DINO, package)
+        always = [f"{field},{a.get(victim.who, DINO, field)!r}" for field in ("SinglePlayerIncomingDamageModifier", "ExtraReceiveDamageMultiplier")]
+        rows.given(f"always {package}", " ".join(always + (["script"] if a.get(victim.who, DINO, "bUseBPAdjustDamage") else [])))
+        if settings:
+            a.set(victim.who, DINO, "MyDinoSettingsCDO", w.thing("UPrimalDinoSettings", settings))
+        team = wild_team(w, victim.who)
+        victim.put(0.0, 0.0, 0.0)
+        mark = a.mark()
+        for kind in told_apart(hit.types, listed, line):
+            for who, theirs, its in HITS:
+                a.set(victim.who, DINO, "TargetingTeam", PLAYER_TEAM if its else team)
+                attacker = others.get(who)
+                if who == "Rex":
+                    a.set(attacker.who, DINO, "TargetingTeam", PLAYER_TEAM + 1 if theirs else wild_rex)
+                rows.add(HURT, package, [kind, who, theirs, its, 100.0], [hit.left(HURT, victim.who, kind, attacker)])
+                a.release(mark)
+
+    rows.each(w.creatures(), one)
+
+
+@family("struck", STRUCK)
+def struck(w, rows):
+    """What is left of 100 damage to a structure a tribe owns, for every structure an item builds. The rows are given as
+    for creatures."""
+    a = w.ark
+    rows.head(STRUCK, ["type", "attacker", "same_tribe", "damage"], ["damage"])
+    ground = Ground(w)
+    ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
+    others, as_they_were = cast(w, ground, Nearby(w), ["Player", "Rex"])
+    wild_rex = a.get(others["Rex"].who, DINO, "TargetingTeam")
+    hit = Hit(w, rows)
+    # No part of the map is one where structures are kept out: what a server allows there is a setting.
+    a.answer("AStructurePreventionZoneVolume::IsWithinAnyVolume", lambda a: 0)
+
+    def one(package):
+        as_they_were()
+        settings = settings_of(w, package, "StructureSettingsClass")
+        listed, line = adjusters(w, package, settings), w.cooked.chain(package)
+        hit.describe(package, listed, line)
+        native = "A" + w.cooked.native(package)
+        victim = w.thing(native, package)
+        if native.startswith("APrimalStructureItemContainer") and a.get(victim, native, "bAdjustDamageAsPlayerWithEquipmenet"):
+            raise Unanswered("it is struck as a survivor in armor is")
+        a.set(victim, native, "Role", 3)
+        rows.given(f"always {package}", "script" if a.get(victim, native, "bUseBPAdjustDamage") else "")
+        a.set(victim, native, "MyStructureSettingsCDO", w.thing("UPrimalStructureSettings", settings) if settings else 0)
+        a.set(victim, native, "TargetingTeam", PLAYER_TEAM)
+        a.set(victim, native, "RootComponent", others["Player"].capsule)
+        mark = a.mark()
+        for kind in told_apart(hit.types, listed, line, marked=True):
+            for who, same in STRIKES:
+                attacker = others.get(who)
+                if attacker:
+                    a.set(attacker.who, attacker.kind, "TargetingTeam", PLAYER_TEAM if same else wild_rex if who == "Rex" else PLAYER_TEAM + 1)
+                rows.add(STRUCK, package, [kind, who, same, 100.0], [hit.left(STRUCK, victim, kind, attacker)])
+                a.release(mark)
+
+    rows.each(w.structures(), one)
