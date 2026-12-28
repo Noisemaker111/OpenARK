@@ -1,0 +1,206 @@
+/// The map's TrueSKY weather: `SequenceText` of a `TrueSkySequenceAsset` (keyframers of named
+/// settings and keyframes), and the sky keyframer's state at a time of day.
+/// @derived theisland.umap TheIsland_LessFog_Manual SequenceText, SimulSky_MD.dll simul::sky::SkyKeyframer
+namespace blood_ark_client
+
+/// One keyframer: its own settings and its keyframes, every value as the sequence wrote it.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+pub struct TsKeyframer {
+    pub settings: Map<str, str>
+    pub keys: Vec<Map<str, str>>
+}
+
+priv struct TsToken {
+    /// 0 string, 1 `{`, 2 `}`, 3 `[`, 4 `]`.
+    kind: u32
+    text: str
+}
+
+/// The text's strings and brackets. Keyframes and members are not always comma separated.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_tokens(text: [u8]) -> Vec<TsToken> {
+    let out: Vec<TsToken> = []
+    loop (i: u64 = 0u64) {
+        if i >= text.len() { break }
+        let c = text[i]
+        if c == '"' {
+            let s = std.bytes.Bytes.new()
+            let j = i + 1u64
+            while j < text.len() && text[j] != '"' {
+                s.push_byte(text[j])
+                j += 1u64
+            }
+            let value = try { s.to_str()? } catch { std.Malformed { .. } => "" }
+            out.push(TsToken { kind: 0u32, text: value })
+            continue(j + 1u64)
+        }
+        let kind = if c == '{' { 1u32 } else if c == '}' { 2u32 } else if c == '[' { 3u32 } else if c == ']' { 4u32 } else { 0u32 }
+        if kind != 0u32 { out.push(TsToken { kind, text: "" }) }
+        continue(i + 1u64)
+    }
+    out
+}
+
+/// The index after the value that starts at `at`.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_skip(t: [TsToken], at: u64) -> u64 {
+    if at >= t.len() { return at }
+    if t[at].kind == 0u32 { return at + 1u64 }
+    let depth = 0u32
+    loop (i: u64 = at) {
+        if i >= t.len() { return i }
+        let k = t[i].kind
+        if k == 1u32 || k == 3u32 { depth += 1u32 }
+        if k == 2u32 || k == 4u32 {
+            if depth <= 1u32 { return i + 1u64 }
+            depth -= 1u32
+        }
+        continue(i + 1u64)
+    }
+}
+
+/// The plain `"name": "value"` members of the object opening at `at`, and the index after it.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_members(t: [TsToken], at: u64) -> (Map<str, str>, u64) {
+    let out = Map.new<str, str>()
+    loop (i: u64 = at + 1u64) {
+        if i + 1u64 >= t.len() || t[i].kind != 0u32 { return (out, ts_skip(t, at)) }
+        if t[i + 1u64].kind == 0u32 {
+            out.insert(t[i].text.clone(), t[i + 1u64].text.clone())
+            continue(i + 2u64)
+        }
+        continue(ts_skip(t, i + 1u64))
+    }
+}
+
+/// The keyframer named `name` (`skyKeyframer`, `cloudKeyframer`, `cloud2DKeyframer`).
+/// `.None` when the sequence has none.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+pub fn ts_keyframer(sequence: [u8], name: str) -> Option<TsKeyframer> {
+    let t = ts_tokens(sequence)
+    loop (i: u64 = 0u64) {
+        if i + 1u64 >= t.len() { return .None }
+        if !(t[i].kind == 0u32 && t[i].text == name && t[i + 1u64].kind == 1u32) { continue(i + 1u64) }
+        let (settings, end) = ts_members(t.view_of(), i + 1u64)
+        let keys: Vec<Map<str, str>> = []
+        for k in (i + 2u64)..end {
+            if k + 1u64 >= end || t[k].kind != 0u32 || t[k].text != "keyframes" || t[k + 1u64].kind != 3u32 { continue }
+            loop (at: u64 = k + 2u64) {
+                if at >= end || t[at].kind != 1u32 { break }
+                let (key, after) = ts_members(t.view_of(), at)
+                keys.push(key)
+                continue(after)
+            }
+        }
+        return .Some(TsKeyframer { settings, keys })
+    }
+}
+
+/// A numeric value, or `fallback` when the name is absent or not a number.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+pub fn ts_number(values: Map<str, str>, name: str, fallback: f32) -> f32 {
+    let .Some(text) = values.lookup(name) else { return fallback }
+    try { std.num.parse_f64(text.trim())?.to_f32() } catch { std.Malformed { .. } => fallback }
+}
+
+/// Component `n` of a comma separated value.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_component(values: Map<str, str>, name: str, n: u64) -> f32 {
+    let .Some(text) = values.lookup(name) else { return 0.0f32 }
+    let parts = text.split(",")
+    if n >= parts.len() { return 0.0f32 }
+    try { std.num.parse_f64(parts[n].trim())?.to_f32() } catch { std.Malformed { .. } => 0.0f32 }
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer (GpuSkyConstants of the stock frame)
+pub struct TsSkyState {
+    /// Unit vector to the sun, z up.
+    pub sun_dir: (f32, f32, f32)
+    pub rayleigh: (f32, f32, f32)
+    /// Mie coefficients already scaled by the haze amount (`hazeMie`).
+    pub haze_mie: (f32, f32, f32)
+    pub haze_base_km: f32
+    pub haze_scale_km: f32
+    pub haze_eccentricity: f32
+    pub sea_level_k: f32
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer (SunAzimuth, SunElevation)
+priv fn ts_sun_of(key: Map<str, str>) -> (f32, f32, f32) {
+    let azimuth = ts_number(key, "SunAzimuth", 0.0f32)
+    let elevation = ts_number(key, "SunElevation", 0.0f32)
+    let flat = std.f32.cos(elevation)
+    (std.f32.sin(azimuth) * flat, std.f32.cos(azimuth) * flat, std.f32.sin(elevation))
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer interpolation
+priv fn ts_between(a: Map<str, str>, b: Map<str, str>, name: str, f: f32) -> f32 {
+    let x = ts_number(a, name, 0.0f32)
+    x + (ts_number(b, name, 0.0f32) - x) * f
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer interpolation
+priv fn ts_between_part(a: Map<str, str>, b: Map<str, str>, name: str, k: u64, f: f32) -> f32 {
+    let x = ts_component(a, name, k)
+    x + (ts_component(b, name, k) - x) * f
+}
+
+/// The sky at `daytime` (a fraction of a day): each setting goes straight from one keyframe to
+/// the next, the sun's direction along the chord between theirs, and the day loops.
+/// @derived SimulSky_MD.dll SkyKeyframer interpolation (matched to the stock frame's GpuSkyConstants)
+pub fn ts_sky_at(sky: TsKeyframer, daytime: f32) -> Option<TsSkyState> {
+    let n = sky.keys.len()
+    if n == 0u64 { return .None }
+    let day = std.f32.rem_euclid(daytime, 1.0f32)
+    let before = n - 1u64
+    for i in 0..n {
+        if ts_number(sky.keys[i], "daytime", 0.0f32) <= day { before = i }
+    }
+    let after = (before + 1u64) % n
+    let t0 = ts_number(sky.keys[before], "daytime", 0.0f32)
+    let t1 = ts_number(sky.keys[after], "daytime", 0.0f32)
+    let span = std.f32.rem_euclid(t1 - t0, 1.0f32)
+    let f = if span > 0.0f32 { std.f32.rem_euclid(day - t0, 1.0f32) / span } else { 0.0f32 }
+    let a = sky.keys[before].clone()
+    let b = sky.keys[after].clone()
+    let (ax, ay, az) = ts_sun_of(a)
+    let (bx, by, bz) = ts_sun_of(b)
+    let (x, y, z) = (ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f)
+    let len = std.f32.sqrt(x * x + y * y + z * z)
+    let haze = ts_between(a, b, "Haze", f)
+    .Some(TsSkyState {
+        sun_dir: (x / len, y / len, z / len),
+        rayleigh: (ts_component(sky.settings, "Rayleigh", 0u64), ts_component(sky.settings, "Rayleigh", 1u64), ts_component(sky.settings, "Rayleigh", 2u64)),
+        haze_mie: (haze * ts_between_part(a, b, "Mie", 0u64, f), haze * ts_between_part(a, b, "Mie", 1u64, f), haze * ts_between_part(a, b, "Mie", 2u64, f)),
+        haze_base_km: ts_between(a, b, "HazeBaseKm", f),
+        haze_scale_km: ts_between(a, b, "HazeScaleKm", f),
+        haze_eccentricity: ts_between(a, b, "HazeEccentricity", f),
+        sea_level_k: ts_between(a, b, "SeaLevelTemperatureK", f),
+    })
+}
+
+/// The `SequenceText` of the weather asset `name` in `theisland.umap`, read from the install.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+pub fn ts_island_sequence(seekfree_root: str, name: str) -> Vec<u8> needs { std.sys.Fs } {
+    let maps = std.path.join(seekfree_root, "Maps")
+    let path = std.path.join(maps, std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = (move opened) else { return [] }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if !str_eq_nocase(ex.object_name, name) || ex.serial_offset + ex.serial_size > file_size { continue }
+        let raw: Vec<u8> = try { std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)? } catch { std.sys.IoError { .. } => [] }
+        // The export is the property list; the text is its one long string.
+        let from = 0u64
+        for i in 0..raw.len() {
+            if raw[i] == '{' || (raw[i] == '"' && from == 0u64) {
+                from = i
+                break
+            }
+        }
+        if from == 0u64 { continue }
+        return raw.slice(from, raw.len())
+    }
+    []
+}
