@@ -67,6 +67,11 @@ impl MapUiState {
             0.0
         };
 
+        // The bezel art has a shaded middle, so it goes under the picture, never over it.
+        if !circular {
+            ctx.draw_nine_slice(x - 2.0, y - 2.0, size + 4.0, size + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.88), tex_ref(ArkUiTex::BorderBg));
+            ctx.draw_nine_slice(x - 1.0, y - 1.0, size + 2.0, size + 2.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.78), tex_ref(ArkUiTex::BaseBorderNormal));
+        }
         let forced_tex = extras.force_map_tile_tex;
         let tile = if forced_tex.is_none() {
             Some(tiles::resolve_texture_resource(&snap.map_name, cfg.minimap.imagery, snap.native_map_tex_res))
@@ -454,8 +459,6 @@ impl MapUiState {
         } else {
             // Subtle inner dark vignette strip along minimap edges
             ctx.stroke_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, 4.0, Color::hex(0x00141E, 0.42));
-            ctx.draw_nine_slice(x - 2.0, y - 2.0, size + 4.0, size + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.88), tex_ref(ArkUiTex::BorderBg));
-            ctx.draw_nine_slice(x - 1.0, y - 1.0, size + 2.0, size + 2.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.78), tex_ref(ArkUiTex::BaseBorderNormal));
             ctx.stroke_rect(x, y, size, size, 1.0, palette::ARK_HIGHLIGHT.with_alpha(0.35));
         }
         // Subtle ARK compass ticks (`N / E / S / W`) in shadowed `#80E7FF`
@@ -569,6 +572,7 @@ impl MapUiState {
         let alpha = (cfg.fullmap.opacity * 0.88).clamp(0.40, 0.82);
         draw_ark_panel(ctx, map_x - 4.0, map_y - 4.0, side + 8.0, side + 8.0, (alpha * 0.92).max(0.45), true);
 
+        ctx.draw_nine_slice(map_x - 2.0, map_y - 2.0, side + 4.0, side + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.65), tex_ref(ArkUiTex::BaseBorderNormal));
         if let Some(tex_ref) = extras.force_map_tile_tex {
             ctx.draw_textured_rect(map_x, map_y, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, alpha), tex_ref);
         } else {
@@ -597,7 +601,6 @@ impl MapUiState {
         if layers.show_grid {
             draw_fullmap_gps_ticks(ctx, vp, snap);
         }
-        ctx.draw_nine_slice(map_x, map_y, side, side, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.65), tex_ref(ArkUiTex::BaseBorderNormal));
 
         if layers.show_regions {
             let placed = regions::layout_fullmap_regions(&snap.map_name, snap.gps, vp.x, vp.y, vp.w, vp.h, 0.5, 0.5, 1.0);
@@ -880,6 +883,9 @@ impl MapUiState {
             );
         }
 
+        // ARK's frame around the canvas, under the picture: its shaded middle would dim the map.
+        ctx.draw_nine_slice(map_x - 2.0, map_y - 2.0, map_w + 4.0, map_h + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
+
         // Map imagery or clean vector grid
         let uv_half = (0.5 / self.zoom.max(1.0)).min(0.5);
         if let Some(tex_ref) = extras.force_map_tile_tex {
@@ -923,9 +929,6 @@ impl MapUiState {
         if layers.show_grid {
             draw_fullmap_gps_ticks(ctx, vp, snap);
         }
-        // Subtle ARK `BaseBorderNormal` framing the official map canvas
-        ctx.draw_nine_slice(map_x, map_y, map_w, map_h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
-
         if layers.spawns {
             self.draw_heat_fullmap(ctx, snap, vp);
         }
@@ -1570,8 +1573,11 @@ impl MapUiState {
         if row.share.is_none() {
             ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_HEADER_TEXT, ArkUiTex::DinoPteroHead);
         } else {
-            let white = Color::rgba(1.0, 1.0, 1.0, 1.0);
-            ctx.draw_textured_rect(ix, iy, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, white, species_icon::texture(row.path));
+            match species_icon::texture(row.path) {
+                // Still loading, or a species with no dossier entry.
+                TextureRef::ItemIcon { native_res: 0, .. } => ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_MUTED_TEXT, ArkUiTex::DinoPteroHead),
+                icon => ctx.draw_textured_rect(ix, iy, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), icon),
+            }
         }
         let tx = x + slot + 8.0;
         let fg = if row.active { palette::ARK_HEADER_TEXT } else { palette::ARK_UI_TEXT };
