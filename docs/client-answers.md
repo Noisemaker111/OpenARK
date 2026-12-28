@@ -104,6 +104,10 @@ next or else at its end. That holds the pieces and their speeds, what is laid ov
 a montage that carries whoever plays it holds still. An answer is the same three numbers. Ours is `AnimBody.slot_pose`
 (`blood-ark-client/anim_bones.blood`). Not asked: how two different montages mix, and how far one carries.
 
+In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
+animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
+other survivors still show one of two sequences (`live_creatures.blood`).
+
 ## Sounds
 
 `bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
