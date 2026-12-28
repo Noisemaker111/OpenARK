@@ -1,6 +1,5 @@
 if [[ $phase == ask ]]; then
-  [[ " ${*:-meshes} " != *" meshes "* ]] || { bash tools/mesh-files.sh && bash tools/world-files.sh --whole; }
-  [[ " ${*:-player_meshes} " != *" player_meshes "* ]] || bash tools/player-files.sh
+  [[ " ${*:-meshes} " != *" meshes "* ]] || { bash tools/mesh-files.sh && bash tools/player-files.sh && bash tools/world-files.sh --whole; }
   [[ " ${*:-skinned_meshes} " != *" skinned_meshes "* ]] || { bash tools/player-files.sh && bash tools/world-files.sh --whole; }
 else
   if [[ "UStaticMesh::Serialize FStaticMeshLODResources::Serialize USkeletalMesh::Serialize" == *"${1:-}"* ]]; then

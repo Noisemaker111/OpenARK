@@ -4,8 +4,8 @@
 #   bash tools/prove-player-copy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash tools/client-answers.sh ask player_recordings player_meshes skinned_meshes
+bash tools/client-answers.sh ask player_recordings meshes skinned_meshes
 bash tools/client-answers.sh FAsyncAudioDecompressWorker::DoWork
 # Every kind of mesh in one run: their sums share one file, which counts for one state of our readers.
 bash tools/client-answers.sh Mesh
-git status --short client-answers/answers/{player_recordings,player_meshes,skinned_meshes}.tsv client-answers/{recording-samples,mesh-shapes}.tsv
+git status --short client-answers/answers/{player_recordings,meshes,skinned_meshes}.tsv client-answers/{recording-samples,mesh-shapes}.tsv

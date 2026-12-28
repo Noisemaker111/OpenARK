@@ -1,6 +1,6 @@
 """Asks ARK's own client what it reads from every mesh of the game: its levels, sections, size and links from the free server's
 copy (`tools/mesh-files.sh`), and its points and triangles from the player's copies there are: packed in the Island's maps, and
-(`player_meshes`) every one in the player's copy of the game that `tools/player-files.sh` brings.
+every one in the player's copy of the game that `tools/player-files.sh` brings.
 
 ARK's own `Serialize` runs as it is, on an archive that hands it the file's bytes."""
 import mmap
@@ -240,6 +240,12 @@ def opened(place):
         return Package(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
 
 
+def players_files():
+    """Every file here that players have: the Island's maps, then the player's copy."""
+    maps = sorted(str(f.relative_to(MAPS)) for f in MAPS.rglob("*.umap"))
+    return maps + sorted(f"player:{f.relative_to(COPY)}" for f in COPY.rglob("*") if f.suffix.lower() in (".uasset", ".umap"))
+
+
 def packed(packages, places, kinds=("StaticMesh",)):
     """Of each mesh a player's copy of which is in one of these files: which file, and which of its objects."""
     wanted, found = {p.lower(): p for p in packages}, {}
@@ -306,16 +312,6 @@ def meshes(a, sheet):
     if not MAPS.exists():
         raise SystemExit("bash tools/world-files.sh --whole fetches the maps first")
     packages = listed()
-    maps = sorted(str(f.relative_to(MAPS)) for f in MAPS.rglob("*.umap"))
     sheet.function(STATIC, "copy", " ".join(STATIC_SAYS))
     sheet.function(SHAPE, "copy", " ".join(STATIC_SAYS + SHAPE_SAYS))
-    ask_all(sheet, [(p, None) for p in packages] + sorted(packed(packages, maps).items()))
-
-
-@family("player_meshes")
-def player_meshes(a, sheet):
-    files = sorted(f"player:{f.relative_to(COPY)}" for f in COPY.rglob("*") if f.suffix.lower() in (".uasset", ".umap"))
-    if not files:
-        raise SystemExit("bash tools/player-files.sh fetches the player's copy first")
-    sheet.function(SHAPE, "copy", " ".join(STATIC_SAYS + SHAPE_SAYS))
-    ask_all(sheet, sorted(packed(listed(), files).items()))
+    ask_all(sheet, [(p, None) for p in packages] + sorted(packed(packages, players_files()).items()))

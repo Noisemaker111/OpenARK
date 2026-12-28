@@ -8,7 +8,7 @@ from array import array
 
 from ark_image import HEAP
 from ask import family
-from mesh_questions import COPY, MAPS, ask_all, crc, flat, halved, listed, packed, words
+from mesh_questions import ask_all, crc, flat, halved, listed, packed, players_files, words
 
 SKINNED = "USkeletalMesh::Serialize"
 SAYS = halved("""bounds.x bounds.y bounds.z bounds.width bounds.depth bounds.height bounds.radius slots slots.all bones bones.all rest.all
@@ -148,8 +148,7 @@ def read_skinned(a, archive, construct, package, export):
 
 @family("skinned_meshes")
 def skinned_meshes(a, sheet):
-    files = sorted(f"player:{f.relative_to(COPY)}" for f in COPY.rglob("*") if f.suffix.lower() in (".uasset", ".umap"))
-    files += sorted(str(f.relative_to(MAPS)) for f in MAPS.rglob("*.umap"))
+    files = players_files()
     if not files:
         raise SystemExit("bash tools/player-files.sh fetches the player's copy first")
     sheet.function(SKINNED, "copy", " ".join(SAYS))
