@@ -99,7 +99,7 @@ class Writer:
         if op == "default":
             return f"ark_default({self.fn.made.classes.setdefault(n.a[0], len(self.fn.made.classes))})"
         if op == "room":
-            return f"ark_room({n.a[0]})"
+            return f"room{n.a[0]}"
         if op == "named":
             return self.fn.made.own_name(*n.a)
         if op == "class":
@@ -486,6 +486,8 @@ class Function:
                 if len(c) == 3:
                     yield from rolled(c[1])
                     yield from rolled(c[2])
+                elif len(c) == 1:
+                    yield from rolled(c[0].calls)
                 elif c[0] == "roll":
                     yield c[1][0][1]
 
@@ -511,7 +513,7 @@ class Function:
                 if hasattr(x, "op"):
                     walk(x)
                     some |= level[x]
-            if n.op == "roll":
+            if n.op in ("roll", "room"):
                 some |= {n}
             if n.op == "var":
                 loop = n.a[0]
@@ -569,7 +571,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext", "roll") \
+                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext", "roll", "room", "default") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -596,7 +598,7 @@ class Function:
                         name_some(told[k + 1:])
                 elif c[0] == "roll":
                     n = c[1][0][1]
-                    out.append(f"roll{n.a[0]} = heard.roll()")
+                    out.append(f"{n.op}{n.a[0]} = heard.{n.op}()")
                     known = known | {n}
                     name_some(told[k + 1:])
                 else:
@@ -605,7 +607,7 @@ class Function:
         told = block(m.calls, finals, frozenset())
         for n, (name, kind) in self.variables.items():
             lines.append(f"let {name}: {kind} = {nothing(kind)}")
-        lines.extend(f"let roll{n.a[0]}: u32 = 0" for n in rolled(m.calls))
+        lines.extend(dict.fromkeys(f"let {n.op}{n.a[0]}: u{n.w} = 0" for n in rolled(m.calls)))
         lines.extend(told)
         result = {leaf: v for (base, leaf), v in writes.items() if base == "result"}
         # What it leaves in things others point at is worked out before anything is put: each value is of the state it found.
@@ -1006,7 +1008,7 @@ class Made:
             else:
                 leaf = next(iter(fn.touched.get(base, ())), None) or fn.one(m.kinds[base])
                 lines.append(f"let {name} = {self.get(base, leaf)}")
-        if re.search(r"ark_(room|default)\(", fn.text):
+        if re.search(r"heard\.room\(|ark_default\(", fn.text):
             owned = [i for i, t in enumerate(m.sig.params) if t.endswith(("*", "&")) or self.places.size(t) not in (1, 2, 4, 8)]
             lines.append(f"f.name_places({str(bool(m.sig.member)).lower()}, {str(bool(m.result)).lower()}, [{', '.join(map(str, owned))}])")
         args = ", ".join([("mut " if changed else "") + name for _, name, _, changed in fn.params] + (["mut f.heard"] if fn.calls else []))

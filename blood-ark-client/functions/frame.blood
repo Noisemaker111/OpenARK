@@ -24,6 +24,7 @@ pub struct Heard {
     /// How many places the question itself gives a name. What the function speaks of besides them is numbered on from there.
     known: u64 = 0u64
     rooms: Vec<u64> = []
+    asked: u64 = 0u64
     /// The numbers the C library is to roll next, where the question says them. Else it goes on from the last, as the library does.
     dice: Vec<u32> = []
     rolled: u32 = 1u32
@@ -31,9 +32,15 @@ pub struct Heard {
 
 /// Memory the function asks for while it runs, by the number of the request.
 priv const FIRST_ROOM: u64 = 1073741824u64
-pub fn ark_room(request: u64) -> u64 { ark_place(FIRST_ROOM + request, 0i64) }
+priv fn ark_room(request: u64) -> u64 { ark_place(FIRST_ROOM + request, 0i64) }
 /// What hands that memory out: request nothing.
 pub fn ark_heap() -> u64 { ark_room(0u64) }
+
+/// New memory is handed out: each request gets a place of its own.
+pub fn Heard.room(mut h: Heard) -> u64 {
+    h.asked += 1u64
+    ark_room(h.asked)
+}
 
 /// `rand` of the C library ARK is built with.
 pub fn Heard.roll(mut h: Heard) -> u32 {

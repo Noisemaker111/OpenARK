@@ -1184,11 +1184,10 @@ class Reader:
         self.forget(s)
         if name == "Free":
             return s
-        if self.looping:
-            raise NotPlain("new memory in every round")
         self.rooms += 1
         room = node("room", 64, self.rooms, old)
         none = same(size, const(0, 64))
+        s.calls += (("roll", (("void *", room),)),)
         s.regs["rax"] = ite(none, const(0, 64), room)
         return s
 
@@ -1268,8 +1267,6 @@ class Reader:
         return s
 
     def roll(self, s, name):
-        if self.looping:
-            raise NotPlain("rolls a die in every round")
         self.rolls += 1
         v = node("roll", 32, self.rolls)
         s.calls += ((">" + quoted(name), ()), ("roll", (("int", v),)))
@@ -1919,6 +1916,8 @@ class Reader:
             self.looping -= 1
 
     def rounds(self, fn, head, s, inside, stops, first):
+        # What a round asks for has one name each round, however often the round is gone through here.
+        asked = self.rolls, self.rooms
         for _ in range(65):
             ends = self.round(fn, head, s.copy(), stops, inside)
             if head not in ends:
@@ -1931,6 +1930,7 @@ class Reader:
         loop = Loop(head)
         for _ in range(12):
             begin = self.named(loop, s)
+            self.rolls, self.rooms = asked
             ends = self.round(fn, head, begin.copy(), stops, inside)
             if head not in ends:
                 raise NotPlain("a loop that stops coming back")
