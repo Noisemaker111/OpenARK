@@ -391,6 +391,12 @@ pub struct DinoSnapshot {
     pub color_ids: [u8; 6],
     /// Real-time Unix timestamp when mating cooldown finishes (0 = ready).
     pub mating_ready_unix_s: u64,
+    /// Unix time it was tamed at; 0 when the game does not say.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tamed_unix_s: u64,
+    /// ARK's "uploaded from, tamed on" text.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uploaded_from: String,
     pub light_pet_charge: f32,
     pub sheep_wool: f32,
     pub behavior: DinoBehavior,
@@ -948,6 +954,8 @@ mod tests {
             max_stats: [38420.0, 1920.0, 4000.0, 8000.0, 5000.0, 0.0, 0.0, 1140.0, 8.42, 1.0, 0.0, 0.0],
             color_ids: [1, 14, 0, 36, 79, 4],
             mating_ready_unix_s: 0,
+            tamed_unix_s: 0,
+            uploaded_from: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
             behavior: DinoBehavior::default(),

@@ -146,6 +146,10 @@ else that takes a dino out of a world and puts it back needs the same calls
 | Give it back | `UPrimalItem::CreateFromBytes`, `UPrimalInventoryComponent::AddItemObjectEx(item, bEquipItem)` | A fresh spawn has the species' default items: remove those of a saved class first. |
 | Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
 
+Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`, and the
+save bytes do not hold `TamedAtTime`. The book keeps all three and puts them back (`apply_after_spawn`): a dino ready
+to mate stays ready, another waits only what it had left. Mating and taming run on `UWorld::TimeSeconds`.
+
 The book takes no dino with a rider, a passenger, a carried creature, or while it is carried. If the
 bag cannot be made, or a saved saddle will not go back on, the dino stays where it was (world or book)
 and the player is told. A store that fails leaves its record as `refused/<dino id>.json`.
