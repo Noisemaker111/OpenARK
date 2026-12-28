@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod live;
+#[cfg(target_os = "linux")]
+mod study;
 #[cfg(any(target_os = "linux", test))]
 mod pack;
 #[cfg(target_os = "linux")]
@@ -12,7 +14,7 @@ mod vault;
 #[cfg(test)]
 mod sim;
 
-use ark_contracts::dino_books::{Facts, lines};
+use ark_contracts::dino_books::{Facts, Study, lines};
 use ark_contracts::spell_book::{
     DinoSnapshot, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, RulesSettings, SpellBookSettings, StoredItem,
     WireSpellSummary,
@@ -214,8 +216,17 @@ pub fn facts_of(d: &DinoSnapshot) -> Facts {
     }
 }
 
+/// Everything known of a dino: its save, and what was read off it alive.
+pub fn facts_with(d: &DinoSnapshot, study: Option<&Study>, own_shot: Option<f32>) -> Facts {
+    let mut facts = facts_of(d);
+    if let Some(study) = study {
+        facts.add_study(study, own_shot);
+    }
+    facts
+}
+
 /// A dino as the pages of book `tier` show it, carried or only learned.
-pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8) -> WireSpellSummary {
+pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8, study: Option<&Study>, own_shot: Option<f32>) -> WireSpellSummary {
     let flags = [
         (d.is_female, FLAG_FEMALE),
         (d.is_baby, FLAG_BABY),
@@ -235,7 +246,7 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8
         base_level: d.base_level,
         flags,
         color_ids: d.color_ids,
-        lines: lines(tier, &facts_of(d)),
+        lines: lines(tier, &facts_with(d, study, own_shot)),
     }
 }
 
@@ -524,12 +535,12 @@ mod tests {
             captured_unix_s: 1_700_000_000,
         };
         assert!(diff_snapshots(&a, &a).is_empty());
-        let wire = to_wire_summary(&a, true, true, 2);
+        let wire = to_wire_summary(&a, true, true, 2, None, None);
         assert_eq!(wire.flags & FLAG_IN_BOOK, FLAG_IN_BOOK);
         assert_eq!(wire.flags & FLAG_SHINY, 0);
         let mut shiny = a.clone();
         shiny.is_shiny = true;
-        assert_eq!(to_wire_summary(&shiny, false, false, 1).flags & FLAG_SHINY, FLAG_SHINY);
+        assert_eq!(to_wire_summary(&shiny, false, false, 1, None, None).flags & FLAG_SHINY, FLAG_SHINY);
         let mut bad = a.clone();
         bad.color_ids[0] = 99;
         bad.items.clear();

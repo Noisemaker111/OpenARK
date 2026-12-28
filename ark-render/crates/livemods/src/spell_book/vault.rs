@@ -9,6 +9,7 @@
 //! settles every marked record against the world it loaded. Each write replaces one whole file, in
 //! an order where stopping between any two leaves every dino in exactly one place after that.
 
+use ark_contracts::dino_books::Study;
 use ark_contracts::spell_book::{DinoSnapshot, SpellState, StoredSpell};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -190,6 +191,18 @@ impl<D: Disk> Vault<'_, D> {
         let theirs = tribe.iter().filter_map(|name| name.strip_suffix(".json")?.parse::<u64>().ok()).filter(|id| !mine.contains(id));
         all.extend(theirs.filter_map(|id| self.learned(owner, team, id)));
         all
+    }
+
+    /// Keeps what was read of the living dino `id`.
+    pub fn keep_study(&self, id: u64, study: &Study) -> Result<(), Refusal> {
+        let body = serde_json::to_vec(study).map_err(|e| Refusal::Disk(e.to_string()))?;
+        self.disk.write(&format!("study/{id}.json"), &body).map_err(Refusal::Disk)
+    }
+
+    pub fn study(&self, id: u64) -> Option<Study> {
+        let path = format!("study/{id}.json");
+        let body = self.disk.read(&path)?;
+        serde_json::from_slice(&body).map_err(|e| eprintln!("spellbook: {path} unreadable: {e}")).ok()
     }
 
     /// Learns `dino` for `owner` and, when they are in a tribe, for the tribe.

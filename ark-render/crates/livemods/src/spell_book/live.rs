@@ -12,10 +12,10 @@ use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
     CaptureCandidate, Discovery, ReleaseCheck, authorize_capture, authorize_release, discover_secs, prepare_for_summon,
-    facts_of, ping_learn_secs, to_wire_summary,
+    facts_of, facts_with, ping_learn_secs, study, to_wire_summary,
 };
 use crate::players::{self, Player};
-use ark_contracts::dino_books::lines;
+use ark_contracts::dino_books::{Study, lines};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
     BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
@@ -560,14 +560,23 @@ fn book_tier_and_slots(body: usize, cfg: &SpellBookSettings) -> Option<(u8, usiz
 /// Every page: what is carried, then every other dino discovered.
 fn send_book_list(p: Player, books: &Books, who: &Sender, slots: usize, tier: u8) {
     let owner = who.owner;
+    let own_shot = study::best_shot(who.body);
     let vault = books.vault();
     let carried = vault.book(owner);
     let known = vault.learned_all(owner, who.team);
     let held = |id: u64| carried.iter().any(|s| s.spell_id == id);
     let mut pages: Vec<_> = carried
         .iter()
-        .map(|s| to_wire_summary(&s.dino, known.iter().any(|k| k.favorite && k.dino.dino_key() == s.spell_id), true, tier))
-        .chain(known.iter().filter(|k| !held(k.dino.dino_key())).map(|k| to_wire_summary(&k.dino, k.favorite, false, tier)))
+        .map(|s| {
+            let favorite = known.iter().any(|k| k.favorite && k.dino.dino_key() == s.spell_id);
+            to_wire_summary(&s.dino, favorite, true, tier, vault.study(s.spell_id).as_ref(), own_shot)
+        })
+        .chain(
+            known
+                .iter()
+                .filter(|k| !held(k.dino.dino_key()))
+                .map(|k| to_wire_summary(&k.dino, k.favorite, false, tier, vault.study(k.dino.dino_key()).as_ref(), own_shot)),
+        )
         .collect();
     pages.sort_by_key(|w| (w.flags & FLAG_IN_BOOK == 0, w.flags & FLAG_FAVORITE == 0, u16::MAX - w.level));
     players::send(p, &encode_list_reset_tier(slots, tier));
@@ -773,13 +782,22 @@ fn title(dino: &DinoSnapshot) -> String {
     if dino.tamed_name.trim().is_empty() { dino.species_name.clone() } else { dino.tamed_name.clone() }
 }
 
+/// Reads the living dino and keeps what it says with what was learned.
+fn read_dino(books: &Books, dino: usize, snap: &DinoSnapshot) -> Result<Option<Study>, String> {
+    let Some(status) = status(dino) else { return Ok(None) };
+    let read = study::study(dino, status, facts_of(snap).wild);
+    books.vault().keep_study(snap.dino_key(), &read).map_err(|e| e.message())?;
+    Ok(Some(read))
+}
+
 /// Sends `who` what the best book they carry shows about `dino`, and keeps what was seen.
 fn send_card(l: &Live, gm: usize, who: &Sender, dino: usize, tier: u8) -> Result<(), String> {
     let snap = snapshot_dino(dino, game_state_network_time(gm));
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
     books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
+    let read = read_dino(books, dino, &snap)?;
     let sex = if snap.is_female { "Female" } else { "Male" };
-    let facts = facts_of(&snap);
+    let facts = facts_with(&snap, read.as_ref(), study::best_shot(who.body));
     let owner = if facts.wild { "Wild" } else { "Tamed" };
     let sub = format!("{}  -  {sex}  -  Level {}  -  {owner}", snap.species_name, snap.total_level());
     players::send(who.p, &encode_card(snap.dino_key(), &title(&snap), &sub, &lines(tier, &facts)));
@@ -993,6 +1011,7 @@ fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Pla
     let snap = snapshot_dino(f.dino, game_state_network_time(gm));
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
     books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
+    read_dino(books, f.dino, &snap)?;
     let done_ev = CastShowEvent {
         show_id: f.show_id,
         seed: f.seed,

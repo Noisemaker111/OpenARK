@@ -55,8 +55,7 @@ What that means:
 7. **All ARK.** Its own fonts, frames, icons and sounds, from its files. Numbers for taming, food, torpor and stats
    come from ARK's functions and data for that exact creature at this server's rates, never from a written list.
 
-Built: parts 1 to 6. The numbers of part 7 are still to come: until then the books show stats, and nothing of
-taming, knockouts, breeding or the highest stats.
+Built: all seven parts. None of it has been seen in the real game yet.
 
 ## Rules
 
@@ -215,6 +214,19 @@ their own) shows a panel beside it when pinged by someone carrying a book. The T
 Which book shows what is one table, `helpers/ark-contracts/src/dino_books.tsv`. The server writes each viewer's
 lines for their own book, so nothing a book does not show is sent to its player. `openark mod ui dinobook-card`
 renders the panel as each book fills it.
+
+## Where the numbers come from
+
+`livemods` `spell_book/study.rs` reads them off the living dino when it is learned, with the server's own rates, and
+keeps them in the vault's `study/` folder, so the pages can tell them when the dino is far away. Ping it again to
+read it afresh.
+
+- Taming: the species' food tables as `ConsumeInventoryFoodItem` uses them; the food named is the one that finishes
+  soonest. Narcotics are what keeps it asleep that long.
+- Arrows: its torpor over a crossbow's tranquilliser shot (157.5), less what the species resists. The Tek book adds
+  the count for the best bow, crossbow or longneck you carry, at that weapon's damage. Body shots.
+- Most health, stamina, weight and melee: every level still to give put into that one stat, after a tame at the
+  effectiveness above for a wild one. The random bonus levels of a tame are not counted.
 
 ## Motes, landing and weight
 

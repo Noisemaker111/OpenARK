@@ -133,6 +133,7 @@ pub struct Facts {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Taming {
     /// The food it tames fastest on.
     pub food: String,
@@ -149,6 +150,97 @@ pub struct Knockout {
     pub crossbow: u32,
     /// The same from the viewer's best tranq weapon, when they have one.
     pub own: Option<u32>,
+}
+
+/// What was read off a living dino that its class and save alone do not say, kept with what was
+/// learned so the pages can tell it when the dino is nowhere near.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Study {
+    pub temper: String,
+    pub taming: Option<Taming>,
+    /// Torpor to fill, over what this creature takes from a tranquilliser shot; `None` when it
+    /// cannot be knocked out to tame.
+    pub knock: Option<f32>,
+    pub breeding: Option<String>,
+    pub stat_max: Option<[f32; 4]>,
+}
+
+/// Torpor one shot gives at 100% weapon damage, by stock item class: what each weapon's cooked
+/// ammunition does, instant and over time together.
+pub const TRANQ_WEAPONS: [(&str, f32); 3] =
+    [("PrimalItem_WeaponBow_C", 90.0), ("PrimalItem_WeaponCrossbow_C", 157.5), ("PrimalItem_WeaponOneShotRifle_C", 221.0)];
+const CROSSBOW_TORPOR: f32 = TRANQ_WEAPONS[1].1;
+
+fn shots(torpor: f32, per_shot: f32) -> u32 {
+    (torpor / per_shot.max(1.0)).ceil().max(1.0) as u32
+}
+
+impl Facts {
+    /// Adds what was read of the living dino, counting for a viewer whose best tranquilliser shot
+    /// gives `own_shot` torpor.
+    pub fn add_study(&mut self, s: &Study, own_shot: Option<f32>) {
+        self.temper.clone_from(&s.temper);
+        self.breeding.clone_from(&s.breeding);
+        self.stat_max = s.stat_max;
+        // A tame has nothing left to tame or knock out.
+        if self.wild {
+            self.taming.clone_from(&s.taming);
+            self.knockout = s.knock.map(|t| Knockout { crossbow: shots(t, CROSSBOW_TORPOR), own: own_shot.map(|per| shots(t, per)) });
+        }
+    }
+}
+
+/// What taming a knocked out creature depends on, at this server's rates.
+#[derive(Clone, Copy, Debug)]
+pub struct Eater {
+    /// Affinity the tame needs.
+    pub required: f32,
+    /// `TameIneffectivenessByAffinity`.
+    pub ineffectiveness: f32,
+    pub eat_interval_s: f32,
+    /// Food it gets hungry by each second, asleep.
+    pub food_drain: f32,
+    pub torpor_max: f32,
+    /// Torpor it loses each second.
+    pub torpor_drain: f32,
+}
+
+/// One food as this creature takes it.
+#[derive(Clone, Debug)]
+pub struct Bite {
+    pub name: String,
+    /// Food one bite restores.
+    pub food: f32,
+    /// Affinity one bite gives, after the server's taming speed.
+    pub affinity: f32,
+}
+
+/// Torpor one narcotic adds (`PrimalItemConsumable_Narcotic`).
+const NARCOTIC_TORPOR: f32 = 40.0;
+
+/// The tame on `b`: it eats when hungry enough, never sooner than its eating interval.
+pub fn tame(e: &Eater, b: &Bite) -> Option<Taming> {
+    if b.affinity <= 0.0 || b.food <= 0.0 || e.required <= 0.0 {
+        return None;
+    }
+    let bites = (e.required / b.affinity).ceil().max(1.0);
+    let seconds = (bites * e.eat_interval_s).max(bites * b.food / e.food_drain.max(1e-6));
+    let effectiveness = 1.0 / (1.0 + e.ineffectiveness / b.affinity * bites);
+    let narcotics = if seconds * e.torpor_drain > e.torpor_max {
+        ((seconds * e.torpor_drain - e.torpor_max * 0.9) / NARCOTIC_TORPOR).ceil() as u32
+    } else {
+        0
+    };
+    Some(Taming { food: b.name.clone(), bites: bites as u32, seconds, effectiveness, narcotics })
+}
+
+/// The tame on whichever of `foods` finishes first, the better one of two that tie.
+pub fn best_tame(e: &Eater, foods: &[Bite]) -> Option<Taming> {
+    foods
+        .iter()
+        .filter_map(|b| tame(e, b))
+        .min_by(|a, b| a.seconds.total_cmp(&b.seconds).then(b.effectiveness.total_cmp(&a.effectiveness)))
 }
 
 fn minutes(seconds: f32) -> String {
@@ -276,6 +368,30 @@ mod tests {
 
     fn text(tier: u8) -> String {
         lines(tier, &facts()).iter().map(|l| format!("{}: {}\n", l.label, l.value)).collect()
+    }
+
+    #[test]
+    fn a_tame_counts_bites_time_and_narcotics() {
+        let e = Eater { required: 1000.0, ineffectiveness: 1.0, eat_interval_s: 2.0, food_drain: 0.5, torpor_max: 500.0, torpor_drain: 2.0 };
+        let meat = Bite { name: "Raw Meat".into(), food: 10.0, affinity: 100.0 };
+        let prime = Bite { name: "Prime Meat".into(), food: 10.0, affinity: 250.0 };
+        // Ten bites of 10 food at 0.5 a second is 200 s; it sheds 400 torpor of 500, so none needed.
+        assert_eq!(tame(&e, &meat), Some(Taming { food: "Raw Meat".into(), bites: 10, seconds: 200.0, effectiveness: 1.0 / 1.1, narcotics: 0 }));
+        assert_eq!(best_tame(&e, &[meat.clone(), prime]).map(|t| (t.food, t.bites, t.seconds)), Some(("Prime Meat".into(), 4, 80.0)));
+        // Shedding torpor faster: 200 s * 5 = 1000, less 450, is 14 narcotics of 40.
+        assert_eq!(tame(&Eater { torpor_drain: 5.0, ..e }, &meat).map(|t| t.narcotics), Some(14));
+    }
+
+    #[test]
+    fn a_tame_is_neither_tamed_nor_knocked_out_again() {
+        let study = Study { knock: Some(3850.0), taming: facts().taming, ..Study::default() };
+        let mut wild = Facts { wild: true, ..Facts::default() };
+        wild.add_study(&study, Some(157.5 * 2.985));
+        assert_eq!(wild.knockout, Some(Knockout { crossbow: 25, own: Some(9) }));
+        assert!(wild.taming.is_some());
+        let mut tamed = Facts::default();
+        tamed.add_study(&study, None);
+        assert!(tamed.taming.is_none() && tamed.knockout.is_none());
     }
 
     #[test]
