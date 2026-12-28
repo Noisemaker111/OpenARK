@@ -89,6 +89,11 @@ struct Names {
     /// What each number is first shown to be. A weapon can come just before the hands that hold it, and the game fills that in.
     first: HashMap<u32, (String, String)>,
 }
+/// Where a thing is. A creature that walks says a new one at every step.
+const MOVES_TO: &str = "ReplicatedMovement";
+/// A creature seen for less than this does not show how often it moves, ms.
+const SHOWS_ITS_PACE_MS: u64 = 10_000;
+
 /// A creature nothing identifies, and a thing whose place was not said: counted, because they cannot be told apart.
 const UNNAMED: &str = "unnamed";
 
@@ -105,6 +110,8 @@ struct View {
     state: BTreeMap<(String, String), BTreeMap<String, Vec<WireValue>>>,
     /// The last value said of each. `state` leaves out one as good as the one before it, so its last can be older.
     ended: BTreeMap<(String, String), BTreeMap<String, WireValue>>,
+    /// When each thing first and last said where it is, ms.
+    moved: BTreeMap<(String, String), (u64, u64)>,
     /// Packets no reader of ARK's protocol can make sense of, and words about things never shown: whose -> how many.
     unreadable: BTreeMap<String, usize>,
     /// The server's word on where the player was at each move: (the move's own time, their place if it moved them back).
@@ -276,6 +283,7 @@ fn view(events: &[WireEvent]) -> View {
                         v.ended.entry((class.clone(), p.clone())).or_default().insert(id.clone(), val.clone());
                         let all = v.state.entry((class.clone(), p.clone())).or_default().entry(id.clone()).or_default();
                         if all.last().is_none_or(|last| !same(last, &val)) {
+                            if p == MOVES_TO { v.moved.entry((class.clone(), id.clone())).or_insert((e.t_ms, e.t_ms)).1 = e.t_ms; }
                             all.push(val);
                         }
                     }
@@ -894,13 +902,16 @@ struct Told<'a> {
     /// The floor of a creature that stock itself sends off one and back again: which one it is on at the end is when the
     /// recording stopped.
     paces: bool,
+    /// For how long stock had a creature in view at most, ms, and how many places of its own it said per ms then. Two takes do not show
+    /// how long one stays in view: ours may stay longer, and say new places as often as stock's and no oftener.
+    walks: Option<(u64, f64)>,
 }
 
 impl<'a> Told<'a> {
     fn of(stock: Vec<&'a Vec<WireValue>>, ends: Vec<&'a WireValue>, uncounted: bool) -> Self {
         let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
         let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter()).chain(ends.iter().copied())) };
-        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, paces: false, stock, ends };
+        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, paces: false, walks: None, stock, ends };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -946,8 +957,18 @@ impl<'a> Told<'a> {
         (!fits).then(|| format!("starts as {}, stock {}", got.display_short(), firsts.first().map_or(String::new(), |v| v.display_short())))
     }
 
-    /// What is wrong with the values a build gave it, the last of which it said as `ended`.
-    fn wrong(&self, ours: &[WireValue], ended: &WireValue) -> Option<String> {
+    /// Learns how often a creature moves from the recording that had it in view the longest. `spans` are those of `stock`, in its order.
+    fn walks(&mut self, spans: &[u64]) {
+        self.walks = spans.iter().zip(&self.own).max_by_key(|(span, _)| **span).filter(|(span, _)| **span >= SHOWS_ITS_PACE_MS).map(|(span, own)| (*span, *own as f64 / *span as f64));
+    }
+
+    /// How many values of its own a build may give it, having had it in view for `span` ms.
+    fn may_say(&self, span: u64) -> usize {
+        self.walks.filter(|(longest, _)| span > *longest).map_or(self.allowed, |(_, pace)| self.allowed.max((pace * span as f64).ceil() as usize))
+    }
+
+    /// What is wrong with the values a build gave it over `span` ms, the last of which it said as `ended`.
+    fn wrong(&self, ours: &[WireValue], ended: &WireValue, span: u64) -> Option<String> {
         let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
         let stock = &self.stock;
         if self.set && !self.timed {
@@ -976,7 +997,7 @@ impl<'a> Told<'a> {
             let text = whole(v);
             !*seen.entry(text).or_insert_with_key(|text| self.known(text, v, None))
         }).collect();
-        (odd.len() > self.allowed).then(|| format!("becomes {}, which stock never says", odd[0].display_short()))
+        (odd.len() > self.may_say(span)).then(|| format!("becomes {}, which stock never says", odd[0].display_short()))
     }
 }
 
@@ -1041,6 +1062,10 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             if !stock.set && !heads {
                 stock.vary(&world.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(run, _)| scene(&run.name)).collect::<Vec<_>>());
             }
+            let span = |v: &View| v.moved.get(&(class.clone(), id.clone())).map_or(0, |(from, to)| to - from);
+            if prop == MOVES_TO && is_creature(class) && id != UNNAMED && !stock.set {
+                stock.walks(&from.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(_, (s, _))| span(s)).collect::<Vec<_>>());
+            }
             stock.timed = prop == "ServerFramerate";
             stock.paces = is_creature(class) && id != UNNAMED && prop == "ReplicatedBasedMovement.MovementBase" && stock.comes_back();
             // A thing's parts are called `<its class>/<part>`.
@@ -1054,7 +1079,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                     Some(ours) => {
                         let had = mishaps.get(&run.name).and_then(|m| m.get(&whose));
                         let excused = had.is_some_and(|had| had.contains(&Mishap::Hurt) || had.contains(&Mishap::Killed) || (prop == "ReplicatedMovementMode" && had.contains(&Mishap::Falls)));
-                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours, end(o, key, id)?) }
+                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours, end(o, key, id)?, if prop == MOVES_TO { span(o) } else { 0 }) }
                     }
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
@@ -1481,10 +1506,25 @@ mod tests {
         let (one, two) = (said(&["a", "b", "a"]), said(&["a", "none", "a", "c", "a"]));
         let mut stock = Told::of(vec![&one, &two], vec![&one[2], &two[4]], false);
         stock.paces = stock.comes_back();
-        let ends = |floors: &[&str]| { let ours = said(floors); stock.wrong(&ours, ours.last().unwrap()) };
+        let ends = |floors: &[&str]| { let ours = said(floors); stock.wrong(&ours, ours.last().unwrap(), 0) };
         assert_eq!(ends(&["a", "b"]), None);
         assert!(ends(&["a", "none"]).is_some(), "left in the air");
         assert!(ends(&["a", "d"]).is_some(), "a floor stock never names");
         assert!(ends(&["b", "a"]).is_some(), "the start is still held");
+    }
+    #[test]
+    fn a_creature_may_stay_in_view_longer_than_stock_s_but_not_move_oftener() {
+        let walk = |at: &str, n: usize| (0..n).map(|k| WireValue::Str(format!("{at}{k}"))).collect::<Vec<_>>();
+        // In view for 10 s and for 20 s, with a new place every half second.
+        let (one, two) = (walk("one", 20), walk("two", 40));
+        let mut stock = Told::of(vec![&one, &two], vec![&one[19], &two[39]], false);
+        stock.walks(&[10_000, 20_000]);
+        let ours = |stock: &Told, n: usize, span: u64| { let ours = walk("ours", n); stock.wrong(&ours, ours.last().unwrap(), span) };
+        assert_eq!(ours(&stock, 40, 20_000), None);
+        assert_eq!(ours(&stock, 400, 200_000), None, "ten times as long");
+        assert!(ours(&stock, 41, 20_000).is_some(), "oftener, for as long");
+        assert!(ours(&stock, 800, 200_000).is_some(), "longer, and twice as often");
+        stock.walks(&[1_000, 2_000]);
+        assert!(ours(&stock, 400, 200_000).is_some(), "stock's was gone too soon to tell");
     }
 }
