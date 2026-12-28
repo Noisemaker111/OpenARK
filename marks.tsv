@@ -157,7 +157,7 @@ exact	animation	FCompressedOffsetData::IsValid
 exact	animation	FFIRFilterTimeBased::CalculateFilteredOutput
 exact	animation	FFIRFilterTimeBased::GetFilteredData
 exact	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
-exact	animation	FFIRFilterTimeBased::Initialize
+there	animation	FFIRFilterTimeBased::Initialize
 there	animation	FFIRFilterTimeBased::RefreshValidFilters
 exact	animation	FPoseLink::Evaluate
 there	animation	FPoseLinkBase::AttemptRelink
@@ -239,6 +239,7 @@ there	animation	USkeletalMeshComponent::TickPose
 there	animation	USkeleton::BuildSlotToGroupMap
 there	animation	USkeleton::GetSlotGroupName
 exact	animation	UVertexAnimBase::TermEval
+exact	answering	AAIAttackCoordinator::AddAttacker
 exact	answering	AActor::ClientMultiUse
 exact	answering	AActor::GetActorScale3D
 exact	answering	AActor::GetInstigatorController
@@ -247,22 +248,70 @@ there	answering	AActor::PostNetReceiveLocationAndRotation
 exact	answering	AActor::SetActorRelativeRotation
 exact	answering	AActor::TryMultiUse
 exact	answering	AHazardTrigger::Deactivate
+exact	answering	AMissionDispatcher::GetMultiUseSelectedMissionCDO
+exact	answering	AOnlineBeacon::GetNetConnection
+exact	answering	AOnlineBeacon::SetNetConnection
+exact	answering	AOnlineBeaconHost::GetListenPort
+exact	answering	APartyBeaconHost::InitFromBeaconState
+exact	answering	APlayerController::ClientRepObjRef_Implementation
+exact	answering	APlayerController::ClientVoiceHandshakeComplete_Implementation
 exact	answering	APrimalBotCharacter::GetMaxAttackRange
 exact	answering	APrimalBotCharacter::GetMinAttackRange
 exact	answering	APrimalBotCharacter::IsUsingAlternateSkelMesh
+exact	answering	APrimalBuff_Companion::ClientAllowVRTeleport_Implementation
+exact	answering	APrimalBuff_Companion::ClientToggleForceMonologue_Implementation
 there	answering	APrimalDinoCharacter::Tick
+exact	answering	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation
+exact	answering	APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
 exact	answering	APrimalStructureBearTrap::IsTrapPrepared
 there	answering	APrimalStructureDoor::OnRep_DoorOpenState
 there	answering	APrimalStructureDoor::TryMultiUse
+exact	answering	APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation
+exact	answering	APrimalStructureElevatorTrack::ClientHasPlatform_Implementation
+exact	answering	APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation
 there	answering	APrimalStructureItemContainer::TryMultiUse
+exact	answering	APrimalStructureTurret::FinishWarning
+exact	answering	APrimalStructureTurret::GetSkeletalMeshComponent
 there	answering	APrimalWeaponBow::Tick
+exact	answering	ASOTFNotification::GetDefaultDisplayInterval
+exact	answering	ASOTFNotification::IsNotificationActive
+exact	answering	AShooterCharacter::ClientClearTribeRequest_Implementation
+exact	answering	AShooterCharacter::ClientReceiveNextWeaponID_Implementation
 there	answering	AShooterCharacter::TryMultiUse
+exact	answering	AShooterPlayerController::Clear3DValuesAreDirty
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyAdmin_Implementation
+exact	answering	AShooterPlayerController::ClientNotifyPaintFinished_Implementation
+exact	answering	AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation
+exact	answering	AShooterPlayerController::Get3DValuesAreDirty
 exact	answering	AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
+exact	answering	AShooterWeapon_MeleeLock::OnRep_LockValue
+exact	answering	AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
+exact	answering	FAvoidanceArea::IsPointNear
+exact	answering	FCollisionObjectQueryParams::IsValid
+exact	answering	FCurrentLoginAuthCheck::IsFinished
+exact	answering	FCurrentLoginAuthCheck::WasSuccessfulLogin
+exact	answering	FImageWrapperBase::GetHeight
+exact	answering	FMath::CInterpTo
+exact	answering	FSlideData::ForceComplete
+exact	answering	FSlideData::IsActive
+exact	answering	FSlideData::IsComplete
+exact	answering	UActorComponent::IsPhysicsStateCreated
 exact	answering	UDestructibleComponent::ApplyRadiusDamage
+exact	answering	UHUDPingWidget::GetPingData
+exact	answering	UHUDPingWidget::HasValidPingData
+exact	answering	UHUDPingWidget::IsPingValid
+exact	answering	UHUDPingWidget::OnPingHovered_Implementation
+exact	answering	UHUDPingWidget::OnPingUnhovered_Implementation
+exact	answering	UPartyBeaconState::DoesReservationFit
+exact	answering	UPartyBeaconState::IsBeaconFull
+exact	answering	UPreviewImage::GetPreviewMesh
+exact	answering	UPrimalAIState::SetPawn
 exact	answering	UPrimalCableComponent::GetCableMidPoint
 exact	answering	UPrimalCableComponent::SpreadOutParticles
 there	answering	UPrimalCharacterStatusComponent::InitializeComponent
+exact	answering	UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
+exact	answering	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
 exact	answering	UTickingHelperComponent::SetComponentTickGroup
 exact	answering	UVictoryCore::IsConsoleServerBuild
 exact	answering	UVictoryCore::RemovePitchAndRollFromRotator
@@ -335,7 +384,7 @@ partly	call it answers	APlayerController::ClientProcessNetExecCommandUnreliableB
 partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandBP
 partly	call it answers	APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP
 partly	call it answers	APlayerController::ClientReceiveLocalizedMessage
-partly	call it answers	APlayerController::ClientRepObjRef
+exact	call it answers	APlayerController::ClientRepObjRef
 partly	call it answers	APlayerController::ClientReset
 partly	call it answers	APlayerController::ClientRestart
 partly	call it answers	APlayerController::ClientRetryClientRestart
@@ -356,7 +405,7 @@ partly	call it answers	APlayerController::ClientTeleportSucceeded
 partly	call it answers	APlayerController::ClientTravelInternal
 partly	call it answers	APlayerController::ClientUnmutePlayer
 partly	call it answers	APlayerController::ClientUpdateLevelStreamingStatus
-partly	call it answers	APlayerController::ClientVoiceHandshakeComplete
+exact	call it answers	APlayerController::ClientVoiceHandshakeComplete
 partly	call it answers	APlayerController::ClientWasKicked
 partly	call it answers	APlayerController::CopyStringToClipboard
 partly	call it answers	APlayerController::NetSpawnActorAtLocation
@@ -364,9 +413,9 @@ partly	call it answers	APrimalBuff::ClientReceiveRelatedMissionData
 partly	call it answers	APrimalBuff::Multi_SyncBuffLifetime
 partly	call it answers	APrimalBuff::NetDeactivate
 partly	call it answers	APrimalBuff::NetResetBuffStart
-partly	call it answers	APrimalBuff_Companion::ClientAllowVRTeleport
+exact	call it answers	APrimalBuff_Companion::ClientAllowVRTeleport
 partly	call it answers	APrimalBuff_Companion::ClientOutputAsyncLoadedFiles
-partly	call it answers	APrimalBuff_Companion::ClientToggleForceMonologue
+exact	call it answers	APrimalBuff_Companion::ClientToggleForceMonologue
 partly	call it answers	APrimalBuff_Companion::Client_AddCompanionReaction
 partly	call it answers	APrimalBuff_Companion::SetCompaionHiddenSetting
 partly	call it answers	APrimalBuff_Grappled::Multi_SyncGrappleTetherLength
@@ -448,8 +497,8 @@ partly	call it answers	APrimalStructure::MultiAddStructuresPlacedOnFloor
 partly	call it answers	APrimalStructure::MultiRefreshVariantSettings
 partly	call it answers	APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime
 partly	call it answers	APrimalStructure::NetDoSpawnEffects
-partly	call it answers	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors
-partly	call it answers	APrimalStructure::NetSetIgnoreDestructionEffects
+exact	call it answers	APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors
+exact	call it answers	APrimalStructure::NetSetIgnoreDestructionEffects
 partly	call it answers	APrimalStructure::NetSpawnCoreStructureDeathActor
 partly	call it answers	APrimalStructure::NetUpdateOriginalOwnerNameAndID
 partly	call it answers	APrimalStructure::NetUpdateTeamAndOwnerName
@@ -457,8 +506,8 @@ partly	call it answers	APrimalStructure::SetEnabledPrimarySnappedStructureParent
 partly	call it answers	APrimalStructure::UpdateTribeGroupStructureRank
 partly	call it answers	APrimalStructureBearTrap::NetGotoTrapState
 partly	call it answers	APrimalStructureDoor::NetGotoDoorState
-partly	call it answers	APrimalStructureElevatorTrack::ClientHasPlatform
-partly	call it answers	APrimalStructureExplosive::NetIgnoreDestructionEvents
+exact	call it answers	APrimalStructureElevatorTrack::ClientHasPlatform
+exact	call it answers	APrimalStructureExplosive::NetIgnoreDestructionEvents
 partly	call it answers	APrimalStructureExplosiveTransGPS::NetSetLocation
 partly	call it answers	APrimalStructureItemContainer::NetSetContainerActive
 partly	call it answers	APrimalStructureItemContainer::NetSetFuelEmitter
@@ -484,12 +533,12 @@ partly	call it answers	APrimalTargetableActor::PlayHitEffectRadial
 partly	call it answers	APrimalWeaponElectronicBinoculars::ClientSetActivateNightVision
 partly	call it answers	APrimalWheeledVehicleCharacter::NetHonk
 partly	call it answers	AShooterCharacter::AttachToLadder
-partly	call it answers	AShooterCharacter::ClientClearTribeRequest
+exact	call it answers	AShooterCharacter::ClientClearTribeRequest
 partly	call it answers	AShooterCharacter::ClientInviteToAlliance
 partly	call it answers	AShooterCharacter::ClientNetEndClimbingLadder
 partly	call it answers	AShooterCharacter::ClientNotifyTribeRequest
 partly	call it answers	AShooterCharacter::ClientPlayHarvestAnim
-partly	call it answers	AShooterCharacter::ClientReceiveNextWeaponID
+exact	call it answers	AShooterCharacter::ClientReceiveNextWeaponID
 partly	call it answers	AShooterCharacter::ClientSetExpectedBase
 partly	call it answers	AShooterCharacter::ClientUpdateTranspondersInfo
 partly	call it answers	AShooterCharacter::ClientsSpawnHexagonVFX
@@ -533,7 +582,7 @@ partly	call it answers	AShooterPlayerController::ClientInsertActorItem
 partly	call it answers	AShooterPlayerController::ClientJoinVivoxChannel
 partly	call it answers	AShooterPlayerController::ClientLoadArkItems
 partly	call it answers	AShooterPlayerController::ClientLoginToVivox
-partly	call it answers	AShooterPlayerController::ClientNotifyAdmin
+exact	call it answers	AShooterPlayerController::ClientNotifyAdmin
 partly	call it answers	AShooterPlayerController::ClientNotifyCantHarvest
 partly	call it answers	AShooterPlayerController::ClientNotifyCantHitHarvest
 partly	call it answers	AShooterPlayerController::ClientNotifyDefeatedDino
@@ -544,7 +593,7 @@ partly	call it answers	AShooterPlayerController::ClientNotifyHitHarvest
 partly	call it answers	AShooterPlayerController::ClientNotifyLevelUp
 partly	call it answers	AShooterPlayerController::ClientNotifyListenServerOutOfRange
 partly	call it answers	AShooterPlayerController::ClientNotifyMessageOfTheDay
-partly	call it answers	AShooterPlayerController::ClientNotifyPaintFinished
+exact	call it answers	AShooterPlayerController::ClientNotifyPaintFinished
 partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeath
 partly	call it answers	AShooterPlayerController::ClientNotifyPlayerDeathReason
 partly	call it answers	AShooterPlayerController::ClientNotifyPlayerKill
@@ -594,7 +643,7 @@ partly	call it answers	AShooterPlayerController::ClientServerSOTFNotificationCus
 partly	call it answers	AShooterPlayerController::ClientSetArkTributeLimits
 partly	call it answers	AShooterPlayerController::ClientSetControlRotation
 partly	call it answers	AShooterPlayerController::ClientSetHUDAndInitUIScenes
-partly	call it answers	AShooterPlayerController::ClientSetPersonalDinoTameCount
+exact	call it answers	AShooterPlayerController::ClientSetPersonalDinoTameCount
 partly	call it answers	AShooterPlayerController::ClientSetSpectatorLocation
 partly	call it answers	AShooterPlayerController::ClientShowCharacterCreationUI
 partly	call it answers	AShooterPlayerController::ClientShowLeaderboard
@@ -676,7 +725,7 @@ partly	call it answers	AShooterWeapon_FlameThrower::StopShootFX
 partly	call it answers	AShooterWeapon_FlameThrower::TickShootFX
 partly	call it answers	AShooterWeapon_Instant::NetSimulateForceShot
 partly	call it answers	AShooterWeapon_Instant::SimulateInstantHit
-partly	call it answers	AShooterWeapon_PlacerTransGPS::ClientShowTransponders
+exact	call it answers	AShooterWeapon_PlacerTransGPS::ClientShowTransponders
 partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectile
 partly	call it answers	AShooterWeapon_Projectile::ClientsFireProjectileEx
 partly	call it answers	ATestBeaconClient::ClientPing
@@ -695,10 +744,10 @@ partly	call it answers	UPrimalCharacterStatusComponent::ClientSyncMaxStatusValue
 partly	call it answers	UPrimalCharacterStatusComponent::NetSyncMaxStatusValues
 partly	call it answers	UPrimalInventoryComponent::ClientItemMessageNotification
 partly	call it answers	UPrimalInventoryComponent::ClientOnArkTributeItemsAdded
-partly	call it answers	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
+exact	call it answers	UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
 partly	call it answers	UPrimalInventoryComponent::NetAddItemToSlot
-partly	call it answers	UPrimalInventoryComponent::SetNextItemConsumptionID
-partly	call it answers	UPrimalInventoryComponent::SetNextItemSpoilingID
+exact	call it answers	UPrimalInventoryComponent::SetNextItemConsumptionID
+exact	call it answers	UPrimalInventoryComponent::SetNextItemSpoilingID
 partly	call it answers	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
 partly	call it answers	UPrimalShipAbilityComponent::Multicast_UpdateAbilityState
 partly	call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility
@@ -1045,11 +1094,16 @@ exact	call it sends	UWheeledVehicleMovementComponent::ServerUpdateState
 there	camera	APlayerCameraManager::UpdateViewTarget
 there	camera	AShooterPlayerController::GetPlayerViewPoint
 there	camera	FFinalPostProcessSettings::LerpTo
+exact	camera	FMinimalViewInfo::Equals
 there	camera	FSceneView::OverridePostProcessSettings
 there	camera	FSceneView::StartFinalPostprocessSettings
+exact	camera	UCameraShake::GetLocOscillationMagnitude
+exact	camera	UCameraShake::GetRotOscillationMagnitude
 exact	camera	UKismetMaterialLibrary::SetScalarParameterValue
 there	change it shows	AActor::OnRep_ReplicatedMovement
 there	change it shows	APrimalStructureDoor::OnRep_DoorOpenState
+exact	change it shows	AShooterWeapon_MeleeLock::OnRep_LockValue
+exact	change it shows	UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
 there	clouds	Base2DCloudRenderer::SetDetail2DCloudConstants
 there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsConstants
 there	clouds	BaseAtmosphericsRenderer::SetAtmosphericsPerViewConstants
@@ -1129,6 +1183,13 @@ there	drawing	ADynamicCaptureManager::UpdateCaptures
 there	drawing	APostProcessVolume::EncompassesPoint
 exact	drawing	FAnimationRuntime::LerpBoneTransforms
 there	drawing	FApplyLightShaftsPixelShader::SetParameters
+exact	drawing	FArrowSceneProxy::GetMemoryFootprint
+exact	drawing	FArrowSceneProxy::OnTransformChanged
+exact	drawing	FBrushSceneProxy::GetMemoryFootprint
+exact	drawing	FCableSceneProxy::GetMemoryFootprint
+exact	drawing	FCustomMeshSceneProxy::CanBeOccluded
+exact	drawing	FCustomMeshSceneProxy::GetMemoryFootprint
+exact	drawing	FDefaultMaterialInstance::GetDistanceFieldPenumbraScale
 there	drawing	FDeferredShadingSceneRenderer::InitViews
 there	drawing	FDeferredShadingSceneRenderer::Render
 there	drawing	FDeferredShadingSceneRenderer::RenderBasePass
@@ -1137,43 +1198,140 @@ there	drawing	FDeferredShadingSceneRenderer::RenderLightShaftBloom
 there	drawing	FDeferredShadingSceneRenderer::RenderTiledDeferredImageBasedReflections
 there	drawing	FDeferredShadingSceneRenderer::RenderTranslucency
 exact	drawing	FDirectionalLightSceneProxy::ComputeAccumulatedScale
+exact	drawing	FDirectionalLightSceneProxy::GetAmbientShadowIntensityMultiplier
+exact	drawing	FDirectionalLightSceneProxy::GetLightPositionForLightShafts
+exact	drawing	FDirectionalLightSceneProxy::GetLightShaftOcclusionParameters
+exact	drawing	FDirectionalLightSceneProxy::GetLightSourceAngle
+exact	drawing	FDirectionalLightSceneProxy::GetParameters
 there	drawing	FDirectionalLightSceneProxy::GetShadowSplitBounds
 exact	drawing	FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange
 there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
+exact	drawing	FDrawFrustumSceneProxy::GetMemoryFootprint
+exact	drawing	FGPUSkinPassthroughVertexFactory::GetType
 there	drawing	FGroundClutterRenderData::FMeshLayerResource::GetDynamicMeshElements
+exact	drawing	FGroundClutterVertexFactory::GetType
+exact	drawing	FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet
 there	drawing	FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements
+exact	drawing	FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries
+exact	drawing	FIndirectLightingCache::CalculateBlockScaleAndAdd
+exact	drawing	FInstancedStaticMeshSceneProxy::SingleInstanceLargestRadius
+exact	drawing	FInstancedStaticMeshVertexFactory::GetType
+exact	drawing	FInteractiveFoliageSceneProxy::GetFoliageParameters
 exact	drawing	FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced
+exact	drawing	FLandscapeComponentSceneProxy::CanBeOccluded
 there	drawing	FLandscapeComponentSceneProxy::DrawStaticElements
 there	drawing	FLandscapeComponentSceneProxy::GetDynamicMeshElements
+exact	drawing	FLandscapeComponentSceneProxy::GetLandscapeWorldToUV
+exact	drawing	FLandscapeComponentSceneProxy::GetMemoryFootprint
 there	drawing	FLandscapeComponentSceneProxy::OnTransformChanged
+exact	drawing	FLandscapeGizmoRenderSceneProxy::GetMemoryFootprint
+exact	drawing	FLandscapeVertexFactory::GetType
+exact	drawing	FLandscapeXYOffsetVertexFactory::GetType
 there	drawing	FLightFunctionPS::SetParameters
+exact	drawing	FLightSceneProxy::GetLightPositionForLightShafts
+exact	drawing	FLightSceneProxy::GetLightShaftOcclusionParameters
+exact	drawing	FLightSceneProxy::GetScissorRect
+exact	drawing	FLightSceneProxy::SetTransform
+exact	drawing	FLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects
+exact	drawing	FLineBatcherSceneProxy::GetAllocatedSize
+exact	drawing	FLineBatcherSceneProxy::GetMemoryFootprint
+exact	drawing	FLineBatcherSceneProxy::GetViewRelevance
 there	drawing	FMaterial::GetShader
+exact	drawing	FMaterialRelevance::SetPrimitiveViewRelevance
 there	drawing	FMaterialShaderMap::GetMeshShaderMap
+exact	drawing	FMaterialSpriteSceneProxy::CanBeOccluded
 exact	drawing	FMatrix::GetMaximumAxisScale
+exact	drawing	FMatrix::TransposeAdjoint
+exact	drawing	FModelSceneProxy::CanBeOccluded
+exact	drawing	FModelSceneProxy::GetMemoryFootprint
+exact	drawing	FNULLSceneInterface::GetDirectionalWindParameters
+exact	drawing	FNavLinkRenderingProxy::GetMemoryFootprint
+exact	drawing	FOutputDeviceConsoleWindows::IsShown
 there	drawing	FParticleSystemSceneProxy::GetDynamicMeshElements
+exact	drawing	FPointLightSceneProxy::GetParameters
+exact	drawing	FPointLightSceneProxyBase::AffectsBounds
+exact	drawing	FPointLightSceneProxyBase::GetRadius
+exact	drawing	FPointLightSceneProxyBase::GetSortPriority
+exact	drawing	FPointLightSceneProxyBase::GetSourceRadius
+exact	drawing	FPointLightSceneProxyBase::IsInverseSquared
 there	drawing	FPostProcessMaterialPS::SetParameters
 there	drawing	FPostProcessing::Process
+exact	drawing	FPrimitiveSceneProxy::GetAllocatedSize
+exact	drawing	FPrimitiveSceneProxy::GetBounds
+exact	drawing	FPrimitiveSceneProxy::GetHeightfieldRepresentation
+exact	drawing	FPrimitiveSceneProxy::GetLandscapeWorldToUV
+exact	drawing	FPrimitiveSceneProxy::GetLightRelevance
+exact	drawing	FPrimitiveSceneProxy::GetLocalBounds
+exact	drawing	FPrimitiveSceneProxy::GetStaticDepthPriorityGroup
+exact	drawing	FPrimitiveSceneProxy::GetViewRelevance
+exact	drawing	FPrimitiveSceneProxy::IsSelected
 there	drawing	FProjectedShadowInfo::AddSubjectPrimitive
 there	drawing	FProjectedShadowInfo::RenderDepth
 there	drawing	FProjectedShadowInfo::UpdateShaderDepthBias
+exact	drawing	FRCPassPostProcessAmbient::ComputeOutputDesc
 there	drawing	FRCPassPostProcessAmbientOcclusion::Process
+exact	drawing	FRCPassPostProcessBasePassAO::ComputeOutputDesc
+exact	drawing	FRCPassPostProcessDeferredDecals::ComputeOutputDesc
 exact	drawing	FRCPassPostProcessEyeAdaptation::ComputeExposureScaleValue
 there	drawing	FRCPassPostProcessEyeAdaptation::ComputeEyeAdaptationParamsValue
+exact	drawing	FRCPassPostProcessEyeAdaptation::ComputeOutputDesc
 there	drawing	FRCPassPostProcessLensFlares::Process
+exact	drawing	FRCPassPostProcessLpvIndirect::ComputeOutputDesc
 there	drawing	FRCPassPostProcessMaterial::Process
+exact	drawing	FRCPassPostProcessRoot::ComputeOutputDesc
 there	drawing	FRCPassPostProcessTonemap::Process
 there	drawing	FRCPassPostProcessWeightedSampleSum::Process
 there	drawing	FReflectionEnvironmentCubemapArray::InitDynamicRHI
+exact	drawing	FRendererModule::GetFilterVertexDeclaration
+exact	drawing	FRuntimeMeshSceneProxy::CanBeOccluded
+exact	drawing	FRuntimeMeshSceneProxy::GetMemoryFootprint
 there	drawing	FScene::AddPrimitive
 there	drawing	FScene::AllocateReflectionCaptures
+exact	drawing	FScene::CheckPrimitiveArrays
 there	drawing	FScene::FindClosestReflectionCapture
+exact	drawing	FScene::GetAtmosphericFogSceneInfo
+exact	drawing	FScene::GetFeatureLevel
+exact	drawing	FScene::GetWindSources_RenderThread
+exact	drawing	FScene::HasAnyLights
+exact	drawing	FScene::SetFXSystem
 there	drawing	FScene::UpdateReflectionCaptureContents
 there	drawing	FSceneRenderTargets::Allocate
+exact	drawing	FSceneRenderTargets::GetSceneColorForCurrentShadingPath
 there	drawing	FSceneRenderTargets::ReleaseDynamicRHI
+exact	drawing	FSimpleElementCollector::SetHitProxy
+exact	drawing	FSkeletalMeshObjectCPUSkin::GetLOD
+exact	drawing	FSkeletalMeshObjectCPUSkin::HaveValidDynamicData
+exact	drawing	FSkeletalMeshSceneProxy::CanBeOccluded
+exact	drawing	FSkeletalMeshSceneProxy::GetMemoryFootprint
+exact	drawing	FSplineMeshVertexFactory::GetType
+exact	drawing	FSpotLightSceneProxy::AffectsBounds
+exact	drawing	FSpotLightSceneProxy::GetBoundingSphere
+exact	drawing	FSpotLightSceneProxy::GetLightShaftConeParams
+exact	drawing	FSpotLightSceneProxy::GetOuterConeAngle
+exact	drawing	FSpotLightSceneProxy::GetParameters
+exact	drawing	FSpotLightSceneProxy::GetSortPriority
+exact	drawing	FSpriteSceneProxy::OnTransformChanged
+exact	drawing	FStaticLightingMesh::GetLightingGuid
+exact	drawing	FStaticMeshSceneProxy::CanBeOccluded
+exact	drawing	FStaticMeshSceneProxy::GetLandscapeInfoMask
+exact	drawing	FStaticMeshSceneProxy::GetMemoryFootprint
+exact	drawing	FStaticMeshSceneProxy::GetStaticMesh
+exact	drawing	FStaticMeshSceneProxy::IsOverDirectionalShadowDistanceLimit
+exact	drawing	FStaticMeshSceneProxy::OnTransformChanged
+exact	drawing	FStaticMeshSceneProxy::SupportsLandscapeInfoDrawing
+exact	drawing	FStaticMeshSceneProxy::WantsDirectionalShadowDistanceLimit
+exact	drawing	FStaticMeshStaticLightingMesh::IsUniformShadowCaster
+exact	drawing	FStaticMeshStaticLightingMesh::SetLocalToWorld
+exact	drawing	FTextRenderSceneProxy::CanBeOccluded
+exact	drawing	FTextRenderSceneProxy::GetMemoryFootprint
+exact	drawing	FTextureRenderTarget2DResource::GetSizeXY
 there	drawing	FTranslucencyDrawingPolicyFactory::CopySceneColor
 there	drawing	FTranslucentLightingParameters::Set
 there	drawing	FUniformExpressionSet::CreateUniformBuffer
+exact	drawing	FVectorFieldSceneProxy::GetMemoryFootprint
 there	drawing	FViewInfo::InitRHIResources
+exact	drawing	FViewMatrices::GetViewRotationProjMatrix
+exact	drawing	FWindSourceSceneProxy::GetWindParameters
 exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FApplyLightShaftsPixelShader>
 exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FAtmosphericVS>
 exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<FBlendLandscapeLayers>
@@ -1727,55 +1885,107 @@ exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<TUpdateHistoryPS<1>_>
 exact	drawing	TShaderMap<FGlobalShaderType>::GetShader<VariablePostProcessBokehDOFSetupPS>
 there	drawing	UGroundClutterComponent::CreateSceneProxy
 there	drawing	UInstancedStaticMeshComponent::CreateSceneProxy
+exact	drawing	UInterpTrackInstProperty::TermTrackInst
 there	drawing	UInterpTrackMove::GetKeyTransformAtTime
 there	drawing	ULandscapeComponent::CreateSceneProxy
 there	drawing	UMaterial::AppendReferencedTextures
+exact	drawing	UMaterial::GetBlendMode_Internal
+exact	drawing	UMaterial::GetDownsampleFactor_Internal
+exact	drawing	UMaterial::GetExpressionInputForProperty
+exact	drawing	UMaterial::GetOpacityMaskClipValue_Internal
+exact	drawing	UMaterial::GetRefractionSettings
 there	drawing	UMaterial::GetScalarParameterValue
-there	drawing	UMaterial::GetShadingModel_Internal
+exact	drawing	UMaterial::GetShadingModel_Internal
 there	drawing	UMaterial::GetStaticSwitchParameterValue
+exact	drawing	UMaterial::GetTerrainLayerWeightParameterValue
 there	drawing	UMaterial::GetTextureParameterValue
 there	drawing	UMaterial::GetTexturesInPropertyChain
+exact	drawing	UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal
+exact	drawing	UMaterial::IsMasked_Internal
+exact	drawing	UMaterial::IsSecondaryTarget_Internal
+exact	drawing	UMaterial::IsTwoSided_Internal
 there	drawing	UMaterialExpression::GetInputs
 there	drawing	UMaterialExpressionCustom::Compile
 there	drawing	UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture
+exact	drawing	UMaterialExpressionTextureBase::GetSamplerTypeForTexture
 there	drawing	UMaterialFunction::AppendReferencedTextures
 there	drawing	UMaterialFunction::GetDependentFunctions
-there	drawing	UMaterialInstance::GetBlendModeOverride
+exact	drawing	UMaterialInstance::CanControlUsage
+exact	drawing	UMaterialInstance::GetBlendModeOverride
 there	drawing	UMaterialInstance::GetMaterial
 there	drawing	UMaterialInstance::GetMaterialResource
+exact	drawing	UMaterialInstance::GetOpacityMaskClipValueOverride
 exact	drawing	UMaterialInstance::GetScalarParameterValue
+exact	drawing	UMaterialInstance::GetShadingModelOverride
 there	drawing	UMaterialInstance::GetTextureParameterValue
-there	drawing	UMaterialInstance::IsMaskedOverride
-there	drawing	UMaterialInstance::IsTwoSidedOverride
+exact	drawing	UMaterialInstance::GetUsageByFlag
+exact	drawing	UMaterialInstance::GetUsedWithFlagOptimizationsOptOut_Internal
+exact	drawing	UMaterialInstance::IsMaskedOverride
+exact	drawing	UMaterialInstance::IsTwoSidedOverride
 there	drawing	UMaterialInstance::OverrideBlendableSettings
+exact	drawing	UMaterialInterface::GetDiffuseBoost
+exact	drawing	UMaterialInterface::GetExportResolutionScale
+exact	drawing	UMaterialInterface::IsDependent
 there	drawing	UMaterialParameterCollection::CreateBufferStruct
 there	drawing	UMaterialParameterCollectionInstance::GetParameterData
 there	drawing	UMeshComponent::GetMaterial
+exact	drawing	USceneComponent::CalcBoundingCylinder
 there	drawing	USceneComponent::CalcBounds
 there	drawing	USceneComponent::CalcNewComponentToWorld
 exact	drawing	USceneComponent::DetachFromParent
 exact	drawing	USceneComponent::GetAttachParent
 exact	drawing	USceneComponent::GetChildComponent
+exact	drawing	USceneComponent::GetCollisionResponseToChannels
 exact	drawing	USceneComponent::GetComponentVelocity
+exact	drawing	USceneComponent::GetMeshScaleMultiplier
 there	drawing	USceneComponent::GetRelativeTransform
 exact	drawing	USceneComponent::GetRightVector
+exact	drawing	USceneComponent::GetSocketTransform
 exact	drawing	USceneComponent::GetUpVector
 exact	drawing	USceneComponent::GetWorldLocation
+exact	drawing	USceneComponent::IsVisible
+exact	drawing	USceneComponent::OnChildDetached
+exact	drawing	USceneComponent::PreNetReceive
 exact	drawing	USceneComponent::SetVisibility
 there	drawing	USceneComponent::UpdateComponentToWorld
 there	drawing	USkeletalMeshComponent::CalcBounds
+exact	drawing	USkeletalMeshComponent::CanEditSimulatePhysics
 exact	drawing	USkeletalMeshComponent::GetAnimInstance
+exact	drawing	USkeletalMeshComponent::GetMeshScaleMultiplier
 exact	drawing	USkeletalMeshComponent::GetTrueBasedPawns
+exact	drawing	USkeletalMeshComponent::IgnoreStaggeredUpdatesOnNextTick
+exact	drawing	USkeletalMeshComponent::IsPlayingAnimationMontagesOnSlotName
+exact	drawing	USkeletalMeshComponent::IsPlayingRootMotion
 exact	drawing	USkeletalMeshComponent::SetAnimInstanceClass
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
 exact	drawing	USkeletalMeshComponent::SetupBetweenAnimationBlueprintBlending
 there	drawing	USkeletalMeshComponent::ShouldTickPose
+exact	drawing	USkinnedMeshComponent::AdditionalStatObject
 there	drawing	USkinnedMeshComponent::CalcMeshBound
 exact	drawing	USkinnedMeshComponent::GetBoneIndex
+exact	drawing	USkinnedMeshComponent::GetNumMaterials
+exact	drawing	USkinnedMeshComponent::GetPhysicsAsset
 there	drawing	USkinnedMeshComponent::GetSocketTransform
+exact	drawing	USkinnedMeshComponent::HasAnySockets
 exact	drawing	USkinnedMeshComponent::SetPhysicsAsset
 exact	drawing	USkinnedMeshComponent::SetSkeletalMesh
+exact	drawing	USplineMeshComponent::GetBodySetup
+exact	drawing	UStaticMeshComponent::GetBodySetup
+exact	drawing	UStaticMeshComponent::GetDiffuseBoost
+exact	drawing	UStaticMeshComponent::GetEmissiveBoost
+exact	drawing	UStaticMeshComponent::GetLightMapResolution
+exact	drawing	UStaticMeshComponent::GetNumMaterials
+exact	drawing	UStaticMeshComponent::GetShadowIndirectOnly
+exact	drawing	UStaticMeshComponent::HasAnySockets
+exact	drawing	UTexture2DDynamic::GetSurfaceHeight
+exact	drawing	UTexture2DDynamic::GetSurfaceWidth
+exact	drawing	UTextureRenderTarget2D::GetSurfaceHeight
+exact	drawing	UTextureRenderTarget2D::GetSurfaceWidth
+exact	movement	FBodyInstance::IsInstanceSimulatingPhysics
+exact	movement	FSavedMove_Character::GetCompressedFlags
 exact	movement	UCharacterMovementComponent::AddForce
+exact	movement	UCharacterMovementComponent::AdjustUpperHemisphereImpact
+exact	movement	UCharacterMovementComponent::BoostAirControl
 there	movement	UCharacterMovementComponent::ClientAckGoodMove
 there	movement	UCharacterMovementComponent::ClientAckGoodMove_Implementation
 there	movement	UCharacterMovementComponent::ClientAdjustPosition
@@ -1783,18 +1993,28 @@ there	movement	UCharacterMovementComponent::ClientAdjustPosition_Implementation
 exact	movement	UCharacterMovementComponent::ContextMoveReset
 exact	movement	UCharacterMovementComponent::DisableMovement
 exact	movement	UCharacterMovementComponent::GetImpartedMovementBaseVelocity
+exact	movement	UCharacterMovementComponent::GetJumpZVelocity
 exact	movement	UCharacterMovementComponent::GetMaxAcceleration
 exact	movement	UCharacterMovementComponent::GetMovementBase
 exact	movement	UCharacterMovementComponent::GetPerchRadiusThreshold
 exact	movement	UCharacterMovementComponent::GetValidPerchRadius
+exact	movement	UCharacterMovementComponent::HasPredictionData_Client
+exact	movement	UCharacterMovementComponent::HasPredictionData_Server
+exact	movement	UCharacterMovementComponent::HasRootMotion
+exact	movement	UCharacterMovementComponent::IsCrouching
 exact	movement	UCharacterMovementComponent::IsOnWalkableFloor
+exact	movement	UCharacterMovementComponent::IsProne
+exact	movement	UCharacterMovementComponent::IsWithinEdgeTolerance
 exact	movement	UCharacterMovementComponent::K2_GetModifiedMaxAcceleration
+exact	movement	UCharacterMovementComponent::Launch
 exact	movement	UCharacterMovementComponent::NewFallVelocity
 there	movement	UCharacterMovementComponent::PhysFalling
 exact	movement	UCharacterMovementComponent::RequestDirectMove
 there	movement	UCharacterMovementComponent::ServerMove
 exact	movement	UCharacterMovementComponent::SetBase
+exact	movement	UCharacterMovementComponent::VerifyClientTimeStamp
 exact	network	FClassNetCacheMgr::GetClassNetCache
+exact	network	FDinoSetup::NetSerialize
 exact	network	FItemNetInfo::NetSerialize
 there	network	FPlane::NetSerialize
 there	network	FQuat::NetSerialize
@@ -1823,10 +2043,15 @@ there	network	UChannel::ReceivedAcks
 there	network	UChannel::ReceivedNak
 there	network	UChannel::ReceivedNextBunch
 there	network	UChannel::ReceivedRawBunch
+exact	network	UChannel::SetClosingFlag
 there	network	UControlChannel::ReceivedBunch
+exact	network	UIpNetDriver::IsNetResourceValid
+exact	network	UNetConnection::GetDriver
 there	network	UNetConnection::InitRemoteConnection
+exact	network	UNetConnection::IsNetReady
 there	network	UNetConnection::ReceivedPacket
 there	network	UNetDriver::InternalProcessRemoteFunction
+exact	network	UNetDriver::IsServer
 there	network	UNetDriver::ServerReplicateActors
 there	network	UNetDriver::TickDispatch
 there	network	UPackageMap::SerializeName
@@ -1860,24 +2085,41 @@ exact	particles	FComposableVectorDistribution::Initialize
 exact	particles	FComposableVectorDistribution::InitializeWithConstant
 exact	particles	FComposableVectorDistribution::ScaleByVectorDistribution
 there	particles	FDistributionLookupTable::GetRange
+exact	particles	FDynamicBeam2EmitterData::GetDynamicVertexStride
+exact	particles	FDynamicBeam2EmitterData::GetSource
 there	particles	FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
+exact	particles	FDynamicMeshEmitterData::GetDynamicVertexStride
 exact	particles	FDynamicMeshEmitterData::GetInstanceData
 exact	particles	FDynamicMeshEmitterData::GetParticleTransform
 there	particles	FDynamicMeshEmitterData::Init
 exact	particles	FDynamicMeshEmitterData::UpdateRenderThreadResourcesEmitter
+exact	particles	FDynamicRibbonEmitterData::GetSourceData
+exact	particles	FDynamicRibbonEmitterData::ShouldUsePrerenderView
 exact	particles	FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter
+exact	particles	FDynamicSpriteEmitterData::GetDynamicVertexStride
 there	particles	FDynamicSpriteEmitterData::GetVertexAndIndexData
 there	particles	FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter
 there	particles	FDynamicSpriteEmitterDataBase::SortSpriteParticles
 exact	particles	FInterpCurve<FVector2D>::GetPointIndexForInputValue
+exact	particles	FMeshParticleVertexFactory::GetType
+exact	particles	FParticleAnimTrailEmitterInstance::EndTrail
+exact	particles	FParticleAnimTrailEmitterInstance::GetAllocatedSize
+exact	particles	FParticleAnimTrailEmitterInstance::HasCompleted
+exact	particles	FParticleAnimTrailEmitterInstance::SetTrailSourceData
+exact	particles	FParticleBeam2EmitterInstance::GetAllocatedSize
+exact	particles	FParticleBeam2EmitterInstance::OnEmitterInstanceKilled
+exact	particles	FParticleBeamTrailVertexFactory::GetType
 there	particles	FParticleCurveTexture::AddCurve
 there	particles	FParticleEmitterInstance::CalculateOrbitOffset
 there	particles	FParticleEmitterInstance::FillReplayData
+exact	particles	FParticleEmitterInstance::GetBoundingBox
 exact	particles	FParticleEmitterInstance::GetCurrentBurstRateOffset
+exact	particles	FParticleEmitterInstance::GetParticleDirect
+exact	particles	FParticleEmitterInstance::GetTypeDataModuleInstanceData
 there	particles	FParticleEmitterInstance::HasCompleted
 exact	particles	FParticleEmitterInstance::Init
 exact	particles	FParticleEmitterInstance::InitParameters
-there	particles	FParticleEmitterInstance::IsDynamicDataRequired
+exact	particles	FParticleEmitterInstance::IsDynamicDataRequired
 there	particles	FParticleEmitterInstance::KillParticle
 exact	particles	FParticleEmitterInstance::KillParticles
 exact	particles	FParticleEmitterInstance::PostSpawn
@@ -1886,6 +2128,7 @@ exact	particles	FParticleEmitterInstance::RequiredBytes
 exact	particles	FParticleEmitterInstance::ResetParticleParameters
 exact	particles	FParticleEmitterInstance::Resize
 there	particles	FParticleEmitterInstance::SetCurrentLODIndex
+exact	particles	FParticleEmitterInstance::SetHaltSpawning
 exact	particles	FParticleEmitterInstance::SetupEmitterDuration
 exact	particles	FParticleEmitterInstance::Spawn
 exact	particles	FParticleEmitterInstance::SpawnParticles
@@ -1898,23 +2141,37 @@ exact	particles	FParticleEmitterInstance::UpdateBoundingBox
 exact	particles	FParticleEmitterInstance::UpdateOrbitData
 exact	particles	FParticleEmitterInstance::UpdateTransforms
 there	particles	FParticleMeshEmitterInstance::FillReplayData
+exact	particles	FParticleMeshEmitterInstance::GetAllocatedSize
 exact	particles	FParticleMeshEmitterInstance::GetDynamicData
+exact	particles	FParticleMeshEmitterInstance::GetMeshRotationOffset
 exact	particles	FParticleMeshEmitterInstance::Init
 exact	particles	FParticleMeshEmitterInstance::InitParameters
 exact	particles	FParticleMeshEmitterInstance::IsDynamicDataRequired
+exact	particles	FParticleMeshEmitterInstance::IsMeshRotationActive
 exact	particles	FParticleMeshEmitterInstance::PostSpawn
 exact	particles	FParticleMeshEmitterInstance::RequiredBytes
 exact	particles	FParticleMeshEmitterInstance::Resize
 exact	particles	FParticleMeshEmitterInstance::Tick
 exact	particles	FParticleMeshEmitterInstance::UpdateBoundingBox
+exact	particles	FParticleRibbonEmitterInstance::GetAllocatedSize
+exact	particles	FParticleRibbonEmitterInstance::IsDynamicDataRequired
+exact	particles	FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
+exact	particles	FParticleSpriteEmitterInstance::GetAllocatedSize
+exact	particles	FParticleSpriteVertexFactory::GetType
+exact	particles	FParticleSystemOcclusionSceneProxy::CanBeOccluded
+exact	particles	FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
 there	particles	FParticleSystemSceneProxy::GatherSimpleLights
+exact	particles	FParticleSystemSceneProxy::GetMemoryFootprint
 exact	particles	FParticleSystemSceneProxy::GetObjectPositionAndScale
+exact	particles	FRawDistributionFloat::GetFastRawDistribution
+exact	particles	FRawDistributionVector::GetFastRawDistribution
 there	particles	FTexelAllocator::Allocate
 there	particles	FTexelAllocator::Free
 there	particles	UDistributionFloatParameterBase::GetValue
 there	particles	UDistributionFloatUniformCurve::GetValue
 exact	particles	UDistributionFloatUniformCurve::InitializeRawEntry
-there	particles	UDistributionVectorConstant::GetValue
+exact	particles	UDistributionVectorConstant::GetRange
+exact	particles	UDistributionVectorConstant::GetValue
 there	particles	UDistributionVectorParameterBase::GetValue
 there	particles	UDistributionVectorParticleParameter::GetParamValue
 there	particles	UDistributionVectorUniformCurve::GetValue
@@ -1924,6 +2181,7 @@ there	particles	UParticleLODLevel::UpdateModuleLists
 there	particles	UParticleModule::PrepRandomSeedInstancePayload
 exact	particles	UParticleModuleAcceleration::Spawn
 exact	particles	UParticleModuleAcceleration::Update
+exact	particles	UParticleModuleAccelerationConstant::CompileModule
 exact	particles	UParticleModuleAccelerationConstant::Spawn
 exact	particles	UParticleModuleAccelerationConstant::Update
 exact	particles	UParticleModuleAccelerationDrag::CompileModule
@@ -1933,6 +2191,7 @@ exact	particles	UParticleModuleAccelerationOverLifetime::Update
 exact	particles	UParticleModuleAttractorLine::Update
 exact	particles	UParticleModuleAttractorPoint::Update
 exact	particles	UParticleModuleAttractorPointGravity::CompileModule
+exact	particles	UParticleModuleCameraOffset::RequiredBytes
 exact	particles	UParticleModuleCameraOffset::Spawn
 exact	particles	UParticleModuleCameraOffset::Update
 exact	particles	UParticleModuleCollisionGPU::CompileModule
@@ -1945,26 +2204,39 @@ exact	particles	UParticleModuleColorOverLife::Update
 exact	particles	UParticleModuleColorScaleOverLife::CompileModule
 exact	particles	UParticleModuleColorScaleOverLife::Spawn
 exact	particles	UParticleModuleColorScaleOverLife::Update
+exact	particles	UParticleModuleColor_Seeded::GetRandomSeedInfo
+exact	particles	UParticleModuleColor_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleColor_Seeded::Spawn
+exact	particles	UParticleModuleEventReceiverBase::WillProcessParticleEvent
 exact	particles	UParticleModuleKillBox::Update
 exact	particles	UParticleModuleKillHeight::Update
 exact	particles	UParticleModuleLifetime::CompileModule
 exact	particles	UParticleModuleLifetime::GetMaxLifetime
 exact	particles	UParticleModuleLifetime::Spawn
 exact	particles	UParticleModuleLifetime::SpawnEx
+exact	particles	UParticleModuleLifetime_Seeded::RequiredBytesPerInstance
+exact	particles	UParticleModuleLight::GetModuleType
 exact	particles	UParticleModuleLight::Spawn
 exact	particles	UParticleModuleLight::SpawnEx
 exact	particles	UParticleModuleLight::Update
+exact	particles	UParticleModuleLight_Seeded::GetRandomSeedInfo
+exact	particles	UParticleModuleLight_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocation::Spawn
 exact	particles	UParticleModuleLocation::SpawnEx
+exact	particles	UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
 there	particles	UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
 exact	particles	UParticleModuleLocationPrimitiveCylinder::Spawn
 exact	particles	UParticleModuleLocationPrimitiveCylinder::SpawnEx
+exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::GetRandomSeedInfo
+exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocationPrimitiveCylinder_Seeded::Spawn
 exact	particles	UParticleModuleLocationPrimitiveSphere::Spawn
 exact	particles	UParticleModuleLocationPrimitiveSphere::SpawnEx
+exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo
+exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleLocationPrimitiveSphere_Seeded::Spawn
 there	particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx
+exact	particles	UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance
 exact	particles	UParticleModuleMeshRotation::Spawn
 exact	particles	UParticleModuleMeshRotation::SpawnEx
 exact	particles	UParticleModuleMeshRotationRate::Spawn
@@ -1974,14 +2246,18 @@ exact	particles	UParticleModuleMeshRotationRateMultiplyLife::Update
 exact	particles	UParticleModuleMeshRotationRateOverLife::Spawn
 exact	particles	UParticleModuleMeshRotationRateOverLife::Update
 exact	particles	UParticleModuleMeshRotationRate_Seeded::Spawn
+exact	particles	UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleMeshRotation_Seeded::Spawn
 exact	particles	UParticleModuleOrbit::CompileModule
 exact	particles	UParticleModuleOrbit::Spawn
 exact	particles	UParticleModuleOrbit::Update
+exact	particles	UParticleModuleOrientationAxisLock::SetLockAxis
 exact	particles	UParticleModuleParameterDynamic::Spawn
 exact	particles	UParticleModuleParameterDynamic::SpawnEx
 exact	particles	UParticleModuleParameterDynamic::Update
+exact	particles	UParticleModuleParameterDynamic_Seeded::RequiredBytesPerInstance
 exact	particles	UParticleModuleParameterDynamic_Seeded::Spawn
+exact	particles	UParticleModulePivotOffset::CompileModule
 exact	particles	UParticleModuleRotation::Spawn
 exact	particles	UParticleModuleRotation::SpawnEx
 exact	particles	UParticleModuleRotationOverLifetime::Update
@@ -2000,10 +2276,14 @@ exact	particles	UParticleModuleSizeMultiplyLife::Update
 exact	particles	UParticleModuleSizeScale::CompileModule
 exact	particles	UParticleModuleSizeScale::Spawn
 exact	particles	UParticleModuleSizeScale::Update
+exact	particles	UParticleModuleSizeScaleBySpeed::CompileModule
 exact	particles	UParticleModuleSizeScaleBySpeed::Update
 exact	particles	UParticleModuleSize_Seeded::Spawn
 there	particles	UParticleModuleSourceMovement::FinalUpdate
 exact	particles	UParticleModuleSpawn::GetEstimatedSpawnRate
+exact	particles	UParticleModuleSpawnBase::GetBurstCount
+exact	particles	UParticleModuleSpawnBase::GetSpawnAmount
+exact	particles	UParticleModuleSpawnPerUnit::CompileModule
 exact	particles	UParticleModuleSpawnPerUnit::GetSpawnAmount
 exact	particles	UParticleModuleSubUV::CompileModule
 exact	particles	UParticleModuleSubUV::DetermineImageIndex
@@ -2014,6 +2294,9 @@ exact	particles	UParticleModuleSubUVMovie::Spawn
 there	particles	UParticleModuleTypeDataGpu::Build
 exact	particles	UParticleModuleTypeDataGpu::CreateInstance
 exact	particles	UParticleModuleTypeDataMesh::CreateInstance
+exact	particles	UParticleModuleVectorFieldGlobal::CompileModule
+exact	particles	UParticleModuleVectorFieldRotation::CompileModule
+exact	particles	UParticleModuleVectorFieldRotationRate::CompileModule
 exact	particles	UParticleModuleVectorFieldScale::CompileModule
 exact	particles	UParticleModuleVectorFieldScaleOverLife::CompileModule
 exact	particles	UParticleModuleVelocity::Spawn
@@ -2025,6 +2308,7 @@ exact	particles	UParticleModuleVelocityOverLifetime::Spawn
 exact	particles	UParticleModuleVelocityOverLifetime::Update
 exact	particles	UParticleModuleVelocity_Seeded::Spawn
 there	particles	UParticleSystemComponent::ActivateSystem
+exact	particles	UParticleSystemComponent::AdditionalStatObject
 exact	particles	UParticleSystemComponent::BeginTrails
 there	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
 exact	particles	UParticleSystemComponent::CreateDynamicData
@@ -2035,13 +2319,14 @@ there	particles	UParticleSystemComponent::FinalizeTickComponent
 exact	particles	UParticleSystemComponent::GetActorParameter
 exact	particles	UParticleSystemComponent::GetColorParameter
 exact	particles	UParticleSystemComponent::GetFloatParameter
+exact	particles	UParticleSystemComponent::GetLODLevel
 exact	particles	UParticleSystemComponent::GetMaterialParameter
 exact	particles	UParticleSystemComponent::GetNumActiveParticles
+exact	particles	UParticleSystemComponent::GetNumMaterials
 exact	particles	UParticleSystemComponent::GetVectorParameter
 there	particles	UParticleSystemComponent::HasCompleted
 there	particles	UParticleSystemComponent::InitParticles
 there	particles	UParticleSystemComponent::InitializeSystem
-exact	particles	UParticleSystemComponent::SetActorParameter
 exact	particles	UParticleSystemComponent::SetBeamEndPoint
 exact	particles	UParticleSystemComponent::SetBeamSourcePoint
 exact	particles	UParticleSystemComponent::SetBeamSourceStrength
@@ -2051,11 +2336,9 @@ exact	particles	UParticleSystemComponent::SetBeamTargetStrength
 exact	particles	UParticleSystemComponent::SetBeamTargetTangent
 exact	particles	UParticleSystemComponent::SetColorParameter
 exact	particles	UParticleSystemComponent::SetEmitterEnable
-exact	particles	UParticleSystemComponent::SetFloatParameter
 there	particles	UParticleSystemComponent::SetLODLevel
-exact	particles	UParticleSystemComponent::SetMaterialParameter
 exact	particles	UParticleSystemComponent::SetTrailSourceData
-exact	particles	UParticleSystemComponent::SetVectorParameter
+exact	particles	UParticleSystemComponent::ShouldActivate
 there	particles	UParticleSystemComponent::TickComponent
 exact	player	AActor::SetActorRelativeLocation
 exact	player	AHUD::GetOwningPlayerController
@@ -2064,18 +2347,35 @@ there	player	APrimalDinoCharacter::ServerClearRider
 there	player	APrimalStructure::IsAllowedToBuild
 there	player	APrimalStructure::PlacedStructure
 there	player	APrimalStructure::TickPlacingStructure
+exact	player	APrimalStructureExplosiveTransGPS::GetHitPawnCollisionGroup
 there	player	APrimalStructurePlacer::CancelPlacingStructure
 there	player	APrimalStructurePlacer::ConfirmPlacingStructure
 exact	player	APrimalStructurePlacer::GetLastPlacementProperties
+exact	player	APrimalStructurePlacer::IsItemFlippable
 exact	player	APrimalStructurePlacer::IsPlacingActive
+exact	player	APrimalStructurePlacer::IsStructureFlippable
 there	player	APrimalStructurePlacer::StartPlacingStructure
+exact	player	APrimalStructureTripwire::CanDetonateMe
+exact	player	APrimalStructureTripwire::IsDoingWireCheck
+exact	player	APrimalWeaponBoomerang::IsValidBoomerangAirborn
 exact	player	APrimalWeaponBow::BPSimulatedResetSetPullingTime
+exact	player	APrimalWeaponBow::CanRun
+exact	player	APrimalWeaponBow::ServerClampProjectileSpeed
 there	player	APrimalWeaponBow::ServerSetPullString
+exact	player	APrimalWeaponBow::UseAlternateAimOffsetAnim
+exact	player	APrimalWeaponGPS::ForceFirstPerson
+exact	player	APrimalWeaponGPS::IsShowingGPS
+exact	player	APrimalWeaponGPS::IsShowingMap
+exact	player	APrimalWeaponGPS::ServerSetUseCompassInsteadOfGPS_Implementation
+exact	player	APrimalWeaponGrenade::ApplyWeaponConfig
 exact	player	APrimalWeaponGrenade::HidePin
 exact	player	APrimalWeaponGrenade::UnHidePin
+exact	player	AShooterCharacter::GetWeaponAttachPoint
 there	player	AShooterCharacter::SetCurrentWeapon
 there	player	AShooterPlayerController::ClientAddActorItem
 there	player	AShooterPlayerController::ClientRemoveActorItem
+exact	player	AShooterPlayerController::ForceCraftPressed
+exact	player	AShooterPlayerController::ForceCraftReleased
 there	player	AShooterPlayerController::OnExtendedInfoPress
 there	player	AShooterPlayerController::OnExtendedInfoRelease
 there	player	AShooterPlayerController::OnUseItemSlotForStructure
@@ -2084,16 +2384,22 @@ there	player	AShooterPlayerController::ServerRequestPlaceStructure
 there	player	AShooterPlayerController::ServerStartWeaponAltFire
 there	player	AShooterPlayerController::ServerStartWeaponFire
 there	player	AShooterPlayerController::SetupInputComponent
+exact	player	AShooterPlayerController::ToggleGun
 exact	player	AShooterPlayerController::UseWasPressedFromGamepad
+exact	player	AShooterWeapon::AllowedToFire
 there	player	AShooterWeapon::AttachMeshToPawn
 exact	player	AShooterWeapon::CanFire
+exact	player	AShooterWeapon::CanMeleeAttack
 exact	player	AShooterWeapon::CanReload
+exact	player	AShooterWeapon::CanRun
 exact	player	AShooterWeapon::ClearClientReload
-exact	player	AShooterWeapon::ForceTPVTargetingAnimation
+exact	player	AShooterWeapon::EndDoMeleeSwing
 exact	player	AShooterWeapon::GetCurrentAmmo
 exact	player	AShooterWeapon::GetCurrentAmmoInClip
+exact	player	AShooterWeapon::GetCurrentState
 there	player	AShooterWeapon::GetMuzzleLocation
 exact	player	AShooterWeapon::GetPawnOwner
+exact	player	AShooterWeapon::GetSkeletalMeshComponent
 exact	player	AShooterWeapon::GetWeaponDamageMultiplier
 exact	player	AShooterWeapon::GetWeaponMesh
 there	player	AShooterWeapon::HandleFiring
@@ -2101,6 +2407,8 @@ exact	player	AShooterWeapon::HasInfiniteAmmo
 exact	player	AShooterWeapon::IsFiring
 exact	player	AShooterWeapon::IsInMeleeAttack
 exact	player	AShooterWeapon::IsLocallyOwned
+exact	player	AShooterWeapon::IsOwningClient
+exact	player	AShooterWeapon::IsPlayingCameraAnimFPV
 exact	player	AShooterWeapon::IsPlayingWeaponAnimMontage
 there	player	AShooterWeapon::OnEquip
 there	player	AShooterWeapon::PlayWeaponAnimation
@@ -2110,14 +2418,27 @@ exact	player	AShooterWeapon::SelectMeleeAttackAnim
 exact	player	AShooterWeapon::SetAccessoryEnabled
 exact	player	AShooterWeapon::SetAmmoInClip
 exact	player	AShooterWeapon::StopWeaponAnimation
+exact	player	AShooterWeapon::UseAlternateAimOffsetAnim
 exact	player	AShooterWeapon::UsesAmmo
+exact	player	AShooterWeapon_Activated::CanPlayFireEffects
 exact	player	AShooterWeapon_Activated::GetBeamTarget
+exact	player	AShooterWeapon_FlameThrower::EndFXDelay
+exact	player	AShooterWeapon_FlameThrower::IsPointInCone
+exact	player	AShooterWeapon_Instant::ComputeAmountOfHitsToProcess
 exact	player	AShooterWeapon_Instant::GetCurrentSpread
+exact	player	AShooterWeapon_InstantCharging::ServerSetCharging_Implementation
+exact	player	AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess
+exact	player	AShooterWeapon_Placer::RefreshLeftArmVisibility
+exact	player	AShooterWeapon_Placer::UnHideLeftArm
 there	player	AShooterWeapon_Projectile::ServerFireProjectile
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation
 there	player	AShooterWeapon_Projectile::ServerFireProjectile_Implementation
+exact	player	FItemNetID::CombinedNumber
 there	player	FRotationMatrix::Make
+exact	player	FTickFunction::ForcedReset
+exact	player	UActorComponent::GetIsReplicated
+exact	player	UCameraModifier_Climbing::StaticConfigName
 exact	player	UPlayerInput::ClearSmoothing
 exact	player	UPrimalCharacterStatusComponent::AddStatusValueModifier
 exact	player	UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue
@@ -2125,6 +2446,7 @@ exact	player	UPrimalCharacterStatusComponent::BPDirectSetMaxStatusValue
 exact	player	UPrimalCharacterStatusComponent::BPGetCurrentStatusValue
 exact	player	UPrimalCharacterStatusComponent::BPGetMaxStatusValue
 exact	player	UPrimalCharacterStatusComponent::BPGetPercentStatusValue
+exact	player	UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation
 exact	player	UPrimalCharacterStatusComponent::BPSetRecoveryRateStatusValue
 exact	player	UPrimalCharacterStatusComponent::ClearAllLevelUpPoints
 exact	player	UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum
@@ -2132,19 +2454,35 @@ there	player	UPrimalCharacterStatusComponent::DrawLocalPlayerHUD
 exact	player	UPrimalCharacterStatusComponent::GetBaseLevelFromLevelUpPoints
 exact	player	UPrimalCharacterStatusComponent::GetCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::GetCraftingSpeedModifier
+exact	player	UPrimalCharacterStatusComponent::GetExperienceRequiredForPreviousLevelUp
 exact	player	UPrimalCharacterStatusComponent::GetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::GetLevelUpPoints
+exact	player	UPrimalCharacterStatusComponent::GetMeleeDamageModifier
 exact	player	UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate
+exact	player	UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate
+exact	player	UPrimalCharacterStatusComponent::HasExperienceForLevelUp
+exact	player	UPrimalCharacterStatusComponent::IsAtMaxExperience
 exact	player	UPrimalCharacterStatusComponent::RemoveStatusValueModifierByIndex
 exact	player	UPrimalCharacterStatusComponent::RemoveStatusValueModifierByInstigator
 exact	player	UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange
 exact	player	UPrimalCharacterStatusComponent::SetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::SetLevelUpPoints
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
+exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_AnyQuantity
+exact	player	UPrimalInventoryComponent::AllowAddInventoryItem_OnlyAddAll
+exact	player	UPrimalInventoryComponent::AllowAddingToArkTribute
+exact	player	UPrimalInventoryComponent::AllowOwnerStasis
+exact	player	UPrimalInventoryComponent::BPGetItemOfTemplate
+exact	player	UPrimalInventoryComponent::CanEquipItems
+exact	player	UPrimalInventoryComponent::CanInventoryItems
 exact	player	UPrimalInventoryComponent::ConsumeArmorDurability
 exact	player	UPrimalInventoryComponent::ConsumeResources
+exact	player	UPrimalInventoryComponent::FinishedLoadingArkItems
+exact	player	UPrimalInventoryComponent::GetCurrentNumInventoryItems
+exact	player	UPrimalInventoryComponent::GetEquippedArmorRating
 exact	player	UPrimalInventoryComponent::GetEquippedItemOfClass
 exact	player	UPrimalInventoryComponent::GetEquippedItemOfType
+exact	player	UPrimalInventoryComponent::GetGrinderSettings_Implementation
 exact	player	UPrimalInventoryComponent::GetInventoryUpdatedFrame
 there	player	UPrimalInventoryComponent::GetItemAtSlot
 exact	player	UPrimalInventoryComponent::GetItemTemplateQuantity
@@ -2152,28 +2490,39 @@ exact	player	UPrimalInventoryComponent::GetMaxInventoryItems
 exact	player	UPrimalInventoryComponent::GetTotalEquippedItemStat
 exact	player	UPrimalInventoryComponent::HasItemsEquipped
 exact	player	UPrimalInventoryComponent::HasResources
+exact	player	UPrimalInventoryComponent::InventoryCustomSortPredicate_Implementation
+exact	player	UPrimalInventoryComponent::InventoryViewersPlayLocalSound
+exact	player	UPrimalInventoryComponent::IsAtMaxInventoryItems
 exact	player	UPrimalInventoryComponent::IsCraftingAllowed
+exact	player	UPrimalInventoryComponent::IsLocal
+exact	player	UPrimalInventoryComponent::IsLocalToPlayer
 exact	player	UPrimalInventoryComponent::IsRepairingAllowed
+exact	player	UPrimalInventoryComponent::IsServerCustomFolder
 there	player	UPrimalInventoryComponent::ServerCraftItem
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
 there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
+exact	player	UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation
+exact	player	UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
+exact	player	UPrimalItem::AllowInventoryItem
 exact	player	UPrimalItem::AllowRemoteAddToInventory
+exact	player	UPrimalItem::AllowSlotting
 exact	player	UPrimalItem::ApplyColorsFromStructure
 exact	player	UPrimalItem::BPBreakItemID
 exact	player	UPrimalItem::BPGetItemID
 exact	player	UPrimalItem::BPMatchesItemID
 exact	player	UPrimalItem::BPSetWeaponClipAmmo
 exact	player	UPrimalItem::CanDrop
-exact	player	UPrimalItem::CanUseWithItemDestination
+exact	player	UPrimalItem::ClearItemIcon
 exact	player	UPrimalItem::DoesItemUseColorRegion
 exact	player	UPrimalItem::GetActualEquipmentType
 exact	player	UPrimalItem::GetAttachedComponent
 exact	player	UPrimalItem::GetAttachedComponentsNum
 exact	player	UPrimalItem::GetCraftingResourceRequirement
 exact	player	UPrimalItem::GetCustomItemData
+exact	player	UPrimalItem::GetEggHatchTimeRemaining
 exact	player	UPrimalItem::GetItemColorID
 exact	player	UPrimalItem::GetItemCustomColor
-there	player	UPrimalItem::GetItemQuantity
+exact	player	UPrimalItem::GetItemQuantity
 exact	player	UPrimalItem::GetItemStatValues
 exact	player	UPrimalItem::GetStructureToBuild
 exact	player	UPrimalItem::GetUseItemAddCharacterStatusValue
@@ -2181,12 +2530,18 @@ exact	player	UPrimalItem::GetWeaponClipAmmo
 exact	player	UPrimalItem::GetWeaponTemplateDurabilityToConsumePerMeleeHit
 exact	player	UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier
 exact	player	UPrimalItem::GetWeaponTemplateMeleeDamageAmount
+exact	player	UPrimalItem::HandleShieldDamageBlocking_Implementation
 exact	player	UPrimalItem::HasCustomItemData
+exact	player	UPrimalItem::IsBroken
+exact	player	UPrimalItem::OverrideCrouchingSound_Implementation
 exact	player	UPrimalItem::RemoveCustomItemData
+exact	player	UPrimalItem::SetEngramBlueprint
 exact	player	UPrimalItem::SetItemStatValues
 exact	player	UPrimalItem::SetSkinTemplate
 exact	player	UPrimalItem::StaticGetColorForItemColorID
+exact	player	UPrimalLocalProfile::GetMapMarkers
 exact	player	UVictoryCore::BPFLerpFast
+exact	player	UVictoryCore::ComponentBoundsEncompassesPoint
 exact	player	UVictoryCore::GetClassDefaultObject
 exact	player	UVictoryCore::HasCraftingRequirementsGreaterThanOne
 exact	reading	FArchive::HasExtraDataArchives
@@ -2212,6 +2567,8 @@ there	reading	FMaterialShaderMap::Serialize
 there	reading	FMaterialShaderMapId::Serialize
 there	reading	FMaterialUniformExpressionTexture::Serialize
 there	reading	FMaterialUniformExpressionTextureParameter::Serialize
+there	reading	FMultiSizeIndexContainer::Serialize
+exact	reading	FOutputDevice::VerbosityToString
 there	reading	FPackageName::DoesPackageExist
 there	reading	FPackageName::ExportTextPathToObjectPath
 there	reading	FPackageName::FilenameToLongPackageName
@@ -2269,6 +2626,7 @@ there	reading	FShaderResource::Serialize
 there	reading	FShaderUniformBufferParameter::Serialize
 exact	reading	FSignedArchiveReader::CalculateChunkSize
 there	reading	FSkeletalMeshResource::Serialize
+there	reading	FStaticLODModel::Serialize
 exact	reading	FStaticMeshLODResources::Serialize
 there	reading	FStaticMeshRenderData::Serialize
 there	reading	FStaticMeshVertexBuffer::Serialize
@@ -2308,7 +2666,7 @@ there	reading	UObject::Serialize
 there	reading	UObjectProperty::SerializeItem
 there	reading	UReflectionCaptureComponent::Serialize
 there	reading	UReflectionCaptureData::Serialize
-there	reading	USkeletalMesh::Serialize
+exact	reading	USkeletalMesh::Serialize
 there	reading	USkeleton::Serialize
 there	reading	USkyLightData::Serialize
 exact	reading	UStaticMesh::Serialize
@@ -2654,54 +3012,6 @@ exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_DisableSunDisk> (Atmosph
 exact	shader	TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll> (AtmosphericFogShader AtmosphericPixelMain)
 exact	shader	TAtmosphericFogScatterAndLossPS<false> (AtmosphericFogShader AtmosphericPixelScatterAndLossMain)
 exact	shader	TAtmosphericFogScatterAndLossPS<true> (AtmosphericFogShader AtmosphericPixelScatterAndLossMain)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightCSMLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFMovableDirectionalLightLightingPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFNoLightMapPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQHDRLinear64Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingPSTLightMapPolicyLQLDRGamma32Skylight (BasePassForForwardShadingPixelShader Main)
-there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightCSMLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFMovableDirectionalLightLightingPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFNoLightMapPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFNoLightMapPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSFSimpleDirectionalLightAndSHIndirectPolicyLDRGamma32 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSTDistanceFieldShadowsAndLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSTLightMapPolicyLQHDRLinear64 (BasePassForForwardShadingVertexShader Main)
-there	shader	TBasePassForForwardShadingVSTLightMapPolicyLQLDRGamma32 (BasePassForForwardShadingVertexShader Main)
 there	shader	TBasePassPSFCachedPointIndirectLightingPolicy (BasePassPixelShader Main)
 there	shader	TBasePassPSFCachedPointIndirectLightingPolicySkylight (BasePassPixelShader Main)
 there	shader	TBasePassPSFCachedVolumeIndirectLightingPolicy (BasePassPixelShader Main)
@@ -3017,6 +3327,7 @@ there	shared	AActor::ExecuteConstruction
 exact	shared	AActor::GetActorForwardVector
 exact	shared	AActor::GetActorRightVector
 exact	shared	AActor::GetActorUpVector
+exact	shared	AActor::GetInputAxisValue
 exact	shared	AActor::GetTransform
 exact	shared	AActor::IsPendingKillPending
 exact	shared	AActor::SetActorRelativeScale3D
@@ -3073,6 +3384,7 @@ exact	shared	APrimalDinoCharacter::ResetCurrentAttackIndex
 exact	shared	APrimalStructureElevatorPlatform::CanBeActivated
 exact	shared	APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
 exact	shared	APrimalStructureElevatorPlatform::HasReachedMaxWeight
+exact	shared	APrimalStructureItemContainer::RefreshInventoryItemCounts
 exact	shared	APrimalStructureTurretBallista::GetCurrentAmmoType
 exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
 exact	shared	APrimalWorldSettings::IsAllowedInLevelBounds
@@ -3160,6 +3472,7 @@ there	shared	FConvexVolume::Init
 exact	shared	FConvexVolume::IntersectBox
 exact	shared	FConvexVolume::IntersectSphere
 exact	shared	FDamageEvent::IsOfType
+exact	shared	FEngineShowFlags::GetSingleFlag
 exact	shared	FEventWin::IsManualReset
 exact	shared	FFeedbackContextImportDefaults::GetContext
 exact	shared	FFreeTypeInterface::GetRenderData
@@ -3169,9 +3482,11 @@ exact	shared	FGenericPlatformChunkInstall::GetChunkLocation
 exact	shared	FGenericPlatformString::ConvertedLength<wchar_t,char>
 exact	shared	FGenericPlatformString::IsValidChar<wchar_t>
 exact	shared	FGenericSaveGameSystem::GetSavedFiles
+exact	shared	FGeometry::AbsoluteToLocal
 exact	shared	FGeometry::GetAccumulatedRenderTransform
 there	shared	FGeometry::GetClippingRect
-there	shared	FGeometry::ToPaintGeometry
+exact	shared	FGeometry::IsUnderLocation
+exact	shared	FGeometry::ToPaintGeometry
 exact	shared	FGraphEvent::CheckDontCompleteUntilIsEmpty
 exact	shared	FHUDRichTextOverlayData::SetHUDRichTextOverlayUseAutoWrap
 exact	shared	FInputEvent::IsLeftShiftDown
@@ -3186,16 +3501,21 @@ exact	shared	FItemStatInfo::GetItemStatModifier
 exact	shared	FLinearColor::IsAlmostBlack
 exact	shared	FLinearColor::ToFColor
 exact	shared	FLocalVertexFactory::GetType
+exact	shared	FMaterialTileVertex::Initialize
 exact	shared	FMath::ClosestPointOnSegment
 exact	shared	FMath::FInterpConstantTo
 exact	shared	FMath::FInterpTo
 exact	shared	FMath::VInterpConstantTo
 exact	shared	FMath::VInterpTo
 exact	shared	FMath::Vector2DInterpTo
+exact	shared	FMatrix2x2::GetScale
+exact	shared	FMatrix::Determinant
+exact	shared	FMatrix::ExtractScaling
 there	shared	FMatrix::GetScaleVector
+exact	shared	FMatrix::GetScaledAxes
 there	shared	FMatrix::GetUnitAxis
 exact	shared	FMatrix::Inverse
-there	shared	FMatrix::InverseFast
+exact	shared	FMatrix::InverseFast
 there	shared	FMatrix::RemoveScaling
 exact	shared	FMemoryArchive::Seek
 exact	shared	FMemoryArchive::Tell
@@ -3209,6 +3529,7 @@ exact	shared	FNoopCounter::Add
 exact	shared	FOnlineSessionSearchResult::IsValid
 exact	shared	FOnlineVoiceImpl::GetNumLocalTalkers
 exact	shared	FOutputDevice::CanBeUsedOnAnyThread
+exact	shared	FPaintGeometry::CommitTransformsIfUsingLegacyConstructor
 exact	shared	FPaintGeometry::GetLocalSize
 exact	shared	FPingData::IsValidPingData
 exact	shared	FPointDamageEvent::IsOfType
@@ -3234,6 +3555,7 @@ exact	shared	FReferenceFinder::IsIgnoringTransient
 there	shared	FReferenceSkeleton::FindBoneIndex
 there	shared	FReflectionCaptureFullHDRDerivedData::GetUncompressedData
 exact	shared	FRenderCommand::GetSubsequentsMode
+exact	shared	FReply::CaptureMouse
 exact	shared	FRichCurve::Eval
 exact	shared	FRichTextLayoutMarshaller::Create
 exact	shared	FRotator::Quaternion
@@ -3250,9 +3572,11 @@ there	shared	FSlateColor::UseForeground
 exact	shared	FSlateFontCache::GetMaxCharacterHeight
 exact	shared	FSlateFontMeasure::GetMaxCharacterHeight
 exact	shared	FSlateRect::GetSize
+exact	shared	FSlateWindowElementList::AddUninitialized
 exact	shared	FSlideData::GetTime
 exact	shared	FSlotBase::AttachWidget
 exact	shared	FSphere::IsInside
+there	shared	FStaticLODModel::HasApexClothData
 exact	shared	FStringAssetReference::IsValid
 exact	shared	FStubRenderTarget::GetSizeXY
 exact	shared	FTaskThreadBase::GetSingleThreadInterface
@@ -3262,6 +3586,7 @@ exact	shared	FTextEditHelper::GetFontHeight
 exact	shared	FTextLocalizationManager::IsEnglish
 exact	shared	FTickFunction::IsTickFunctionEnabled
 exact	shared	FTickFunction::IsTickFunctionRegistered
+exact	shared	FTransform2D::Concatenate
 exact	shared	FTransform2D::GetTranslation
 exact	shared	FTransform::GetRelativeTransform
 exact	shared	FUObjectArray::AllocateSerialNumber
@@ -3274,11 +3599,14 @@ exact	shared	FUniqueNetIdUInt64::GetSize
 exact	shared	FUniqueNetIdUInt64::IsValid
 exact	shared	FVector::VectorPlaneProject
 exact	shared	FVectorFieldVisualizationVertexFactory::GetType
+exact	shared	FViewMatrices::GetViewProjMatrix
 there	shared	FWordWrapper::ProcessLine
-there	shared	SBorder::Construct
+exact	shared	SBorder::Construct
 exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
+exact	shared	SButton::Construct
 exact	shared	SButton::GetBorder
 exact	shared	SButton::GetCombinedPadding
+exact	shared	SButton::IsPressed
 exact	shared	SCheckBox::Construct
 exact	shared	SCheckBox::OnGetCheckImage
 exact	shared	SColorThemesViewer::OnCurrentThemeChanged
@@ -3318,7 +3646,9 @@ exact	shared	SWidget::GetDesiredSize
 exact	shared	SWidget::GetTag
 exact	shared	SWidget::IsHovered
 exact	shared	SWidget::SlatePrepass
+exact	shared	SWindow::GetWindowGeometryInScreen
 there	shared	TShaderMap<FGlobalShaderType>::SerializeInline
+exact	shared	UActorComponent::GetOwner
 exact	shared	UActorComponent::GetScene
 exact	shared	UActorComponent::IsActive
 exact	shared	UActorComponent::SetTickGroup
@@ -3330,6 +3660,7 @@ exact	shared	UBorder::SetBrushColor
 exact	shared	UBorder::SetBrushFromMaterial
 exact	shared	UBorderSlot::BuildSlot
 exact	shared	UBoxComponent::SetBoxExtent
+exact	shared	UButton::SlateHandleClicked
 exact	shared	UButtonSlot::BuildSlot
 exact	shared	UCanvasPanel::SetColorAndOpacity
 exact	shared	UCanvasPanelSlot::BuildSlot
@@ -4186,9 +4517,19 @@ exact	widget	FCanvasSimpleBorderItem::Draw
 there	widget	FCoreStyle::Create
 there	widget	FGeometry::GetClippingRectWithRenderTransform
 there	widget	FGeometry::MakeChild
-there	widget	FHittestGrid::GetBubblePath
-exact	widget	FSlateBrush::GetTint
-exact	widget	FSlateColor::GetColor
+exact	widget	FHittestGrid::BeginFrame
+exact	widget	FHittestGrid::GetBubblePath
+exact	widget	FHittestGrid::InsertWidget
+exact	widget	FPaintArgs::RecordHittestGeometry
+exact	widget	FSlateApplication::GetCursorPos
+exact	widget	FSlateApplication::HasMouseCapture
+exact	widget	FSlateApplication::OnMouseDown
+exact	widget	FSlateApplication::OnMouseMove
+exact	widget	FSlateApplication::OnMouseUp
+exact	widget	FSlateApplication::ProcessMouseButtonDownEvent
+exact	widget	FSlateApplication::ProcessMouseButtonUpEvent
+exact	widget	FSlateApplication::ProcessMouseMoveEvent
+there	widget	FSlateColor::GetColor
 exact	widget	FSlateDrawElement::Init
 exact	widget	FSlateDrawElement::MakeBox
 exact	widget	FSlateDrawElement::MakeCustom
@@ -4217,10 +4558,12 @@ exact	widget	FTextBlockLayout::CalculateWrappingWidth
 exact	widget	FTextBlockLayout::ComputeDesiredSize
 exact	widget	FTextBlockLayout::OnPaint
 exact	widget	FTextBlockLayout::UpdateTextLayout
+exact	widget	FTextEditHelper::OnMouseButtonDown
 exact	widget	FTextLayout::AddLine
-there	widget	FTextLayout::CreateBreakCandidate
+exact	widget	FTextLayout::CreateBreakCandidate
 there	widget	FTextLayout::CreateLineViewBlocks
-there	widget	FTextLayout::CreateLineWrappingCache
+exact	widget	FTextLayout::CreateLineWrappingCache
+exact	widget	FTextLayout::FRunModel::Measure
 exact	widget	FTextLayout::FlowLayout
 exact	widget	FTextLayout::FlowLineLayout
 there	widget	FTextLayout::JustifyLayout
@@ -4233,7 +4576,13 @@ exact	widget	SBox::OnPaint
 exact	widget	SBoxPanel::ComputeDesiredSize
 exact	widget	SBoxPanel::OnArrangeChildren
 there	widget	SButton::ComputeDesiredSize
+there	widget	SButton::OnMouseButtonDown
+there	widget	SButton::OnMouseButtonUp
+exact	widget	SButton::OnMouseEnter
+exact	widget	SButton::OnMouseLeave
+there	widget	SCheckBox::OnMouseButtonUp
 exact	widget	SCompoundWidget::ComputeDesiredSize
+exact	widget	SCompoundWidget::OnArrangeChildren
 exact	widget	SCompoundWidget::OnPaint
 there	widget	SConstraintCanvas::ComputeDesiredSize
 there	widget	SConstraintCanvas::OnArrangeChildren
@@ -4241,13 +4590,13 @@ exact	widget	SConstraintCanvas::OnPaint
 exact	widget	SCustomButtonWidget::Construct
 there	widget	SCustomButtonWidget::GetBorder
 exact	widget	SCustomButtonWidget::OnPaint
+exact	widget	SCustomCanvasWidget::OnMouseButtonDown
 exact	widget	SCustomCanvasWidget::OnPaint
+exact	widget	SEditableText::OnKeyboardFocusLost
 exact	widget	SEditableText::OnPaint
 there	widget	SGridPanel::ComputeDesiredSize
 there	widget	SGridPanel::OnArrangeChildren
 exact	widget	SGridPanel::OnPaint
-exact	widget	SGridPanel::SetColumnFill
-exact	widget	SGridPanel::SetRowFill
 exact	widget	SImage::OnPaint
 exact	widget	SMenuAnchor::OnPaint
 exact	widget	SMultiLineEditableText::OnPaint
@@ -4270,6 +4619,7 @@ there	widget	SScrollPanel::ComputeDesiredSize
 there	widget	SScrollPanel::OnArrangeChildren
 there	widget	SSlider::ComputeDesiredSize
 there	widget	SSlider::OnPaint
+there	widget	SSlider::PositionToValue
 there	widget	STextBlock::ComputeDesiredSize
 there	widget	STextBlock::GetComputedTextStyle
 exact	widget	STextBlock::OnPaint
@@ -4277,7 +4627,7 @@ there	widget	SUniformGridPanel::ComputeDesiredSize
 there	widget	SUniformGridPanel::OnArrangeChildren
 exact	widget	SWidget::ArrangeChildren
 there	widget	SWidget::Paint
-there	widget	SWidget::SetRenderTransform
+exact	widget	SWidget::SetRenderTransform
 there	widget	SWidget::ShouldBeEnabled
 exact	widget	SWidgetSwitcher::FOneDynamicChild::Num
 there	widget	SWidgetSwitcher::OnArrangeChildren
@@ -4307,10 +4657,11 @@ exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>
 exact	widget	TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>
 exact	widget	UBorder::SynchronizeProperties
 exact	widget	UBorderSlot::SetPadding
+exact	widget	UButton::SynchronizeProperties
 exact	widget	UButtonSlot::SetPadding
 exact	widget	UCanvasPanel::SynchronizeProperties
 there	widget	UComboBoxString::RebuildWidget
-there	widget	UCustomButtonWidget::SynchronizeProperties
+exact	widget	UCustomButtonWidget::SynchronizeProperties
 exact	widget	UCustomCanvasWidget::DrawBoxTile
 exact	widget	UCustomCanvasWidget::DrawTileFromBrush
 exact	widget	UCustomCanvasWidget::DrawWidget
@@ -4318,6 +4669,8 @@ there	widget	UCustomCanvasWidget::RebuildWidget
 exact	widget	UCustomCanvasWidget::TintColor
 exact	widget	UDataListEntryButton_PrimalItem::DrawItemPart_Background
 there	widget	UDataListEntryButton_PrimalItem::DrawItemPart_DisplayString
+exact	widget	UDataListEntryButton_PrimalItem::SynchronizeProperties
+exact	widget	UEditableText::HandleOnTextCommitted
 there	widget	UEditableText::SetHintText
 exact	widget	UEditableText::SetIsPassword
 exact	widget	UEditableText::SetText
@@ -4392,16 +4745,16 @@ exact	widget	UWidgetSwitcher::SetActiveWidgetIndex
 exact	widget	UWidgetSwitcherSlot::BuildSlot
 there	widget	UWidgetTree::FindWidget
 11 there	material	of the content
-2855 there	mesh	of the content
+2791 there	mesh	of the content
 1 there	moving picture	of the content
 138 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
-396 exact	mesh	proven of the content
-15667 exact	moving picture	proven of the content
+489 exact	mesh	proven of the content
+15668 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 10829 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
-10943 partly	mesh	partly proven of the content
-367 partly	moving picture	partly proven of the content
+10914 partly	mesh	partly proven of the content
+366 partly	moving picture	partly proven of the content
 79 partly	particle system	partly proven of the content
 7672 partly	sound	partly proven of the content
