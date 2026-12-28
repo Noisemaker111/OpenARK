@@ -352,3 +352,11 @@ pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
         m32 * s,
     )
 }
+
+/// The 2D loss and inscatter tables stock copies into the map's `External_LossRT` and
+/// `External_ScatterRT`, and the brightness it multiplies the second by.
+/// @derived FTrueSkyPlugin::RenderFrame (ShooterGame.pdb), UE4PluginRenderInterface copy_2d, copy_2d_colorMult (TrueSkyPluginRender_MD.dll)
+pub fn ts_external_tables(f: TsFrame, hours: f32) -> (u64, u64, f32) {
+    let (_day, brightness) = ts_day(f.weather, hours)
+    (f.faded[0u64].view, f.faded[1u64].view, brightness)
+}

@@ -1,0 +1,44 @@
+namespace blood_ark_client
+
+fn sea_words(words: [u32]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..words.len() { b.push_u32_le(words[i]) }
+    b
+}
+
+test "the colours painted on the placed plane are read, and nothing else is taken for them" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(1u32)
+    b.push_byte(1u8); b.push_byte(0u8)
+    b.push_u32_le(0u32); b.push_u32_le(0u32)
+    b.push_byte(1u8)
+    b.push_byte(1u8); b.push_byte(0u8)
+    b.push_u32_le(4u32); b.push_u32_le(2u32); b.push_u32_le(4u32); b.push_u32_le(2u32)
+    b.push_u32_le(0xff00ff00u32); b.push_u32_le(0xffffffffu32)
+    let .Some(c) = sea_colours(b.view_of()) else { assert false; return }
+    assert c.len() == 8u64
+    assert c[2u64] == 0u8
+    assert c[1u64] == 255u8
+    assert sea_colours(b.view_of()[0u64..b.len() - 1u64]).is_none()
+    assert sea_colours(sea_words([2u32, 0u32, 0u32, 0u32, 0u32, 0u32]).view_of()).is_none()
+}
+
+test "the plane reflects the capture nearest its middle" {
+    let r = Vec.filled(48u64, 0.0f32)
+    r[0u64] = 500.0f32; r[4u64] = 2.0f32; r[5u64] = 7.0f32
+    r[24u64] = -100.0f32; r[28u64] = 3.0f32; r[29u64] = 9.0f32
+    let (brightness, cube) = sea_capture(r.view_of(), 0.0f32, 0.0f32, 0.0f32)
+    assert brightness == 3.0f32
+    assert cube == 9i32
+}
+
+test "every depth the water reads becomes stock's, and a shader of another shape is refused" {
+    let src = "@builtin(front_facing) in7: bool,\nvar _dxbc_discard: bool = false;\na = textureSampleLevel(t8, s4, r6.xy, 0.0).x;\nb = textureSampleLevel(t8, s4, r15.xy, 0.0).x;\nc = textureSample(t3, s3, r7.xy).xyz;\n"
+    let .Some(out) = sea_pixel_shader(src) else { assert false; return }
+    assert out.contains("a = sea_depth(textureSampleLevel(t8, s4, r6.xy, 0.0).x);")
+    assert out.contains("b = sea_depth(textureSampleLevel(t8, s4, r15.xy, 0.0).x);")
+    assert out.contains("c = (textureSample(t3, s3, r7.xy).xyz * cb0[1u].x);")
+    assert out.contains("discard;")
+    assert sea_pixel_shader("var _dxbc_discard: bool = false;").is_none()
+    assert sea_vertex_shader("v_out7 = r0;").is_none()
+}

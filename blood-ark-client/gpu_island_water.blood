@@ -1,0 +1,471 @@
+/// The island's sea from above: `BP_IslandWaterPlane`'s painted plane drawn with `Water_DepthBlur_MIC`'s own
+/// compiled shaders, translucent over the lit scene, TrueSKY and the height fog.
+namespace blood_ark_client
+
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+priv const SEA_DIR: str = "/Game/PrimalEarth/Environment/Water/"
+
+/// Floats of one vertex: position, tangent, normal, colour, UV sets 0 and 1, UV set 2.
+/// @derived FLocalVertexFactory (ShooterGame.pdb)
+priv const SEA_VERTEX: u64 = 24u64
+
+/// The plane as the map places it, its GPU objects, and what the pass is bound to now.
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+pub struct GpuSea {
+    pub pipe: u64
+    pub ps_bgl: u64
+    pub vs_bgl: u64
+    pub vs_bg: u64
+    pub ps_bg: u64
+    pub copy_pipe: u64
+    pub copy_bgl: u64
+    pub copy_bg: u64
+    pub copy_tex: u64
+    pub copy_view: u64
+    pub vs_cb: u64
+    pub ps_cb: u64
+    pub water_cb: u64
+    /// The primitive's, the `IslandParameters` collection's and the material's constants.
+    pub fixed_cbs: Vec<u64>
+    pub material_bytes: u64
+    pub vbo: u64
+    pub ibo: u64
+    pub indices: u32
+    /// `water_n`, its noise, the flow map, both foams and the shore's soft edge.
+    pub textures: Vec<u64>
+    pub white_volume: u64
+    pub wrap: u64
+    pub clamp: u64
+    pub near: u64
+    /// Height of the surface, in the map's centimetres.
+    pub height: f32
+    pub center: (f32, f32)
+    /// What `ps_bg` holds, to see when it is out of date.
+    pub bound: Vec<u64>
+}
+
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+pub fn gpu_sea_empty() -> GpuSea {
+    GpuSea {
+        pipe: 0u64, ps_bgl: 0u64, vs_bgl: 0u64, vs_bg: 0u64, ps_bg: 0u64, copy_pipe: 0u64, copy_bgl: 0u64, copy_bg: 0u64,
+        copy_tex: 0u64, copy_view: 0u64, vs_cb: 0u64, ps_cb: 0u64, water_cb: 0u64, fixed_cbs: Vec.new<u64>(), material_bytes: 0u64,
+        vbo: 0u64, ibo: 0u64, indices: 0u32, textures: Vec.new<u64>(), white_volume: 0u64,
+        wrap: 0u64, clamp: 0u64, near: 0u64, height: 0.0f32, center: (0.0f32, 0.0f32), bound: Vec.new<u64>(),
+    }
+}
+
+/// Where the map puts the surface, and the colour painted on each of its vertices (blue, green, red, alpha).
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+struct SeaPlace {
+    at: (f32, f32, f32)
+    scale: (f32, f32, f32)
+    colours: Vec<u8>
+}
+
+/// The painted colours at the end of a placed mesh: one LOD, no light or shadow map, then the
+/// colour buffer.
+/// @derived FStaticMeshComponentLODInfo::Serialize, FColorVertexBuffer::Serialize (ShooterGame.pdb)
+priv fn sea_colours(native: [u8]) -> Option<Vec<u8>> {
+    let r = Reader.new(native.len())
+    try {
+        if r.i32(native)? != 1i32 { return .None }
+        r.skip(2u64)?
+        if r.u32(native)? != 0u32 || r.u32(native)? != 0u32 || r.u8(native)? != 1u8 { return .None }
+        r.skip(2u64)?
+        let stride = r.u32(native)?
+        let count = r.u32(native)?
+        if stride != 4u32 || r.u32(native)? != 4u32 || r.u32(native)? != count { return .None }
+        r.ensure(count.to_u64() * 4u64)?
+        .Some(native[r.pos..r.pos + count.to_u64() * 4u64].to_vec())
+    } catch { Ue4Error { .. } => .None }
+}
+
+/// @derived BP_IslandWaterPlane_C_0.RenderMeshSurface (theislandsubmaps/theisland.umap)
+priv fn sea_place(root: str) -> Option<SeaPlace> needs { std.sys.Fs } {
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header("$root/ShooterGame/SeekFreeContent/Maps/theislandsubmaps/theisland.umap")?)
+    } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, _size)) = move opened else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if ex.object_name != "RenderMeshSurface" || pkg.class_of(ex) != "StaticMeshComponent" { continue }
+        let raw = try { std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)? } catch { std.sys.IoError { .. } => return .None }
+        let r = Reader.new(raw.len())
+        let .Ok(props) = try umg_read_tagged(pkg, raw.view_of(), mut r, 0u32) else { return .None }
+        // One word says the object has no GUID.
+        let .Some(colours) = sea_colours(raw.view_of()[r.pos + 4u64..raw.len()]) else { return .None }
+        return .Some(SeaPlace {
+            at: props.vec_opt("RelativeLocation") ?? (0.0f32, 0.0f32, 0.0f32),
+            scale: props.vec_opt("RelativeScale3D") ?? (1.0f32, 1.0f32, 1.0f32),
+            colours: move colours,
+        })
+    }
+    .None
+}
+
+/// The plane's vertices as stock's vertex factory feeds them, and its triangles.
+/// @derived FLocalVertexFactory (ShooterGame.pdb), Environment/Water/SM_OceanPlane
+priv fn sea_mesh(content_root: str, colours: [u8]) -> Option<(std.bytes.Bytes, std.bytes.Bytes, u32)> needs { std.sys.Fs } {
+    let .Some((fd, pkg, _size, ei)) = open_container_export(content_root, "${SEA_DIR}SM_OceanPlane", "SM_OceanPlane", "StaticMesh") else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let ex = pkg.exports[ei]
+    let raw = try { std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)? } catch { std.sys.IoError { .. } => return .None }
+    let .Ok(mesh) = try decode_static_mesh_export_slice(pkg, ex, raw.view_of()) else { return .None }
+    if mesh.lods.is_empty() { return .None }
+    let lod = mesh.lods[0u64]
+    let count = lod.vertices.len()
+    if count == 0u64 || colours.len() != count * 4u64 { return .None }
+    let vb = std.bytes.Bytes.with_capacity(count * SEA_VERTEX * 4u64)
+    for i in 0u64..count {
+        let v = lod.vertices[i]
+        let (u1, v1) = lod.uv(raw.view_of(), i, 1u32)
+        let (u2, v2) = lod.uv(raw.view_of(), i, 2u32)
+        let row: [f32; 24] = [
+            v.px, v.py, v.pz, 1.0f32,
+            v.tx * 0.5f32 + 0.5f32, v.ty * 0.5f32 + 0.5f32, v.tz * 0.5f32 + 0.5f32, 1.0f32,
+            v.nx * 0.5f32 + 0.5f32, v.ny * 0.5f32 + 0.5f32, v.nz * 0.5f32 + 0.5f32, v.tangent_sign * 0.5f32 + 0.5f32,
+            colours[i * 4u64 + 2u64].to_f32() / 255.0f32, colours[i * 4u64 + 1u64].to_f32() / 255.0f32,
+            colours[i * 4u64].to_f32() / 255.0f32, colours[i * 4u64 + 3u64].to_f32() / 255.0f32,
+            v.u, v.v, u1, v1,
+            u2, v2, 0.0f32, 0.0f32,
+        ]
+        for k in 0u64..SEA_VERTEX { vb.push_u32_le(row[k].to_bits()) }
+    }
+    let ib = std.bytes.Bytes.with_capacity(lod.indices.len() * 4u64)
+    for i in 0..lod.indices.len() { ib.push_u32_le(lod.indices[i]) }
+    .Some((move vb, move ib, lod.indices.len().to_u32()))
+}
+
+/// The material's two shaders in WGSL and its constants with the instance's values.
+/// @derived Environment/Water/Water_DepthBlur, Environment/Water/Water_DepthBlur_MIC
+priv fn sea_material(content_root: str) -> Option<(str, str, Vec<f32>)> needs { std.sys.Env, std.sys.Fs } {
+    let over: Vec<MicParameter> = match open_container_export(content_root, "${SEA_DIR}Water_DepthBlur_MIC", "Water_DepthBlur_MIC", "MaterialInstanceConstant") {
+        .Some((fd, pkg, _size, ei)) => {
+            defer std.sys.Fs.close_quiet(move fd)
+            let raw = try { std.sys.Fs.read_exact_at(fd, pkg.exports[ei].serial_offset, pkg.exports[ei].serial_size)? } catch { std.sys.IoError { .. } => return .None }
+            mic_parameters(pkg, raw.view_of())
+        }
+        .None => return .None
+    }
+    let .Some((fd, pkg, _size, ei)) = open_container_export(content_root, "${SEA_DIR}Water_DepthBlur", "Water_DepthBlur", "Material") else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    let raw = try { std.sys.Fs.read_exact_at(fd, pkg.exports[ei].serial_offset, pkg.exports[ei].serial_size)? } catch { std.sys.IoError { .. } => return .None }
+    let d = raw.view_of()
+    let .Some(values) = cooked_material_values(pkg, d, over.view_of()) else { return .None }
+    let .Some((va, vn)) = cooked_material_shader(pkg, d, "TBasePassVSFNoLightMapPolicy") else { return .None }
+    let .Some((pa, pn)) = cooked_material_shader(pkg, d, "TBasePassPSFNoLightMapPolicySkylight") else { return .None }
+    let vbm = DxbcBindMap {
+        cb_group: 1u32, cb_binding_base: 0u32, tex_group: 1u32, tex_binding_base: 32u32,
+        samp_group: 1u32, samp_binding_base: 16u32, entry_name: "vs_sea",
+        use_explicit_bindings: false, preserve_cb_layout: true,
+    }
+    let pbm = DxbcBindMap {
+        cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
+        samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_sea",
+        use_explicit_bindings: false, preserve_cb_layout: true,
+    }
+    let .Some(vs) = dxbc_to_wgsl_cached(d[va..va + vn], vbm) else { return .None }
+    let .Some(ps) = dxbc_to_wgsl_cached(d[pa..pa + pn], pbm) else { return .None }
+    let .Some(vs2) = sea_vertex_shader(vs) else { return .None }
+    let .Some(ps2) = sea_pixel_shader(ps) else { return .None }
+    .Some((vs2, ps2, move values))
+}
+
+/// Stock's clip depth is `10 / distance`; ours grows with distance and ends at a far plane, so a
+/// vertex past it is held just inside.
+/// @derived TBasePassVSFNoLightMapPolicy (Environment/Water/Water_DepthBlur)
+priv fn sea_vertex_shader(wgsl: str) -> Option<str> {
+    let last = "v_out7 = (r0.xyzw + cb1[3u].xyzw);"
+    if !wgsl.contains(last) { return .None }
+    .Some(wgsl.replace(last, "$last\n  v_out7.z = min((v_out7.z - cb0[0u].y * v_out7.w) / cb0[0u].x, 0.999999 * v_out7.w);"))
+}
+
+/// The pixel shader reads our depth as stock's, takes TrueSKY's inscatter at the sky's brightness,
+/// and drops what lies behind the scene: the pass has the depth as a texture, not as a target.
+/// @derived TBasePassPSFNoLightMapPolicySkylight (Environment/Water/Water_DepthBlur), FTrueSkyPlugin::RenderFrame (ShooterGame.pdb)
+priv fn sea_pixel_shader(wgsl: str) -> Option<str> {
+    let facing = "@builtin(front_facing) in7: bool,"
+    let start = "var _dxbc_discard: bool = false;"
+    let scatter = "textureSample(t3, s3, r7.xy).xyz"
+    if !wgsl.contains(facing) || !wgsl.contains(start) || !wgsl.contains(scatter) { return .None }
+    let out = wgsl.replace(facing, "$facing\n  @builtin(position) sea_at: vec4<f32>,")
+    out = out.replace(scatter, "($scatter * cb0[1u].x)")
+    let parts = out.split("textureSampleLevel(t8, s4, ")
+    if parts.len() < 2u64 { return .None }
+    let b = std.bytes.Bytes.with_capacity(out.len() + parts.len() * 16u64)
+    b.push_str(parts[0u64])
+    for i in 1u64..parts.len() {
+        let end = parts[i].find(", 0.0).x") catch { NotFound { .. } => return .None }
+        b.push_str("sea_depth(textureSampleLevel(t8, s4, ")
+        b.push_str(parts[i][0u64..end + 8u64])
+        b.push_str(")")
+        b.push_str(parts[i][end + 8u64..parts[i].len()])
+    }
+    let .Ok(text) = try b.to_str() else { return .None }
+    let guard = "$start\n  if (10.0 * dx_in.sea_at.w < sea_depth(textureLoad(t8, vec2<i32>(dx_in.sea_at.xy), 0).x)) { discard; }"
+    .Some("${text.replace(start, guard)}\nfn sea_depth(d: f32) -> f32 {\n  if (d >= 1.0) { return 0.0; }\n  return d * cb0[0u].x + cb0[0u].y;\n}\n")
+}
+
+/// A cooked texture as the shader's sampler returns it: its `SRGB` flag is on unless the asset turns it off.
+/// @derived UTexture2D::UpdateResource (ShooterGame.pdb)
+priv fn sea_texture(path: str) -> u64 needs { std.sys.Fs, WgpuFfi } {
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return 0u64 }
+    let .Ok(pkg) = try parse_package(raw.view_of()) else { return 0u64 }
+    let srgb = true
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "Texture2D" { continue }
+        if (try umg_read_export_properties(pkg, raw.view_of(), i)) is .Ok((props, _tail)) { srgb = props.bool_opt("SRGB") ?? true }
+        break
+    }
+    let .Ok(tex) = try decode_texture2d_raw(raw.view_of(), 2048u64) else { return 0u64 }
+    let t = prepare_gpu_tex_for_cache(tex, WgpuFfi.has_bc() != 0u32)
+    let (_tex, view, srgb_view) = gpu_tex_create_2d(t.fmt_code, t.width, t.height, t.bytes.view_of(), true, srgb)
+    if srgb && srgb_view != 0u64 { srgb_view } else { view }
+}
+
+/// The scalars of a material parameter collection as its shaders see them, in the asset's order. The
+/// file is the asset's own, or a shared container's.
+/// @derived UMaterialParameterCollection::CreateBufferStruct (ShooterGame.pdb)
+priv fn sea_collection(root: str, dir: str, name: str) -> Vec<f32> needs { std.sys.Fs } {
+    let out = Vec.new<f32>()
+    let raw = try { std.sys.Fs.read("$root/ShooterGame/Content/$dir/$name.uasset")? } catch { std.sys.IoError { .. } => return out }
+    let .Ok(pkg) = try parse_package(raw.view_of()) else { return out }
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "MaterialParameterCollection" { continue }
+        let .Ok((props, _tail)) = try umg_read_export_properties(pkg, raw.view_of(), i) else { return out }
+        let .Some(k) = props.get_idx("ScalarParameters") else { return out }
+        if props.entries[k].value is .Array { items } {
+            for n in 0..items.len() {
+                if items[n] is .Struct { props: scalar } { out.push(scalar.float_opt("DefaultValue") ?? 0.0f32) }
+            }
+        }
+    }
+    while out.len() % 4u64 != 0u64 { out.push(0.0f32) }
+    out
+}
+
+/// A buffer of constants that never change.
+/// @derived FRHICommandList::CreateUniformBuffer (ShooterGame.pdb)
+priv fn sea_fixed_cb(rows: [f32]) -> u64 needs { WgpuFfi } {
+    let b = WgpuFfi.create_buffer(rows.len() * 4u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
+    if b != 0u64 { let _ = wgpu_write_f32s(b, rows) }
+    b
+}
+
+/// Everything the pass needs that does not change with the frame; says what is missing, or nothing.
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+priv fn sea_build(mut st: GpuSea, root: str, pvs_h: [u64]) -> str needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let content_root = "$root/ShooterGame/Content"
+    let .Some(place) = sea_place(root) else { return "the island's map has no water plane" }
+    let .Some((vb, ib, indices)) = sea_mesh(content_root, place.colours.view_of()) else { return "SM_OceanPlane is missing or does not fit its painted colours" }
+    let .Some((vs_wgsl, ps_wgsl, values)) = sea_material(content_root) else { return "Water_DepthBlur is missing or not as expected" }
+    let island = sea_collection(root, "PrimalEarth/Environment/Materials", "IslandParameters")
+    if island.is_empty() { return "IslandParameters is missing" }
+    let functions = "$root/Engine/Content/Functions/Engine_MaterialFunctions02/ExampleContent/Textures"
+    let files: [str; 6] = [
+        "$functions/water_n.uasset", "$functions/LowResBlurredNoise.uasset",
+        "$content_root/PrimalEarth/Environment/Water/Flowmap_Masks_Combined.uasset",
+        "$content_root/Ocean/Textures/T_OceanFoam_layered.uasset", "$content_root/Ocean/Textures/T_OceanFoam_01.uasset",
+        "$content_root/PrimalEarth/Effects/Textures/Generic/SoftEdgeGradient_Linear.uasset",
+    ]
+    for i in 0u64..6u64 {
+        let view = sea_texture(files[i])
+        if view == 0u64 { return "${files[i]} is missing" }
+        st.textures.push(view)
+    }
+
+    let vs = wgpu_create_shader_str(vs_wgsl)
+    let ps = wgpu_create_shader_str(ps_wgsl)
+    if vs == 0u64 || ps == 0u64 { return "its shaders do not compile" }
+    let vl = std.bytes.Bytes.with_capacity(72u64)
+    for i in 0u32..3u32 { wgpu_bgl_push_buf(mut vl, i, WGPU_STAGE_VERTEX) }
+    st.vs_bgl = WgpuFfi.create_bgl(vl.view_of())
+    let pl = std.bytes.Bytes.with_capacity(40u64 * 24u64)
+    for i in 0u32..6u32 { wgpu_bgl_push_buf(mut pl, i, WGPU_STAGE_FRAGMENT) }
+    for i in 0u32..14u32 { wgpu_bgl_push_samp(mut pl, 16u32 + i, WGPU_STAGE_FRAGMENT, i != 4u32) }
+    for i in 0u32..18u32 {
+        let kind = if i == 8u32 { WGPU_BGL_TEX_UNFILTERABLE_FLOAT } else { WGPU_BGL_TEX_FLOAT }
+        let dim = if i < 10u32 { WGPU_VDIM_2D } else if i < 12u32 { WGPU_VDIM_CUBE } else if i < 16u32 { WGPU_VDIM_3D } else { WGPU_VDIM_CUBE_ARRAY }
+        wgpu_bgl_push_tex(mut pl, 32u32 + i, WGPU_STAGE_FRAGMENT, kind, dim)
+    }
+    st.ps_bgl = WgpuFfi.create_bgl(pl.view_of())
+    let layout = wgpu_create_pipeline_layout_2(st.ps_bgl, st.vs_bgl)
+    // `BLEND_Translucent`: the shader's own opacity over the scene, whose alpha stays.
+    st.pipe = pv_make_fs_pipe(layout, vs, "vs_sea", ps, "fs_sea", (SEA_VERTEX * 4u64).to_u32(), 6u32, WGPU_FMT_RGBA16_FLOAT,
+        WGPU_WRITE_ALL, true, WGPU_BLEND_ADD, WGPU_BF_SRC_ALPHA, WGPU_BF_ONE_MINUS_SRC_ALPHA, WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
+    if st.pipe == 0u64 { return "its pipeline is refused" }
+
+    // The scene colour is handed to translucent materials as the fourth root of a tenth of it.
+    let copy_wgsl = "@group(0) @binding(0) var scene: texture_2d<f32>;\n@fragment fn fs_sea_scene(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { let c = textureLoad(scene, vec2<i32>(at.xy), 0); return vec4<f32>(pow(clamp(c.rgb * 0.1, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.25)), c.a); }\n"
+    let cl = std.bytes.Bytes.with_capacity(24u64)
+    wgpu_bgl_push_tex(mut cl, 0u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+    st.copy_bgl = WgpuFfi.create_bgl(cl.view_of())
+    st.copy_pipe = pv_make_fs_pipe(wgpu_create_pipeline_layout_2(st.copy_bgl, pvs_h[11u64]), pvs_h[6u64], "vs_screen_dxbc",
+        wgpu_create_shader_str(copy_wgsl), "fs_sea_scene", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    if st.copy_pipe == 0u64 { return "the scene copy's pipeline is refused" }
+
+    let (x, y, z) = place.at
+    let (sx, sy, sz) = place.scale
+    st.height = z
+    st.center = (x, y)
+    let prim = Vec.filled(60u64, 0.0f32)
+    prim[0u64] = sx; prim[5u64] = sy; prim[10u64] = sz
+    prim[12u64] = x; prim[13u64] = y; prim[14u64] = z; prim[15u64] = 1.0f32
+    prim[39u64] = if sx * sy * sz < 0.0f32 { -1.0f32 } else { 1.0f32 }
+    prim[56u64] = 1.0f32 / sx; prim[57u64] = 1.0f32 / sy; prim[58u64] = 1.0f32 / sz
+    st.fixed_cbs = [sea_fixed_cb(prim.view_of()), sea_fixed_cb(island.view_of()), sea_fixed_cb(values.view_of())]
+    st.material_bytes = values.len() * 4u64
+    let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
+    st.vs_cb = WgpuFfi.create_buffer(13u64 * 16u64, cu)
+    st.ps_cb = WgpuFfi.create_buffer(14u64 * 16u64, cu)
+    st.water_cb = WgpuFfi.create_buffer(4u64 * 16u64, cu)
+    st.vbo = WgpuFfi.create_buffer(vb.len(), WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    st.ibo = WgpuFfi.create_buffer(ib.len(), WGPU_BUF_INDEX | WGPU_BUF_COPY_DST)
+    let _ = WgpuFfi.write_buffer(st.vbo, 0u64, vb.view_of())
+    let _ = WgpuFfi.write_buffer(st.ibo, 0u64, ib.view_of())
+    st.indices = indices
+    // The surface is a metal, so what the lighting volumes hold is multiplied by a diffuse colour of
+    // zero: one white texel stands for each.
+    let volume = WgpuFfi.create_texture(1u32, 1u32, 1u32, 1u32, WGPU_DIM_3D, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+    let texel: [u8; 4] = [255u8, 255u8, 255u8, 255u8]
+    let _ = WgpuFfi.write_texture(volume, 0u32, 0u32, 0u32, 0u32, 1u32, 1u32, 1u32, 4u32, 1u32, texel)
+    st.white_volume = WgpuFfi.create_view(volume, WGPU_FMT_RGBA8_UNORM, WGPU_VDIM_3D, 0u32, 1u32, 0u32, 1u32, WGPU_ASPECT_ALL)
+    st.wrap = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
+    st.clamp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
+    st.near = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
+    ""
+}
+
+/// Loads the plane, its material and its textures, and builds the pass. Without them the pass stays
+/// off and says why.
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+pub fn gpu_sea_init(mut st: GpuSea, pvs_h: [u64]) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, WgpuFfi } {
+    if pvs_h.len() < 12u64 || pvs_h[6u64] == 0u64 || pvs_h[11u64] == 0u64 { return }
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let why = sea_build(mut st, root, pvs_h)
+    if !why.is_empty() { st.pipe = 0u64; std.sys.Stdio.eprintln("the island's sea is not drawn: $why") }
+}
+
+/// Whether the surface is seen from above in this frame. From below stock shows the underside's own
+/// material, which is not drawn yet.
+/// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
+pub fn gpu_sea_from_above(st: GpuSea, eye_y_m: f32, origin_z: f32) -> bool {
+    st.pipe != 0u64 && eye_y_m * 100.0f32 + origin_z > st.height
+}
+
+/// The capture nearest the plane's middle, whose cubemap it reflects: its brightness and its cube.
+/// @derived FScene::FindClosestReflectionCapture (ShooterGame.pdb)
+priv fn sea_capture(records: [f32], x: f32, y: f32, z: f32) -> (f32, i32) {
+    let best = -1.0f32
+    let out = (0.0f32, 0i32)
+    let i = 0u64
+    while i + 24u64 <= records.len() {
+        let dx = records[i] - x; let dy = records[i + 1u64] - y; let dz = records[i + 2u64] - z
+        let far = dx * dx + dy * dy + dz * dz
+        if best < 0.0f32 || far < best { best = far; out = (records[i + 4u64], records[i + 5u64].to_i32()) }
+        i += 24u64
+    }
+    out
+}
+
+/// The frame's constants. `uf` is the renderer's uniform block, `pp` its packed post settings.
+/// @derived TBasePassPS::SetMesh, FTranslucentLightingParameters::Set (ShooterGame.pdb), BP_IslandWaterPlane_C
+priv fn sea_update(st: GpuSea, env: GpuReflEnv, uf: [f32], pp: [f32], sky_brightness: f32) needs { WgpuFfi } {
+    let inv = gp_mat4_inv(uf[0u64..16u64])
+    let v = Vec.filled(52u64, 0.0f32)
+    v[0u64] = inv[11u64] * 0.1f32
+    v[1u64] = inv[15u64] * 0.1f32
+    // Without a height fog the shader still divides by its falloff.
+    v[33u64] = 0.00001f32
+    if ehf_rows(pp, uf) is .Some(fog) {
+        v[32u64] = fog[0u64] * 0.01f32; v[33u64] = fog[1u64] * 0.01f32; v[35u64] = fog[3u64] * 100.0f32
+        for i in 4u64..16u64 { v[32u64 + i] = fog[i] }
+        v[48u64] = fog[16u64] * 100.0f32
+    }
+    let _ = wgpu_write_f32s(st.vs_cb, v.view_of())
+
+    let p = Vec.filled(56u64, 0.0f32)
+    p[0u64] = v[0u64]; p[1u64] = v[1u64]
+    p[4u64] = sky_brightness
+    // A sky light, and none of the blend stock uses while one is captured.
+    p[33u64] = 1.0f32
+    let (x, y) = st.center
+    let (brightness, cube) = sea_capture(env.records.view_of(), x, y, st.height)
+    p[52u64] = std.f32.from_bits(cube.to_u32())
+    p[53u64] = brightness
+    let _ = wgpu_write_f32s(st.ps_cb, p.view_of())
+
+    // `IslandWater`: the sun light's own intensity and colour, refreshed by the blueprint.
+    let w = Vec.filled(16u64, 0.0f32)
+    w[0u64] = pp[111u64]
+    for c in 0u64..3u64 { w[12u64 + c] = pp[108u64 + c] }
+    let _ = wgpu_write_f32s(st.water_cb, w.view_of())
+}
+
+/// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
+priv fn sea_rel(h: u64) -> u64 needs { WgpuFfi } {
+    if h != 0u64 { let _ = WgpuFfi.release(h) }
+    0u64
+}
+
+/// Binds the pass to this frame's targets and TrueSKY's tables, when any of them is another than before.
+/// @derived TBasePassPS::SetParameters (ShooterGame.pdb)
+priv fn sea_bind(mut st: GpuSea, env: GpuReflEnv, t: GpuTargets, loss: u64, scatter: u64) -> bool needs { WgpuFfi } {
+    let now: Vec<u64> = [t.gbuf_dir_view, t.gbuf_depth_view, env.sky_cb, env.cube_views[0u64], env.cube_views[2u64], loss, scatter, t.width.to_u64(), t.height.to_u64()]
+    if st.ps_bg != 0u64 && st.bound == now { return true }
+    st.ps_bg = sea_rel(st.ps_bg); st.copy_bg = sea_rel(st.copy_bg); st.vs_bg = sea_rel(st.vs_bg)
+    st.copy_view = sea_rel(st.copy_view); st.copy_tex = sea_rel(st.copy_tex)
+    st.copy_tex = WgpuFfi.create_texture(t.width, t.height, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    if st.copy_tex == 0u64 { return false }
+    st.copy_view = WgpuFfi.create_view(st.copy_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    let c = std.bytes.Bytes.with_capacity(32u64)
+    wgpu_bg_push_view(mut c, 0u32, t.gbuf_dir_view)
+    st.copy_bg = WgpuFfi.create_bg(st.copy_bgl, c.view_of())
+
+    let g = std.bytes.Bytes.with_capacity(96u64)
+    wgpu_bg_push_buf(mut g, 0u32, st.vs_cb, 0u64, 13u64 * 16u64)
+    wgpu_bg_push_buf(mut g, 1u32, env.sky_cb, 0u64, 130u64 * 16u64)
+    wgpu_bg_push_buf(mut g, 2u32, st.fixed_cbs[0u64], 0u64, 15u64 * 16u64)
+    st.vs_bg = WgpuFfi.create_bg(st.vs_bgl, g.view_of())
+
+    let b = std.bytes.Bytes.with_capacity(40u64 * 32u64)
+    wgpu_bg_push_buf(mut b, 0u32, st.ps_cb, 0u64, 14u64 * 16u64)
+    wgpu_bg_push_buf(mut b, 1u32, env.sky_cb, 0u64, 130u64 * 16u64)
+    wgpu_bg_push_buf(mut b, 2u32, st.fixed_cbs[0u64], 0u64, 15u64 * 16u64)
+    wgpu_bg_push_buf(mut b, 3u32, st.fixed_cbs[1u64], 0u64, 16u64)
+    wgpu_bg_push_buf(mut b, 4u32, st.water_cb, 0u64, 4u64 * 16u64)
+    wgpu_bg_push_buf(mut b, 5u32, st.fixed_cbs[2u64], 0u64, st.material_bytes)
+    for i in 0u32..14u32 { wgpu_bg_push_samp(mut b, 16u32 + i, if i < 3u32 { st.wrap } else if i == 4u32 { st.near } else { st.clamp }) }
+    let views: [u64; 18] = [
+        st.textures[0u64], st.textures[1u64], st.textures[2u64], scatter, st.textures[3u64], st.textures[4u64], loss, st.textures[5u64],
+        t.gbuf_depth_view, st.copy_view, env.cube_views[0u64], env.cube_views[1u64],
+        st.white_volume, st.white_volume, st.white_volume, st.white_volume, env.cube_views[2u64], env.cube_views[3u64],
+    ]
+    for i in 0u64..18u64 { wgpu_bg_push_view(mut b, 32u32 + i.to_u32(), views[i]) }
+    st.ps_bg = WgpuFfi.create_bg(st.ps_bgl, b.view_of())
+    st.bound = now
+    st.ps_bg != 0u64 && st.copy_bg != 0u64 && st.vs_bg != 0u64
+}
+
+/// Draws the surface over the lit scene; the number of draws. `screen_vs` and `screen_vb` are the
+/// full-screen triangle's.
+/// @derived FTranslucencyDrawingPolicyFactory::CopySceneColor, FDeferredShadingSceneRenderer::RenderTranslucency (ShooterGame.pdb)
+pub fn gpu_sea_encode(
+    enc: u64, mut rp: std.bytes.Bytes, mut st: GpuSea, env: GpuReflEnv, t: GpuTargets, tables: (u64, u64, f32),
+    uf: [f32], pp: [f32], screen_vs: u64, screen_vb: u64,
+) -> u32 needs { WgpuFfi } {
+    let (loss, scatter, sky_brightness) = tables
+    if env.bg == 0u64 || loss == 0u64 || scatter == 0u64 || pp.len() < 112u64 || uf.len() < 40u64 { return 0u32 }
+    if t.gbuf_dir_view == 0u64 || t.gbuf_depth_view == 0u64 || !sea_bind(mut st, env, t, loss, scatter) { return 0u32 }
+    sea_update(st, env, uf, pp, sky_brightness)
+    let copied = ge_fs_pass(enc, mut rp, st.copy_view, WGPU_LOAD_CLEAR, st.copy_pipe, st.copy_bg, screen_vs, screen_vb)
+    if copied == 0u32 { return 0u32 }
+    let p = ge_begin_c1(enc, mut rp, t.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    WgpuFfi.rpass_set_pipeline(p, st.pipe)
+    WgpuFfi.rpass_set_bg(p, 0u32, st.ps_bg); WgpuFfi.rpass_set_bg(p, 1u32, st.vs_bg)
+    WgpuFfi.rpass_set_vb(p, 0u32, st.vbo, 0u64, 0u64); WgpuFfi.rpass_set_ib(p, st.ibo, WGPU_IDX_UINT32, 0u64, 0u64)
+    WgpuFfi.rpass_draw_indexed(p, st.indices, 1u32, 0u32, 0i32, 0u32)
+    WgpuFfi.rpass_end(p)
+    2u32
+}
