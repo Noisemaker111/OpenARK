@@ -1,0 +1,6 @@
+namespace ark_client_list
+
+fn particle_parts(key: str) -> Option<Vec<ContentPart>> {
+    if key.contains("ParticleSystem") { return .Some([ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }]) }
+    .None
+}

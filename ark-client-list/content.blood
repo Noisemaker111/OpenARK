@@ -34,34 +34,14 @@ pub struct ContentPart {
 
 /// All there is to compare about a file of this kind. A file is exact only when every part of it is.
 pub fn content_parts(key: str) -> Vec<ContentPart> {
-    let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
-    let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
     // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
-    if key.contains("WidgetBlueprintGeneratedClass") {
-        let shown = ContentPart { name: "where each thing on it is as it opens, how large, in what colour and with what text", by: ["SWidget::Paint"] }
-        return if key.contains("MovieScene") { [shown, ContentPart { name: "how its animations move it", by: [] }] } else { [shown] }
-    }
-    if key.contains("SoundCue") { return [played] }
-    if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
-    if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
-    if key.contains("AnimMontage") { return [moments, ContentPart { name: "how the bones of its sequences are laid together", by: ["UAnimInstance::SlotEvaluatePose"] }] }
-    if key.contains("BlendSpace") {
-        return [
-            ContentPart { name: "which of its animations are seen, how far on, and when their moments come", by: ["UBlendSpaceBase::TickAssetPlayerInstance"] },
-            ContentPart { name: "how their bones are laid together", by: ["FAnimationRuntime::GetPoseFromBlendSpace"] },
-        ]
-    }
-    if key.contains("AnimBlueprint") {
-        return [
-            ContentPart { name: "which animations its graph shows, how much, how far on, and when their moments come, whatever its script sets", by: ["UAnimInstance::UpdateAnimation"] },
-            ContentPart { name: "how the graph lays their bones together and bends single ones", by: ["UAnimInstance::EvaluateAnimation"] },
-            ContentPart { name: "what its script sets", by: [] },
-            ContentPart { name: "what the ground and wheels do to its bones", by: [] },
-        ]
-    }
-    if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }] }
-    // What its compiled shaders paint is not a material's own: the list has the shaders and the drawing apart.
-    if key.contains("(Material") { return [ContentPart { name: "its parameters and textures, how it blends and is shaded, and whose shaders draw it", by: ["UMaterialInstance::GetScalarParameterValue"] }] }
+    if screen_parts(key) is .Some(parts) { return parts }
+    if acoustic_parts(key) is .Some(parts) { return parts }
+    if animation_parts(key) is .Some(parts) { return parts }
+    if blend_space_parts(key) is .Some(parts) { return parts }
+    if blueprint_parts(key) is .Some(parts) { return parts }
+    if particle_parts(key) is .Some(parts) { return parts }
+    if material_parts(key) is .Some(parts) { return parts }
     []
 }
 

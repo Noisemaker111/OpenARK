@@ -113,6 +113,10 @@ fn WireType.tell(t: WireType, mut out: Vec<f32>, v: WireValue) {
     }
 }
 
+fn wire_answer(function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function.starts_with("FRepLayout::") || function == "FClassNetCacheMgr::GetClassNetCache" { .Some(wire_like_ark(function, subject, n)) } else { .None }
+}
+
 /// How many numbers an answer has, the first 24, and one made of all the others, as `shortened` of the questions tells ARK's.
 /// Nothing for what the client could not read, which ARK never says.
 fn wire_like_ark(function: str, subject: str, n: Vec<f32>) -> Vec<f32> {
