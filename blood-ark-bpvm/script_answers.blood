@@ -18,6 +18,8 @@ enum Told {
     Delegate { on: str, function: str }
     Fields { kind: str, names: Vec<str>, values: Vec<Told> }
     Items(Vec<Told>)
+    /// A list whose length its type fixes.
+    Row(Vec<Told>)
 }
 
 priv struct TextReader { at: u64 }
@@ -70,14 +72,15 @@ fn TextReader.told(mut r: TextReader, s: str) -> Told {
             r.at += 1u64
             .Delegate { on: move on, function: move function }
         }
-        '[' => {
+        '[' | '{' => {
+            let end = if c == '[' { ']' } else { '}' }
             let items = Vec.new<Told>()
-            while r.at < s.len() && s.byte(r.at) != ']' {
+            while r.at < s.len() && s.byte(r.at) != end {
                 items.push(r.told(s))
                 if r.at < s.len() && s.byte(r.at) == ',' { r.at += 1u64 }
             }
             r.at += 1u64
-            .Items(move items)
+            if c == '[' { .Items(move items) } else { .Row(move items) }
         }
         '(' => {
             let kind = r.until(s, ' ', ')')
@@ -150,7 +153,7 @@ fn Cast.value(mut c: Cast, mut host: ArkNativeHost, t: Told) -> Value {
             c.known(s, id)
             .Object(.Some(id))
         }
-        .Items(list) => {
+        .Items(list) | .Row(list) => {
             let out = Vec.with_capacity<Value>(list.len())
             for i in 0..list.len() { out.push(c.value(mut host, list[i])) }
             .Array(move out)
@@ -232,6 +235,12 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
             for i in 0..list.len() { all = both(all, c.same(host, list[i], ours[i])) }
             all
         }
+        // What nobody set of it is as it started.
+        .Row(list) => {
+            let all = Same.Yes
+            for i in 0..list.len() { all = both(all, c.same(host, list[i], match v { .Array(items) => if i < items.len() { items[i].clone() } else { .None }, one => if i == 0u64 { one.clone() } else { .None } })) }
+            all
+        }
         .Fields { kind, names, values } => {
             let all = Same.Yes
             for i in 0..names.len() { all = both(all, c.same(host, values[i], field_of(v, kind, names[i], i))) }
@@ -242,6 +251,9 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
 
 priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
+        // What an interface leads to is where its functions are, which is no object of its own.
+        .Object(.None) => field_of(.None, kind, name, at)
+        .Object(_) | .WeakObject(_) | .Interface { .. } => if at == 0u64 { v.clone() } else { .None }
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
         .Quat(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else if at == 2u64 { x.z } else { x.w })
@@ -271,6 +283,7 @@ fn is_nothing(v: Value) -> bool {
         .Name(s) => s.is_empty() || eq_ignore_ascii_case(s, "None")
         .Str(s) => s.is_empty()
         .Array(items) => items.is_empty()
+        .MulticastDelegate(bound) => bound.is_empty()
         .Vector(x) => x == Vec3.zero()
         .Rotator(x) => x == Rotator.zero()
         _ => false
@@ -356,29 +369,40 @@ struct AskedClass {
     owners: Map<u64, ObjectId>
     loaded: str
     files: Set<str>
+    /// Where each package's file is.
+    shelf: ScriptShelf
     /// The first thing ARK's side could not show.
     hidden: str
 }
 
 priv fn cells(line: str) -> Vec<str> { line.split("\t") }
 
-fn AskedClass.load(mut k: AskedClass, content: str) needs { std.sys.Fs } {
+fn AskedClass.load(mut k: AskedClass) needs { std.sys.Fs } {
     k.host = ArkNativeHost.new()
     k.host.is_server = true
     k.host.is_dedicated_server = true
     k.host.memory.compiles_when_called = true
     k.files = Set.new()
-    k.load_files(content, k.chain.clone())
+    k.load_files(k.chain.clone())
 }
 
-fn AskedClass.load_files(mut k: AskedClass, content: str, chain: Vec<str>) needs { std.sys.Fs } {
+fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs } {
     for i in 0..chain.len() {
         if chain[i].len() < 6u64 || !k.files.insert(chain[i].clone()) { continue }
-        let at = "$content/${chain[i][6u64..chain[i].len()]}"
-        // A map's file is named otherwise.
-        let raw = std.sys.Fs.read("$at.uasset") catch { std.sys.IoError { .. } => std.sys.Fs.read("$at.umap") catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } } }
-        let _ = load_package_bytes(raw.view_of(), mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let file = k.shelf.file_of(chain[i]) ?? ""
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } }
+        let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
+        if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
+        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
+}
+
+fn AskedClass.load_animation(mut k: AskedClass, content: str, path: str, id: ObjectId) needs { std.sys.Fs } {
+    let package = path.split(".")[0u64].clone()
+    if package.len() < 6u64 { return }
+    let raw = std.sys.Fs.read("$content/${package[6u64..package.len()]}.uasset") catch { std.sys.IoError { .. } => { k.loaded = "no file $package"; return } }
+    let lasts = animation_length(raw.view_of(), short_object_name(path)) catch { LoaderError { detail } => { k.loaded = "reading $package: $detail"; return } }
+    if lasts is .Some(t) { let _ = k.host.memory.try_set_property(id, "SequenceLength", .Float(t)) }
 }
 
 /// A host with nothing of the last run in it but the classes.
@@ -388,7 +412,10 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.structs, mut old.memory.structs)
     std.mem.swap(mut k.host.memory.functions, mut old.memory.functions)
     std.mem.swap(mut k.host.memory.sources, mut old.memory.sources)
+    std.mem.swap(mut k.host.memory.source_packages, mut old.memory.source_packages)
+    std.mem.swap(mut k.host.memory.class_homes, mut old.memory.class_homes)
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
+    std.mem.swap(mut k.host.memory.parts, mut old.memory.parts)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true
     k.host.is_dedicated_server = true
@@ -416,13 +443,15 @@ fn AskedClass.keep(mut k: AskedClass) {
 }
 
 fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
-    let id = k.host.memory.spawn_object(name, class_text(class))
+    // A class's own first object goes by the name everything of ours looks it up by.
+    let called = if name.starts_with("default ") { "Default__${class_text(name[8u64..name.len()].clone())}" } else { name.clone() }
+    let id = k.host.memory.spawn_object(called, class_text(class))
     // Spoken of before: that one is this one.
     if k.cast.ids.lookup(name) is .Some(was) {
         if k.host.memory.objects.remove(id.id) is .Some(o) {
             let same = o
             same.id = was
-            k.host.memory.named_objects.insert(ascii_lower(name), was)
+            k.host.memory.named_objects.insert(ascii_lower(called), was)
             k.host.memory.objects.insert(was.id, move same)
         }
         return
@@ -474,7 +503,7 @@ fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<s
                 let at = gave[i].find("=") catch { NotFound => continue }
                 let name = gave[i][0u64..at].clone()
                 let t = told_in(gave[i][at + 1u64..gave[i].len()].clone())
-                let v = if name == "return" { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
+                let v = if name == "return" && !(r.return_value is .None) { r.return_value.clone() } else { out_named(r.out_params, unquoted(name)) }
                 match k.cast.same(k.host, t, v) {
                     .No => return .Some(("differs", "what it gives back", "$name: ARK ${gave[i][at + 1u64..gave[i].len()]}, ours ${k.cast.shown(k.host, v)}"))
                     .Unseen => { unseen += 1u64; k.hide("gives back ${gave[i]}") }
@@ -599,7 +628,7 @@ priv fn step_text(o: WatchedStep) -> str {
 pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = Vec.new<str>()
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), hidden: "" }
+    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: ScriptShelf.new(content), hidden: "" }
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
@@ -622,7 +651,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 k.places = Map.new()
                 k.start.clear()
                 k.loaded = ""
-                k.load(content)
+                k.load()
                 dirty = true
             }
             "script" => {
@@ -636,11 +665,16 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "object" => {
                 // What the last run changed is no start for the next.
                 if !dirty { k.fresh(); dirty = true }
-                k.load_files(content, c[3].split("|"))
+                k.load_files(c[3].split("|"))
                 k.object(c[1], c[2])
             }
+            // An animation it speaks of: how long it lasts is read from its own file.
+            "animation" => {
+                let of = k.cast.value(mut k.host, .Thing("asset ${c[1]}"))
+                if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
+            }
             // Classes a script makes something of.
-            "makes" => k.load_files(content, c[1].split("|"))
+            "makes" => k.load_files(c[1].split("|"))
             "stands" => if k.cast.ids.lookup(c[1]) is .Some(id) {
                 let at = Vec3.new(place_of(c[2]), place_of(c[3]), place_of(c[4]))
                 k.places.insert(id.id, Transform { rotation: Quat.new(0.0f32, 0.0f32, 0.70710677f32, 0.70710677f32), translation: at, scale3d: Vec3.one() })
@@ -654,6 +688,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                     dirty = true
                 }
             }
+            // A moving body's blueprint: how many scripts it has of its own, whose it inherits, and what around it its bones meet.
+            "carries" => out.push("${k.package}\t\tcarries\t${c[1]}\t\t\t${c[2]}\t${c[3]}")
             "blocked" => { v.state = "unasked"; v.why = c[1].clone() }
             "run" => asked = c.clone()
             "did" => did = c.clone()
@@ -692,10 +728,12 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let states = ["exact", "partly", "differs", "missing", "unasked"]
     let counts: Map<str, u64> = Map.new()
     let groups: Map<str, (u64, str)> = Map.new()
+    let all = 0u64
     let lines = text.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() < 8u64 { continue }
+        if c.len() < 8u64 || c[1].is_empty() { continue }
+        all += 1u64
         counts.insert(c[2].clone(), (counts.lookup(c[2]) ?? 0u64) + 1u64)
         if c[2] == "exact" { continue }
         let key = "${c[2]}\t${c[6]}"
@@ -705,7 +743,7 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let out = Vec.new<str>()
     let said = Vec.new<str>()
     for s in 0..states.len() { said.push("${counts.lookup(states[s]) ?? 0u64} ${states[s]}") }
-    out.push("${lines.len()} scripts: ${std.text.join(said, ", ")}")
+    out.push("$all scripts: ${std.text.join(said, ", ")}")
     let left: Vec<(u64, str)> = []
     let keys = groups.keys_view()
     for i in 0..keys.len() { if groups.lookup(keys[i]) is .Some((n, first)) { left.push((n, "$n\t${keys[i]}\t$first")) } }

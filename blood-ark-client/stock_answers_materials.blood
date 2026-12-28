@@ -1,0 +1,77 @@
+/// Our materials, read from the game's own files as ARK read them (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Where `tools/material-files.sh` puts the game's own files, their names in small letters.
+const MATERIAL_FILES: str = ".cache/openark/materials/shootergame/content"
+
+/// FNV-1a over a text's bytes.
+priv fn material_sum(total: u32, text: str) -> u32 {
+    let out = total
+    for i in 0..text.len() { out = particle_sum(out, text.byte(i).to_u32()) }
+    out
+}
+
+priv fn material_bits(total: u32, x: f32) -> u32 {
+    let out = total
+    let bits = std.f32.to_bits(x)
+    for k in 0u32..4u32 { out = particle_sum(out, (bits >> (k * 8u32)) & 255u32) }
+    out
+}
+
+priv fn material_thing(o: UmgObjRef) -> str { umg_ascii_lower("${o.package}.${o.name}") }
+
+priv fn material_push(mut out: Vec<f32>, total: u32) { out.push((total >> 16u32).to_f32()); out.push((total & 0xffffu32).to_f32()) }
+
+/// Without the materials' files nothing answers it.
+fn materials_answer(function: str, files: str, mut w: WornFiles, package: str) -> Option<Vec<f32>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if function != "UMaterialInstance::GetScalarParameterValue" || !std.sys.Fs.exists(files)? { return .None }
+    .Some(material_like_ark(mut w, package))
+}
+
+/// A material's answers: whose shaders draw it, how, every parameter's value and the textures its shaders count. Nothing for one
+/// that cannot be read.
+priv fn material_like_ark(mut w: WornFiles, package: str) -> Vec<f32> needs { std.sys.Fs } {
+    try { material_asked(mut w, package)? } catch { Ue4Error { .. } => [] }
+}
+
+priv fn material_asked(mut w: WornFiles, package: str) -> Vec<f32> needs { std.sys.Fs } fails { Ue4Error } {
+    let file = w.package(package)?
+    let at = 0u64
+    for i in 0..w.files[file].pkg.exports.len() {
+        let kind = w.files[file].pkg.class_of(w.files[file].pkg.exports[i])
+        if at == 0u64 && (kind == "Material" || kind == "MaterialInstanceConstant") { at = i + 1u64 }
+    }
+    if at == 0u64 { fail uerr("$package holds no material") }
+    let m = w.worn(file, at)?
+    let out = Vec.new<f32>()
+    let start = 0x811c9dc5u32
+    material_push(mut out, material_sum(start, umg_ascii_lower("${w.files[m.shaders_file].package}.${w.files[m.shaders_file].pkg.exports[m.shaders_of - 1u64].object_name}")))
+    let drawn = m.drawn()
+    for i in 0..drawn.len() { out.push(drawn[i]) }
+    for kind in [WornKind.Scalar, WornKind.Vector, WornKind.Texture, WornKind.Font, WornKind.Switch, WornKind.Mask] {
+        let names = w.parameters(m, kind)
+        let total = start
+        for i in 0..names.len() {
+            total = material_sum(total, names[i])
+            let .Some(v) = w.value(m, kind, names[i]) else { total = particle_sum(total, 0u32); continue }
+            total = particle_sum(total, 1u32)
+            match kind {
+                .Scalar => { total = material_bits(total, v.numbers[0u64]) }
+                .Vector => { for k in 0u64..4u64 { total = material_bits(total, v.numbers[k]) } }
+                .Switch => { total = particle_sum(total, v.numbers[0u64].to_u32()) }
+                .Mask => { for k in 0u64..4u64 { total = particle_sum(total, v.numbers[k].to_u32()) } }
+                _ => {
+                    if v.object is .Some(o) { total = material_sum(total, material_thing(o)) }
+                    if kind == WornKind.Font { for k in 0u32..4u32 { total = particle_sum(total, (v.page.to_u32() >> (k * 8u32)) & 255u32) } }
+                }
+            }
+        }
+        out.push(names.len().to_f32())
+        material_push(mut out, total)
+    }
+    let total = start
+    for i in 0..m.master.own.len() { total = particle_sum(material_sum(total, material_thing(m.master.own[i])), 0u32) }
+    out.push(m.master.own.len().to_f32())
+    material_push(mut out, total)
+    out
+}

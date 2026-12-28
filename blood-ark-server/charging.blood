@@ -76,10 +76,23 @@ fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging (0x0061b5b0) bIsCharging, LastChargeEndTime
 fn ArkServer.end_charging(mut srv: ArkServer, di: u64) {
-    if !srv.charges.active.contains(di) { return }
+    if !srv.stop_charge(di) { return }
+    if !srv.creature_hears(di, "BPOnEndCharging") { return }
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        let own = srv.script_body(mut rt, di)
+        rt.host.creature_ends_charge(srv.creature_scripts.bodies[own].object)
+        srv.take_all_changes(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+}
+
+/// Stops a creature's charge without telling its scripts. False when it was not charging.
+fn ArkServer.stop_charge(mut srv: ArkServer, di: u64) -> bool {
+    if !srv.charges.active.contains(di) { return false }
     let _ = srv.charges.active.remove(di)
     srv.charges.ended_at.insert(di, srv.charges.clock)
     if di < srv.gameplay.is_dead.len() { srv.gameplay.ride[di].charging = false }
+    true
 }
 
 /// Spends stamina for every running charge and lets it hit. A charge ends with its stamina, its

@@ -1992,6 +1992,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         )
                     }
                     let updated = sess.poll(32u64)
+                    sess.learn_class(dirs.content_root)
                     if updated > 0u64 {
                         if sess.rpc_events.items_received != prev_inv_count {
                             prev_inv_count = sess.rpc_events.items_received
@@ -2367,6 +2368,7 @@ pub fn main() -> u8 {
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
         if cmd == "stock-answers" { return cmd_stock_answers(args) }
+        if cmd == "shader-texts" { return if args.len() < 2u64 { 2u8 } else { cmd_shader_texts(args[1]) } }
         if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }
         if cmd == "animation-files" { return if args.len() < 3u64 { 2u8 } else { cmd_animation_files(args[1], args.slice(2u64, args.len())) } }
         if cmd == "world" { return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_world(args) } } }

@@ -600,6 +600,28 @@ test "blueprint item calls target the same stack as the wire id" {
     assert inv_after.items[0].id == other
 }
 
+test "a script reads and sets one score of an item, not all of them" {
+    let host = ArkNativeHost.new()
+    let bag = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let entry = PrimalItemEntry.resource(7u64, "Hatchet", 1u32, 1u32, 0.1f32)
+    entry.stat_values[2] = 300u16
+    let inv = host.take_or_init_inventory(bag)
+    inv.items.push(move entry)
+    host.inventories.insert(bag.id, move inv)
+    let item = host.ensure_item_object(bag, 7u64, "Hatchet")
+
+    let (one, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(2i32)])?
+    assert one == .Some(.Int(300i32))
+    let _ = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "SetItemStatValues", [.Int(3i32), .Int(450i32)])?
+    let (set, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(3i32)])?
+    assert set == .Some(.Int(450i32))
+    let (kept, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(2i32)])?
+    assert kept == .Some(.Int(300i32))
+    // ARK knows eight, and answers 0 for any other.
+    let (beyond, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(8i32)])?
+    assert beyond == .Some(.Int(0i32))
+}
+
 test "ark bp host service layer wires cleanly for blood-ark-server" {
     provide { ArkBpHost.Standalone() } {
         assert ArkBpHost.is_server()
@@ -666,7 +688,9 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
     assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(false))
     let _ = host.try_set_property(rex, "AttackInfos", .Array([.Struct { type_name: "DinoAttackInfo", fields: [] }, .Struct { type_name: "DinoAttackInfo", fields: [StructFieldEntry { name: "bPreventOnMale", val: .Bool(true) }] }]))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(1i32)])?.0 == .Some(.Bool(false))
-    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(0i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
+    // An attack it may not make is not begun: ARK's DoAttack asks CanAttack first.
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(false))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetMaxHealth", [])?.0 == .Some(.Float(1100.0f32))
     let _ = host.apply_gameplay_damage(rex, 550.0f32, .Some(enemy))
     let (pct_r, _) = call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetHealthPercentage", [])?

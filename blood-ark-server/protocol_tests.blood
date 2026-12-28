@@ -90,7 +90,7 @@ fn probe_join(
                             }
                             .Welcome { .. } => {
                                 let ns = ControlMessage.Netspeed { net_speed: 60_000i32 }
-                                let jn = ControlMessage.Join { join_token: 7777u64 }
+                                let jn = ControlMessage.Join { join_token: 0u64 }
                                 let _ = try { conn.send_bunch(ns.to_bunch(false))?; conn.send_bunch(jn.to_bunch(false))?; true } catch { NetError { .. } => false }
                             }
                             _ => {}
@@ -273,7 +273,9 @@ test "stock melee segment reaches a cooked dino capsule ahead and cannot reach b
 @tag("game-files")
 test "engram costs and level points come from the cooked game data" {
     provide { std.sys.Host } {
-        let book = load_engram_book(find_ark_content_roots(""))
+        let roots = find_ark_content_roots("")
+        let (book, sheet) = read_engram_book(roots)
+        book.add_engrams(roots, mut sheet)
         assert book.is_loaded()
         // (kind, required character level, engram points)
         let want = [(ITEM_STONE_PICK, 1i32, 0i32), (ITEM_TORCH, 1i32, 0i32), (ITEM_CAMPFIRE, 2i32, 3i32), (ITEM_SPEAR, 2i32, 3i32), (ITEM_STONE_HATCHET, 2i32, 3i32)]
@@ -629,6 +631,7 @@ test "stock Island join offers creation without a pawn, inventory or saved survi
             assert probe_has(seen.actors, "PlayerControllerBlueprint")
             assert !probe_has(seen.actors, "PlayerPawnTest")
             assert seen.creation.len() == 1u64 && !seen.creation[0]
+            assert probe_has(seen.hud_classes, "ShooterHudBP")
             assert seen.items.is_empty()
             assert srv.profiles.get_view(76561198000000111u64).is_none()
             assert srv.shortcuts.count_of("fixed-spawn-point") == 0u64

@@ -44,8 +44,7 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "resetinterval" | "finishabort" | "findservice"
         | "pausebraincomponent" | "resumebraincomponent"
         | "getaggroentriescount" | "getaggroentriesattackeratindex"
-        | "montage_jumptosection" | "stopanimmontage"
-        | "getanimassetplayertimefromendfraction" | "montage_setplayrate"
+        | "getanimassetplayertimefromendfraction"
         // VictoryCore / JsonObject / UMG / HUD / Canvas
         | "getscreenpercentage" | "registercomponentbp" | "bpformatastime"
         | "playmusic" | "vtracespherebp" | "createjsonobject"
@@ -63,9 +62,9 @@ priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
     let fx = if fl > 1.0e-6f32 { fwd.x / fl } else { 1.0f32 }
     let fy = if fl > 1.0e-6f32 { fwd.y / fl } else { 0.0f32 }
     let fz = if fl > 1.0e-6f32 { fwd.z / fl } else { 0.0f32 }
-    let yaw = rad_to_deg(std.f32.atan2(fy, fx))
+    let yaw = rad_to_deg(radians_of(fy, fx))
     let horiz = std.f32.sqrt(fx * fx + fy * fy)
-    let pitch = rad_to_deg(std.f32.atan2(fz, horiz))
+    let pitch = rad_to_deg(radians_of(fz, horiz))
     let (sp, cp) = std.f32.sin_cos(deg_to_rad(pitch))
     let (sy, cy) = std.f32.sin_cos(deg_to_rad(yaw))
     let sy_axis = Vec3.new(-sy, cy, 0.0f32)
@@ -75,7 +74,7 @@ priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
     let ry = if rl > 1.0e-6f32 { right.y / rl } else { sy_axis.y }
     let rz = if rl > 1.0e-6f32 { right.z / rl } else { sy_axis.z }
     let _ = up
-    let roll = rad_to_deg(std.f32.atan2(
+    let roll = rad_to_deg(radians_of(
         -(rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z),
         rx * sy_axis.x + ry * sy_axis.y + rz * sy_axis.z,
     ))
@@ -188,30 +187,7 @@ priv fn call_ark_ext2_math_actor(
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
         "hsvtorgb_vector" => .Some(.Vector(hsv_to_rgb_vec(arg_at(args, 0).as_vector()))),
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execQInterpTo
-        "qinterpto" => {
-            let cur = arg_at(args, 0).as_quat()
-            let tgt = arg_at(args, 1).as_quat()
-            let dt = arg_at(args, 2).as_f32()
-            let spd = arg_at(args, 3).as_f32()
-            if dt <= 0.0f32 || spd <= 0.0f32 {
-                .Some(.Quat(if spd <= 0.0f32 { tgt } else { cur }))
-            } else {
-                let a = dt * spd
-                let t = if a > 1.0f32 { 1.0f32 } else { a }
-                let dot = cur.x * tgt.x + cur.y * tgt.y + cur.z * tgt.z + cur.w * tgt.w
-                let sign = if dot < 0.0f32 { -1.0f32 } else { 1.0f32 }
-                let rx = cur.x + (tgt.x * sign - cur.x) * t
-                let ry = cur.y + (tgt.y * sign - cur.y) * t
-                let rz = cur.z + (tgt.z * sign - cur.z) * t
-                let rw = cur.w + (tgt.w * sign - cur.w) * t
-                let n = std.f32.sqrt(rx * rx + ry * ry + rz * rz + rw * rw)
-                if n > 1.0e-6f32 {
-                    .Some(.Quat(Quat.new(rx / n, ry / n, rz / n, rw / n)))
-                } else {
-                    .Some(.Quat(tgt))
-                }
-            }
-        }
+        "qinterpto" => .Some(.Rotator(turned_as_quats(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32())))
 
         // --- Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX ---
         "setactorlocationandrotation" => {
@@ -515,6 +491,7 @@ priv fn call_ark_ext2_game_ai_ui(
         // --- AIController / BehaviorTree / PrimalDinoAIController / AnimInstance ---
         "k2_clearfocus" => {
             if target is .Some(id) {
+                let _ = host.focus.remove(id.id)
                 if host.ai_controllers.remove(id.id) is .Some(ai) {
                     ai.target = .None
                     host.ai_controllers.insert(id.id, ai)
@@ -529,42 +506,29 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .Some(.Byte(1u8))
         }
-        // The controller stands for the component that runs its tree.
-        "getbehaviortree" => .Some(.Object(target))
+        // @derived ShooterGameServer.pdb UBTFunctionLibrary::GetBehaviorTree: the tree the asking node runs in; the
+        // controller stands for the component that runs it, and a node nothing runs has none
+        "getbehaviortree" => .Some(.Object(if args.is_empty() { .None } else { match args[0].as_object() { .Some(node) => host.bt_nodes.lookup(node.id), .None => .None } }))
         "findservice" => .Some(.Object(host.tree_node_named(target, args)))
         // @derived ShooterGameServer.pdb UBTService::ResetInterval
         "resetinterval" => {
             if target is .Some(node) { let _ = host.bt_resets.insert(node.id) }
             .None
         }
-        "finishabort" | "pausebraincomponent" | "resumebraincomponent"
-        | "montage_jumptosection" | "stopanimmontage" | "montage_setplayrate" => .None
-        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesCount (0x5cb240)
-        "getaggroentriescount" => {
-            let cnt = match target {
-                .Some(id) => match host.ai_controllers.get_view(id.id) {
-                    .Some(ai) => if ai.target is .Some(_) { 1i32 } else { 0i32 }
-                    .None => 0i32
-                }
-                .None => 0i32
-            }
-            .Some(.Int(cnt))
-        }
+        "finishabort" | "pausebraincomponent" | "resumebraincomponent" => .None
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesAttackerAtIndex (0x5cb260)
         "getaggroentriesattackeratindex" => {
-            let idx = arg_at(args, 0).as_i32()
-            let att: Option<ObjectId> = if idx == 0i32 {
-                match target {
-                    .Some(id) => match host.ai_controllers.get_view(id.id) {
-                        .Some(ai) => ai.target
-                        .None => .None
-                    }
+            let k = arg_at(args, 0).as_i32()
+            let who: Option<ObjectId> = match target {
+                .Some(id) => match host.ai_controllers.get_view(id.id) {
+                    .Some(ai) => if k >= 0i32 && k.to_u64() < ai.aggro.len() { .Some(ObjectId { id: ai.aggro[k.to_u64()].0 }) } else { .None }
                     .None => .None
                 }
-            } else { .None }
-            .Some(.Object(att))
+                .None => .None
+            }
+            .Some(.Object(who))
         }
-        "getanimassetplayertimefromendfraction" => .Some(.Float(0.0f32))
+        "getanimassetplayertimefromendfraction" => return match host.time_from_end(arg_at(args, 0).as_object(), arg_at(args, 1).as_f32(), true) { .Some(t) => .Some(.Some(.Float(t))), .None => .None }
 
         // --- VictoryCore / JsonObject / UMG / HUD / Canvas ---
         "getscreenpercentage" => .Some(.Float(100.0f32))
@@ -604,7 +568,7 @@ priv fn call_ark_ext2_game_ai_ui(
                 } else { .None }
                 let hit_val = make_hit_result_value(h, hit_actor)
                 if args.len() > 3 { args[3] = move hit_val }
-            }
+            } else if args.len() > 3 { args[3] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
         "createjsonobject" => {

@@ -1,0 +1,614 @@
+/// The body of a survivor or creature as its status class makes it: twelve values that go up and down by themselves and by
+/// each other, the states they put it in, and what it leaves of its pace. Every number is the class's own.
+namespace blood_ark_server
+
+/// Thresholds kept of each value, to either side.
+priv const SIDE: u64 = 3u64
+
+/// What a status class says, by the names ARK has for it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent, UPrimalDinoStatusComponent, UPrimalPlayerStatusComponent and each Blueprint over them
+@derive(Copy, Eq, Show)
+pub struct BodyRules {
+    pub most: [f32; 12]
+    /// `RecoveryRateStatusValue`, as a part of the most there is where `RecoveryRateIsPercent`, and the seconds after a loss and
+    /// after running out before any comes back.
+    pub back: [f32; 12]
+    pub back_is_part: [bool; 12]
+    pub pause: [f32; 12]
+    pub pause_after_none: [f32; 12]
+    /// `StatusStateThresholds`: at or under a low one, at or over a high one, three of each for each value.
+    pub low: [f32; 36]
+    pub lows: [u8; 12]
+    pub high: [f32; 36]
+    pub highs: [u8; 12]
+    pub as_it_is: [bool; 12]
+    /// How many of its values, from the first on, move by themselves.
+    pub moving: u8
+    pub infinite: bool
+    pub never_hungry: bool
+    pub frozen: bool
+    pub breathes: bool
+    pub breathes_if_tamed: bool
+    pub only_gains_air: bool
+    pub air_back: f32
+    pub air_spent: f32
+    pub drowning: f32
+    pub drinking: f32
+    pub gets_thirsty: bool
+    pub gets_hungry: bool
+    pub feels_air: bool
+    pub learns: bool
+    pub learning: f32
+    pub cold_hurts: f32
+    pub cold_hurts_degree: f32
+    pub hot_hurts: f32
+    pub hot_hurts_degree: f32
+    pub running_tires: bool
+    pub moving_tires: bool
+    pub running: f32
+    pub afloat: f32
+    pub hunger: f32
+    pub thirst: f32
+    pub starving_health: f32
+    pub starving_sleep: f32
+    pub newborn_starves: f32
+    pub dry_health: f32
+    pub dry_sleep: f32
+    pub crouched_stamina: f32
+    pub prone_stamina: f32
+    pub crouched_needs: f32
+    pub prone_needs: f32
+    pub hardy_wakes: f32
+    pub hardy_resists: f32
+    pub starving_feels: f32
+    pub dry_feels: f32
+    pub hurt_feels: f32
+    pub cold_hunger: f32
+    pub cold_hunger_degree: f32
+    pub cold_from: f32
+    pub hot_thirst: f32
+    pub hot_thirst_degree: f32
+    pub hot_from: f32
+    pub food_need: f32
+    pub water_need: f32
+    pub waking_need: f32
+    pub adult_need: f32
+    pub carrying_need: f32
+    pub newborn_need: f32
+    pub torpor_back_asleep: f32
+    pub stamina_back_dry: f32
+    pub stamina_back_moving: f32
+    /// 0 for no change.
+    pub stamina_back_afloat: f32
+    pub starving_tires: bool
+    pub spend_food: f32
+    pub spend_water: f32
+    pub rest_food: f32
+    pub rest_water: f32
+    pub heal_food: f32
+    pub tiring_learns: f32
+    pub wakes_at: f32
+    pub relief_least: f32
+    pub relief_most: f32
+    /// The part of its health a newborn can hold.
+    pub newborn_health: f32
+    // Of its pace.
+    pub never_slowed: bool
+    pub speed_stat_unused: bool
+    pub always_slowed: bool
+    pub all_or_nothing: bool
+    pub swims_unslowed: bool
+    pub runs_unslowed: bool
+    pub land_swim_learned: f32
+    pub winded: f32
+    pub winded_off_foot: f32
+    pub hurt: f32
+    pub weight_power: f32
+    pub air_speed: f32
+    /// `bReplicateGlobalStatusValues`: taming finds its switches on already and leaves them.
+    pub keeps_switches: bool
+    // What the air is felt through: clothes move the thresholds of cold and heat.
+    pub cold_per_point: f32
+    pub cold_power: f32
+    pub hot_per_point: f32
+    pub hot_power: f32
+    /// Stamina a jump takes.
+    pub jump: f32
+    /// How much of its rider's weight it bears, and the least its bag holds, whatever its age.
+    pub rider_weight: f32
+    pub least_bag: f32
+    /// False where no class was read.
+    pub read: bool
+}
+
+/// The states a body can be in: which value says so and how, `-1` the first low threshold and `1` the first high one.
+/// @derived cooked BASE_PrimalGameData_BP StatusStateDefinitions; ShooterGameServer.pdb EPrimalCharacterStatusState
+@derive(Copy, Eq, Show)
+pub enum BodyState { Winded, Starving, Dry, Drowning, Loaded, Freezing, Scorched, Injured, KnockedOut, Cold, Hot }
+
+@budget(max_heap_allocs: 0)
+priv fn BodyState.says(s: BodyState) -> (u64, i8) {
+    match s {
+        .Winded => (1u64, -1i8), .Starving => (4u64, -1i8), .Dry => (5u64, -1i8), .Drowning => (3u64, -1i8), .Loaded => (7u64, 1i8), .Freezing => (6u64, -1i8), .Scorched => (6u64, 1i8),
+        .Injured => (0u64, -2i8), .KnockedOut => (2u64, 1i8), .Cold => (6u64, -2i8), .Hot => (6u64, 2i8),
+    }
+}
+
+/// A body at one moment. Times are the world's, in seconds.
+@derive(Copy, Eq, Show)
+pub struct Body {
+    pub now: [f32; 12]
+    /// `AdditionalStatusValues`.
+    pub more: [f32; 12]
+    pub most: [f32; 12]
+    pub state: [i8; 12]
+    pub fell: [f64; 12]
+    pub rose: [f64; 12]
+    pub ran_out: [f64; 12]
+    /// The most torpor and air its class starts with: `OriginalMaxTorpor`, `DefaultMaxOxygen`.
+    pub first_torpor: f32
+    pub first_air: f32
+    /// Food it burns until it relieves itself.
+    pub until_relief: f32
+    // What came of it since these were last cleared.
+    pub learned: f32
+    pub relieved: u32
+    pub dies: bool
+}
+
+/// Who has the body, and how they spend this moment.
+@derive(Copy, Eq, Show)
+pub struct BodyOwner {
+    /// A survivor is no creature.
+    pub creature: bool
+    pub mode: u8
+    /// It belongs to someone: `TargetingTeam` of 50000 and up.
+    pub owned: bool
+    pub ridden: bool
+    pub runs: bool
+    pub moves: bool
+    /// Its head is under water, and there is water around it.
+    pub under: bool
+    pub watered: bool
+    pub walks_under_water: bool
+    pub awake: bool
+    pub posture: u8
+    pub age: f32
+    pub baby: bool
+    pub waking: bool
+    /// `IsMissionDino`.
+    pub on_mission: bool
+    /// `bAlwaysSetTamingTeamOnItemAdd`: it eats as one being tamed awake while it is wild.
+    pub lives_as_tame: bool
+    pub carrying: bool
+    pub water_dino: bool
+    pub amphibious: bool
+    pub hunts_both: bool
+    pub lands_on_water: bool
+    pub robot: bool
+    pub tires_far: bool
+    pub can_be_torpid: bool
+    /// `GetBestInventoryFoodItem` finds something: it eats instead of starving.
+    pub food_in_bag: bool
+    /// Seconds since it last swam.
+    pub since_swam: f64
+    pub crafting: bool
+    // Its buffs.
+    pub never_drowns: bool
+    /// How fast its breath runs out, of what its class says.
+    pub breath: f32
+    pub drowning: f32
+    pub rests_afloat: bool
+    pub stamina_drain: f32
+    pub water_drain: f32
+    /// `ExtraFoodConsumptionMultiplier` and `ExtraWaterConsumptionMultiplier`: 1 but for buffs.
+    pub food_need: f32
+    pub water_need: f32
+    // The server's settings, for its kind.
+    pub server_food: f32
+    pub server_water: f32
+    pub server_stamina: f32
+    pub server_health: f32
+    pub server_torpor: f32
+    pub server_newborn: f32
+    pub server_air_speed: f32
+    pub server_relief: f32
+}
+
+/// A creature standing on land with nothing about it, wild, by the settings of a new server.
+pub fn BodyOwner.plain(creature: bool) -> BodyOwner {
+    BodyOwner {
+        creature, mode: MODE_WALKING, owned: false, ridden: false, runs: false, moves: false, under: false, watered: false, walks_under_water: false, awake: true, posture: POSTURE_STANDING, age: 1.0f32, baby: false, waking: false, on_mission: false,
+        lives_as_tame: false, carrying: false, water_dino: false, amphibious: false, hunts_both: false, lands_on_water: false, robot: false, tires_far: false, can_be_torpid: true, food_in_bag: false, since_swam: 1.0e6f64, crafting: false,
+        never_drowns: false, breath: 1.0f32, drowning: 1.0f32, rests_afloat: false, stamina_drain: 1.0f32, water_drain: 1.0f32, food_need: 1.0f32, water_need: 1.0f32,
+        server_food: 1.0f32, server_water: 1.0f32, server_stamina: 1.0f32, server_health: 1.0f32, server_torpor: 1.0f32, server_newborn: 1.0f32, server_air_speed: 1.0f32, server_relief: 1.0f32,
+    }
+}
+
+priv fn each_of(s: ClassSettings, name: str) -> [f32; 12] {
+    let out: [f32; 12] = [0.0f32; 12]
+    for i in 0..12u64 { out[i] = s.number(setting_key(name, i.to_i32())) }
+    out
+}
+
+/// Reads a status class.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent and each class over it
+fn BodyRules.of(s: ClassSettings) -> BodyRules {
+    let (low, lows, high, highs): ([f32; 36], [u8; 12], [f32; 36], [u8; 12]) = ([0.0f32; 36], [0u8; 12], [0.0f32; 36], [0u8; 12])
+    let (as_it_is, back_is_part): ([bool; 12], [bool; 12]) = ([false; 12], [false; 12])
+    for i in 0..12u64 {
+        back_is_part[i] = s.on(setting_key("RecoveryRateIsPercent", i.to_i32())) || s.whole(setting_key("RecoveryRateIsPercent", i.to_i32())) != 0i32
+        let .Some(row) = s.value(setting_key("StatusStateThresholds", i.to_i32())) else { continue }
+        let (down, up) = (row.field("LowThresholdStatusStateValues").as_list(), row.field("HighThresholdStatusStateValues").as_list())
+        for k in 0..std.num.min(down.len(), SIDE) { low[i * SIDE + k] = down[k].as_number(); lows[i] += 1u8 }
+        for k in 0..std.num.min(up.len(), SIDE) { high[i * SIDE + k] = up[k].as_number(); highs[i] += 1u8 }
+        as_it_is[i] = row.field("StatusStateThresholdValuesAbsolute").as_flag()
+    }
+    let extra = s.number("StaminaRecoveryExtraResourceDecreaseMultiplier")
+    BodyRules {
+        most: each_of(s, "MaxStatusValues"), back: each_of(s, "RecoveryRateStatusValue"), back_is_part, pause: each_of(s, "TimeToRecoverAfterDecreaseStatusValue"), pause_after_none: each_of(s, "TimeToRecoverAfterDepletionStatusValue"),
+        low, lows, high, highs, as_it_is, moving: values_moving(s),
+        infinite: s.on("bInfiniteStats"), never_hungry: s.on("bInfiniteFood"), frozen: s.on("bFreezeStatusValues"), breathes: s.on("bCanSuffocate"), breathes_if_tamed: s.on("bCanSuffocateIfTamed"), only_gains_air: s.on("bForceGainOxygen"),
+        air_back: s.number("UnsubmergedOxygenIncreaseSpeed"), air_spent: s.number("SubmergedOxygenDecreaseSpeed"), drowning: s.number("SuffocationHealthPercentDecreaseSpeed"), drinking: s.number("SubmergedWaterIncreaseRate"),
+        gets_thirsty: s.on("bConsumeWaterAutomatically"), gets_hungry: s.on("bConsumeFoodAutomatically"), feels_air: s.on("bAutomaticallyUpdateTemperature"), learns: s.on("bAddExperienceAutomatically"), learning: s.number("ExperienceAutomaticConsciousIncreaseSpeed"),
+        cold_hurts: s.number("HypothermicHealthDecreaseRateBase"), cold_hurts_degree: s.number("HypothermicHealthDecreaseRatePerDegree"), hot_hurts: s.number("HyperthermicHealthDecreaseRateBase"), hot_hurts_degree: s.number("HyperthermicHealthDecreaseRatePerDegree"),
+        running_tires: s.on("bRunningConsumesStamina"), moving_tires: s.on("bWalkingConsumesStamina"), running: s.number("RunningStaminaConsumptionRate"), afloat: s.number("SwimmingOrFlyingStaminaConsumptionRate"),
+        hunger: s.number("BaseFoodConsumptionRate"), thirst: s.number("BaseWaterConsumptionRate"), starving_health: s.number("StarvationHealthConsumptionRate"), starving_sleep: s.number("StarvationTorpidityIncreaseRate"),
+        newborn_starves: s.number("BabyDinoStarvationHealthDecreaseRateMultiplier"), dry_health: s.number("DehyrdationHealthConsumptionRate"), dry_sleep: s.number("DehyrdationTorpidityIncreaseRate"),
+        crouched_stamina: s.number("CrouchedStaminaConsumptionMultiplier"), prone_stamina: s.number("ProneStaminaConsumptionMultiplier"), crouched_needs: s.number("CrouchedWaterFoodConsumptionMultiplier"), prone_needs: s.number("ProneWaterFoodConsumptionMultiplier"),
+        hardy_wakes: s.number("FortitudeTorpidityDecreaseMultiplier"), hardy_resists: s.number("FortitudeTorpidityIncreaseResistance"), starving_feels: s.number("StarvationTorpidityMultuplier"), dry_feels: s.number("DehydrationTorpidityMultiplier"), hurt_feels: s.number("InjuredTorpidityIncreaseMultiplier"),
+        cold_hunger: s.number("HypothermiaDecreaseFoodMultiplierBase"), cold_hunger_degree: s.number("HypothermiaDecreaseFoodMultiplierPerDegree"), cold_from: s.number("HypothermiaTemperatureThreshold"),
+        hot_thirst: s.number("HyperthermiaDecreaseWaterMultiplierBase"), hot_thirst_degree: s.number("HyperthermiaDecreaseWaterMultiplierPerDegree"), hot_from: s.number("HyperthermiaTemperatureThreshold"),
+        food_need: s.number("FoodConsumptionMultiplier"), water_need: s.number("WaterConsumptionMultiplier"), waking_need: s.number("WakingTameFoodConsumptionRateMultiplier"),
+        adult_need: s.number("DinoTamedAdultConsumingFoodRateMultiplier"), carrying_need: s.number("BabyGestationConsumingFoodRateMultiplier"), newborn_need: s.number("BabyDinoConsumingFoodRateMultiplier") * s.number("ExtraBabyDinoConsumingFoodRateMultiplier"),
+        torpor_back_asleep: s.number("KnockedOutTorpidityRecoveryRateMultiplier"), stamina_back_dry: s.number("DehydrationStaminaRecoveryRate"), stamina_back_moving: s.number("MovingStaminaRecoveryRateMultiplier"), stamina_back_afloat: s.number("SwimmingStaminaRecoveryRateMultiplier"),
+        starving_tires: s.on("bNoStaminaRecoveryWhenStarving"), spend_food: s.number("StaminaConsumptionDecreaseFoodMultiplier") * extra, spend_water: s.number("StaminaConsumptionDecreaseWaterMultiplier") * extra,
+        rest_food: s.number("StaminaRecoveryDecreaseFoodMultiplier") * extra, rest_water: s.number("StaminaRecoveryDecreaseWaterMultiplier") * extra, heal_food: s.number("HealthRecoveryDecreaseFoodMultiplier"), tiring_learns: s.number("XPEarnedPerStaminaConsumed"),
+        wakes_at: s.number("TorporExitPercentThreshold"), relief_least: s.number("PoopItemMinFoodConsumptionInterval"), relief_most: s.number("PoopItemMaxFoodConsumptionInterval"), newborn_health: s.number("BabyMaxHealthPercent"),
+        never_slowed: s.on("bForceDefaultSpeed"), speed_stat_unused: s.on("bDontUseSpeedMultipleAsSpeed"), always_slowed: s.on("bUseStatusSpeedModifiers"), all_or_nothing: s.on("bStatusSpeedModifierOnlyFullOrNone"),
+        swims_unslowed: s.on("bIgnoreStatusSpeedModifierIfSwimming"), runs_unslowed: s.on("bRunningUseDefaultSpeed"), land_swim_learned: s.number("TamedLandDinoSwimSpeedLevelUpEffectiveness"), winded: s.number("WindedSpeedModifier"),
+        winded_off_foot: s.number("WindedSpeedModifierSwimmingOrFlying"), hurt: s.number("InjuredSpeedModifier"), weight_power: s.number("WeightSpeedDecreasePower"), air_speed: s.number("ExtraOxygenSpeedStatMultiplier"), keeps_switches: s.on("bReplicateGlobalStatusValues"),
+        cold_per_point: s.number("InsulationHypothermiaOffsetScaler"), cold_power: s.number("InsulationHypothermiaOffsetExponent"), hot_per_point: s.number("InsulationHyperthermiaOffsetScaler"), hot_power: s.number("InsulationHyperthermiaOffsetExponent"),
+        jump: s.number("JumpStaminaConsumption"), rider_weight: s.number("DinoRiderWeightMultiplier"), least_bag: s.number("MinInventoryWeight"), read: !s.native.is_empty(),
+    }
+}
+
+/// `EPrimalCharacterStatusValue` by name.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+priv const VALUE_NAMES: [str; 13] = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature", "Weight", "MeleeDamageMultiplier", "SpeedMultiplier", "TemperatureFortitude", "CraftingSpeedMultiplier", "MAX"]
+
+/// `MaxStatusValueToAutoUpdate`, a value by its name or its number.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+priv fn values_moving(s: ClassSettings) -> u8 {
+    let name = s.text("MaxStatusValueToAutoUpdate")
+    for i in 0..13u64 { if VALUE_NAMES[i] == name { return i.to_u8() } }
+    s.whole("MaxStatusValueToAutoUpdate").to_u8()
+}
+
+/// The rules of one that was tamed, or is being tamed awake: it gets hungry, tires, learns and is slowed whatever its class says.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTameable (0x0057ee40) does nothing for a class with bReplicateGlobalStatusValues already on
+@budget(max_heap_allocs: 0)
+fn BodyRules.tamed(r: BodyRules) -> BodyRules {
+    if r.keeps_switches { return r }
+    BodyRules { running_tires: true, moving_tires: true, gets_hungry: true, learns: true, always_slowed: true, keeps_switches: true, moving: 4u8, ..r }
+}
+
+/// The air is never felt past these.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) bIgnoreTemperatureStatusThresholds
+priv const NEVER_THAT_HOT: f32 = 99999.0f32
+
+/// The rules of someone with this much insulation against cold and heat, or who stands all of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) StatusStateThresholds[6], HypothermiaTemperatureThreshold, HyperthermiaTemperatureThreshold
+@budget(max_heap_allocs: 0)
+fn BodyRules.dressed(r: BodyRules, cold: f32, heat: f32, stands_all: bool) -> BodyRules {
+    let out = r
+    let (down, up) = (std.f32.pow(cold, r.cold_power) * r.cold_per_point, std.f32.pow(heat, r.hot_power) * r.hot_per_point)
+    for k in 0..SIDE {
+        let (l, h) = (r.low[6u64 * SIDE + k] - down, r.high[6u64 * SIDE + k] + up)
+        out.low[6u64 * SIDE + k] = if stands_all { -NEVER_THAT_HOT } else { l }
+        out.high[6u64 * SIDE + k] = if stands_all { NEVER_THAT_HOT } else { h }
+    }
+    if r.lows[6u64] > 1u8 { out.cold_from = out.low[6u64 * SIDE + 1u64] }
+    if r.highs[6u64] > 1u8 { out.hot_from = out.high[6u64 * SIDE + 1u64] }
+    out
+}
+
+/// The first threshold of a value: at or under it, and at or over it.
+@budget(max_heap_allocs: 0)
+fn BodyRules.first_low(r: BodyRules, value: u64) -> f32 { r.low[value * SIDE] }
+@budget(max_heap_allocs: 0)
+fn BodyRules.first_high(r: BodyRules, value: u64) -> f32 { r.high[value * SIDE] }
+
+/// A body of the class with all it can have, but no torpor and no load.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent (0x00560470)
+fn Body.new(r: BodyRules) -> Body {
+    let now = r.most
+    now[2u64] = 0.0f32
+    now[7u64] = 0.0f32
+    Body {
+        now, more: [0.0f32; 12], most: r.most, state: [0i8; 12], fell: [-1000.0f64; 12], rose: [-1000.0f64; 12], ran_out: [-1000.0f64; 12], first_torpor: r.most[2u64], first_air: r.most[3u64],
+        until_relief: 0.0f32, learned: 0.0f32, relieved: 0u32, dies: false,
+    }
+}
+
+/// What a gain and a loss of one are worth to this body, value by value. A loss of over two points of stamina at once is taken as
+/// a smaller one is, by the server's setting too, which ARK leaves out of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+fn Body.felt_each(b: Body, r: BodyRules, w: BodyOwner) -> Vec<(f32, f32)> {
+    let out = Vec.new<(f32, f32)>()
+    for value in 0..12u64 { out.push((b.felt(r, w, value, 1.0f32), -b.felt(r, w, value, -1.0f32))) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::IsInStatusState (0x0057a5a0)
+@budget(max_heap_allocs: 0)
+fn Body.is(b: Body, s: BodyState) -> bool {
+    let (value, how) = s.says()
+    b.state[value] == how
+}
+
+/// All of a value: its own and `AdditionalStatusValues`.
+@budget(max_heap_allocs: 0)
+fn Body.all_of(b: Body, value: u64) -> f32 { b.now[value] + b.more[value] }
+
+// ---- one change ----
+
+/// Fortitude counts from nothing up, times this for torpor.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+priv const HARDY: f32 = 1.33f32
+
+/// What a change of `by` really is to this body: its stance, the air, its fortitude, its age, its buffs and the server.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0), GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
+@budget(max_heap_allocs: 0)
+priv fn Body.felt(b: Body, r: BodyRules, w: BodyOwner, value: u64, by: f32) -> f32 {
+    let v = by
+    let lies = w.posture == POSTURE_PRONE
+    if value == 1u64 && v < 0.0f32 {
+        if lies { v = v * r.prone_stamina } else if w.posture == POSTURE_CROUCHED { v = v * r.crouched_stamina }
+        if v > SMALL_STAMINA_LOSS { v = v * w.server_stamina }
+        return v * w.stamina_drain
+    }
+    if value == 2u64 {
+        if !w.can_be_torpid { return 0.0f32 }
+        let hardy = std.f32.max(b.all_of(10u64), 0.0f32)
+        if v < 0.0f32 {
+            v = v * (r.hardy_wakes * HARDY * hardy + 1.0f32)
+            return if w.creature { v * w.server_torpor } else { v }
+        }
+        if v > 0.0f32 {
+            if b.is(.Starving) { v = v * r.starving_feels }
+            if b.is(.Dry) { v = v * r.dry_feels }
+            if b.is(.Injured) { v = v * r.hurt_feels }
+            v = v * (1.0f32 / (r.hardy_resists * HARDY * hardy + 1.0f32))
+        }
+        return v
+    }
+    if value == 4u64 && v < 0.0f32 {
+        if w.creature {
+            if w.baby { v = v * ((1.0f32 - w.age) * r.newborn_need * w.server_newborn + w.age) } else {
+                if w.waking || (w.lives_as_tame && !w.owned) { v = v * r.waking_need * r.prone_needs }
+                if b.is(.KnockedOut) && !w.waking { v = v * r.prone_needs }
+                if w.owned {
+                    v = v * r.adult_need
+                    if w.carrying { v = v * r.carrying_need }
+                }
+            }
+            return v * w.food_need * r.food_need * w.server_food
+        }
+        if b.is(.Cold) || b.is(.Freezing) { v = v * (r.cold_hunger + r.cold_hunger_degree * (r.cold_from - b.all_of(6u64))) }
+        if lies || b.is(.KnockedOut) { v = v * r.prone_needs } else if w.posture == POSTURE_CROUCHED { v = v * r.crouched_needs }
+        return v * (w.food_need * r.food_need * w.server_food)
+    }
+    if value == 5u64 && v < 0.0f32 {
+        if b.is(.Hot) || b.is(.Scorched) { v = v * (r.hot_thirst + r.hot_thirst_degree * (b.all_of(6u64) - r.hot_from)) }
+        if lies || b.is(.KnockedOut) { v = v * r.prone_needs } else if w.posture == POSTURE_CROUCHED { v = v * r.crouched_needs }
+        v = v * (w.water_need * r.water_need * w.server_water)
+        return if w.creature { v } else { v * w.water_drain }
+    }
+    v
+}
+
+/// Changes a value by `by` (as a part of the most there is when `part`), and everything that follows from it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90)
+@budget(max_heap_allocs: 0)
+fn Body.change(mut b: Body, r: BodyRules, w: BodyOwner, value: u64, by: f32, part: bool, clock: f64, roll: f32) {
+    if r.frozen || (r.never_hungry && by < 0.0f32 && value == 4u64) { return }
+    if by > 0.0f32 { b.rose[value] = clock } else if by < 0.0f32 { b.fell[value] = clock }
+    if (by > 0.0f32 && b.most[value] <= b.now[value]) || (by < 0.0f32 && b.now[value] <= 0.0f32) || by == 0.0f32 { return }
+    let v = b.felt(r, w, value, by)
+    if part { v = v * b.most[value] }
+    let moved = if v <= 0.0f32 { -std.f32.min(-v, b.now[value]) } else { std.f32.min(v, b.most[value] - b.now[value]) }
+    b.now[value] = std.f32.max(std.f32.min(b.now[value] + v, b.most[value]), 0.0f32)
+    if b.now[value] == 0.0f32 { b.ran_out[value] = clock }
+    b.follow(r, w, value, moved, clock, roll)
+}
+
+/// The state a value is in: the first low threshold it is at or under, else the first high one it is at or over. One that is
+/// knocked out stays so until its torpor is gone. One that can have none of a value has a share that is no number, and ARK
+/// takes that for under the lowest: a body without lungs is drowning.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
+@budget(max_heap_allocs: 0)
+fn Body.state_of(b: Body, r: BodyRules, w: BodyOwner, value: u64) -> i8 {
+    if value == 2u64 && b.is(.KnockedOut) {
+        let still = if r.wakes_at > 0.0f32 { b.now[2u64] / b.most[2u64] > r.wakes_at } else { b.now[2u64] > 0.0f32 }
+        return if still { b.state[2u64] } else { 0i8 }
+    }
+    if value == 1u64 && w.crafting { return 1i8 }
+    let share = b.now[value] / (if r.as_it_is[value] { 1.0f32 } else { b.most[value] })
+    for k in 0..r.lows[value].to_u64() { if !(share > r.low[value * SIDE + k]) { return -(k.to_i8() + 1i8) } }
+    let hardy = if value == 2u64 { std.f32.max(std.f32.min(b.all_of(10u64) * FORTITUDE_KEEPS_AWAKE, MOST_KEPT_AWAKE), 0.0f32) } else { 0.0f32 }
+    for k in 0..r.highs[value].to_u64() { if r.high[value * SIDE + k] + hardy <= share { return k.to_i8() + 1i8 } }
+    0i8
+}
+
+/// What follows once a value moved by `moved`: its state, and what that costs the others.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
+@budget(max_heap_allocs: 0)
+priv fn Body.follow(mut b: Body, r: BodyRules, w: BodyOwner, value: u64, moved: f32, clock: f64, roll: f32) {
+    b.state[value] = b.state_of(r, w, value)
+    if moved == 0.0f32 { return }
+    if value == 0u64 {
+        // A newborn mends for nothing, but for one of a mission's.
+        if moved > 0.0f32 && r.moving > 3u8 && !(w.creature && (w.waking || (w.baby && !w.on_mission))) { b.change(r, w, 4u64, -moved * r.heal_food, false, clock, roll) }
+        if b.now[0u64] <= 0.0f32 { b.dies = true }
+    } else if value == 1u64 {
+        b.change(r, w, 4u64, if moved <= 0.0f32 { moved * r.spend_food } else { -moved * r.rest_food }, false, clock, roll)
+        b.change(r, w, 5u64, if moved <= 0.0f32 { moved * r.spend_water } else { -moved * r.rest_water }, false, clock, roll)
+        if moved < 0.0f32 && w.awake { b.learned += r.tiring_learns * -moved }
+    } else if value == 4u64 && moved < 0.0f32 {
+        b.until_relief += moved / w.server_relief
+        if b.until_relief < 0.0f32 {
+            b.relieved += 1u32
+            b.until_relief = r.relief_least + (r.relief_most - r.relief_least) * roll
+        }
+    }
+}
+
+// ---- by itself ----
+
+/// The part of its health it has left, a newborn's of the little it can hold.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetHealthPercentage (0x006c93f0), APrimalCharacter::GetHealthPercentage (0x004f49f0)
+@budget(max_heap_allocs: 0)
+fn Body.health_part(b: Body, r: BodyRules, w: BodyOwner) -> f32 {
+    b.now[0u64] / (if w.creature && w.baby { ((1.0f32 - w.age) * r.newborn_health + w.age) * b.most[0u64] } else { b.most[0u64] })
+}
+
+/// Whether it stands where health and stamina can come back.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusRecovery (0x00527df0)
+@budget(max_heap_allocs: 0)
+priv fn BodyOwner.settled(w: BodyOwner) -> bool {
+    w.mode == MODE_WALKING || w.mode == MODE_FLYING || w.mode == MODE_NONE || w.water_dino || w.lands_on_water || w.amphibious || w.hunts_both || (w.mode == MODE_SWIMMING && !w.moves && w.rests_afloat)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0) the torpor of a higher level goes faster, though not by as much as there is more of it
+priv const TORPOR_ASLEEP_WILD: f32 = 0.525f32
+priv const TORPOR_AWAKE: f32 = 0.625f32
+
+/// How fast a value comes back.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
+@budget(max_heap_allocs: 0)
+fn Body.recovery(b: Body, r: BodyRules, w: BodyOwner, value: u64) -> f32 {
+    if value == 0u64 { return if b.is(.Starving) || b.is(.KnockedOut) || !w.settled() { 0.0f32 } else { r.back[0u64] * w.server_health } }
+    if value == 2u64 {
+        let grown = b.most[2u64] / b.first_torpor
+        if b.is(.KnockedOut) { return if w.creature { r.back[2u64] * r.torpor_back_asleep * std.f32.pow(grown, if w.owned { 1.0f32 } else { TORPOR_ASLEEP_WILD }) } else { r.back[2u64] * r.torpor_back_asleep } }
+        if b.is(.Starving) || b.is(.Dry) { return 0.0f32 }
+        return if w.creature { r.back[2u64] * (r.torpor_back_asleep * std.f32.pow(grown, TORPOR_AWAKE)) } else { r.back[2u64] }
+    }
+    if value != 1u64 { return r.back[value] }
+    if !w.settled() || b.is(.Injured) || !w.awake || (r.starving_tires && b.is(.Starving)) { return 0.0f32 }
+    let floats = w.mode == MODE_SWIMMING && !w.moves && w.rests_afloat
+    let wet = if r.stamina_back_afloat != 0.0f32 && w.under && !w.walks_under_water && !floats { r.stamina_back_afloat } else { 1.0f32 }
+    let rate = wet * (if b.is(.Dry) { r.stamina_back_dry } else { r.back[1u64] }) * b.health_part(r, w)
+    if w.moves { rate * r.stamina_back_moving } else { rate }
+}
+
+/// A value goes back to where it rests, for `dt` seconds.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0)
+@budget(max_heap_allocs: 0)
+fn Body.recover(mut b: Body, r: BodyRules, w: BodyOwner, value: u64, dt: f32, clock: f64, roll: f32) {
+    if value == 7u64 { return }
+    if value == 2u64 {
+        if b.now[2u64] > 0.0f32 && clock - b.rose[2u64] > std.f32.max(r.pause[2u64], 1.0f32).to_f64() { b.change(r, w, 2u64, b.recovery(r, w, 2u64) * dt, false, clock, roll) }
+        return
+    }
+    if b.now[value] >= b.most[value] || clock - b.fell[value] <= r.pause[value].to_f64() || clock - b.ran_out[value] <= r.pause_after_none[value].to_f64() { return }
+    b.change(r, w, value, b.recovery(r, w, value) * dt * (if r.back_is_part[value] { b.most[value] } else { 1.0f32 }), false, clock, roll)
+}
+
+/// Whether it needs air at all.
+@budget(max_heap_allocs: 0)
+fn BodyRules.needs_air(r: BodyRules, w: BodyOwner) -> bool { r.breathes || r.only_gains_air || (r.breathes_if_tamed && w.creature && w.owned) }
+
+/// Breath and drowning, and water drunk by swimming in it, for `dt` seconds.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bCanSuffocate, bForceGainOxygen, bCanLandOnWater, bPreventDrowning, IsWatered
+@budget(max_heap_allocs: 0)
+fn Body.breathe(mut b: Body, r: BodyRules, w: BodyOwner, dt: f32, clock: f64, roll: f32) {
+    if !r.needs_air(w) { return }
+    if !w.under || w.never_drowns {
+        if b.now[3u64] < b.most[3u64] && !(w.under && r.only_gains_air) { b.change(r, w, 3u64, r.air_back * b.most[3u64] * dt, false, clock, roll) }
+    } else if !r.only_gains_air { b.change(r, w, 3u64, r.air_spent * w.breath * dt, false, clock, roll) }
+    if r.gets_thirsty && w.watered { b.change(r, w, 5u64, r.drinking * dt, false, clock, roll) }
+    if b.is(.Drowning) && !(w.under && w.never_drowns) { b.change(r, w, 0u64, r.drowning * (if w.under { w.drowning } else { 1.0f32 }) * dt, true, clock, roll) }
+}
+
+/// Everything a body does by itself in `dt` seconds. `roll`, from 0 to 1, is where in its range the food to the next relief lies.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
+@budget(max_heap_allocs: 0)
+fn Body.live(mut b: Body, r: BodyRules, w: BodyOwner, dt: f32, clock: f64, roll: f32) {
+    if r.infinite { for i in 0..6u64 { b.fill(r, w, i, clock, roll) } }
+    if r.never_hungry { b.fill(r, w, 4u64, clock, roll) }
+    if w.creature && w.robot {
+        b.fill(r, w, 3u64, clock, roll)
+        b.fill(r, w, 2u64, clock, roll)
+    }
+    for i in 0..r.moving.to_u64() { b.recover(r, w, i, dt, clock, roll) }
+    if r.feels_air {
+        // What each degree past it takes is taken every time, however short that was.
+        if b.is(.Freezing) { b.change(r, w, 0u64, dt * -r.cold_hurts + -r.cold_hurts_degree * (r.low[6u64 * SIDE] - b.all_of(6u64)), false, clock, roll) }
+        if b.is(.Scorched) { b.change(r, w, 0u64, dt * -r.hot_hurts + -r.hot_hurts_degree * (b.all_of(6u64) - r.high[6u64 * SIDE]), false, clock, roll) }
+    }
+    if r.learns && w.awake { b.learned += r.learning * dt }
+    b.breathe(r, w, dt, clock, roll)
+    if r.running_tires && w.runs && (!w.creature || w.ridden || w.tires_far) { b.change(r, w, 1u64, r.running * dt, false, clock, roll) }
+    else if r.moving_tires && (w.moves || (r.breathes && w.since_swam < 0.5f64)) && (!w.creature || (w.ridden && !w.water_dino && !w.amphibious)) && ((w.since_swam < 0.5f64 && !w.lands_on_water) || w.mode == MODE_FLYING) && (w.moves || w.mode == MODE_FLYING || !w.rests_afloat) {
+        b.change(r, w, 1u64, (if w.moves { 1.0f32 } else { TREADING_WATER }) * r.afloat * dt, false, clock, roll)
+    }
+    if r.gets_hungry && !r.never_hungry {
+        if !b.is(.Starving) { b.change(r, w, 4u64, r.hunger * dt, false, clock, roll) }
+        else if !(w.creature && w.food_in_bag) {
+            b.change(r, w, 0u64, r.starving_health * dt * (if w.creature && w.baby { (1.0f32 - w.age) * r.newborn_starves + w.age } else { 1.0f32 }), false, clock, roll)
+            if w.awake { b.change(r, w, 2u64, r.starving_sleep * dt, false, clock, roll) }
+        }
+    }
+    if r.gets_thirsty {
+        if !b.is(.Dry) { b.change(r, w, 5u64, r.thirst * dt, false, clock, roll) } else {
+            b.change(r, w, 0u64, r.dry_health * dt, false, clock, roll)
+            if w.awake { b.change(r, w, 2u64, r.dry_sleep * dt, false, clock, roll) }
+        }
+    }
+}
+
+/// All of a value at once, or none of its torpor.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bInfiniteStats, bInfiniteFood, bIsRobot
+@budget(max_heap_allocs: 0)
+priv fn Body.fill(mut b: Body, r: BodyRules, w: BodyOwner, value: u64, clock: f64, roll: f32) {
+    if value != 2u64 {
+        if b.all_of(value) < b.most[value] { b.change(r, w, value, 1.0f32, true, clock, roll) }
+        return
+    }
+    if b.all_of(2u64) == 0.0f32 || b.now[2u64] == 0.0f32 || r.frozen { return }
+    let had = b.now[2u64]
+    b.fell[2u64] = clock
+    b.now[2u64] = 0.0f32
+    b.follow(r, w, 2u64, -had, clock, roll)
+}
+
+// ---- its pace ----
+
+/// What the body leaves of its pace: its own speed stat, being spent, hurt or loaded, and its breath in the water.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90), UVictoryCore::BPFLerpFast (0x01286a20)
+@budget(max_heap_allocs: 0)
+fn Body.pace(b: Body, r: BodyRules, w: BodyOwner) -> f32 {
+    if r.never_slowed { return 1.0f32 }
+    let swims = w.mode == MODE_SWIMMING
+    // A tamed land creature swims with only a part of what it learned.
+    let out_of_its_depth = w.creature && w.owned && !w.amphibious && !w.water_dino && swims
+    let learned = b.all_of(9u64)
+    let full = if r.speed_stat_unused { 1.0f32 } else { (if out_of_its_depth { (1.0f32 - r.land_swim_learned) + r.land_swim_learned * learned } else { learned }) + 1.0f32 }
+    let pace = full
+    if r.always_slowed || b.now[7u64] > 0.0f32 {
+        if r.frozen { return 0.0f32 }
+        if b.is(.Winded) { pace = pace * (if w.mode == MODE_WALKING { r.winded } else { r.winded_off_foot }) }
+        if b.is(.Injured) { pace = pace * r.hurt }
+        pace = pace * (1.0f32 - std.f32.pow(std.f32.min(b.all_of(7u64) / b.most[7u64], 1.0f32), r.weight_power))
+        if pace < IMMOBILE_BELOW { pace = 0.0f32 }
+        if swims && r.breathes {
+            let gain = r.air_speed * w.server_air_speed * std.f32.max(b.most[3u64] / b.first_air - 1.0f32, 0.0f32) + 1.0f32
+            pace = pace * (if out_of_its_depth { (1.0f32 - r.land_swim_learned) + r.land_swim_learned * gain } else { gain })
+        }
+        if r.all_or_nothing { pace = if b.is(.Loaded) { 0.0f32 } else if pace > 0.0f32 { full } else { pace } }
+        if r.swims_unslowed && swims { return if b.is(.Loaded) { 0.0f32 } else { UNSLOWED_SWIM } }
+    }
+    if r.runs_unslowed && w.runs { 1.0f32 } else { pace }
+}

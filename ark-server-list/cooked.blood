@@ -10,6 +10,8 @@ pub struct ScriptFacts {
     pub does_something: bool
     /// Every function, value and name its instructions mention.
     pub names: Vec<str>
+    /// The functions among them that it calls: by a call, a delegate it binds or a timer it sets.
+    pub calls: Vec<str> = []
 }
 
 @derive(Eq, Show)
@@ -23,6 +25,33 @@ pub struct ClassFacts {
     /// `Class.Value` of each value the class and its parts set.
     pub sets: Vec<str>
     pub scripts: Vec<ScriptFacts>
+    /// The values of the class's own defaults that name something in another package: the value, and that package.
+    pub objects: Vec<(str, str)> = []
+    /// It is an item that hangs pieces on who wears it, and none of them is marked for a dedicated server.
+    pub hangs_unseen: bool = false
+}
+
+/// Whether a piece in this value has a mark that lets a dedicated server hang it.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddAttachments (0x007c3a40) FItemAttachmentInfo::bCanBuildStructuresOn, bForceDediAttachment
+fn has_server_piece(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> bool {
+    match v {
+        .Array { items } => { for i in 0..items.len() { if has_server_piece(pkg, items[i]) { return true } }; false }
+        .Struct { props } => {
+            for i in 0..props.props.len() {
+                let p = props.props[i]
+                let name = pkg.name(p.name)
+                if name == "bCanBuildStructuresOn" || name == "bForceDediAttachment" {
+                    if p.tag is .Bool { value } && value == 0u8 { continue }
+                    return true
+                }
+                if has_server_piece(pkg, p.value) { return true }
+            }
+            false
+        }
+        // Bytes nobody decoded could hold a mark; a place or a turn, which is written without names, cannot.
+        .Raw { .. } => true
+        _ => false
+    }
 }
 
 pub struct PackageFacts {
@@ -35,6 +64,8 @@ pub struct PackageFacts {
     pub classes: Vec<ClassFacts>
     /// Why its header or scripts could not be read; empty when they were.
     pub fault: str
+    /// The nodes of the behaviour tree it holds, when it holds one.
+    pub tree: Vec<TreeNode> = []
 }
 
 pub struct ContentFile {
@@ -107,6 +138,50 @@ fn collect_names(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut
     }
 }
 
+const VIRTUAL_CALL: u8 = 0x1bu8
+const FINAL_CALL: u8 = 0x1cu8
+const INSTANCE_DELEGATE: u8 = 0x4bu8
+const BIND_DELEGATE: u8 = 0x61u8
+
+/// Only what an instruction runs. A name or a variable that is called like some function calls nothing.
+fn collect_calls(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut found: Set<str>) {
+    let to = ""
+    if (e.token == VIRTUAL_CALL || e.token == FINAL_CALL || e.token == INSTANCE_DELEGATE || e.token == BIND_DELEGATE) && !e.args.is_empty() {
+        let one: Set<str> = Set.new()
+        let steps = 0u64
+        collect_names(blood_ark_bpvm.RawExpr { token: e.token, args: [e.args[0].clone()] }, l, mut one, mut steps)
+        let named = one.items_view()
+        if !named.is_empty() { to = named[0].clone(); let _ = found.insert(to.clone()) }
+    }
+    let sets_timer = to.contains("Timer")
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Expr(sub) => { collect_calls(sub.view(), l, mut found) }
+            .Exprs(list) => { for k in 0..list.len() {
+                collect_calls(list[k], l, mut found)
+                // A timer names what it calls in a string.
+                if sets_timer { for n in 0..list[k].args.len() { if list[k].args[n] is .CStr(b) && b.len() > 1u64 { let _ = found.insert(std.text.from_utf8_lossy(b.view_of()[0u64..b.len() - 1u64])) } } }
+            } }
+            _ => {}
+        }
+    }
+}
+
+/// The names found, one of another package (`^Name`) only when the class has no function of that name itself.
+fn plain_names(found: Set<str>, full: str, l: blood_ark_bpvm.ScriptListing) -> Vec<str> {
+    let dot = full.find(".") catch { NotFound => return [] }
+    let owner = full[0u64..dot]
+    let names = Vec.new<str>()
+    let seen = found.items_view()
+    for k in 0..seen.len() {
+        if !seen[k].starts_with("^") { names.push(seen[k].clone()); continue }
+        let name = seen[k][1u64..seen[k].len()].clone()
+        let own = name != full[dot + 1u64..full.len()] && for n in 0..l.functions.len() { if l.functions[n].0 == "$owner.$name" { break true } } else { false }
+        if !own && !found.contains(name) { names.push(move name) }
+    }
+    names
+}
+
 /// `return nothing` and the end marker: what a function with an empty graph still holds.
 const EMPTY_STEPS: u64 = 3u64
 
@@ -120,15 +195,9 @@ fn read_scripts(data: [u8], mut classes: Vec<ClassFacts>) fails { blood_ark_bpvm
         let steps = 0u64
         let script = l.functions[i].2
         for k in 0..script.exprs.len() { collect_names(script.exprs[k], l, mut found, mut steps) }
-        let names = Vec.new<str>()
-        let seen = found.items_view()
-        for k in 0..seen.len() {
-            if !seen[k].starts_with("^") { names.push(seen[k].clone()); continue }
-            let name = seen[k][1u64..seen[k].len()].clone()
-            let own = name != full[dot + 1u64..full.len()] && for n in 0..l.functions.len() { if l.functions[n].0 == "$owner.$name" { break true } } else { false }
-            if !own && !found.contains(name) { names.push(move name) }
-        }
-        let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: move names }
+        let called: Set<str> = Set.new()
+        for k in 0..script.exprs.len() { collect_calls(script.exprs[k], l, mut called) }
+        let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: plain_names(found, full, l), calls: plain_names(called, full, l) }
         let at = for k in 0..classes.len() { if classes[k].name == owner { break k } } else { classes.len() }
         if at < classes.len() { classes[at].scripts.push(move facts) }
     }
@@ -150,6 +219,7 @@ fn object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
 const RF_DEFAULTS: u32 = 0x10u32
 
 fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts) {
+    let (hangs, seen) = (false, false)
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let kind = pkg.class_of(e)
@@ -161,12 +231,22 @@ fn read_values(pkg: blood_ark_core.UassetPackage, data: [u8], mut c: ClassFacts)
         let body = pkg.read_body(data[from..from + e.serial_size.to_u64()], e.class_index, e.object_flags) catch { blood_ark_core.UassetError { .. } => continue }
         if body.props is .Some(list) {
             for k in 0..list.props.len() {
-                let name = "$kind.${pkg.name(list.props[k].name)}"
+                if own && list.props[k].value is .Object { index } && index < 0i32 { c.objects.push((pkg.name(list.props[k].name), outer_package(pkg, index))) }
+                let value = pkg.name(list.props[k].name)
+                if own && lists_pieces(value) {
+                    hangs = true
+                    if has_server_piece(pkg, list.props[k].value) { seen = true }
+                }
+                let name = "$kind.$value"
                 if !c.sets.contains(name) { c.sets.push(move name) }
             }
         }
     }
+    c.hangs_unseen = hangs && !seen
 }
+
+/// Whether this value of an item lists the pieces it hangs on who wears it.
+pub fn lists_pieces(value: str) -> bool { value == "ActorClassAttachmentInfos" || value == "ItemSkinAddItemAttachments" }
 
 fn read_package(f: ContentFile) -> PackageFacts needs { std.sys.Fs } {
     let out = PackageFacts { package: f.package.clone(), is_map: f.is_map, mod_name: f.mod_name.clone(), uses: [], classes: [], fault: "" }
@@ -194,6 +274,7 @@ fn read_mapped(data: [u8], mut out: PackageFacts) {
         if !out.is_map { read_values(pkg, data, mut c) }
         out.classes.push(move c)
     }
+    out.tree = read_tree(pkg, data)
     if out.classes.is_empty() { return }
     read_scripts(data, mut out.classes) catch { blood_ark_bpvm.LoaderError { detail } => { out.fault = "scripts: $detail" } }
 }

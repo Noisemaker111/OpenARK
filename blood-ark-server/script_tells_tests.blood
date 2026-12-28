@@ -1,0 +1,60 @@
+namespace blood_ark_server
+
+// The code names none of these calls: their numbers are read from each class.
+
+@tag("game-files")
+test "script tells: a class's net fields count up to what a running server has for it" {
+    provide { std.sys.Host } {
+        let roots = lone_survivor("Counts").dino_registry.roots.clone()
+        let .Some(dodo) = read_script_calls(roots, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP") else { assert false; return }
+        assert dodo.fields == build_dino_character_net_cache().max_field_index
+        let .Some(survivor) = read_script_calls(roots, SURVIVOR_PAWN) else { assert false; return }
+        assert listed_field_range("PlayerPawnTest_Male_C") == .Some((survivor.fields, survivor.fields))
+        // Its Blueprint's own calls sit where the running server numbers them.
+        let .Some(at) = survivor.named("NetClientAscend") else { assert false; return }
+        assert survivor.calls[at].index == 211u32
+    }
+}
+
+@tag("game-files")
+test "script tells: what a structure's script calls on everyone's game goes to whoever has it, once" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Lamps")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].blood_compat = false
+        srv.load_structure_class("LampPost_C")
+        let set = srv.structures.place_structure(PlaceStructureRequest {
+            kind: srv.structures.loaded_kind("LampPost_C"), build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+        }, "Lamps", "", srv.collision, mut srv.guid_cache)
+        assert set is .Placed { .. }
+        let guid = srv.structures.structures[0].actor_guid
+        let _ = srv.tell_structure(0u64, "", "Client_SetLampLightIntensity", [.Int(2i32)])
+        srv.gather_script_tells()
+        assert srv.script_tells.due.len() == 1u64
+        assert srv.script_tells.due[0].name == "Multi_SetLampLightIntensity" && srv.script_tells.due[0].everyone
+        // Someone who has not been shown the lamp hears nothing of it.
+        assert srv.send_script_tells(pi) == 0u64
+        srv.peers[pi].structure_indices.push(0u64)
+        srv.peers[pi].structure_guids.push(guid)
+        let ch = ActorChannel.new(300u32, guid, build_projectile_layout())
+        ch.opened = true
+        srv.peers[pi].structure_channels.push(move ch)
+        srv.peers[pi].view.structure_sleep.asleep.push(false)
+        assert srv.send_script_tells(pi) == 1u64
+        // It is written under its own number, as one that must arrive.
+        let package = srv.script_tells.due[0].package.clone()
+        let .Some(calls) = read_script_calls(srv.dino_registry.roots, package) else { assert false; return }
+        let .Some(at) = calls.named("Multi_SetLampLightIntensity") else { assert false; return }
+        let written = try {
+            let (b, _) = calls.bunch(at, 300u32, guid, srv.script_tells.due[0].args, mut srv.peers[pi].package_map, srv.guid_cache)?
+            assert b.reliable
+            true
+        } catch { NetError { .. } => false }
+        assert written && srv.script_tells.due[0].args == [RepPropValue.Int32 { v: 2i32 }].to_vec()
+        srv.gather_script_tells()
+        assert srv.script_tells.due.is_empty()
+    }
+}

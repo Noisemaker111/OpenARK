@@ -590,6 +590,8 @@ pub struct StructureWorld {
     pub structures: Vec<PlacedStructure>
     pub death_bags: Vec<DeathBag>
     pub ground: Vec<GroundItem>
+    /// How far under its middle each mesh seen on the ground reaches.
+    pub lowest: Map<str, f32>
     pub next_ground_id: u32
     pub compost: Option<CompostRule>
     pub mod_rules: ModStructureRules
@@ -625,6 +627,7 @@ pub fn StructureWorld.new() -> StructureWorld {
         structures: Vec.new<PlacedStructure>(),
         death_bags: Vec.new<DeathBag>(),
         ground: Vec.new<GroundItem>(),
+        lowest: Map.new<str, f32>(),
         next_ground_id: 1u32,
         compost: .None,
         mod_rules: ModStructureRules.stock(),

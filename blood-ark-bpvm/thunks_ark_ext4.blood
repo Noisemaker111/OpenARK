@@ -18,6 +18,8 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "spawnfromdinodataex" | "startlanding" | "createclonefertilizedegg"
         | "removepassenger" | "setlastattacktimeforattack"
         | "bpdinoprepareforarkuploading"
+        | "getaifollowstoppingdistanceoffset" | "stopmovement"
+        | "getaifollowstoppingdistancemultiplier"
         // PrimalItem
         | "getitembytes" | "createfrombytes" | "hascustomitemdata"
         | "getitemstatstring" | "getitemnetinfo"
@@ -146,6 +148,24 @@ priv fn call_ark_ext4_dino_status_item(
             .None
         }
         "getallattachedexplosives" => .Some(.Array([]))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAIFollowStoppingDistanceOffset (0x6d1b00): its
+        // table at 0x1448d7260, by the creature's `FollowStoppingDistance`
+        "getaifollowstoppingdistanceoffset" => {
+            let which = match target { .Some(id) => match host_get_prop_opt(host, id, "FollowStoppingDistance") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
+            .Some(.Float(if which == 1i32 { 350.0f32 } else if which == 2i32 { 900.0f32 } else { 0.0f32 }))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAIFollowStoppingDistanceMultiplier (0x6d1ae0): its
+        // table at 0x1448d7248
+        "getaifollowstoppingdistancemultiplier" => {
+            let which = match target { .Some(id) => match host_get_prop_opt(host, id, "FollowStoppingDistance") { .Some(v) => v.as_i32(), .None => 0i32 }, .None => 0i32 }
+            .Some(.Float(if which == 1i32 { 2.0f32 } else if which == 2i32 { 3.5f32 } else { 1.0f32 }))
+        }
+        // @derived ShooterGameServer.pdb AAIController::StopMovement (0x225b370): the move asked for is dropped, its
+        // target and focus are kept
+        "stopmovement" => {
+            if target is .Some(id) { let _ = host.memory.try_set_property(id, "MoveGoalLocation", .Vector(Vec3.zero())) }
+            .None
+        }
         "spawnfromdinodataex" => {
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
@@ -321,7 +341,7 @@ priv fn call_ark_ext4_world_math_ui(
                 let hit_actor: Option<ObjectId> = if h.user_id > 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
                 let hit_val = make_hit_result_value(h, hit_actor)
                 if args.len() > 1 { args[1] = move hit_val }
-            }
+            } else if args.len() > 1 { args[1] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
         "inversetransform" => {
@@ -338,17 +358,8 @@ priv fn call_ark_ext4_world_math_ui(
         // --- UKismetMathLibrary / UKismetTextLibrary ---
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execGetDirectionVector
         "getdirectionvector" => {
-            let a = arg_at(args, 0).as_vector()
-            let b = arg_at(args, 1).as_vector()
-            let dx = b.x - a.x
-            let dy = b.y - a.y
-            let dz = b.z - a.z
-            let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-            if len > 1.0e-6f32 {
-                .Some(.Vector(Vec3.new(dx / len, dy / len, dz / len)))
-            } else {
-                .Some(.Vector(Vec3.zero()))
-            }
+            let (a, b) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())
+            .Some(.Vector(Vec3.new(b.x - a.x, b.y - a.y, b.z - a.z).direction()))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execGetVectorArrayAverage
         "getvectorarrayaverage" => {
@@ -377,8 +388,7 @@ priv fn call_ark_ext4_world_math_ui(
             let ang = arg_at(args, 0).as_f32()
             let lo = arg_at(args, 1).as_f32()
             let hi = arg_at(args, 2).as_f32()
-            let r = if ang < lo { lo } else if ang > hi { hi } else { ang }
-            .Some(.Float(r))
+            .Some(.Float(kept_between(ang, lo, hi)))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execLinePlaneIntersection_OriginNormal (0x29be8b0)
         "lineplaneintersection_originnormal" => {

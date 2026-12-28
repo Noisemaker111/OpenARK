@@ -414,6 +414,7 @@ priv fn read_anger(roots: ArkMapRoots, dino: str, brain: str, controller: Vec<Ch
     a.least = chain_f32(controller, "MinAggroValue", 0i32, a.least)
     a.on_drop = chain_f32(controller, "AggroToAddUponRemovingTarget", 0i32, a.on_drop)
     a.on_take = chain_f32(controller, "AggroToAddUponAcquiringTarget", 0i32, a.on_take)
+    a.asks = (read_cooked_class_bool(roots, brain.clone(), "bUseBPShouldNotifyAnyNeighbor") ?? false) || (read_cooked_class_bool(roots, brain.clone(), "bUseBPShouldNotifyNeighbor") ?? false)
     a.calls_unhurt = read_cooked_class_bool(roots, brain.clone(), "bNotifyNeighborsWithoutDamage") ?? false
     let line = blueprint_line(roots, dino.clone())
     for k in 0..std.num.min(line.len(), KIN_SLOTS) { a.line[k] = kin_number(line[k]) }
@@ -444,6 +445,7 @@ priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<
         exponent: chain_f32(controller, "TargetingDistanceReductionFactorExponent", 0i32, 0.6f32),
         beyond: chain_f32(controller, "BeyondTargetingRangeAggroAddition", 0i32, -0.2f32),
         aggro_multiplier: chain_f32(controller, "AggroFactorDesirabilityMultiplier", 0i32, 2.8f32),
+        weighs_anger: read_cooked_class_bool(roots, brain, "bUseImprovedAggroFalloffBehavior") ?? false,
         marks,
     }
 }
@@ -515,7 +517,7 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
         if gp.ai[i].pack_startles { startle(mut gp, i) }
         if gp.stance[i] == STANCE_PASSIVE || gp.passive_flee[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
         if gp.ai_state[i] != AI_STATE_AGGRO_CHASE && gp.ai_state[i] != AI_STATE_MELEE_ATTACK {
-            switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
+            switch_target(mut gp, i, most_wanted(actors, gp, i) ?? attacker, 12.0f32)
         }
     }
 }
@@ -550,31 +552,40 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
         return
     }
     let range = gp.ai[victim].notify_range
-    let range2 = range * range
     start_reaction(actors, mut gp, victim, attacker)
     if range <= 0.0f32 || rules.keeps_none || (damage <= 0.0f32 && !rules.calls_unhurt) { return }
+    if rules.asks { gp.calls_out[victim] = (attacker, amount + (if gp.calls_out[victim].0 == attacker { gp.calls_out[victim].1 } else { 0.0f32 })); return }
     let team = gp.targeting_team[victim]
     let meat = (gp.ai[victim].traits.marks & TRAIT_CARNIVORE) != 0u8
     for j in 0..gp.is_dead.len() {
-        if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
-        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+        if !may_hear_call(actors, gp, victim, j, attacker.to_u64(), range) { continue }
         if !rules.calls_on(team, meat, gp.ai[j].anger, gp.targeting_team[j], (gp.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8) { continue }
-        let dx = actors.px[j] - actors.px[victim]
-        let dy = actors.py[j] - actors.py[victim]
-        let dz = actors.pz[j] - actors.pz[victim]
-        let d2 = dx * dx + dy * dy + dz * dz
-        if d2 > range2 { continue }
-        let near = 1.0f32 - std.f32.sqrt(d2) / range
-        let falloff = gp.ai[victim].aggro_pack_falloff
-        let weight = if falloff == 1.0f32 { near } else { std.f32.pow(near, falloff) }
-        let heard = gp.aggro[j]
-        heard.feed(gp.ai[j].anger, attacker, amount * gp.ai[victim].aggro_pack_share * weight)
-        gp.aggro[j] = heard
-        if gp.ai[j].pack_startles { startle(mut gp, j) }
-        if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 {
-            start_reaction(actors, mut gp, j, attacker)
-        }
+        hears_call(actors, mut gp, victim, j, attacker, amount, range)
     }
+}
+
+/// Whether `j` is near enough to `victim`, and fit, to be called on against `attacker`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) AggroNotifyNeighborsRange
+@budget(max_heap_allocs: 0)
+fn may_hear_call(actors: WorldActor.SoA, gp: ActorGameplay.SoA, victim: u64, j: u64, attacker: u64, range: f32) -> bool {
+    if j == victim || j >= actors.len() || j == attacker || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { return false }
+    let (dx, dy, dz) = (actors.px[j] - actors.px[victim], actors.py[j] - actors.py[victim], actors.pz[j] - actors.pz[victim])
+    dx * dx + dy * dy + dz * dz <= range * range
+}
+
+/// `j` takes up the anger of `victim`, the less the further it stands.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) AggroNotifyNeighborsMultiplier, AggroNotifyNeighborsFalloff
+@budget(max_heap_allocs: 0)
+fn hears_call(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, j: u64, attacker: i32, amount: f32, range: f32) {
+    let (dx, dy, dz) = (actors.px[j] - actors.px[victim], actors.py[j] - actors.py[victim], actors.pz[j] - actors.pz[victim])
+    let near = 1.0f32 - std.f32.sqrt(dx * dx + dy * dy + dz * dz) / range
+    let falloff = gp.ai[victim].aggro_pack_falloff
+    let weight = if falloff == 1.0f32 { near } else { std.f32.pow(near, falloff) }
+    let heard = gp.aggro[j]
+    heard.feed(gp.ai[j].anger, attacker, amount * gp.ai[victim].aggro_pack_share * weight)
+    gp.aggro[j] = heard
+    if gp.ai[j].pack_startles { startle(mut gp, j) }
+    if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 { start_reaction(actors, mut gp, j, attacker) }
 }
 
 /// A hurt fighter runs for `FleeFromAttackTimeLimit`, and then not again until `FleeFromAttackCoolDownTime` has passed.
@@ -593,8 +604,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         gp.ai_state[i] = AI_STATE_FLEE
         gp.target_actor_idx[i] = attacker
         gp.ai_state_timer[i] = gp.ai[i].flee_secs
-    } else {
-        switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
+    } else if gp.target_actor_idx[i] < 0i32 || !mid_attack(gp, i) {
+        switch_target(mut gp, i, most_wanted(actors, gp, i) ?? attacker, 12.0f32)
     }
 }
 
@@ -602,6 +613,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
     // The wait for its first attack begins when it had no enemy before.
     if gp.target_actor_idx[i] < 0i32 { let f = gp.fear[i]; f.since_attack = 0.0f32; gp.fear[i] = f }
+    // An attack picked for another is picked anew.
+    if gp.target_actor_idx[i] != target { gp.picked[i] = 0u8 }
     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
     gp.target_actor_idx[i] = target
     gp.ai_state_timer[i] = secs

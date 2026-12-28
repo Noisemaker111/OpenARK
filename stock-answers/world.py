@@ -35,6 +35,7 @@ class World:
         # A dedicated server shows no game and plays no sound.
         a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
         a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "bUseSound", 0)
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
@@ -45,6 +46,8 @@ class World:
         for kind in ("Float", "Int", "Bool", "String"):
             a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
         a.set_global("GIsOfficialServer", b"\0")
+        # What the game mode's start reads when no settings line names another.
+        a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
         # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
         self.world = a.alloc(a.layouts.size("UWorld"), "UWorld")
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
@@ -102,6 +105,8 @@ class World:
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
             a.answer(name, lambda a: None)
+        # Nobody plays at the server itself.
+        a.answer_all("UEngine::GetFirstGamePlayer", lambda m: lambda a: 0)
         a.answer("UShooterGameViewportClient::GetGameWorld", lambda a: self.world)
         a.answer("AActor::GetWorld", lambda a: self.world)
         a.answer("UEngine::GetWorldFromContextObject", lambda a: self.world)
@@ -133,10 +138,10 @@ class World:
         if not hasattr(self, "_creatures"):
             packages = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("*_Character_BP*.uasset"))
             self.cooked.read(packages)
-            self.cooked.read([self.cooked.part(p, "CharacterStatusComponent")[0] for p in packages])
+            self.cooked.read([found for p in packages for found, _ in self.cooked.status_built(p)])
             names = {}
             for p in packages:
-                if self.cooked.native(p) == "PrimalDinoCharacter" and self.cooked.part(p, "CharacterStatusComponent")[0]:
+                if self.cooked.native(p) == "PrimalDinoCharacter" and self.cooked.status_part(p)[0]:
                     names.setdefault(p.rsplit("/", 1)[1], p)
             self._creatures = list(names.values())
         return self._creatures
@@ -279,7 +284,7 @@ class World:
     def give_status(self, dino, package):
         """Makes a creature's status component as its class cooks it, at level 1."""
         a = self.ark
-        part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
+        part, props = self.cooked.status_part(package)
         first = self.made("UPrimalDinoStatusComponent", props)
         status = self.copy(STATUS, first)
         if part:  # One no Blueprint makes keeps the class its constructor gave it.

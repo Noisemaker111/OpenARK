@@ -1,0 +1,93 @@
+/// What a creature's behaviour scripts ask its controller and body.
+namespace blood_ark_bpvm
+
+/// `EAIFocusPriority::Gameplay`, the one a script's focus has: a focused actor, or else a point.
+@derive(Copy, Eq, Show)
+pub struct AiFocus {
+    pub actor: Option<ObjectId>
+    pub point: Option<Vec3>
+}
+
+/// `FAISystem::InvalidLocation`, every part the largest float.
+const NOWHERE: f32 = 340282346638528859811704183484516925440.0f32
+
+fn has_dino_ai_thunk(lower: str) -> bool {
+    match lower {
+        "getmovestatus" | "iscurrentattackstopsmovement" | "setcurrentattackindex" | "cleartamedlandtarget"
+        | "k2_setfocus" | "k2_setfocalpoint" | "getfocalpoint" | "updatemovefocus" | "clearblackboardvalueasvector" => true
+        _ => false
+    }
+}
+
+priv fn current_attack(host: ArkNativeHost, id: ObjectId) -> Option<Value> {
+    let index = match host.memory.get_property(id, "CurrentAttackIndex") catch { _ => return .None } { .Byte(v) => v.to_u64(), _ => return .None }
+    let attacks = host.memory.get_property(id, "AttackInfos") catch { _ => return .None }
+    if attacks is .Array(items) && index != 255u64 && index < items.len() { .Some(items[index].clone()) } else { .None }
+}
+
+fn call_dino_ai_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let first = if args.is_empty() { Value.None } else { args[0].clone() }
+    match lower {
+        // @derived ShooterGameServer.pdb AAIController::execGetMoveStatus: `EPathFollowingStatus`, Idle until a move is asked
+        "getmovestatus" => {
+            let at = match target { .Some(id) => host.memory.get_property(id, "MoveStatus") catch { _ => Value.None }, .None => Value.None }
+            .Some(.Some(if at is .Byte(v) { .Byte(v) } else { .Byte(0u8) }))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsCurrentAttackStopsMovement: never while falling
+        "iscurrentattackstopsmovement" => {
+            let id = target ?? return .Some(.Some(.Bool(false)))
+            let mode = match host.movement.get_view(id.id) { .Some(m) => m.movement_mode, .None => MOVE_NONE }
+            let stops = match current_attack(host, id) { .Some(a) => a.get_struct_field("bAttackStopsMovement").as_bool(), .None => false }
+            .Some(.Some(.Bool(stops && mode != MOVE_FALLING)))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCurrentAttackIndex: only an attack it has
+        "setcurrentattackindex" => {
+            let id = target ?? return .Some(.None)
+            let index = first.as_i32()
+            let attacks = host.memory.get_property(id, "AttackInfos") catch { _ => return .Some(.None) }
+            if attacks is .Array(items) && index >= 0i32 && index.to_u64() < items.len() {
+                let at = index.to_u64().to_u8()
+                let _ = host.memory.try_set_property(id, "CurrentAttackIndex", .Byte(at))
+                if at != 255u8 { let _ = host.memory.try_set_property(id, "LastAttackIndex", .Byte(at)) }
+            }
+            .Some(.None)
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearTamedLandTarget
+        "cleartamedlandtarget" => {
+            if target is .Some(id) { let _ = host.memory.try_set_property(id, "TamedLandTarget", .Object(.None)) }
+            .Some(.None)
+        }
+        // @derived ShooterGameServer.pdb AAIController::SetFocus, AAIController::SetFocalPoint at EAIFocusPriority::Gameplay
+        "k2_setfocus" => {
+            let id = target ?? return .Some(.None)
+            if first.as_object() is .Some(actor) { host.focus.insert(id.id, AiFocus { actor: .Some(actor), point: .None }) } else { let _ = host.focus.remove(id.id) }
+            .Some(.None)
+        }
+        "k2_setfocalpoint" => {
+            let id = target ?? return .Some(.None)
+            host.focus.insert(id.id, AiFocus { actor: .None, point: .Some(first.as_vector()) })
+            .Some(.None)
+        }
+        // @derived ShooterGameServer.pdb AAIController::GetFocalPoint: the focused actor's place, the point, or zero
+        "getfocalpoint" => {
+            let held: Option<AiFocus> = if target is .Some(id) { host.focus.lookup(id.id) } else { .None }
+            let at = match held {
+                .Some(f) => match f.actor {
+                    .Some(actor) => match host.transforms.lookup(actor.id) { .Some(t) => t.translation, .None => Vec3.zero() }
+                    .None => f.point ?? Vec3.zero()
+                }
+                .None => Vec3.zero()
+            }
+            .Some(.Some(.Vector(at)))
+        }
+        // The server turns a creature toward its focus as it moves it.
+        "updatemovefocus" => .Some(.None)
+        // @derived ShooterGameServer.pdb UBlackboardComponent::ClearValueAsVector sets InvalidLocation
+        "clearblackboardvalueasvector" => {
+            let owner = bb_owner(host, first, target)
+            bb_set_val(mut host, owner, bb_key_name(if args.len() > 1u64 { args[1].clone() } else { Value.None }), .Vector(Vec3.new(NOWHERE, NOWHERE, NOWHERE)))
+            .Some(.None)
+        }
+        _ => .None
+    }
+}

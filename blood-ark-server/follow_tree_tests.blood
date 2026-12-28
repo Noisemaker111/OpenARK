@@ -1,0 +1,42 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a following Dodo walks after its leader by its own tree and stops near" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("FollowTree", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let leader = srv.spawn_wild_dino(dodo, Vec3.new(-3000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let ai = srv.spawn_wild_dino(dodo, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        // The leader stays put.
+        srv.gameplay.dont_wander[leader] = 1u8
+        srv.gameplay.is_tamed[ai] = 1u8
+        srv.gameplay.ai_state[ai] = AI_STATE_TAMED_FOLLOW
+        srv.gameplay.follow_target_idx[ai] = leader.to_u32().to_i32()
+        let began = std.f32.abs(srv.actors.px[leader] - srv.actors.px[ai])
+        for _ in 0..900u64 {
+            srv.tick_count += 1u64
+            srv.step_creature_trees(1.0f32 / 30.0f32)
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, srv.tick_count, srv.multipliers, srv.played_survivors())
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+        }
+        let (dx, dy) = (srv.actors.px[leader] - srv.actors.px[ai], srv.actors.py[leader] - srv.actors.py[ai])
+        let gap = std.f32.sqrt(dx * dx + dy * dy)
+        assert srv.creature_trees.walks > 0u64 && gap < 800.0f32 && srv.gameplay.ai_state[ai] == AI_STATE_TAMED_FOLLOW && srv.gameplay.tree_walk[ai] == TREE_STANDS
+        // Its leader goes off again, and the tree sends it after.
+        srv.actors.px[leader] = srv.actors.px[leader] + 2500.0f32
+        for _ in 0..900u64 {
+            srv.tick_count += 1u64
+            srv.step_creature_trees(1.0f32 / 30.0f32)
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, srv.tick_count, srv.multipliers, srv.played_survivors())
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+        }
+        let (ox, oy) = (srv.actors.px[leader] - srv.actors.px[ai], srv.actors.py[leader] - srv.actors.py[ai])
+        assert srv.creature_trees.walks > 1u64 && std.f32.sqrt(ox * ox + oy * oy) < 800.0f32
+        // Told to stop following, its tree is put away.
+        srv.gameplay.ai_state[ai] = AI_STATE_IDLE
+        srv.tick_count += 1u64
+        srv.step_creature_trees(1.0f32 / 30.0f32)
+        assert srv.gameplay.tree_walk[ai] == 0u8 && !srv.creature_trees.runs.contains(srv.script_key(ai))
+    }
+}

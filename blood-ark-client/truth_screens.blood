@@ -333,7 +333,7 @@ fn umg_places(move doc: UmgDocument, own: u64) -> str needs { std.sys.Fs } {
     let quads: Vec<UmgDrawQuad> = []
     let hits: Vec<UmgHitEntry> = []
     let rects = Map.new<str, UmgRect>()
-    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32)
+    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits)
     let out = std.bytes.Bytes.with_capacity(4096u64)
     for i in 0u64..own {
         if doc.nodes[i].again { continue }
@@ -366,7 +366,7 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
         let file = line.trim().clone()
         if !file.starts_with(content) { continue }
         let path = std.path.join(dirs.content_root, file[content.len()..file.len()].clone())
-        let doc: Option<UmgDocument> = try { .Some(decode_umg_blueprint(std.sys.Fs.read(path)?.view_of(), file)?) } catch {
+        let doc: Option<UmgDocument> = try { .Some(read_umg_blueprint(std.sys.Fs.read(path)?.view_of(), file)?) } catch {
             std.sys.IoError { .. } => .None
             Ue4Error { .. } => .None
         }
@@ -386,6 +386,7 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
             }
             // ARK lays a screen out with the screens inside it; its own elements are what is asked for.
             let own = d.nodes.len()
+            d.build()
             umg_open_inner_screens(dirs.content_root, mut d)
             placed.push_str("${if placed.is_empty() { "" } else { "," }}\n    ${oa_tp_str(file)}: {${umg_places(move d, own)}}")
         }

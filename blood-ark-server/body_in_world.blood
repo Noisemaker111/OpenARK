@@ -1,0 +1,379 @@
+/// The bodies of everyone in the world, each living by its own class's rules (`status_body.blood`): what they hold is read
+/// from the world's rows, lives on for the time that passed, and is written back.
+namespace blood_ark_server
+
+// ---- when things last changed ----
+
+/// When each of the first six values last went down, up and out, and what they were when that was last looked at. What a bite,
+/// a meal or a dose did since then happened now.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent LastDecreasedStatusValuesTimes, LastIncreasedStatusValuesTimes, LastDepletedStatusValuesTimes
+@derive(Copy, Eq, Show)
+pub struct BodyTimes {
+    pub fell: [f64; 6]
+    pub rose: [f64; 6]
+    pub ran_out: [f64; 6]
+    /// When it was last in the water.
+    /// @derived ShooterGameServer.pdb APrimalCharacter LastTimeInSwimming
+    pub swam: f64
+    pub was: [f32; 6]
+    pub seen: bool
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent the times start long ago
+pub fn BodyTimes.new() -> BodyTimes {
+    BodyTimes { fell: [-1000.0f64; 6], rose: [-1000.0f64; 6], ran_out: [-1000.0f64; 6], swam: -1000.0f64, was: [0.0f32; 6], seen: false }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn values_now(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> [f32; 6] {
+    [actors.health[i], actors.stamina[i], gp.torpor[i], gp.oxygen[i], gp.food[i], gp.water[i]]
+}
+
+/// Notes what changed from outside since body `i` was last looked at.
+@budget(max_heap_allocs: 0)
+priv fn note_changes(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, clock: f64) {
+    let now = values_now(actors, gp, i)
+    let swims = actors.mode[i] == MODE_SWIMMING
+    if gp.body_times[i].seen && gp.body_times[i].was == now && !swims { return }
+    let t = gp.body_times[i]
+    for v in 0..6u64 {
+        if !t.seen || now[v] == t.was[v] { continue }
+        if now[v] > t.was[v] { t.rose[v] = clock; continue }
+        t.fell[v] = clock
+        if now[v] <= 0.0f32 { t.ran_out[v] = clock }
+    }
+    if swims { t.swam = clock }
+    t.was = now
+    t.seen = true
+    gp.body_times[i] = t
+}
+
+// ---- between the rows and the rules ----
+
+/// The body row `i` has now.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues, CurrentStatusStates
+@budget(max_heap_allocs: 0)
+fn body_in_row(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, r: BodyRules, w: BodyOwner) -> Body {
+    let b = Body.new(r)
+    let now = values_now(actors, gp, i)
+    let most: [f32; 6] = [actors.max_health[i], actors.max_stamina[i], gp.max_torpor[i], gp.max_oxygen[i], gp.max_food[i], gp.max_water[i]]
+    let t = gp.body_times[i]
+    for v in 0..6u64 {
+        b.now[v] = now[v]
+        b.most[v] = most[v]
+        b.fell[v] = t.fell[v]
+        b.rose[v] = t.rose[v]
+        b.ran_out[v] = t.ran_out[v]
+    }
+    b.now[6u64] = gp.temperature[i]
+    b.now[7u64] = std.f32.max(gp.weight[i], 0.0f32)
+    b.most[7u64] = gp.max_weight[i]
+    b.now[9u64] = gp.speed_mult[i] - 1.0f32
+    b.now[10u64] = gp.fortitude[i]
+    b.state[2u64] = if gp.unconscious[i] != 0u8 { 1i8 } else { 0i8 }
+    for v in 0..8u64 { b.state[v] = b.state_of(r, w, v) }
+    // Asleep, but never of torpor, it stays asleep.
+    if gp.unconscious[i] != 0u8 && t.ran_out[2u64] <= -1000.0f64 && !(gp.torpor[i] > 0.0f32) { b.state[2u64] = 1i8 }
+    b
+}
+
+/// Writes body `b` back to row `i`, and what became of who has it. `true` for one that woke up.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ChangedStatusState (0x0056c6b0) KnockedOut, UpdatedCurrentStatusValue (0x0056ec70) an empty body dies
+@budget(max_heap_allocs: 0)
+fn keep_body(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, b: Body) -> bool {
+    actors.health[i] = if b.dies { 0.0f32 } else { b.now[0u64] }
+    actors.stamina[i] = b.now[1u64]
+    gp.torpor[i] = b.now[2u64]
+    gp.oxygen[i] = b.now[3u64]
+    gp.food[i] = b.now[4u64]
+    gp.water[i] = b.now[5u64]
+    let t = gp.body_times[i]
+    for v in 0..6u64 {
+        t.fell[v] = b.fell[v]
+        t.rose[v] = b.rose[v]
+        t.ran_out[v] = b.ran_out[v]
+    }
+    t.was = values_now(actors, gp, i)
+    t.seen = true
+    gp.body_times[i] = t
+    if b.dies {
+        let _ = apply_final_damage(mut actors, mut gp, i, -1i32, 0.0f32, 0.0f32)
+        return false
+    }
+    let out = b.is(.KnockedOut)
+    if out && gp.unconscious[i] == 0u8 { fall_asleep(mut actors, mut gp, i) }
+    if out || gp.unconscious[i] == 0u8 { return false }
+    gp.unconscious[i] = 0u8
+    true
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnBeginSleeping
+@budget(max_heap_allocs: 0)
+fn fall_asleep(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    gp.unconscious[i] = 1u8
+    gp.ai_state[i] = AI_STATE_UNCONSCIOUS_TORPOR
+    gp.target_actor_idx[i] = -1i32
+    actors.vx[i] = 0.0f32
+    actors.vy[i] = 0.0f32
+    actors.ax[i] = 0.0f32
+    actors.ay[i] = 0.0f32
+    actors.az[i] = 0.0f32
+}
+
+/// What the server's settings make of every body.
+/// @derived ShooterGameServer.pdb AShooterGameMode PlayerCharacter*Multiplier, DinoCharacter*Multiplier, TamedDinoCharacterFoodDrainMultiplier, WildDinoCharacterFoodDrainMultiplier, BabyFoodConsumptionSpeedMultiplier, PoopIntervalMultiplier; AShooterGameState OxygenSwimSpeedStatMultiplier
+@derive(Copy)
+struct ServerNeeds {
+    food: f32
+    food_tamed: f32
+    food_wild: f32
+    water: f32
+    stamina: f32
+    health: f32
+    torpor: f32
+    newborn: f32
+    air_speed: f32
+    relief: f32
+}
+
+fn ArkServer.server_needs(srv: ArkServer, creature: bool) -> ServerNeeds {
+    let whose = if creature { "DinoCharacter" } else { "PlayerCharacter" }
+    ServerNeeds {
+        food: if creature { srv.multipliers.food_drain_mult } else { srv.mode_number("PlayerCharacterFoodDrainMultiplier", 1.0f32) },
+        food_tamed: if creature { srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32) } else { 1.0f32 },
+        food_wild: if creature { srv.mode_number("WildDinoCharacterFoodDrainMultiplier", 1.0f32) } else { 1.0f32 },
+        water: srv.mode_number("PlayerCharacterWaterDrainMultiplier", 1.0f32),
+        stamina: srv.mode_number("${whose}StaminaDrainMultiplier", 1.0f32),
+        health: srv.mode_number("${whose}HealthRecoveryMultiplier", 1.0f32),
+        torpor: srv.multipliers.torpor_drain_mult,
+        newborn: srv.mode_number("BabyFoodConsumptionSpeedMultiplier", 1.0f32),
+        air_speed: srv.rule_value("OxygenSwimSpeedStatMultiplier"),
+        relief: srv.mode_number("PoopIntervalMultiplier", 1.0f32),
+    }
+}
+
+/// `w` with what the buffs on `i` and the server's settings do to its body.
+/// @derived ShooterGameServer.pdb APrimalBuff bPreventDrowning, DrowningDamageMultiplier, bAllowSwimmingStaminaRecovery, StaminaDrainMultiplier
+fn ArkServer.with_buffs(srv: ArkServer, i: u64, w: BodyOwner, s: ServerNeeds) -> BodyOwner {
+    let o = BodyOwner {
+        server_food: s.food * (if w.owned { s.food_tamed } else { s.food_wild }), server_water: s.water, server_stamina: s.stamina, server_health: s.health, server_torpor: s.torpor,
+        server_newborn: s.newborn, server_air_speed: s.air_speed, server_relief: s.relief, ..w
+    }
+    if srv.buffed_body(i).is_none() { return o }
+    let (food_need, water_need) = srv.buff_needs(i)
+    let breath = srv.buff_breath_factor(i)
+    BodyOwner {
+        never_drowns: breath == 0.0f32, breath, drowning: srv.buff_product(i, "DrowningDamageMultiplier"), rests_afloat: srv.buff_allows(i, "bAllowSwimmingStaminaRecovery"),
+        stamina_drain: srv.buff_product(i, "StaminaDrainMultiplier"), food_need, water_need, ..o
+    }
+}
+
+// ---- creatures ----
+
+/// What a creature's own class, not its status class, says of its body; one part of `TameParams`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter, APrimalCharacter
+@derive(Copy, Eq, Show)
+pub struct CreatureBody {
+    /// False for one nothing can put to sleep: no torpor comes or goes.
+    pub can_be_torpid: bool
+    /// It lives as a tame does while it is still wild, as if it were always being tamed awake.
+    pub lives_as_tame: bool
+    /// Its body does nothing by itself.
+    pub untouched_by_time: bool
+    pub water_dino: bool
+    pub amphibious: bool
+    pub hunts_both: bool
+    pub robot: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter
+pub fn CreatureBody.native() -> CreatureBody {
+    CreatureBody { can_be_torpid: true, lives_as_tame: false, untouched_by_time: false, water_dino: false, amphibious: false, hunts_both: false, robot: false }
+}
+
+/// `body` is the creature's Blueprint chain.
+/// @derived cooked APrimalDinoCharacter bCanBeTorpid, bAlwaysSetTamingTeamOnItemAdd, bTickStatusComponent, bIsWaterDino, bIsAmphibious, bUseAmphibiousTargeting, bIsRobot
+fn load_creature_body(body: Vec<ChainLink>) -> CreatureBody {
+    CreatureBody {
+        can_be_torpid: chain_mark(body, "bCanBeTorpid", true), lives_as_tame: chain_mark(body, "bAlwaysSetTamingTeamOnItemAdd", false), untouched_by_time: !chain_mark(body, "bTickStatusComponent", true),
+        water_dino: chain_mark(body, "bIsWaterDino", false), amphibious: chain_mark(body, "bIsAmphibious", false), hunts_both: chain_mark(body, "bUseAmphibiousTargeting", false), robot: chain_mark(body, "bIsRobot", false),
+    }
+}
+
+/// The rules of creature `i`'s body, read once for its species.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetCharacterStatusComponent
+fn ArkServer.creature_rules(mut srv: ArkServer, i: u64) -> BodyRules needs { std.sys.Fs } {
+    let species = srv.gameplay.species_id[i]
+    if srv.environment.creature_rules.lookup(species) is .Some(known) { return known }
+    let class = srv.body_settings(i)
+    let status: Option<ClassSettings> = read_status_settings(srv.dino_registry.roots, class.package)
+    let r = if status is .Some(s) { BodyRules.of(s) } else {
+        srv.not_1to1("creature-body:$species", "no cooked status component was read for it: it lives by the built-in numbers of its species")
+        BodyRules.of_species(srv.species_stats.get_stats(species))
+    }
+    // A raft is moved by its sail.
+    if class.native == "PrimalRaft" { r = BodyRules { running: 0.0f32, afloat: 0.0f32, ..r } }
+    srv.environment.creature_rules.insert(species, r)
+    r
+}
+
+/// What a gain and a loss of each value are worth to `i` now, for the buffs and scripts that change them. A creature whose class was
+/// not read yet, which its first moment does, feels all of it.
+fn ArkServer.values_felt(srv: ArkServer, i: u64) -> Vec<(f32, f32)> {
+    let (r, w) = if srv.actors.kind[i] == KIND_PLAYER { srv.survivor_now(i) } else {
+        let .Some(known) = srv.environment.creature_rules.lookup(srv.gameplay.species_id[i]) else { return Vec.new<(f32, f32)>() }
+        (known, srv.creature_owner(i, srv.server_needs(true), srv.world_time_secs()))
+    }
+    if !r.read { return Vec.new<(f32, f32)>() }
+    body_in_row(srv.actors, srv.gameplay, i, r, w).felt_each(r, w)
+}
+
+/// What a species is known to live by where no cooked files are.
+fn BodyRules.of_species(st: SpeciesStats) -> BodyRules {
+    let s = native_settings("PrimalDinoStatusComponent")
+    let r = BodyRules.of(s)
+    r.most = [st.max_health, st.max_stamina, st.max_torpor, st.max_oxygen, st.max_food, st.max_water, 0.0f32, st.max_weight, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    r.back[0u64] = 1.0f32
+    r.back_is_part[0u64] = false
+    r.back[2u64] = -st.torpor_drain_per_sec
+    r.torpor_back_asleep = 1.0f32
+    r.hunger = -st.food_drain_per_sec
+    r
+}
+
+/// How creature `i` spends this moment.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter IsRunning, IsMoving, IsSubmerged, TargetingTeam, bHasRider, bIsBaby, BabyAge, bIsWakingTame, BabyGestationProgress
+fn ArkServer.creature_owner(srv: ArkServer, i: u64, s: ServerNeeds, clock: f64) -> BodyOwner {
+    let (k, mode) = (srv.gameplay.tame[i].body, srv.actors.mode[i])
+    let owned = srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.targeting_team[i] >= FIRST_OWNED_TEAM
+    let baby = srv.gameplay.is_baby[i] != 0u8
+    let under = mode != MODE_NONE && srv.is_under_water(i)
+    srv.with_buffs(i, BodyOwner {
+        mode, owned, ridden: srv.gameplay.rider_actor_idx[i] >= 0i32, runs: pace_scene(srv.actors, srv.gameplay, i).runs, moves: is_under_way(srv.actors, i), under, watered: under,
+        awake: srv.gameplay.unconscious[i] == 0u8, baby, age: if baby { srv.gameplay.baby_age[i] } else { 1.0f32 }, waking: is_waking_tame(srv.gameplay, i), lives_as_tame: k.lives_as_tame,
+        carrying: owned && !baby && srv.gestation_progress(i) > 0.0f32, water_dino: k.water_dino, amphibious: k.amphibious, hunts_both: k.hunts_both, lands_on_water: srv.gameplay.tame[i].lands_on_water,
+        robot: k.robot, can_be_torpid: k.can_be_torpid, since_swam: clock - srv.gameplay.body_times[i].swam, ..BodyOwner.plain(true)
+    }, s)
+}
+
+/// Whether it runs: asked to, moving, and neither spent, hurt nor loaded down.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580) Encumbered, Winded, Injured
+@budget(max_heap_allocs: 0)
+fn Body.can_run(b: Body) -> bool { !b.is(.Winded) && !b.is(.Injured) && !b.is(.Loaded) }
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsMoving (0x004df060) speed over 1
+@budget(max_heap_allocs: 0)
+fn is_under_way(actors: WorldActor.SoA, i: u64) -> bool {
+    let (x, y, z) = (actors.vx[i], actors.vy[i], actors.vz[i])
+    x * x + y * y + z * z > 1.0f32
+}
+
+/// An awake wild creature only heals, sheds torpor and breathes.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740)
+@budget(max_heap_allocs: 0)
+fn Body.live_wild(mut b: Body, r: BodyRules, w: BodyOwner, dt: f32, clock: f64, roll: f32) {
+    if b.most[0u64] > b.now[0u64] { b.recover(r, w, 0u64, dt, clock, roll) }
+    if b.now[2u64] > 0.0f32 { b.recover(r, w, 2u64, dt, clock, roll) }
+    if r.breathes || r.only_gains_air { b.breathe(r, w, dt, clock, roll) }
+}
+
+/// Creature `i` lives on for `secs`, 0 between its turns, and its pace follows. `true` when it woke up.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740), UPrimalCharacterStatusComponent::TickStatus (0x00562300), GetMovementSpeedModifier (0x0057ac90)
+priv fn ArkServer.creature_lives(mut srv: ArkServer, i: u64, secs: f32, clock: f64, s: ServerNeeds, someone_plays: bool) -> bool needs { std.sys.Fs } {
+    note_changes(srv.actors, mut srv.gameplay, i, clock)
+    let whole = runs_status(srv.actors, srv.gameplay, i)
+    if !whole && srv.actors.mode[i] != MODE_SWIMMING && srv.actors.health[i] >= srv.actors.max_health[i] && srv.gameplay.torpor[i] <= 0.0f32 && srv.gameplay.oxygen[i] >= srv.gameplay.max_oxygen[i] {
+        srv.gameplay.body_speed[i] = 1.0f32
+        return false
+    }
+    let r = srv.creature_rules(i)
+    if whole {
+        r = r.tamed()
+        if secs > 0.0f32 { srv.bear_load(i, r) }
+    }
+    let w = srv.creature_owner(i, s, clock)
+    let b = body_in_row(srv.actors, srv.gameplay, i, r, w)
+    w.runs = w.runs && b.can_run()
+    let woke = false
+    if secs > 0.0f32 && !srv.gameplay.tame[i].body.untouched_by_time {
+        let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(668265263u32) ^ i.to_u32())
+        let tamed = srv.gameplay.is_tamed[i] != 0u8
+        b.until_relief = if tamed { std.f32.max(srv.gameplay.poop_in[i], 0.0f32) } else { 0.0f32 }
+        if whole { b.live(r, w, secs, clock, roll) } else { b.live_wild(r, w, secs, clock, roll) }
+        // At nothing it is about to leave something behind (`step_laying`).
+        if tamed { srv.gameplay.poop_in[i] = if b.relieved > 0u32 { 0.0f32 } else { b.until_relief } }
+        woke = keep_body(mut srv.actors, mut srv.gameplay, i, b)
+        if srv.gameplay.is_dead[i] != 0u8 { return false }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) XP_GENERIC, four times over; a baby earns nothing
+        if b.learned > 0.0f32 && tamed && srv.gameplay.is_baby[i] == 0u8 && someone_plays {
+            let g = srv.growth_rules(i)
+            if !g.never { srv.gameplay.xp[i] = srv.gameplay.xp[i] + b.learned * g.any * g.generic * 4.0f32 * srv.multipliers.xp_mult }
+        }
+    }
+    if whole { srv.actors.exhausted[i] = if b.is(.Winded) { 1u8 } else { 0u8 } }
+    w.runs = w.runs && b.can_run()
+    let own = srv.gameplay.speed_mult[i]
+    srv.gameplay.body_speed[i] = if own > 0.0f32 { b.pace(r, w) / own } else { 1.0f32 }
+    woke
+}
+
+/// Every body in the world lives on for this tick, and clients are told of it when their time has come. Counts who woke up.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Tick UpdateStatusComponent, UPrimalCharacterStatusComponent::TickStatus (0x00562300)
+pub fn ArkServer.step_bodies(mut srv: ArkServer, dt: f32) -> u32 needs { std.sys.Fs } {
+    if !(dt > 0.0f32) || !std.f32.is_finite(dt) { return 0u32 }
+    let (clock, s) = (srv.world_time_secs(), srv.server_needs(true))
+    let someone_plays = !srv.played_survivors().is_empty()
+    let woke = 0u32
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
+    for i in 0..n {
+        share_outside_change(srv.actors, mut srv.gameplay, i)
+        if srv.gameplay.is_dead[i] != 0u8 || srv.actors.health[i] <= 0.0f32 || srv.gameplay.stasis[i] != 0u8 { continue }
+        if srv.actors.kind[i] == KIND_PLAYER {
+            // A survivor nobody is playing neither starves nor heals.
+            // @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0)
+            let .Some(pi) = srv.peer_of(i) else { continue }
+            srv.survivor_lives(pi, i, dt)
+            if srv.gameplay.is_dead[i] == 0u8 { share_when_due(srv.actors, mut srv.gameplay, i, dt) }
+            continue
+        }
+        let secs = status_seconds(srv.actors, mut srv.gameplay, i, dt)
+        if srv.creature_lives(i, secs, clock, s, someone_plays) {
+            woke += 1u32
+            wake_up(mut srv.gameplay, i)
+        }
+        if srv.gameplay.is_dead[i] == 0u8 { share_when_due(srv.actors, mut srv.gameplay, i, secs) }
+    }
+    woke
+}
+
+/// What a creature does on waking. Waking up wild loses the whole tame.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped
+@budget(max_heap_allocs: 0)
+priv fn wake_up(mut gp: ActorGameplay.SoA, i: u64) {
+    gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
+    gp.ai_state_timer[i] = 1.5f32
+    if gp.is_tamed[i] != 0u8 { return }
+    gp.taming_affinity[i] = 0.0f32
+    gp.taming_team_id[i] = 0i32
+    gp.tame_ineffectiveness[i] = 0.0f32
+    gp.taming_effectiveness[i] = 1.0f32
+}
+
+/// Weighs a creature again, with whoever is on its back or drags behind it, and sets what its bag holds: as much as its own weight stat, a baby less by its age.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) Weight, UpdateInventoryWeight (0x0056cdf0) bIsBaby, BabyAge, MinInventoryWeight
+fn ArkServer.bear_load(mut srv: ArkServer, i: u64, r: BodyRules) {
+    srv.weigh(i)
+    if i >= srv.inventories.len() { return }
+    let grown = if srv.gameplay.is_baby[i] != 0u8 { srv.gameplay.baby_age[i] } else { 1.0f32 }
+    let room = std.f32.max(srv.gameplay.max_weight[i] * grown, r.least_bag)
+    if srv.inventories[i].max_weight != room { srv.inventories[i].max_weight = room }
+}
+
+/// Whether a creature is under water: asleep, with more of its body in it than its class says; awake, whenever it swims,
+/// at any depth, but for one whose class lets it rest on the water.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870) WaterSubmergedDepthThreshold asleep, SubmergedWaterMovementMode and bWaterVolume awake, bCanIgnoreWater; UPrimalCharacterStatusComponent::TickStatus (0x00562300) bCanLandOnWater
+priv fn ArkServer.is_under_water(srv: ArkServer, i: u64) -> bool {
+    if srv.gameplay.tame[i].ignores_water || srv.gameplay.tame[i].lands_on_water { return false }
+    if srv.gameplay.unconscious[i] == 0u8 { return srv.actors.mode[i] == MODE_SWIMMING }
+    srv.immersion(i) > srv.gameplay.ai[i].water_submerged_depth
+}

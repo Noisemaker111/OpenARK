@@ -3,43 +3,17 @@
 /// @derived UPrimalInventoryComponent::ServerSplitItemStack, AShooterCharacter::TryMultiUse (ShooterGameServer.pdb)
 namespace blood_ark_client
 
-/// Stock `FClassNetCache` max index and RPC index for `UPrimalInventoryComponent::ServerSplitItemStack`.
-/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache PrimalInventoryComponent (max=16, idx=12)
-pub const INV_CLASS_NET_CACHE_MAX_INDEX: u32 = 16u32
-pub const RPC_INV_SERVER_SPLIT_ITEM_STACK: u32 = 12u32
-
 /// Stock `AShooterCharacter::TryMultiUse` indices for Tribe invite & accept + `ClientNotifyTribeRequest`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0), ClientNotifyTribeRequest (idx=145)
 pub const MULTI_USE_TRIBE_INVITE: i32 = 800i32
 pub const MULTI_USE_TRIBE_ACCEPT: i32 = 802i32
-pub const RPC_CHAR_CLIENT_NOTIFY_TRIBE_REQUEST: u32 = 145u32
 
 /// Encodes wire-exact Client -> Server `UPrimalInventoryComponent::ServerSplitItemStack` (RPC 12)
 /// targeting `inv_guid` on `CLIENT_CH_SHOOTER_CHARACTER`. `amount == 0` splits the stack in half;
 /// `amount == 1` splits one item off the stack.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack (0x0136cf70)
 pub fn build_split_item_stack_rpc_bunch(inv_guid: u32, item_id1: u32, item_id2: u32, amount: i32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(true)
-    params.write_u32(item_id1)
-    params.write_u32(item_id2)
-    params.write_bit(true)
-    params.write_i32(amount)
-
-    let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(RPC_INV_SERVER_SPLIT_ITEM_STACK, INV_CLASS_NET_CACHE_MAX_INDEX)
-    rpc.write_int_packed(params.num_bits.to_u32())
-    rpc.write_bits(params.buf.view_of(), params.num_bits)
-
-    let body = ClientBitWriter.new()
-    body.write_bit(false) // bHasRepLayout = false (RPC)
-    body.write_bit(false) // bIsActor = false (subobject PrimalInventoryComponent)
-    body.write_int_packed(inv_guid)
-    body.write_bit(true)  // bStablyNamed = true
-    body.write_bit(false) // bNotDeleted = false
-    body.write_int_packed(rpc.num_bits.to_u32())
-    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
-    body
+    wire_send_part(inv_guid, "UPrimalInventoryComponent", "ServerSplitItemStack", [wire_pair(item_id1, item_id2), wire_whole(amount)])
 }
 
 /// Sends `UPrimalInventoryComponent::ServerSplitItemStack` (RPC 12) on `CLIENT_CH_SHOOTER_CHARACTER`.
@@ -168,7 +142,7 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
             brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
             color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
             child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
-            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
             is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: "X", hint_text: "", font: move fnt,
@@ -210,7 +184,7 @@ pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hi
             brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
             color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
             child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
-            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
             is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: "! TAKING DAMAGE !", hint_text: "", font: move fnt,
@@ -275,14 +249,13 @@ test "build_split_item_stack_rpc_bunch encodes ServerSplitItemStack RPC 12 and C
     let ok = try {
         assert !r.read_bit(buf)? // bHasRepLayout=false
         assert !r.read_bit(buf)? // bIsActor=false (subobject)
-        assert r.read_int_packed(buf)? == 55u32
-        assert r.read_bit(buf)?  // bStablyNamed=true
-        assert !r.read_bit(buf)? // bNotDeleted=false
+        // Only a server says more of a part than its number.
+        assert r.read_u32(buf)? == 55u32
         let rpc_bits = r.read_int_packed(buf)?.to_u64()
         let rpc_bytes = r.read_bits(buf, rpc_bits)?
         let rr = ClientBitReader.new(rpc_bits)
         let rbuf = rpc_bytes.view_of()
-        assert rr.read_int_wrapped(rbuf, INV_CLASS_NET_CACHE_MAX_INDEX)? == RPC_INV_SERVER_SPLIT_ITEM_STACK
+        assert rr.read_int_wrapped(rbuf, 16u32)? == 12u32
         true
     } catch { ClientNetError { .. } => false }
     assert ok

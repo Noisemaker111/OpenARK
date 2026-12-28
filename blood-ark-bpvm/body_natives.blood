@@ -7,6 +7,7 @@ pub struct AskedOfServer {
     pub what: str
     pub who: ObjectId
     pub amount: i32 = 0i32
+    pub item: Option<ObjectId> = .None
 }
 
 fn has_body_thunk(lower_name: str) -> bool {
@@ -42,7 +43,7 @@ priv fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str
 
 /// The class's scripts hear of a button first.
 /// @derived ShooterGameServer.pdb APawn::InterceptInputEvent (0x02a09860)
-priv fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
+fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
     let _ = host.raise(who, "InterceptInputEvent", [.Str(button.clone())])
 }
 
@@ -107,7 +108,7 @@ priv fn ArkNativeHost.stick_to(mut host: ArkNativeHost, who: ObjectId, other: Ob
 
 /// The six colours a creature wears, by region.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter ColorSetIndices
-priv fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
+fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
     let out: Vec<u8> = []
     let held = host.dino_colors.lookup(who.id) ?? []
     for i in 0..6u64 { out.push(if i < held.len() { held[i] } else { 0u8 }) }
@@ -297,7 +298,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             .None
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::ClearControlInputVector (0x0054e0a0)
-        "clearcontrolinputvector" => { host.keep(id, "ControlInputVector", .Vector(Vec3.zero())); host.keep(id, "LastControlInputVector", .Vector(Vec3.zero())); .None }
+        "clearcontrolinputvector" => { let _ = host.take_push(id); host.keep(id, "LastControlInputVector", .Vector(Vec3.zero())); .None }
         // --- Deep water ---
         // @derived ShooterGameServer.pdb APrimalCharacter::SetPauseWaterPressureAcclimation (0x00555600)
         "setpausewaterpressureacclimation" => { if host.is_server { host.keep(id, "bPauseWaterPressureAcclimation", first) }; .None }
@@ -371,7 +372,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
                 stat, stops_at: stat_index_of(arg_at(args, 9)), left: amount, amount, speed: arg_at(args, 2).as_f32(),
                 goes_on_unchanged: arg_at(args, 3).as_bool(), sets: arg_at(args, 8).as_bool(), sets_additional: arg_at(args, 4).as_bool(),
                 description: arg_at(args, 5).as_i32(), from,
-            }, arg_at(args, 6).as_bool(), arg_at(args, 7).as_f32())
+            }, arg_at(args, 6).as_bool(), arg_at(args, 7).as_f32(), host.sorts_changes(id))
             host.status_extras.insert(id.id, move extras)
             .None
         }
@@ -403,7 +404,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "setwalkablefloorz" => {
             let z = clamp_f32_safe(first.as_f32(), 0.0f32, 1.0f32)
             host.keep(id, "WalkableFloorZ", .Float(z))
-            host.keep(id, "WalkableFloorAngle", .Float(std.f32.acos(z) * 57.295_776f32))
+            host.keep(id, "WalkableFloorAngle", .Float(single_acos(z) * 57.295_776f32))
             .None
         }
         "k2_getwalkablefloorz" => .Some(.Float(host.held_num(id, "WalkableFloorZ")))

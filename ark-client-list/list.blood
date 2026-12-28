@@ -96,24 +96,21 @@ pub fn list_functions(functions: Vec<ark_server_list.StockFunction>, g: Graph, t
     out
 }
 
-/// The calls that cross the wire and the values the server keeps in step, from their registrations.
-pub fn list_wire(facts: ark_server_list.FileFacts, functions: Vec<ark_server_list.StockFunction>) -> Vec<Entry> {
+/// The calls that cross the wire and the values the server keeps in step, as ARK's own registration makes them: the lines of
+/// `wire.tsv`, which `client-answers/wire_tables.py` writes.
+pub fn list_wire(lines: Vec<str>) -> Vec<Entry> {
     let out = Vec.new<Entry>()
-    let empty: Set<str> = Set.new()
-    for i in 0..facts.empty.len() { let _ = empty.insert(facts.empty[i].clone()) }
-    for i in 0..facts.calls.len() {
-        let c = facts.calls[i]
-        if (c.flags & ark_server_list.FUNC_NET) == 0u32 { continue }
-        let key = "${c.owner}::${c.name}"
-        let sends = (c.flags & ark_server_list.FUNC_NET_SERVER) != 0u32
-        let why = left_out_reason(key, c.owner)
-        if why.is_empty() && !sends && empty.contains(key) { why = "the client's function for it does nothing" }
-        out.push(Entry { family: if sends { "call it sends" } else { "call it answers" }, key: move key, left_out: move why, leads: 1u64 })
+    for line in lines {
+        let c = line.split("\t")
+        if c.len() < 2u64 { continue }
+        out.push(Entry { family: c[0].clone(), key: c[1].clone(), left_out: left_out_reason(c[1], c[1].split("::")[0]), leads: 1u64 })
     }
-    for i in 0..facts.values.len() {
-        let v = facts.values[i]
-        out.push(Entry { family: "value it takes in", key: "${v.owner}::${v.name}", left_out: left_out_reason(v.name, v.owner), leads: 1u64 })
-    }
+    out
+}
+
+/// What the client shows when a value changes.
+pub fn list_shown(functions: Vec<ark_server_list.StockFunction>) -> Vec<Entry> {
+    let out = Vec.new<Entry>()
     for i in 0..functions.len() {
         if functions[i].short().starts_with("OnRep_") && !is_plumbing(functions[i]) { out.push(Entry { family: "change it shows", key: functions[i].name.clone(), left_out: "", leads: 1u64 }) }
     }

@@ -1,0 +1,603 @@
+/// The animations a body plays on the server, as its scripts see them: a montage starts, runs while the server keeps the body's
+/// pose moving, tells the body of every mark in it as it passes, and ends. A dedicated server moves no pose by itself: only a play
+/// that asks for it does, for twice as long as the play lasts.
+namespace blood_ark_bpvm
+
+/// A montage under way. No montage of the game names a slot group, so each new one ends all others of its body.
+/// @derived ShooterGameServer.pdb FAnimMontageInstance Montage, Position, Weight, DesiredWeight, BlendTime, BlendOutTimeOverride, PlayRate, bPlaying, bPauseOnFinish, bInterrupted
+pub struct MontagePlay {
+    pub montage: ObjectId
+    pub position: f32
+    pub rate: f32
+    pub weight: f32
+    was_weight: f32
+    pub wanted: f32
+    blend: f32
+    blend_out: f32
+    pub playing: bool
+    holds_at_end: bool
+    interrupted: bool
+}
+
+/// A mark in an animation that lasts a while, and the animation it is in.
+struct AnimMark { mark: Value, animation: ObjectId }
+
+/// Somebody whose animations the server knows of.
+pub struct AnimatedBody {
+    pub who: ObjectId
+    pub mesh: ObjectId
+    /// Until when its pose moves (`MeshStopForceUpdatingAtTime`).
+    pub moves_until: f64
+    pub plays: Vec<MontagePlay>
+    inside: Vec<AnimMark>
+}
+
+/// A play or a stop everyone who sees the body is told of.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ClientPlayAnimation, APrimalCharacter::ClientStopAnimation
+pub struct ShownPlay {
+    pub who: ObjectId
+    pub montage: str
+    pub stops: bool
+    pub rate: f32
+    pub section: str
+    pub to_owner: bool
+    pub moves_pose: bool
+    pub blend_out: f32
+}
+
+/// How an animation is to be played.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) parameters
+pub struct PlayWish {
+    pub rate: f32
+    pub section: str
+    pub shown: bool
+    pub to_owner: bool
+    pub moves_mesh: bool
+    pub moves_pose: bool
+    pub blend_in: f32
+    pub blend_out: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::execPlayAnimEx default parameters
+pub fn PlayWish.plain() -> PlayWish { PlayWish { rate: 1.0f32, section: "None", shown: false, to_owner: false, moves_mesh: false, moves_pose: false, blend_in: 0.0f32, blend_out: 0.0f32 } }
+
+// --- What a montage's file says ---
+
+/// @derived ShooterGameServer.pdb UAnimSequenceBase::UAnimSequenceBase RateScale
+fn ArkNativeHost.own_rate(host: ArkNativeHost, animation: ObjectId) -> f32 { match host.held(animation, "RateScale") { .Float(r) => r, _ => 1.0f32 } }
+
+/// @derived ShooterGameServer.pdb UAnimMontage::UAnimMontage BlendInTime, BlendOutTime
+fn ArkNativeHost.own_blend(host: ArkNativeHost, montage: ObjectId, field: str) -> f32 { match host.held(montage, field) { .Float(r) => r, _ => 0.25f32 } }
+
+priv fn rows_of(v: Value) -> Vec<Value> { match v { .Array(items) => items.clone(), _ => [] } }
+
+/// Where each part of a montage starts and ends, and which comes after it.
+struct MontagePart { name: str, starts: f32, ends: f32, next: Option<u64> }
+
+/// @derived ShooterGameServer.pdb UAnimMontage::GetSectionLength, FAnimMontageInstance::RefreshNextPrevSections
+fn ArkNativeHost.montage_parts(host: ArkNativeHost, montage: ObjectId) -> Vec<MontagePart> {
+    let rows = rows_of(host.held(montage, "CompositeSections"))
+    let out = Vec.new<MontagePart>()
+    for i in 0..rows.len() {
+        let ends = if i + 1u64 < rows.len() { rows[i + 1u64].get_struct_field("StartTime").as_f32() } else { host.held_num(montage, "SequenceLength") }
+        let after = rows[i].get_struct_field("NextSectionName").as_str_value()
+        let next: Option<u64> = for k in 0..rows.len() { if eq_ignore_ascii_case(rows[k].get_struct_field("SectionName").as_str_value(), after) { break .Some(k) } } else { .None }
+        out.push(MontagePart { name: rows[i].get_struct_field("SectionName").as_str_value(), starts: rows[i].get_struct_field("StartTime").as_f32(), ends, next })
+    }
+    out
+}
+
+/// A montage that names one slot twice is never played.
+/// @derived ShooterGameServer.pdb UAnimMontage::HasValidSlotSetup
+priv fn ArkNativeHost.slots_differ(host: ArkNativeHost, montage: ObjectId) -> bool {
+    let seen = Set.new<str>()
+    let tracks = rows_of(host.held(montage, "SlotAnimTracks"))
+    for i in 0..tracks.len() { if !seen.insert(ascii_lower(tracks[i].get_struct_field("SlotName").as_str_value())) { return false } }
+    true
+}
+
+/// Which marks lie between two moments of an animation played forwards, or backwards.
+/// @derived ShooterGameServer.pdb UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions, UAnimInstance::AddAnimNotifies
+priv fn ArkNativeHost.marks_between(host: ArkNativeHost, animation: ObjectId, was: f32, now: f32, weight: f32, mut out: Vec<AnimMark>) {
+    if was == now { return }
+    let rows = rows_of(host.held(animation, "Notifies"))
+    for i in 0..rows.len() {
+        let m = rows[i]
+        let starts = m.get_struct_field("TriggerTimeOffset").as_f32() + m.get_struct_field("DisplayTime").as_f32()
+        let ends = starts + m.get_struct_field("Duration").as_f32() + m.get_struct_field("EndTriggerTimeOffset").as_f32()
+        let met = if was <= now { starts <= now && was < ends } else { starts < was && now <= ends }
+        if !met || m.get_struct_field("TriggerWeightThreshold").as_f32() > weight { continue }
+        out.push(AnimMark { mark: m.clone(), animation })
+    }
+}
+
+/// The marks of the animations a montage is made of, for the stretch it just played.
+/// @derived ShooterGameServer.pdb FAnimSegment::GetAnimNotifiesFromTrackPositions, FAnimSegment::ConvertTrackPosToAnimPos
+priv fn ArkNativeHost.marks_of_parts(host: ArkNativeHost, montage: ObjectId, was: f32, now: f32, weight: f32, mut out: Vec<AnimMark>) {
+    let tracks = rows_of(host.held(montage, "SlotAnimTracks"))
+    for t in 0..tracks.len() {
+        let parts = rows_of(tracks[t].get_struct_field("AnimTrack").get_struct_field("AnimSegments"))
+        for p in 0..parts.len() {
+            let .Some(animation) = parts[p].get_struct_field("AnimReference").as_object() else { continue }
+            if !host.is_a(animation, "AnimSequence") { continue }
+            let (at, first, last) = (parts[p].get_struct_field("StartPos").as_f32(), parts[p].get_struct_field("AnimStartTime").as_f32(), parts[p].get_struct_field("AnimEndTime").as_f32())
+            let loops = parts[p].get_struct_field("LoopingCount").as_i32()
+            let rate = host.own_rate(animation) * parts[p].get_struct_field("AnimPlayRate").as_f32()
+            if std.f32.abs(rate) < 1e-8f32 { rate = 1.0f32 }
+            let ends = (last - first) * loops.to_f32() / rate + at
+            let forward = was <= now
+            let (low, high) = if forward { (was, now) } else { (now, was) }
+            if low >= ends || at >= high { continue }
+            let from = if forward { std.f32.max(was, at) } else { std.f32.min(was, ends) }
+            let span = last - first
+            let into = (from - at) * rate
+            while span > 0.0f32 && into > span { into = into - span }
+            let place = first + into
+            let left = std.f32.abs(now - was)
+            let goal = if forward { last } else { first }
+            for _ in 0i32..(if loops > 1i32 { loops } else { 1i32 }) {
+                let until = (goal - place) / std.f32.abs(rate)
+                if left < std.f32.abs(until) { host.marks_between(animation, place, place + (if forward { left } else { 0.0f32 - left }) * rate, weight, mut out); break }
+                host.marks_between(animation, place, goal, weight, mut out)
+                left = left - std.f32.abs(until)
+                place = if forward { first } else { last }
+            }
+        }
+    }
+}
+
+// --- Bodies ---
+
+/// The `AnimScriptInstance` of a character, or of a skeletal mesh.
+/// @derived ShooterGameServer.pdb ACharacter Mesh (0x508), USkeletalMeshComponent AnimScriptInstance (0x9b0)
+fn ArkNativeHost.animation_of(host: ArkNativeHost, who: ObjectId) -> Option<ObjectId> {
+    let mesh = if host.is_a(who, "SkeletalMeshComponent") { Option.Some(who) } else { host.object_prop(who, "Mesh") }
+    let .Some(m) = mesh else { return .None }
+    host.object_prop(m, "AnimScriptInstance")
+}
+
+/// Gives a character its mesh and the object of its animation blueprint. `mesh_values` is what its class says of the mesh.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::InitAnim, UAnimInstance::InitializeAnimation
+/// @runs UAnimInstance::BlueprintInitializeAnimation
+pub fn ArkNativeHost.give_animated_body(mut host: ArkNativeHost, who: ObjectId, class: str, mesh_values: Vec<(str, Value)>) {
+    if host.object_prop(who, "Mesh") is .Some(_) { return }
+    let mesh = host.memory.spawn_object("CharacterMesh0", "SkeletalMeshComponent")
+    host.owners.insert(mesh.id, who)
+    for k in 0..mesh_values.len() { host.keep(mesh, mesh_values[k].0, mesh_values[k].1.clone()) }
+    host.keep(who, "Mesh", .Object(.Some(mesh)))
+    if class.is_empty() { return }
+    let anim = host.memory.spawn_object("AnimInstance_${who.id}", class)
+    host.owners.insert(anim.id, mesh)
+    host.keep(mesh, "AnimScriptInstance", .Object(.Some(anim)))
+    host.animated.insert(anim.id, AnimatedBody { who, mesh, moves_until: -1000.0, plays: [], inside: [] })
+    let _ = host.raise(anim, "BlueprintInitializeAnimation", [])
+    host.move_pose(anim, 0.0f32)
+}
+
+/// Lets go of a character's mesh and animation as it leaves the world.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::OnUnregister
+pub fn ArkNativeHost.drop_animated_body(mut host: ArkNativeHost, who: ObjectId) {
+    let .Some(mesh) = host.object_prop(who, "Mesh") else { return }
+    if host.object_prop(mesh, "AnimScriptInstance") is .Some(anim) { if host.animated.remove(anim.id) is .Some(_) { host.destroy_actor(anim); host.destroy_actor(mesh) } }
+}
+
+/// The last play of `montage` that nothing has ended, or the last of any.
+/// @derived ShooterGameServer.pdb UAnimInstance ActiveMontagesMap, UAnimInstance::GetCurrentActiveMontage
+priv fn AnimatedBody.live(b: AnimatedBody, montage: Option<ObjectId>) -> Option<u64> {
+    for k in 0..b.plays.len() {
+        let i = b.plays.len() - 1u64 - k
+        if b.plays[i].wanted != 0.0f32 && (montage is .None || montage == .Some(b.plays[i].montage)) { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb FAnimMontageInstance::Stop
+fn ArkNativeHost.end_play(mut host: ArkNativeHost, anim: ObjectId, at: u64, blend: f32, interrupts: bool) {
+    let .Some(b) = host.animated.remove(anim.id) else { return }
+    if at >= b.plays.len() { host.animated.insert(anim.id, move b); return }
+    let p = b.plays[at]
+    if interrupts { p.interrupted = true }
+    let told = p.wanted != 0.0f32
+    if told {
+        p.wanted = 0.0f32
+        p.blend = blend
+        if blend == 0.0f32 { p.playing = false }
+    } else if blend < p.blend { p.blend = blend }
+    let (montage, cut) = (p.montage, p.interrupted)
+    b.plays[at] = p
+    host.animated.insert(anim.id, move b)
+    if told { host.fire_delegate(anim, "OnMontageBlendingOut", [.Object(.Some(montage)), .Bool(cut)]) }
+}
+
+/// Ends `montage`, or whatever plays.
+/// @derived ShooterGameServer.pdb UAnimInstance::Montage_Stop
+fn ArkNativeHost.stop_montage(mut host: ArkNativeHost, anim: ObjectId, montage: Option<ObjectId>, blend: f32) {
+    let due: Vec<u64> = []
+    if host.animated.get_view(anim.id) is .Some(b) {
+        if montage is .Some(_) { if b.live(montage) is .Some(i) { due.push(i) } }
+        else { for i in 0..b.plays.len() { if b.plays[i].wanted != 0.0f32 { due.push(i) } } }
+    }
+    for k in 0..due.len() { host.end_play(anim, due[k], blend, true) }
+}
+
+/// Starts a montage on an animation blueprint. How long it lasts at this rate; nothing when it cannot be played.
+/// @derived ShooterGameServer.pdb UAnimInstance::Montage_Play_WithBlending
+fn ArkNativeHost.start_montage(mut host: ArkNativeHost, anim: ObjectId, montage: ObjectId, blend_in: f32, blend_out: f32, rate: f32, holds_at_end: bool) -> f32 {
+    let lasts = host.held_num(montage, "SequenceLength")
+    if lasts <= 0.0f32 || !host.animated.contains(anim.id) || !host.slots_differ(montage) { return 0.0f32 }
+    host.stop_montage(anim, .None, blend_in)
+    let .Some(b) = host.animated.remove(anim.id) else { return 0.0f32 }
+    b.plays.push(MontagePlay { montage, position: 0.0f32, rate, weight: 0.0f32, was_weight: 0.0f32, wanted: 1.0f32, blend: blend_in, blend_out, playing: true, holds_at_end, interrupted: false })
+    host.animated.insert(anim.id, move b)
+    // The marks of what it is made of are read from their own files before it moves.
+    let tracks = rows_of(host.held(montage, "SlotAnimTracks"))
+    for t in 0..tracks.len() {
+        let parts = rows_of(tracks[t].get_struct_field("AnimTrack").get_struct_field("AnimSegments"))
+        for p in 0..parts.len() { if parts[p].get_struct_field("AnimReference").as_object() is .Some(a) { if host.memory.asset_paths.lookup(a.id) is .Some(path) && host.held(a, "SequenceLength") is .None && !host.unread_animations.contains(path) { host.unread_animations.push(path) } } }
+    }
+    lasts / host.own_rate(montage) / rate
+}
+
+/// Whether a montage plays, with more than `from_end` seconds to go.
+/// @derived ShooterGameServer.pdb UAnimInstance::Montage_IsPlaying
+fn ArkNativeHost.montage_plays(host: ArkNativeHost, anim: ObjectId, montage: Option<ObjectId>, from_end: f32) -> bool {
+    let .Some(b) = host.animated.get_view(anim.id) else { return false }
+    if montage is .None {
+        for i in 0..b.plays.len() { if b.plays[i].wanted != 0.0f32 && b.plays[i].playing { return true } }
+        return false
+    }
+    let .Some(i) = b.live(montage) else { return false }
+    let p = b.plays[i]
+    p.playing && (from_end == 0.0f32 || from_end < (host.held_num(p.montage, "SequenceLength") - p.position) / (p.rate * host.own_rate(p.montage)))
+}
+
+/// Plays a montage on a character, unless its class says otherwise. How long it lasts.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimMontage (0x004d94a0), APrimalCharacter::StartForceSkelUpdate (0x004f88e0)
+/// @runs APrimalCharacter::BPOnAnimPlayedNotify APrimalCharacter::AllowPlayMontage UAnimInstance::BlueprintPlayAnimationEvent
+fn ArkNativeHost.play_on(mut host: ArkNativeHost, who: ObjectId, montage: Option<ObjectId>, wish: PlayWish) -> f32 {
+    let .Some(m) = montage else { return 0.0f32 }
+    let .Some(anim) = host.animation_of(who) else { return 0.0f32 }
+    let mesh = host.object_prop(who, "Mesh") ?? who
+    let dies = host.object_prop(who, "DeathAnim") == montage
+    if host.pending_kill.contains(who.id) || (!dies && host.held_flag(who, "bIsDead")) { return 0.0f32 }
+    let _ = host.raise_if(who, "bUseBPOnAnimPlayedNotify", "BPOnAnimPlayedNotify", [.Object(montage), .Float(wish.rate), .Name(wish.section.clone()), .Bool(false), .Bool(false), .Bool(wish.moves_mesh), .Bool(wish.moves_pose)])
+    if host.raise_if(who, "bUseBPAllowPlayMontage", "AllowPlayMontage", [.Object(montage)]) is .Some(may) && !may.as_bool() { return 0.0f32 }
+    let lasts = 0.0f32
+    if !host.held_flag(mesh, "bNeverTickOnDediServer") {
+        if host.is_a(who, "ShooterCharacter") {
+            if host.raise_whole(anim, "BlueprintPlayAnimationEvent", [.Object(montage), .Float(wish.rate), .Float(0.0f32)]) is .Some(said) { lasts = (said.out_params.lookup("playedAnimLength") ?? .Float(0.0f32)).as_f32() }
+        } else {
+            let holds = dies || host.held_flag(m, "bAnimPauseOnFinish")
+            let own = wish.blend_in < 0.001f32 && wish.blend_out < 0.001f32
+            let (inn, out) = if own { (host.own_blend(m, "BlendInTime"), host.own_blend(m, "BlendOutTime")) } else { (wish.blend_in, wish.blend_out) }
+            lasts = host.start_montage(anim, m, inn, out, wish.rate, holds)
+        }
+    }
+    let unseen = host.held_flag(m, "bClientPlayWhenNotRendered")
+    if wish.moves_mesh || host.held_flag(m, "bForceTickPoseAndServerUpdateMesh") || wish.moves_pose || unseen {
+        if host.animated.remove(anim.id) is .Some(b) {
+            b.moves_until = std.f64.max(b.moves_until, host.world_time + (lasts * 2.0f32).to_f64())
+            host.animated.insert(anim.id, move b)
+        }
+    }
+    let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
+    if std.f32.abs(1.0f32 - quick) >= 1e-8f32 { lasts * (1.0f32 / quick) } else { lasts }
+}
+
+/// Plays a montage on a character, shown to everyone when asked.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80)
+pub fn ArkNativeHost.play_anim_ex(mut host: ArkNativeHost, who: ObjectId, montage: Option<ObjectId>, wish: PlayWish) -> f32 {
+    let .Some(m) = montage else { return 0.0f32 }
+    if wish.shown && host.memory.asset_paths.lookup(m.id) is .Some(path) {
+        host.plays_shown.push(ShownPlay { who, montage: path, stops: false, rate: wish.rate, section: wish.section.clone(), to_owner: wish.to_owner, moves_pose: wish.moves_mesh, blend_out: 0.0f32 })
+    }
+    host.play_on(who, montage, wish)
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::StopAnimEx
+fn ArkNativeHost.stop_anim_ex(mut host: ArkNativeHost, who: ObjectId, montage: Option<ObjectId>, shown: bool, to_owner: bool, blend: f32) {
+    let .Some(m) = montage else { return }
+    if shown && host.memory.asset_paths.lookup(m.id) is .Some(path) {
+        host.plays_shown.push(ShownPlay { who, montage: path, stops: true, rate: 1.0f32, section: "None", to_owner, moves_pose: false, blend_out: blend })
+    }
+    let .Some(anim) = host.animation_of(who) else { return }
+    if !host.montage_plays(anim, montage, 0.0f32) { return }
+    host.stop_montage(anim, montage, if blend <= 0.0f32 { host.own_blend(m, "BlendOutTime") } else { blend })
+}
+
+// --- A pose moves on ---
+
+/// @derived ShooterGameServer.pdb FAnimationRuntime::TickBlendWeight
+fn MontagePlay.blend_on(mut p: MontagePlay, dt: f32) {
+    p.was_weight = p.weight
+    if p.wanted == p.weight { return }
+    if p.blend == 0.0f32 { p.weight = p.wanted; return }
+    let step = (p.wanted - p.weight) / p.blend
+    let now = p.weight + step * dt
+    p.weight = if step > 0.0f32 { if now < 0.0f32 { 0.0f32 } else { std.f32.min(now, p.wanted) } } else { if now < p.wanted { p.wanted } else { std.f32.min(now, 1.0f32) } }
+    p.blend = p.blend - dt
+}
+
+/// Moves one play on and gathers the marks it passes. Whether it is over.
+/// @derived ShooterGameServer.pdb FAnimMontageInstance::Advance, FAnimMontageInstance::HandleEvents, FAnimMontageInstance::Terminate
+priv fn ArkNativeHost.play_on_by(mut host: ArkNativeHost, anim: ObjectId, at: u64, dt: f32, mut passed: Vec<AnimMark>) -> bool {
+    let .Some(view) = host.animated.get_view(anim.id) else { return false }
+    let montage = view.plays[at].montage
+    let parts = host.montage_parts(montage)
+    let speed = host.own_rate(montage) * view.plays[at].rate
+    let back = speed <= 0.0f32
+    let left = speed * dt
+    // As many turns as a montage of no length could need, and no more.
+    for _ in 0u64..1024u64 {
+        let .Some(b) = host.animated.get_view(anim.id) else { return false }
+        let p = b.plays[at]
+        if !p.playing || (p.weight <= 1e-5f32 && p.was_weight <= 1e-5f32) || std.f32.abs(left) <= 0.0001f32 || speed * dt * left <= 0.0f32 { break }
+        let here: Option<u64> = for i in 0..parts.len() { if parts[i].starts <= p.position && p.position < parts[i].ends { break .Some(i) } } else { .None }
+        let .Some(i) = here else {
+            if !p.holds_at_end { host.end_play(anim, at, p.blend_out, false) }
+            break
+        }
+        let part = parts[i]
+        let into = p.position - part.starts
+        let span = part.ends - part.starts
+        let after: Option<u64> = if back { for k in 0..parts.len() { if parts[k].next == .Some(i) { break .Some(k) } } else { .None } } else { part.next }
+        let to = into + left
+        let over = to < 0.0f32 || span < to
+        if to < 0.0f32 { to = 0.0f32 } else if span < to { to = span }
+        let moved = to - into
+        left = left - moved
+        let was = p.position
+        let now = std.f32.min(std.f32.max(was + moved, part.starts), part.ends)
+        host.set_position(anim, at, now)
+        if moved == 0.0f32 { break }
+        if after is .None {
+            let rest = (if back { to } else { span - to }) / speed
+            if rest <= std.f32.max(p.blend_out, 0.0001f32) && !p.holds_at_end { host.end_play(anim, at, rest, false) }
+        }
+        let .Some(again) = host.animated.get_view(anim.id) else { return false }
+        if !again.plays[at].interrupted {
+            let weight = again.plays[at].weight
+            host.marks_between(montage, was, now, weight, mut passed)
+            host.marks_of_parts(montage, was, now, weight, mut passed)
+        }
+        if over && after is .Some(k) { host.set_position(anim, at, if back { parts[k].ends - 5e-5f32 } else { parts[k].starts }) }
+    }
+    let .Some(b) = host.animated.get_view(anim.id) else { return false }
+    b.plays[at].weight <= 1e-5f32 && b.plays[at].wanted <= 1e-5f32
+}
+
+priv fn ArkNativeHost.set_position(mut host: ArkNativeHost, anim: ObjectId, at: u64, to: f32) {
+    let .Some(b) = host.animated.remove(anim.id) else { return }
+    b.plays[at].position = to
+    host.animated.insert(anim.id, move b)
+}
+
+/// One step of a body's animation: what plays moves on, its blueprint updates, and the marks passed are told.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickAnimation, UAnimInstance::UpdateAnimation, UAnimInstance::Montage_UpdateWeight, UAnimInstance::Montage_Advance
+/// @runs UAnimInstance::BlueprintUpdateAnimation
+fn ArkNativeHost.move_pose(mut host: ArkNativeHost, anim: ObjectId, dt: f32) {
+    let .Some(b) = host.animated.remove(anim.id) else { return }
+    for i in 0..b.plays.len() { let p = b.plays[i]; p.blend_on(dt); b.plays[i] = p }
+    host.animated.insert(anim.id, move b)
+    let passed = Vec.new<AnimMark>()
+    let at = 0u64
+    loop {
+        let .Some(now) = host.animated.get_view(anim.id) else { return }
+        if at >= now.plays.len() { break }
+        if !host.play_on_by(anim, at, dt, mut passed) { at += 1u64; continue }
+        let .Some(own) = host.animated.remove(anim.id) else { return }
+        let done = own.plays[at]
+        let _ = own.plays.remove(at) catch { NotFound => break }
+        host.animated.insert(anim.id, move own)
+        host.fire_delegate(anim, "OnMontageEnded", [.Object(.Some(done.montage)), .Bool(done.interrupted)])
+    }
+    let _ = host.raise(anim, "BlueprintUpdateAnimation", [.Float(dt)])
+    if dt != 0.0f32 { host.tell_marks(anim, dt, move passed) }
+}
+
+/// Moves the pose of every body the server moves now.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickPose, USkinnedMeshComponent::ShouldTickPose bForceTickPose, APrimalCharacter::EndForceSkelUpdate
+pub fn ArkNativeHost.move_poses(mut host: ArkNativeHost, dt: f32) {
+    let ids = host.animated.keys_view()
+    let due: Vec<u64> = []
+    for i in 0..ids.len() { if host.animated.get_view(ids[i]) is .Some(b) { if b.moves_until > host.world_time { due.push(ids[i]) } } }
+    if due.is_empty() { return }
+    due.sort()
+    for i in 0..due.len() {
+        let mesh = match host.animated.get_view(due[i]) { .Some(b) => b.mesh, .None => continue }
+        if host.held_flag(mesh, "bNeverTickOnDediServer") { continue }
+        let quick = match host.held(mesh, "GlobalAnimRateScale") { .Float(g) => g, _ => 1.0f32 }
+        host.move_pose(ObjectId { id: due[i] }, dt * quick)
+    }
+}
+
+// --- Marks ---
+
+priv fn mark_place(marks: Vec<AnimMark>, m: AnimMark) -> Option<u64> {
+    for i in 0..marks.len() { if marks[i].mark.get_struct_field("NotifyStateClass").as_object() == m.mark.get_struct_field("NotifyStateClass").as_object() && marks[i].mark.get_struct_field("DisplayTime").as_f32() == m.mark.get_struct_field("DisplayTime").as_f32() { return .Some(i) } }
+    .None
+}
+
+/// Tells a body of the marks it passed: moments first, then the stretches it left, then those it came into.
+/// @derived ShooterGameServer.pdb UAnimInstance::TriggerAnimNotifies
+fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
+    let .Some(b) = host.animated.remove(anim.id) else { return }
+    let (who, mesh) = (b.who, b.mesh)
+    let left = std.mem.take(mut b.inside)
+    host.animated.insert(anim.id, move b)
+    if passed.is_empty() && left.is_empty() { return }
+    let (inside, came) = (Vec.new<AnimMark>(), Vec.new<u64>())
+    for i in 0..passed.len() {
+        let m = passed[i].mark
+        if m.get_struct_field("NotifyStateClass").as_object() is .Some(_) {
+            if mark_place(inside, passed[i]) is .Some(_) { continue }
+            if mark_place(left, passed[i]) is .Some(k) { let _ = left.remove(k) catch { NotFound => break } } else { came.push(inside.len()) }
+            inside.push(AnimMark { mark: m.clone(), animation: passed[i].animation })
+            continue
+        }
+        let name = m.get_struct_field("NotifyName").as_str_value()
+        let named = !name.is_empty() && !eq_ignore_ascii_case(name, "None")
+        match m.get_struct_field("Notify").as_object() {
+            .Some(notify) => {
+                if host.held_flag(notify, "bIgnoreOnDediServer") { continue }
+                if host.is_a(notify, "AnimNotify_CustomEvent") { host.hears_mark(anim, host.held(notify, "EventName"), passed[i].animation, .Some(notify)) }
+                else { let _ = host.raise(notify, "Received_Notify", [.Object(.Some(mesh)), .Object(.Some(passed[i].animation))]) }
+            }
+            .None => {
+                if !named { continue }
+                host.hears_mark(anim, .Name(name.clone()), passed[i].animation, .None)
+                if ascii_lower(name).contains("_noded") { continue }
+                let _ = host.raise(who, "AnimNotify_$name", [])
+                let _ = host.raise(anim, "AnimNotify_$name", [])
+            }
+        }
+    }
+    for i in 0..left.len() { host.hears_stretch(who, mesh, left[i], "End", .None) }
+    for k in 0..came.len() { let m = inside[came[k]]; host.hears_stretch(who, mesh, m, "Begin", .Some(m.mark.get_struct_field("Duration").as_f32())) }
+    for i in 0..inside.len() { host.hears_stretch(who, mesh, inside[i], "Tick", .Some(dt)) }
+    let .Some(own) = host.animated.remove(anim.id) else { return }
+    own.inside = move inside
+    host.animated.insert(anim.id, move own)
+}
+
+/// A body hears of a moment in what it plays, and then the weapon it holds. The state of an attack could hear it first, but no
+/// state in the game's files asks to (`bUseBPOnAnimNotifyCustomEvent`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AnimNotifyCustomEvent (0x006bcb20), APrimalCharacter::AnimNotifyCustomEvent (0x004f4af0), AShooterCharacter::AnimNotifyCustomEvent, AShooterWeapon::AnimNotifyCustomEvent (0x00f58720)
+/// @runs APrimalCharacter::BlueprintAnimNotifyCustomEvent AShooterWeapon::BPAnimNotifyCustomEvent
+priv fn ArkNativeHost.hears_mark(mut host: ArkNativeHost, anim: ObjectId, name: Value, animation: ObjectId, notify: Option<ObjectId>) {
+    let .Some(b) = host.animated.get_view(anim.id) else { return }
+    let (who, mesh) = (b.who, b.mesh)
+    // Only a mark that is an object of its own says which animation it is in.
+    let played: Value = .Object(if notify is .Some(_) { .Some(animation) } else { .None })
+    let args: Vec<Value> = [name.clone(), .Object(.Some(mesh)), played, .Object(notify)]
+    let _ = host.raise_if(who, "bUseBlueprintAnimNotifyCustomEvent", "BlueprintAnimNotifyCustomEvent", args.clone())
+    let .Some(n) = notify else { return }
+    if !host.is_a(who, "ShooterCharacter") || !host.held_flag(n, "bSendNotifyToWeapon") { return }
+    if host.object_prop(who, "CurrentWeapon") is .Some(weapon) { let _ = host.raise_if(weapon, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomEvent", args) }
+}
+
+/// A body hears that it comes into, is in or leaves a stretch of what it plays.
+/// @derived ShooterGameServer.pdb UAnimNotifyState_Custom::Received_NotifyBegin, APrimalCharacter::AnimNotifyCustomState_Begin (0x004f5090), APrimalCharacter::AnimNotifyCustomState_End (0x004f5110)
+/// @runs APrimalCharacter::BPAnimNotifyCustomState_Begin APrimalCharacter::BPAnimNotifyCustomState_End
+priv fn ArkNativeHost.hears_stretch(mut host: ArkNativeHost, who: ObjectId, mesh: ObjectId, m: AnimMark, what: str, time: Option<f32>) {
+    let .Some(notify) = m.mark.get_struct_field("NotifyStateClass").as_object() else { return }
+    if host.held_flag(notify, "bIgnoreOnDediServer") { return }
+    let args: Vec<Value> = [.Object(.Some(mesh)), .Object(.Some(m.animation))]
+    if time is .Some(t) { args.push(.Float(t)) }
+    if !host.is_a(notify, "AnimNotifyState_Custom") { let _ = host.raise(notify, "Received_Notify$what", args); return }
+    if what == "Tick" { return }
+    let told: Vec<Value> = [host.held(notify, "EventName")]
+    for i in 0..args.len() { told.push(args[i].clone()) }
+    told.push(.Object(.Some(notify)))
+    let _ = host.raise_if(who, "bUseBlueprintAnimNotifyCustomState", "BPAnimNotifyCustomState_$what", told)
+}
+
+// --- What scripts ask ---
+
+/// Whether what a character plays, or its own rules, keep its player's hands off.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AnimationPreventsInput
+fn ArkNativeHost.hands_are_tied(host: ArkNativeHost, who: ObjectId) -> bool {
+    if !host.controllers.contains(who.id) && host.object_prop(who, "Controller") is .None { return false }
+    if host.held_flag(who, "bForcePreventAllInput") || host.held_flag(who, "bIsPlayingLowHealthAnim") || host.held_flag(who, "bPreventTargetingAndMovement") { return true }
+    let list = rows_of(host.held(who, "AnimationsPreventInput"))
+    if list.is_empty() { return false }
+    let .Some(anim) = host.animation_of(who) else { return false }
+    match host.animated.get_view(anim.id) { .Some(b) => { if b.moves_until <= host.world_time { return false } }, .None => return false }
+    for i in 0..list.len() { if list[i].as_object() is .Some(m) { if host.montage_plays(anim, .Some(m), 0.0f32) { return true } } }
+    false
+}
+
+/// Whether a player's keys do anything now, asked of the survivor or of who plays it.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsGameInputAllowed, ABasePlayerController::IsGameInputAllowed bAllowGameActions, bCinematicMode
+fn ArkNativeHost.keys_count(mut host: ArkNativeHost, on: ObjectId) -> bool {
+    if host.is_a(on, "ShooterCharacter") {
+        return !host.held_flag(on, "bIsSleeping") && !host.held_flag(on, "bIsDead") && !host.hands_are_tied(on) && !host.buffs_stop_input(on, 9u8)
+    }
+    if !host.is_a(on, "Controller") { return true }
+    let forbids = match host.held(on, "bAllowGameActions") { .None => false, v => !v.as_bool() }
+    if host.held_flag(on, "bCinematicMode") || forbids { return false }
+    match host.pawns.lookup(on.id) { .Some(p) => host.keys_count(p), .None => true }
+}
+
+/// @derived ShooterGameServer.pdb UAnimInstance::Montage_JumpToSection, UAnimInstance::Montage_JumpToSectionsEnd, FAnimMontageInstance::JumpToSectionName
+priv fn ArkNativeHost.jump_to_part(mut host: ArkNativeHost, anim: ObjectId, name: str, montage: Option<ObjectId>, end: bool) {
+    let due: Vec<u64> = []
+    if host.animated.get_view(anim.id) is .Some(b) {
+        if montage is .Some(_) { if b.live(montage) is .Some(i) { due.push(i) } }
+        else { for i in 0..b.plays.len() { if b.plays[i].wanted != 0.0f32 { due.push(i) } } }
+    }
+    for k in 0..due.len() {
+        let p = match host.animated.get_view(anim.id) { .Some(b) => b.plays[due[k]], .None => return }
+        let parts = host.montage_parts(p.montage)
+        // Played backwards, a part begins at its end.
+        let at_end = if end { p.rate >= 0.0f32 } else { p.rate < 0.0f32 }
+        for i in 0..parts.len() {
+            if !eq_ignore_ascii_case(parts[i].name, name) { continue }
+            host.set_position(anim, due[k], if at_end { parts[i].starts + (parts[i].ends - parts[i].starts) - 0.0001f32 } else { parts[i].starts })
+            break
+        }
+    }
+}
+
+fn has_animation_native(lower: str) -> bool {
+    match lower {
+        "playanimex" | "playanimmontage" | "stopanimex" | "stopanimmontage" | "ismontageplaying" | "getcurrentmontage" | "montage_play" | "montage_play_withblending" | "montage_stop"
+        | "montage_isplaying" | "montage_isactive" | "montage_jumptosection" | "montage_jumptosectionsend" | "montage_setplayrate" | "getsimplemontageduration" => true
+        _ => false
+    }
+}
+
+/// What a script asks of animations. `None` for a name that is not one of these.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx, ACharacter::StopAnimMontage, ACharacter::GetCurrentMontage, UAnimInstance::Montage_Play, UAnimInstance::Montage_IsActive, UAnimInstance::Montage_SetPlayRate, UVictoryCore::GetSimpleMontageDuration
+fn call_animation_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_animation_native(lower) { return .None }
+    let first = arg_at(args, 0).as_object()
+    if lower == "getsimplemontageduration" {
+        let lasts = -1.0f32
+        if first is .Some(m) { let parts = host.montage_parts(m); if !parts.is_empty() { lasts = (parts[0].ends - parts[0].starts) / (1.0f32 / arg_at(args, 1).as_f32()) } }
+        return .Some(.Some(.Float(lasts)))
+    }
+    let .Some(on) = target else { return .Some(match lower {
+        "playanimex" | "playanimmontage" | "montage_play" | "montage_play_withblending" => .Some(.Float(0.0f32))
+        "ismontageplaying" | "montage_isplaying" | "montage_isactive" => .Some(.Bool(false))
+        "getcurrentmontage" => .Some(.Object(.None))
+        _ => .None
+    }) }
+    let rate = arg_at(args, 1).as_f32()
+    .Some(match lower {
+        "playanimex" => .Some(.Float(host.play_anim_ex(on, first, PlayWish { rate, section: arg_at(args, 2).as_str_value(), shown: arg_at(args, 3).as_bool(), to_owner: arg_at(args, 4).as_bool(), moves_mesh: arg_at(args, 5).as_bool(), moves_pose: arg_at(args, 6).as_bool(), blend_in: arg_at(args, 8).as_f32(), blend_out: arg_at(args, 9).as_f32() })))
+        "playanimmontage" => .Some(.Float(host.play_on(on, first, PlayWish { rate, section: arg_at(args, 2).as_str_value(), shown: false, to_owner: false, moves_mesh: arg_at(args, 3).as_bool(), moves_pose: arg_at(args, 4).as_bool(), blend_in: arg_at(args, 5).as_f32(), blend_out: arg_at(args, 6).as_f32() })))
+        "stopanimex" => { host.stop_anim_ex(on, first, arg_at(args, 1).as_bool(), arg_at(args, 2).as_bool(), arg_at(args, 3).as_f32()); .None }
+        "stopanimmontage" => {
+            if host.animation_of(on) is .Some(anim) {
+                let which = if first is .Some(_) { first } else { host.current_montage(anim) }
+                if which is .Some(m) { host.stop_montage(anim, .Some(m), host.own_blend(m, "BlendOutTime")) }
+            }
+            .None
+        }
+        "ismontageplaying" => .Some(.Bool(match host.animation_of(on) { .Some(anim) => host.montage_plays(anim, first, arg_at(args, 1).as_f32()), .None => false }))
+        "getcurrentmontage" => .Some(.Object(match host.animation_of(on) { .Some(anim) => host.current_montage(anim), .None => .None }))
+        "montage_play" => .Some(.Float(match first { .Some(m) => host.start_montage(on, m, host.own_blend(m, "BlendInTime"), host.own_blend(m, "BlendOutTime"), rate, arg_at(args, 2).as_bool()), .None => 0.0f32 }))
+        "montage_play_withblending" => .Some(.Float(match first { .Some(m) => host.start_montage(on, m, rate, arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), arg_at(args, 4).as_bool()), .None => 0.0f32 }))
+        "montage_stop" => { host.stop_montage(on, arg_at(args, 1).as_object(), arg_at(args, 0).as_f32()); .None }
+        "montage_isplaying" => .Some(.Bool(host.montage_plays(on, first, rate)))
+        "montage_isactive" => .Some(.Bool(match host.animated.get_view(on.id) { .Some(b) => b.live(first) is .Some(_), .None => false }))
+        "montage_jumptosection" => { host.jump_to_part(on, arg_at(args, 0).as_str_value(), arg_at(args, 1).as_object(), false); .None }
+        "montage_jumptosectionsend" => { host.jump_to_part(on, arg_at(args, 0).as_str_value(), arg_at(args, 1).as_object(), true); .None }
+        "montage_setplayrate" => {
+            if host.animated.remove(on.id) is .Some(b) {
+                let one = if first is .Some(_) { b.live(first) } else { Option.None<u64> }
+                for i in 0..b.plays.len() { if b.plays[i].wanted != 0.0f32 && (first is .None || one == .Some(i)) { b.plays[i].rate = rate } }
+                host.animated.insert(on.id, move b)
+            }
+            .None
+        }
+        _ => .None
+    })
+}
+
+fn ArkNativeHost.current_montage(host: ArkNativeHost, anim: ObjectId) -> Option<ObjectId> {
+    let .Some(b) = host.animated.get_view(anim.id) else { return .None }
+    let .Some(i) = b.live(.None) else { return .None }
+    .Some(b.plays[i].montage)
+}

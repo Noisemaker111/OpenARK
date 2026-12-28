@@ -2,20 +2,20 @@ namespace blood_ark_server
 
 // The server's code names none of these classes: each is heard because its own cooked parents have the script.
 
-priv fn ArkServer.ran(srv: ArkServer, i: u64, event: str) -> bool {
+fn ArkServer.ran(srv: ArkServer, i: u64, event: str) -> bool {
     let .Some(rt) = srv.creature_scripts.rt else { return false }
     let .Some(kind) = srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) else { return false }
     rt.host.has_run(if rt.host.class_has_script(kind.class, event) { kind.class.clone() } else { kind.controller.clone() }, event)
 }
 
-priv fn ArkServer.stands_here(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
+fn ArkServer.stands_here(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
     let kind = srv.ensure_dino_species(class) ?? SPECIES_PLAYER
     let i = srv.spawn_wild_dino(kind, Vec3.new(500.0f32, 700.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
     srv.start_creature_script(i)
     i
 }
 
-priv fn ArkServer.script_ticks(mut srv: ArkServer, ticks: u64) { for _ in 0..ticks { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32) } }
+fn ArkServer.script_ticks(mut srv: ArkServer, ticks: u64) { for _ in 0..ticks { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32) } }
 
 @tag("game-files")
 test "creature events: a class with a script for its bite and its kill runs each when it does that" {
@@ -61,5 +61,53 @@ test "creature events: a class hears that it is a baby and that it has grown up"
         srv.gameplay.is_baby[i] = 0u8
         srv.script_ticks(1u64)
         assert srv.ran(i, "BPBecomeAdult")
+    }
+}
+
+@tag("game-files")
+test "creature moments: a tame's class hears its orders and where it is sent, and one without such a script just obeys" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Orders")
+        for (class, event) in [("Yutyrannus_Character_BP_C", "BPOnTamedProcessOrder"), ("Takifugu_Character_BP_C", "BPPreventOrderAllowed")] {
+            let i = srv.stands_here(class)
+            srv.gameplay.tame[i].orderable = true
+            assert srv.creature_hears(i, event) && !srv.ran(i, event)
+            srv.give_order(i, 0u64, 1u8, -1i32)
+            assert srv.ran(i, event)
+        }
+        let stego = srv.stands_here("Stego_Character_BP_C")
+        srv.gameplay.tame[stego].orderable = true
+        srv.send_tame_to(stego, Vec3.new(900.0f32, 700.0f32, 9000.0f32))
+        assert srv.ran(stego, "BPOverrideMoveToOrder")
+        let dodo = srv.stands_here("Dodo_Character_BP_C")
+        assert !srv.creature_hears(dodo, "BPOnTamedProcessOrder") && !srv.creature_hears(dodo, "BPOverrideMoveToOrder")
+    }
+}
+
+@tag("game-files")
+test "creature moments: a class says whether it must run, whether it rests, whom it calls on, and hears its charge end" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Moments")
+        let bag = srv.stands_here("GasBags_Character_BP_C")
+        assert srv.ask_creature(bag, "BPPreventStasis", .StaysAwake).is_some() && srv.ran(bag, "BPPreventStasis")
+        let fish = srv.stands_here("SpaceDolphin_Character_BP_C")
+        srv.gameplay.target_actor_idx[fish] = 0i32
+        srv.step_frights()
+        assert srv.ran(fish, "BPShouldForceFlee")
+        let raptor = srv.stands_here("Raptor_Character_BP_Corrupt_C")
+        let near = srv.stands_here("Raptor_Character_BP_Corrupt_C")
+        for k in [raptor, near] { if srv.dino_ai[srv.gameplay.species_id[k].to_u64()] is .Some(mind) { mind.apply(mut srv.actors, mut srv.gameplay, k) } }
+        assert srv.gameplay.ai[raptor].anger.asks && near != raptor
+        srv.gameplay.calls_out[raptor] = (0i32, 10.0f32)
+        srv.step_ally_calls()
+        assert srv.ran(raptor, "BPShouldNotifyAnyNeighbor") || srv.ran(raptor, "BPShouldNotifyNeighbor")
+        assert srv.gameplay.calls_out[raptor].0 < 0i32
+        let rat = srv.stands_here("MoleRat_Character_BP_C")
+        srv.charges.active.insert(rat, ChargeFacts.spent())
+        srv.end_charging(rat)
+        assert srv.ran(rat, "BPOnEndCharging")
+        let dodo = srv.stands_here("Dodo_Character_BP_C")
+        if srv.dino_ai[srv.gameplay.species_id[dodo].to_u64()] is .Some(mind) { mind.apply(mut srv.actors, mut srv.gameplay, dodo) }
+        assert srv.ask_creature(dodo, "BPPreventStasis", .StaysAwake).is_none() && !srv.gameplay.ai[dodo].anger.asks
     }
 }

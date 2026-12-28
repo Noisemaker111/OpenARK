@@ -15,6 +15,8 @@ pub const BT_ABORT_LOWER: u8 = 1u8
 pub enum BtKind {
     Selector
     Sequence
+    /// `UBTComposite_SimpleParallel`: its first child is a task, and its second runs beside it while it lasts.
+    Parallel
     /// Another tree run in this place (`UBTTask_RunBehavior`): its one child decides.
     Subtree
     Wait
@@ -55,7 +57,15 @@ pub struct BtNode {
     pub abort: u8 = 0u8
     /// A Blueprint decorator whose own tick asks its condition again.
     pub ticks: bool = false
+    /// A parallel that lets what runs beside its task finish (`EBTParallelMode::WaitForBackground`).
+    pub delayed: bool = false
 }
+
+/// A parallel's task: not started, under way, or over while what runs beside it finishes.
+const MAIN_NONE: u8 = 0u8
+const MAIN_RUNNING: u8 = 1u8
+const MAIN_SUCCEEDED: u8 = 2u8
+const MAIN_FAILED: u8 = 3u8
 
 pub struct BehaviorTree {
     pub nodes: Vec<BtNode>
@@ -97,6 +107,8 @@ struct BtStep {
     /// Runs of this child still to come, for `Loop`, and whether this is one of them.
     loops: u32
     again: bool
+    /// What a parallel's task is doing.
+    main: u8
 }
 
 /// What one creature's tree is doing.
@@ -106,6 +118,8 @@ pub struct BtRun {
     busy: bool = false
     /// Seconds a `Wait` still has.
     waiting: f32 = 0.0f32
+    /// The same for a `Wait` that is a parallel's task.
+    parallel_wait: f32 = 0.0f32
     pub clock: f32 = 0.0f32
     /// Seconds to a service's next tick, by node, and since its last.
     due: Map<u64, f32> = Map.new<u64, f32>()
@@ -128,7 +142,7 @@ pub fn BtRun.task(run: BtRun, tree: BehaviorTree) -> Option<u64> {
 
 fn BehaviorTree.composite(tree: BehaviorTree, node: u64) -> bool {
     let kind = tree.nodes[node].kind
-    kind == .Selector || kind == .Sequence || kind == .Subtree
+    kind == .Selector || kind == .Sequence || kind == .Subtree || kind == .Parallel
 }
 
 /// The child after `last` ended as `result`; `.None` when the composite itself is over.
@@ -187,7 +201,7 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
 }
 
 fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
-    run.path.push(BtStep { composite: node, child: 0u64, entered: false, since: 0.0f32, loops: 0u32, again: false })
+    run.path.push(BtStep { composite: node, child: 0u64, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
         let s = tree.nodes[node].services[k]
         // A service ticks as soon as it is in play, and then at its interval.
@@ -199,11 +213,16 @@ fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
 
 fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
     let step = run.path.pop() catch { NotFound => return }
+    if step.main == MAIN_RUNNING { run.stop_task(tree, mut host, tree.nodes[step.composite].children[0].node) }
     for k in 0..tree.nodes[step.composite].services.len() {
         let s = tree.nodes[step.composite].services[k]
         let _ = run.due.remove(s)
         host.tell(tree, s, BT_ENDS, 0.0f32)
     }
+}
+
+fn BtRun.stop_task<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, task: u64) {
+    if tree.nodes[task].kind != .Wait { host.abort_task(tree, task) }
 }
 
 /// Ends the child of the last step: its decorators hear of it and may change the result.
@@ -237,8 +256,18 @@ fn BtRun.finish<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, resu
             run.path[at] = again
             return
         }
+        // What runs beside a parallel's task goes round for as long as the task lasts.
+        if step.main == MAIN_RUNNING {
+            let again = step
+            again.entered = false
+            again.loops = 0u32
+            again.again = false
+            run.path[at] = again
+            return
+        }
+        if step.main != MAIN_NONE { now = if step.main == MAIN_SUCCEEDED { BT_SUCCEEDED } else { BT_FAILED } }
         if bt_next_child(tree.nodes[step.composite].kind, tree.nodes[step.composite].children.len(), step.child, now) is .Some(next) {
-            run.path[at] = BtStep { composite: step.composite, child: next, entered: false, since: 0.0f32, loops: 0u32, again: false }
+            run.path[at] = BtStep { composite: step.composite, child: next, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE }
             return
         }
         run.leave_composite(tree, mut host)
@@ -303,6 +332,19 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
         } else {
             host.execute(tree, child)
         }
+        // A parallel's task runs on while the tree goes down its other child.
+        let at_parallel = run.path.len() - 1u64
+        let parent = run.path[at_parallel]
+        if tree.nodes[parent.composite].kind == .Parallel && parent.child == 0u64 && tree.nodes[parent.composite].children.len() > 1u64 {
+            let held = tree.nodes[parent.composite].delayed && result == BT_SUCCEEDED
+            if result == BT_RUNNING || held {
+                let beside = BtStep { composite: parent.composite, child: 1u64, entered: false, since: 0.0f32, loops: 0u32, again: false, main: if held { MAIN_SUCCEEDED } else { MAIN_RUNNING } }
+                // The task's own decorators hear of its end when it ends, not now.
+                run.path[at_parallel] = beside
+                run.parallel_wait = run.waiting
+                continue
+            }
+        }
         if result == BT_RUNNING { run.busy = true } else { run.finish(tree, mut host, result) }
         return
     }
@@ -353,7 +395,7 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
                 if !all { continue }
                 run.unwind(tree, mut host, depth)
                 let _ = run.close_child(tree, mut host, BT_FAILED)
-                run.path[depth] = BtStep { composite, child: c, entered: false, since: 0.0f32, loops: 0u32, again: false }
+                run.path[depth] = BtStep { composite, child: c, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE }
                 return
             }
         }
@@ -374,6 +416,32 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
             run.finish(tree, mut host, BT_FAILED)
             return
         }
+    }
+}
+
+/// Ticks the task of the parallel furthest up that has one under way, and ends the parallel when it is over.
+/// @derived ShooterGameServer.pdb UBTComposite_SimpleParallel::NotifyChildExecution: `EBTParallelMode::AbortBackground` stops what runs beside, the other mode waits for it
+fn BtRun.tick_parallel<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: f32) {
+    for depth in 0..run.path.len() {
+        let step = run.path[depth]
+        if step.main != MAIN_RUNNING { continue }
+        let task = tree.nodes[step.composite].children[0].node
+        let result = if tree.nodes[task].kind == .Wait {
+            run.parallel_wait = run.parallel_wait - dt
+            if run.parallel_wait <= 0.0f32 { BT_SUCCEEDED } else { BT_RUNNING }
+        } else {
+            host.tick_task(tree, task, dt)
+        }
+        if result == BT_RUNNING { continue }
+        let over = step
+        over.main = if result == BT_SUCCEEDED { MAIN_SUCCEEDED } else { MAIN_FAILED }
+        run.path[depth] = over
+        if tree.nodes[step.composite].delayed { return }
+        run.unwind(tree, mut host, depth)
+        let done = run.path[depth]
+        run.path[depth] = BtStep { composite: done.composite, child: 0u64, entered: true, since: done.since, loops: 0u32, again: false, main: MAIN_NONE }
+        run.finish(tree, mut host, result)
+        return
     }
 }
 
@@ -406,6 +474,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
         }
     }
     run.aborts(tree, mut host)
+    run.tick_parallel(tree, mut host, dt)
     if run.task(tree) is .Some(task) {
         let result = if tree.nodes[task].kind == .Wait {
             run.waiting = run.waiting - dt

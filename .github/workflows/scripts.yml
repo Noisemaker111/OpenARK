@@ -3,14 +3,16 @@ name: scripts
 # ten parts beside each other, and keeps what came of each on the branch `script-verdicts`, which the whole list reads
 # (server-list.yml). ARK's files come from its free server on Steam each time; only the verdicts leave a runner.
 on:
-  workflow_dispatch: # queue.yml starts it after a merge that touched either interpreter or what is asked
+  workflow_dispatch: # queue.yml starts it at most every forty minutes, when a merge touched either interpreter or what is asked
   push:
     branches: ["scripts/**"] # tries a change of the comparer out before it merges; publishes nothing
 permissions:
   contents: write
   actions: write # has the list marked anew
+# Main's run is one at a time. A branch waits in a line of its own: a line keeps only the newest who waits, so a push to a
+# branch would throw out main's run, and nothing would be published.
 concurrency:
-  group: scripts-${{ github.ref }}
+  group: scripts-${{ github.ref_name == 'main' && 'main' || 'branches' }}
   cancel-in-progress: false
 env:
   CACHE: /home/runner/stock-answers
@@ -41,17 +43,20 @@ jobs:
     needs: programs
     strategy:
       fail-fast: false
+      max-parallel: ${{ github.ref_name == 'main' && 8 || 2 }} # of the 20 free machines every repo shares
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods
       - uses: actions/download-artifact@v4
         with:
           name: programs
           path: programs
       - run: |
+          set -o pipefail # what fails before `tee` fails here too, so a part that lost scripts is no part
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
           bash tools/script-answers.sh --share ${{ matrix.part }} 10 | tee "$RUNNER_TEMP/said.txt"

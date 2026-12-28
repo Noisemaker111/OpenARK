@@ -32,6 +32,15 @@ test "every entry of the kept list is counted once and present is not exact" {
     }
 }
 
+test "the behaviour tree nodes of the kept list still count: they set no value, and are not judged by any" {
+    provide { std.sys.Host } {
+        let kept = read_content_list(".") catch { ReadFault { .. } => read_content_list("ark-server-list") catch { ReadFault { .. } => { assert(false); return } } }
+        let counted = 0u64
+        for i in 0..kept.entries.len() { if kept.entries[i].kind == "tree node" && kept.entries[i].left_out.is_empty() { counted += 1u64 } }
+        assert(counted > 0u64)
+    }
+}
+
 test "a script is left out only for a reason its own flags, steps or callers give" {
     let called: Set<str> = Set.new()
     let _ = called.insert("HelpOut")
@@ -142,6 +151,40 @@ test "a value only an idle script pays with counts no more, until something turn
     assert(made[0].names.contains(bonus) && made[2].left_out.is_empty())
 }
 
+test "an item loses the pieces only players' games hang, and one marked for the server keeps its own" {
+    let bases: Map<str, str> = Map.new()
+    bases.insert("USkinnedMeshComponent", "UActorComponent")
+    bases.insert("UPrimalItem", "UObject")
+    let boots = ContentEntry { kind: "item", key: "/Game/Boots", native: "UPrimalItem", from: "ARK", left_out: "", names: ["UPrimalItem::ActorClassAttachmentInfos", "USkinnedMeshComponent::SkeletalMesh", "UPrimalItem::BaseItemWeight"].to_vec(), is_event: false }
+    let saddle = boots.clone()
+    saddle.key = "/Game/PlatformSaddle"
+    let made = [move boots, move saddle].to_vec()
+    let unseen: Set<str> = Set.new()
+    let _ = unseen.insert("/Game/Boots")
+    leave_out_pieces(mut made, bases, unseen)
+    assert(made[0].names == ["UPrimalItem::BaseItemWeight"].to_vec() && made[0].left_out.is_empty())
+    assert(made[1].names.len() == 3u64)
+}
+
+test "a value a dedicated server passes by is no part of what a buff must do" {
+    let made = [
+        ContentEntry { kind: "buff", key: "/Game/A", native: "APrimalBuff", from: "ARK", left_out: "", names: ["APrimalBuff::bHideTimerFromHUD", "APrimalBuff::AOEBuffRange"].to_vec(), is_event: false },
+        ContentEntry { kind: "buff", key: "/Game/B", native: "APrimalBuff", from: "ARK", left_out: "", names: ["APrimalBuff::InstigatorAttachmentSocket"].to_vec(), is_event: false },
+    ].to_vec()
+    leave_out_passed(mut made)
+    assert(made[0].names == ["APrimalBuff::AOEBuffRange"].to_vec() && made[0].left_out.is_empty())
+    assert(!made[1].left_out.is_empty() && passed_reason("APrimalBuff::AOEBuffRange").is_empty())
+}
+
+test "a structure need not have what only players' games make of it: its pieces and its puff of dust" {
+    let made = [ContentEntry { kind: "structure", key: "/Game/A", native: "APrimalStructure", from: "ARK", left_out: "", names: ["APrimalTargetableActor::DestroyedMesh", "APrimalStructure::SpawnEmitter", "APrimalTargetableActor::Health"].to_vec(), is_event: false }].to_vec()
+    leave_out_passed(mut made)
+    assert(made[0].names == ["APrimalTargetableActor::Health"].to_vec() && made[0].left_out.is_empty())
+    // What a hit looks and sounds like; what a hit does to it stays.
+    assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
+}
+
 test "which part is which decides nothing, alone or in a list" {
     assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
     assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
@@ -184,6 +227,13 @@ test "a script is started for every class below the one a line names, but not fo
     assert(k.is_started(ours, k.entries[1]))
 }
 
+test "a script bound to a part is started by the line for its kind, but not one on a mesh" {
+    assert(bound_kind("BndEvt__DamageBox_K2Node_ComponentBoundEvent_249_ComponentBeginOverlapSignature__DelegateSignature") == "BndEvt__ComponentBeginOverlapSignature")
+    assert(bound_kind("BndEvt__Capsule1_K2Node_ComponentBoundEvent_153_ComponentEndOverlapSignature__DelegateSignature") == "BndEvt__ComponentEndOverlapSignature")
+    let mesh = "BndEvt__ShieldMesh_K2Node_ComponentBoundEvent_6_ComponentBeginOverlapSignature__DelegateSignature"
+    assert(bound_kind(mesh) == mesh && bound_kind("ReceiveTick") == "ReceiveTick")
+}
+
 test "a call through a table is read with its slot, a plain call and a stack one are not" {
     assert(slot_called([0xffu8, 0x90u8, 0x08u8, 0x13u8, 0x00u8, 0x00u8, 0u8], 0u64) == .Some(0x1308u64))
     assert(slot_called([0xffu8, 0x60u8, 0x28u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .Some(0x28u64))
@@ -222,4 +272,45 @@ test "an event only a player's own game raises is left out, but not where the cl
     all.push(ContentEntry { key: "/Game/A::BuffTickServer", ..one.clone() })
     leave_out_unraised(mut all, bases, parents)
     for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 1u64)) }
+}
+
+test "putting the kept list under the rules keeps a tree node, which has no values, and drops a buff that sets none" {
+    let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
+        KeptEntry { kind: "buff", key: "/Game/B", native: "", from: "ARK", left_out: "", names: [], is_event: false },
+    ] }
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new(), Set.new())
+    assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
+}
+
+fn named(i: i32) -> blood_ark_bpvm.RawArg { blood_ark_bpvm.RawArg.Name(blood_ark_bpvm.NameRef { index: i, instance: 0i32 }) }
+
+test "a script calls what an instruction runs, a delegate binds and a timer names, not every name it holds" {
+    let text = blood_ark_bpvm.RawExpr { token: 0x1fu8, args: [blood_ark_bpvm.RawArg.CStr([0x4cu8, 0x61u8, 0x74u8, 0x65u8, 0x72u8, 0u8])] }
+    let word = blood_ark_bpvm.RawExpr { token: 0x21u8, args: [named(2i32)] }
+    let l = blood_ark_bpvm.ScriptListing { names: ["Help", "K2_SetTimer", "Escape", "Bound"], imports: [], exports: [], functions: [] }
+    let found: Set<str> = Set.new()
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(0i32), blood_ark_bpvm.RawArg.Exprs([word.clone(), text.clone()])] }, l, mut found)
+    assert(found.len() == 1u64 && found.contains("Help"))
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(1i32), blood_ark_bpvm.RawArg.Exprs([text])] }, l, mut found)
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x61u8, args: [named(3i32)] }, l, mut found)
+    assert(found.len() == 4u64 && found.contains("Later") && found.contains("Bound") && !found.contains("Escape"))
+}
+
+test "a volume's change of the picture starts nothing on a server, and a script nobody kept is no missing function" {
+    assert(!drawn_reason("BndEvt__Fog_K2Node_ActorBoundEvent_1_PostprocessVolumeEnteredSignature__DelegateSignature").is_empty())
+    assert(drawn_reason("BndEvt__Box_K2Node_ActorBoundEvent_1_ActorBeginOverlapSignature__DelegateSignature").is_empty())
+    let k = Kept { names: ["Native", "ClientOnly", "Unsaid"], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/A::Runs", native: "", from: "ARK", left_out: "", names: [0u64, 1u64, 2u64], is_event: true },
+    ] }
+    let natives: Set<str> = Set.new()
+    let _ = natives.insert("Native")
+    let _ = natives.insert("Unsaid")
+    let run: Set<str> = Set.new()
+    let _ = run.insert("Native")
+    let _ = run.insert("ClientOnly")
+    let calls: Map<str, Set<str>> = Map.new()
+    calls.insert("/Game/A::Runs", move run)
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
+    assert(out[0].names == ["Native"].to_vec())
 }

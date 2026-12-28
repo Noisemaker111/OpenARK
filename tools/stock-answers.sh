@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
 cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
 want=$(mktemp)
-trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
+trap 'rm -f "$want" "$want.before" "$want.log" "$want.request"' EXIT
 steam() { # <windows|linux> <folder>: the files $want lists, from the free server on Steam
   if [ ! -x "$cache/steam/DepotDownloader" ]; then
     mkdir -p "$cache/steam"
@@ -36,11 +36,8 @@ mods() { # the Workshop mods our server runs, as it installs them: free, and nam
 content() { # what is asked about, by name in the answers, with the game's own data and what it is made from
   [ -z "${ARK_CONTENT:-}" ] || return 0
   grep -ohE '^& [^[:space:]]+[[:space:]]/Game/[^[:space:]]+' stock-answers/answers/*.tsv | sed -E 's#^.*[[:space:]]/Game/(.*)$#ShooterGame/Content/\1.uasset#' | sort -u >"$want"
-  printf '%s\n' 'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/[A-Z_]*PrimalGameData(_BP)?\.uasset$' 'regex:^ShooterGame/Content/.*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' 'regex:^ShooterGame/Content/.*(Character|Char_BP|SpawnEntries|ColorSet|Wyvern|Bear)[^/]*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*Dinos/.*\.uasset$' \
-    'regex:^ShooterGame/Content/Genesis2?/(Missions|CoreBlueprints/LootSets)/(.*/)?[^/]*(Mission|Module|Loot)[^/]*\.uasset$' >>"$want"
-  # Files a family of questions needs besides, in a file of its own.
   cat stock-answers/files/*.txt >>"$want"
-  cmp -s "$want" "$cache/content/.asked" && return 0
+  if [ -f "$cache/content/.asked" ] && cmp -s <(sort "$want") <(sort "$cache/content/.asked"); then return 0; fi
   steam linux "$cache/content"
   mods
   cp "$want" "$cache/content/.asked"
@@ -52,7 +49,8 @@ fi
 if [ "${1:-}" = ask ]; then
   shift
   venv=$cache/venv
-  [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import iced_x86, capstone, unicorn' 2>/dev/null || "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7 iced-x86==1.21.0
   # ARK's server program with its symbols and the cooked files the questions read. A machine that has them says where with
   # ARK_DIR and ARK_CONTENT.
   if [ -z "${ARK_DIR:-}" ]; then
@@ -62,9 +60,9 @@ if [ "${1:-}" = ask ]; then
       steam windows "$ARK_DIR" && touch "$ARK_DIR/.whole"
     fi
   fi
-  if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$cache/content/.whole" ]; then
-    printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|Engram|ColorSet|SpawnEntries|TradeOption|DinoEntry|ItemSet|SupplyCrate|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
-      'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*(Character_BP|Dino|Spawn|Wyvern|Bear|PrimalItem|ColorSet).*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
+  cat stock-answers/ask-files/*.txt >"$want"
+  if [ -z "${ARK_CONTENT:-}" ] && ! cmp -s "$want" "$cache/content/.whole"; then
+    cp "$want" "$want.request"
     steam linux "$cache/content"
     # A structure's file is known by the item that builds it, and a parent's by its child.
     while "$venv/bin/python" stock-answers/missing.py >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do
@@ -72,7 +70,7 @@ if [ "${1:-}" = ask ]; then
       steam linux "$cache/content"
     done
     mods
-    touch "$cache/content/.whole"
+    mv "$want.request" "$cache/content/.whole"
   fi
   "$venv/bin/python" stock-answers/ask.py "$@"
   exit

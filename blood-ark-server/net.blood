@@ -984,11 +984,11 @@ pub fn BitWriter.write_packed_vec3(mut w: BitWriter, v: Vec3, q: VectorQuantize)
     }
 }
 
-/// Exact UE 4.5 `FRotator::CompressAxisToShort` (`FRotator::SerializeCompressedShort`, `0x01ef30d0`):
-/// `FMath::FloorToInt(angle * 65536.0 / 360.0) & 0xFFFF`.
+/// The short rotation writer uses the same half-up conversion as packed vectors.
 /// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
 priv fn compress_axis_to_short(deg: f32) -> u16 {
-    (f32_floor_i32(deg * (65536.0f32 / 360.0f32)) & 0xFFFFi32).to_u16()
+    let scaled = deg * 65536.0f32 * (1.0f32 / 360.0f32)
+    (round_to_int(scaled) & 0xFFFFi64).to_u16()
 }
 
 /// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort (0x01ef30d0)
@@ -2541,6 +2541,7 @@ pub enum ControlMessage {
         error_msg: str
     }
     Join {
+        // UWorld::NotifyControlMessage passes the transferring survivor ID. Zero joins normally.
         join_token: u64
     }
     JoinSplit {

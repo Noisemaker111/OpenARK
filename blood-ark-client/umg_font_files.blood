@@ -1,0 +1,60 @@
+/// The font files ARK draws some texts with: every box to type in, and a text whose asset names no cooked font.
+namespace blood_ark_client
+
+/// How high a font's letters reach, in its own units.
+/// @derived FT_FaceRec_ (ShooterGame.pdb)
+@derive(Copy)
+pub struct UmgFontFile {
+    units: f32
+    ascender: f32
+    descender: f32
+    gap: f32
+}
+
+/// The font ARK draws with when there is no such file.
+/// @derived FFreeTypeInterface::GetRenderData (ShooterGame.pdb)
+const FALLBACK_FONT: str = "Slate/Fonts/DroidSansFallback.ttf"
+
+fn two_bytes(data: [u8], at: u64) -> i32 { data[at].to_i32() * 256i32 + data[at + 1u64].to_i32() }
+
+fn signed_bytes(data: [u8], at: u64) -> f32 {
+    let v = two_bytes(data, at)
+    (if v > 32767i32 { v - 65536i32 } else { v }).to_f32()
+}
+
+/// @derived OpenType tables `head` and `hhea` (Engine/Content/Slate/Fonts/Roboto-Bold.ttf)
+pub fn UmgFontFile.read(data: [u8]) -> Option<UmgFontFile> {
+    if data.len() < 12u64 { return .None }
+    let (head, hhea) = (0u64, 0u64)
+    for i in 0u64..two_bytes(data, 4u64).to_u64() {
+        let at = 12u64 + 16u64 * i
+        if at + 16u64 > data.len() { return .None }
+        let from = two_bytes(data, at + 8u64).to_u64() * 65536u64 + two_bytes(data, at + 10u64).to_u64()
+        if data[at] == 104u8 && data[at + 1u64] == 101u8 && data[at + 2u64] == 97u8 && data[at + 3u64] == 100u8 { head = from }
+        if data[at] == 104u8 && data[at + 1u64] == 104u8 && data[at + 2u64] == 101u8 && data[at + 3u64] == 97u8 { hhea = from }
+    }
+    if head == 0u64 || hhea == 0u64 || head + 20u64 > data.len() || hhea + 10u64 > data.len() { return .None }
+    .Some(UmgFontFile { units: two_bytes(data, head + 18u64).to_f32(), ascender: signed_bytes(data, hhea + 4u64), descender: signed_bytes(data, hhea + 6u64), gap: signed_bytes(data, hhea + 8u64) })
+}
+
+/// Reads what a font file says of its letters, and the fallback's when ARK has no such file.
+/// @derived UEditableTextBox::RebuildWidget, FFreeTypeInterface::GetFontFace (ShooterGame.pdb)
+pub fn UmgAssetBank.load_font_file(mut bank: UmgAssetBank, content_root: str, name: str) needs { std.sys.Fs } {
+    for file in [name.clone(), FALLBACK_FONT.clone()] {
+        if bank.file_fonts.lookup(file) is .Some(_) { return }
+        // A path that leads out of the content folder leads to nothing from where ARK looks.
+        if file.starts_with("..") || !file.ends_with(".ttf") { continue }
+        let raw: Vec<u8> = try { std.sys.Fs.read(std.path.join(content_root, "../../Engine/Content/$file"))? } catch { std.sys.IoError { .. } => [] }
+        if UmgFontFile.read(raw.view_of()) is .Some(f) { bank.file_fonts.insert(file.clone(), f); return }
+    }
+}
+
+/// How high a line of a font file is, in whole pixels.
+/// @derived FSlateFontMeasure::GetMaxCharacterHeight, FT_Set_Char_Size (ShooterGame.pdb)
+pub fn UmgAssetBank.file_font_height(bank: UmgAssetBank, info: UmgFontInfo, scale: f32) -> f32 {
+    let f = bank.file_fonts.lookup(info.file) ?? bank.file_fonts.lookup(FALLBACK_FONT) ?? return 0.0f32
+    // The size is in points of a 72nd of an inch and a pixel is a 96th; these fonts are only ever a whole number of pixels large.
+    let points = std.f32.trunc((info.size.to_f32() * 64.0f32 * 96.0f32 + 36.0f32) / 72.0f32)
+    let pixels = std.f32.floor((points + 32.0f32) / 64.0f32)
+    std.f32.trunc(std.f32.trunc((f.ascender - f.descender + f.gap) * pixels / f.units) * scale)
+}

@@ -1,0 +1,127 @@
+"""Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
+from functools import lru_cache
+
+from iced_x86 import Decoder, FlowControl
+from ark_image import BASE, TRAPS, XMM, X, Unanswered
+from script_questions import quoted
+from native_ranges import forwarding_slots
+from ark_image import HEAP, HEAP_SIZE
+
+
+class Calls:
+    def __init__(self, program, frame):
+        self.frame = frame
+        self.p = program
+        self.a = program.a
+        self.reset()
+
+    def reset(self):
+        self.last = None
+        self.heard = []
+        self.names = {}
+
+    @lru_cache(maxsize=65536)
+    def transfer(self, address, length):
+        end = None
+        for op in Decoder(64, self.a.read(address, length), ip=address):
+            end = op.flow_control
+        return end
+
+    def block(self, address, length):
+        last, self.last = self.last, (address, length)
+        if last is None or last[0] >= TRAPS:
+            return
+        how = self.transfer(*last)
+        dest = self.p.names.get(address-BASE)
+        if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
+            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH) or not dest:
+                return
+        if len(self.heard) >= 128:
+            raise Unanswered("more than 128 calls")
+        if not dest:
+            if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if "!" in self.a.traps[i]:
+                    # The trap records the arguments and response in order.
+                    return
+                raise Unanswered("external " + self.a.traps[i])
+            raise Unanswered("no call signature for " + self.a.name_of(address))
+        # The compiler's own checks have no C++ type records. They still run
+        # inside the image. Keep their actual arguments without publishing the
+        # runtime cookie, whose identity is verified against this image.
+        if dest[0] == "__security_check_cookie":
+            if self.a.arg(0) != self.a.u64(BASE + self.a.rva("__security_cookie")):
+                raise Unanswered("runtime cookie mismatch in " + self.a.name_of(last[0]))
+            self.heard.append(">__security_check_cookie(@symbol __security_cookie;)")
+            return
+        if dest[0] in ("__chkstk", "_alloca_probe"):
+            # These are two public names for the same x64 stack probe.
+            size = self.a.uc.reg_read(X.UC_X86_REG_RAX)
+            self.heard.append(f">__chkstk({size})")
+            return
+        try:
+            name, symbol = self.p.callee(address-BASE, self.frame)
+        except Unanswered:
+            if self.identity(address, length):
+                return
+            raise
+        if name == "FDebug::AssertFailed":
+            # The assertion text is game code. Only its location belongs in a report.
+            raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
+        try:
+            sig = self.p.prototype(address-BASE, name, symbol)
+        except Unanswered as error:
+            raise Unanswered(f"no call signature for {name}: {error}") from None
+        args = self.arguments(sig, self.forwarded(*last))
+        self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+
+    @lru_cache(maxsize=8192)
+    def forwarded(self, address, length):
+        return forwarding_slots(self.p, self.frame, address, length)
+
+    def identity(self, address, length):
+        """Even when PDB names disagree, a register copy and return has exactly one live input."""
+        ops = list(self.p.md.disasm(self.a.read(address, length), address))
+        if len(ops) != 2 or ops[1].mnemonic != "ret" or ops[0].mnemonic != "mov":
+            return False
+        value = self.a.arg(0)
+        if ops[0].op_str == "rax, rcx":
+            arg = self.frame.describe("void *", value)
+            kind = "pointer"
+        elif ops[0].op_str == "eax, ecx" and value in self.names:
+            arg = self.names[value]
+            kind = "low32"
+        else:
+            return False
+        self.heard.append(f">folded-{kind}({arg})")
+        return True
+
+    def arguments(self, sig, forwarded):
+        # Capture the actual ABI slots now, before the callee reuses any register.
+        kinds = ["this *"] if sig.member else []
+        if self.frame.storage(sig):
+            kinds.append("result *")
+        kinds.extend(sig.params)
+        for i, t in enumerate(kinds):
+            if forwarded <= i < 4:
+                yield "~"
+                continue
+            value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
+            n = self.frame.size(t)
+            if n not in (1, 2, 4, 8):
+                t, n = t + " &", 8
+            value &= (1 << (8*n))-1
+            # Optimisation can leave an old pointer in the register of an
+            # unused scalar. Reject that input instead of recording an address.
+            if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
+                if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
+                    raise Unanswered(f"heap address in scalar call argument {i} of {self.a.where()}")
+            if t.startswith("enum "):
+                members = self.a.layouts.enum(t[5:]).values()
+                if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
+                    raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
+            arg = self.frame.describe(t, value)
+            if self.frame.registry and t == "void *" and i and kinds[i-1] == "UFunction *":
+                arg += self.frame.registry.arguments(self.frame, self.a.arg(i-1), value)
+            if t == "FName":
+                self.names[value] = arg
+            yield arg

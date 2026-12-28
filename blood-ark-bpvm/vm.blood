@@ -731,13 +731,23 @@ pub struct MemoryHost {
     starts: Map<str, Vec<PropertyEntry>>
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
+    /// Where the cooked file is that an object stands for.
+    pub asset_paths: Map<u64, str>
+    /// The montages named so far whose files nobody has read yet.
+    pub unread_montages: Vec<str>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
     /// Whether packages loaded from now on leave their functions uncompiled until one is called.
     pub compiles_when_called: bool
     /// The files of those packages, and where in them each function not compiled yet is: file, export.
     sources: Vec<std.bytes.Bytes>
+    /// The package each of those files is.
+    source_packages: Vec<str>
+    /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
+    class_homes: Map<str, str>
     uncompiled: Map<u64, (u64, i32)>
+    /// The parts the construction script of each class makes, by the class's small name, for those that were asked for.
+    parts: Map<str, Vec<MadePart>>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
@@ -752,11 +762,16 @@ priv fn memory_host_empty() -> MemoryHost {
         starts: Map.new(),
         objects: Map.new(),
         named_objects: Map.new(),
+        asset_paths: Map.new(),
+        unread_montages: [],
         structs: Map.new(),
         functions: [],
         compiles_when_called: false,
         sources: [],
+        source_packages: [],
+        class_homes: Map.new(),
         uncompiled: Map.new(),
+        parts: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],
@@ -880,7 +895,7 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
                 let d = def.defaults[j]
-                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, d.val), .None => d.val.clone() }
+                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, rows_over(under, def.defaults, d)), .None => d.val.clone() }
                 set_prop_in_vec(mut props, d.name, move over)
             }
         }
@@ -888,9 +903,31 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
     props
 }
 
+/// What a class holds of a fixed row its parent has too: `ValuesToAddPerSecond[2]` alone leaves the parent's other eleven. `own`
+/// is all the class sets, where every row it names stands by itself as well.
+/// @derived UE4.5 UStruct::SerializeTaggedProperties FPropertyTag::ArrayIndex: only the rows a Blueprint changes are written
+fn rows_over(under: Value, own: Vec<PropertyEntry>, d: PropertyEntry) -> Value {
+    let named: Vec<(u64, Value)> = []
+    let first = !(d.val is .Array(_))
+    if first { named.push((0u64, d.val.clone())) } else if d.val is .Array(rows) {
+        for k in 0..rows.len() { if get_prop_in_vec(own, "${d.name}[$k]") is .Some(v) { named.push((k, v)) } }
+    }
+    let out: Vec<Value> = match under {
+        .Array(had) => had.clone()
+        one => if first { return d.val.clone() } else { [one.clone()] }
+    }
+    if named.is_empty() { return d.val.clone() }
+    for i in 0..named.len() {
+        let blank = named[i].1.zero_default()
+        while out.len() <= named[i].0 { out.push(blank.clone()) }
+        out[named[i].0] = named[i].1.clone()
+    }
+    .Array(move out)
+}
+
 /// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
 /// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
-priv fn laid_over(under: Value, own: Value) -> Value {
+fn laid_over(under: Value, own: Value) -> Value {
     let .Struct { type_name: _, fields: had } = under else { return own.clone() }
     let .Struct { type_name, fields: given } = own else { return own.clone() }
     let out = had.clone()
@@ -918,6 +955,16 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
         properties: move props,
     })
     oid
+}
+
+/// Makes an object one of `class_name`: what it was given itself stays, the rest is as a new one of that class has it.
+pub fn MemoryHost.becomes(mut host: MemoryHost, obj: ObjectId, class_name: str) {
+    let made = starts_with(host, ascii_lower(class_name))
+    let .Some(inst) = host.objects.remove(obj.id) else { return }
+    for i in 0..inst.properties.len() { set_prop_in_vec(mut made, inst.properties[i].name, inst.properties[i].val.clone()) }
+    inst.properties = move made
+    inst.class_name = class_name.clone()
+    host.objects.insert(obj.id, move inst)
 }
 
 priv fn get_prop_in_vec(props: Vec<PropertyEntry>, name: str) -> Option<Value> {
@@ -1314,7 +1361,8 @@ priv fn run_frame(
         step: 0u64,
         nobody: false,
     })
-    host.watch_enter(func.name)
+    // A function with an empty body is not run at all.
+    if !func.stmts.is_empty() { host.watch_enter(func.name) }
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1446,7 +1494,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
-    host.watch_leave()
+    if !func.stmts.is_empty() { host.watch_leave() }
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()
@@ -2457,7 +2505,7 @@ priv fn write_back_changed_lvals(
     let n = before.len()
     for i in 0..n {
         if i < after.len() && i < call_lvals.len() {
-            if before[i] != after[i] {
+            if before[i] != after[i] || after[i].is_minus_zero() != before[i].is_minus_zero() {
                 if call_lvals[i] is .Some(lv) {
                     write_lvalue(mut frames, mut host, lv, after[i].clone())?
                 }

@@ -285,6 +285,7 @@ test "a cooked font is drawn by its FontDrawScalar alone" {
     let search_lbl = UmgFontInfo {
         font_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular12"
         font_name: "OpenSansRegular12"
+        file: ""
         has_font_obj: true
         size: 15i32
         has_size: true
@@ -297,6 +298,7 @@ test "a cooked font is drawn by its FontDrawScalar alone" {
     let biome_lbl = UmgFontInfo {
         font_path: f.virtual_path.clone()
         font_name: f.name.clone()
+        file: ""
         has_font_obj: true
         size: 40i32
         has_size: true
@@ -310,6 +312,7 @@ test "a cooked font is drawn by its FontDrawScalar alone" {
     let fallback_lbl = UmgFontInfo {
         font_path: f.virtual_path.clone()
         font_name: f.name.clone()
+        file: ""
         has_font_obj: true
         size: 17i32
         has_size: true
@@ -348,7 +351,7 @@ priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: Um
         child_tint: UmgColor.white()
         hover_child_tint: UmgColor.white()
         pressed_child_tint: UmgColor.white()
-        disabled_child_tint: UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32)
+        disabled_child_tint: UmgColor.rgba(0.6f32, 0.7f32, 0.75f32, 0.45f32), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain()
         is_hovered: false
         is_pressed: false
         is_selected: false
@@ -505,7 +508,7 @@ test "slate RenderTransformPivot and SConstraintCanvas ZOrder and SBoxPanel Hidd
     provide { std.sys.MemFs } {
         umg_layout_and_emit_with_hits(
             doc, 0u64, UmgRect.new(0.0f32, 0.0f32, 1000.0f32, 1000.0f32),
-            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32,
+            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits,
         )
     }
     // ScaledBR pivot (1,1) keeps bottom-right corner at (200,200) -> top-left moves to (110,110), size (90,90)
@@ -564,7 +567,7 @@ test "nested CanvasPanel child with negative ZOrder stays strictly above ancesto
     provide { std.sys.MemFs } {
         umg_layout_and_emit_with_hits(
             doc, 0u64, UmgRect.new(0.0f32, 0.0f32, 400.0f32, 400.0f32),
-            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32,
+            UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits,
         )
     }
     assert quads.len() == 2u64

@@ -1,0 +1,238 @@
+/// What scripts call on players' games: a multicast event goes to everyone who has the actor, a client event to its owner.
+/// Which number each call has is read from the actor's cooked class, so no call and no class is named here.
+namespace blood_ark_server
+
+/// Whom a script's call is about, as clients know it.
+enum Speaker {
+    /// A creature or a survivor, by row.
+    Body { row: u64 }
+    /// The controller of the survivor in that row.
+    Mind { row: u64 }
+    Piece { id: u32 }
+    /// A buff, by its class and the row that wears it.
+    Buff { package: str, row: u64 }
+}
+
+/// One call, ready to be written for each client.
+struct ScriptTell {
+    by: Speaker
+    package: str
+    name: str
+    everyone: bool
+    args: Vec<RepPropValue>
+}
+
+pub struct ScriptTells {
+    due: Vec<ScriptTell> = []
+    /// Every class's calls, by package; nothing for one whose net fields are not known.
+    calls: Map<str, Option<ScriptCalls>> = Map.new<str, Option<ScriptCalls>>()
+    /// Structures whose script object went before what it said was sent.
+    gone: Vec<(u64, u32)> = []
+}
+
+/// The class of what a call is about, whole path.
+priv fn ArkServer.class_of_speaker(srv: ArkServer, rt: ServerBpRuntime, by: Speaker, object: blood_ark_bpvm.ObjectId) -> str {
+    match by {
+        .Buff { package, .. } => package.clone()
+        .Mind { .. } => ""
+        .Piece { id } => {
+            for i in 0..srv.structures.structures.len() { if srv.structures.structures[i].structure_id == id { return package_of_class_path(srv.structure_package(srv.structures.structures[i].kind)) } }
+            ""
+        }
+        .Body { row } => if srv.actors.kind[row] == KIND_PLAYER { SURVIVOR_PAWN.clone() } else { srv.script_package(rt, rt.host.memory.get_class_name(object) ?? "") }
+    }
+}
+
+/// The package a class scripts know by name is in.
+/// @derived ShooterGameServer.pdb UObject::GetPathName
+fn ArkServer.script_package(srv: ArkServer, rt: ServerBpRuntime, class: str) -> str {
+    let key = ascii_lower_str(class)
+    rt.class_packages.lookup(key) ?? srv.creature_scripts.package_named(key) ?? srv.script_buffs.packages.lookup(key) ?? ""
+}
+
+/// What clients know a script object as; none for one they do not.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject
+priv fn ArkServer.speaker(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) -> Option<Speaker> {
+    if srv.creature_scripts.by_object.lookup(object.id) is .Some(at) {
+        let row = srv.creature_scripts.bodies[at].row
+        return if row < srv.actors.len() { .Some(.Body { row }) } else { .None }
+    }
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].object == object { return .Some(.Piece { id: srv.structure_scripts.bodies[k].id }) } }
+    for k in 0..srv.script_tells.gone.len() { if srv.script_tells.gone[k].0 == object.id { return .Some(.Piece { id: srv.script_tells.gone[k].1 }) } }
+    for at in 0..srv.creature_scripts.bodies.len() { if srv.creature_scripts.bodies[at].controller == object { return .Some(.Mind { row: srv.creature_scripts.bodies[at].row }) } }
+    let .Some(wearer) = rt.host.held(object, "Instigator").as_object() else { return .None }
+    let .Some(at) = srv.creature_scripts.by_object.lookup(wearer.id) else { return .None }
+    if !rt.host.active_buff_actors(wearer).contains(object) { return .None }
+    .Some(.Buff { package: srv.script_package(rt, rt.host.memory.get_class_name(object) ?? ""), row: srv.creature_scripts.bodies[at].row })
+}
+
+/// The number clients know it by; no actor when none has been shown it.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
+priv fn ArkServer.speaker_guid(srv: ArkServer, by: Speaker) -> NetworkGuid {
+    match by {
+        .Body { row } => srv.known_as(row)
+        .Mind { row } => match srv.peer_playing(row) { .Some(pi) => srv.peers[pi].pc_guid, .None => NetworkGuid.invalid() }
+        .Piece { id } => {
+            for i in 0..srv.structures.structures.len() { if srv.structures.structures[i].structure_id == id { return srv.structures.structures[i].actor_guid } }
+            NetworkGuid.invalid()
+        }
+        .Buff { package, row } => {
+            let on = srv.known_as(row)
+            for pi in 0..srv.peers.len() { if srv.buff_slot(pi, on, package) is .Some(k) { return srv.peers[pi].view.observed[k].guid } }
+            NetworkGuid.invalid()
+        }
+    }
+}
+
+/// Where client `pi` has the buff of that class on that pawn.
+priv fn ArkServer.buff_slot(srv: ArkServer, pi: u64, on: NetworkGuid, package: str) -> Option<u64> {
+    if !on.is_valid() { return .None }
+    for k in 0..srv.peers[pi].view.observed.len() {
+        let seen = srv.peers[pi].view.observed[k]
+        if seen.guid.is_valid() && seen.buff.is_valid() && seen.on == on && package_of_class_path(srv.guid_cache.full_path(seen.buff) ?? "") == package { return .Some(k) }
+    }
+    .None
+}
+
+/// A value a script sends, as the wire takes it.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
+priv fn ArkServer.told_value(mut srv: ArkServer, rt: ServerBpRuntime, wire: ScriptWire, val: blood_ark_bpvm.Value) -> RepPropValue fails { NetError } {
+    if val is .None { return wire.nothing() }
+    match wire {
+        .One { .. } => plain_to_wire(wire, val)?
+        .Class => {
+            let .Class(named) = val else { fail nerr("expected a class") }
+            let .Some(name) = named else { return wire.nothing() }
+            let package = srv.script_package(rt, name)
+            if package.is_empty() { fail nerr("which package $name is in is not known") }
+            .Object { v: srv.guid_cache.register_static_path("$package.${class_name_of(package)}", Guid.zero()) }
+        }
+        .Object => {
+            let .Some(id) = val.as_object() else { return wire.nothing() }
+            if srv.speaker(rt, id) is .Some(by) { return .Object { v: srv.speaker_guid(by) } }
+            // Something from the game's files: a sound, an effect, an animation.
+            let path = rt.host.get_object_path_name(id)
+            if !path.starts_with("/Game/") || path.starts_with("/Game/PersistentLevel.") { fail nerr("an object clients do not know, $path") }
+            .Object { v: srv.guid_cache.register_static_path(path, Guid.zero()) }
+        }
+        .Struct { fields } => {
+            let out = Vec.with_capacity<RepPropValue>(fields.len())
+            for i in 0..fields.len() { out.push(srv.told_value(rt, fields[i].wire, val.get_struct_field(fields[i].name))?) }
+            .Struct { fields: move out }
+        }
+        .List { of } => {
+            let .Array(items) = val else { fail nerr("expected a list") }
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() { out.push(srv.told_value(rt, of[0], items[i])?) }
+            .Array { items: move out }
+        }
+    }
+}
+
+/// Takes what scripts called on players' games since the last time, and makes each call ready to send.
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction, AActor::CallRemoteFunction
+fn ArkServer.gather_script_tells(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.script_tells.due.clear()
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let said = std.mem.take(mut rt.host.remote_calls)
+    for i in 0..said.len() {
+        let .Some(by) = srv.speaker(rt, said[i].object) else {
+            // Gone since, or a thing whose scripts have no way to clients yet, such as a held weapon.
+            if rt.host.memory.get_class_name(said[i].object) is .Some(class) { srv.not_1to1("script-call-not-sent:$class::${said[i].function}", "clients are not told of the thing that made it") }
+            continue
+        }
+        let package = srv.class_of_speaker(rt, by, said[i].object)
+        let name = said[i].function.clone()
+        let made: Result<Vec<RepPropValue>, str> = try { .Ok(srv.told_args(rt, package, name, said[i].args)?) } catch { NetError { detail } => .Err(detail) }
+        match move made {
+            .Ok(args) => srv.script_tells.due.push(ScriptTell { by: move by, package, name, everyone: said[i].everyone, args: move args })
+            .Err(detail) => srv.not_1to1("script-call-not-sent:${class_name_of(package)}::$name", detail)
+        }
+    }
+    srv.script_tells.gone.clear()
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SendPropertiesForRPC
+priv fn ArkServer.told_args(mut srv: ArkServer, rt: ServerBpRuntime, package: str, name: str, args: Vec<blood_ark_bpvm.Value>) -> Vec<RepPropValue> needs { std.sys.Fs } fails { NetError } {
+    if package.is_empty() { fail nerr("its class is not known") }
+    if !srv.script_tells.calls.contains(package) {
+        let read = read_script_calls(srv.dino_registry.roots, package)
+        srv.script_tells.calls.insert(package.clone(), move read)
+    }
+    let kept = srv.script_tells.calls.remove(package)
+    let out: Result<Vec<RepPropValue>, NetError> = try {
+        let .Some(.Some(calls)) = kept else { fail nerr("how many net fields its class has is not known") }
+        let given = Vec.with_capacity<RepPropValue>(args.len())
+        if calls.named(name) is .Some(at) {
+            let .Some(params) = calls.calls[at].params else { fail nerr("it has a parameter this server cannot write") }
+            for i in 0..params.len() { given.push(if i < args.len() { srv.told_value(rt, params[i].wire, args[i])? } else { params[i].wire.nothing() }) }
+        } else {
+            let known = calls.stock_cache()
+            let .Some(at) = known.find_by_name(name) else { fail nerr("it is not a call of its class") }
+            for i in 0..known.functions[at].params.len() {
+                let ty = known.functions[at].params[i].ty
+                let given_as: Option<RepPropValue> = if i < args.len() { bpvm_to_rep_value(args[i], ty) } else { .Some(ty.default_value()) }
+                let .Some(v) = move given_as else { fail nerr("${known.functions[at].params[i].name} is of a kind this server cannot write") }
+                given.push(move v)
+            }
+        }
+        .Ok(move given)
+    } catch { NetError { detail } => .Err(NetError { detail }) }
+    if move kept is .Some(back) { srv.script_tells.calls.insert(package.clone(), move back) }
+    match move out { .Ok(v) => v, .Err(e) => fail move e }
+}
+
+/// Where a call about `by` goes out to client `pi`: the channel, the actor, and whether another actor's channel carries it. None when this client does not have it, or a call to its owner alone is not for it.
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction, AActor::GetNetConnection
+priv fn ArkServer.way_to(srv: ArkServer, pi: u64, by: Speaker, everyone: bool) -> Option<(u32, NetworkGuid, bool)> {
+    let mine = srv.peers[pi].player_actor_idx
+    match by {
+        .Mind { row } => if mine == .Some(row) { .Some((srv.peers[pi].pc_channel.ch_index, srv.peers[pi].pc_guid, false)) } else { .None }
+        .Piece { id } => {
+            if !everyone { return .None }
+            let .Some(k) = srv.piece_slot(pi, id) else { return .None }
+            let guid = srv.peers[pi].structure_guids[k]
+            if srv.peers[pi].view.structure_sleep.asleep[k] { return .Some((srv.peers[pi].pc_channel.ch_index, guid, true)) }
+            if srv.peers[pi].structure_channels[k].opened { .Some((srv.peers[pi].structure_channels[k].ch_index, guid, false)) } else { .None }
+        }
+        .Buff { package, row } => {
+            if !everyone && mine != .Some(row) { return .None }
+            let .Some(k) = srv.buff_slot(pi, srv.known_as(row), package) else { return .None }
+            .Some((srv.peers[pi].view.observed[k].ch.ch_index, srv.peers[pi].view.observed[k].guid, false))
+        }
+        .Body { row } => {
+            if mine == .Some(row) { return .Some((srv.peers[pi].char_channel.ch_index, srv.peers[pi].char_guid, false)) }
+            let rides = match mine { .Some(me) => srv.actors.kind[row] != KIND_PLAYER && srv.gameplay.mounted_dino_idx[me] == row.to_i32(), .None => false }
+            if !everyone && !rides { return .None }
+            let guid = srv.shown_guid(pi, row)
+            if !guid.is_valid() { return .None }
+            for k in 0..srv.peers[pi].view.pawns.len() { if srv.peers[pi].view.pawns[k].char_guid == guid { return .Some((srv.peers[pi].view.pawns[k].ch.ch_index, guid, false)) } }
+            for k in 0..srv.peers[pi].dino_guids.len() { if srv.peers[pi].dino_guids[k] == guid { return .Some((srv.peers[pi].dino_channels[k].ch_index, guid, false)) } }
+            .None
+        }
+    }
+}
+
+/// Sends client `pi` what scripts called on its game this tick. How many it got.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction
+fn ArkServer.send_script_tells(mut srv: ArkServer, pi: u64) -> u64 {
+    if srv.peers[pi].blood_compat || srv.script_tells.due.is_empty() { return 0u64 }
+    let sent = 0u64
+    let due = std.mem.take(mut srv.script_tells.due)
+    for i in 0..due.len() {
+        let .Some((ch, guid, carried)) = srv.way_to(pi, due[i].by, due[i].everyone) else { continue }
+        let kept = srv.script_tells.calls.remove(due[i].package)
+        if kept is .Some(known) && known is .Some(calls) {
+            let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+                let (reliable, call) = if calls.named(due[i].name) is .Some(at) { calls.write_call(at, due[i].args, mut srv.peers[pi].package_map, srv.guid_cache)? }
+                    else { calls.stock_cache().encode_rpc(due[i].name, due[i].args, mut srv.peers[pi].package_map, srv.guid_cache)? }
+                .Some(call_bunch(ch, guid, carried, reliable, call, mut srv.peers[pi].package_map, srv.guid_cache)?)
+            } catch { NetError { detail } => { srv.not_1to1("script-call-not-sent:${class_name_of(due[i].package)}::${due[i].name}", detail); .None } }
+            if built is .Some((b, ex)) && (b.reliable || srv.peers[pi].conn.is_net_ready()) && srv.queue_peer_bunch(pi, move b, ex) { sent += 1u64 }
+        }
+        if move kept is .Some(back) { srv.script_tells.calls.insert(due[i].package.clone(), move back) }
+    }
+    srv.script_tells.due = move due
+    sent
+}

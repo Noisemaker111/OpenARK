@@ -1,0 +1,18 @@
+namespace blood_ark_server
+
+struct AskedColours {
+    subject: str = ""
+    names: Vec<str> = []
+    choices: Vec<Vec<ColourChoice>> = []
+}
+
+fn AskedContent.answer_colours(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.colours.subject != q.subject {
+        c.colours.subject = q.subject.clone()
+        c.colours.choices = load_colour_set(c.roots, q.subject, [1u8; 6])
+    }
+    let part = answer_int(q.inputs[0]).to_u64()
+    let roll = answer_int(q.inputs[2]).to_f32() * 3.051851e-5f32
+    // The server keeps a colour's number one higher, with 0 for none.
+    return [pick_colour(c.colours.choices[part], c.colours.names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
+}

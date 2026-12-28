@@ -73,6 +73,14 @@ fn ServerBpRuntime.take_item_swaps(mut rt: ServerBpRuntime, swaps: ItemSwaps, mu
     let _ = rt.host.memory.try_set_property(rt.host.singleton_game_data, "Remap_Items", .Array(move list))
 }
 
+/// Gives scripts the game's own data object as it is cooked: its lists of items, dyes and buffs.
+/// @derived ShooterGame/Content PrimalGameData_BP and the three it comes from; ShooterGameServer.pdb UPrimalGameData::BPGetGameData (0x0073b480)
+fn ServerBpRuntime.take_game_data(mut rt: ServerBpRuntime, roots: ArkMapRoots) needs { std.sys.Fs } fails { BpRuntimeError } {
+    let package = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+    rt.load_class_chain(roots, package)?
+    if resolve_game_uasset_path(roots, package) is .Some(_) { rt.host.singleton_game_data = rt.host.default_object(class_name_of(package)) }
+}
+
 /// Loads every class a buff's script names, and what the function libraries among them name in turn.
 /// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
 fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {
@@ -86,28 +94,35 @@ fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
     }
 }
 
+/// A number, a text or a place a script sends.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
+fn plain_to_wire(wire: ScriptWire, val: blood_ark_bpvm.Value) -> RepPropValue fails { NetError } {
+    let .One { ty } = wire else { fail nerr("not a plain value") }
+    match ty {
+        .Bool => .Bool { v: val.as_bool() }
+        .Byte => .Byte { v: val.as_u8() }
+        .Int32 => .Int32 { v: val.as_i32() }
+        .Float => .Float { v: val.as_f32() }
+        .Double => .Double { v: val.as_f64() }
+        .Str => .Str { v: val.as_str_value() }
+        .Vector => {
+            let v = val.as_vector()
+            .Vector { v: Vec3.new(v.x, v.y, v.z) }
+        }
+        .RotatorShort => {
+            let v = val.as_rotator()
+            .Rotator { v: Rotator { pitch: v.pitch, yaw: v.yaw, roll: v.roll } }
+        }
+        _ => fail nerr("a kind of value this server cannot write")
+    }
+}
+
 /// A value a script sends, as the wire takes it.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
 priv fn ArkServer.to_wire(mut srv: ArkServer, w: u64, wire: ScriptWire, val: blood_ark_bpvm.Value) -> RepPropValue fails { NetError } {
     if val is .None { return wire.nothing() }
     match wire {
-        .One { ty } => match ty {
-            .Bool => .Bool { v: val.as_bool() }
-            .Byte => .Byte { v: val.as_u8() }
-            .Int32 => .Int32 { v: val.as_i32() }
-            .Float => .Float { v: val.as_f32() }
-            .Double => .Double { v: val.as_f64() }
-            .Str => .Str { v: val.as_str_value() }
-            .Vector => {
-                let v = val.as_vector()
-                .Vector { v: Vec3.new(v.x, v.y, v.z) }
-            }
-            .RotatorShort => {
-                let v = val.as_rotator()
-                .Rotator { v: Rotator { pitch: v.pitch, yaw: v.yaw, roll: v.roll } }
-            }
-            _ => fail nerr("a kind of value this server cannot write")
-        }
+        .One { .. } => plain_to_wire(wire, val)?
         .Class => {
             let .Class(named) = val else { fail nerr("expected a class") }
             let .Some(name) = named else { return wire.nothing() }

@@ -43,8 +43,23 @@ as an entry of its own (`stock-answers`).
 The first line printed is the count; the rest is what holds the most scripts back, largest first. `--ours` compares again after
 a change of ours in seconds; a name runs only the classes with it in their path.
 
+## Moving bodies
+
+The blueprints of moving bodies (612 animation blueprints) run in the player's own game too, so they are asked by what each one carries
+and not by the server's list: every event, and the small scripts that say what a node of its graph is given. Branches only a player's
+game takes count as well. The animation object sits on a body and the body on somebody, of the first class its scripts take its owner
+for, and `GIsUpdatingFastPathAnimations` is up, as ARK has it while a body moves on. `bash tools/script-answers.sh "moving bodies"` runs
+them alone, in a minute.
+
+An animation such a blueprint speaks of is loaded with one value, how long it lasts: on ARK's side from the cooked file, on ours from the
+same file by our own reader. A script that reads anything else of it is not asked, and says so.
+
+Beside the verdict of each script stands one line for each such blueprint: how many scripts it has, whose it inherits, and which of its
+nodes bend bones to what is around it. The client's list (`ark-client-list/content.blood`) counts a blueprint's scripts as proven when
+its own and its parents' are all exact, and asks for ground and wheels only where a node meets them.
+
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it after every merge that touches either interpreter, in ten parts beside each other,
+`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter, in ten parts beside each other,
 and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks a script exact by them: by its own package and
 name, and only when it is also present (something of ours starts it and it lacks no native function).

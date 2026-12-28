@@ -39,7 +39,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.spoil_book.server = spoil_setting
     srv.recipes.link_subclasses(roots, mut srv.class_book, srv.spoil_book)
     srv.player_spoil = read_cooked_spoil_profile(roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C")
-    srv.pawn_cdo_colors = load_pawn_cdo_colors(roots)
+    srv.load_creation_colors(roots)
     srv.layout_char = survivor_layout(roots)
     let food_items = load_food_items(roots)
     srv.cuddle_foods = load_cuddle_foods(roots)
@@ -53,6 +53,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     let teams = load_team_rules(roots)
     srv.dino_registry.roots = bare_roots.clone()
+    srv.load_survivor_items(roots)
     srv.take_item_numbers()
     srv.load_colour_names()
     srv.dino_registry.food = food_items.clone()
@@ -121,7 +122,8 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     srv.load_device_specs(roots)
     srv.respawns.roots = bare_roots.clone()
-    srv.engrams = load_engram_book(roots)
+    let (book, engrams) = read_engram_book(roots)
+    srv.engrams = move book
     if !srv.engrams.is_loaded() {
         srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
     }
@@ -135,6 +137,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     if !srv.recipes.is_loaded() {
         srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
     }
+    srv.add_engrams(move engrams)
 }
 
 /// How fast a structure kind's inventory crafts, by hand and by itself.

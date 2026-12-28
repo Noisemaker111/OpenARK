@@ -44,8 +44,12 @@ pub fn rotator_to_quat(r: Rotator) -> Quat {
 }
 
 /// An angle in radians as degrees from -180 to 180.
-fn settled_degrees(angle: f32) -> f32 {
-    let a = angle * 57.295776f32
+fn settled_degrees(angle: f32) -> f32 { settled(angle * 57.295776f32) }
+
+/// Degrees from -180 to 180, as ARK turns three of them at once.
+/// @derived ShooterGameServer.exe VectorNormalizeRotator
+fn settled(degrees: f32) -> f32 {
+    let a = degrees
     let turns = a / 360.0f32
     let whole = turns.to_i32().to_f32() - (if turns >= 0.0f32 { 0.0f32 } else { 1.0f32 })
     a = a - whole * 360.0f32
@@ -65,6 +69,76 @@ pub fn quat_to_rotator(q: Quat) -> Rotator {
     let pitch = if s * 2.0f32 < 0.0f32 { away - 1.5707963f32 } else { 1.5707963f32 - away }
     let roll = radians_of((q.w * q.x + q.y * q.z) * -2.0f32, 1.0f32 - (q.y * q.y + q.x * q.x) * 2.0f32)
     Rotator.new(settled_degrees(pitch), settled_degrees(yaw), settled_degrees(roll))
+}
+
+/// @derived ShooterGameServer.exe FMath::RInterpTo, FRotator::GetNormalized, FRotator::IsNearlyZero
+fn turned_towards(from: Rotator, to: Rotator, step: Option<f32>, share: f32) -> Rotator {
+    let (p, y, r) = (settled(to.pitch - from.pitch), settled(to.yaw - from.yaw), settled(to.roll - from.roll))
+    if step is .Some(most) {
+        // So much of a turn at once and no more.
+        // @derived ShooterGameServer.exe FMath::RInterpConstantTo
+        return Rotator.new(settled(from.pitch + clamp_f32_safe(p, -most, most)), settled(from.yaw + clamp_f32_safe(y, -most, most)), settled(from.roll + clamp_f32_safe(r, -most, most)))
+    }
+    if std.f32.abs(p) < 0.0001f32 && std.f32.abs(y) < 0.0001f32 && std.f32.abs(r) < 0.0001f32 { return to }
+    Rotator.new(settled(share * p + from.pitch), settled(share * y + from.yaw), settled(share * r + from.roll))
+}
+
+/// `RInterpTo` and, with `constant`, `RInterpTo_Constant`.
+fn rotator_towards(from: Rotator, to: Rotator, delta: f32, speed: f32, constant: bool) -> Rotator {
+    if delta == 0.0f32 || (from.pitch == to.pitch && from.yaw == to.yaw && from.roll == to.roll) { return from }
+    if speed <= 0.0f32 { return to }
+    let by = speed * delta
+    turned_towards(from, to, if constant { .Some(by) } else { .None }, clamp_f32_safe(by, 0.0f32, 1.0f32))
+}
+
+/// @derived ShooterGameServer.exe FQuat::Slerp
+fn quat_between(a: Quat, b: Quat, share: f32) -> Quat {
+    let along = b.x * a.x + b.y * a.y + b.z * a.z + b.w * a.w
+    let near = if along < 0.0f32 { -along } else { along }
+    let (s0, s1) = (1.0f32 - share, share)
+    if near < 0.9999f32 {
+        let angle = single_acos(near)
+        let over = 1.0f32 / single_sin(angle)
+        s0 = single_sin((1.0f32 - share) * angle) * over
+        s1 = single_sin(angle * share) * over
+    }
+    if along < 0.0f32 { s1 = -s1 }
+    Quat.new(b.x * s1 + a.x * s0, b.y * s1 + a.y * s0, b.z * s1 + a.z * s0, b.w * s1 + a.w * s0)
+}
+
+/// `FQuat::GetNormalized`.
+fn whole_turn(q: Quat) -> Quat {
+    let far = q.y * q.y + q.x * q.x + q.z * q.z + q.w * q.w
+    if far <= 1.0e-8f32 { return Quat.identity() }
+    let by = inverse_root(far)
+    Quat.new(q.x * by, q.y * by, q.z * by, q.w * by)
+}
+
+/// @derived ShooterGameServer.exe UKismetMathLibrary::RLerp
+fn rotator_between(a: Rotator, b: Rotator, share: f32, shortest: bool) -> Rotator {
+    if shortest { return quat_to_rotator(whole_turn(quat_between(rotator_to_quat(a), rotator_to_quat(b), share))) }
+    Rotator.new((b.pitch - a.pitch) * share + a.pitch, (b.yaw - a.yaw) * share + a.yaw, (b.roll - a.roll) * share + a.roll)
+}
+
+/// @derived ShooterGameServer.exe UKismetMathLibrary::execQInterpTo
+fn turned_as_quats(from: Rotator, to: Rotator, delta: f32, speed: f32) -> Rotator {
+    if delta == 0.0f32 || (from.pitch == to.pitch && from.yaw == to.yaw && from.roll == to.roll) { return from }
+    if speed <= 0.0f32 { return to }
+    quat_to_rotator(quat_between(rotator_to_quat(from), rotator_to_quat(to), clamp_f32_safe(speed * delta, 0.0f32, 1.0f32)))
+}
+
+/// @derived ShooterGameServer.exe FVector::RotateAngleAxis, UKismetMathLibrary::RotateAngleAxis
+fn turned_about(v: Vec3, degrees: f32, axis: Vec3) -> Vec3 {
+    let k = axis.direction()
+    let angle = degrees * 3.1415927f32 * 0.0055555557f32
+    let (s, c) = (single_sin(angle), single_cos(angle))
+    let rest = 1.0f32 - c
+    let (xy, zx, yz) = (rest * k.x * k.y, rest * k.z * k.x, rest * k.z * k.y)
+    Vec3.new(
+        (k.x * k.x * rest + c) * v.x + (xy - k.z * s) * v.y + (zx + k.y * s) * v.z,
+        (k.y * k.y * rest + c) * v.y + (xy + k.z * s) * v.x + (yz - k.x * s) * v.z,
+        (yz + k.x * s) * v.y + (zx - k.y * s) * v.x + (k.z * k.z * rest + c) * v.z,
+    )
 }
 
 /// One turn after another: `b` first, then `a`.
@@ -135,6 +209,29 @@ pub fn rotator_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
     )
 }
 
+/// A turn by way of ARK's matrix, which rounds otherwise than `rotator_to_quat`.
+/// @derived ShooterGameServer.exe FRotationMatrix::FRotationMatrix, FMatrix::ToQuat, FQuat::FQuat(FMatrix)
+fn quat_by_axes(r: Rotator) -> Quat {
+    let (x, y, z) = rotator_axes(r)
+    let along = y.y + x.x + z.z
+    if along > 0.0f32 {
+        let by = inverse_root(along + 1.0f32)
+        let half = by * 0.5f32
+        return Quat.new((y.z - z.y) * half, (z.x - x.z) * half, (x.y - y.x) * half, 1.0f32 / by * 0.5f32)
+    }
+    let m = [[x.x, x.y, x.z], [y.x, y.y, y.z], [z.x, z.y, z.z]]
+    let i = if m[1][1] > m[0][0] { 1u64 } else { 0u64 }
+    if m[2][2] > m[i][i] { i = 2u64 }
+    let (j, k) = ((i + 1u64) % 3u64, (i + 2u64) % 3u64)
+    let by = inverse_root(m[i][i] - m[j][j] - m[k][k] + 1.0f32)
+    let half = by * 0.5f32
+    let out = [0.0f32; 3]
+    out[i] = 1.0f32 / by * 0.5f32
+    out[j] = (m[i][j] + m[j][i]) * half
+    out[k] = (m[i][k] + m[k][i]) * half
+    Quat.new(out[0], out[1], out[2], (m[j][k] - m[k][j]) * half)
+}
+
 pub fn rotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
     let (x, y, z) = rotator_axes(r)
     Vec3.new(0.0f32 + v.z * z.x + v.y * y.x + v.x * x.x, 0.0f32 + v.z * z.y + v.y * y.y + v.x * x.y, 0.0f32 + v.z * z.z + v.y * y.z + v.x * x.z)
@@ -164,3 +261,45 @@ pub fn rotator_from_x(along: Vec3) -> Rotator {
     let y = Vec3.new(x.z * 0.0f32 - up.z * x.y, up.z * x.x - up.x * x.z, up.x * x.y - x.x * 0.0f32).direction()
     axes_to_rotator(x, y, Vec3.new(y.z * x.y - y.y * x.z, y.x * x.z - y.z * x.x, y.y * x.x - y.x * x.y))
 }
+
+/// `FRotationMatrix::MakeFromZX`, as a rotation: `up` stays, `ahead` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromZX
+pub fn rotator_from_zx(up: Vec3, ahead: Vec3) -> Rotator {
+    let (z, near) = (up.direction(), ahead.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * z.x + near.y * z.y + near.z * z.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(z.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let y = Vec3.new(z.y * lean.z - lean.y * z.z, lean.x * z.z - z.x * lean.z, lean.y * z.x - lean.x * z.y).direction()
+    axes_to_rotator(Vec3.new(y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x), y, z)
+}
+
+/// `FRotationMatrix::MakeFromZY`, as a rotation: `up` stays, `side` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromZY
+fn rotator_from_zy(up: Vec3, side: Vec3) -> Rotator {
+    let (z, near) = (up.direction(), side.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * z.x + near.y * z.y + near.z * z.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(z.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let x = Vec3.new(lean.y * z.z - lean.z * z.y, lean.z * z.x - lean.x * z.z, lean.x * z.y - lean.y * z.x).direction()
+    axes_to_rotator(x, Vec3.new(z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x), z)
+}
+
+/// `FRotationMatrix::MakeFromXZ`, as a rotation: `ahead` stays, `up` only leans.
+/// @derived ShooterGameServer.pdb FRotationMatrix::MakeFromXZ
+pub fn rotator_from_xz(ahead: Vec3, up: Vec3) -> Rotator {
+    let (x, near) = (ahead.direction(), up.direction())
+    let lean = if std.f32.abs(std.f32.abs(near.x * x.x + near.y * x.y + near.z * x.z) - 1.0f32) >= 1.0e-8f32 { near }
+        else if std.f32.abs(x.z) >= 0.9999f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
+    let y = Vec3.new(lean.y * x.z - lean.z * x.y, lean.z * x.x - lean.x * x.z, lean.x * x.y - lean.y * x.x).direction()
+    axes_to_rotator(x, y, Vec3.new(x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x))
+}
+
+/// C's curves of one number in single precision: worked out in double and rounded once, as Microsoft's own do.
+/// @derived ucrtbase.dll sinf, cosf, tanf, asinf, acosf, atanf, expf, logf, powf
+fn single_sin(x: f32) -> f32 { std.f64.sin(x.to_f64()).to_f32() }
+fn single_cos(x: f32) -> f32 { std.f64.cos(x.to_f64()).to_f32() }
+fn single_tan(x: f32) -> f32 { std.f64.tan(x.to_f64()).to_f32() }
+fn single_asin(x: f32) -> f32 { std.f64.asin(x.to_f64()).to_f32() }
+fn single_acos(x: f32) -> f32 { std.f64.acos(x.to_f64()).to_f32() }
+fn single_atan(x: f32) -> f32 { std.f64.atan(x.to_f64()).to_f32() }
+fn single_exp(x: f32) -> f32 { std.f64.exp(x.to_f64()).to_f32() }
+fn single_ln(x: f32) -> f32 { std.f64.ln(x.to_f64()).to_f32() }
+fn single_pow(x: f32, y: f32) -> f32 { std.f64.pow(x.to_f64(), y.to_f64()).to_f32() }

@@ -338,6 +338,13 @@ fn ArkServer.drawn_minion(srv: ArkServer, s: u64, roll: f32) -> u16 {
     srv.bosses.specials.known[s].minions[std.num.min(pick, srv.bosses.specials.known[s].minions.len() - 1u64)]
 }
 
+/// Breaks off whatever attack creature `i` is making.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StopActiveState, UPrimalAIState::OnEnd
+fn ArkServer.break_off_attack(mut srv: ArkServer, i: u64) {
+    srv.gameplay.swing[i] = 0u32
+    srv.bosses.specials.casts.retain { c => c.actor != i }
+}
+
 /// The new creatures hunt whom their mother hunts.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderMinions::EndAnimationState (0x00412fd0): TargetingTeam, AbsoluteBaseLevel, TamedProcessOrder
 priv fn ArkServer.lay_eggs(mut srv: ArkServer, mother: u64, s: u64, seed: u32) {

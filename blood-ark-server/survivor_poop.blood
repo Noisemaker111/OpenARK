@@ -34,18 +34,6 @@ fn ArkServer.ready_to_poop(srv: ArkServer, ai: u64) -> bool {
     srv.gameplay.poop_in[ai] > 0.0f32 && srv.gameplay.poop_in[ai] <= least
 }
 
-/// Below nothing, a survivor is about to relieve themselves; at nothing their body is new.
-priv const RELIEF_DUE: f32 = -1.0f32
-
-/// `eaten` food went through survivor `ai`.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache, PoopIntervalMultiplier
-fn ArkServer.digest(mut srv: ArkServer, ai: u64, eaten: f32) {
-    let every = srv.environment.body.relief_every
-    if srv.gameplay.poop_in[ai] <= 0.0f32 || every <= 0.0f32 { return }
-    let left = srv.gameplay.poop_in[ai] - eaten / every
-    srv.gameplay.poop_in[ai] = if left > 0.0f32 { left } else { RELIEF_DUE }
-}
-
 /// Survivor `ai` relieves themselves when it is time. A new body starts somewhere between the two spans.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) Poop
 fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
@@ -112,10 +100,13 @@ fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
             if srv.creature_scripts.bodies[at].object != asked[i].who { continue }
             let row = srv.creature_scripts.bodies[at].row
             if asked[i].what == "Mutagen" { srv.apply_mutagen(row) }
+            if asked[i].what == "EndCharge" { let _ = srv.stop_charge(row) }
+            if asked[i].what == "StopAttack" { srv.break_off_attack(row) }
             let player: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break .Some(pi) } } else { .None }
-            if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } }
+            if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } else if asked[i].what == "Wield" && asked[i].item is .Some(item) { srv.wield_item(pi, row, item) } }
             let rider = srv.gameplay.rider_actor_idx[row]
             if asked[i].what == "InterruptLanding" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.interrupt_landing(pi, row) }
+            if asked[i].what == "ToggleFlight" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.toggle_flight(pi, rider.to_u64()) }
         }
     }
 }

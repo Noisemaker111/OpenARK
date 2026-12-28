@@ -112,7 +112,7 @@ fn ArkServer.native_structure_values(srv: ArkServer, si: u64, layout: RepLayout)
 /// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport
 fn ArkServer.ready_structure_script(mut srv: ArkServer, kind: u16) needs { std.sys.Fs } {
     let (roots, package) = (srv.dino_registry.roots.clone(), srv.structure_package(kind))
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(package)}", detail) }
@@ -144,10 +144,7 @@ fn ArkServer.start_structure(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
     let _ = srv.structure_scripts.begun.insert(id)
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     srv.tell_script_faults(mut rt)
-    if srv.structure_body(mut rt, si) is .Some(k) {
-        let object = srv.structure_scripts.bodies[k].object
-        if srv.settle_structure(mut rt, k, si) && !rt.host.with_more_to_do().contains(object.id) && !listens_on(rt, class_name_of(srv.structure_package(kind))) { srv.drop_structure_body(mut rt, k) }
-    }
+    if srv.structure_body(mut rt, si).is_some() { let _ = srv.close_structure(mut rt, si) }
     srv.creature_scripts.rt = .Some(move rt)
 }
 
@@ -166,15 +163,15 @@ fn ArkServer.structure_has(mut srv: ArkServer, kind: u16, event: str) -> bool ne
 /// Whether a class's scripts hear of anything after its start, so that what they hold must be kept until then.
 /// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
 priv fn listens_on(rt: ServerBpRuntime, class: str) -> bool {
-    let heard = ["BPSetPlayerConstructor", "BPPlacedStructure", "BPContainerActivated", "BPContainerDeactivated"]
+    let heard = ["BPSetPlayerConstructor", "BPPlacedStructure", "BPContainerActivated", "BPContainerDeactivated", "BPServerHandleNetExecCommand", "BPNotifyInventoryItemChange"]
     for i in 0..heard.len() { if rt.host.class_has_script(class, heard[i]) { return true } }
-    rt.host.hears_its_end(class)
+    rt.host.hears_its_end(class) || rt.host.class_feels(class)
 }
 
 /// Runs structure `si`'s own script for `event`, when its class has one and sets `flag` (empty for an event without one), and
 /// brings what it did to the world. What it answered; none when it did not run to its end.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent
-priv fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
+fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
     let kind = srv.structures.structures[si].kind
     if !srv.structure_has(kind, event) { return .None }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
@@ -183,11 +180,34 @@ priv fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: 
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
         if flag.is_empty() || rt.host.held(object, flag).as_bool() { said = rt.host.raise(object, event, move args) }
-        if srv.settle_structure(mut rt, k, si) && !rt.host.with_more_to_do().contains(object.id) && !listens_on(rt, class_name_of(srv.structure_package(kind))) { srv.drop_structure_body(mut rt, k) }
+        let _ = srv.close_structure(mut rt, si)
         srv.take_all_changes(mut rt)
     }
     srv.creature_scripts.rt = .Some(move rt)
     said
+}
+
+/// Brings what scripts did to structure `si` to the world, and lets its script object go when nothing will ask it again. Whether it crossed.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.close_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> bool {
+    let id = srv.structures.structures[si].structure_id
+    let at: Option<u64> = for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { break .Some(k) } } else { .None }
+    let .Some(k) = at else { return false }
+    let object = srv.structure_scripts.bodies[k].object
+    if !srv.settle_structure(mut rt, k, si) { return false }
+    if !rt.host.with_more_to_do().contains(object.id) && !listens_on(rt, class_name_of(srv.structure_package(srv.structures.structures[si].kind))) { srv.drop_structure_body(mut rt, k) }
+    true
+}
+
+/// Lets scripts ask what survivor `ai` of peer `pi` may do with the structure of body `k`: whose team they are on, whether they run its tribe, and whether they may use it or open it.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::OnPossess, AController TargetingTeam, APrimalStructure::AllowStructureAccess
+priv fn ArkServer.introduce(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, ai: u64, k: u64, si: u64, player: blood_ark_bpvm.ObjectId) {
+    let team = srv.gameplay.targeting_team[ai]
+    let _ = rt.host.memory.try_set_property(player, "TargetingTeam", .Int(team))
+    if srv.my_tribe_as_admin(pi).is_some() { let _ = rt.host.tribe_admins.insert(player.id) } else { let _ = rt.host.tribe_admins.remove(player.id) }
+    let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+    rt.host.let_in.insert((srv.structure_scripts.bodies[k].object.id << 32u32) | player.id, is_structure_friendly(srv.structures.structures[si], team, steam) && srv.rank_allows_structure(pi, si, false))
+    rt.host.let_in.insert((srv.structure_scripts.bodies[k].bag.id << 32u32) | player.id, srv.may_open_structure(si, ai))
 }
 
 /// Tells a container's scripts it went on or off.
@@ -259,11 +279,11 @@ priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k:
     if srv.structures.structures[si].inventory is .Some(inv) {
         for i in 0..inv.items.len() {
             if inv.items[i].is_engram { continue }
-            let entry = blood_ark_bpvm.PrimalItemEntry.resource(i + 1u64, class_name_of(package_of_class_path(item_spec(inv.items[i].kind).blueprint_path)), inv.items[i].quantity, item_spec(inv.items[i].kind).max_stack, item_spec(inv.items[i].kind).weight_each)
+            let entry = blood_ark_bpvm.PrimalItemEntry.resource(blood_ark_bpvm.combine_item_id(inv.items[i].id.item_id1, inv.items[i].id.item_id2), class_name_of(package_of_class_path(item_spec(inv.items[i].kind).blueprint_path)), inv.items[i].quantity, item_spec(inv.items[i].kind).max_stack, item_spec(inv.items[i].kind).weight_each)
             entry.is_blueprint = inv.items[i].is_blueprint
             held.items.push(entry)
         }
-        held.next_item_id = inv.items.len() + 1u64
+        held.next_item_id = blood_ark_bpvm.FIRST_NEW_ITEM
     }
     rt.host.inventories.insert(bag.id, move held)
     srv.structure_scripts.bodies[k].native = move native
@@ -280,7 +300,7 @@ priv fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, obj
 
 /// The script object of structure `si`, made and started when it has none yet.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
-priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
+fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
     let (id, kind) = (srv.structures.structures[si].structure_id, srv.structures.structures[si].kind)
     for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.show_structure(mut rt, k, si); return .Some(k) } }
     let package = srv.structure_package(kind)
@@ -293,6 +313,7 @@ priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si
     let object = rt.spawn_bp_actor(class, Vec3.new(st.x, st.y, st.z - st.lift), .None)
     let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
     let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
+    rt.host.set_owner(bag, object)
     let k = srv.structure_scripts.bodies.len()
     srv.structure_scripts.bodies.push(StructureBody { id, at: si, waits: true, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
     srv.show_structure(mut rt, k, si)
@@ -310,7 +331,9 @@ priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si
 
 /// Forgets the script object of body `k`; the next use makes it anew from the world.
 priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64) {
+    srv.script_tells.gone.push((srv.structure_scripts.bodies[k].object.id, srv.structure_scripts.bodies[k].id))
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].object)
+    rt.host.forget_items_of(srv.structure_scripts.bodies[k].bag, .None)
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].bag)
     let _ = srv.structure_scripts.bodies.swap_remove(k) catch { std.NotFound { .. } => return }
 }
@@ -368,13 +391,14 @@ priv fn ArkServer.take_structure_changes(mut srv: ArkServer, mut rt: ServerBpRun
 }
 
 /// Settles what scripts did to body `k`, all of it or none. Whether it crossed.
-priv fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) -> bool {
+fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) -> bool {
     let stopped = !rt.host.script_faults.is_empty()
     srv.tell_script_faults(mut rt)
     let undone = srv.stays_undone(rt, k)
     if stopped || undone.is_some() {
         if undone is .Some(why) { srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "$why, which does not reach the world yet, so nothing it did does") }
         rt.host.replication_events.clear()
+        rt.host.unsay(srv.structure_scripts.bodies[k].object)
         srv.drop_structure_body(mut rt, k)
         return false
     }
@@ -407,29 +431,25 @@ fn ArkServer.settle_structures(mut srv: ArkServer, mut rt: ServerBpRuntime) {
 fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, index: i32) -> bool needs { std.sys.Fs } {
     if !srv.structure_settings(srv.structures.structures[si].kind).on("bBlueprintMultiUseEntries") { return false }
     let roots = srv.dino_registry.roots.clone()
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let ready: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if ready is .Some(detail) { srv.not_1to1("bp:survivor", detail); srv.creature_scripts.rt = .Some(move rt); return false }
     srv.tell_script_faults(mut rt)
     let me = srv.script_body(mut rt, ai)
     let (body, player) = (srv.creature_scripts.bodies[me].object, srv.creature_scripts.bodies[me].controller)
-    // @derived ShooterGameServer.pdb AShooterPlayerController::OnPossess, AController TargetingTeam
-    let _ = rt.host.memory.try_set_property(player, "TargetingTeam", .Int(srv.gameplay.targeting_team[ai]))
-    if srv.my_tribe_as_admin(pi).is_some() { let _ = rt.host.tribe_admins.insert(player.id) } else { let _ = rt.host.tribe_admins.remove(player.id) }
     let carried = bag_counts(rt, body)
     let offered = false
     let goes_on = false
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
-        let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-        rt.host.let_in.insert((object.id << 32u32) | player.id, is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) && srv.rank_allows_structure(pi, si, false))
-        rt.host.let_in.insert((srv.structure_scripts.bodies[k].bag.id << 32u32) | player.id, srv.may_open_structure(si, ai))
+        srv.introduce(mut rt, pi, ai, k, si, player)
         offered = blood_ark_bpvm.is_offered(rt.host.script_picks(object, player), index)
         goes_on = offered && rt.host.take_pick(object, player, index)
         if offered && bag_counts(rt, body) != carried {
             srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does")
             rt.host.replication_events.clear()
+            rt.host.unsay(srv.structure_scripts.bodies[k].object)
             srv.drop_structure_body(mut rt, k)
             goes_on = false
         } else if !srv.settle_structure(mut rt, k, si) { goes_on = false }
@@ -438,6 +458,51 @@ fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, 
     srv.creature_scripts.rt = .Some(move rt)
     if goes_on { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: srv.structures.structures[si].actor_guid }, .Int32 { v: index }]) }
     offered
+}
+
+/// Gives a command a player's game sent to the script of the structure it names. False when that is no structure, or its class has no script for one.
+/// @derived ShooterGameServer.pdb APlayerController::ServerProcessNetExecCommand_Implementation, AActor::ServerHandleNetExecCommand BPServerHandleNetExecCommand
+/// @runs APrimalStructure::BPServerHandleNetExecCommand
+fn ArkServer.structure_command(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, command: str, sent: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
+    let .Some(si) = srv.structures.find_by_guid(target) else { return false }
+    if !srv.structure_has(srv.structures.structures[si].kind, "BPServerHandleNetExecCommand") { return false }
+    let .Some(player) = srv.script_controller(ai) else { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    srv.tell_script_faults(mut rt)
+    // Its own object, and those of the structures the command also names.
+    let asked = Vec.new<u64>()
+    asked.push(si)
+    for i in 0..sent.len() {
+        if sent[i] is .Object { v } && v.is_valid() && srv.structures.find_by_guid(v) is .Some(other) && !asked.contains(other) { asked.push(other) }
+    }
+    for i in 0..asked.len() { if srv.structure_body(mut rt, asked[i]) is .Some(k) { srv.introduce(mut rt, pi, ai, k, asked[i], player) } }
+    let params = srv.command_params(mut rt, pi, command, sent)
+    let survivor = srv.script_body(mut rt, ai)
+    let body = srv.creature_scripts.bodies[survivor].object
+    let carried = bag_counts(rt, body)
+    if srv.structure_script_object(si) is .Some(object) { let _ = rt.host.raise(object, "BPServerHandleNetExecCommand", [.Object(.Some(player)), .Name(command.clone()), move params]) }
+    let moved = bag_counts(rt, body) != carried
+    if moved { srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does") }
+    for i in 0..asked.len() {
+        if moved { srv.forget_structure_script(mut rt, asked[i]) } else { let _ = srv.close_structure(mut rt, asked[i]) }
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    true
+}
+
+/// The script object of structure `si`, when it has one now.
+fn ArkServer.structure_script_object(srv: ArkServer, si: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    let id = srv.structures.structures[si].structure_id
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { return .Some(srv.structure_scripts.bodies[k].object) } }
+    .None
+}
+
+/// Leaves out everything scripts just did to structure `si`.
+priv fn ArkServer.forget_structure_script(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) {
+    rt.host.replication_events.clear()
+    let id = srv.structures.structures[si].structure_id
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { rt.host.unsay(srv.structure_scripts.bodies[k].object); srv.drop_structure_body(mut rt, k); return } }
 }
 
 /// Writes down what scripts made of a structure.

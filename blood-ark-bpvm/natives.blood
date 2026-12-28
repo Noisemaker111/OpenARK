@@ -140,8 +140,10 @@ priv fn u8_wrap_sub(a: u8, b: u8) -> u8 { a - b }
 @overflow(wrap)
 priv fn u8_wrap_mul(a: u8, b: u8) -> u8 { a * b }
 
-priv fn f32_min_val(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
-priv fn f32_max_val(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+priv fn f32_min_val(a: f32, b: f32) -> f32 { if a <= b { a } else { b } }
+/// @derived ShooterGameServer.pdb FMath::Clamp: one that ties with a bound gives the upper bound, and keeps itself at the lower
+priv fn f32_clamp_val(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else if hi <= x { hi } else { x } }
+priv fn f32_max_val(a: f32, b: f32) -> f32 { if a >= b { a } else { b } }
 priv fn i32_min_val(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn i32_max_val(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
 
@@ -193,7 +195,7 @@ pub fn call_fast_native(nat_id: u16, a0: Value, a1: Value, a2: Value) -> Value {
         35u16 => .Int(i32_min_val(i32_max_val(a0.as_i32(), a1.as_i32()), a2.as_i32()))
         36u16 => .Float(f32_min_val(a0.as_f32(), a1.as_f32()))
         37u16 => .Float(f32_max_val(a0.as_f32(), a1.as_f32()))
-        38u16 => .Float(f32_min_val(f32_max_val(a0.as_f32(), a1.as_f32()), a2.as_f32()))
+        38u16 => .Float(f32_clamp_val(a0.as_f32(), a1.as_f32(), a2.as_f32()))
         39u16 => .Float(a0.as_i32().to_f32())
         40u16 => .Int(a0.as_f32().to_i32())
         _ => .None
@@ -542,7 +544,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let b = arg_at(args, 1).as_f32()
             .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() % b })
         }
-        "multiplymultiply_floatfloat" => .Float(std.f32.pow(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "multiplymultiply_floatfloat" => .Float(single_pow(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
         "less_floatfloat" => .Bool(arg_at(args, 0).as_f32() < arg_at(args, 1).as_f32())
         "lessequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() <= arg_at(args, 1).as_f32())
         "greater_floatfloat" => .Bool(arg_at(args, 0).as_f32() > arg_at(args, 1).as_f32())
@@ -551,7 +553,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "notequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() != arg_at(args, 1).as_f32())
         "nearlyequal_floatfloat" => {
             let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-6f32 }
-            .Bool(std.f32.abs(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32()) <= tol)
+            .Bool(std.f32.abs(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32()) < tol)
         }
         "abs" => .Float(std.f32.abs(arg_at(args, 0).as_f32()))
         "fmin" => .Float(f32_min_val(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
@@ -560,7 +562,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let val = arg_at(args, 0).as_f32()
             let lo = arg_at(args, 1).as_f32()
             let hi = arg_at(args, 2).as_f32()
-            .Float(f32_min_val(f32_max_val(val, lo), hi))
+            .Float(f32_clamp_val(val, lo, hi))
         }
         "lerp" => {
             let x = arg_at(args, 0).as_f32()
@@ -586,8 +588,8 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let in_b = arg_at(args, 2).as_f32()
             let out_a = arg_at(args, 3).as_f32()
             let out_b = arg_at(args, 4).as_f32()
-            let pct = if in_b - in_a == 0.0f32 { 0.0f32 } else { (val - in_a) / (in_b - in_a) }
-            .Float(out_a + (out_b - out_a) * pct)
+            // @derived ShooterGameServer.exe UKismetMathLibrary::execMapRange
+            .Float(if in_b == in_a { out_a } else { (out_b - out_a) * (val - in_a) / (in_b - in_a) + out_a })
         }
         "maprangeclamped" => {
             let val = arg_at(args, 0).as_f32()
@@ -600,16 +602,16 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             .Float(out_a + (out_b - out_a) * pct)
         }
         "selectfloat" => .Float(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_f32() } else { arg_at(args, 1).as_f32() })
-        "sin" => .Float(std.f32.sin(arg_at(args, 0).as_f32()))
-        "cos" => .Float(std.f32.cos(arg_at(args, 0).as_f32()))
-        "tan" => .Float(std.f32.tan(arg_at(args, 0).as_f32()))
-        "asin" => .Float(std.f32.asin(arg_at(args, 0).as_f32()))
-        "acos" => .Float(std.f32.acos(arg_at(args, 0).as_f32()))
-        "atan" => .Float(std.f32.atan(arg_at(args, 0).as_f32()))
-        "atan2" => .Float(std.f32.atan2(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
-        "degsin" => .Float(std.f32.sin(deg_to_rad(arg_at(args, 0).as_f32())))
-        "degcos" => .Float(std.f32.cos(deg_to_rad(arg_at(args, 0).as_f32())))
-        "degtan" => .Float(std.f32.tan(deg_to_rad(arg_at(args, 0).as_f32())))
+        "sin" => .Float(single_sin(arg_at(args, 0).as_f32()))
+        "cos" => .Float(single_cos(arg_at(args, 0).as_f32()))
+        "tan" => .Float(single_tan(arg_at(args, 0).as_f32()))
+        "asin" => .Float(single_asin(arg_at(args, 0).as_f32()))
+        "acos" => .Float(single_acos(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))
+        "atan" => .Float(single_atan(arg_at(args, 0).as_f32()))
+        "atan2" => .Float(radians_of(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "degsin" => .Float(single_sin(arg_at(args, 0).as_f32() * 0.017453292f32))
+        "degcos" => .Float(single_cos(arg_at(args, 0).as_f32() * 0.017453292f32))
+        "degtan" => .Float(single_tan(arg_at(args, 0).as_f32() * 0.017453292f32))
         "degreestoradians" => .Float(deg_to_rad(arg_at(args, 0).as_f32()))
         "radianstodegrees" => .Float(rad_to_deg(arg_at(args, 0).as_f32()))
         "sqrt" => .Float(std.f32.sqrt(arg_at(args, 0).as_f32()))
@@ -617,9 +619,9 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let x = arg_at(args, 0).as_f32()
             .Float(x * x)
         }
-        "exp" => .Float(std.f32.exp(arg_at(args, 0).as_f32()))
-        "loge" => .Float(std.f32.ln(arg_at(args, 0).as_f32()))
-        "log" => .Float(std.f32.ln(arg_at(args, 0).as_f32()) / std.f32.ln(arg_at(args, 1).as_f32()))
+        "exp" => .Float(single_exp(arg_at(args, 0).as_f32()))
+        "loge" => .Float(single_ln(arg_at(args, 0).as_f32()))
+        "log" => .Float(single_ln(arg_at(args, 0).as_f32()) / single_ln(arg_at(args, 1).as_f32()))
         "signoffloat" => {
             let x = arg_at(args, 0).as_f32()
             .Float(if x > 0.0f32 { 1.0f32 } else if x < 0.0f32 { -1.0f32 } else { 0.0f32 })
@@ -733,12 +735,16 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "divide_vectorfloat" => {
             let u = arg_at(args, 0).as_vector()
             let sc = arg_at(args, 1).as_f32()
-            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+            // One over it first, as ARK does, which rounds twice.
+            let by = 1.0f32 / sc
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x * by, u.y * by, u.z * by) })
         }
         "divide_vectorint" => {
             let u = arg_at(args, 0).as_vector()
             let sc = arg_at(args, 1).as_i32().to_f32()
-            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+            // One over it first, as ARK does, which rounds twice.
+            let by = 1.0f32 / sc
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x * by, u.y * by, u.z * by) })
         }
         "divide_vectorvector" => {
             let u = arg_at(args, 0).as_vector()
@@ -839,10 +845,10 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         // Object / Class / Name / String select & eq
         "equalequal_objectobject" => .Bool(arg_at(args, 0).as_object() == arg_at(args, 1).as_object())
         "notequal_objectobject" => .Bool(arg_at(args, 0).as_object() != arg_at(args, 1).as_object())
-        "equalequal_classclass" => .Bool(arg_at(args, 0).ue_eq(arg_at(args, 1)))
-        "notequal_classclass" => .Bool(!arg_at(args, 0).ue_eq(arg_at(args, 1)))
-        "equalequal_namename" => .Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
-        "notequal_namename" => .Bool(!eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "equalequal_classclass" => .Bool(same_class(arg_at(args, 0), arg_at(args, 1)))
+        "notequal_classclass" => .Bool(!same_class(arg_at(args, 0), arg_at(args, 1)))
+        "equalequal_namename" => .Bool(same_name(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "notequal_namename" => .Bool(!same_name(arg_str_at(args, 0), arg_str_at(args, 1)))
         "selectobject" | "selectclass" | "selectstring" => {
             if arg_at(args, 2).as_bool() { arg_at(args, 0) } else { arg_at(args, 1) }
         }
@@ -1036,17 +1042,25 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             }
         }
         "conv_inttostring" => .Str("${arg_at(args, 0).as_i32()}")
-        "conv_floattostring" => .Str("${arg_at(args, 0).as_f32()}")
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_FloatToString, FString::SanitizeFloat
+        "conv_floattostring" => .Str(short_number(arg_at(args, 0).as_f64()))
         "conv_bytetostring" => .Str("${arg_at(args, 0).as_u8()}")
         "conv_booltostring" => .Str(if arg_at(args, 0).as_bool() { "true" } else { "false" })
-        "conv_nametostring" | "conv_vectortostring" | "conv_rotatortostring" | "conv_objecttostring" => {
-            .Str(arg_str_at(args, 0))
+        "conv_nametostring" | "conv_objecttostring" => {
+            let said = arg_str_at(args, 0)
+            .Str(if said.is_empty() { "None" } else { said })
         }
+        "conv_vectortostring" => .Str(place_text(arg_at(args, 0).as_vector()))
+        "conv_rotatortostring" => .Str(turn_text(arg_at(args, 0).as_rotator()))
         "conv_stringtoint" => .Int(parse_c_i32(arg_str_at(args, 0)))
         "conv_stringtofloat" => .Float(parse_c_f32(arg_str_at(args, 0)))
         "conv_stringtoname" => .Name(arg_str_at(args, 0))
-        "buildstring_int" | "buildstring_float" | "buildstring_bool"
-        | "buildstring_vector" | "buildstring_name" | "buildstring_object" => {
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Bool
+        "buildstring_bool" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${if arg_at(args, 2).as_bool() { "true" } else { "false" }}${arg_str_at(args, 3)}")
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Float, BuildString_Vector
+        "buildstring_float" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${short_number(arg_at(args, 2).as_f64())}${arg_str_at(args, 3)}")
+        "buildstring_vector" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${place_text(arg_at(args, 2).as_vector())}${arg_str_at(args, 3)}")
+        "buildstring_int" | "buildstring_name" | "buildstring_object" => {
             let s0 = arg_str_at(args, 0)
             let s1 = arg_str_at(args, 1)
             let s2 = arg_str_at(args, 2)
@@ -1451,4 +1465,16 @@ pub fn dispatch_builtin_native(
         return .Some(move res)
     }
     call_system_native(mut host, f, args)
+}
+
+/// Whether two class values name one class; one nobody set names none, as does an empty one.
+priv fn same_class(a: Value, b: Value) -> bool {
+    let (x, y) = (class_arg_name(a), class_arg_name(b))
+    same_name(x, y)
+}
+
+/// Whether two names are one: a name nobody set is `None`.
+priv fn same_name(a: str, b: str) -> bool {
+    if a.is_empty() || eq_ignore_ascii_case(a, "None") { return b.is_empty() || eq_ignore_ascii_case(b, "None") }
+    eq_ignore_ascii_case(a, b)
 }

@@ -130,12 +130,14 @@ pub fn StructureWorld.spawn_death_bag(
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) traces to the ground
-fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
-    let ground = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
+fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 { sw.height_stood_on(pos, col) + 18.0f32 }
+
+/// The height of what `pos` stands on: a built piece, or the ground.
+fn StructureWorld.height_stood_on(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
+    match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
         .Some(sz) => sz
         .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
     }
-    ground + 18.0f32
 }
 
 /// Ticks item cache decay timers (zero-alloc when empty!). Corpses decompose in `step_remains`.
@@ -570,7 +572,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.peers[pi].status_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PlayerCharacterStatus", .None)
     srv.peers[pi].inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
     srv.inventories[ai].inv_guid = srv.peers[pi].inv_comp_guid
-    srv.inventories[ai].seed_stock_survivor_defaults()
+    srv.give_survivor_items(ai)
     srv.gameplay.gave_items[ai] = 0u8
 
     srv.actors.px[ai] = pt.x
@@ -586,8 +588,19 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
 
     srv.end_spectating_state(pi)
     let first = srv.creating.remove(ai)
-    srv.rise(ai, first)
-    srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
+    // BeginPlay calls IsFirstPlayerSpawn with the new pawn's still-null Controller.
+    // The first-spawn notification below comes later, during possession.
+    // @derived ShooterGameServer.pdb AShooterCharacter::BeginPlay (0x00b08090 + 0x14ed)
+    srv.rise(ai, false)
+    srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi), first)
+    // @derived ShooterGameServer.pdb AShooterPlayerController::SetPawn, AShooterPlayerState::ClearTribe
+    if first {
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyRespawned", [
+            RepPropValue.Object { v: char_guid },
+            RepPropValue.Bool { v: true },
+        ].to_vec())
+        let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>())
+    }
     srv.name_possessed_pawn(pi)
     let _ = srv.environment.body_made_ms.insert(ai, srv.last_now_ms)
     srv.restart_player(pi, ai)

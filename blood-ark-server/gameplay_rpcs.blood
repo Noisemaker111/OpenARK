@@ -1147,10 +1147,6 @@ pub fn ActorInventory.add_item_with_stack_cap(
     (id, qty, true)
 }
 
-/// Seeds a stock fresh survivor's initial inventory matching `UPrimalInventoryComponent::GiveInitialItems`
-/// (`0x00761a10`): adds the non-removable Specimen Implant (`PrimalItem_StartingNote_C`) and the
-/// starter engrams (`Stone Pick`, `Torch`) as `bIsEngram=true, bIsBlueprint=true` entries if not
-/// already present.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
 /// Engram entries and the Specimen Implant never leave the survivor.
 pub fn InventoryItem.drops_on_death(it: InventoryItem) -> bool {
@@ -1163,43 +1159,6 @@ pub fn ActorInventory.has_droppable_items(inv: ActorInventory) -> bool {
         if inv.items[i].drops_on_death() { return true }
     }
     false
-}
-
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitDefaultInventory (0x00762010) cooked PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset DefaultInventoryItems
-pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
-    let has_implant = for i in 0..inv.items.len() {
-        if inv.items[i].kind == ITEM_SPECIMEN_IMPLANT && !inv.items[i].is_engram {
-            break true
-        }
-    } else {
-        false
-    }
-    if !has_implant {
-        let id1 = (inv.owner_actor_idx.to_u32() + 1u32).wrapping_mul(65537u32)
-        let id2 = inv.next_item_seq
-        inv.next_item_seq += 1u32
-        inv.items.push(InventoryItem {
-            id: ItemNetId { item_id1: id1, item_id2: id2 },
-            kind: ITEM_SPECIMEN_IMPLANT,
-            quantity: 1u32,
-            slot_index: -1i32,
-            durability: 0.0f32,
-            equipped: false,
-            in_hand: false,
-            is_blueprint: false,
-            never_ground: false,
-            is_engram: false,
-            allow_removal: false,
-            next_spoil: 0.0,
-            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
-        })
-    }
-    // A survivor out of the save has their recipes already. A new body gets the cooked survivor's
-    // starter recipes, which are carried and never learned, and one for each learned engram.
-    if inv.held_count().to_u64() != inv.items.len() { return }
-    let starters = [ITEM_STONE_PICK, ITEM_TORCH]
-    for si in 0..starters.len() { let _ = inv.ensure_engram_item(starters[si]) }
-    for ei in 0..inv.unlocked_engrams.len() { let _ = inv.ensure_engram_item(inv.unlocked_engrams[ei]) }
 }
 
 /// Adds `qty` of `kind` into `inv`, enforcing active Workshop mod stack-size overrides.
@@ -1299,11 +1258,11 @@ pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: Survi
 
 /// The item in `inv` that the dino's cooked food table rates highest.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem
-priv fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
-    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32, worth: 0.0f32, left_alone: false }
     for i in 0..inv.items.len() {
         for f in 0..foods.len() {
-            if foods[f].kind == inv.items[i].kind && foods[f].affinity > best.affinity { best = foods[f] }
+            if foods[f].kind == inv.items[i].kind && !foods[f].left_alone && foods[f].worth > best.worth { best = foods[f] }
         }
     }
     best
@@ -1316,7 +1275,7 @@ pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA
     if actor_idx >= gp.is_dead.len() {
         return
     }
-    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32, worth: 0.0f32, left_alone: false }
     let species = gp.species_id[actor_idx].to_u64()
     if species < rules.len() {
         if rules[species] is .Some(r) { best = best_tame_food(inv, r.foods) }

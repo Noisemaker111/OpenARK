@@ -1,0 +1,142 @@
+/// What an inventory's class lets it do, asked of the class alone: how much it holds, what goes in and how many of it, who
+/// makes and mends there, and what is worn from it.
+namespace blood_ark_server
+
+/// How full an inventory is, as far as its rules ask.
+struct BagNow {
+    /// The stacks in it, its own list among them.
+    stacks: i32
+    /// A stack of what comes in has room for more.
+    room: bool
+    load: f32
+    /// For each limit of its class that names what comes in, in the class's order: the most of it, and how many are in it.
+    counted: Vec<(i32, i32)>
+}
+
+/// Something on its way in: `each` is what one of it weighs.
+struct Incoming {
+    is_blueprint: bool
+    quantity: u32
+    each: f32
+}
+
+/// How many stacks an inventory holds, of which `own` are the list it was made with; 0 when it has no limit. A station's
+/// script may have `sized` it anew.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetMaxInventoryItems (0x0077bec0) MaxInventoryItems, bIgnoreMaxInventoryItems, DefaultInventoryItems
+fn stack_limit(bag: ClassSettings, own: i32, sized: Option<i32>) -> i32 {
+    let most = sized ?? bag.whole("MaxInventoryItems")
+    if most < 0i32 || bag.on("bIgnoreMaxInventoryItems") { 0i32 } else { most + own }
+}
+
+/// How many items an inventory's class lists as its own.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::OnComponentCreated (0x00796d50): the third and fourth lists count only where there is a second
+fn own_list_len(bag: ClassSettings) -> i32 {
+    let n = bag.list("DefaultInventoryItems").len()
+    if !bag.list("DefaultInventoryItems2").is_empty() {
+        for more in ["DefaultInventoryItems2", "DefaultInventoryItems3", "DefaultInventoryItems4"] { n += bag.list(more).len() }
+    }
+    n.to_i32()
+}
+
+/// How many of `want` units still fit under a weight of `most`, where 0 asks for all; a single thing fits whole or not at all.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80), AllowAddInventoryItem (0x00754580)
+priv fn fits_under(most: f32, load: f32, it: Incoming, want: u32) -> Option<u32> {
+    if most <= 0.0f32 || load + it.each * it.quantity.to_f32() <= most { return .Some(want) }
+    if it.quantity < 2u32 || it.each <= 0.0f32 { return .None }
+    let some = std.f32.max(std.f32.floor((most - load) / it.each), 0.0f32).to_u32()
+    if some == 0u32 { .None } else { .Some(std.num.min(some, if want == 0u32 { it.quantity } else { want })) }
+}
+
+/// How many of `want` units of an item of class `c` someone may put in, where 0 stands for all of it both ways; nothing when
+/// it takes none. `bears` is the most it may weigh, `limit` how many stacks it holds, if it has one.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80) bRemoteInventoryAllowAddItems, bCanInventoryItems, AbsoluteMaxInventoryItems, bAllowItemStacking, ForceAllowItemStackings, RemoteAddItemOnlyAllowItemClasses, bRemoteOnlyAllowBlueprintsOrItemClasses, RemoteAddItemPreventItemClasses, MaxItemTemplateQuantities
+fn takes_in(bag: ClassSettings, c: ClassSettings, it: Incoming, now: BagNow, limit: Option<i32>, bears: f32, want: u32) -> Option<u32> {
+    if !bag.on("bRemoteInventoryAllowAddItems") || !bag.on("bCanInventoryItems") || now.stacks >= bag.whole("AbsoluteMaxInventoryItems") { return .None }
+    // Full: only onto a stack that has room.
+    if limit is .Some(most) && now.stacks >= most && !(now.room && (bag.on("bAllowItemStacking") || is_the_very(c, bag.list("ForceAllowItemStackings")))) { return .None }
+    let .Some(some) = fits_under(bears, now.load, it, want) else { return .None }
+    let only = bag.list("RemoteAddItemOnlyAllowItemClasses")
+    if !only.is_empty() {
+        let named = !it.is_blueprint && c.is_listed(only)
+        if !named && !(it.is_blueprint && bag.on("bRemoteOnlyAllowBlueprintsOrItemClasses")) { return .None }
+    }
+    if c.is_listed(bag.list("RemoteAddItemPreventItemClasses")) { return .None }
+    if now.counted.is_empty() { return .Some(some) }
+    let (most, held) = now.counted[0]
+    if held >= most { .None } else { .Some(std.num.min(some, (most - held).to_u32())) }
+}
+
+/// The same for what someone takes into their own inventory, which bears twice what it should.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580) AbsoluteMaxInventoryItems, MaxItemTemplateQuantities, MaxInventoryWeight
+fn bears_more(bag: ClassSettings, it: Incoming, now: BagNow, bears: f32, want: u32) -> Option<u32> {
+    if now.stacks >= bag.whole("AbsoluteMaxInventoryItems") { return .None }
+    for i in 0..now.counted.len() { if now.counted[i].1 >= now.counted[i].0 { return .None } }
+    fits_under(bears * 2.0f32, now.load, it, want)
+}
+
+/// The limits of an inventory's class that name items of class `c`: the class each counts and the most of it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxItemTemplateQuantities
+fn limits_naming(bag: ClassSettings, c: ClassSettings) -> Vec<(str, i32)> {
+    let out = Vec.new<(str, i32)>()
+    let limits = bag.list("MaxItemTemplateQuantities")
+    for n in 0..limits.len() {
+        let named = limits[n].field("ItemClass").as_text()
+        if c.is_a(named) { out.push((named, limits[n].field("ItemMultiplier").as_number().to_i32())) }
+    }
+    out
+}
+
+/// Whether a list names the very class, which what descends from it is not.
+/// @derived UE4.5 TArray::Find on a list of classes
+fn is_the_very(c: ClassSettings, classes: Vec<Setting>) -> bool {
+    for i in 0..classes.len() { if !c.line.is_empty() && ascii_lower_str(package_of_class_path(classes[i].as_text())) == c.line[0] { return true } }
+    false
+}
+
+/// Whether things are made in it, this one among them. One that `runs` makes them whatever its class starts it as.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsCraftingAllowed (0x0077c0d0) bCraftingEnabled, OnlyAllowCraftingItemClasses
+fn makes_here(bag: ClassSettings, c: ClassSettings, runs: bool) -> bool {
+    let only = bag.list("OnlyAllowCraftingItemClasses")
+    (runs || bag.on("bCraftingEnabled")) && (only.is_empty() || is_the_very(c, only))
+}
+
+/// Whether someone who may look into it may have things made there, or mended with `mend`. One that `runs` does so
+/// whatever its class starts it as, and `by_hand` stands for a survivor or creature, who mends anyway.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowCraftingItems (0x00768160) bAllowRemoteCrafting, bCraftingEnabled; RemoteInventoryAllowRepairingItems bAllowRemoteRepairing, bRepairingEnabled, bUseExtendedCharacterCraftingFunctionality
+fn works_for(bag: ClassSettings, is_own: bool, mend: bool, runs: bool, by_hand: bool) -> bool {
+    if !is_own && !bag.on(if mend { "bAllowRemoteRepairing" } else { "bAllowRemoteCrafting" }) { return false }
+    runs || bag.on(if mend { "bRepairingEnabled" } else { "bCraftingEnabled" }) || mend && by_hand && bag.on("bUseExtendedCharacterCraftingFunctionality")
+}
+
+// ---- what is worn ----
+
+/// @derived ShooterGameServer.pdb EPrimalEquipmentType
+const EQUIPMENT_PLACES: [str; 12] = ["Hat", "Shirt", "Pants", "Boots", "Gloves", "DinoSaddle", "Trophy", "Costume", "Shield", "Weapon", "Snapshot", "Augment"]
+
+/// Where on its wearer a kind of equipment goes; a class that does not say makes a hat.
+/// @derived ShooterGameServer.pdb UPrimalItem::MyEquipmentType
+fn equipment_place(c: ClassSettings) -> i32 { if c.value("MyEquipmentType") is .Some(v) { place_named(v) } else { 0i32 } }
+
+/// @derived ShooterGameServer.pdb EPrimalEquipmentType: written by name in a Blueprint and by number in a constructor
+priv fn place_named(v: Setting) -> i32 {
+    let word = v.as_text()
+    for i in 0..EQUIPMENT_PLACES.len() { if EQUIPMENT_PLACES[i] == word { return i.to_i32() } }
+    if word.is_empty() { v.as_whole() } else { -1i32 }
+}
+
+/// Whether something worn at `place` can be put on from it. What must never be shown on a stand says so (`kept_off`).
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CanEquipItem (0x007543e0) bIsTaxidermyBase, bPreventEquipOnTaxidermyBase; CanEquipItems bCanEquipItems; AllowEquippingItemType EquippableItemTypes
+fn has_a_place(bag: ClassSettings, place: i32, kept_off: bool) -> bool {
+    if !bag.on("bCanEquipItems") || kept_off && bag.on("bIsTaxidermyBase") { return false }
+    let places = bag.list("EquippableItemTypes")
+    for i in 0..places.len() { if place_named(places[i]) == place { return true } }
+    false
+}
+
+/// Whether something goes on its wearer by whom it says it is for: what is `fitted` to its wearer has to name them, and so
+/// has everything where the inventory asks for it.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bEquipmentMustRequireExplicitOwnerClass, bEquipmentForceIgnoreExplicitOwnerClass, bEquipmentPlayerForceRequireExplicitOwnerClass
+fn names_enough(bag: ClassSettings, fitted: bool, names_any: bool, named: bool, survivor: bool) -> bool {
+    if fitted || bag.on("bEquipmentMustRequireExplicitOwnerClass") { return named }
+    !names_any || bag.on("bEquipmentForceIgnoreExplicitOwnerClass") || survivor && !bag.on("bEquipmentPlayerForceRequireExplicitOwnerClass")
+}

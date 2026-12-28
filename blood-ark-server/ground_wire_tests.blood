@@ -92,7 +92,7 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
         assert srv.item_guids.sends_creation_time(ITEM_RAW_MEAT, false) && !srv.item_guids.sends_creation_time(ITEM_STONE_PICK, true)
         let loose = ActorInventory.new(wild, NetworkGuid.invalid(), 0.0f32)
         let _ = loose.add_item(dung, 1u32, -1i32)
-        let info = loose.to_stock_item_net_info_prop_for(0u64, srv.item_guids, "")
+        let info = loose.to_stock_item_net_info_prop(0u64, srv.item_guids)
         assert info is .Struct { fields } && fields[6] is .UInt32 { v: flags } && (flags & 65536u32) == 0u32
         srv.step_ground_items(61.0f32)
         assert srv.structures.ground.is_empty()
@@ -142,13 +142,14 @@ test "over UDP a rifle hit on a Stegosaurus is halved by its cooked BPAdjustDama
     let srv = ArkServer.new("OpenARK Blueprint UDP", "TheIsland", gport, spawn_dino_herd(1u64))
     srv.on_fixture = true
     srv.load_cooked_content("")
+    // One from the start: a creature keeps the scripts of the class it began as.
+    let .Some(stego) = srv.ensure_dino_species("Stego_Character_BP_C") else { assert false; return }
+    srv.gameplay.species_id[0] = stego
     let (conn, pm, ccache, _, _, dino_guid) = connect_cluster_udp_client(
         cfd, mut srv, qfd, gfd, game_addr, "Hunter", "76561198000999999", false,
     ) catch { std.sys.IoError { .. } => { assert false; return } }
     let .Some(pai) = srv.peers[0].player_actor_idx else { assert false; return }
 
-    let .Some(stego) = srv.ensure_dino_species("Stego_Character_BP_C") else { assert false; return }
-    srv.gameplay.species_id[0] = stego
     srv.actors.px[0] = srv.actors.px[pai] + 600.0f32
     srv.actors.py[0] = srv.actors.py[pai]
     srv.actors.pz[0] = srv.actors.pz[pai] + 40.0f32

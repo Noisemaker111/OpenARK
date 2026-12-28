@@ -77,3 +77,69 @@ test "a projectile keeps to its class's top speed and bounces by ARK's rule" {
     let .Some(off) = f.off_surface(Vec3.new(100.0f32, 0.0f32, -100.0f32), Vec3.new(0.0f32, 0.0f32, 1.0f32)) else { assert false; return }
     assert std.f32.abs(off.x - 80.0f32) < 0.01f32 && std.f32.abs(off.z - 60.0f32) < 0.01f32
 }
+
+@tag("game-files")
+test "a wyvern's poison lies where it burst and hurts who stands in it, but not who spat it, until it is spent" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Rifle")
+        let near = srv.sturdy_dodo(850.0f32)
+        let clear = srv.sturdy_dodo(3000.0f32)
+        let _ = srv.throw_real("/Game/ScorchedEarth/Dinos/Wyvern/ProjWyvPoisonBall", near, 0.0f32, 2250.0f32)
+        srv.fly_on(30u64)
+        assert srv.ranged.projectiles.is_empty()
+        assert srv.script_buffs.clouds.len() == 1u64
+        let (near_was, clear_was, thrower_was) = (srv.actors.health[near], srv.actors.health[clear], srv.actors.health[0])
+        for _ in 0..300 {
+            srv.tick_count += 1u64
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+            srv.step_script_buffs(1.0f32 / 30.0f32)
+        }
+        // Ten every 0.4 seconds, for five; what is left of it then fades.
+        let lost = near_was - srv.actors.health[near]
+        assert lost >= 110.0f32
+        assert lost <= 130.0f32
+        assert srv.actors.health[clear] == clear_was
+        assert srv.actors.health[0] == thrower_was
+        assert srv.script_buffs.clouds.is_empty()
+    }
+}
+
+@tag("game-files")
+test "scripts read the game's own data: a dye is known by its item number" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Dyes")
+        let rt = srv.script_runtime()
+        rt.take_game_data(srv.dino_registry.roots) catch { BpRuntimeError { .. } => { assert false; return } }
+        // Red is item colour 59 and the twelfth dye.
+        let red: Vec<blood_ark_bpvm.Value> = [.Int(59i32)]
+        let said = rt.host.call_native(.None, .None, "StaticGetDinoColorSetIndexForItemColorID", mut red) catch { e => { assert false; return } }
+        assert said is .Some(at) && at.as_i32() == 212i32
+        let wood: Vec<blood_ark_bpvm.Value> = [.Int(1i32)]
+        let none = rt.host.call_native(.None, .None, "StaticGetDinoColorSetIndexForItemColorID", mut wood) catch { e => { assert false; return } }
+        assert none is .Some(at) && at.as_i32() == -1i32
+    }
+}
+
+@tag("game-files")
+test "a creature's script fires a shot of its own" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Spit")
+        let dodo = srv.sturdy_dodo(3000.0f32)
+        // A creature's shot flies through its own side.
+        srv.gameplay.targeting_team[dodo] = 60000i32
+        let own = srv.sturdy_dodo(1000.0f32)
+        let (mid, _) = srv.body_of(own)
+        let rt = srv.script_runtime()
+        rt.load_with_needs(srv.dino_registry.roots, "/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile") catch { BpRuntimeError { .. } => { assert false; return } }
+        let k = srv.script_body(mut rt, own)
+        let shot: Vec<blood_ark_bpvm.Value> = [.Class(.Some("ProjRocketHomingMissile_C")), .Vector(script_vec(mid.add(Vec3.new(200.0f32, 0.0f32, 0.0f32)))), .Vector(blood_ark_bpvm.Vec3.new(1.0f32, 0.0f32, 0.0f32)), .Bool(false), .Bool(false), .Float(0.0f32), .Float(0.0f32), .Float(1.0f32), .Float(1.0f32), .Bool(true)]
+        let _ = rt.host.call_native(.Some(srv.creature_scripts.bodies[k].object), .None, "DinoFireProjectileEx", mut shot) catch { e => { assert false; return } }
+        assert rt.host.shots_asked.len() == 1u64
+        assert srv.script_package(rt, "projrockethomingmissile_c") == "/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile"
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.do_asked_shots()
+        assert srv.ranged.projectiles.len() == 1u64
+        srv.fly_on(60u64)
+        assert srv.actors.health[dodo] < 10000.0f32
+    }
+}

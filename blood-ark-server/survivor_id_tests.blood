@@ -1,0 +1,21 @@
+namespace blood_ark_server
+
+test "a new character draws again when its survivor number belongs to a sleeping player" {
+    let srv = ArkServer.new("Island", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let account = 76561198000000111u64
+    let seed = 1798478622u64
+    srv.creation_random = CreationRandom { state: seed, stream: account }
+    let taken = srv.new_survivor_id(account)
+    let sleeper = ActorMetadata.player("Ash", 0u64, "")
+    sleeper.saved_player_id = taken
+    srv.metadata.push(move sleeper)
+    srv.creation_random = CreationRandom { state: seed, stream: account }
+    let chosen = srv.new_survivor_id(account)
+    assert chosen != taken
+    let profile = ArkProfile.new_minimal("$account", chosen, "Ash", "Ash", .None, "TheIsland")
+    srv.profiles.insert(account, move profile)
+    assert srv.survivor_id(account).to_u64() == chosen
+    srv.creation_random = CreationRandom { state: seed, stream: account }
+    let third = srv.new_survivor_id(account + 1u64)
+    assert third != taken && third != chosen
+}

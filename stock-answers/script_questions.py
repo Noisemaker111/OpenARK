@@ -18,12 +18,14 @@ from unicorn import UcError
 import script_code as S
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
-from cooked import apply, class_package, element_type
-from engine_calls import BUILT_PARTS, construct, name_bytes
+from cooked import ANIMATIONS, apply, class_package, element_type, package_file
+from engine_calls import BUILT_PARTS, class_of, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
 
 LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
+# What a player's own game runs too: the blueprints of moving bodies, whose scripts say what their nodes show.
+SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
@@ -31,8 +33,10 @@ KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "i
              "ClassProperty": "TSubclassOf<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
 WHOLE = {"int": "i", "unsigned int": "I", "short": "h", "unsigned short": "H", "char": "b", "signed char": "b", "unsigned char": "B", "__int64": "q", "unsigned __int64": "Q"}
 QUIET = "?"
+# Nodes of a moving body that bend its bones to what is around it.
+MEETS_WORLD = {"GroundBones", "MultiFabrik", "ModifyBones", "WheelHandler"}
 # What keeps one script from being asked and says so, rather than ending the run: ARK's code stopping, or a value nobody here can lay out.
-FAULTS = (Unanswered, KeyError, ValueError, TypeError, AttributeError, struct.error)
+FAULTS = (Unanswered, UcError, KeyError, ValueError, TypeError, AttributeError, struct.error)
 DODO = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
 # What stands in a variable whose C++ class is only ever the parent of what the game has.
 STANDS_FOR = {"AActor": DODO, "APawn": DODO, "ACharacter": DODO, "APrimalCharacter": DODO, "APrimalDinoCharacter": DODO, "AController": "AShooterPlayerController", "APlayerController": "AShooterPlayerController"}
@@ -93,7 +97,10 @@ class Teller:
     def typed(self, decl, at, size):
         a = self.a
         decl = decl.removeprefix("const ")
-        if not self.filled(at, size):
+        # A struct is as well known as each of its fields: what lies between them nobody writes.
+        kind = decl.split(" ")[0]
+        whole = kind[0] == "F" and kind not in ("FName", "FString", "FText", "FTransform", "FScriptDelegate") and "*" not in decl and self.a.layouts.known(kind)
+        if not whole and not self.filled(at, size):
             return QUIET
         raw = a.read(at, size)
         if decl.startswith("float"):
@@ -119,6 +126,11 @@ class Teller:
                 return "[]"
             each = self.size_of(of) if of else 0
             return "[" + ",".join(self.typed(of, data + each * k, each) for k in range(n)) + "]" if each and n <= 256 else QUIET
+        # A share of nothing, and an asset nobody named: each is nothing on both sides.
+        if decl.startswith("TSharedPtr<") and not any(raw):
+            return "-"
+        if decl.startswith(("TAssetPtr<", "TAssetSubclassOf<")) and size == 32 and struct.unpack("<i", raw[:4])[0] <= 0 and not any(raw[16:]):
+            return "-"
         word = decl.split(" ")[0]
         if word == "FName":
             return f"n{quoted(self.name(raw[:8]))};"
@@ -152,7 +164,7 @@ class Teller:
         count = re.search(r"\[(\d+)\]$", decl)
         if count:
             n = int(count[1])
-            return "[" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "]" if n <= 64 else QUIET
+            return "{" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "}" if n <= 64 else QUIET
         return self.typed(decl, at + offset, size)
 
     def thing(self, at):
@@ -202,6 +214,8 @@ class Follower:
         self.a.notes += [self.frames, self.steps, self.turned]
         self.a.hear("UObject::ProcessInternal", self._enter, self._leave)
         self.a.follow_scripts(self._read)
+        # Told of every class one of whose scripts runs.
+        self.met = lambda package: None
         self.fresh()
 
     def fresh(self):
@@ -222,6 +236,7 @@ class Follower:
         node = a.get(frame, "FFrame", "Node")
         if node not in self.paths:
             self.paths[node] = a.noted[node][9:]
+            self.met(self.paths[node].split(".")[0])
         path = self.paths[node]
         self.last = 0
         self.frames.append(Frame(path, frame, a.arg(0)))
@@ -261,15 +276,15 @@ class Follower:
             raise Unanswered("more steps than are followed")
         for thing, call in self._calls(n, None):
             self.call = S.called(call)
-            on = self.t.thing(frame.thing) if not thing else self.said(frame, thing)
+            # A library's functions never look at what they are called on, and some scripts call them on themselves.
+            library = re.search(r"\.(\w+Library)\.\w+$", call.text) if call.op == S.FINAL and not thing else None
+            on = f"@default U{library[1]};" if library else self.t.thing(frame.thing) if not thing else self.said(frame, thing)
             self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + ("!" if (self.call, k) in ANSWERS else self.said(frame, x)) for k, x in enumerate(x for x in call.subs if not self._about_a_list(x))) + ")"
 
     def fields(self, struct_path):
         """The members of a struct, in the order a script lists them."""
-        name = "F" + struct_path.rsplit(".", 1)[-1]
-        if struct_path.startswith("/Script/") and self.a.layouts.known(name):
-            return [k for k in self.a.layouts.of(name)[1] if k != "AlignmentDummy"]
-        return []
+        at = self.b.named(struct_path)
+        return self.b.members(at) if self.a.kind_of(at) == "UScriptStruct" else []
 
     def _about_a_list(self, n):
         """What a list function is told of its list's type: the compiler puts it there, not the script."""
@@ -342,6 +357,9 @@ class Follower:
             return 0
         if place and self.t.prop(place[0])["kind"] in ("ObjectProperty", "ClassProperty", "InterfaceProperty") and self.t.filled(place[1], 8):
             return self.a.u64(place[1])
+        if place and self.t.prop(place[0])["kind"] == "WeakObjectProperty" and self.t.filled(place[1], 8):
+            index, serial = struct.unpack("<ii", self.a.read(place[1], 8))
+            return self.a.u64(self.a.object_slots + 16 * index) if index > 0 and serial else 0
         return None
 
     def said(self, frame, n):
@@ -359,6 +377,13 @@ class Follower:
             return f"n{quoted(n.text[1])};"
         if n.op in (S.STRING, S.WIDE):
             return f"s{quoted(n.text)};"
+        if n.op == S.TRANSLATED:  # what it reads in the game's own language, and the number it goes by in others
+            return self.said(frame, n.subs[0])
+        if n.op == S.DOUBLE:
+            return "d" + struct.pack(">d", n.text).hex()
+        if n.op == S.PLACE:
+            part = lambda kind, names, v: f"({kind} " + ",".join(f"{k}=f{struct.pack('>f', x).hex()}" for k, x in zip(names, v)) + ")"
+            return f"(Transform Rotation={part('Quat', 'XYZW', n.text[:4])},Translation={part('Vector', 'XYZ', n.text[4:7])},Scale3D={part('Vector', 'XYZ', n.text[7:])})"
         if n.op == S.STRUCT:
             fields = self.fields(n.text)
             return f"({n.text.rsplit('.', 1)[-1]} " + ",".join(f"{k}={self.said(frame, x)}" for k, x in zip(fields, n.subs)) + ")" if len(fields) == len(n.subs) else QUIET
@@ -379,9 +404,31 @@ class Asker:
         self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
         self.f = Follower(self.w)
         self.defaults, self.parts, self.made_of = [], {}, set()
+        self.animations = {}
+        self.a.animation = self.animation
         self.a.make_default = self._default
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         self.t = self.f.t
+        self.f.met = self.met
+
+    def animation(self, path):
+        """An animation, with how long it lasts. Its other fields are not loaded, so a read of one is an error."""
+        if path not in self.animations:
+            package, _, name = path.partition(".")
+            self.w.cooked.read([package])
+            at = self.w.cooked.packages[package]
+            e = next((e for e in at["exports"] if e["name"] == name and e["class"] in ANIMATIONS), None) if at else None
+            made = 0
+            if e:
+                a, kind = self.a, "U" + e["class"]
+                made = a.alloc(max(0x400, a.layouts.size(kind)), note=f"asset {e['class']}'{path}'", zero=False, keep=True)
+                a.write(made, struct.pack("<Q", BASE + a.table_of(kind)))
+                a.set(made, kind, "ObjectFlags", 0)
+                a.set(made, kind, "Class", class_of(a, kind))
+                # One that leaves its length out lasts as long as ARK's constructor says: not at all.
+                a.set(made, kind, "SequenceLength", next((p["value"] for p in e["props"] if p["name"] == "SequenceLength"), 0.0))
+            self.animations[path] = made
+        return self.animations[path]
 
     def say(self, *cells):
         self.out.write("\t".join(map(str, cells)) + "\n")
@@ -394,10 +441,24 @@ class Asker:
         self.assets_before = dict(a.assets)
         # A script's own line comes after its class's, and both are said even when the class cannot be made.
         self.w.cooked.read([package])
-        self.say("package", package, native, "|".join(self.w.cooked.chain(package)))
         placed = []
+        chain = self.w.cooked.chain(package)
+        native = native or self.b.native_class(self.w.cooked.native(package))
+        self.say("package", package, native, "|".join(chain))
+        # Whose scripts these are decides whose program they run in: what only a player's own does counts with a moving body's.
+        S.Code.server = scripts is not None
+        # `USkeletalMeshComponent::TickComponentInternal` has this up while a body's blueprint runs.
+        a.set_global("GIsUpdatingFastPathAnimations", bytes([scripts is None]))
+        if scripts is None:
+            scripts = carried(self.b, package)
+            nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
+            self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
+            for path in sorted({path for p in chain for path in animations_named(self.b, self.w.cooked, p)}):
+                if self.animation(path):
+                    self.say("animation", path)
         try:
-            self.standing, self.others, self.made_of = [], {}, set()
+            self.standing, self.others, self.made_of, self.sits_on = [], {}, set(chain), ""
+            self.f.paths.clear()
             if native == "ALevelScriptActor":
                 placed = self.place(package)
             made = self.w.thing(native, package)
@@ -415,6 +476,8 @@ class Asker:
             self.furnish("self", made, native, package)
             self.stand("self", made, native, (1200.0, -3400.0, 560.0))
             self.tell_state("self", made, native, package)
+            if self.sits_on:
+                self.say("set", "self", "Owner", f"@{quoted(self.sits_on)};")
             for name, *place in self.standing:
                 self.say("stands", name, *place)
         except FAULTS as e:
@@ -436,6 +499,12 @@ class Asker:
         self.t.names = before
         a.release(mark)
 
+    def met(self, blueprint):
+        """Says once for each class asked about that the scripts of another one are needed too."""
+        if blueprint not in self.made_of:
+            self.made_of.add(blueprint)
+            self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
         a, at = self.a, cls + self.a.default_at
@@ -453,15 +522,22 @@ class Asker:
             raise
         a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
+        # What a script reads of it is there on both sides, and is told where every run that sees it starts from.
+        blueprint = name if name.startswith("/") else ""
+        try:
+            if blueprint:
+                self.met(name)
+            self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
+        except FAULTS as e:
+            self.say("without", "default " + name, reason(e))
 
     def _new(self, cls):
         """An object a script makes, with its parts knowing whose they are."""
         a = self.a
         made, name = self.w.new(cls), a.class_names[cls]
         blueprint = name if name[0] == "/" else ""
-        if blueprint and blueprint not in self.made_of:
-            self.made_of.add(blueprint)
-            self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+        if blueprint:
+            self.met(blueprint)
         self.furnish("new", made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
         self.parts.pop(made, None)
         return made
@@ -537,10 +613,39 @@ class Asker:
             if native and "CachedOwner" in a.layouts.of(native)[1] and self.t.filled(part, a.layouts.size("UActorComponent")):
                 for field, value in (("Outer", at), ("CachedOwner", at), ("bHasCachedOwner", 1), ("World", self.w.world)):
                     a.set(part, native, field, value)
+        if name == "self" and kind[0] == "U" and "RequiredBones" in a.layouts.of(kind)[1]:
+            self.embody(at, kind, package)
         if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1]:
             owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
             for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
                 a.set(at, kind, field, value)
+
+    def embody(self, at, kind, package):
+        """What moves a body sits on that body, and the body on somebody: of the first class its scripts take its owner for."""
+        a, somebody = self.a, 0
+        takes = [n.text for path in self.b.of(package).functions for statement in self.f.code(path).statements.values() for n in self.f.code(path).inside(statement) if n.op == S.CAST]
+        for path in dict.fromkeys(takes):
+            cls = self.b.named(path)
+            if cls in a.class_names and self._is(cls, "AActor") and (somebody := self.another(cls)):
+                break
+        somebody = somebody or self.another(self.w.blueprint_class(DODO))
+        body = next((part for of, part in self.parts.get(somebody, ()) if of.endswith(".Mesh") and self.t.filled(part, a.layouts.size("USkinnedMeshComponent"))), 0)
+        if not body:
+            body = self.w.made("USkeletalMeshComponent", {})
+            for field, value in (("Outer", somebody), ("CachedOwner", somebody), ("bHasCachedOwner", 1), ("World", self.w.world)):
+                a.set(body, "USkeletalMeshComponent", field, value)
+            self.t.names[body] = "self.body"
+            self.tell_state("self.body", body, "USkeletalMeshComponent")
+        a.set(at, kind, "Outer", body)
+        a.set(body, "USkeletalMeshComponent", "AnimScriptInstance", at)
+        self.sits_on = self.t.names[body]
+
+    def _is(self, cls, native):
+        while cls:
+            if self.a.class_names.get(cls) == native:
+                return True
+            cls = self.a.get(cls, "UClass", "SuperStruct")
+        return False
 
     def stand(self, name, at, kind, place):
         """Puts an actor somewhere: its first part with a place is there, turned a quarter right."""
@@ -585,7 +690,7 @@ class Asker:
             if self.t.filled(to, a.layouts.size(native)):
                 self.tell_state(part, to, native, of if of[0] == "/" else "")
             else:
-                self.say("object", part, of)
+                self.say("object", part, of, "")
 
     # ---- one script ----
 
@@ -850,6 +955,11 @@ class Asker:
         try:
             size = a.get(function, "UFunction", "ParmsSize")
             parms = a.alloc(max(size, 16), note="parameters")
+            # Whoever calls it hands it structs as their own constructors leave them.
+            for name, kind, count, marks, _ in self.b.of(self.package).variables.get(start, ()):
+                if marks & PARM and kind == "StructProperty":
+                    prop = self.b.named(f"{start}.{name}")
+                    a.call("UScriptStruct::InitializeScriptStruct", a.get(prop, "UStructProperty", "Struct"), parms + self.t.prop(prop)["offset"], count)
             for k, (where, name, prop, v, _) in enumerate(case):
                 p = self.t.prop(prop)
                 at = (parms if where == "p:" else self.thing) + p["offset"]
@@ -894,22 +1004,43 @@ def reason(e):
     return re.sub(r"0x[0-9a-f]{6,}", lambda m: m[0] if os.environ.get("PLAIN") else "an address", first.replace("\t", " "))[:220]
 
 
-def scripts_by_class(origin="ARK"):
-    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them."""
+def scripts_by_class():
+    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them, ARK's and the mods' alike. A moving body's blueprint has nothing in place of the
+    scripts: all it carries is asked (`carried`)."""
     out, at = {}, None
     for line in LIST.read_text().splitlines():
         if line[0] == "@":
-            package, native, of = line[1:].split("\t")
-            at = out.setdefault((package, native), []) if of == origin else None
-        elif line[0] not in "#-" and at is not None:
+            package, native, _ = line[1:].split("\t")
+            at = out.setdefault((package, native), [])
+        elif line[0] not in "#-":
             at.append(line.split("\t")[0])
+    moving = {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text().splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
+    return {**{of: scripts for of, scripts in out.items() if of[0] not in moving}, **{(package, ""): None for package in moving}}
+
+
+def carried(b, package):
+    """Every script a moving body's blueprint has of its own that does anything. The shared body of its events is asked through each."""
+    out = []
+    for path, (_, code, places) in b.of(package).functions.items():
+        name = path.rsplit(".", 1)[1]
+        if not name.startswith("ExecuteUbergraph_") and any(n.op not in (S.RETURN, S.END, S.NOTHING) for n in S.Code(code, places).statements.values()):
+            out.append(name)
+    return out
+
+
+def animations_named(b, cooked, package):
+    """The animations a moving body's blueprint speaks of, in its scripts and in what it sets, as paths."""
+    out = {what for _, _, places in b.of(package).functions.values() for _, what in places if isinstance(what, str) and what.startswith("/Game/") and not what.endswith("_C") and what.split(".")[0] != package}
+    for e in cooked.packages[package]["exports"]:
+        if e["default"]:
+            out.update(path for kind, path in re.findall(r"(\w+)'(/Game/[^']+)'", str(e["props"])) if kind in ANIMATIONS)
     return out
 
 
 def missing(classes):
     """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
     their scripts name."""
-    from cooked import Cooked, package_file
+    from cooked import Cooked
     cooked, lacks, near = Cooked(), set(), set()
     b = Blueprints.__new__(Blueprints)
     b.packages, b.reader = {}, reader()
@@ -923,10 +1054,12 @@ def missing(classes):
             package = cooked.parent(package)
 
     own = {package for (package, _), _ in classes} | {GAME_DATA, DODO}
+    moving = {package for (package, _), scripts in classes if scripts is None}
     levels = {package for (package, native), _ in classes if native == "ALevelScriptActor"}
     cooked.read(sorted(own))
     for package in sorted(own):
         here(package)
+    moving = {up for package in moving for up in cooked.chain(package)}
     # What a class inherits runs as its own.
     own |= {up for up in cooked.packages if cooked.packages[up] is not None}
     for package in sorted(own):
@@ -935,6 +1068,10 @@ def missing(classes):
             for _, _, places in b.of(package).functions.values():
                 near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
             near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
+            # And the classes a class's own values name: what it spawns, wears and hits with.
+            near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve", r))
+    near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))
+    near.discard("")
     cooked.read(sorted(near))
     for package in sorted(near):
         here(package)
@@ -944,7 +1081,7 @@ def missing(classes):
 def main():
     """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
     what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    classes = sorted((k, v) for k, v in scripts_by_class().items() if part in k[0])[share::shares]
+    classes = sorted(((k, v) for k, v in scripts_by_class().items() if (v is None if part == "moving bodies" else part in k[0])), key=lambda x: x[0])[share::shares]
     if what == "files":
         print("\n".join(missing(classes)))
         return

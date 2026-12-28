@@ -2599,13 +2599,6 @@ answering	UWheeledVehicleMovementComponent::SetSteeringInput		0
 answering	UWorld::GetGameState<AGameState>		1
 answering	UWorld::OverlapNumInternalOctree		7
 answering	UWorld::RegisterAutoActivateCamera		3
-call it answers	::LoopingMusicTrack		1
-call it answers	::NewMissionStartNetworkTime		1
-call it answers	::NewPhaseName		1
-call it answers	::OverrideTimeDilation		1
-call it answers	::PaintingComponent		1
-call it answers	::bClearLocationsFirst		1
-call it answers	::bTreatStringsAsFnameTags		1
 call it answers	AActor::ActorPlaySound		1
 call it answers	AActor::ActorPlaySoundUnreliable		1
 call it answers	AActor::MulticastDrawDebugArrow	only a developer's view shows it	1
@@ -2641,12 +2634,21 @@ call it answers	AHUD::RemoveAllDebugStrings	only a developer's view shows it	1
 call it answers	AHUD::RemoveDebugText	only a developer's view shows it	1
 call it answers	AHazardTrigger::ClientActivation		1
 call it answers	AHazardTrigger_Slide::SpawnProjectile		1
+call it answers	AHazardTrigger_Slide::SpawnWarningFX		1
 call it answers	AMissionDispatcher::MultiActivateMissionActors		1
 call it answers	AMissionDispatcher::MultiDeactivateMissionActors		1
 call it answers	AMissionDispatcher::MultiSetParticleSystemActive		1
 call it answers	AMissionType::MultiMissionPhaseEnded		1
+call it answers	AMissionType::MultiMissionPhaseStarted		1
 call it answers	AMissionType::MultiMissionStateChange		1
+call it answers	AMissionType::MultiResetMissionTimer		1
+call it answers	AMissionType::SendMissionAlertToAllPlayers		1
+call it answers	AMissionType::SendMissionAlertToPlayer		1
+call it answers	AMissionType::SetMissionMusic		1
+call it answers	AMissionType_ModularMissionBase::MultiActivateWarmerColderHUD		1
+call it answers	AMissionType_ModularMissionBase::MultiDeactivateWarmerColderHUD		1
 call it answers	AMissionType_ModularMissionBase::MultiFireProjectiles		1
+call it answers	AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic		1
 call it answers	AOnlineBeaconClient::ClientOnConnected		1
 call it answers	APartyBeaconClient::ClientReservationResponse		1
 call it answers	APlayerController::ClientAddTextureStreamingLoc		1
@@ -2709,6 +2711,7 @@ call it answers	APrimalBuff::ClientReceiveRelatedMissionData		1
 call it answers	APrimalBuff::Multi_SyncBuffLifetime		1
 call it answers	APrimalBuff::NetDeactivate		1
 call it answers	APrimalBuff::NetResetBuffStart		1
+call it answers	APrimalBuff_Companion::ClientAllowVRTeleport		1
 call it answers	APrimalBuff_Companion::ClientOutputAsyncLoadedFiles		1
 call it answers	APrimalBuff_Companion::ClientToggleForceMonologue		1
 call it answers	APrimalBuff_Companion::Client_AddCompanionReaction		1
@@ -3032,6 +3035,10 @@ call it answers	UCharacterMovementComponent::ClientVeryShortAdjustPosition		1
 call it answers	UInstancedStaticMeshComponent::MulticastHideInstance		1
 call it answers	UInstancedStaticMeshComponent::MulticastShowInstance		1
 call it answers	UInstancedStaticMeshComponent::MulticastShowInstances		1
+call it answers	UPaintingStreamingComponent::ClientBeginStreamingJob		1
+call it answers	UPaintingStreamingComponent::ClientCancelSteamingJob		1
+call it answers	UPaintingStreamingComponent::ClientEndStreamingJob		1
+call it answers	UPaintingStreamingComponent::ClientRecieveChunk		1
 call it answers	UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues		1
 call it answers	UPrimalCharacterStatusComponent::NetSyncMaxStatusValues		1
 call it answers	UPrimalInventoryComponent::ClientItemMessageNotification		1
@@ -3044,7 +3051,6 @@ call it answers	UPrimalInventoryComponent::UpdateTribeGroupInventoryRank		1
 call it answers	UPrimalShipAbilityComponent::Multicast_UpdateAbilityState		1
 call it answers	UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility		1
 call it answers	UStructurePaintingComponent::ClientPaint		1
-call it sends	::PaintingComponent		1
 call it sends	ABasePlayerController::ServerCheat		1
 call it sends	APartyBeaconClient::ServerCancelReservationRequest		1
 call it sends	APartyBeaconClient::ServerReservationRequest		1
@@ -3373,6 +3379,8 @@ call it sends	UCharacterMovementComponent::ServerMoveOldWithRotation		1
 call it sends	UCharacterMovementComponent::ServerMoveOnlyRotation		1
 call it sends	UCharacterMovementComponent::ServerMoveWithRotation		1
 call it sends	UCheatManager::ServerToggleAILogging	only a developer's view shows it	1
+call it sends	UPaintingStreamingComponent::ServerCancelPaintingStream		1
+call it sends	UPaintingStreamingComponent::ServerRequestPaintingStream		1
 call it sends	UPaintingStreamingComponent::ServerSendNextChunk		1
 call it sends	UPrimalInventoryComponent::ServerAddItemToSlot		1
 call it sends	UPrimalInventoryComponent::ServerForceMergeItemStack		1
@@ -63715,8 +63723,8 @@ particles	FParticleAnimTrailEmitterInstance::GetReplayData		3
 particles	FParticleAnimTrailEmitterInstance::GetResourceSize	only a developer's view shows it	0
 particles	FParticleAnimTrailEmitterInstance::HasCompleted		0
 particles	FParticleAnimTrailEmitterInstance::InitParameters		5
-particles	FParticleAnimTrailEmitterInstance::PrintAllActiveParticles		0
-particles	FParticleAnimTrailEmitterInstance::PrintTrails		6
+particles	FParticleAnimTrailEmitterInstance::PrintAllActiveParticles	only a developer's view shows it	0
+particles	FParticleAnimTrailEmitterInstance::PrintTrails	only a developer's view shows it	6
 particles	FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam		1
 particles	FParticleAnimTrailEmitterInstance::SetTrailSourceData		1
 particles	FParticleAnimTrailEmitterInstance::SetupTrailModules		4
@@ -63889,182 +63897,182 @@ particles	FTexelAllocator::Free		3
 particles	TArrayPrivateFriend::Serialize<unsigned_short,TSizedDefaultAllocator<32>_>		4
 particles	UDistributionFloatParameterBase::GetValue		0
 particles	UDistributionFloatParticleParameter::GetParamValue		1
-particles	UDistributionFloatUniformCurve::CreateNewKey		6
-particles	UDistributionFloatUniformCurve::DeleteKey		3
-particles	UDistributionFloatUniformCurve::EvalSub		2
+particles	UDistributionFloatUniformCurve::CreateNewKey	only the editor uses it	6
+particles	UDistributionFloatUniformCurve::DeleteKey	only the editor uses it	3
+particles	UDistributionFloatUniformCurve::EvalSub	only the editor uses it	2
 particles	UDistributionFloatUniformCurve::GetInRange		2
-particles	UDistributionFloatUniformCurve::GetKeyColor		1
-particles	UDistributionFloatUniformCurve::GetKeyIn		2
-particles	UDistributionFloatUniformCurve::GetKeyInterpMode		2
-particles	UDistributionFloatUniformCurve::GetKeyOut		2
+particles	UDistributionFloatUniformCurve::GetKeyColor	only the editor uses it	1
+particles	UDistributionFloatUniformCurve::GetKeyIn	only the editor uses it	2
+particles	UDistributionFloatUniformCurve::GetKeyInterpMode	only the editor uses it	2
+particles	UDistributionFloatUniformCurve::GetKeyOut	only the editor uses it	2
 particles	UDistributionFloatUniformCurve::GetMinMaxValue		1
 particles	UDistributionFloatUniformCurve::GetOperation		2
 particles	UDistributionFloatUniformCurve::GetOutRange		1
-particles	UDistributionFloatUniformCurve::GetSubCurveButtonColor		1
-particles	UDistributionFloatUniformCurve::GetTangents		2
+particles	UDistributionFloatUniformCurve::GetSubCurveButtonColor	only the editor uses it	1
+particles	UDistributionFloatUniformCurve::GetTangents	only the editor uses it	2
 particles	UDistributionFloatUniformCurve::GetValue		1
 particles	UDistributionFloatUniformCurve::InitializeRawEntry		0
-particles	UDistributionFloatUniformCurve::SetKeyIn		6
-particles	UDistributionFloatUniformCurve::SetKeyInterpMode		3
-particles	UDistributionFloatUniformCurve::SetKeyOut		3
-particles	UDistributionFloatUniformCurve::SetTangents		2
-particles	UDistributionVectorConstant::DeleteKey		1
-particles	UDistributionVectorConstant::EvalSub		1
-particles	UDistributionVectorConstant::GetKeyColor		1
-particles	UDistributionVectorConstant::GetKeyIn		1
-particles	UDistributionVectorConstant::GetKeyInterpMode		1
-particles	UDistributionVectorConstant::GetKeyOut		1
-particles	UDistributionVectorConstant::GetNumSubCurves		0
+particles	UDistributionFloatUniformCurve::SetKeyIn	only the editor uses it	6
+particles	UDistributionFloatUniformCurve::SetKeyInterpMode	only the editor uses it	3
+particles	UDistributionFloatUniformCurve::SetKeyOut	only the editor uses it	3
+particles	UDistributionFloatUniformCurve::SetTangents	only the editor uses it	2
+particles	UDistributionVectorConstant::DeleteKey	only the editor uses it	1
+particles	UDistributionVectorConstant::EvalSub	only the editor uses it	1
+particles	UDistributionVectorConstant::GetKeyColor	only the editor uses it	1
+particles	UDistributionVectorConstant::GetKeyIn	only the editor uses it	1
+particles	UDistributionVectorConstant::GetKeyInterpMode	only the editor uses it	1
+particles	UDistributionVectorConstant::GetKeyOut	only the editor uses it	1
+particles	UDistributionVectorConstant::GetNumSubCurves	only the editor uses it	0
 particles	UDistributionVectorConstant::GetOutRange		0
 particles	UDistributionVectorConstant::GetRange		0
-particles	UDistributionVectorConstant::GetSubCurveButtonColor		1
-particles	UDistributionVectorConstant::GetTangents		1
+particles	UDistributionVectorConstant::GetSubCurveButtonColor	only the editor uses it	1
+particles	UDistributionVectorConstant::GetTangents	only the editor uses it	1
 particles	UDistributionVectorConstant::GetValue		0
 particles	UDistributionVectorConstant::PostInitProperties		2
-particles	UDistributionVectorConstant::SetKeyIn		1
-particles	UDistributionVectorConstant::SetKeyInterpMode		1
-particles	UDistributionVectorConstant::SetKeyOut		1
-particles	UDistributionVectorConstant::SetTangents		1
+particles	UDistributionVectorConstant::SetKeyIn	only the editor uses it	1
+particles	UDistributionVectorConstant::SetKeyInterpMode	only the editor uses it	1
+particles	UDistributionVectorConstant::SetKeyOut	only the editor uses it	1
+particles	UDistributionVectorConstant::SetTangents	only the editor uses it	1
 particles	UDistributionVectorParameterBase::GetValue		0
 particles	UDistributionVectorParticleParameter::GetParamValue		1
-particles	UDistributionVectorUniformCurve::CreateNewKey		6
-particles	UDistributionVectorUniformCurve::DeleteKey		3
-particles	UDistributionVectorUniformCurve::EvalSub		2
+particles	UDistributionVectorUniformCurve::CreateNewKey	only the editor uses it	6
+particles	UDistributionVectorUniformCurve::DeleteKey	only the editor uses it	3
+particles	UDistributionVectorUniformCurve::EvalSub	only the editor uses it	2
 particles	UDistributionVectorUniformCurve::GetInRange		2
-particles	UDistributionVectorUniformCurve::GetKeyColor		1
-particles	UDistributionVectorUniformCurve::GetKeyIn		2
-particles	UDistributionVectorUniformCurve::GetKeyInterpMode		2
-particles	UDistributionVectorUniformCurve::GetKeyOut		2
+particles	UDistributionVectorUniformCurve::GetKeyColor	only the editor uses it	1
+particles	UDistributionVectorUniformCurve::GetKeyIn	only the editor uses it	2
+particles	UDistributionVectorUniformCurve::GetKeyInterpMode	only the editor uses it	2
+particles	UDistributionVectorUniformCurve::GetKeyOut	only the editor uses it	2
 particles	UDistributionVectorUniformCurve::GetMaxValue		1
 particles	UDistributionVectorUniformCurve::GetMinMaxValue		1
 particles	UDistributionVectorUniformCurve::GetMinValue		1
 particles	UDistributionVectorUniformCurve::GetOperation		2
 particles	UDistributionVectorUniformCurve::GetOutRange		1
 particles	UDistributionVectorUniformCurve::GetRange		1
-particles	UDistributionVectorUniformCurve::GetSubCurveButtonColor		1
-particles	UDistributionVectorUniformCurve::GetTangents		2
+particles	UDistributionVectorUniformCurve::GetSubCurveButtonColor	only the editor uses it	1
+particles	UDistributionVectorUniformCurve::GetTangents	only the editor uses it	2
 particles	UDistributionVectorUniformCurve::GetValue		1
 particles	UDistributionVectorUniformCurve::InitializeRawEntry		0
 particles	UDistributionVectorUniformCurve::LockAndMirror		1
-particles	UDistributionVectorUniformCurve::SetKeyIn		6
-particles	UDistributionVectorUniformCurve::SetKeyInterpMode		3
-particles	UDistributionVectorUniformCurve::SetKeyOut		3
-particles	UDistributionVectorUniformCurve::SetTangents		2
+particles	UDistributionVectorUniformCurve::SetKeyIn	only the editor uses it	6
+particles	UDistributionVectorUniformCurve::SetKeyInterpMode	only the editor uses it	3
+particles	UDistributionVectorUniformCurve::SetKeyOut	only the editor uses it	3
+particles	UDistributionVectorUniformCurve::SetTangents	only the editor uses it	2
 particles	UParticleLODLevel::CalculateMaxActiveParticleCount		4
 particles	UParticleLODLevel::CompileModules		2
-particles	UParticleLODLevel::GenerateFromLODLevel		3
+particles	UParticleLODLevel::GenerateFromLODLevel	only the editor uses it	3
 particles	UParticleLODLevel::GetModuleAtIndex		2
-particles	UParticleLODLevel::SetLevelIndex		2
+particles	UParticleLODLevel::SetLevelIndex	only the editor uses it	2
 particles	UParticleLODLevel::UpdateModuleLists		18
-particles	UParticleModule::AutoPopulateInstanceProperties		8
+particles	UParticleModule::AutoPopulateInstanceProperties	only the editor uses it	8
 particles	UParticleModule::CompileModule		4
-particles	UParticleModule::ConvertFloatDistribution		8
-particles	UParticleModule::ConvertVectorDistribution		5
-particles	UParticleModule::GenerateLODModule		8
-particles	UParticleModule::GetCurveObjects		20
-particles	UParticleModule::GetParticleParametersUtilized		18
-particles	UParticleModule::IsIdentical_Deprecated		2
+particles	UParticleModule::ConvertFloatDistribution	only the editor uses it	8
+particles	UParticleModule::ConvertVectorDistribution	only the editor uses it	5
+particles	UParticleModule::GenerateLODModule	only the editor uses it	8
+particles	UParticleModule::GetCurveObjects	only the editor uses it	20
+particles	UParticleModule::GetParticleParametersUtilized	only the editor uses it	18
+particles	UParticleModule::IsIdentical_Deprecated	only the editor uses it	2
 particles	UParticleModule::IsUsedInGPUEmitter		4
-particles	UParticleModule::IsUsedInLODLevel		0
+particles	UParticleModule::IsUsedInLODLevel	only the editor uses it	0
 particles	UParticleModule::PrepRandomSeedInstancePayload		2
-particles	UParticleModule::PropertyIsRelevantForIsIdentical_Deprecated		10
-particles	UParticleModule::SetRandomSeedEntry		3
-particles	UParticleModule::WillGeneratedModuleBeIdentical		0
+particles	UParticleModule::PropertyIsRelevantForIsIdentical_Deprecated	only the editor uses it	10
+particles	UParticleModule::SetRandomSeedEntry	only the editor uses it	3
+particles	UParticleModule::WillGeneratedModuleBeIdentical	only the editor uses it	0
 particles	UParticleModuleAcceleration::CompileModule		1
-particles	UParticleModuleAcceleration::PostInitProperties		2
-particles	UParticleModuleAcceleration::Serialize		5
+particles	UParticleModuleAcceleration::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleAcceleration::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleAcceleration::Spawn		2
 particles	UParticleModuleAcceleration::Update		1
-particles	UParticleModuleAccelerationBase::SetToSensibleDefaults		0
+particles	UParticleModuleAccelerationBase::SetToSensibleDefaults	only the editor uses it	0
 particles	UParticleModuleAccelerationConstant::CompileModule		0
 particles	UParticleModuleAccelerationConstant::Spawn		1
 particles	UParticleModuleAccelerationConstant::Update		1
 particles	UParticleModuleAccelerationDrag::CompileModule		1
-particles	UParticleModuleAccelerationDrag::PostInitProperties		2
-particles	UParticleModuleAccelerationDrag::Serialize		2
+particles	UParticleModuleAccelerationDrag::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleAccelerationDrag::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleAccelerationDrag::Update		1
 particles	UParticleModuleAccelerationDragScaleOverLife::CompileModule		1
-particles	UParticleModuleAccelerationDragScaleOverLife::PostInitProperties		2
-particles	UParticleModuleAccelerationDragScaleOverLife::Serialize		2
-particles	UParticleModuleAccelerationOverLifetime::PostInitProperties		2
+particles	UParticleModuleAccelerationDragScaleOverLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleAccelerationDragScaleOverLife::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleAccelerationOverLifetime::PostInitProperties	only fills parts made by hand in the editor	2
 particles	UParticleModuleAccelerationOverLifetime::Update		2
-particles	UParticleModuleAttractorLine::InitializeDefaults		2
-particles	UParticleModuleAttractorLine::PostInitProperties		0
-particles	UParticleModuleAttractorLine::Serialize		2
+particles	UParticleModuleAttractorLine::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleAttractorLine::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleAttractorLine::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleAttractorLine::Update		2
-particles	UParticleModuleAttractorParticle::InitializeDefaults		2
-particles	UParticleModuleAttractorParticle::PostInitProperties		0
-particles	UParticleModuleAttractorParticle::Serialize		2
+particles	UParticleModuleAttractorParticle::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleAttractorParticle::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleAttractorParticle::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleAttractorParticle::Spawn		2
 particles	UParticleModuleAttractorParticle::Update		3
-particles	UParticleModuleAttractorPoint::InitializeDefaults		3
-particles	UParticleModuleAttractorPoint::PostInitProperties		0
-particles	UParticleModuleAttractorPoint::Serialize		6
+particles	UParticleModuleAttractorPoint::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleAttractorPoint::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleAttractorPoint::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleAttractorPoint::Update		3
 particles	UParticleModuleAttractorPointGravity::CompileModule		1
-particles	UParticleModuleAttractorPointGravity::PostInitProperties		2
-particles	UParticleModuleAttractorPointGravity::Serialize		2
-particles	UParticleModuleBeamModifier::GetCurveObjects		5
-particles	UParticleModuleBeamModifier::PostInitProperties		3
-particles	UParticleModuleBeamModifier::Serialize		6
+particles	UParticleModuleAttractorPointGravity::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleAttractorPointGravity::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleBeamModifier::GetCurveObjects	only the editor uses it	5
+particles	UParticleModuleBeamModifier::PostInitProperties	only fills parts made by hand in the editor	3
+particles	UParticleModuleBeamModifier::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleBeamModifier::Spawn		3
 particles	UParticleModuleBeamModifier::Update		3
-particles	UParticleModuleBeamNoise::PostInitProperties		4
-particles	UParticleModuleBeamNoise::Serialize		6
-particles	UParticleModuleBeamNoise::SetToSensibleDefaults		0
+particles	UParticleModuleBeamNoise::PostInitProperties	only fills parts made by hand in the editor	4
+particles	UParticleModuleBeamNoise::Serialize	only changes files older than any the game has	6
+particles	UParticleModuleBeamNoise::SetToSensibleDefaults	only the editor uses it	0
 particles	UParticleModuleBeamNoise::Spawn		2
 particles	UParticleModuleBeamNoise::Update		2
-particles	UParticleModuleBeamSource::AutoPopulateInstanceProperties		3
-particles	UParticleModuleBeamSource::GetParticleSysParamsUtilized		9
-particles	UParticleModuleBeamSource::InitializeDefaults		3
-particles	UParticleModuleBeamSource::PostInitProperties		0
+particles	UParticleModuleBeamSource::AutoPopulateInstanceProperties	only the editor uses it	3
+particles	UParticleModuleBeamSource::GetParticleSysParamsUtilized	only the editor uses it	9
+particles	UParticleModuleBeamSource::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleBeamSource::PostInitProperties	only fills parts made by hand in the editor	0
 particles	UParticleModuleBeamSource::RequiredBytes		0
 particles	UParticleModuleBeamSource::ResolveSourceData		5
-particles	UParticleModuleBeamSource::Serialize		6
+particles	UParticleModuleBeamSource::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleBeamSource::Spawn		2
 particles	UParticleModuleBeamSource::Update		2
-particles	UParticleModuleBeamTarget::GetParticleSysParamsUtilized		9
-particles	UParticleModuleBeamTarget::InitializeDefaults		3
-particles	UParticleModuleBeamTarget::PostInitProperties		0
+particles	UParticleModuleBeamTarget::GetParticleSysParamsUtilized	only the editor uses it	9
+particles	UParticleModuleBeamTarget::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleBeamTarget::PostInitProperties	only fills parts made by hand in the editor	0
 particles	UParticleModuleBeamTarget::ResolveTargetData		5
-particles	UParticleModuleBeamTarget::Serialize		6
+particles	UParticleModuleBeamTarget::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleBeamTarget::Spawn		2
 particles	UParticleModuleBeamTarget::Update		2
-particles	UParticleModuleCameraOffset::PostInitProperties		2
+particles	UParticleModuleCameraOffset::PostInitProperties	only fills parts made by hand in the editor	2
 particles	UParticleModuleCameraOffset::RequiredBytes		0
-particles	UParticleModuleCameraOffset::Serialize		2
+particles	UParticleModuleCameraOffset::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleCameraOffset::Spawn		2
 particles	UParticleModuleCameraOffset::Update		2
-particles	UParticleModuleCollision::InitializeDefaults		6
+particles	UParticleModuleCollision::InitializeDefaults	only fills parts made by hand in the editor	6
 particles	UParticleModuleCollision::PerformCollisionCheck		1
-particles	UParticleModuleCollision::PostInitProperties		0
+particles	UParticleModuleCollision::PostInitProperties	only fills parts made by hand in the editor	0
 particles	UParticleModuleCollision::PrepPerInstanceBlock		0
-particles	UParticleModuleCollision::Serialize		7
-particles	UParticleModuleCollision::SetToSensibleDefaults		1
+particles	UParticleModuleCollision::Serialize	only changes files older than any the game has	7
+particles	UParticleModuleCollision::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleCollision::Spawn		4
 particles	UParticleModuleCollision::Update		20
 particles	UParticleModuleCollisionGPU::CompileModule		1
-particles	UParticleModuleCollisionGPU::InitializeDefaults		2
-particles	UParticleModuleCollisionGPU::PostInitProperties		0
-particles	UParticleModuleCollisionGPU::SetToSensibleDefaults		1
+particles	UParticleModuleCollisionGPU::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleCollisionGPU::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleCollisionGPU::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleColor::CompileModule		5
-particles	UParticleModuleColor::InitializeDefaults		3
-particles	UParticleModuleColor::PostInitProperties		0
-particles	UParticleModuleColor::Serialize		6
-particles	UParticleModuleColor::SetToSensibleDefaults		1
+particles	UParticleModuleColor::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleColor::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleColor::Serialize	only changes files older than any the game has	6
+particles	UParticleModuleColor::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleColor::Spawn		1
 particles	UParticleModuleColor::SpawnEx		3
 particles	UParticleModuleColorOverLife::CompileModule		8
-particles	UParticleModuleColorOverLife::PostInitProperties		3
-particles	UParticleModuleColorOverLife::Serialize		2
-particles	UParticleModuleColorOverLife::SetToSensibleDefaults		3
+particles	UParticleModuleColorOverLife::PostInitProperties	only fills parts made by hand in the editor	3
+particles	UParticleModuleColorOverLife::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleColorOverLife::SetToSensibleDefaults	only the editor uses it	3
 particles	UParticleModuleColorOverLife::Spawn		3
 particles	UParticleModuleColorOverLife::Update		7
 particles	UParticleModuleColorScaleOverLife::CompileModule		6
-particles	UParticleModuleColorScaleOverLife::InitializeDefaults		3
-particles	UParticleModuleColorScaleOverLife::PostInitProperties		0
-particles	UParticleModuleColorScaleOverLife::Serialize		2
-particles	UParticleModuleColorScaleOverLife::SetToSensibleDefaults		2
+particles	UParticleModuleColorScaleOverLife::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleColorScaleOverLife::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleColorScaleOverLife::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleColorScaleOverLife::SetToSensibleDefaults	only the editor uses it	2
 particles	UParticleModuleColorScaleOverLife::Spawn		3
 particles	UParticleModuleColorScaleOverLife::Update		7
 particles	UParticleModuleColor_Seeded::EmitterLoopingNotify		0
@@ -64079,23 +64087,23 @@ particles	UParticleModuleEventGenerator::HandleParticleSpawned		5
 particles	UParticleModuleEventGenerator::PrepPerInstanceBlock		2
 particles	UParticleModuleEventReceiverBase::WillProcessParticleEvent		0
 particles	UParticleModuleEventReceiverKillParticles::ProcessParticleEvent		0
-particles	UParticleModuleEventReceiverSpawn::InitializeDefaults		3
-particles	UParticleModuleEventReceiverSpawn::PostInitProperties		0
+particles	UParticleModuleEventReceiverSpawn::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleEventReceiverSpawn::PostInitProperties	only fills parts made by hand in the editor	0
 particles	UParticleModuleEventReceiverSpawn::ProcessParticleEvent		2
-particles	UParticleModuleEventReceiverSpawn::Serialize		6
-particles	UParticleModuleKillBox::InitializeDefaults		2
-particles	UParticleModuleKillBox::PostInitProperties		0
-particles	UParticleModuleKillBox::Serialize		5
+particles	UParticleModuleEventReceiverSpawn::Serialize	only changes files older than any the game has	6
+particles	UParticleModuleKillBox::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleKillBox::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleKillBox::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleKillBox::Update		2
-particles	UParticleModuleKillHeight::PostInitProperties		2
-particles	UParticleModuleKillHeight::Serialize		2
+particles	UParticleModuleKillHeight::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleKillHeight::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleKillHeight::Update		2
 particles	UParticleModuleLifetime::CompileModule		6
 particles	UParticleModuleLifetime::GetLifetimeValue		1
 particles	UParticleModuleLifetime::GetMaxLifetime		2
-particles	UParticleModuleLifetime::PostInitProperties		2
-particles	UParticleModuleLifetime::Serialize		2
-particles	UParticleModuleLifetime::SetToSensibleDefaults		1
+particles	UParticleModuleLifetime::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleLifetime::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleLifetime::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleLifetime::Spawn		1
 particles	UParticleModuleLifetime::SpawnEx		2
 particles	UParticleModuleLifetimeBase::GetLifetimeValue		1
@@ -64105,9 +64113,9 @@ particles	UParticleModuleLifetime_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleLifetime_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleLifetime_Seeded::Spawn		1
 particles	UParticleModuleLight::GetModuleType		0
-particles	UParticleModuleLight::InitializeDefaults		3
-particles	UParticleModuleLight::PostInitProperties		0
-particles	UParticleModuleLight::SetToSensibleDefaults		2
+particles	UParticleModuleLight::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleLight::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleLight::SetToSensibleDefaults	only the editor uses it	2
 particles	UParticleModuleLight::Spawn		1
 particles	UParticleModuleLight::SpawnEx		3
 particles	UParticleModuleLight::Update		3
@@ -64116,32 +64124,32 @@ particles	UParticleModuleLight_Seeded::GetRandomSeedInfo		0
 particles	UParticleModuleLight_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleLight_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleLight_Seeded::Spawn		1
-particles	UParticleModuleLocation::PostInitProperties		2
-particles	UParticleModuleLocation::Serialize		5
+particles	UParticleModuleLocation::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleLocation::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleLocation::Spawn		0
 particles	UParticleModuleLocation::SpawnEx		2
-particles	UParticleModuleLocationBoneSocket::AutoPopulateInstanceProperties		3
+particles	UParticleModuleLocationBoneSocket::AutoPopulateInstanceProperties	only the editor uses it	3
 particles	UParticleModuleLocationBoneSocket::FinalUpdate		8
 particles	UParticleModuleLocationBoneSocket::GetParticleLocation		8
 particles	UParticleModuleLocationBoneSocket::PrepPerInstanceBlock		0
 particles	UParticleModuleLocationBoneSocket::RequiredBytesPerInstance		0
 particles	UParticleModuleLocationBoneSocket::Spawn		9
 particles	UParticleModuleLocationBoneSocket::Update		7
-particles	UParticleModuleLocationDirect::InitializeDefaults		3
-particles	UParticleModuleLocationDirect::PostInitProperties		0
-particles	UParticleModuleLocationDirect::Serialize		5
+particles	UParticleModuleLocationDirect::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleLocationDirect::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleLocationDirect::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleLocationDirect::Spawn		2
 particles	UParticleModuleLocationDirect::Update		2
 particles	UParticleModuleLocationEmitter::Spawn		2
 particles	UParticleModuleLocationEmitterDirect::Spawn		2
 particles	UParticleModuleLocationEmitterDirect::Update		2
 particles	UParticleModuleLocationPrimitiveBase::DetermineUnitDirection		0
-particles	UParticleModuleLocationPrimitiveBase::InitializeDefaults		3
-particles	UParticleModuleLocationPrimitiveBase::PostInitProperties		0
-particles	UParticleModuleLocationPrimitiveBase::Serialize		6
-particles	UParticleModuleLocationPrimitiveCylinder::InitializeDefaults		2
-particles	UParticleModuleLocationPrimitiveCylinder::PostInitProperties		2
-particles	UParticleModuleLocationPrimitiveCylinder::Serialize		2
+particles	UParticleModuleLocationPrimitiveBase::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleLocationPrimitiveBase::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleLocationPrimitiveBase::Serialize	only changes files older than any the game has	6
+particles	UParticleModuleLocationPrimitiveCylinder::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleLocationPrimitiveCylinder::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleLocationPrimitiveCylinder::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleLocationPrimitiveCylinder::Spawn		1
 particles	UParticleModuleLocationPrimitiveCylinder::SpawnEx		3
 particles	UParticleModuleLocationPrimitiveCylinder_Seeded::EmitterLoopingNotify		0
@@ -64149,8 +64157,8 @@ particles	UParticleModuleLocationPrimitiveCylinder_Seeded::GetRandomSeedInfo		0
 particles	UParticleModuleLocationPrimitiveCylinder_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleLocationPrimitiveCylinder_Seeded::Spawn		1
-particles	UParticleModuleLocationPrimitiveSphere::PostInitProperties		3
-particles	UParticleModuleLocationPrimitiveSphere::Serialize		2
+particles	UParticleModuleLocationPrimitiveSphere::PostInitProperties	only fills parts made by hand in the editor	3
+particles	UParticleModuleLocationPrimitiveSphere::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleLocationPrimitiveSphere::Spawn		1
 particles	UParticleModuleLocationPrimitiveSphere::SpawnEx		3
 particles	UParticleModuleLocationPrimitiveSphere_Seeded::EmitterLoopingNotify		0
@@ -64158,12 +64166,12 @@ particles	UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo		0
 particles	UParticleModuleLocationPrimitiveSphere_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleLocationPrimitiveSphere_Seeded::Spawn		1
-particles	UParticleModuleLocationPrimitiveTriangle::InitializeDefaults		3
-particles	UParticleModuleLocationPrimitiveTriangle::PostInitProperties		0
-particles	UParticleModuleLocationPrimitiveTriangle::Serialize		6
+particles	UParticleModuleLocationPrimitiveTriangle::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleLocationPrimitiveTriangle::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleLocationPrimitiveTriangle::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleLocationPrimitiveTriangle::Spawn		1
 particles	UParticleModuleLocationPrimitiveTriangle::SpawnEx		3
-particles	UParticleModuleLocationSkelVertSurface::AutoPopulateInstanceProperties		3
+particles	UParticleModuleLocationSkelVertSurface::AutoPopulateInstanceProperties	only the editor uses it	3
 particles	UParticleModuleLocationSkelVertSurface::FinalUpdate		3
 particles	UParticleModuleLocationSkelVertSurface::GetParticleLocation		3
 particles	UParticleModuleLocationSkelVertSurface::PrepPerInstanceBlock		1
@@ -64177,21 +64185,21 @@ particles	UParticleModuleLocationSkelVertSurface::VertInfluencedByActiveBoneType
 particles	UParticleModuleLocationWorldOffset::SpawnEx		3
 particles	UParticleModuleLocationWorldOffset_Seeded::Spawn		0
 particles	UParticleModuleMeshMaterial::RequiredBytesPerInstance		0
-particles	UParticleModuleMeshRotation::PostInitProperties		2
-particles	UParticleModuleMeshRotation::Serialize		5
+particles	UParticleModuleMeshRotation::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleMeshRotation::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleMeshRotation::Spawn		1
 particles	UParticleModuleMeshRotation::SpawnEx		3
-particles	UParticleModuleMeshRotationRate::PostInitProperties		2
-particles	UParticleModuleMeshRotationRate::Serialize		5
-particles	UParticleModuleMeshRotationRate::SetToSensibleDefaults		1
+particles	UParticleModuleMeshRotationRate::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleMeshRotationRate::Serialize	only changes files older than any the game has	5
+particles	UParticleModuleMeshRotationRate::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleMeshRotationRate::Spawn		1
 particles	UParticleModuleMeshRotationRate::SpawnEx		2
-particles	UParticleModuleMeshRotationRateMultiplyLife::PostInitProperties		2
-particles	UParticleModuleMeshRotationRateMultiplyLife::Serialize		5
+particles	UParticleModuleMeshRotationRateMultiplyLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleMeshRotationRateMultiplyLife::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleMeshRotationRateMultiplyLife::Spawn		2
 particles	UParticleModuleMeshRotationRateMultiplyLife::Update		2
-particles	UParticleModuleMeshRotationRateOverLife::PostInitProperties		2
-particles	UParticleModuleMeshRotationRateOverLife::SetToSensibleDefaults		5
+particles	UParticleModuleMeshRotationRateOverLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleMeshRotationRateOverLife::SetToSensibleDefaults	only the editor uses it	5
 particles	UParticleModuleMeshRotationRateOverLife::Spawn		2
 particles	UParticleModuleMeshRotationRateOverLife::Update		2
 particles	UParticleModuleMeshRotationRate_Seeded::Spawn		1
@@ -64200,109 +64208,109 @@ particles	UParticleModuleMeshRotation_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleMeshRotation_Seeded::Spawn		1
 particles	UParticleModuleOrbit::CompileModule		3
-particles	UParticleModuleOrbit::InitializeDefaults		2
-particles	UParticleModuleOrbit::PostInitProperties		0
-particles	UParticleModuleOrbit::Serialize		5
+particles	UParticleModuleOrbit::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleOrbit::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleOrbit::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleOrbit::Spawn		2
 particles	UParticleModuleOrbit::Update		2
 particles	UParticleModuleOrientationAxisLock::SetLockAxis		0
-particles	UParticleModuleParameterDynamic::GetCurveObjects		11
-particles	UParticleModuleParameterDynamic::PostInitProperties		8
-particles	UParticleModuleParameterDynamic::Serialize		6
+particles	UParticleModuleParameterDynamic::GetCurveObjects	only the editor uses it	11
+particles	UParticleModuleParameterDynamic::PostInitProperties	only fills parts made by hand in the editor	8
+particles	UParticleModuleParameterDynamic::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleParameterDynamic::Spawn		1
 particles	UParticleModuleParameterDynamic::SpawnEx		3
 particles	UParticleModuleParameterDynamic::Update		3
-particles	UParticleModuleParameterDynamic::UpdateParameterNames		5
+particles	UParticleModuleParameterDynamic::UpdateParameterNames	only the editor uses it	5
 particles	UParticleModuleParameterDynamic_Seeded::EmitterLoopingNotify		0
 particles	UParticleModuleParameterDynamic_Seeded::PrepPerInstanceBlock		0
 particles	UParticleModuleParameterDynamic_Seeded::RequiredBytesPerInstance		0
 particles	UParticleModuleParameterDynamic_Seeded::Spawn		1
 particles	UParticleModulePivotOffset::CompileModule		0
-particles	UParticleModulePivotOffset::PostInitProperties		0
-particles	UParticleModuleRequired::GenerateLODModuleValues		1
-particles	UParticleModuleRequired::PostInitProperties		2
-particles	UParticleModuleRequired::Serialize		2
-particles	UParticleModuleRequired::SetToSensibleDefaults		0
-particles	UParticleModuleRotation::PostInitProperties		2
-particles	UParticleModuleRotation::Serialize		2
+particles	UParticleModulePivotOffset::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleRequired::GenerateLODModuleValues	only the editor uses it	1
+particles	UParticleModuleRequired::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleRequired::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleRequired::SetToSensibleDefaults	only the editor uses it	0
+particles	UParticleModuleRotation::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleRotation::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleRotation::Spawn		1
 particles	UParticleModuleRotation::SpawnEx		2
-particles	UParticleModuleRotationOverLifetime::PostInitProperties		2
+particles	UParticleModuleRotationOverLifetime::PostInitProperties	only fills parts made by hand in the editor	2
 particles	UParticleModuleRotationOverLifetime::Update		2
 particles	UParticleModuleRotationRate::CompileModule		6
-particles	UParticleModuleRotationRate::PostInitProperties		2
-particles	UParticleModuleRotationRate::Serialize		2
-particles	UParticleModuleRotationRate::SetToSensibleDefaults		2
+particles	UParticleModuleRotationRate::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleRotationRate::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleRotationRate::SetToSensibleDefaults	only the editor uses it	2
 particles	UParticleModuleRotationRate::Spawn		1
 particles	UParticleModuleRotationRate::SpawnEx		2
-particles	UParticleModuleRotationRateMultiplyLife::PostInitProperties		2
-particles	UParticleModuleRotationRateMultiplyLife::Serialize		2
-particles	UParticleModuleRotationRateMultiplyLife::SetToSensibleDefaults		2
+particles	UParticleModuleRotationRateMultiplyLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleRotationRateMultiplyLife::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleRotationRateMultiplyLife::SetToSensibleDefaults	only the editor uses it	2
 particles	UParticleModuleRotationRateMultiplyLife::Spawn		2
 particles	UParticleModuleRotationRateMultiplyLife::Update		4
 particles	UParticleModuleRotationRate_Seeded::Spawn		1
 particles	UParticleModuleRotation_Seeded::Spawn		1
 particles	UParticleModuleSize::CompileModule		6
-particles	UParticleModuleSize::InitializeDefaults		2
-particles	UParticleModuleSize::PostInitProperties		0
-particles	UParticleModuleSize::Serialize		5
+particles	UParticleModuleSize::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleSize::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleSize::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleSize::Spawn		1
 particles	UParticleModuleSize::SpawnEx		2
 particles	UParticleModuleSizeMultiplyLife::CompileModule		4
-particles	UParticleModuleSizeMultiplyLife::PostInitProperties		2
-particles	UParticleModuleSizeMultiplyLife::Serialize		5
+particles	UParticleModuleSizeMultiplyLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSizeMultiplyLife::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleSizeMultiplyLife::Spawn		2
 particles	UParticleModuleSizeMultiplyLife::Update		4
 particles	UParticleModuleSizeScale::CompileModule		1
-particles	UParticleModuleSizeScale::PostInitProperties		2
-particles	UParticleModuleSizeScale::Serialize		5
+particles	UParticleModuleSizeScale::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSizeScale::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleSizeScale::Spawn		2
 particles	UParticleModuleSizeScale::Update		2
 particles	UParticleModuleSizeScaleBySpeed::CompileModule		0
 particles	UParticleModuleSizeScaleBySpeed::Update		1
 particles	UParticleModuleSize_Seeded::Spawn		1
 particles	UParticleModuleSourceMovement::FinalUpdate		2
-particles	UParticleModuleSourceMovement::PostInitProperties		2
-particles	UParticleModuleSourceMovement::Serialize		5
-particles	UParticleModuleSpawn::GenerateLODModuleValues		1
+particles	UParticleModuleSourceMovement::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSourceMovement::Serialize	only changes files older than any the game has	5
+particles	UParticleModuleSpawn::GenerateLODModuleValues	only the editor uses it	1
 particles	UParticleModuleSpawn::GetEstimatedSpawnRate		3
 particles	UParticleModuleSpawn::GetMaximumBurstCount		2
 particles	UParticleModuleSpawn::GetMaximumSpawnRate		2
 particles	UParticleModuleSpawn::GetSpawnAmount		1
-particles	UParticleModuleSpawn::InitializeDefaults		2
-particles	UParticleModuleSpawn::PostInitProperties		0
-particles	UParticleModuleSpawn::Serialize		4
+particles	UParticleModuleSpawn::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleSpawn::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleSpawn::Serialize	only changes files older than any the game has	4
 particles	UParticleModuleSpawnBase::GetBurstCount		0
 particles	UParticleModuleSpawnBase::GetSpawnAmount		0
 particles	UParticleModuleSpawnPerUnit::CompileModule		0
 particles	UParticleModuleSpawnPerUnit::GetSpawnAmount		2
-particles	UParticleModuleSpawnPerUnit::PostInitProperties		2
-particles	UParticleModuleSpawnPerUnit::Serialize		2
+particles	UParticleModuleSpawnPerUnit::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSpawnPerUnit::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleSubUV::CompileModule		2
 particles	UParticleModuleSubUV::DetermineImageIndex		3
-particles	UParticleModuleSubUV::PostInitProperties		2
-particles	UParticleModuleSubUV::Serialize		2
-particles	UParticleModuleSubUV::SetToSensibleDefaults		2
+particles	UParticleModuleSubUV::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSubUV::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleSubUV::SetToSensibleDefaults	only the editor uses it	2
 particles	UParticleModuleSubUV::Spawn		2
 particles	UParticleModuleSubUV::Update		2
 particles	UParticleModuleSubUVMovie::DetermineImageIndex		3
-particles	UParticleModuleSubUVMovie::GetCurveObjects		4
-particles	UParticleModuleSubUVMovie::PostInitProperties		2
-particles	UParticleModuleSubUVMovie::Serialize		2
-particles	UParticleModuleSubUVMovie::SetToSensibleDefaults		1
+particles	UParticleModuleSubUVMovie::GetCurveObjects	only the editor uses it	4
+particles	UParticleModuleSubUVMovie::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleSubUVMovie::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleSubUVMovie::SetToSensibleDefaults	only the editor uses it	1
 particles	UParticleModuleSubUVMovie::Spawn		4
-particles	UParticleModuleTrailSource::AutoPopulateInstanceProperties		3
-particles	UParticleModuleTrailSource::GetParticleSysParamsUtilized		9
-particles	UParticleModuleTrailSource::PostInitProperties		2
-particles	UParticleModuleTrailSource::Serialize		2
+particles	UParticleModuleTrailSource::AutoPopulateInstanceProperties	only the editor uses it	3
+particles	UParticleModuleTrailSource::GetParticleSysParamsUtilized	only the editor uses it	9
+particles	UParticleModuleTrailSource::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleTrailSource::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleTypeDataAnimTrail::CreateInstance		3
 particles	UParticleModuleTypeDataBeam2::CreateInstance		3
 particles	UParticleModuleTypeDataBeam2::GetDataPointerOffsets		1
 particles	UParticleModuleTypeDataBeam2::GetDataPointers		1
-particles	UParticleModuleTypeDataBeam2::InitializeDefaults		2
-particles	UParticleModuleTypeDataBeam2::PostInitProperties		0
+particles	UParticleModuleTypeDataBeam2::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleTypeDataBeam2::PostInitProperties	only fills parts made by hand in the editor	0
 particles	UParticleModuleTypeDataBeam2::RequiredBytes		1
-particles	UParticleModuleTypeDataBeam2::Serialize		2
+particles	UParticleModuleTypeDataBeam2::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleTypeDataBeam2::Spawn		3
 particles	UParticleModuleTypeDataBeam2::Update		3
 particles	UParticleModuleTypeDataGpu::BeginDestroy		2
@@ -64310,33 +64318,33 @@ particles	UParticleModuleTypeDataGpu::Build		28
 particles	UParticleModuleTypeDataGpu::CreateInstance		1
 particles	UParticleModuleTypeDataMesh::CreateDistribution		2
 particles	UParticleModuleTypeDataMesh::CreateInstance		6
-particles	UParticleModuleTypeDataMesh::Serialize		3
+particles	UParticleModuleTypeDataMesh::Serialize	only changes files older than any the game has	3
 particles	UParticleModuleTypeDataRibbon::CreateInstance		3
 particles	UParticleModuleVectorFieldGlobal::CompileModule		0
 particles	UParticleModuleVectorFieldLocal::CompileModule		1
 particles	UParticleModuleVectorFieldRotation::CompileModule		0
 particles	UParticleModuleVectorFieldRotationRate::CompileModule		0
 particles	UParticleModuleVectorFieldScale::CompileModule		1
-particles	UParticleModuleVectorFieldScale::PostInitProperties		2
-particles	UParticleModuleVectorFieldScale::Serialize		2
+particles	UParticleModuleVectorFieldScale::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleVectorFieldScale::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleVectorFieldScaleOverLife::CompileModule		1
-particles	UParticleModuleVectorFieldScaleOverLife::PostInitProperties		2
-particles	UParticleModuleVectorFieldScaleOverLife::Serialize		2
-particles	UParticleModuleVelocity::InitializeDefaults		3
-particles	UParticleModuleVelocity::PostInitProperties		0
-particles	UParticleModuleVelocity::Serialize		6
+particles	UParticleModuleVectorFieldScaleOverLife::PostInitProperties	only fills parts made by hand in the editor	2
+particles	UParticleModuleVectorFieldScaleOverLife::Serialize	only changes files older than any the game has	2
+particles	UParticleModuleVelocity::InitializeDefaults	only fills parts made by hand in the editor	3
+particles	UParticleModuleVelocity::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleVelocity::Serialize	only changes files older than any the game has	6
 particles	UParticleModuleVelocity::Spawn		1
 particles	UParticleModuleVelocity::SpawnEx		4
-particles	UParticleModuleVelocityCone::InitializeDefaults		2
-particles	UParticleModuleVelocityCone::PostInitProperties		0
-particles	UParticleModuleVelocityCone::Serialize		2
+particles	UParticleModuleVelocityCone::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleVelocityCone::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleVelocityCone::Serialize	only changes files older than any the game has	2
 particles	UParticleModuleVelocityCone::Spawn		1
 particles	UParticleModuleVelocityCone::SpawnEx		3
-particles	UParticleModuleVelocityInheritParent::InitializeDefaults		2
-particles	UParticleModuleVelocityInheritParent::PostInitProperties		0
-particles	UParticleModuleVelocityInheritParent::Serialize		5
+particles	UParticleModuleVelocityInheritParent::InitializeDefaults	only fills parts made by hand in the editor	2
+particles	UParticleModuleVelocityInheritParent::PostInitProperties	only fills parts made by hand in the editor	0
+particles	UParticleModuleVelocityInheritParent::Serialize	only changes files older than any the game has	5
 particles	UParticleModuleVelocityInheritParent::Spawn		2
-particles	UParticleModuleVelocityOverLifetime::PostInitProperties		2
+particles	UParticleModuleVelocityOverLifetime::PostInitProperties	only fills parts made by hand in the editor	2
 particles	UParticleModuleVelocityOverLifetime::Spawn		2
 particles	UParticleModuleVelocityOverLifetime::Update		3
 particles	UParticleModuleVelocity_Seeded::Spawn		1
@@ -101000,7 +101008,6 @@ sound	USoundWave::PostInitProperties		3
 sound	USoundWave::RemoveAudioResource		1
 sound	USoundWave::Serialize		13
 sound	USoundWave::SerializeCookedPlatformData		5
-value it takes in	AActor::		1
 value it takes in	AActor::AttachmentReplication		1
 value it takes in	AActor::Instigator		1
 value it takes in	AActor::Owner		1
@@ -101010,14 +101017,15 @@ value it takes in	AActor::Role		1
 value it takes in	AActor::TargetingTeam		1
 value it takes in	AActor::bCanBeDamaged		1
 value it takes in	AActor::bHidden		1
+value it takes in	AActor::bReplicateMovement		1
 value it takes in	AActor::bTearOff		1
-value it takes in	ACharacter::		1
+value it takes in	ACharacter::JumpMaxHoldTime		1
 value it takes in	ACharacter::LastMovementDesiredRotation		1
+value it takes in	ACharacter::RepRootMotion		1
 value it takes in	ACharacter::ReplicatedBasedMovement		1
 value it takes in	ACharacter::ReplicatedMovementMode		1
 value it takes in	ACharacter::bIsCrouched		1
 value it takes in	ACharacter::bIsProne		1
-value it takes in	AController::		1
 value it takes in	AController::Pawn		1
 value it takes in	AController::PlayerState		1
 value it takes in	ADayCycleManager::bIsRaining		1
@@ -101034,20 +101042,15 @@ value it takes in	ADroppedItemEgg::bIsEggTooCold		1
 value it takes in	ADroppedItemEgg::bIsEggTooHot		1
 value it takes in	ADroppedItemMission::OwnerMission		1
 value it takes in	ADroppedItemTorch::FireIsOn		1
-value it takes in	AEmitter::		1
 value it takes in	AEmitter::bCurrentlyActive		1
-value it takes in	AExponentialHeightFog::		1
 value it takes in	AExponentialHeightFog::bEnabled		1
-value it takes in	AGameState::		1
 value it takes in	AGameState::ElapsedTime		1
 value it takes in	AGameState::GameModeClass		1
 value it takes in	AGameState::MatchState		1
 value it takes in	AGameState::SpectatorClass		1
 value it takes in	AGameState::bServerAllowsAnsel		1
 value it takes in	AHazardTrigger::LastActivationTime		1
-value it takes in	ALight::		1
 value it takes in	ALight::bEnabled		1
-value it takes in	AMatineeActor::		1
 value it takes in	AMatineeActor::GroupActorInfos		1
 value it takes in	AMatineeActor::InterpPosition		1
 value it takes in	AMatineeActor::PlayRate		1
@@ -101065,21 +101068,19 @@ value it takes in	AMissionType::PostSetupMissionStartNetworkTime		1
 value it takes in	AMissionType_ModularMissionBase::CurrRequirementsTitle		1
 value it takes in	AMissionType_ModularMissionBase::CurrentModuleStartTime		1
 value it takes in	AMissionType_ModularMissionBase::CurrentModuleTimeLimit		1
-value it takes in	APawn::		1
 value it takes in	APawn::Controller		1
 value it takes in	APawn::PlayerState		1
 value it takes in	APawn::RemoteViewPitch		1
 value it takes in	APawn::TetherActor		1
 value it takes in	APawn::TetherHeight		1
 value it takes in	APawn::TetherRadius		1
-value it takes in	APlayerController::		1
 value it takes in	APlayerController::TargetViewRotation		1
-value it takes in	APlayerState::		1
 value it takes in	APlayerState::Ping		1
 value it takes in	APlayerState::PlayerId		1
 value it takes in	APlayerState::PlayerName		1
+value it takes in	APlayerState::Score		1
 value it takes in	APlayerState::StartTime		1
-value it takes in	APlayerState::UniqueId		1
+value it takes in	APlayerState::UniqueID		1
 value it takes in	APlayerState::bFromPreviousLevel		1
 value it takes in	APlayerState::bIsABot		1
 value it takes in	APlayerState::bIsInactive		1
@@ -101094,8 +101095,10 @@ value it takes in	APrimalBuff::bHasRelatedMission		1
 value it takes in	APrimalBuff_Companion::CompanionState_Current		1
 value it takes in	APrimalBuff_Companion::CompanionState_Previous		1
 value it takes in	APrimalBuff_Grappled::GrappleState_Current		1
+value it takes in	APrimalBuff_Grappled::OwnerInput_CurrentSynced		1
 value it takes in	APrimalBuff_Grappled::ReplicatedGrappleTethers		1
 value it takes in	APrimalBuff_Grappled::bHasAnyGrappledChars		1
+value it takes in	APrimalBuff_Grappled::bHasAnyTethersAttachedToDynamicActors		1
 value it takes in	APrimalBuff_Grappled::bIsOwnerAgainstSurface		1
 value it takes in	APrimalBuff_Grappled::bLastIsOwnerSwinging		1
 value it takes in	APrimalBuff_MissionData::ActiveMissionIndex		1
@@ -101105,17 +101108,30 @@ value it takes in	APrimalBuff_MissionData::PendingMission		1
 value it takes in	APrimalCharacter::CorpseDestructionTime		1
 value it takes in	APrimalCharacter::CurrentWaterPressureAcclimation		1
 value it takes in	APrimalCharacter::CurrentWaterPressureZone		1
+value it takes in	APrimalCharacter::DraggedCharacter		1
 value it takes in	APrimalCharacter::DraggingCharacter		1
+value it takes in	APrimalCharacter::MountedDino		1
+value it takes in	APrimalCharacter::NetDynamicMusicSound		1
+value it takes in	APrimalCharacter::PaintingComponent		1
 value it takes in	APrimalCharacter::ReplicatedCurrentHealth		1
 value it takes in	APrimalCharacter::ReplicatedCurrentTorpor		1
 value it takes in	APrimalCharacter::ReplicatedMaxHealth		1
 value it takes in	APrimalCharacter::ReplicatedMaxTorpor		1
 value it takes in	APrimalCharacter::ReplicatedRagdollPositions		1
 value it takes in	APrimalCharacter::ReplicatedRagdollRotations		1
+value it takes in	APrimalCharacter::ServerTargetCarriedYaw		1
+value it takes in	APrimalCharacter::TribeGroupInventoryRank		1
+value it takes in	APrimalCharacter::TribeName		1
+value it takes in	APrimalCharacter::bCanIgnoreWater		1
+value it takes in	APrimalCharacter::bHasDynamicBase		1
+value it takes in	APrimalCharacter::bIsAtMaxInventoryItems		1
 value it takes in	APrimalCharacter::bIsBeingDragged		1
 value it takes in	APrimalCharacter::bIsDead		1
+value it takes in	APrimalCharacter::bIsDragging		1
+value it takes in	APrimalCharacter::bIsDraggingWithGrapHook		1
 value it takes in	APrimalCharacter::bIsImmobilized		1
 value it takes in	APrimalCharacter::bIsSleeping		1
+value it takes in	APrimalCharacter::bReadyToPoop		1
 value it takes in	APrimalCharacter::bRemoteRunning		1
 value it takes in	APrimalCharacter::bSleepingDisableRagdoll		1
 value it takes in	APrimalCharacter::bUnderwaterWalkingEnabled		1
@@ -101133,7 +101149,6 @@ value it takes in	APrimalDinoCharacter::CustomReplicatedData		1
 value it takes in	APrimalDinoCharacter::DinoDownloadedAtTime		1
 value it takes in	APrimalDinoCharacter::DinoID1		1
 value it takes in	APrimalDinoCharacter::DinoID2		1
-value it takes in	APrimalDinoCharacter::DraggedCharacter		1
 value it takes in	APrimalDinoCharacter::FollowStoppingDistance		1
 value it takes in	APrimalDinoCharacter::GangCount		1
 value it takes in	APrimalDinoCharacter::ImprinterName		1
@@ -101144,12 +101159,10 @@ value it takes in	APrimalDinoCharacter::LastMovementDesiredRotation_MountedWeapo
 value it takes in	APrimalDinoCharacter::MatingProgress		1
 value it takes in	APrimalDinoCharacter::MatingWithDino		1
 value it takes in	APrimalDinoCharacter::MutagenApplied		1
-value it takes in	APrimalDinoCharacter::NetDynamicMusicSound		1
 value it takes in	APrimalDinoCharacter::NextAllowedBedUseTime		1
 value it takes in	APrimalDinoCharacter::NextAllowedMatingTime		1
 value it takes in	APrimalDinoCharacter::OwningPlayerID		1
 value it takes in	APrimalDinoCharacter::OwningPlayerName		1
-value it takes in	APrimalDinoCharacter::PaintingComponent		1
 value it takes in	APrimalDinoCharacter::PassengerPerSeat		1
 value it takes in	APrimalDinoCharacter::RequiredTameAffinity		1
 value it takes in	APrimalDinoCharacter::Rider		1
@@ -101160,14 +101173,13 @@ value it takes in	APrimalDinoCharacter::TameIneffectivenessModifier		1
 value it takes in	APrimalDinoCharacter::TamedAITargetingRange		1
 value it takes in	APrimalDinoCharacter::TamedAggressionLevel		1
 value it takes in	APrimalDinoCharacter::TamedFollowTarget		1
+value it takes in	APrimalDinoCharacter::TamedLandTarget		1
 value it takes in	APrimalDinoCharacter::TamedName		1
 value it takes in	APrimalDinoCharacter::TamerString		1
 value it takes in	APrimalDinoCharacter::TamingTeamID		1
 value it takes in	APrimalDinoCharacter::Target		1
-value it takes in	APrimalDinoCharacter::TribeGroupInventoryRank		1
 value it takes in	APrimalDinoCharacter::TribeGroupPetOrderingRank		1
 value it takes in	APrimalDinoCharacter::TribeGroupPetRidingRank		1
-value it takes in	APrimalDinoCharacter::TribeName		1
 value it takes in	APrimalDinoCharacter::UploadEarliestValidTime		1
 value it takes in	APrimalDinoCharacter::UploadedFromServerName		1
 value it takes in	APrimalDinoCharacter::WildRandomScale		1
@@ -101181,15 +101193,12 @@ value it takes in	APrimalDinoCharacter::bEnableTamedMating		1
 value it takes in	APrimalDinoCharacter::bEnableTamedWandering		1
 value it takes in	APrimalDinoCharacter::bForceDisableClientGravitySim		1
 value it takes in	APrimalDinoCharacter::bForcePreventInventoryAccess		1
-value it takes in	APrimalDinoCharacter::bHasDynamicBase		1
 value it takes in	APrimalDinoCharacter::bHasPlayerController		1
 value it takes in	APrimalDinoCharacter::bIgnoreAllWhistles		1
 value it takes in	APrimalDinoCharacter::bIgnoreAllyLook		1
-value it takes in	APrimalDinoCharacter::bIsAtMaxInventoryItems		1
 value it takes in	APrimalDinoCharacter::bIsBaby		1
 value it takes in	APrimalDinoCharacter::bIsCharging		1
 value it takes in	APrimalDinoCharacter::bIsCloneDino		1
-value it takes in	APrimalDinoCharacter::bIsDragging		1
 value it takes in	APrimalDinoCharacter::bIsFemale		1
 value it takes in	APrimalDinoCharacter::bIsFlying		1
 value it takes in	APrimalDinoCharacter::bIsHeldJumpSlowFalling		1
@@ -101207,7 +101216,6 @@ value it takes in	APrimalDinoCharacter::bNeutered		1
 value it takes in	APrimalDinoCharacter::bOnlyTargetConscious		1
 value it takes in	APrimalDinoCharacter::bPassiveFlee		1
 value it takes in	APrimalDinoCharacter::bReachedMaxStructures		1
-value it takes in	APrimalDinoCharacter::bReadyToPoop		1
 value it takes in	APrimalDinoCharacter::bRotateToFaceLatchingObject		1
 value it takes in	APrimalDinoCharacter::bTamedAIAllowSpecialAttacks		1
 value it takes in	APrimalDinoCharacter::bTamingHasFood		1
@@ -101218,6 +101226,7 @@ value it takes in	APrimalRift::CurrentRiftTierColor		1
 value it takes in	APrimalShip::ActorsToIgnoreOnTrace		1
 value it takes in	APrimalShip::AttachedDriverSeat		1
 value it takes in	APrimalShip::AttachedDriverSeatInstance		1
+value it takes in	APrimalShip::CriticalShipStructures		1
 value it takes in	APrimalShip::CurFuelInfo		1
 value it takes in	APrimalShip::CurSpeed		1
 value it takes in	APrimalShip::CurrentGear		1
@@ -101236,6 +101245,8 @@ value it takes in	APrimalStingerShip::CurFuelInfo		1
 value it takes in	APrimalStingerShip::ForwardInputMagnitude		1
 value it takes in	APrimalStingerShip::StrafeInputMagnitude		1
 value it takes in	APrimalStingerShip::bCurLightState		1
+value it takes in	APrimalStingerShip::bIsFiring		1
+value it takes in	APrimalStingerShip::bIsShieldActive		1
 value it takes in	APrimalStructure::AttachedTo		1
 value it takes in	APrimalStructure::AttachedToDinoID1		1
 value it takes in	APrimalStructure::BedID		1
@@ -101245,11 +101256,13 @@ value it takes in	APrimalStructure::LinkedStructuresID		1
 value it takes in	APrimalStructure::OwnerName		1
 value it takes in	APrimalStructure::OwningPlayerID		1
 value it takes in	APrimalStructure::OwningPlayerName		1
+value it takes in	APrimalStructure::PlaceUsingItemID		1
 value it takes in	APrimalStructure::PlacedOnFloorStructure		1
 value it takes in	APrimalStructure::RuntimeMaxStructuresInRangeRadius		1
 value it takes in	APrimalStructure::StructureColors		1
 value it takes in	APrimalStructure::StructureID		1
 value it takes in	APrimalStructure::TribeGroupStructureRank		1
+value it takes in	APrimalStructure::UseBPOverrideTargetLocation		1
 value it takes in	APrimalStructure::bIsFoundation		1
 value it takes in	APrimalStructure::bIsRepairing		1
 value it takes in	APrimalStructure::bManualPlacementOnShip		1
@@ -101282,6 +101295,7 @@ value it takes in	APrimalStructureItemContainer::DeathCacheCreationTime		1
 value it takes in	APrimalStructureItemContainer::LastActivatedTime		1
 value it takes in	APrimalStructureItemContainer::LastDeactivatedTime		1
 value it takes in	APrimalStructureItemContainer::LinkedPowerJunctionStructureID		1
+value it takes in	APrimalStructureItemContainer::MapMarkerLocationInfo		1
 value it takes in	APrimalStructureItemContainer::MaxItemCount		1
 value it takes in	APrimalStructureItemContainer::NetDestructionTime		1
 value it takes in	APrimalStructureItemContainer::ReplicatedFuelItemClass		1
@@ -101296,6 +101310,7 @@ value it takes in	APrimalStructureItemContainer::bIsPowered		1
 value it takes in	APrimalStructureItemContainer::bIsUsingAlternateFuel		1
 value it takes in	APrimalStructureItemContainer::bPoweredHasBattery		1
 value it takes in	APrimalStructureItemContainer::bPoweredUsingBattery		1
+value it takes in	APrimalStructureItemContainer::bPoweredUsingSolar		1
 value it takes in	APrimalStructureItemContainer_CropPlot::CurrentCropPhase		1
 value it takes in	APrimalStructureItemContainer_CropPlot::FertilizerAmount		1
 value it takes in	APrimalStructureItemContainer_CropPlot::NumGreenHouseStructures		1
@@ -101313,6 +101328,7 @@ value it takes in	APrimalStructureLadder::bAllowPublicRetraction		1
 value it takes in	APrimalStructureLadder::bHasLowerLaddersRetracted		1
 value it takes in	APrimalStructureLadder::bIsRetracted		1
 value it takes in	APrimalStructureMovingContainer::FinalLocation		1
+value it takes in	APrimalStructureMovingContainer::ItemBalloonLocation		1
 value it takes in	APrimalStructureMovingContainer::LocationName		1
 value it takes in	APrimalStructureMovingContainer::bHasSetLocation		1
 value it takes in	APrimalStructurePortableLadder::bisDonePlacing		1
@@ -101353,20 +101369,15 @@ value it takes in	APrimalWeaponBoomerang::bClientHideBoomerang		1
 value it takes in	APrimalWeaponBow::bIsPullingString		1
 value it takes in	APrimalWeaponGPS::ItemBalloonLocation		1
 value it takes in	APrimalWeaponGPS::bUseCompassInsteadOfGPS		1
-value it takes in	AReverbVolume::		1
 value it takes in	AReverbVolume::bEnabled		1
 value it takes in	AShooterCharacter::BodyColors		1
 value it takes in	AShooterCharacter::CurrentVoiceModeAsUInt32		1
 value it takes in	AShooterCharacter::CurrentWeapon		1
-value it takes in	AShooterCharacter::DraggedCharacter		1
 value it takes in	AShooterCharacter::FacialHairIndex		1
 value it takes in	AShooterCharacter::HeadHairIndex		1
 value it takes in	AShooterCharacter::LinkedPlayerDataID		1
 value it takes in	AShooterCharacter::LocalDiedAtTime		1
 value it takes in	AShooterCharacter::MerpersonAttribute		1
-value it takes in	AShooterCharacter::MountedDino		1
-value it takes in	AShooterCharacter::NetDynamicMusicSound		1
-value it takes in	AShooterCharacter::PaintingComponent		1
 value it takes in	AShooterCharacter::PercentOfFullFacialHairGrowth		1
 value it takes in	AShooterCharacter::PercentOfFullHeadHairGrowth		1
 value it takes in	AShooterCharacter::PlatformProfileID		1
@@ -101378,22 +101389,15 @@ value it takes in	AShooterCharacter::RawBoneModifiers		1
 value it takes in	AShooterCharacter::ReplicatedWeight		1
 value it takes in	AShooterCharacter::ServerSeatedViewRotationPitch		1
 value it takes in	AShooterCharacter::ServerSeatedViewRotationYaw		1
-value it takes in	AShooterCharacter::ServerTargetCarriedYaw		1
-value it takes in	AShooterCharacter::TribeGroupInventoryRank		1
-value it takes in	AShooterCharacter::TribeName		1
 value it takes in	AShooterCharacter::UniqueNetIdTypeHash		1
 value it takes in	AShooterCharacter::UploadEarliestValidTime		1
 value it takes in	AShooterCharacter::VivoxUsername		1
 value it takes in	AShooterCharacter::VoiceModeForCullingTests		1
 value it takes in	AShooterCharacter::bForceBuffAimOverride		1
-value it takes in	AShooterCharacter::bHasDynamicBase		1
 value it takes in	AShooterCharacter::bHatHidden		1
-value it takes in	AShooterCharacter::bIsAtMaxInventoryItems		1
 value it takes in	AShooterCharacter::bIsClimbing		1
 value it takes in	AShooterCharacter::bIsConnected		1
 value it takes in	AShooterCharacter::bIsCrafting		1
-value it takes in	AShooterCharacter::bIsDragging		1
-value it takes in	AShooterCharacter::bIsDraggingWithGrapHook		1
 value it takes in	AShooterCharacter::bIsServerAdmin		1
 value it takes in	AShooterCharacter::bIsTargeting		1
 value it takes in	AShooterCharacter::bIsViewingInventory		1
@@ -101402,8 +101406,8 @@ value it takes in	AShooterCharacter::bNoPhysics		1
 value it takes in	AShooterCharacter::bPlayFirstSpawnAnim		1
 value it takes in	AShooterCharacter::bPlaySpawnAnim		1
 value it takes in	AShooterCharacter::bPreventAllWeapons		1
-value it takes in	AShooterCharacter::bReadyToPoop		1
 value it takes in	AShooterCharacter::bUseAlternateFallBlendspace		1
+value it takes in	AShooterGameState::ActiveEvent		1
 value it takes in	AShooterGameState::BaseHexagonRewardMultiplier		1
 value it takes in	AShooterGameState::ClusterId		1
 value it takes in	AShooterGameState::CustomRecipeEffectivenessMultiplier		1
@@ -101449,6 +101453,7 @@ value it takes in	AShooterGameState::MinimumTimebetweeninventoryRetrieval		1
 value it takes in	AShooterGameState::MinimumUniqueDownloadInterval		1
 value it takes in	AShooterGameState::NetworkTime		1
 value it takes in	AShooterGameState::NextEnvironmentIndex		1
+value it takes in	AShooterGameState::NextMutagenTime		1
 value it takes in	AShooterGameState::NightTimeSpeedScale		1
 value it takes in	AShooterGameState::NumActiveNPC		1
 value it takes in	AShooterGameState::NumDeadNPC		1
@@ -101464,6 +101469,7 @@ value it takes in	AShooterGameState::OverrideMaxExperiencePointsDino		1
 value it takes in	AShooterGameState::OverrideMaxExperiencePointsPlayer		1
 value it takes in	AShooterGameState::PGMapName		1
 value it takes in	AShooterGameState::PassiveTameIntervalMultiplier		1
+value it takes in	AShooterGameState::PerPlatformMaxStructuresMultiplier		1
 value it takes in	AShooterGameState::PlatformSaddleBuildAreaBoundsMultiplier		1
 value it takes in	AShooterGameState::PlayerListString		1
 value it takes in	AShooterGameState::PreventBreedingForClassNames		1
@@ -101488,6 +101494,7 @@ value it takes in	AShooterGameState::SupportedSpawnRegions		1
 value it takes in	AShooterGameState::TimeUTC		1
 value it takes in	AShooterGameState::TribeNameChangeCooldown		1
 value it takes in	AShooterGameState::TribeSlotReuseCooldown		1
+value it takes in	AShooterGameState::TurretCopySettingsCooldown		1
 value it takes in	AShooterGameState::UniqueDinos		1
 value it takes in	AShooterGameState::UniqueDownloads		1
 value it takes in	AShooterGameState::UseStructurePreventionVolumeTag		1
@@ -101592,6 +101599,7 @@ value it takes in	AShooterWeapon::AssociatedMission		1
 value it takes in	AShooterWeapon::CurrentAmmo		1
 value it takes in	AShooterWeapon::CurrentAmmoInClip		1
 value it takes in	AShooterWeapon::MyPawn		1
+value it takes in	AShooterWeapon::bCanAccessoryBeSetOn		1
 value it takes in	AShooterWeapon::bIsAccessoryActive		1
 value it takes in	AShooterWeapon::bNetLoopedSimulatingWeaponFire		1
 value it takes in	AShooterWeapon_Climb::ClimbingAnchorNormal		1
@@ -101601,44 +101609,36 @@ value it takes in	AShooterWeapon_Climb::ClimbingType		1
 value it takes in	AShooterWeapon_InstantCharging::ChargeStartTime		1
 value it takes in	AShooterWeapon_MeleeLock::LockValue		1
 value it takes in	AShooterWeapon_MeleeLock::bSteppingEnabled		1
-value it takes in	ASkeletalMeshActor::		1
 value it takes in	ASkeletalMeshActor::ReplicatedMaterial0		1
 value it takes in	ASkeletalMeshActor::ReplicatedMaterial1		1
 value it takes in	ASkeletalMeshActor::ReplicatedMesh		1
 value it takes in	ASkeletalMeshActor::ReplicatedPhysAsset		1
-value it takes in	ASkyLight::		1
 value it takes in	ASkyLight::bEnabled		1
 value it takes in	AWaterVolumeWithBuffs::bEnableBuffs		1
-value it takes in	AWorldSettings::		1
 value it takes in	AWorldSettings::MatineeTimeDilation		1
 value it takes in	AWorldSettings::Pauser		1
 value it takes in	AWorldSettings::TimeDilation		1
 value it takes in	AWorldSettings::WorldGravityZ		1
 value it takes in	AWorldSettings::bHighPriorityLoading		1
-value it takes in	UActorComponent::		1
 value it takes in	UActorComponent::bIsActive		1
 value it takes in	UActorComponent::bReplicates		1
-value it takes in	UInstancedStaticMeshComponent::		1
 value it takes in	UInstancedStaticMeshComponent::InstancesVisibility		1
 value it takes in	UPrimalCharacterStatusComponent::AdditionalStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::BaseCharacterLevel		1
 value it takes in	UPrimalCharacterStatusComponent::CurrentStatusStates		1
+value it takes in	UPrimalCharacterStatusComponent::DinoImprintingQuality		1
 value it takes in	UPrimalCharacterStatusComponent::ExtraCharacterLevel		1
+value it takes in	UPrimalCharacterStatusComponent::HyperCharacterInsulationValue		1
+value it takes in	UPrimalCharacterStatusComponent::HypoCharacterInsulationValue		1
+value it takes in	UPrimalCharacterStatusComponent::MaxStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedCurrentStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::ReplicatedExperiencePoints		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalCurrentStatusValues		1
+value it takes in	UPrimalCharacterStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalCharacterStatusComponent::StatusValueModifierDescriptionIndices		1
 value it takes in	UPrimalCharacterStatusComponent::bAllowLevelUps		1
-value it takes in	UPrimalDinoStatusComponent::DinoImprintingQuality		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedGlobalCurrentStatusValues		1
-value it takes in	UPrimalDinoStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalInventoryComponent::MaxInventoryWeight		1
-value it takes in	UPrimalPlayerStatusComponent::HyperCharacterInsulationValue		1
-value it takes in	UPrimalPlayerStatusComponent::HypoCharacterInsulationValue		1
-value it takes in	UPrimalPlayerStatusComponent::MaxStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedBaseLevelMaxStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedCurrentStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedGlobalCurrentStatusValues		1
-value it takes in	UPrimalPlayerStatusComponent::ReplicatedGlobalMaxStatusValues		1
 value it takes in	UPrimalShipAbilityComponent::CachedAbilityInfo		1
 value it takes in	UPrimalShipAbilityComponent::CooldownEntries		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityAActive		1
@@ -101653,24 +101653,20 @@ value it takes in	UPrimalShipAbilityComponent::bAbilityCOnCooldown		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDActive		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDForceExited		1
 value it takes in	UPrimalShipAbilityComponent::bAbilityDOnCooldown		1
-value it takes in	USceneComponent::		1
 value it takes in	USceneComponent::AttachParent		1
-value it takes in	USceneComponent::AttachSocketName		1
 value it takes in	USceneComponent::RelativeLocation		1
 value it takes in	USceneComponent::RelativeRotation		1
 value it takes in	USceneComponent::RelativeScale3D		1
+value it takes in	USceneComponent::attachSocketName		1
 value it takes in	USceneComponent::bAbsoluteLocation		1
 value it takes in	USceneComponent::bAbsoluteRotation		1
 value it takes in	USceneComponent::bAbsoluteScale		1
 value it takes in	USceneComponent::bVisible		1
-value it takes in	UStaticMeshComponent::		1
 value it takes in	UStaticMeshComponent::StaticMesh		1
 value it takes in	UStructurePaintingComponent::PaintingRevision		1
 value it takes in	UStructurePaintingComponent::UniquePaintingId		1
 value it takes in	UTerrainComponent::ReplicatedTerrainInfo		1
-value it takes in	UTimelineComponent::		1
 value it takes in	UTimelineComponent::TheTimeline		1
-value it takes in	UWheeledVehicleMovementComponent::		1
 value it takes in	UWheeledVehicleMovementComponent::ReplicatedState		1
 widget	APlayerController::GetSplitscreenPlayerCount		4
 widget	FArrangedChildren::Append		3

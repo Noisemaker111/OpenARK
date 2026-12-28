@@ -38,25 +38,41 @@ def wire_transform(a, position, quaternion):
     a.write(vec, struct.pack('<3f', *position))
     a.write(quat, struct.pack('<4f', *quaternion))
     a.call('FQuat::Rotator', quat, rot)
+    coordinates, angles = wire_values(a, rot, vec)
+    return (*coordinates, angles[1])
+
+
+def wire_turn(a, rotation):
+    rot = a.alloc(a.layouts.size('FRotator'), 'FRotator')
+    a.write(rot, struct.pack('<3f', *rotation))
+    return wire_values(a, rot)[1]
+
+
+def wire_values(a, rot, vec=None):
+    def new(kind):
+        return a.alloc(a.layouts.size(kind), kind)
+
     writer = new('FBitWriter')
     a.call('FBitWriter::FBitWriter', writer, 512, 0)
-    a.call('WritePackedVector<10,24>', vec, writer)
+    if vec is not None:
+        a.call('WritePackedVector<10,24>', vec, writer)
     a.call('FRotator::SerializeCompressedShort', rot, writer)
     n = a.get(writer, 'FBitWriter', 'Num')
     data = a.u64(writer + a.layouts.field('FBitWriter', 'Buffer')[0])
     reader = new('FBitReader')
     a.call('FBitReader::FBitReader', reader, data, n)
     decoded, angles = new('FVector'), new('FRotator')
-    a.call('ReadPackedVector<10,24>', decoded, reader)
+    if vec is not None:
+        a.call('ReadPackedVector<10,24>', decoded, reader)
     a.call('FRotator::SerializeCompressedShort', angles, reader)
     if (a.get(reader, 'FBitReader', 'Pos') != n or a.get(reader, 'FBitReader', 'ArIsError')
             or a.get(writer, 'FBitWriter', 'ArIsError')):
         raise Unanswered('incomplete stock spawn header')
-    return (*struct.unpack('<3f', a.read(decoded, 12)), a.get(angles, 'FRotator', 'Yaw'))
+    return struct.unpack('<3f', a.read(decoded, 12)), struct.unpack('<3f', a.read(angles, 12))
 
 
-def first_starts(world):
-    """All draws in every region. Each request has no previous spawn or nearby bodies."""
+def mount_starts(world):
+    """Give both RestartPlayer and the exhaustive first-draw check the same map actors."""
     a = world.ark
     ground = Ground(world)
 
@@ -66,14 +82,6 @@ def first_starts(world):
         return 0
 
     a.answer('UVictoryCore::OverlappingActors', overlaps)
-    pc = construct(a, 'AShooterPlayerController')
-    ps = construct(a, 'AShooterPlayerState')
-    data = construct(a, 'UPrimalPlayerData')
-    a.set(pc, 'AController', 'PlayerState', ps)
-    a.set(ps, 'AShooterPlayerState', 'MyPlayerData', data)
-    config = (data + a.layouts.field('UPrimalPlayerData', 'MyData')[0]
-              + a.layouts.field('FPrimalPlayerDataStruct', 'MyPlayerCharacterConfig')[0])
-    a.set(world.state, 'AShooterGameState', 'bAllowSpawnPointSelection', 1)
     starts, counts = {}, Counter()
     for zone, point, quat in transforms():
         start = construct(a, 'APlayerStart')
@@ -89,6 +97,21 @@ def first_starts(world):
     buf = a.alloc(len(starts) * 8)
     a.write(buf, struct.pack(f'<{len(starts)}Q', *starts))
     a.set(world.mode, 'AGameMode', 'PlayerStarts', struct.pack('<Qii', buf, len(starts), len(starts)))
+    return ground, starts, counts
+
+
+def first_starts(world):
+    """All draws in every region. Each request has no previous spawn or nearby bodies."""
+    a = world.ark
+    ground, starts, counts = mount_starts(world)
+    pc = construct(a, 'AShooterPlayerController')
+    ps = construct(a, 'AShooterPlayerState')
+    data = construct(a, 'UPrimalPlayerData')
+    a.set(pc, 'AController', 'PlayerState', ps)
+    a.set(ps, 'AShooterPlayerState', 'MyPlayerData', data)
+    config = (data + a.layouts.field('UPrimalPlayerData', 'MyData')[0]
+              + a.layouts.field('FPrimalPlayerDataStruct', 'MyPlayerCharacterConfig')[0])
+    a.set(world.state, 'AShooterGameState', 'bAllowSpawnPointSelection', 1)
     answers = {}
     for zone, count in counts.items():
         a.set(config, 'FPrimalPlayerCharacterConfigStruct', 'PlayerSpawnRegionIndex', zone)

@@ -23,8 +23,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
    A creature whose Blueprint sets itself up (`BPDinoPostBeginPlay`, a Gacha's) runs that script when a survivor first sees it
    and its `ReceiveTick` while awake (`creature_scripts.blood`), every eighth server tick with the time that went by. Its class
-   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up and its rider's ticks
-   (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
+   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up, its rider's ticks,
+   its orders, its taming and the end of its charge, and says whether it must run, may rest and whom it calls on (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.
@@ -59,7 +59,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    attack from wherever they are, without taking off for it, and turn at once). Hunters no longer find sleeping creatures or ones far above or below, and one whose controller does not search
    (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
    their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
-   behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
+   behaviour trees themselves (only calm wild wandering and land tames following run by one), roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
@@ -251,6 +251,11 @@ stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goe
 mount carrying more than its weight stat does not move.
 Creature swings are now shown: every wild, tame and ridden attack sends the stock attack-animation
 call with one of the attack's cooked montages (`attack_anims.blood`); no stock client has watched one.
+A body's animations also run where its scripts can hear them (`script_animations.blood`, `blood-ark-bpvm/animation_life.blood`):
+an animation an attack or a script plays lasts as long as its cooked file says, reaches its parts and ends as in ARK, and the
+class hears each mark as it is reached. Missing: the animation of a skeleton that is not the body's is not refused, how much the
+animation graph lets a slot show is not worked out, worn armour and structures do not hear marks, marks named after a native
+function (footsteps, dung, throwing a rider off) do nothing, and a held weapon's own mesh is not followed.
 A creature that spots something or is hit plays its cooked startled montage, at most once a minute, and
 a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
 (`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
@@ -376,8 +381,17 @@ A held weapon whose class has scripts gets a script object while it is in hand (
 `blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
 and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its
 script makes to and from players' games (the Tek bow's choice of arrow, the glow stick's), another projectile chosen by script,
-what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
+what a script spawns, script damage to structures, fists' scripts, and weapons
 outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
+
+A container whose class listens is told what comes into it, what goes, what grows and what trades places (`bag_news.blood`),
+once a tick rather than in the middle of the change. Missing: the same news for the scripts of the inventory itself
+(`BPNotifyItemAdded`, `BPInventoryRefresh`), and what a structure's script moves in or out of its own inventory.
+
+What a creature's, survivor's, structure's or buff's script calls on players' games goes out on that actor's own channel
+(`script_tells.blood`), numbered from its cooked class: a multicast event to everyone who has the actor, a client event to its
+owner. Missing: calls by held weapons, projectiles and clouds, calls about an actor the player is only shown later, and what a
+player's game asks of a creature's or structure's script in return.
 
 A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
 scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
@@ -595,3 +609,12 @@ and no stock client.
 group names in `dino_order_groups.blood`, the tribe governance names in `tribe_governance.blood` and the folder
 names in `custom_folders.blood`). A name two classes share counts only for the class whose call is
 handled.
+
+## What comes into a part a script listens on
+
+Structures, buffs, the map's own actors and those scripts spawn hear who comes into their balls, boxes and capsules
+(`touches.blood`, `blood-ark-bpvm/touch_parts.blood`): bindings, shapes, places and which bodies count are read from the
+cooked class and, for the map's actors, from the level. Not there yet: parts shaped by a mesh or a brush (each is named in the
+log as `touch:`), parts of creatures and projectiles, things other than survivors and creatures coming in, answers a script
+changes while it runs, and the tilt of a structure set on a slope. Who is where is looked at every fourth tick; ARK looks at
+every move.

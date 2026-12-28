@@ -72,6 +72,10 @@ pub struct CharacterStatusState {
     pub base_values: Vec<f32>
     /// What its level alone gives; what a buff that changes the most of a value goes by. Empty until one does.
     pub level_max: Vec<f32> = []
+    /// What a gain and a loss of each value are really worth to it: fortitude against torpor, hunger, how it lies, the server's settings.
+    /// Empty where each is worth what it says.
+    /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+    pub felt: Vec<(f32, f32)> = []
     pub wild_points: Vec<u8>
     pub tamed_points: Vec<u8>
     pub is_tamed: bool
@@ -459,6 +463,8 @@ pub struct ArkNativeHost {
     pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
     /// The services a script asked to tick again at once.
     pub bt_resets: Set<u64> = Set.new<u64>()
+    /// What each controller looks at.
+    pub focus: Map<u64, AiFocus> = Map.new<u64, AiFocus>()
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
@@ -487,10 +493,17 @@ pub struct ArkNativeHost {
     pub float_curves: Map<u64, Vec<(f32, f32)>>
     pub pending_deferred_spawns: Map<u64, Transform>
     pub pending_kill: Set<u64>
+    /// What each animated body plays, by its `AnimScriptInstance`, and what of that is for everyone to see (animation_life.blood).
+    pub animated: Map<u64, AnimatedBody> = Map.new<u64, AnimatedBody>()
+    pub plays_shown: Vec<ShownPlay> = []
+    /// The animations played whose files nobody has read yet.
+    pub unread_animations: Vec<str> = []
     /// The actors `begin_life` has put in the world.
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
     tickers: Vec<ObjectId> = []
+    /// Actors that began since the server last looked, whose scripts hear who comes into them.
+    pub newly_feeling: Vec<ObjectId> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -532,6 +545,10 @@ pub struct ArkNativeHost {
     pub script_faults: Vec<ScriptFault> = []
     /// What scripts want done that only the server's world can do; the server takes these each tick.
     pub asked: Vec<AskedOfServer> = []
+    /// Shots creatures' scripts fire themselves.
+    pub shots_asked: Vec<AskedShot> = []
+    /// What each body was told to move by since it last moved.
+    pub pushed: Vec<ObjectId> = []
     pub blasts: Vec<AskedBlast> = []
     nested_scripts: u32 = 0u32
     /// What every call named so far leads to, and copies of the functions called, both kept by `call_cache.blood`.
@@ -770,6 +787,10 @@ pub fn ArkNativeHost.load_package(mut host: ArkNativeHost, data: [u8]) -> Loaded
     load_package_bytes(data, mut host.memory)?
 }
 
+pub fn ArkNativeHost.load_package_named(mut host: ArkNativeHost, data: [u8], package: str) -> LoadedPackage fails { LoaderError } {
+    load_classes_of(data, package, mut host.memory)?
+}
+
 pub fn ArkNativeHost.set_physics_scene(mut host: ArkNativeHost, move scene: PhysicsScene) {
     host.physics = .Some(move scene)
 }
@@ -861,6 +882,9 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
     }
     // A creature stands for its own movement component.
     if eq_ignore_ascii_case(prop, "MovementMode") && host.movement.get_view(obj.id) is .Some(m) { return .Byte(m.movement_mode) }
+    // How many steps the world has taken.
+    // @derived ShooterGameServer.pdb UWorld::Tick FrameCounter
+    if obj.id == host.singleton_world.id && eq_ignore_ascii_case(prop, "FrameCounter") { return .Int((host.world_time_seconds() * 30.0).to_i64().to_i32()) }
     host.memory.get_property(obj, prop)?
 }
 
@@ -886,6 +910,7 @@ pub fn ArkNativeHost.get_object_path_name(host: ArkNativeHost, id: ObjectId) -> 
     if host.actor_paths.get_view(id.id) is .Some(p) {
         return p.to_owned()
     }
+    if host.memory.asset_paths.get_view(id.id) is .Some(p) { return p.to_owned() }
     if host.memory.objects.get_view(id.id) is .Some(obj) {
         if !obj.name.is_empty() {
             return "/Game/PersistentLevel.${obj.name}"
@@ -975,6 +1000,7 @@ pub fn ArkNativeHost.spawn_actor_with_transform(
     if owner is .Some(o) {
         host.set_owner(vm_id, o)
     }
+    host.give_parts(vm_id, class_name)
     vm_id
 }
 
@@ -1011,6 +1037,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
         let _ = host.bt_nodes.remove(id)
+        let _ = host.focus.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
         // Remove destroyed buff actor from any owner's buff_actors list
@@ -1086,6 +1113,9 @@ pub fn ArkNativeHost.tick_world_collect(
             }
         }
 
+        let on_their_way = host.latent_manager.gliding(dt)
+        for i in 0..on_their_way.len() { host.glide_on(on_their_way[i].0, on_their_way[i].1) }
+        host.take_up_pushes()
         completed_latents = host.latent_manager.tick(dt)
     }
     (move fired_timers, move completed_latents)
@@ -1263,7 +1293,9 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
-    if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
+    // A body without its own health takes no harm.
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
@@ -1410,7 +1442,7 @@ pub fn ArkNativeHost.eval_float_curve(host: ArkNativeHost, curve_id: ObjectId, t
 
 // --- Named Timer Bridge ---
 
-priv fn timer_key(owner: ObjectId, func_name: str) -> str {
+fn timer_key(owner: ObjectId, func_name: str) -> str {
     "${owner.id}:${ascii_lower(func_name)}"
 }
 
@@ -1580,6 +1612,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }
 
@@ -1591,11 +1624,15 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_script_tool(lower)
         || has_shot_native(lower)
         || has_octree_native(lower)
+        || has_animation_native(lower)
         || has_weapon_native(lower)
+        || has_reached_native(lower)
         || has_structure_thunk(lower)
+        || has_dino_ai_thunk(lower)
         || only_on_a_screen(lower)
         || is_plain_native(lower)
         || has_engine_answer(lower)
+        || has_thing_answer(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1635,21 +1672,28 @@ fn ArkNativeHost.call_native_in(
     family: u8,
     mut args: Vec<Value>,
 ) -> (Option<Value>, u8) fails { VmError } {
+    if host.watched.native { host.watch_native_entry(target, class_hint, func_name, args) }
     if !host.thunks_enabled {
         if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
             return (rv, family)
         }
         fail .FunctionNotFound { target, name: func_name.clone() }
     }
+    if has_player_answer(lower) {
+        if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
     // One that does no more than read a field or give a constant is ARK's own, read from its code.
     let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
     if plain && target is .Some(whose) {
         if call_plain_native(mut host, whose, lower, args) is .Some(res) { return (res, PLAIN) }
     }
+    if has_thing_answer(lower) {
+        if call_thing_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
     if family != ANSWERED_NOWHERE && family != PLAIN {
         if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }
     }
-    for f in 0u8..PLAIN {
+    for f in 0u8..ANSWERED_NOWHERE {
         if host.ask_family(f, target, func_name, lower, mut args) is .Some(res) { return (res, if plain { PLAIN } else { f }) }
     }
 
@@ -1666,7 +1710,7 @@ fn ArkNativeHost.call_native_in(
 
 /// The families of engine functions a call is looked for in, in this order.
 const PLAIN: u8 = 18u8
-const ANSWERED_NOWHERE: u8 = 19u8
+const ANSWERED_NOWHERE: u8 = 22u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1691,7 +1735,10 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         14u8 => call_octree_native(mut host, lower, args)
         15u8 => call_weapon_native(mut host, target, lower, mut args)
         16u8 => call_structure_thunk(mut host, target, lower, args)
+        19u8 => call_dino_ai_thunk(mut host, target, lower, args)
         17u8 => call_engine_answer(mut host, target, lower, mut args)
+        21u8 => call_animation_native(mut host, target, lower, mut args)
+        20u8 => call_reached_native(mut host, target, lower, mut args)
         10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }

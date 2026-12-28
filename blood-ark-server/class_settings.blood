@@ -202,6 +202,14 @@ fn enum_word(name: str) -> str {
     name[at + 2u64..name.len()].clone()
 }
 
+/// A native class by itself.
+/// @derived ShooterGameServer.pdb UObject constructors
+fn native_settings(name: str) -> ClassSettings {
+    let s = ClassSettings { package: "", native: name.clone(), line: Vec.new<str>(), values: Map.new() }
+    s.add_native(name)
+    s
+}
+
 /// Reads the class in `package`: the native class under it first, then each Blueprint from the oldest on.
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
 fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
@@ -316,12 +324,14 @@ fn read_status_settings(roots: ArkMapRoots, creature: str) -> Option<ClassSettin
 }
 
 /// The place in the book of the inventory that things of the class in `owner` carry.
-/// @derived ShooterGameServer.pdb AActor::MyInventoryComponent
+/// @derived ShooterGameServer.pdb AActor::MyInventoryComponent, APrimalDinoCharacter::TamedInventoryComponentTemplate
 fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 needs { std.sys.Fs } {
     let key = "${ascii_lower_str(owner)}#inventory"
     if b.by_package.lookup(key) is .Some(i) { return i }
     let i = b.classes.len()
-    let own: Option<ClassSettings> = read_bag_settings(roots, owner)
+    // A creature is given its inventory when it is tamed, by the class it names.
+    let tamed = read_cooked_class_reference(roots, owner, "TamedInventoryComponentTemplate")
+    let own: Option<ClassSettings> = if tamed.is_empty() { read_bag_settings(roots, owner) } else { .Some(read_class_settings(roots, package_of_class_path(tamed))) }
     if own is .Some(s) { b.classes.push(s.clone()) } else {
         let plain = ClassSettings { package: "", native: "PrimalInventoryComponent", line: Vec.new<str>(), values: Map.new() }
         plain.add_native(plain.native.clone())

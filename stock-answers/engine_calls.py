@@ -14,7 +14,15 @@ MALLOC_AT, REALLOC_AT, FREE_AT = 0x18, 0x20, 0x28
 
 # The flag FName::Init reads before it calls FName::StaticInit.
 NAMES_READY = 0x498A1B9
+# The flag every trace and overlap of a script reads before it calls UCollisionProfile::LoadProfileConfig.
+PROFILES_READY = 0x498E96D
 OBJECT_SLOTS = 32768
+
+
+def use_client():
+    """Client addresses of the startup flags read by FName::Init and UCollisionProfile::Get."""
+    global NAMES_READY, PROFILES_READY
+    NAMES_READY, PROFILES_READY = 0x4BF2DB9, 0x4BF76C6
 
 
 def _float(name, n=1):
@@ -85,10 +93,14 @@ def _realloc(a, first=0):
 
 
 def name_index(a, text):
-    """The program's own name table is not loaded: a name is the place it has in this one, above every index the
-    program was built with."""
+    """Tagged properties branch on their EName numbers. Other names occupy the local table."""
     if not hasattr(a, "name_table"):
         a.name_table, a.name_of_index = {"none": 0}, {0: "None"}
+        for label, index in a.layouts.enum("EName").items():
+            if label.startswith("NAME_") and label.endswith("Property"):
+                word = label.removeprefix("NAME_")
+                a.name_table[word.lower()] = index
+                a.name_of_index[index] = word
     key = text.lower()
     if key not in a.name_table:
         a.name_table[key] = 100000 + len(a.name_table)
@@ -237,6 +249,15 @@ def _interface(a):
     return 0
 
 
+def _profiles(a):
+    """The collision profiles of a server without settings files. What a trace looks for goes to the physics scene alone, and
+    the made-up world has none, so which channel a number means changes no answer."""
+    at = a.alloc(0x400, note="the collision profiles", zero=False)
+    for field in ("ObjectTypeMapping", "TraceTypeMapping"):
+        a.set(at, "UCollisionProfile", field, bytes(16))
+    return at
+
+
 def constructor(name):
     return f"??0{name}@@QEAA@AEBVFPostConstructInitializeProperties@@@Z"
 
@@ -258,11 +279,13 @@ def _subobject(m):
             a.write(obj, struct.pack("<Q", a.parts))
             a.sealed.append((obj, a.layouts.size(kind)))
             return obj
+        # The outer object's initializer already belongs to that object. UActorComponent
+        # checks this before it claims the initializer for the new subobject.
+        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
         if constructor(kind) in a.by_mangled:
-            a.set_args(obj, a.arg(0))
+            a.set_args(obj, given)
             return GoOn(BASE + a.rva(constructor(kind)))
         # The compiler put this constructor inside the function the engine makes such objects with.
-        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
         a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
         a.call(f"InternalConstructor<{kind}>", given)
         return obj
@@ -304,6 +327,9 @@ def _object_list(a):
     kind = "FChunkedFixedUObjectArray"
     a.write(at, bytes(a.layouts.size(kind)))
     a.set(at, kind, "Objects", chunks)
+    # The single chunk above holds every slot. Weak references check the chunk count.
+    for count in ("NumChunks", "MaxChunks"):
+        a.set(at, kind, count, 1)
     a.set(at, kind, "NumElements", OBJECT_SLOTS)
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
 
@@ -499,7 +525,7 @@ def install(a):
     a.answer("UObjectBaseUtility::MarkPackageDirty", lambda a: None)
     a.answer("FBodyInstance::SetCollisionProfileName", lambda a: None)
     a.answer_all(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", lambda m: lambda a: 1)
-    a.answer("UCollisionProfile::Get", lambda a: a.alloc(0x400, note="the collision profiles", zero=False))
+    a.answer("UCollisionProfile::Get", _profiles)
     a.answer_all(r"FPaths::(Game\w*Dir|EngineDir)", lambda m: _no_string)
     # A fresh server's folders are empty.
     a.answer_all(r"FFileHelper::LoadFileTo\w+", lambda m: lambda a: 0)
@@ -544,6 +570,7 @@ def install(a):
     a.answer("FName::InitInternal_FindOrAddNameEntry<wchar_t>", _name(True))
     a.answer("FName::InitInternal_FindOrAddNameEntry<char>", _name(False))
     a.write(BASE + NAMES_READY, b"\1")
+    a.write(BASE + PROFILES_READY, b"\1")
     a.parts = a.alloc(8 * 512, note="an engine part's functions")
     a.write(a.parts, struct.pack("<Q", a._slot("a virtual function of an engine part")) * 512)
     a.handlers["a virtual function of an engine part"] = _part_function

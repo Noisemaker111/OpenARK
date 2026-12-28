@@ -1,0 +1,44 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each hears what it plays because its own files say so.
+
+@tag("game-files")
+test "animation marks: a creature that swings hears the marks of that animation as it reaches them, once each time" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Marks")
+        let kinds: [str; 2] = ["Bigfoot_Character_BP_C", "Chalico_Character_BP_C"]
+        for n in 0..kinds.len() {
+            let i = srv.stands_here(kinds[n])
+            assert !srv.ran(i, "BlueprintAnimNotifyCustomEvent")
+            for slot in 0u8..6u8 {
+                srv.note_attack_play(i, slot, 0u64)
+                srv.step_animations(1.0f32 / 30.0f32)
+                for _ in 0u64..240u64 { srv.script_ticks(1u64); srv.step_animations(1.0f32 / 30.0f32) }
+            }
+            assert srv.ran(i, "BlueprintAnimNotifyCustomEvent")
+        }
+    }
+}
+
+@tag("game-files")
+test "animation length: a script that plays a montage is told how long it lasts, that it plays, and later that it does not" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Length")
+        let i = srv.stands_here("Bigfoot_Character_BP_C")
+        let who = srv.known_body(i) ?? blood_ark_bpvm.ObjectId { id: 0u64 }
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let .Some(hit) = attack_montage(rt, who, 0u8, 0u64) else { assert false; return }
+        let long = rt.host.held(hit, "SequenceLength").as_f32()
+        assert long > 0.3f32
+        let wish: Vec<blood_ark_bpvm.Value> = [.Object(.Some(hit)), .Float(2.0f32), .Name("None"), .Bool(true), .Bool(true), .Bool(true), .Bool(true), .Bool(false), .Float(0.0f32), .Float(0.0f32)]
+        let said = rt.host.call_native(.Some(who), .None, "PlayAnimEx", mut wish)?
+        assert said is .Some(v) && v.as_f32() > 0.0f32 && v.as_f32() < long
+        let which: Vec<blood_ark_bpvm.Value> = [.Object(.Some(hit)), .Float(0.0f32)]
+        assert rt.host.call_native(.Some(who), .None, "IsMontagePlaying", mut which)? is .Some(yes) && yes.as_bool()
+        srv.creature_scripts.rt = .Some(move rt)
+        for _ in 0u64..150u64 { srv.script_ticks(1u64); srv.step_animations(1.0f32 / 30.0f32) }
+        let .Some(later) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let again: Vec<blood_ark_bpvm.Value> = [.Object(.Some(hit)), .Float(0.0f32)]
+        assert later.host.call_native(.Some(who), .None, "IsMontagePlaying", mut again)? is .Some(no) && !no.as_bool()
+    }
+}

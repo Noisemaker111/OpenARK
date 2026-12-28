@@ -197,15 +197,37 @@ pub fn ServerBpRuntime.close_aot(mut rt: ServerBpRuntime) needs { blood_ark_bpvm
     rt.aot_enabled = false
 }
 
-/// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
+/// The package a file under a Content folder is; empty for one that is under none. A mod's folder is a number, and its packages
+/// go by the mod's name.
+/// @derived UE4.5 FPackageName::TryConvertFilenameToLongPackageName; ShooterGame/Content Mods/<id>/mod.info
+fn package_of_file(file: str) -> str needs { std.sys.Fs } {
+    let path = file.replace("\\", "/")
+    let at = path.rfind("/Content/") catch { std.NotFound { .. } => return "" }
+    let end = path.rfind(".") catch { std.NotFound { .. } => path.len() }
+    let from = at + 9u64
+    if end < from { return "" }
+    let below = path[from..end].clone()
+    if ascii_lower_str(below).starts_with("mods/") {
+        let inside = below[5u64..below.len()].clone()
+        let slash = inside.find("/") catch { std.NotFound { .. } => return "/Game/$below" }
+        return "/Game/Mods/${mod_package_name(path[0u64..from + 4u64].clone(), inside[0u64..slash].clone())}${inside[slash..inside.len()]}"
+    }
+    "/Game/$below"
+}
+
+/// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`, as the package its folders say.
 pub fn ServerBpRuntime.load_uasset_file(
     mut rt: ServerBpRuntime,
     uasset_path: str,
-) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } {
+) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } { rt.load_package_file(uasset_path, package_of_file(uasset_path))? }
+
+/// Loads the file of `package`. A mod's files lie in a folder with its Workshop number and name each other by the mod's name, so whoever knows the package says it.
+/// @derived UE4.5 ULinkerLoad::CreateImport: a class is found by its package and its name
+fn ServerBpRuntime.load_package_file(mut rt: ServerBpRuntime, uasset_path: str, package: str) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } {
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())
@@ -229,7 +251,7 @@ pub fn ServerBpRuntime.load_uasset_file_aot(
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())
@@ -322,6 +344,59 @@ fn ServerBpRuntime.take_settings(mut rt: ServerBpRuntime, settings: blood_ark_bp
     let pve = rt.host.ini.server_pve
     rt.host.ini = settings.clone()
     rt.host.ini.server_pve = pve
+    rt.set_up_game_mode()
+}
+
+/// The machine every script of the world runs in, taken out to be used; made with the server's settings the first time.
+/// @derived ShooterGameServer.pdb UWorld::SetGameMode, AShooterGameMode::InitOptions
+fn ArkServer.script_runtime(mut srv: ArkServer) -> ServerBpRuntime {
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(r) { return r }
+    let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    rt.take_settings(srv.script_settings)
+    if !srv.a2s_state.map_name.is_empty() { rt.host.map_name = srv.a2s_state.map_name.clone() }
+    rt
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGlobals PrimalGameData; cooked DefaultGame.ini PrimalGameDataClassName
+const SCRIPT_GAME_DATA: str = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+
+/// Gives scripts and buffs the game's own data, read the first time: which values are shown as a share, and which buffs anybody may have.
+/// @derived ShooterGameServer.pdb UPrimalGlobals::PrimalGameData StatusValueDefinitions, AlwaysAllowBuffClasses
+fn ServerBpRuntime.know_game_data(mut rt: ServerBpRuntime, roots: ArkMapRoots) needs { std.sys.Fs } fails { BpRuntimeError } {
+    if resolve_game_uasset_path(roots, SCRIPT_GAME_DATA) is .Some(file) { if rt.loaded_uassets.contains(file) { return } }
+    rt.load_class_chain(roots, SCRIPT_GAME_DATA)?
+    rt.host.memory.becomes(rt.host.singleton_game_data, class_name_of(SCRIPT_GAME_DATA))
+}
+
+/// Gives the game mode scripts ask about what its constructor sets, and over that what the server's settings do. A setting is
+/// named as its property is, a flag's without its `b`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode, AShooterGameMode::InitOptions [ServerSettings]
+priv fn ServerBpRuntime.set_up_game_mode(mut rt: ServerBpRuntime) {
+    let mode = rt.host.singleton_game_mode
+    let line = Vec.new<str>()
+    let cur = "ShooterGameMode"
+    while line.len() < 16u64 {
+        let .Some((base, text)) = native_class(cur) else { break }
+        line.push(text)
+        if base.is_empty() { break }
+        cur = base
+    }
+    for back in 0..line.len() {
+        let rows = line[line.len() - 1u64 - back].lines()
+        for r in 0..rows.len() {
+            let .Some(entry) = constructor_value(rows[r]) else { continue }
+            let flag = entry.val is .Bool(_)
+            let set = rt.host.lookup_ini_str("ServerSettings", entry.name)
+            if set.is_none() && flag && entry.name.starts_with("b") { set = rt.host.lookup_ini_str("ServerSettings", entry.name[1u64..entry.name.len()]) }
+            let val: blood_ark_bpvm.Value = match (set, entry.val) {
+                (.Some(t), .Bool(_)) => .Bool(blood_ark_bpvm.parse_ue_bool(t))
+                (.Some(t), .Float(_)) => .Float(blood_ark_bpvm.parse_c_f32(t))
+                (.Some(t), .Int(_)) => .Int(blood_ark_bpvm.parse_c_f32(t).to_i32())
+                _ => entry.val.clone()
+            }
+            rt.host.keep(mode, entry.name, val)
+        }
+    }
 }
 
 /// Executes a Blueprint function by name on `object` through `blood_ark_bpvm.Vm` with all 919

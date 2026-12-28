@@ -1,0 +1,9 @@
+namespace blood_ark_server
+
+fn answer_behavior_tree(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    let selector = function == "UBTComposite_Selector::GetNextChildHandler"
+    if !selector && function != "UBTComposite_Sequence::GetNextChildHandler" { return .None }
+    if n[1] < 0.0f32 { return .Some([0.0f32]) }
+    let next = bt_next_child(if selector { .Selector } else { .Sequence }, n[0].to_i64().to_u64(), n[1].to_i64().to_u64(), n[2].to_i64().to_u64().to_u8())
+    .Some([match next { .Some(c) => c.to_u32().to_f32(), .None => -2.0f32 }])
+}

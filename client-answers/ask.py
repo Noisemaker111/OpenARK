@@ -30,8 +30,7 @@ else:
     ark_image.PROGRAM = ark_image.PROGRAM.with_name("ShooterGame.exe")
     import engine_calls
 
-    # FName's "the table is ready" flag, from FName::Init's first `cmp byte ptr [rip...]` in the client program.
-    engine_calls.NAMES_READY = 0x4BF2DB9
+    engine_calls.use_client()
 from ark_image import Ark, Unanswered, bits  # noqa: E402
 
 FAMILIES = {}
@@ -42,6 +41,21 @@ def family(name):
         FAMILIES[name] = f
         return f
     return keep
+
+
+def leave_generated(folder, names):
+    """A function is asked in one file. The generated questions (`tools/native-answers.sh`) are for those nothing else asks."""
+    for path in folder.glob("native-*.tsv"):
+        lines = path.read_text().splitlines()
+        kept = [line for line in lines if (line.split("\t")[0].split(" ", 1)[1] if line[0] in "#%" else line.split("\t")[0]) not in names]
+        if len(kept) < len(lines):
+            path.write_text("\n".join(kept) + "\n")
+
+
+def names_functions(proof):
+    """Whether a `%=` line names functions of ARK's, not files, calls or values."""
+    named = proof.split("\t")[2]
+    return "::" in named and not named.startswith("/")
 
 
 class Sheet:
@@ -76,7 +90,12 @@ class Sheet:
             out.append(f"# {name}\t{inputs}\t{outputs}")
             if reached:
                 out.append(f"% {name}\t{len(reached[0])}\t{len(reached[1])}")
+        # The functions `reached.py` found these answers to hang on stay, for what is still asked.
+        still = {tuple(line.split("\t")[:2]) for line in self.lines}
+        hung = [line for line in path.read_text().splitlines() if line.startswith("%= ") and names_functions(line)] if path.exists() else []
+        self.proofs += [line for line in hung if tuple(line[3:].split("\t")[:2]) in still and line not in self.proofs]
         path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines + self.proofs) + "\n")
+        leave_generated(path.parent, set(self.heads))
 
     def each(self, subjects, ask):
         """Asks about every subject. One ARK's code cannot answer here is written down with the reason."""

@@ -109,6 +109,7 @@ pub struct ArkServer {
     pub species_stats: SpeciesStatTable
     pub multipliers: GameplayMultipliers
     pub item_guids: SurvivalItemGuidRegistry
+    pub survivor_items: Option<Vec<SurvivorItem>>
     pub struct_guids: StructureGuidRegistry
     pub event_guids: WorldEventGuidRegistry
     pub foliage: FoliageHarvestGrid
@@ -155,6 +156,9 @@ pub struct ArkServer {
     /// When each item that wears with time last lost some (`item_wear.blood`).
     pub worn_at: Map<ItemNetId, f64>
     pub script_buffs: ScriptBuffs
+    pub bag_news: BagNews = BagNews {}
+    pub script_tells: ScriptTells = ScriptTells {}
+    touches: Touches
     /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
     pub structure_health_told: Map<u32, f32>
     pub admin: AdminState
@@ -178,6 +182,7 @@ pub struct ArkServer {
     pub sleeper_look: Map<u64, Vec<f32>>
     /// Cooked `Default__PlayerPawnTest_C` `BodyColors` (16 floats), read from `PlayerPawnTest.uasset`.
     pub pawn_cdo_colors: Vec<f32>
+    pub creation_colors: Vec<CreationColors>
     /// Saved team of the weapon each of them holds.
     pub held_weapon_team: Map<u64, i32>
     /// The `PlayerId` each account was first given while this server has run.
@@ -211,6 +216,7 @@ pub struct ArkServer {
     pub world_bounds: Aabb
     pub map_boot: Option<MapBootSummary>
     pub player_starts: Vec<PlayerStart>
+    pub creation_random: CreationRandom
     /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
@@ -218,6 +224,7 @@ pub struct ArkServer {
     pub patch: MapPatch
     pub bp_runtime: ServerBpRuntime
     pub player_levels: Option<PlayerLevelRules>
+    pub survivor_growth: GrowthRules
     pub guid_cache: NetGuidCache
     pub stock_guids: StockNetGuidRegistry
     pub ws_actor_guid: NetworkGuid
@@ -365,6 +372,7 @@ pub struct ArkServer {
     pub dino_anims: DinoAnims
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
+    pub creature_trees: CreatureTrees
     pub shot_scripts: ShotScripts
     pub weapon_scripts: WeaponScripts
     pub item_scripts: ItemScripts
@@ -471,6 +479,7 @@ pub fn ArkServer.new(
         species_stats: move species_stats,
         multipliers: GameplayMultipliers.stock(),
         item_guids: move item_guids,
+        survivor_items: .None,
         struct_guids: move struct_guids,
         event_guids: move event_guids,
         foliage: FoliageHarvestGrid.empty(),
@@ -503,6 +512,7 @@ pub fn ArkServer.new(
         item_uses: Map.new(),
         worn_at: Map.new(),
         script_buffs: ScriptBuffs.empty(),
+        touches: Touches.none(),
         structure_health_told: Map.new(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
@@ -519,6 +529,7 @@ pub fn ArkServer.new(
         sleeper_look: Map.new<u64, Vec<f32>>(),
         sleeper_bodies: Map.new<u64, SavedBody>(),
         pawn_cdo_colors: Vec.new<f32>(),
+        creation_colors: Vec.new<CreationColors>(),
         held_weapon_team: Map.new<u64, i32>(),
         player_state_ids: Map.new<u64, i32>(),
         sleeper_rest: Map.new<u64, SleeperRest>(),
@@ -544,10 +555,12 @@ pub fn ArkServer.new(
         world_bounds: wb,
         map_boot: .None,
         player_starts: Vec.new<PlayerStart>(),
+        creation_random: CreationRandom { state: 0u64, stream: 0u64 },
         on_fixture: false,
         patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),
         player_levels: .None,
+        survivor_growth: GrowthRules.of_survivor(),
         guid_cache: move guid_cache,
         stock_guids,
         ws_actor_guid,
@@ -669,6 +682,7 @@ pub fn ArkServer.new(
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
+        creature_trees: CreatureTrees.none(),
         shot_scripts: ShotScripts.none(),
         weapon_scripts: WeaponScripts.none(),
         item_scripts: ItemScripts.none(),
@@ -731,7 +745,9 @@ pub fn ArkServer.load_workshop_mods(
     }
     srv.load_mod_actors(mod_roots)
     srv.use_remapped_items(mod_roots)
-    srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)
+    let game_data = Vec.new<str>()
+    for m in 0..srv.workshop_mods.mods.len() { game_data.push(srv.workshop_mods.mods[m].primal_game_data_virtual.clone()) }
+    srv.add_engrams(read_mod_engrams(srv.dino_registry.roots, game_data))
     warnings
 }
 
@@ -1065,9 +1081,13 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.mark_watched_creatures()
     srv.step_script_targets()
     srv.step_script_attacks()
+    let woke = srv.step_bodies(dt)
+    srv.step_creature_trees(dt)
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
+    cnt.wakeups += woke
     srv.step_strolls()
-    srv.step_creature_strain(dt)
+    srv.step_ally_calls()
+    srv.step_frights()
     cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
     srv.step_charges(dt)
@@ -1080,8 +1100,6 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_weather(dt)
     srv.step_shelter(dt)
     srv.step_body_temperature()
-    srv.step_survivor_status(dt)
-    srv.step_creature_breath(dt)
     srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
@@ -1117,7 +1135,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     srv.step_day_clock(dt)
+    srv.step_touches()
+    srv.step_bag_news()
     srv.run_creature_scripts(dt)
+    srv.step_animations(dt)
     srv.step_supply_drops(dt)
     srv.step_ground_items(dt)
     srv.step_dung(dt)
@@ -1126,6 +1147,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bosses(dt)
     srv.step_script_buffs(dt)
     srv.do_asked()
+    srv.do_asked_shots()
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
@@ -1156,7 +1178,6 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.show_blows()
     srv.settle_kills()
     srv.blows.clear()
-    srv.step_survivor_experience(dt)
     cnt
 }
 
@@ -1254,10 +1275,8 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
             srv.gameplay.base_level[di] = 1i32
             srv.gameplay.torpor[di] = 0.0f32
             srv.gameplay.max_torpor[di] = dodo_st.max_torpor
-            srv.gameplay.torpor_drain_rate[di] = dodo_st.torpor_drain_per_sec
             srv.gameplay.food[di] = dodo_st.max_food
             srv.gameplay.max_food[di] = dodo_st.max_food
-            srv.gameplay.food_drain_rate[di] = dodo_st.food_drain_per_sec
             srv.gameplay.required_tame_affinity[di] = dodo_st.required_tame_affinity
             srv.gameplay.base_melee_damage[di] = dodo_st.base_melee_damage
             srv.gameplay.aggro_range[di] = dodo_st.aggro_range
