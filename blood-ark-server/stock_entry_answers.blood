@@ -1,0 +1,7 @@
+namespace blood_ark_server
+
+fn AskedContent.creature_entry(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.entries.is_empty() { c.entries = load_dino_entries(c.roots) }
+    let found = c.entries.lookup(entry_tag(c.roots, q.inputs[0]) ?? "") ?? return [-1.0f32]
+    [name_number(found)]
+}

@@ -1,0 +1,30 @@
+namespace blood_ark_client
+
+fn answer_blending(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FAnimationRuntime::TickBlendWeight" {
+        let (weight, left) = tick_blend_weight(n[0], n[1], n[2], n[3])
+        return .Some([weight, left])
+    }
+    if function == "FAnimNode_StateMachine::GetStateWeight" {
+        let graph = AnimStates { current: n[1].to_u64() }
+        for k in 0u64..3u64 {
+            let at = 2u64 + k * 3u64
+            if n[at] >= 0.0f32 { graph.fades.push(AnimFade { from: n[at].to_u64(), to: n[at + 1u64].to_u64(), whole_s: 1.0f32, alpha: n[at + 2u64] }) }
+        }
+        return .Some([graph.weight(n[0].to_u64())])
+    }
+    if function == "FAnimationRuntime::LerpBoneTransforms" {
+        let r = lerp_bone_transforms([asked_bone(n.view_of(), 0u64)], [asked_bone(n.view_of(), 10u64)], n[20])[0]
+        return .Some([r.rot_x, r.rot_y, r.rot_z, r.rot_w, r.pos_x, r.pos_y, r.pos_z, r.scale_x, r.scale_y, r.scale_z])
+    }
+    .None
+}
+
+/// The bone whose ten numbers start at `at`.
+priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
+    SkelTransform {
+        rot_x: n[at], rot_y: n[at + 1u64], rot_z: n[at + 2u64], rot_w: n[at + 3u64],
+        pos_x: n[at + 4u64], pos_y: n[at + 5u64], pos_z: n[at + 6u64],
+        scale_x: n[at + 7u64], scale_y: n[at + 8u64], scale_z: n[at + 9u64],
+    }
+}

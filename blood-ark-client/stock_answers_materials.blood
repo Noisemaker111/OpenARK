@@ -22,6 +22,12 @@ priv fn material_thing(o: UmgObjRef) -> str { umg_ascii_lower("${o.package}.${o.
 
 priv fn material_push(mut out: Vec<f32>, total: u32) { out.push((total >> 16u32).to_f32()); out.push((total & 0xffffu32).to_f32()) }
 
+/// Without the materials' files nothing answers it.
+fn materials_answer(function: str, files: str, mut w: WornFiles, package: str) -> Option<Vec<f32>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if function != "UMaterialInstance::GetScalarParameterValue" || !std.sys.Fs.exists(files)? { return .None }
+    .Some(material_like_ark(mut w, package))
+}
+
 /// A material's answers: whose shaders draw it, how, every parameter's value and the textures its shaders count. Nothing for one
 /// that cannot be read.
 priv fn material_like_ark(mut w: WornFiles, package: str) -> Vec<f32> needs { std.sys.Fs } {

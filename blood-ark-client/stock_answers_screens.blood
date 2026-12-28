@@ -35,6 +35,15 @@ fn screens_here() -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoEr
     std.sys.Fs.exists("${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES")?
 }
 
+/// The numbers of one thing a screen draws. Without the screens' files, which are too much to fetch for whoever only wants the
+/// other functions, nothing answers it; a thing ARK draws and we do not is no number at all.
+fn AskedScreen.answer(mut s: AskedScreen, function: str, package: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if function != "SWidget::Paint" || !screens_here()? { return .None }
+    if s.package != package { s = asked_screen(package)? }
+    let at = n[2].to_u64()
+    .Some(if at < s.rows.len() { s.rows[at].clone() } else { [] })
+}
+
 priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let root = "${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES"
     let out = AskedScreen { package: package.clone(), rows: [] }

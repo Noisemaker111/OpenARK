@@ -72,7 +72,7 @@ differ or could not be asked, and how many of the function's basic blocks the qu
 differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.
 
 A line whose first word is a package (`/Game/...`) is one of the game's own files, and its second the function whose answers
-are about it. That compares one part of the file, not the file: `content_parts` (`ark-client-list/content.blood`) names every
+are about it. That compares one part of the file, not the file: `ark-client-list/parts/` names every
 part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
 when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
-and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function there.
+and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function to the row there: kind, a second kind or `-`, the part, and the functions that prove it. The first kind that fits wins, in the order of the file names.
