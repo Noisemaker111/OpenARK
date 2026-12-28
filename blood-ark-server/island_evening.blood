@@ -133,6 +133,17 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Bool { v } = rpc.args[0] else { fail nerr("missing creation option") }
             c.events.push("creation\t$v")
             c.creation = true
+        } else if rpc.function_name == "ClientRefreshDinoOrderGroup" {
+            if ch != CH_IDX_PLAYER_STATE || rpc.args.len() != 3u64 { fail nerr("invalid order group reply") }
+            let .Int32 { v: index } = rpc.args[0] else { fail nerr("missing order group index") }
+            let .Struct { fields } = rpc.args[1] else { fail nerr("missing order group") }
+            if fields.len() != 3u64 { fail nerr("incomplete order group") }
+            let .Str { v: name } = fields[0] else { fail nerr("missing group name") }
+            let .Array { items: classes } = fields[1] else { fail nerr("missing group classes") }
+            let .Array { items: dinos } = fields[2] else { fail nerr("missing group dinos") }
+            let .Int32 { v: selected } = rpc.args[2] else { fail nerr("missing selected group") }
+            if !name.is_empty() || !classes.is_empty() || !dinos.is_empty() { fail nerr("new survivor inherited a group") }
+            c.events.push("group\t$index\t$selected\t${name.len()}\t${classes.len()}\t${dinos.len()}")
         } else if rpc.function_name == "ClientRestart" {
             let .Object { v } = rpc.args[0] else { fail nerr("missing possession target") }
             c.possessed = v == c.pawn && v.is_valid()
