@@ -16,7 +16,7 @@ fn has_deed_answer(lower: str) -> bool {
         | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "dinofireprojectileex" | "basegetallshootercontrollers"
         | "getinputdirectionvector" | "allowstructureaccess" | "bpsetdoorstate" | "setturretmode" | "getsocketlocation" | "missionfindpathasync"
         | "getsocketlocationtemp" | "getverticaldistanceto" | "k2_getwalkablefloorangle" | "getsocketbonename" | "getcurrentcompanioneventdata"
-        | "gettimeleft" | "updatestaticpathingdestination" | "sendmissionalerttoplayer" | "basegetcustomactors" | "startmassteleport" => true
+        | "gettimeleft" | "updatestaticpathingdestination" | "sendmissionalerttoplayer" | "basegetcustomactors" | "startmassteleport" | "isrunning" => true
         _ => false
     }
 }
@@ -359,6 +359,9 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Bool(true))
         }
         // Where nobody has laid out ways to walk there is no way to look for.
+        // Nobody runs who does not want to. How fast one goes says it elsewhere.
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsRunning, AShooterCharacter::IsRunning bWantsToRun
+        "isrunning" => if host.lists_nobody && host.is_a(id, "PrimalCharacter") && !host.held_flag(id, "bWantsToRun") { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetSocketLocationTemp RootComponent
         "getsocketlocationtemp" => if host.is_a(id, "PrimalDinoCharacter") { .Some(.Vector(host.get_actor_location(id))) } else { return .None }
         // @derived ShooterGameServer.pdb AActor::GetVerticalDistanceTo
