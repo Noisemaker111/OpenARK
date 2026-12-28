@@ -97,7 +97,6 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_PROFILE_FAST_OPT_LEVEL: "0" # unoptimized tests compile in a third of the time; warm.yml builds the same way
-      BUILD: bun -e 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -152,14 +151,8 @@ jobs:
         with:
           tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
           packs: ${{ steps.needs.outputs.packs || '[]' }}
-          # The server and what scores it compile while the game's files come in.
-          meanwhile: ${{ matrix.run.job == 'server' && env.BUILD || '' }}
-      - if: matrix.run.job == 'server' && !matrix.run.find
-        name: Main has moved since, and what waits to be scored first; both are built before their clocks run
-        run: |
-          git fetch -q origin main && git checkout -q --detach origin/main
-          (cd ~/.queue/OpenARK && git checkout -q --detach origin/main && bash -c "$BUILD") || true # its judgement says what is wrong
-          bun tools/queue-needs.ts scorers
+          # The server and what scores it compile while the game's files come in; a search plays no change that waits.
+          meanwhile: ${{ matrix.run.job == 'server' && (matrix.run.find && 'bun tools/queue-needs.ts newest' || 'bun tools/queue-needs.ts newest && bun tools/queue-needs.ts scorers') || '' }}
       - if: matrix.run.job == 'rust'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:

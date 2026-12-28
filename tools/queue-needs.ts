@@ -5,7 +5,7 @@
 //                                          the open changes to what scores it to $RUNNER_TEMP/scorers
 //   bun tools/queue-needs.ts scorers       builds the scorer of each of those as main would have it, and of all together, as the
 //                                          queue judges them, before the clock of the judgement runs
-//   bun tools/queue-needs.ts newest <dir>  builds the server and the scorer of what main has become since <dir> was checked out
+//   bun tools/queue-needs.ts newest        checks out what main is now, and builds its server and its scorer
 //   bun tools/queue-needs.ts build <dir>   compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -79,16 +79,15 @@ function scorers(): void {
   if (joined.length > 1) attempt(joined.join(" "), () => buildScorer(all, joined.join(" ")));
 }
 
-/** Main moves on while the game's files come in, and its new server would be built on the judgement's clock. */
-function newest(dir: string): void {
-  const git = (...args: string[]) => run("git", "-C", dir, ...args).trim();
+/** Main moves on while a machine is set up, and what it became would be built on the judgement's clock. What is built already is kept. */
+function newest(): void {
   // Three times at most: main may move faster than it builds.
   for (let i = 0; i < 3; i++) {
-    git("fetch", "-q", "origin", "main");
-    const tip = git("rev-parse", "FETCH_HEAD");
-    if (git("rev-parse", "HEAD") === tip) return;
-    git("checkout", "-q", "--detach", tip);
-    const made = Bun.spawnSync(["bun", "-e", 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'], { cwd: dir, stdout: "inherit", stderr: "inherit" });
+    run("git", "fetch", "-q", "origin", "main");
+    const tip = run("git", "rev-parse", "FETCH_HEAD").trim();
+    if (i > 0 && run("git", "rev-parse", "HEAD").trim() === tip) return;
+    run("git", "checkout", "-q", "--detach", tip);
+    const made = Bun.spawnSync(["bash", "-c", `blood pkg fetch && bun -e 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'`], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
     console.log(`main at ${tip.slice(0, 9)}: its server and scorer ${made.exitCode === 0 ? "are built" : "do not build"}`);
     if (made.exitCode !== 0) return;
   }
@@ -109,7 +108,7 @@ if (import.meta.main) {
   const [verb, arg] = process.argv.slice(2);
   if (verb === "packs") packs();
   else if (verb === "scorers") scorers();
-  else if (verb === "newest" && arg) newest(resolve(arg));
+  else if (verb === "newest") newest();
   else if (verb === "build" && arg) build(arg);
-  else throw new Error("usage: bun tools/queue-needs.ts packs | scorers | newest <dir> | build <dir>");
+  else throw new Error("usage: bun tools/queue-needs.ts packs | scorers | newest | build <dir>");
 }
