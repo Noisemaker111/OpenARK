@@ -38,12 +38,19 @@ The words are parts of `ark-client-list/stock.tsv`; one run writes the whole fol
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
 
+What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
+parts take more than five minutes the first time) goes on from there when it is started again.
+
 What a function reads beyond its own fields comes in as arguments:
 
 - A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
 - Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
 - The program's globals are the fields of `ArkProgram`. Each begins as it is when ARK has started.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
+
+An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
+(a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
+something there. Where two would do, the function is left out.
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
