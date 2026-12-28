@@ -85,7 +85,7 @@ test "the command line is claimed only for commands, and old shortcut flags stil
     assert !api_claims(["openark://join/1.2.3.4:27015"])
     assert api_app_argv(["--game", "ase", "--stream-url", "u", "--page", "mods"]).len() == 2u64
     let shot = api_app_argv(["--screenshot", "a.png", "--screenshot-tab", "servers"])
-    assert shot.len() == 2u64 && shot[0u64] == "--screenshot-servers" && shot[1u64] == "a.png"
+    assert shot == ["--screenshot", "a.png", "--screenshot-tab", "servers"]
     assert api_match_words(["game", "state"]) is .Some(m) && m.0 == "game state" && m.1 == 2u64
     assert api_match_words(["diagnostics"]) is .Some(m) && m.0 == "diagnostics status"
     assert api_match_words(["game"]).is_none()

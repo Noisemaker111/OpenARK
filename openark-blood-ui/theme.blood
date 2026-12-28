@@ -1,30 +1,50 @@
 namespace openark_ui
 
-/// Display font slots registered via DirectWrite on startup (falls back to system bold/semibold if unavailable).
-pub const FACE_DISPLAY: u8 = ui.FACE_USER
-pub const FACE_DISPLAY_SEMI: u8 = 17u8
+/// Titles: the system face, semibold.
+pub const FACE_DISPLAY: u8 = ui.FACE_SEMIBOLD
+pub const FACE_DISPLAY_SEMI: u8 = ui.FACE_SEMIBOLD
 
-pub fn c_bg() -> ui.Color { ui.Color.from_rgb(0x0B0F12u32, 1.0) }
-pub fn c_bar() -> ui.Color { ui.Color.from_rgb(0x0A0D10u32, 1.0) }
-pub fn c_panel() -> ui.Color { ui.Color.from_rgb(0x11171Bu32, 1.0) }
-pub fn c_panel_hover() -> ui.Color { ui.Color.from_rgb(0x161E24u32, 1.0) }
-pub fn c_raised() -> ui.Color { ui.Color.from_rgb(0x1A2328u32, 1.0) }
-pub fn c_raised_hover() -> ui.Color { ui.Color.from_rgb(0x222E35u32, 1.0) }
-pub fn c_line() -> ui.Color { ui.Color.from_rgb(0x242F36u32, 1.0) }
-pub fn c_line_bright() -> ui.Color { ui.Color.from_rgb(0x3A4A54u32, 1.0) }
-pub fn c_ink() -> ui.Color { ui.Color.from_rgb(0xEEF2F3u32, 1.0) }
-pub fn c_ink2() -> ui.Color { ui.Color.from_rgb(0xB3C0C5u32, 1.0) }
-pub fn c_ink3() -> ui.Color { ui.Color.from_rgb(0x7A8A92u32, 1.0) }
-pub fn c_amber() -> ui.Color { ui.Color.from_rgb(0xEAA23Au32, 1.0) }
-pub fn c_amber_hover() -> ui.Color { ui.Color.from_rgb(0xF5B552u32, 1.0) }
-pub fn c_amber_press() -> ui.Color { ui.Color.from_rgb(0xD48C28u32, 1.0) }
-pub fn c_amber_dim() -> ui.Color { ui.Color.from_rgb(0xEAA23Au32, 0.16) }
-pub fn c_amber_ink() -> ui.Color { ui.Color.from_rgb(0x181004u32, 1.0) }
-pub fn c_cyan() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 1.0) }
-pub fn c_cyan_dim() -> ui.Color { ui.Color.from_rgb(0x74D6E6u32, 0.14) }
-pub fn c_good() -> ui.Color { ui.Color.from_rgb(0x76D982u32, 1.0) }
-pub fn c_warn() -> ui.Color { ui.Color.from_rgb(0xEBB94Cu32, 1.0) }
-pub fn c_bad() -> ui.Color { ui.Color.from_rgb(0xF07163u32, 1.0) }
+// Anomaly's dark palette: a near-black window, one raised page, neutral layers on it. Colour means
+// something is good, needs attention or is broken; a selected thing is a lighter layer.
+/// The window behind the page, and the sidebar on it.
+pub fn c_bar() -> ui.Color { ui.Color.from_rgb(0x080808u32, 1.0) }
+/// The page.
+pub fn c_bg() -> ui.Color { ui.Color.from_rgb(0x161616u32, 1.0) }
+/// A card or a field on the page.
+pub fn c_panel() -> ui.Color { ui.Color.from_rgb(0x1E1E20u32, 1.0) }
+pub fn c_panel_hover() -> ui.Color { ui.Color.from_rgb(0x242424u32, 1.0) }
+/// The selected row or tab.
+pub fn c_raised() -> ui.Color { ui.Color.from_rgb(0x2A2A2Cu32, 1.0) }
+pub fn c_raised_hover() -> ui.Color { ui.Color.from_rgb(0x303033u32, 1.0) }
+/// White at `a` over the page, as a design tool shows it. The GPU blends light, not screen values, so
+/// the plain number would come out several times too bright on a dark page.
+pub fn c_veil(a: f32) -> ui.Color {
+    let page: f32 = 0.0865
+    ui.Color.from_rgb(0xFFFFFFu32, (as_light(page + (1.0 - page) * a) - as_light(page)) / (1.0 - as_light(page)))
+}
+priv fn as_light(screen: f32) -> f32 { std.f32.pow((screen + 0.055) / 1.055, 2.4) }
+pub fn c_line() -> ui.Color { c_veil(0.08) }
+pub fn c_line_bright() -> ui.Color { c_veil(0.16) }
+pub fn c_hover() -> ui.Color { c_veil(0.06) }
+pub fn c_press() -> ui.Color { c_veil(0.10) }
+pub fn c_scrim() -> ui.Color { ui.Color.from_rgb(0x000000u32, 0.60) }
+pub fn c_ink() -> ui.Color { ui.Color.from_rgb(0xFAFAFAu32, 1.0) }
+pub fn c_ink2() -> ui.Color { ui.Color.from_rgb(0xAEAEAEu32, 1.0) }
+pub fn c_ink3() -> ui.Color { ui.Color.from_rgb(0x808080u32, 1.0) }
+/// The one button a view is for.
+pub fn c_action() -> ui.Color { ui.Color.from_rgb(0xE4E4E7u32, 1.0) }
+pub fn c_action_hover() -> ui.Color { ui.Color.from_rgb(0xF4F4F5u32, 1.0) }
+pub fn c_action_press() -> ui.Color { ui.Color.from_rgb(0xD0D0D4u32, 1.0) }
+pub fn c_action_ink() -> ui.Color { ui.Color.from_rgb(0x111111u32, 1.0) }
+pub fn c_amber() -> ui.Color { c_ink() }
+pub fn c_amber_dim() -> ui.Color { c_raised() }
+pub fn c_amber_ink() -> ui.Color { c_action_ink() }
+/// Focus, and links.
+pub fn c_cyan() -> ui.Color { ui.Color.from_rgb(0x8FB9F7u32, 1.0) }
+pub fn c_cyan_dim() -> ui.Color { ui.Color.from_rgb(0x8FB9F7u32, 0.14) }
+pub fn c_good() -> ui.Color { ui.Color.from_rgb(0x8DE8B8u32, 1.0) }
+pub fn c_warn() -> ui.Color { ui.Color.from_rgb(0xFCBE54u32, 1.0) }
+pub fn c_bad() -> ui.Color { ui.Color.from_rgb(0xFC9382u32, 1.0) }
 
 /// Ping quality bucket: `0` = green (`< 80 ms`), `1` = amber (`80–160 ms`), `2` = red (`> 160 ms`).
 pub fn ping_bucket(ms: u64) -> u8 {

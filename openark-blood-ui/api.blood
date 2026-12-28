@@ -614,9 +614,10 @@ pub fn api_app_argv(args: Vec<str>) -> Vec<str> {
         i += 1u64
     }
     if shot is .Some(path) {
-        let flag = if tab == "servers" || tab == "password" { "--screenshot-servers" } else if tab == "mods" || tab == "mod-details" { "--screenshot-mods" } else { "--screenshot-play" }
-        out.push(flag.clone())
+        out.push("--screenshot")
         out.push(path)
+        out.push("--screenshot-tab")
+        out.push(if tab.is_empty() { "play" } else { tab })
     }
     out
 }

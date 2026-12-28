@@ -3,12 +3,6 @@
 The Blood app (`openark-blood-ui/`) replaces `OpenARK.exe` v0.1.20 once every row here is closed. Publishing is Jon's call and is not on the list.
 The list comes from reading `git show v0.1.20:installer/src/` against trunk. Remove a row in the pull request that closes it.
 
-## Missing from the old app
-
-| Gap | What the player loses |
-|---|---|
-| Join while ARK is already running | The old app sent the join into the running game. |
-
 ## Mod Studio
 
 | Gap | Needs |

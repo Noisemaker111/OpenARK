@@ -51,7 +51,8 @@ pub fn read_sync_info(env: FixEnv, ark_dir: Option<str>) -> SyncInfo needs { std
 /// The sync line under the hero's buttons, with a button when the files need one.
 pub fn draw_sync_strip(s: AppState, mut v: ui.View<Msg>) {
     let .Some(info) = s.sync else { return }
-    let (pill, explanation, button) = sync_words(info)
+    let (pill, _, button) = sync_words(info)
+    if button.is_empty() { return }
     let col = match info.state {
         .Synced => c_good()
         .Behind => c_warn()
@@ -59,11 +60,8 @@ pub fn draw_sync_strip(s: AppState, mut v: ui.View<Msg>) {
         .NotInstalled => c_ink3()
     }
     v.row("sync_strip", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-        draw_mod_status_pill(mut v, "sync_pill", pill, col)
-        v.text("sync_why", trunc_label(explanation, 64u64), st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink2()))
-        if !button.is_empty() {
-            draw_small_btn(mut v, "sync_go", button, true, false, if info.state == .NeedsRepair { .InstallOrRepairPatch } else { .SyncGameFiles })
-        }
+        v.text("sync_pill", pill, st_body(mut v, 13.0, ui.FACE_REGULAR, col))
+        draw_btn(mut v, "sync_go", button, .Neutral, .None, if info.state == .NeedsRepair { .InstallOrRepairPatch } else { .SyncGameFiles })
     }
 }
 

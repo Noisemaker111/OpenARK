@@ -209,3 +209,12 @@ test "a crash puts up v0.1.20's message box; a normal or outside end does not" {
     assert crash_box_for(0u32, trap, true).is_none()
     assert crash_box_for(1u32, "", false).is_none()
 }
+
+test "with ARK open, Play sends the join into it" {
+    let line = running_join_line(row(3u64), "secret", "j-1")
+    for part in ["\"op\":\"join\"", "\"address\":\"203.0.113.13:7777\"", "\"query_port\":27015", "\"password\":\"secret\"", "\"join_id\":\"j-1\"", "\"timeout_ms\":0"] { assert line.contains(part) }
+    assert !running_join_line(row(3u64), "", "j-1").contains("secret")
+    assert running_join_answer(.Ok("{}"), "Island").is_ok() && running_join_answer(.Err("join timed out"), "Island").is_ok()
+    assert running_join_answer(.Err("No answer from ARK within 10s."), "Island") is .Err(why) && why.contains("main menu")
+    assert running_join_answer(.Err("wrong password"), "Island") is .Err(said) && said == "wrong password"
+}

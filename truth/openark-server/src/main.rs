@@ -3,8 +3,6 @@
 //! A pack is `world/` (the save a session started from, or the `worlds/<w>/` its `world.txt` names) and
 //! `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
-#[cfg(target_env = "musl")]
-mod alloc;
 mod fakes;
 mod features;
 mod hungry;
@@ -15,10 +13,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
-
-#[cfg(target_env = "musl")]
-#[global_allocator]
-static MEMORY: alloc::PerThread = alloc::PerThread;
 
 const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>] [--only <recording>,...]
 openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock against itself must match everything, and no fake server may
@@ -80,7 +74,7 @@ fn run(args: &[String]) -> Res<()> {
         if let Some((want, hash)) = hash
             && hash.join().map_err(|_| "hashing crashed")?? != want
         {
-            return Err(format!("REFUSED: the game files in {content} are not the ones the recorder signed"));
+            return Err(format!("REFUSED: the game files in {content} are not the ones the pack names"));
         }
         sessions
     })?;
@@ -239,7 +233,26 @@ fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
     Ok(pack.join("worlds").join(read(&named)?.trim()))
 }
 
-/// Every recorded session at once, with one server for each world they started from.
+/// What a server needs with its world loaded, KiB, and what the scorer needs beside them all. A session in play needs up to as much as a
+/// server again: one that comes back after a restart starts its own.
+const SERVER_KIB: u64 = 1_400_000;
+const SCORER_KIB: u64 = 2_200_000;
+/// A server keeps some of the memory of every session it has played. Where there is room for one world only, each server plays this many
+/// and the next one starts empty, which takes it 7 s.
+const FEW: usize = 6;
+
+/// How many worlds' servers, and how many sessions in all, this machine has the cores and the memory for. Always one of each: a small
+/// machine is better slow than out of memory.
+fn at_once(worlds: usize) -> (usize, usize) {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| m.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok()));
+    let Some(kib) = free else { return (worlds, cores) };
+    let servers = (kib.saturating_sub(SCORER_KIB) / SERVER_KIB) as usize;
+    let open = (servers / 2).clamp(1, worlds);
+    (open, servers.saturating_sub(open).clamp(1, cores))
+}
+
+/// Every recorded session, with one server for each world they started from: at once where there is memory for all of them.
 fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
     let mut worlds = std::collections::BTreeMap::<PathBuf, Vec<String>>::new();
     // A session that carries on is played after the one before it, asked for or not.
@@ -247,8 +260,24 @@ fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<S
     for n in firsts {
         worlds.entry(world_of(pack, &n)?).or_default().push(n);
     }
+    let (open, sessions) = at_once(worlds.len());
+    let worlds: Vec<(&PathBuf, Vec<String>)> = worlds.iter().flat_map(|(world, names)| {
+        // Dealt out like cards, so two takes that both have their server start again are not on one.
+        let parts = if open == 1 { names.len().div_ceil(FEW) } else { 1 };
+        (0..parts).map(move |k| (world, names.iter().skip(k).step_by(parts).cloned().collect()))
+    }).collect();
+    SESSIONS.store(sessions, std::sync::atomic::Ordering::Relaxed);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let some = || -> Res<Vec<Session>> {
+        let mut played = Vec::new();
+        loop {
+            let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some((world, names)) = worlds.get(k) else { return Ok(played) };
+            played.extend(play_in(pack, world, (k, 1), names, server, content)?);
+        }
+    };
     let mut all: Vec<Session> = std::thread::scope(|s| {
-        let runs: Vec<_> = worlds.iter().enumerate().map(|(k, (world, names))| s.spawn(move || play_in(pack, world, (k, 1), names, server, content))).collect();
+        let runs: Vec<_> = (0..open).map(|_| s.spawn(some)).collect();
         runs.into_iter().map(|r| r.join().map_err(|_| "a world crashed".to_string())?).collect::<Res<Vec<_>>>()
     })?.into_iter().flatten().collect();
     all.retain(|s| names.contains(&s.name));
@@ -268,22 +297,22 @@ fn serve(pack: &Path, work: &Path, sessions: usize, server: &str, content: &str)
     Ok(c)
 }
 
-/// Leave to play. As many sessions play at once as this machine has cores: more would be no sooner done, and each has a server's world to
-/// itself, which is half a gigabyte. The longest go first, so that none of them is what everything waits for at the end.
+/// Leave to play. As many sessions play at once as this machine has cores and memory for (`at_once`). The longest go first, so that none of them is what everything waits for at the end.
 struct Turn;
 
 /// How many are playing, and how long and which each of the waiting is.
 static TURNS: std::sync::Mutex<(usize, std::collections::BTreeSet<(u64, String)>)> = std::sync::Mutex::new((0, std::collections::BTreeSet::new()));
+static SESSIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
 static TURN_OVER: std::sync::Condvar = std::sync::Condvar::new();
 
 impl Turn {
     fn wait(long: u64, name: &str) -> Turn {
-        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let at_once = SESSIONS.load(std::sync::atomic::Ordering::Relaxed);
         let me = (long, name.to_string());
         let mut turns = TURNS.lock().expect("no session panics while it waits");
         turns.1.insert(me.clone());
         TURN_OVER.notify_all();
-        while turns.0 >= cores || turns.1.last() != Some(&me) { turns = TURN_OVER.wait(turns).expect("no session panics while it waits"); }
+        while turns.0 >= at_once || turns.1.last() != Some(&me) { turns = TURN_OVER.wait(turns).expect("no session panics while it waits"); }
         turns.1.remove(&me);
         turns.0 += 1;
         TURN_OVER.notify_all();
@@ -529,10 +558,10 @@ fn show(from: &str, layout: Option<&String>) -> Res<()> {
     Ok(())
 }
 
-/// Every message, one a line.
+/// Every message in full, one a line.
 fn listing(events: &[WireEvent]) -> String {
     let first = events.first().map_or(0, |e| e.t_ms);
-    let list = |v: &[(String, WireValue)]| v.iter().map(|(k, v)| format!("{k}={}", v.display_short())).collect::<Vec<_>>().join(" ");
+    let list = |v: &[(String, WireValue)]| v.iter().map(|(k, v)| format!("{k}={}", features::whole(v))).collect::<Vec<_>>().join(" ");
     let mut out = String::new();
     for e in events {
         let class = e.class.as_deref().or(e.actor.as_deref()).unwrap_or("-");

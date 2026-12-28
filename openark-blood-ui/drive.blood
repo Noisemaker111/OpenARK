@@ -128,6 +128,10 @@ pub fn find_control(nodes: Vec<DriveNode>, target: str) -> Result<u64, str> {
 pub fn drive_key(name: str) -> Option<ui.KeyIn> {
     let k = ascii_lower(name)
     if k == "enter" { return .Some(ui.KeyIn.Enter) }
+    if k == "home" { return .Some(ui.KeyIn.Home) }
+    if k == "end" { return .Some(ui.KeyIn.End) }
+    if k == "pageup" { return .Some(ui.KeyIn.PageUp) }
+    if k == "pagedown" { return .Some(ui.KeyIn.PageDown) }
     if k == "escape" || k == "esc" { return .Some(ui.KeyIn.Escape) }
     if k == "backspace" { return .Some(ui.KeyIn.Backspace) }
     if k == "tab" { return .Some(ui.KeyIn.Tab) }
@@ -254,10 +258,10 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
 
+/// Lays the window out as it would show, without painting it: a step reads the controls, never the picture.
 pub fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
-    let kind = scene.step_host_with(s, mut sh, draw_app)
-    let _ = sh.present_offscreen(mut scene, kind, false)
+    let _ = scene.step_host_with_deferred(s, mut sh, draw_app)
 }
 
 /// Executes one semantic `--drive` action (`click:...`, `key:...`, `type:...`) on a headless scene.
@@ -351,8 +355,6 @@ pub fn run_drive_cli(args: Vec<str>) -> u8
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
-    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
-    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
     let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     scene.prefer(.Instant)
     draw_headless(mut state, mut scene, mut sh)
@@ -407,8 +409,6 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert sh.is_open()
         defer sh.close()
-        let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
-        let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
         let state = AppState {
             page: .Play
@@ -432,14 +432,14 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         draw_headless(mut state, mut scene, mut sh)
 
         // 2. Navigate to Servers, filter PvE, open + Add Server modal, add custom IP
-        assert drive_step(mut state, mut scene, mut sh, "click:SERVERS").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Servers").is_ok()
         assert state.page == .Servers
         assert drive_step(mut state, mut scene, mut sh, "click:PvE").is_ok()
         assert state.mode_filter == .Pve
-        assert drive_step(mut state, mut scene, mut sh, "click:+ Add Server").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Add server").is_ok()
         assert state.add_modal_open
         assert drive_step(mut state, mut scene, mut sh, "type:203.0.113.55:27015").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:Check & Save").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Add").is_ok()
         assert drive_effects(state).contains("add-server-probe")
 
         // 3. Deliver probed custom server + streamed live ping -> favorite it
@@ -461,16 +461,17 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         assert server_ping_text(state.servers[state.selected_server]) == "21 ms"
 
         // Favorite the selected custom server from the Play hero or Servers inspector
-        assert drive_step(mut state, mut scene, mut sh, "click:PLAY").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:☆").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Play").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Favorite").is_ok()
         assert state.is_favorite(state.selected_server)
         assert drive_effects(state).contains("save-user-servers")
 
         // 4. View Mods tab -> click Inspect Mod -> opens Mod Studio with mod selected
-        assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Mods").is_ok()
         assert state.page == .Mods
-        assert drive_step(mut state, mut scene, mut sh, "click:This server").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:Inspect Mod").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:On Custom Island PvE").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "key:enter").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Open in Mod Studio").is_ok()
         assert state.page == .Studio
         assert state.studio.selected_mod is .Some(mid) && mid == 731604991u64
 
@@ -526,7 +527,7 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         draw_headless(mut state, mut scene, mut sh)
         assert state.studio.last_validation is .Some(lv) && lv.ok && lv.valid_packages == 12u64
         assert drive_step(mut state, mut scene, mut sh, "click:+ Host").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:HOST SERVER").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Host a server").is_ok()
         assert state.page == .Host
         assert state.host_mods_input.contains("731604991")
         assert drive_effects(state).contains("save-hosts")
