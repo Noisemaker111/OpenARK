@@ -93,6 +93,11 @@ The dispatcher's guarded name initializer runs once outside each question. The e
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
+For a virtual call the asker reads the slot number from the instruction and checks the live object's
+table against the register and actual destination. It reads both single and overloaded method declarations
+from the CodeView field lists. Only a matching slot, class, method name and signature can resolve an
+ambiguous destination. A disagreement leaves the input unanswered.
+
 For a method called inside another method the asker also tracks the caller's receiver on the live stack.
 When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
 can identify the next method. This includes the allocator inside an array on the stack. Returning or reusing
