@@ -547,6 +547,26 @@ fn players_events() -> Vec<PlayersEvent> {
         ("BPDrawBuffStatusHUD", "APrimalBuff"), ("DrawBuffFloatingHUD", "APrimalBuff"), ("BlueprintDrawFloatingHUD", "APrimalDinoCharacter"),
         ("BPGetCrosshairColor", "APrimalBuff"), ("BPGetCrosshairColor", "APrimalDinoCharacter"), ("BPGetCrosshairColor", "AShooterWeapon"),
     ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    // Each of these callers asks 0x001d15d0, `return 1`, before it raises them.
+    // @derived ShooterGameServer.exe APrimalBuff_Companion::Tick (0x00443540), APrimalWeaponBow::HideArrow (0x00aaf910) and UnHideArrow (0x00aafe00), AShooterWeapon_Projectile::AnimNotifyCustomEvent (0x00fba300), AShooterWeapon_Instant::SpawnImpactEffects (0x00fa5d70), AShooterCharacter::ClientsSpawnHexagonVFX_Implementation, AMissionType::Tick for its client tick
+    for e in [
+        ("Tick_UpdateCompanionTransform", "APrimalBuff_Companion"), ("Tick_CompanionEvents", "APrimalBuff_Companion"), ("OnSpawnHexagons", "APrimalBuff_Companion"),
+        ("OnHideProjectile", "AShooterWeapon_Projectile"), ("OnUnHideProjectile", "AShooterWeapon_Projectile"), ("BPSpawnImpactEffects", "AShooterWeapon_Instant"),
+        ("BeginMovingDirectlyToActor", "AHexagonVFXActor"), ("HoverThenAttract", "AHexagonVFXActor"), ("OnThrottledClientTick", "AMissionType"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: UNRAISED.clone() }) }
+    // @derived ShooterGameServer.exe, every caller: UPrimalCharacterStatusComponent::DrawLocalPlayerHUD, APrimalDinoCharacter::DrawDinoFloatingHUD, AShooterHUD::DrawUIHUD, APrimalStructure::DrawHUD, APrimalStructurePlacer::DrawStructurePreviewHUD, AShooterWeapon::DrawHUD, AShooterWeapon_Projectile::DrawHUD
+    for e in [
+        ("HideBuffFromHUD", "APrimalBuff"), ("BPGetDinoNameColorOverride", "APrimalBuff"), ("BPForceDinoNameTargetingTeamOverride", "APrimalBuff"),
+        ("DrawBasicFloatingHUD", "AActor"), ("BPNewDoorInteractionDrawHUD", "APrimalCharacter"), ("BlueprintDrawPreviewHUD", "APrimalStructure"),
+        ("BPDrawHud", "AShooterWeapon"), ("BPOnScoped", "AShooterWeapon"), ("Listener_LockOn_Update", "AShooterWeapon_Projectile"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    // @derived ShooterGameServer.exe, every caller: AShooterPlayerController::OnUseItemSlot, OnReleaseItemSlot and OnUsePress (by AShooterCharacter::InterceptUseAction), APrimalCharacter::MoveRight; APrimalBuff::OnInputEvent (0x00440250) is called by scripts alone, and none names it
+    for e in [
+        ("BPOnInputEvent", "APrimalBuff"), ("BPInterceptUseAction", "APrimalBuff"), ("BP_OverrideMoveRightInput", "APrimalBuff"),
+        ("BPOverrideUseItemSlot", "APrimalCharacter"), ("BPOverrideReleaseItemSlot", "APrimalCharacter"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: PRESSED.clone() }) }
+    // @derived ShooterGameServer.exe, only caller: AShooterPlayerCameraManager::UpdateViewTarget, which a server never reaches (below)
+    for e in [("ForceDisableCameraOverrides", "AShooterWeapon"), ("BPConstrainAspectRatio", "AShooterWeapon")] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: LOOKED.clone() }) }
     // An item's words are asked for as its button in a list is drawn, and by the text that same drawing asks for (slot 0x2f0 of UPrimalItem's table).
     // @derived ShooterGameServer.pdb UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc (0x0026c55e) called by DrawWidget alone, UPrimalItem::GetMiscInfoString (0x007f31be)
     out.push(PlayersEvent { name: "BPGetCustomInventoryWidgetText", owner: "UPrimalItem", why: DRAWN.clone(), from: ["UDataListEntryButton_PrimalItem::DrawItemPart_AmmoFuelMisc", "UPrimalItem::GetMiscInfoString"] })
