@@ -1,0 +1,42 @@
+/// Native scalar inputs shared by cooked classes and the server's INI loader.
+namespace blood_ark_server
+
+/// Cooked and derived-class writes take precedence over the declaring constructor.
+/// @derived UE4.5 UObject::InitProperties and UStruct::SerializeTaggedProperties
+fn ClassSettings.scalar(s: ClassSettings, name: str) -> Option<Setting> {
+    if s.values.get_view(name) is .Some(value) { return .Some(value.to_owned()) }
+    let key = ascii_lower_str(name)
+    for i in 0..s.line.len() {
+        if declared_scalar(s.line[i], key) is .Some(row) { return .Some(row.2) }
+    }
+    .None
+}
+
+/// One scalar from the declaring class's own config section. Indexed names keep their
+/// array index. Options read separately from ServerSettings have their own readers.
+/// @derived ShooterGameServer.pdb UObject::LoadConfig, UBoolProperty::ImportText_Internal, UNumericProperty::ImportText_Internal
+pub fn ArkServer.config_scalar(srv: ArkServer, owner: str, name: str) -> Option<Setting> {
+    let key = ascii_lower_str(name)
+    let (file, section, initial) = declared_scalar(ascii_lower_str(owner), key) ?? return .None
+    if file != "Game" && file != "GameUserSettings" { return .None }
+    let at = "${ascii_lower_str(section)}\u{0000}$key"
+    let host = srv.bp_runtime.host
+    let raw = host.runtime_ini_overrides.lookup(at) ?? (if file == "Game" {
+        host.ini.game_ini.lookup(at) ?? srv.script_settings.game_ini.lookup(at) ?? return .Some(initial)
+    } else {
+        host.ini.user_settings.lookup(at) ?? srv.script_settings.user_settings.lookup(at) ?? return .Some(initial)
+    })
+    match initial {
+        .Flag { .. } => .Some(.Flag { v: blood_ark_bpvm.parse_ue_bool(raw) })
+        .Number { .. } => {
+            let number = (rcon_parse_f64(raw.trim()) ?? return .Some(initial)).to_f32()
+            if std.f32.is_finite(number) { .Some(.Number { v: number }) } else { .Some(initial) }
+        }
+        .Whole { .. } => {
+            let n = std.num.parse_i64(raw.trim()) catch { std.Malformed { .. } => return .Some(initial), std.Overflow { .. } => return .Some(initial) }
+            if n < -2147483648i64 || n > 2147483647i64 { return .Some(initial) }
+            .Some(.Whole { v: n.to_i32() })
+        }
+        _ => .None
+    }
+}
