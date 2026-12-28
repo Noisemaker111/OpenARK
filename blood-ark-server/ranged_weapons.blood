@@ -568,8 +568,8 @@ pub fn ArkServer.unload_weapon(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNet
     if srv.inventories[ai].equipped_item_id == .Some(id) { srv.send_clip(pi, 0u16, false) }
 }
 
-/// Dragging ammunition onto a weapon makes it the weapon's ammunition; loaded rounds return.
-/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0)
+/// Dragging ammunition onto a weapon makes it the weapon's ammunition.
+/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0), UPrimalItem::Used (0x00812d30)
 pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.inventories.len() || args.len() < 3u64 { return }
@@ -584,13 +584,17 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
     let .Some(old) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
     let loaded = srv.ranged.profiles[old].stats
     if loaded.ammo_kind == chosen { return }
-    srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: 0u16, ammo_kind: chosen }
+    let used = used_onto(srv.item_settings(chosen), true, .None)
+    if !used.is_choice { return }
+    // Rounds stay in it unless what is chosen asks for them out.
+    srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: if used.empties_clip { 0u16 } else { item.clip.rounds }, ammo_kind: chosen }
     // Ammunition with its own weapon class takes the slot an attachment was in.
     let special = if srv.ranged_profile(item.kind, chosen) is .Some(p) { srv.ranged.profiles[p].variant } else { false }
     if special && item.accessory != ITEM_NONE { srv.take_off_worn(pi, ai, item.id, false, true) }
-    if loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u16 {
+    if used.empties_clip && loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u16 {
         srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds.to_u32())
     }
+    if used.spent { srv.spend_dragged(pi, ai, srv.inventories[ai].items[ammo].id) }
     srv.worn_changed(pi, ai, item.id)
 }
 

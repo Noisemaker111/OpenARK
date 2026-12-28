@@ -62,8 +62,8 @@ pub struct CrateRules {
     pub max_level: i32
     pub lifetime_secs: f32
     pub descent_secs: f32
-    pub cull_squared: f32
-    pub always_relevant: bool
+    /// Who is told of it.
+    pub told: ToldRules
     pub wear: CrateWear
     pub loot: LootRules
 }
@@ -187,9 +187,7 @@ fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules>
         lifetime_secs: lifetime,
         // The matinee is over a few seconds before the crate counts as landed.
         descent_secs: if descends { chain_f32(chain, "SpawnInMatineeLength", 0i32, 0.0f32) } else { 0.0f32 },
-        cull_squared: chain_f32(chain, "NetCullDistanceSquared", 0i32, 225_000_000.0f32),
-        // The native class is always relevant; crates that appear in place cook it off.
-        always_relevant: chain_bool(chain, "bAlwaysRelevant", true),
+        told: read_told_rules(roots, package),
         wear: CrateWear { first, every, share, max_health: chain_f32(chain, "MaxHealth", 0i32, 100.0f32) },
         loot: LootRules {
             amount: 1.0f32, even: 1.0f32,
@@ -221,7 +219,7 @@ priv fn read_loot_item_rules(roots: ArkMapRoots, move package: str) -> Option<Cr
     if sets.is_empty() { return .None }
     .Some(CrateRules {
         package, min_level: 0i32, max_level: 0i32, lifetime_secs: 0.0f32, descent_secs: 0.0f32,
-        cull_squared: 0.0f32, always_relevant: false,
+        told: ToldRules { within_sq: 0.0f32 },
         wear: CrateWear { first: 0.0f32, every: 0.0f32, share: 0.0f32, max_health: 0.0f32 },
         loot: LootRules {
             amount: 1.0f32, even: 1.0f32,

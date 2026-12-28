@@ -109,6 +109,7 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     srv.item_guids.guids_by_kind.insert(kind, srv.guid_cache.register_static_path(class_path, Guid.zero()))
     srv.item_guids.loaded.push(LoadedItem { class_path, durability: stat_rule_of(s, ITEM_STAT_DURABILITY) })
     srv.item_guids.note_holding(kind, roots, package.clone())
+    srv.item_guids.kept.insert(kind, KeptItem.of(s))
     srv.note_class_data(roots, kind, package.clone())
     srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, package.clone()))
     srv.item_guids.cooked_stats.insert(kind, s.on("bUseItemStats"))
