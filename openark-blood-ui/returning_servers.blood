@@ -117,8 +117,17 @@ pub fn order_returning_servers(game_settings: str, move entries: Vec<SteamServer
     out
 }
 
+/// `(server_key with game port 0, unix seconds)` for every server Steam says was played.
+pub fn history_play_times(entries: Vec<SteamServerEntry>) -> Vec<(str, u64)> {
+    let out: Vec<(str, u64)> = []
+    for e in entries {
+        if e.last_played > 0u64 { out.push((server_key(e.server.host, 0u16, e.server.query_port), e.last_played)) }
+    }
+    out
+}
+
 /// Reads the signed-in Steam account's history (every account's when none is known) and ARK's settings.
-pub fn load_returning_servers(ark_dir: Option<str>, steam_root: Option<str>, steam_id64: Option<u64>) -> Vec<SavedServerConfig> needs { std.sys.Fs } {
+pub fn load_returning_servers(ark_dir: Option<str>, steam_root: Option<str>, steam_id64: Option<u64>, mut played: Vec<(str, u64)>) -> Vec<SavedServerConfig> needs { std.sys.Fs } {
     let settings = match ark_dir {
         .Some(dir) => fs_try_read_text("${dir}\\ShooterGame\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini") ?? ""
         .None => ""
@@ -141,6 +150,7 @@ pub fn load_returning_servers(ark_dir: Option<str>, steam_root: Option<str>, ste
             }
         }
     }
+    played = history_play_times(entries)
     order_returning_servers(settings, move entries)
 }
 

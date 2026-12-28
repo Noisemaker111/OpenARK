@@ -7,26 +7,8 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 
 | Gap | What the player loses |
 |---|---|
-| App crash message box; Tiny setup as a join stage | A crash is announced at the next start; a join shows nothing about Tiny setup. |
 | Commands, `mcp`, legacy flags | `join`, `servers`, `game *` and the rest are gone; `--game ase` exits without a window. |
-| Close-ARK guard on Install, Repair and Uninstall | Uninstall can fail on a locked DLL after removing some files. |
-| "Restart Steam once before launching" | Launch options written while Steam runs are not picked up. |
 | Join while ARK is already running | The old app sent the join into the running game. |
-| `-arkoffline` on an offline launch | Offline play does not start offline. |
-| "Updated to vX" after the self-restart | No confirmation that an update happened. |
-| Sync status on the home page (Synced, behind, needs repair) with a Sync button | Only Settings shows it. |
-| Ctrl+V in server search, Ctrl+A in the password box | Paste and select-all do nothing. |
-| List keys (arrows, PageUp/Down, Home/End, wheel, `/` and Tab to search), double-click to join | The server list is mouse and page buttons only. |
-| "Played <date>" on server rows | Rows only say "Recent". |
-| Blank password submit when server status is unknown | The prompt refuses it. |
-| Remove Tiny wording (size, Steam game and saves untouched), Tiny walkthrough end notes | The player is not told what stays. |
-| Steam library hero art background | Plain background. |
-
-## Fix in the new app
-
-| Gap | What the player sees |
-|---|---|
-| Esc on a main page quits without asking, and stops a server being hosted | A stray key closes everything. |
 
 ## Mod Studio
 

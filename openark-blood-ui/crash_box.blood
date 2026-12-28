@@ -1,0 +1,57 @@
+namespace openark_ui
+
+// The message box a crash leaves. A dying Blood process cannot show one itself (a trap ends it),
+// so the app starts a second copy of itself that only waits for it to end: if it ended on a trap or
+// a native fault, that copy says so at once. The next start still sends the report.
+
+priv const SYNCHRONIZE: u32 = 0x0010_0000u32
+priv const WAIT_FOREVER: u32 = 0xFFFF_FFFFu32
+/// MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND
+priv const CRASH_BOX_FLAGS: u32 = 0x0005_0010u32
+
+/// v0.1.20's words (`installer/src/app_crash.rs`).
+pub fn crash_box_text(message: str, diag_on: bool) -> str {
+    let sent = if diag_on { "This report is sent automatically (Send diagnostics is on)." } else { "Turn on Send diagnostics in Settings to send this report." }
+    "OpenARK hit a bug and has to close.\n\n${message}\n\nOpen OpenARK again to carry on. ${sent}"
+}
+
+/// What to tell the player about a process that ended with `code` and left `stderr`; `.None` when
+/// it closed normally or was only ended from outside.
+pub fn crash_box_for(code: u32, stderr: str, diag_on: bool) -> Option<str> {
+    if code == 0u32 { return .None }
+    if parse_crash_output(stderr) is .Some(crash) { return .Some(crash_box_text(crash.message, diag_on)) }
+    .None
+}
+
+/// Starts the copy that watches this process.
+pub fn start_crash_watch() needs { WinHostSys } {
+    let .Some(exe) = win_current_exe_path() else { return }
+    let args: Vec<str> = ["--crash-watch", "${WinHostSys.current_process_id()}"]
+    let _ = win_spawn_process(exe, format_windows_cmdline(exe, args), "", true)
+}
+
+/// `OpenARK.exe --crash-watch <pid>`.
+pub fn run_crash_watch(pid_text: str) -> u8 needs { std.sys.Fs, std.sys.Env, WinHostSys } {
+    let pid = try { std.num.parse_u64(pid_text)? } catch {
+        std.Malformed { .. } => return 2u8
+        std.Overflow { .. } => return 2u8
+    }
+    if pid == 0u64 || pid > 4294967295u64 { return 2u8 }
+    let handle = WinHostSys.open_process(SYNCHRONIZE | PROCESS_QUERY_LIMITED, 0i32, pid.to_u32())
+    if handle == 0u64 { return 1u8 }
+    let _ = WinHostSys.wait(handle, WAIT_FOREVER)
+    let code = WinU32 {}
+    let known = WinHostSys.exit_code(handle, mut code) != 0i32
+    let _ = WinHostSys.close_handle(handle)
+    if !known { return 1u8 }
+    let .Some(dir) = app_data_dir() else { return 0u8 }
+    let raw_path = "${dir}\\app-stderr.txt"
+    let len = std.num.min<u64>(file_len(raw_path), 65536u64)
+    let stderr = read_file_range(raw_path, 0u64, len).into_str_lossy()
+    if crash_box_for(code.value, stderr, load_diag_state(dir).enabled) is .Some(body) {
+        let text = win_wide_str(body)
+        let title = win_wide_str("OpenARK")
+        let _ = WinHostSys.message_box(0u64, text.view_of(), title.view_of(), CRASH_BOX_FLAGS)
+    }
+    0u8
+}

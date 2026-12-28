@@ -560,6 +560,22 @@ priv fn download_bundle_files(env: FixEnv) -> Result<ClientFiles, str> needs { s
 pub fn ensure_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -> Result<str, str>
     needs { std.sys.Fs, std.sys.Clock, WinHostSys }
 {
+    match check_launch_ready(env, ark_dir, steam_root) {
+        .Ok(ready) => .Ok(ready.note.clone())
+        .Err(e) => .Err(e)
+    }
+}
+
+pub struct LaunchReady {
+    /// What to tell the player, or "".
+    pub note: str
+    /// The release feed did not answer.
+    pub offline: bool
+}
+
+pub fn check_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -> Result<LaunchReady, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
     let win64 = match validate_ark_dir(ark_dir) {
         .Ok(w) => w
         .Err(e) => return .Err(e)
@@ -568,7 +584,7 @@ pub fn ensure_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -
     let held = local_client_files(env)
     let floor = std.num.max(highest, match held { .Some(h) => h.code, .None => 0u64 })
     // A dead feed never blocks a join: the files already held and the last payload seen decide.
-    let _ = refresh_payload(env, floor)
+    let offline = refresh_payload(env, floor).is_err()
     let files = local_client_files(env)
     let have_code = match files { .Some(f) => f.code, .None => 0u64 }
     let needed = std.num.max(have_code, load_update_state(env.state_path).last_payload)
@@ -579,7 +595,7 @@ pub fn ensure_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -
         .Some(f) => f.code != active || !wants_live(win64, f.code, f.sha256)
         .None => true
     }
-    if report.ok && recorded && active > 0u64 && active >= needed && same_bytes { return .Ok("") }
+    if report.ok && recorded && active > 0u64 && active >= needed && same_bytes { return .Ok(LaunchReady { note: "", offline }) }
 
     let has_loader = fs_try_read_text("${win64}\\d3d11.dll").is_some()
     let usable: Result<ClientFiles, str> = match move files {
@@ -598,16 +614,19 @@ pub fn ensure_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) -
             return .Err("Close ARK first: its OpenARK loader has to be replaced before you can join.")
         }
         return match stage_live(files, ark_dir) {
-            .Ok(_) => .Ok("Game fixes ${version_label(files.code)} sent to the running ARK.")
+            .Ok(_) => .Ok(LaunchReady { note: "Game fixes ${version_label(files.code)} sent to the running ARK.", offline })
             .Err(e) => .Err("Could not update the running ARK: ${e}")
         }
     }
-    if apply_client_files(ark_dir, steam_root, files) is .Err(e) { return .Err(e) }
+    let restart = match apply_client_files(ark_dir, steam_root, files) {
+        .Ok(done) => steam_restart_note(win_process_running("steam.exe"), done.vdfs_updated)
+        .Err(e) => return .Err(e)
+    }
     let after = verify_openark_patch(ark_dir)
     if !after.ok {
         return .Err("The OpenARK patch is damaged: ${std.text.join(after.issues, "; ")}")
     }
-    .Ok("OpenARK ${version_label(read_loader_versions(win64).1)} installed.")
+    .Ok(LaunchReady { note: "OpenARK ${version_label(read_loader_versions(win64).1)} installed.${restart}", offline })
 }
 
 /// Startup and the five-minute check: fetch a newer payload, swap it into a running ARK, or bring
@@ -625,6 +644,7 @@ pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> R
     }
     let label = version_label(files.code)
     let changed = 0u64
+    let restart = ""
     for dir in installs {
         let win64 = "${dir}\\ShooterGame\\Binaries\\Win64"
         if !wants_live(win64, files.code, files.sha256) { continue }
@@ -633,14 +653,17 @@ pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> R
         } else {
             if files.find("d3d11.dll").is_none() && fs_try_read_text("${win64}\\d3d11.dll").is_none() { continue }
             let copy = copy_client_files(files)
-            if apply_client_files(dir, steam_root, copy) is .Err(e) { return .Err(e) }
+            match apply_client_files(dir, steam_root, copy) {
+                .Ok(done) => { if done.vdfs_updated > 0u64 { restart = steam_restart_note(win_process_running("steam.exe"), done.vdfs_updated) } }
+                .Err(e) => return .Err(e)
+            }
         }
         changed += 1u64
     }
     if changed > 0u64 && env.ark_running {
         return .Ok(.Some("Game fixes ${label} sent to the running ARK; they apply within seconds."))
     }
-    if changed > 0u64 { return .Ok(.Some("Game fixes ${label} installed.")) }
+    if changed > 0u64 { return .Ok(.Some("Game fixes ${label} installed.${restart}")) }
     match fetched {
         .Ok(.Some(code)) => .Ok(.Some("Game fixes ${version_label(code)} downloaded."))
         _ => .Ok(.None)
@@ -658,11 +681,11 @@ priv fn copy_client_files(files: ClientFiles) -> ClientFiles {
 }
 
 /// The check every Steam join runs first (the app and `--join`).
-pub fn preflight_join(ark_dir: Option<str>, local_app_data: Option<str>) -> Result<str, str>
+pub fn preflight_join(ark_dir: Option<str>, local_app_data: Option<str>) -> Result<LaunchReady, str>
     needs { std.sys.Fs, std.sys.Clock, WinHostSys }
 {
     let .Some(dir) = ark_dir else { return .Err("Select your ARK folder, or turn on Tiny Install.") }
-    ensure_launch_ready(live_fix_env(local_app_data), dir, resolve_steam_root_live())
+    check_launch_ready(live_fix_env(local_app_data), dir, resolve_steam_root_live())
 }
 
 /// [`sync_fixes`] on this PC's installs.

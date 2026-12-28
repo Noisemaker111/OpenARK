@@ -64,8 +64,31 @@ pub struct PendingClipboardCopy {
     pub confirm_banner: str
 }
 
+/// A list key on the server list or the mod grid.
+@derive(Copy, Eq, Show)
+pub enum ListKey {
+    Up
+    Down
+    Left
+    Right
+    PageUp
+    PageDown
+    Home
+    End
+}
+
 @derive(Copy, Eq, Show)
 pub enum Msg {
+    ListKey(ListKey)
+    /// The wheel over a list; true scrolls towards the end.
+    ListWheel(bool)
+    /// A double-click on a server row.
+    JoinRow(u64)
+    /// Enter on the mod grid: opens the first mod shown, or closes the open one.
+    ModListEnter
+    SearchPaste
+    PasswordSelectAll
+    SyncGameFiles
     OpenPage(Page)
     SelectServer(u64)
     ToggleFavorite(u64)
@@ -478,7 +501,20 @@ pub struct AppState {
     pub only_recent: bool = false
     pub only_openark: bool = false
     pub map_filter: u64 = 0u64
-    pub server_page: u64 = 0u64
+    /// The first server row shown.
+    pub server_top: u64 = 0u64
+    pub search_paste_requested: bool = false
+    /// Ctrl+A in the password box: the next key replaces the whole password.
+    pub pw_selected: bool = false
+    /// Wall clock in unix ms, set by the window loop.
+    pub now_ms: u64 = 0u64
+    /// When a server was last played, unix seconds, by `server_key`.
+    pub played: Map<str, u64> = Map.new()
+    /// The game files on this PC against the newest the app holds.
+    pub sync: Option<SyncInfo> = .None
+    pub sync_wanted: bool = false
+    pub sync_requested: bool = false
+    pub hero: Option<ui.ImageId> = .None
 
     // Universal Mods Manager & Server Mod Sync Queue
     pub mod_tab: ModTab = .Workshop
@@ -795,6 +831,8 @@ pub fn apply_loaded_user_servers(mut s: AppState, move store: UserServersStore) 
     }
     for rec in store.recent_servers {
         let k = rec.key()
+        // Older builds stored a counter here; only a real time is a date.
+        if rec.joined_unix_ms > 1_000_000_000_000u64 { s.played.insert(k.clone(), rec.joined_unix_ms / 1000u64) }
         if !s.config.is_recent_key(k) && s.config.recent_servers.len() < 16u64 {
             s.config.recent_servers.push(k.clone())
         }
@@ -1721,7 +1759,10 @@ priv fn apply_a2s_reply_to_idx(mut s: AppState, idx: u64, move reply: Option<Liv
 /// Applies one asynchronous `BackendEvent` into `AppState` on the UI thread.
 pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
-        .SteamReady(det) => merge_steam_detection(mut s, move det)
+        .SteamReady(det) => {
+            merge_steam_detection(mut s, move det)
+            s.sync_wanted = true
+        }
         .WorkshopPageReady { generation, page, result } => s.workshop.apply_page(generation, page, move result)
         .WorkshopKnown(items) => s.workshop.remember(move items)
         .ModInstall(event) => apply_mod_install_event(mut s, move event)
@@ -1938,6 +1979,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             }
         }
         .PatchVerified(rep) => {
+            s.sync_wanted = true
             let msg = if rep.ok {
                 "Verified ${rep.checked_files} OpenARK files — all SHA-256 checksums match."
             } else if rep.issues.len() > 0u64 {
@@ -1958,14 +2000,18 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.status_kind = 10u64
         }
         .LaunchFailed { join_id, text } => fail_game_watch(mut s, join_id, text)
+        .SyncStatus(info) => { s.sync = .Some(move info) }
+        .HeroArt { .. } => {}
         .PatchUpdated { text, is_error, steam } => {
             merge_steam_detection(mut s, move steam)
+            s.sync_wanted = true
             s.uninstall_confirm_armed = false
             s.banner_text = move text
             s.banner_is_error = is_error
             s.status_kind = 10u64
         }
         .FolderSelected { path, steam } => {
+            s.sync_wanted = true
             s.config.custom_ark_dir = .Some(path.clone())
             s.config_dirty = true
             merge_steam_detection(mut s, move steam)
@@ -2053,15 +2099,16 @@ priv fn record_joined_server(mut s: AppState, idx: u64) {
     if idx >= s.servers.len() { return }
     let sv = s.servers[idx]
     let key = s.server_key_at(idx)
-    s.config.record_recent_key(key)
+    s.config.record_recent_key(key.clone())
     s.user_servers.record_recent(RecentServerEntry {
         host: sv.host.clone()
         game_port: sv.game_port
         query_port: sv.query_port
         name: sv.name.clone()
         map: sv.map.clone()
-        joined_unix_ms: s.join_count + 1u64
+        joined_unix_ms: if s.now_ms > 0u64 { s.now_ms } else { s.join_count + 1u64 }
     })
+    if s.now_ms > 0u64 { s.played.insert(key.clone(), s.now_ms / 1000u64) }
     s.config_dirty = true
     s.user_servers_dirty = true
 }
@@ -2148,6 +2195,98 @@ pub fn resume_pending_join(mut s: AppState) -> bool {
     s.page = .Play
     join_selected(mut s)
     true
+}
+
+/// Scrolls the server list by `rows`, keeping the window full.
+priv fn scroll_servers(mut s: AppState, down: bool, rows: u64) {
+    let total = s.filtered_sorted_server_indices().len()
+    let per_page = s.servers_per_page()
+    let last_top = if total > per_page { total - per_page } else { 0u64 }
+    let top = std.num.min<u64>(s.server_top, last_top)
+    s.server_top = if down { std.num.min<u64>(top + rows, last_top) } else if top > rows { top - rows } else { 0u64 }
+}
+
+/// Arrows, PageUp/Down and Home/End move the selected server; the list follows it.
+priv fn move_server_selection(mut s: AppState, key: ListKey) {
+    let rows = s.filtered_sorted_server_indices()
+    if rows.is_empty() { return }
+    let per_page = s.servers_per_page()
+    let last = rows.len() - 1u64
+    let at: Option<u64> = .None
+    for i in 0..rows.len() {
+        if rows[i] == s.selected_server { at = .Some(i) }
+    }
+    let cur = at ?? std.num.min<u64>(s.server_top, last)
+    let step = match key {
+        .Up => 1u64
+        .Down => 1u64
+        .Left => 5u64
+        .Right => 5u64
+        .PageUp => per_page
+        .PageDown => per_page
+        .Home => last
+        .End => last
+    }
+    let back = key == .Up || key == .Left || key == .PageUp || key == .Home
+    let moved = if back { if cur > step { cur - step } else { 0u64 } } else { std.num.min<u64>(cur + step, last) }
+    // With nothing of the list selected, an arrow first takes the top row.
+    let next = if at.is_none() && (key == .Up || key == .Down) { cur } else { moved }
+    let idx = rows[next]
+    s.selected_server = idx
+    s.user_selected_server = true
+    s.copied_invite_server = .None
+    s.config.last_selected_server = .Some(s.server_key_at(idx))
+    s.config_dirty = true
+    if !s.servers[idx].a2s_verified {
+        let sv = s.servers[idx]
+        s.pending_probe_server = .Some(ServerTarget { host: sv.host.clone(), game_port: sv.game_port, query_port: sv.query_port })
+    }
+    if next < s.server_top {
+        s.server_top = next
+    } else if next >= s.server_top + per_page {
+        s.server_top = next + 1u64 - per_page
+    }
+}
+
+/// The mod grid is paged: every list key and the wheel turn its pages.
+priv fn move_mod_page(mut s: AppState, key: ListKey) {
+    if s.workshop.detail.is_some() { return }
+    let total = s.mod_row_count()
+    let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / MODS_PER_PAGE }
+    let page = std.num.min<u64>(s.mod_page, max_page)
+    s.mod_page = match key {
+        .Up => if page > 0u64 { page - 1u64 } else { 0u64 }
+        .Left => if page > 0u64 { page - 1u64 } else { 0u64 }
+        .PageUp => if page > 0u64 { page - 1u64 } else { 0u64 }
+        .Down => std.num.min<u64>(page + 1u64, max_page)
+        .Right => std.num.min<u64>(page + 1u64, max_page)
+        .PageDown => std.num.min<u64>(page + 1u64, max_page)
+        .Home => 0u64
+        .End => max_page
+    }
+    if s.mod_tab == .Workshop && (s.mod_page + 2u64) * MODS_PER_PAGE >= total { s.workshop.load_more() }
+}
+
+/// "Played 2d ago" for a server this player has been on, "Recent" when the time is unknown.
+pub fn AppState.played_label(s: AppState, idx: u64) -> Option<str> {
+    if idx >= s.servers.len() { return .None }
+    let when = match s.played.lookup(s.server_key_at(idx)) {
+        .Some(t) => .Some(t)
+        .None => s.played.lookup(server_key(s.servers[idx].host, 0u16, s.servers[idx].query_port))
+    }
+    if when is .Some(t) {
+        let now = s.now_ms / 1000u64
+        if now > 0u64 && t > 0u64 && t <= now + 60u64 { return .Some("Played ${played_age(now, t)}") }
+    }
+    if s.is_recent_server(idx) { .Some("Recent") } else { .None }
+}
+
+pub fn played_age(now: u64, when: u64) -> str {
+    let t = if now > when { now - when } else { 0u64 }
+    if t < 60u64 { "just now" }
+    else if t < 3600u64 { "${t / 60u64}m ago" }
+    else if t < 86400u64 { "${t / 3600u64}h ago" }
+    else { "${t / 86400u64}d ago" }
 }
 
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -2286,6 +2425,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 if ch == 124u32 {
                     s.pw_error = "Server passwords cannot contain '|'."
                 } else {
+                    if std.mem.replace(mut s.pw_selected, false) { s.pw_input = "" }
                     s.pw_input = append_pw_scalar(s.pw_input, ch)
                     s.pw_error = ""
                 }
@@ -2293,7 +2433,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .PasswordBackspace => {
             if s.pw_modal_open {
-                s.pw_input = pop_last_byte(s.pw_input)
+                s.pw_input = if std.mem.replace(mut s.pw_selected, false) { "" } else { pop_last_byte(s.pw_input) }
                 s.pw_error = ""
             }
         }
@@ -2309,8 +2449,15 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .PasswordSubmit => {
             if s.pw_modal_open && s.servers.len() > 0u64 {
                 let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
-                if s.pw_input.is_empty() {
+                s.pw_selected = false
+                if s.pw_input.is_empty() && s.servers[idx].a2s_verified {
                     s.pw_error = "Enter the server password."
+                } else if s.pw_input.is_empty() {
+                    // The server has not answered, so it may need none: join without one.
+                    s.pending_password_save = .Some(PasswordSave { key: s.server_key_at(idx), password: "" })
+                    s.pw_modal_open = false
+                    s.pw_error = ""
+                    queue_join(mut s, idx, .None)
                 } else {
                     match validate_server_password(s.pw_input) {
                         .Err(e) => { s.pw_error = e }
@@ -2358,6 +2505,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .PasswordCancel => {
             s.pw_modal_open = false
+            s.pw_selected = false
             s.pw_input = ""
             s.pw_error = ""
             s.pw_reveal = false
@@ -2389,56 +2537,92 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .CloseFeature => { s.selected_feature = .None }
         .SetModeFilter(m) => {
             s.mode_filter = if s.mode_filter == m { .All } else { m }
-            s.server_page = 0u64
+            s.server_top = 0u64
         }
         .SetSortBy(sb) => {
             s.sort_by = sb
-            s.server_page = 0u64
+            s.server_top = 0u64
         }
-        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_page = 0u64 }
-        .ToggleHasPlayers => { s.only_has_players = !s.only_has_players; s.server_page = 0u64 }
-        .ToggleLowPingFilter => { s.only_low_ping = !s.only_low_ping; s.server_page = 0u64 }
+        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_top = 0u64 }
+        .ToggleHasPlayers => { s.only_has_players = !s.only_has_players; s.server_top = 0u64 }
+        .ToggleLowPingFilter => { s.only_low_ping = !s.only_low_ping; s.server_top = 0u64 }
         .ToggleFavFilter => {
             s.only_favorites = !s.only_favorites
             if s.only_favorites { s.only_recent = false }
-            s.server_page = 0u64
+            s.server_top = 0u64
         }
         .ToggleRecentFilter => {
             s.only_recent = !s.only_recent
             if s.only_recent { s.only_favorites = false }
-            s.server_page = 0u64
+            s.server_top = 0u64
         }
-        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark; s.server_page = 0u64 }
+        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark; s.server_top = 0u64 }
         .SetMapFilter(i) => {
-            if i < 8u64 { s.map_filter = i; s.server_page = 0u64 }
+            if i < 8u64 { s.map_filter = i; s.server_top = 0u64 }
         }
         .SearchFocus => { s.search_focused = true }
         .SearchBlur => { s.search_focused = false }
         .SearchChar(ch) => {
             if s.search_focused {
                 s.search_query = append_text_scalar(s.search_query, ch, 64u64)
-                s.server_page = 0u64
+                s.server_top = 0u64
             }
         }
         .SearchBackspace => {
             if s.search_focused {
                 s.search_query = pop_last_byte(s.search_query)
-                s.server_page = 0u64
+                s.server_top = 0u64
             }
         }
         .SearchClear => {
             s.search_query = ""
             s.search_focused = false
-            s.server_page = 0u64
+            s.server_top = 0u64
         }
         .ServerPagePrev => {
-            if s.server_page > 0u64 { s.server_page -= 1u64 }
+            let rows = s.servers_per_page()
+            scroll_servers(mut s, false, rows)
         }
         .ServerPageNext => {
-            let total = s.filtered_sorted_server_indices().len()
-            let per_page = s.servers_per_page()
-            let max_page = if total == 0u64 { 0u64 } else { (total - 1u64) / per_page }
-            if s.server_page < max_page { s.server_page += 1u64 }
+            let rows = s.servers_per_page()
+            scroll_servers(mut s, true, rows)
+        }
+        .ListWheel(down) => {
+            if s.page == .Servers { scroll_servers(mut s, down, 2u64) }
+            else if s.page == .Mods { move_mod_page(mut s, if down { .PageDown } else { .PageUp }) }
+        }
+        .ListKey(key) => {
+            if s.page == .Servers { move_server_selection(mut s, key) }
+            else if s.page == .Mods { move_mod_page(mut s, key) }
+        }
+        .JoinRow(i) => {
+            if i < s.servers.len() {
+                s.selected_server = i
+                s.user_selected_server = true
+                join_selected(mut s)
+            }
+        }
+        .ModListEnter => {
+            if s.workshop.detail.is_some() {
+                s.workshop.detail = .None
+            } else if s.shows_mod_browser() && !s.workshop.loading {
+                let rows = s.browser_rows()
+                if !rows.is_empty() {
+                    s.workshop.detail = .Some(rows[s.clamped_mod_page(rows.len()) * MODS_PER_PAGE].id)
+                }
+            }
+        }
+        .SearchPaste => {
+            if s.search_focused { s.search_paste_requested = true }
+        }
+        .PasswordSelectAll => {
+            if s.pw_modal_open { s.pw_selected = !s.pw_input.is_empty() }
+        }
+        .SyncGameFiles => {
+            s.sync_requested = true
+            s.banner_text = "Syncing game files…"
+            s.banner_is_error = false
+            s.status_kind = 10u64
         }
         .OpenAddServerModal => {
             s.add_modal_open = true
