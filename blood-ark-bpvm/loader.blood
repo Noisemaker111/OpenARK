@@ -795,7 +795,10 @@ priv struct DecodedField {
     super_struct: i32
     children: i32
     array_dim: i32
+    /// What a property holds: its struct, its class, its enum or an array's inner property.
+    holds: i32
     prop_flags: u64
+    /// A function's flags, or a class's.
     func_flags: u32
     script: RawScript
     func_map: Vec<(NameRef, i32)>
@@ -842,12 +845,14 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         let array_dim = pr_i32(mut r, data)?
         let prop_flags = pr_u64(mut r, data)?
         let _rep = pr_name(mut r, data)?
+        let holds = 0i32
         if layout == LAYOUT_PROP_BOOL {
             pr_skip(mut r, 2)?
         } else if layout == LAYOUT_PROP_OBJ {
-            pr_skip(mut r, 4)?
+            holds = pr_i32(mut r, data)?
         } else if layout == LAYOUT_PROP_CLASS {
-            pr_skip(mut r, 8)?
+            holds = pr_i32(mut r, data)?
+            pr_skip(mut r, 4)?
         }
         if r.pos != r.end {
             let rem = r.end - r.pos
@@ -855,7 +860,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
-            next, super_struct: 0i32, children: 0i32, array_dim, prop_flags, func_flags: 0u32,
+            next, super_struct: 0i32, children: 0i32, array_dim, holds, prop_flags, func_flags: 0u32,
             script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
         }
     }
@@ -872,7 +877,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
-            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags,
+            next, super_struct, children, array_dim: 1i32, holds: 0i32, prop_flags: 0u64, func_flags,
             script: move script, func_map: [], interfaces: [], default_object: 0i32,
         }
     }
@@ -886,7 +891,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
-            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            next, super_struct, children, array_dim: 1i32, holds: 0i32, prop_flags: 0u64, func_flags: 0u32,
             script: move script, func_map: [], interfaces: [], default_object: 0i32,
         }
     }
@@ -901,7 +906,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
             let fn_idx = pr_i32(mut r, data)?
             func_map.push((fn_nr, fn_idx))
         }
-        let _cflags = pr_u32(mut r, data)?
+        let class_flags = pr_u32(mut r, data)?
         let _within = pr_i32(mut r, data)?
         let _cfg = pr_name(mut r, data)?
         let _gen_by = pr_i32(mut r, data)?
@@ -923,7 +928,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
-            next, super_struct, children, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            next, super_struct, children, array_dim: 1i32, holds: 0i32, prop_flags: 0u64, func_flags: class_flags,
             script: move script, func_map: move func_map, interfaces: move interfaces, default_object,
         }
     }
@@ -942,12 +947,92 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
-            next, super_struct: 0i32, children: 0i32, array_dim: 1i32, prop_flags: 0u64, func_flags: 0u32,
+            next, super_struct: 0i32, children: 0i32, array_dim: 1i32, holds: 0i32, prop_flags: 0u64, func_flags: 0u32,
             script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
         }
     }
 
     fail lerr("unsupported field layout $layout")
+}
+
+/// One package's classes, functions and variables as the running game holds them, one tab-separated line each:
+/// `class path parent flags`, `variable owner name kind count flags holds`, `function path flags parent size bytes places`.
+/// A function's bytes are its script in memory. Where one names an object or a text the bytes are zero and `places`
+/// says what belongs there: `offset object path`, or `offset name number text`. Variables come in their owner's order.
+/// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
+pub fn package_in_memory(data: [u8]) -> Vec<str> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let out: Vec<str> = []
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let layout = export_layout(pkg, e)
+        if layout != LAYOUT_FUNCTION && layout != LAYOUT_CLASS && layout != LAYOUT_SCRIPT_STRUCT { continue }
+        let df = decode_field_export(pkg, data, e, layout)?
+        let path = pkg_full_path(pkg, i.to_i32() + 1i32)
+        let parent = pkg_full_path(pkg, df.super_struct)
+        if layout == LAYOUT_FUNCTION {
+            let bytes = std.bytes.Bytes.new()
+            let places: Vec<str> = []
+            for k in 0..df.script.exprs.len() { expr_in_memory(mut bytes, mut places, pkg, df.script.exprs[k]) }
+            if bytes.len() != df.script.memory_size.to_u64() { fail lerr("script of $path is ${bytes.len()} bytes in memory and should be ${df.script.memory_size}") }
+            let hex = std.bytes.Bytes.with_capacity(bytes.len() * 2)
+            let raw = bytes.view_of()
+            for k in 0..raw.len() {
+                hex.push_byte(std.enc.hex_digit_lower((raw[k] >> 4u8).to_u64()))
+                hex.push_byte(std.enc.hex_digit_lower((raw[k] & 15u8).to_u64()))
+            }
+            out.push("function\t$path\t${df.func_flags}\t$parent\t${bytes.len()}\t${std.text.from_utf8_lossy(hex.view_of())}\t${std.text.join(places, "|")}")
+        } else {
+            out.push("class\t$path\t$parent\t${df.func_flags}")
+        }
+        let next = df.children
+        while next > 0i32 && next.to_u64() <= pkg.exports.len() {
+            let c = pkg.exports[(next - 1i32).to_u64()]
+            let kind = export_layout(pkg, c)
+            let child = decode_field_export(pkg, data, c, kind)?
+            if kind == LAYOUT_PROP_NONE || kind == LAYOUT_PROP_BOOL || kind == LAYOUT_PROP_OBJ || kind == LAYOUT_PROP_CLASS {
+                out.push(variable_line(pkg, path, child))
+                // An array's inner property, which may be an array of nothing deeper.
+                if child.prop_class == "ArrayProperty" && child.holds > 0i32 {
+                    let inner = pkg.exports[(child.holds - 1i32).to_u64()]
+                    out.push(variable_line(pkg, "$path.${child.name}", decode_field_export(pkg, data, inner, export_layout(pkg, inner))?))
+                }
+            }
+            next = child.next
+        }
+    }
+    out
+}
+
+priv fn variable_line(pkg: ParsedPkg, owner: str, v: DecodedField) -> str {
+    "variable\t$owner\t${v.name}\t${v.prop_class}\t${v.array_dim}\t${v.prop_flags}\t${pkg_full_path(pkg, v.holds)}"
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0): objects are 8 bytes in memory and names 12
+priv fn expr_in_memory(mut out: std.bytes.Bytes, mut places: Vec<str>, pkg: ParsedPkg, ex: RawExpr) {
+    out.push_byte(ex.token)
+    for i in 0..ex.args.len() {
+        match ex.args[i] {
+            .U8(v) => { out.push_byte(v) }
+            .U16(v) => { out.push_u16_le(v) }
+            .U32(v) => { out.push_u32_le(v) }
+            .U64(v) => { out.push_u64_le(v) }
+            .Obj(v) => {
+                if v != 0i32 { places.push("${out.len()} object ${pkg_full_path(pkg, v)}") }
+                out.push_u64_le(0)
+            }
+            .Name(n) => {
+                places.push("${out.len()} name ${n.instance} ${pkg.names[n.index.to_u64()]}")
+                out.push_u64_le(0)
+                out.push_u32_le(0u32)
+            }
+            .CStr(bs) => { out.push_bytes(bs.view_of()) }
+            .WStr(us) => { for j in 0..us.len() { out.push_u16_le(us[j]) } }
+            .Words(ws) => { for j in 0..ws.len() { out.push_u32_le(ws[j]) } }
+            .Expr(sub) => { expr_in_memory(mut out, mut places, pkg, sub.view()) }
+            .Exprs(list) => { for j in 0..list.len() { expr_in_memory(mut out, mut places, pkg, list[j]) } }
+        }
+    }
 }
 
 /// A package's Blueprint bytecode with the names it refers to, for reading what a Blueprint does.

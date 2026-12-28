@@ -28,6 +28,20 @@ fn target_desire(allowed: bool, distance: f32) -> f32 {
     if allowed { 1.0f32 / (1.0f32 + distance) } else { -1.0f32 }
 }
 
+/// Whether a creature that looks `range` far notices someone `away` from it. A wild creature is noticed only within
+/// `wild_part` of that, and one that walks not more than `above` over it or `below` under it.
+/// ARK looks in a box and not a ball, and notices a survivor who crouches, lies or sleeps later:
+/// `bash tools/stock-answers.sh FindTarget` lists where ours differs.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) RangeTargetWildDinosMultiplier, WildAboveDeltaZTargetingRange, WildBelowDeltaZTargetingRange
+@budget(max_heap_allocs: 0)
+fn notices(range: f32, wild_part: f32, above: f32, below: f32, is_wild: bool, walks: bool, away: Vec3) -> bool {
+    let d2 = away.x * away.x + away.y * away.y + away.z * away.z
+    if d2 >= range * range { return false }
+    if !is_wild { return true }
+    let reach = range * wild_part
+    d2 <= reach * reach && !(walks && (away.z > above || 0.0f32 - away.z > below))
+}
+
 /// A sleeping creature's parts are out of the world, so no search finds it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
@@ -82,13 +96,8 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                     let dy = actors.py[j] - actors.py[i]
                     let dz = actors.pz[j] - actors.pz[i]
                     let d2 = dx * dx + dy * dy + dz * dz
-                    if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
-                        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
-                        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
-                        let rise = actors.pz[j] - actors.pz[i]
-                        if d2 > reach * reach { continue }
-                        if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
-                    }
+                    let is_wild = actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked
+                    if !notices(gp.aggro_range[i], gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, actors.mode[j] == MODE_WALKING, Vec3.new(dx, dy, dz)) { continue }
                     let desire = target_desire(valid_prey, std.f32.sqrt(d2))
                     if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
                         best_desire = desire

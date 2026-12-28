@@ -108,11 +108,26 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         // Its own kind it never attacks; the teams say the rest.
         return .Some([target_desire(n[3] != 0.0f32 && q.inputs[0] != "itself", n[4])])
     }
+    if function == "APrimalDinoAIController::FindTarget" {
+        // Whoever it notices and wants most, by ARK's own number for how much.
+        let chosen = 0.0f32
+        let most = -1.0f32
+        for k in 0..2u64 {
+            let at = 13u64 + 5u64 * k
+            let who = q.inputs[at]
+            let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
+            if who == "nobody" || n[at + 4u64] <= most { continue }
+            if !notices(n[0], n[1], n[2], n[3], is_wild, true, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
+            most = n[at + 4u64]
+            chosen = k.to_f32() + 1.0f32
+        }
+        return .Some([chosen])
+    }
     .None
 }
 
 /// Whether a column is a word or a whole number and not one of ARK's floats.
-priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" }
+priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }

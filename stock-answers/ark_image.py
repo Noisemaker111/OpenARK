@@ -26,12 +26,19 @@ HEAP, HEAP_SIZE = 0x20000000, 0x8000000
 STACK, STACK_SIZE = 0x7F0000000, 0x200000
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
+MOVED = 0x7C0000000
 INT_ARGS = (X.UC_X86_REG_RCX, X.UC_X86_REG_RDX, X.UC_X86_REG_R8, X.UC_X86_REG_R9)
 XMM = [getattr(X, f"UC_X86_REG_XMM{i}") for i in range(16)]
 
 
 # Globals that are zero until something this program does not run sets them, each with why zero is a server's answer.
 STARTS_ZERO = {
+    "GFullStackTrace": "nothing in the program ever sets it",
+    "GShouldOverrideProgressBarPercent": "a loading screen's",
+    "GAllowActorScriptExecutionInEditor": "the editor's",
+    "GScriptStack": "how deep the interpreter is in itself",
+    "GNativeDuplicate": "the interpreter's count of its own steps listed twice",
+    "GCastDuplicate": "the interpreter's count of its own casts listed twice",
     "GUseTameEffectivenessClamp": "a server option, off unless the command line turns it on",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
@@ -65,30 +72,38 @@ def read_symbols():
     return [(s["rva"], s["size"], s["kind"], s["name"], s["mangled"]) for s in json.loads(out)]
 
 
+def read_type_names():
+    every = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb"))], capture_output=True, text=True, check=True).stdout
+    return set(re.findall(r"^(?:class|struct|union|enum) (.+?)  // size", every, re.M))
+
+
 class Layouts:
-    """Field offsets of any type, from the symbol file."""
+    """Field offsets of any type, from the symbol file. What was looked up is kept on disk."""
 
     def __init__(self):
-        self.path = None
-        self.types = {}
         stamp = PROGRAM.stat()
         self.path = KEEP / f"layouts-{stamp.st_size}-{int(stamp.st_mtime)}.pickle"
-        if self.path.exists():
-            self.types = pickle.loads(self.path.read_bytes())
+        self.types = pickle.loads(self.path.read_bytes()) if self.path.exists() else {}
         self.fresh = False
+        self.names = cached("type-names", read_type_names)
+
+    def _read(self, name):
+        """All types of a name. Asking takes over half a second, so one that is nowhere is not asked for."""
+        self.fresh = True
+        if name not in self.names:
+            return []
+        got = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb")), name, "--json"], capture_output=True, text=True, check=True)
+        return [t for t in json.loads(got.stdout) if t["name"] == name]
 
     def of(self, name):
         if name not in self.types:
-            got = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb")), name, "--json"], capture_output=True, text=True)
-            found = [t for t in json.loads(got.stdout or "[]") if t["name"] == name and t["size"]]
+            found = [t for t in self._read(name) if t["size"] and t["kind"] != "enum"]
             fields = {}
             for f in found[0]["fields"] if found else ():
                 if f["kind"] == "member":
                     fields.setdefault(f["name"], (f["offset"], f["size"], f["bit"], f["bits"], f["decl"]))
             bases = [(f["offset"], f["name"]) for f in found[0]["fields"] if f["kind"] == "base"] if found else []
-            # That it is not there is kept too: asking takes over half a second.
             self.types[name] = (found[0]["size"], fields, bases) if found else None
-            self.fresh = True
         if self.types[name] is None:
             raise Unanswered(f"the symbol file has no layout for {name}")
         return self.types[name]
@@ -96,10 +111,8 @@ class Layouts:
     def enum(self, name):
         key = "enum " + name
         if key not in self.types:
-            got = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb")), name, "--json"], capture_output=True, text=True)
-            found = [t for t in json.loads(got.stdout or "[]") if t["name"] == name and t["kind"] == "enum"]
+            found = [t for t in self._read(name) if t["kind"] == "enum"]
             self.types[key] = {v["name"]: v["value"] for v in found[0]["values"]} if found else {}
-            self.fresh = True
         return self.types[key]
 
     def known(self, name):
@@ -180,6 +193,8 @@ class Ark:
         uc.mem_map(STACK, STACK_SIZE)
         uc.mem_map(TRAPS, TRAPS_SIZE)
         uc.mem_map(THREAD, 0x4000)
+        uc.mem_map(MOVED, 0x1000)
+        self.moved = []
         uc.mem_write(TRAPS, b"\xc3" * TRAPS_SIZE)
         # gs: the thread block, whose +0x58 lists each module's thread-local memory.
         uc.reg_write(X.UC_X86_REG_GS_BASE, THREAD)
@@ -187,7 +202,7 @@ class Ark:
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
         self.journal, self.rolls = None, []
-        self.handlers = {}
+        self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
         self.calls = 0
@@ -198,7 +213,7 @@ class Ark:
         self.set_globals = bytearray(self.unset_to - self.unset_from)
         self.top = HEAP + 0x1000
         self.filled = bytearray(HEAP_SIZE)
-        self.objects, self.lasting = [], []
+        self.objects, self.lasting, self.lasting_kinds = [], [], {}
         self.kept = HEAP + HEAP_SIZE
         self.registered = 0
         uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
@@ -210,6 +225,7 @@ class Ark:
         self.initialisers = cached("initialisers", self._initialisers)
         self.initialised = set()
         self.class_pointers = cached("class-pointers-by-owner", self._class_pointers)
+        self.class_flags = cached("class-flags-and-casts", self._class_flags)
         self.class_kept_at = {BASE + rva: kind for kind, places in self.class_pointers.items() for rva in places}
         for places in self.class_pointers.values():
             for rva in places:
@@ -318,6 +334,37 @@ class Ark:
                 at = code.find(op, at + 1)
         return {kind: {max(set(at), key=at.count)} for kind, at in found.items()}
 
+    def _class_flags(self):
+        """Each C++ class's `EClassFlags` and `EClassCastFlags`: the numbers its `GetPrivateStaticClassBody` hands to the
+        constructor of `UClass`. A number that comes from a function is what that function returns."""
+        import capstone
+        cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        made = {hex(BASE + rva) for rva, *_ in self.by_name["UClass::UClass"]}
+        found = {}
+        for name, places in self.by_name.items():
+            if not name.startswith("GetPrivateStaticClassBody<"):
+                continue
+            # What each register and stack place holds: a number, or the function that returned it.
+            held = {}
+            for op in cs.disasm(self.read(BASE + places[0][0], places[0][1]), BASE + places[0][0]):
+                to, _, value = re.sub(r"\be(\w\w)\b", r"r\1", re.sub(r"[dq]word ptr |(?<=\d)d\b", "", op.op_str)).partition(", ")
+                if op.mnemonic == "call":
+                    if to in made:
+                        break
+                    held = {k: v for k, v in held.items() if k[0] == "[" or k in ("rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15")}
+                    held["rax"] = int(to, 16) if to.startswith("0x") else None
+                elif op.mnemonic == "mov":
+                    held[to] = int(value, 0) if value[0].isdigit() else held.get(value)
+                elif op.mnemonic == "xor" and to == value:
+                    held[to] = 0
+                elif op.mnemonic not in ("cmp", "test"):
+                    held.pop(to, None)
+            else:
+                continue
+            if None not in (flags := held.get("[rsp + 0x20]"), cast := held.get("[rsp + 0x28]")):
+                found[name[26:-1]] = flags, self._call(cast, (), "int") if cast > BASE else cast
+        return found
+
     def trace(self):
         """Prints every ARK function entered from now on; for finding out what a call does."""
         def entered(uc, address, size, _):
@@ -369,8 +416,25 @@ class Ark:
         if not done:
             raise KeyError(pattern)
 
+    def original(self, name):
+        """The address that runs an ARK function whose calls are answered here: its first instructions, then the rest of it."""
+        import capstone
+        rva, first = self.first_bytes[name]
+        size = 0
+        for op in capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(first, BASE + rva):
+            if "rip" in op.op_str or op.mnemonic[0] == "j" or op.mnemonic == "call":
+                raise KeyError(f"{name} starts with an instruction that cannot be moved")
+            size += op.size
+            if size >= 5:
+                break
+        at = MOVED + 32 * len(self.moved)
+        self.moved.append(name)
+        self.uc.mem_write(at, first[:size] + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
+        return at
+
     def _divert(self, rva, name, handler):
         slot = self._slot(name)
+        self.first_bytes.setdefault(name, (rva, self.read(BASE + rva, 32)))
         self.handlers[name] = handler
         self.uc.mem_write(BASE + rva, b"\xe9" + struct.pack("<i", slot - (BASE + rva + 5)))
 
@@ -465,6 +529,10 @@ class Ark:
         self._stop(Unanswered(f"access of {address:#x} by {self.where()}"))
         return False
 
+    def kind_of(self, address):
+        """The C++ type of the lasting object that starts at an address."""
+        return self.lasting_kinds.get(address)
+
     def label(self, address):
         for start, size, kind, note in reversed(self.lasting + self.objects):
             if start <= address < start + size:
@@ -492,11 +560,23 @@ class Ark:
         if zero:
             self.filled[at - HEAP:at - HEAP + size] = b"\1" * size
         (self.lasting if keep else self.objects).append((at, size, kind, note))
+        if keep:
+            self.lasting_kinds[at] = kind
         return at
 
     def unfill(self, address, size):
         """From now on every read there is an error."""
         self.filled[address - HEAP:address - HEAP + size] = bytes(size)
+
+    def keep(self, start):
+        """All memory given out since `start` (an earlier `top`) as it is now, and a function that puts it back."""
+        end = self.top
+        memory, filled = self.read(start, end - start), bytes(self.filled[start - HEAP:end - HEAP])
+
+        def again():
+            self.uc.mem_write(start, memory)
+            self.filled[start - HEAP:end - HEAP] = filled
+        return again
 
     def mark(self):
         return self.top, len(self.objects), self.registered
@@ -529,6 +609,15 @@ class Ark:
 
     def f32(self, address):
         return struct.unpack("<f", self.read(address, 4))[0]
+
+    def text(self, address):
+        """The bytes up to a zero one."""
+        out = b""
+        while b"\0" not in out:
+            # Never past the page, as what follows it may not be there.
+            at = address + len(out)
+            out += self.read(at, min(64, 0x1000 - at % 0x1000))
+        return out.split(b"\0")[0]
 
     def wide(self, address):
         out = bytearray()
