@@ -142,6 +142,12 @@ with the live receiver and table slot before the asker records the arguments. An
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
 
+When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
+host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.
+The source index and destination slot start at zero and exclude the receiver. The offset comes from the
+field's PDB layout. The watcher carries the source through nested calls and checks the value at dispatch.
+Equal copies alone never establish an alias. A changed value or a missing source invalidates the trace.
+
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
 only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
