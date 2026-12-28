@@ -38,21 +38,37 @@ def wire_transform(a, position, quaternion):
     a.write(vec, struct.pack('<3f', *position))
     a.write(quat, struct.pack('<4f', *quaternion))
     a.call('FQuat::Rotator', quat, rot)
+    coordinates, angles = wire_values(a, rot, vec)
+    return (*coordinates, angles[1])
+
+
+def wire_turn(a, rotation):
+    rot = a.alloc(a.layouts.size('FRotator'), 'FRotator')
+    a.write(rot, struct.pack('<3f', *rotation))
+    return wire_values(a, rot)[1]
+
+
+def wire_values(a, rot, vec=None):
+    def new(kind):
+        return a.alloc(a.layouts.size(kind), kind)
+
     writer = new('FBitWriter')
     a.call('FBitWriter::FBitWriter', writer, 512, 0)
-    a.call('WritePackedVector<10,24>', vec, writer)
+    if vec is not None:
+        a.call('WritePackedVector<10,24>', vec, writer)
     a.call('FRotator::SerializeCompressedShort', rot, writer)
     n = a.get(writer, 'FBitWriter', 'Num')
     data = a.u64(writer + a.layouts.field('FBitWriter', 'Buffer')[0])
     reader = new('FBitReader')
     a.call('FBitReader::FBitReader', reader, data, n)
     decoded, angles = new('FVector'), new('FRotator')
-    a.call('ReadPackedVector<10,24>', decoded, reader)
+    if vec is not None:
+        a.call('ReadPackedVector<10,24>', decoded, reader)
     a.call('FRotator::SerializeCompressedShort', angles, reader)
     if (a.get(reader, 'FBitReader', 'Pos') != n or a.get(reader, 'FBitReader', 'ArIsError')
             or a.get(writer, 'FBitWriter', 'ArIsError')):
         raise Unanswered('incomplete stock spawn header')
-    return (*struct.unpack('<3f', a.read(decoded, 12)), a.get(angles, 'FRotator', 'Yaw'))
+    return struct.unpack('<3f', a.read(decoded, 12)), struct.unpack('<3f', a.read(angles, 12))
 
 
 def mount_starts(world):
