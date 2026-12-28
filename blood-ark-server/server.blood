@@ -363,6 +363,7 @@ pub struct ArkServer {
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
     pub weapon_scripts: WeaponScripts
+    pub item_scripts: ItemScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -663,6 +664,7 @@ pub fn ArkServer.new(
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
         weapon_scripts: WeaponScripts.none(),
+        item_scripts: ItemScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),

@@ -89,6 +89,14 @@ pub fn ArkServer.apply_tame_level(mut srv: ArkServer, i: u64, stat: u8) -> bool 
     if !(srv.metadata[i].base_max_status[0] > 0.0f32) { srv.keep_base_maximums(i) }
     let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
     let .Some(add) = rules.own_level(k, srv.metadata[i].base_max_status[n] + one, srv.maximums(i)[n] + one, srv.growth_rules(i).most_raised[k]) else { return false }
+    srv.raise_maximum(i, k, add)
+    srv.metadata[i].tamed_points[k] += 1u16
+    true
+}
+
+/// Adds to the most tame `i` can have of the stat of slot `k`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::MaxStatusValues
+fn ArkServer.raise_maximum(mut srv: ArkServer, i: u64, k: u64, add: f32) {
     if k == POINT_HEALTH {
         srv.actors.max_health[i] += add
     } else if k == POINT_STAMINA {
@@ -105,13 +113,11 @@ pub fn ArkServer.apply_tame_level(mut srv: ArkServer, i: u64, stat: u8) -> bool 
     } else {
         srv.gameplay.speed_mult[i] += add
     }
-    srv.metadata[i].tamed_points[k] += 1u16
-    true
 }
 
 /// A tame on its feet shows it is pleased.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10) bUseDinoLevelUpAnimations, bRiderJumpTogglesFlight; APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation (0x006d9270)
-priv fn ArkServer.cheer_level(mut srv: ArkServer, i: u64) {
+fn ArkServer.cheer_level(mut srv: ArkServer, i: u64) {
     if srv.bp_runtime.host.lookup_ini_str("/script/shootergame.shootergamemode", "bUseDinoLevelUpAnimations") is .Some(on) && ascii_lower_str(on.trim()) == "false" { return }
     let species = srv.gameplay.species_id[i].to_u64()
     if species >= srv.dino_anims.facts.len() { return }

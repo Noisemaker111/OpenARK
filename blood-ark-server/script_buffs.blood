@@ -193,7 +193,7 @@ pub fn ArkServer.script_buff_packages(srv: ArkServer, ai: u64) -> Vec<str> {
     let on = rt.host.active_buff_actors(body)
     for i in 0..on.len() {
         let class = rt.host.memory.get_class_name(on[i]) ?? ""
-        let package = srv.script_buffs.packages.lookup(ascii_lower_str(class)) ?? srv.creature_scripts.package_named(ascii_lower_str(class)) ?? ""
+        let package = srv.script_buffs.packages.lookup(ascii_lower_str(class)) ?? srv.creature_scripts.package_named(ascii_lower_str(class)) ?? rt.class_packages.lookup(ascii_lower_str(class)) ?? ""
         if !package.is_empty() && body_value(rt, on[i], "bReplicates").as_bool() { out.push(package) }
     }
     out

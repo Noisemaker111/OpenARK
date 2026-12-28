@@ -1209,7 +1209,7 @@ pub fn ArkNativeHost.take_or_init_inventory(mut host: ArkNativeHost, id: ObjectI
     }
 }
 
-priv fn item_link_key(inv_id: ObjectId, item_id: u64) -> str {
+fn item_link_key(inv_id: ObjectId, item_id: u64) -> str {
     "${inv_id.id}:$item_id"
 }
 
