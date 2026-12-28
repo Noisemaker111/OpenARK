@@ -339,6 +339,7 @@ pub struct ActorGameplay {
     /// The same for stamina, and the seconds since any was spent.
     pub stamina_was: f32
     pub untired: f32
+    pub fear: Fear
     pub unhurt: f32
     pub bite: Bite
     pub cast_left: f32
@@ -487,6 +488,7 @@ pub fn make_actor_gameplay_row(
         health_was: 0.0f32,
         stamina_was: 0.0f32,
         untired: 0.0f32,
+        fear: Fear.none(),
         unhurt: 1.0e6f32,
         bite: Bite.none(),
         cast_left: 0.0f32,
@@ -1046,7 +1048,8 @@ pub fn step_ai_and_status_tick(
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
         let acquired = acquire_targets(actors, mut gp, collision, shapes, i, tick_num, lists)
-        let st = tame_settings_tick(actors, mut gp, i, acquired)
+        let told = tame_settings_tick(actors, mut gp, i, acquired)
+        let st = take_fright(actors, mut gp, shapes, i, dt, told)
         let is_boss_or_minion = is_boss_species(gp.species_id[i]) || gp.ai[i].is_boss
 
         let calm = st == AI_STATE_IDLE || st == AI_STATE_WANDER
@@ -1136,7 +1139,7 @@ pub fn step_ai_and_status_tick(
                 let away_y = actors.py[i] - actors.py[tu]
                 let away_z = if is_aquatic { actors.pz[i] - actors.pz[tu] } else { 0.0f32 }
                 let d2 = away_x * away_x + away_y * away_y + away_z * away_z
-                if d2 > 2200.0f32 * 2200.0f32 {
+                if d2 > 2200.0f32 * 2200.0f32 && !gp.fear[i].runs {
                     gp.ai_state[i] = AI_STATE_IDLE
                     gp.target_actor_idx[i] = -1i32
                     gp.ai_state_timer[i] = 2.0f32
