@@ -729,6 +729,8 @@ pub fn build_player_state_layout() -> RepLayout {
     l.add(34u16, "MyPlayerDataStruct.bFirstSpawned", .Bool, .None)
     l.add(35u16, "MyPlayerDataStruct.bIsFemale", .Bool, .None)
     l.add(36u16, "MyPlayerDataStruct.PlayerCharacterName", .Str, .None)
+    // @derived ShooterGameServer.pdb FPrimalPlayerCharacterConfigStruct::FPrimalPlayerCharacterConfigStruct
+    l.starts_as(.Str { v: "Survivor" })
     l.add(37u16, "MyPlayerDataStruct.PlayerSpawnRegionIndex", .Int32, .None)
     l.add(38u16, "MyPlayerDataStruct.LastPinCodeUsed", .Int32, .None)
     l.add(39u16, "MyPlayerDataStruct.CharacterStatusComponent_ExtraCharacterLevel", .UInt16, .None)

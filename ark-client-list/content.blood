@@ -38,6 +38,11 @@ pub struct ContentPart {
 pub fn content_parts(key: str) -> Vec<ContentPart> {
     let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
     let moments = ContentPart { name: "when its moments come", by: ["UAnimSequenceBase::TickAssetPlayerInstance", "FAnimMontageInstance::Advance"] }
+    // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
+    if key.contains("WidgetBlueprintGeneratedClass") {
+        let shown = ContentPart { name: "where each thing on it is as it opens, how large, in what colour and with what text", by: ["SWidget::Paint"] }
+        return if key.contains("MovieScene") { [shown, ContentPart { name: "how its animations move it", by: [] }] } else { [shown] }
+    }
     if key.contains("SoundCue") { return [played] }
     if key.contains("SoundWave") { return [played, ContentPart { name: "the samples of its recording", by: [] }] }
     if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }

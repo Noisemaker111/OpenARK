@@ -36,7 +36,7 @@ QUIET = "?"
 # Nodes of a moving body that bend its bones to what is around it.
 MEETS_WORLD = {"GroundBones", "MultiFabrik", "ModifyBones", "WheelHandler"}
 # What keeps one script from being asked and says so, rather than ending the run: ARK's code stopping, or a value nobody here can lay out.
-FAULTS = (Unanswered, KeyError, ValueError, TypeError, AttributeError, struct.error)
+FAULTS = (Unanswered, UcError, KeyError, ValueError, TypeError, AttributeError, struct.error)
 DODO = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
 # What stands in a variable whose C++ class is only ever the parent of what the game has.
 STANDS_FOR = {"AActor": DODO, "APawn": DODO, "ACharacter": DODO, "APrimalCharacter": DODO, "APrimalDinoCharacter": DODO, "AController": "AShooterPlayerController", "APlayerController": "AShooterPlayerController"}
@@ -630,7 +630,7 @@ class Asker:
             if self.t.filled(to, a.layouts.size(native)):
                 self.tell_state(part, to, native, of if of[0] == "/" else "")
             else:
-                self.say("object", part, of)
+                self.say("object", part, of, "")
 
     # ---- one script ----
 

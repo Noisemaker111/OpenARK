@@ -312,7 +312,7 @@ class Ark:
         rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
         out = [self.name_of(self.uc.reg_read(X.UC_X86_REG_RIP))]
         if not STACK <= rsp < STACK + STACK_SIZE:
-            return out[0] + ", which called itself until its stack was used up"
+            return f"{out[0]}, with no stack left"
         stack = bytes(self.uc.mem_read(rsp, min(0x800, STACK + STACK_SIZE - rsp)))
         for k in range(0, len(stack) - 7, 8):
             v = struct.unpack_from("<Q", stack, k)[0]

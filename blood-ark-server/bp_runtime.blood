@@ -197,6 +197,16 @@ pub fn ServerBpRuntime.close_aot(mut rt: ServerBpRuntime) needs { blood_ark_bpvm
     rt.aot_enabled = false
 }
 
+/// The package a file under a Content folder is; empty for one that is under none.
+/// @derived UE4.5 FPackageName::TryConvertFilenameToLongPackageName
+priv fn package_of_file(file: str) -> str {
+    let path = file.replace("\\", "/")
+    let at = path.rfind("/Content/") catch { std.NotFound { .. } => return "" }
+    let end = path.rfind(".") catch { std.NotFound { .. } => path.len() }
+    if end < at + 9u64 { return "" }
+    "/Game/${path[at + 9u64..end]}"
+}
+
 /// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
 pub fn ServerBpRuntime.load_uasset_file(
     mut rt: ServerBpRuntime,
@@ -205,7 +215,7 @@ pub fn ServerBpRuntime.load_uasset_file(
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())
@@ -229,7 +239,7 @@ pub fn ServerBpRuntime.load_uasset_file_aot(
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package(raw.view_of()) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())
@@ -322,6 +332,47 @@ fn ServerBpRuntime.take_settings(mut rt: ServerBpRuntime, settings: blood_ark_bp
     let pve = rt.host.ini.server_pve
     rt.host.ini = settings.clone()
     rt.host.ini.server_pve = pve
+    rt.set_up_game_mode()
+}
+
+/// The machine every script of the world runs in, taken out to be used; made with the server's settings the first time.
+/// @derived ShooterGameServer.pdb UWorld::SetGameMode, AShooterGameMode::InitOptions
+fn ArkServer.script_runtime(mut srv: ArkServer) -> ServerBpRuntime {
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(r) { return r }
+    let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    rt.take_settings(srv.script_settings)
+    rt
+}
+
+/// Gives the game mode scripts ask about what its constructor sets, and over that what the server's settings do. A setting is
+/// named as its property is, a flag's without its `b`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode, AShooterGameMode::InitOptions [ServerSettings]
+priv fn ServerBpRuntime.set_up_game_mode(mut rt: ServerBpRuntime) {
+    let mode = rt.host.singleton_game_mode
+    let line = Vec.new<str>()
+    let cur = "ShooterGameMode"
+    while line.len() < 16u64 {
+        let .Some((base, text)) = native_class(cur) else { break }
+        line.push(text)
+        if base.is_empty() { break }
+        cur = base
+    }
+    for back in 0..line.len() {
+        let rows = line[line.len() - 1u64 - back].lines()
+        for r in 0..rows.len() {
+            let .Some(entry) = constructor_value(rows[r]) else { continue }
+            let flag = entry.val is .Bool(_)
+            let set = rt.host.lookup_ini_str("ServerSettings", entry.name)
+            if set.is_none() && flag && entry.name.starts_with("b") { set = rt.host.lookup_ini_str("ServerSettings", entry.name[1u64..entry.name.len()]) }
+            let val: blood_ark_bpvm.Value = match (set, entry.val) {
+                (.Some(t), .Bool(_)) => .Bool(blood_ark_bpvm.parse_ue_bool(t))
+                (.Some(t), .Float(_)) => .Float(blood_ark_bpvm.parse_c_f32(t))
+                (.Some(t), .Int(_)) => .Int(blood_ark_bpvm.parse_c_f32(t).to_i32())
+                _ => entry.val.clone()
+            }
+            rt.host.keep(mode, entry.name, val)
+        }
+    }
 }
 
 /// Executes a Blueprint function by name on `object` through `blood_ark_bpvm.Vm` with all 919

@@ -587,7 +587,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.end_spectating_state(pi)
     let first = srv.creating.remove(ai)
     srv.rise(ai, first)
-    srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
+    srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi))
     srv.name_possessed_pawn(pi)
     let _ = srv.environment.body_made_ms.insert(ai, srv.last_now_ms)
     srv.restart_player(pi, ai)

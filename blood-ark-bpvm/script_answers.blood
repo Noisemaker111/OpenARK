@@ -242,6 +242,8 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
 
 priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
+        // What an interface leads to is where its functions are, which is no object of its own.
+        .Object(_) | .WeakObject(_) | .Interface { .. } => if at == 0u64 { v.clone() } else { .None }
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
         .Quat(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else if at == 2u64 { x.z } else { x.w })
@@ -377,7 +379,7 @@ fn AskedClass.load_files(mut k: AskedClass, content: str, chain: Vec<str>) needs
         let at = "$content/${chain[i][6u64..chain[i].len()]}"
         // A map's file is named otherwise.
         let raw = std.sys.Fs.read("$at.uasset") catch { std.sys.IoError { .. } => std.sys.Fs.read("$at.umap") catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } } }
-        let _ = load_package_bytes(raw.view_of(), mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
 }
 
@@ -388,6 +390,8 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.structs, mut old.memory.structs)
     std.mem.swap(mut k.host.memory.functions, mut old.memory.functions)
     std.mem.swap(mut k.host.memory.sources, mut old.memory.sources)
+    std.mem.swap(mut k.host.memory.source_packages, mut old.memory.source_packages)
+    std.mem.swap(mut k.host.memory.class_homes, mut old.memory.class_homes)
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true

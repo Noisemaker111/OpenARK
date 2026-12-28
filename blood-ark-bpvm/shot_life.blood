@@ -115,6 +115,24 @@ pub fn ArkNativeHost.shot_spares(mut host: ArkNativeHost, shot: ObjectId, victim
     match host.raise_if(shot, "bUseBPIgnoreRadialDamageVictim", "BPIgnoreRadialDamageVictim", [.Object(.Some(victim))]) { .Some(v) => v.as_bool(), .None => false }
 }
 
+/// Whether the projectile's script keeps back what its class has come out of the blast.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) PreventExplosionEmitter
+/// @runs AShooterProjectile::PreventExplosionEmitter
+pub fn ArkNativeHost.shot_keeps_back(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) -> bool {
+    match host.raise(shot, "PreventExplosionEmitter", [make_hit_result_value(hit, met)]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Puts what comes out of a blast in the world at `at`, turned `along` the surface's normal: a gas cloud is a buff nobody wears.
+/// `by` threw it, and owns none of it.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) UWorld::SpawnActor of ExplosionEmitter with Instigator, FVector::Rotation; APrimalEmitterSpawnable bForceNoRotation
+pub fn ArkNativeHost.leave_after_blast(mut host: ArkNativeHost, class: str, at: Vec3, along: Vec3, by: Option<ObjectId>) -> Option<ObjectId> {
+    let left = host.spawn_actor_with_transform(class, Transform { rotation: rotator_to_quat(Rotator.zero()), translation: at, scale3d: Vec3.one() }, .None)
+    if !host.held_flag(left, "bForceNoRotation") { host.set_actor_rotation(left, Rotator.new(degrees_of(along.z, std.f32.sqrt(along.x * along.x + along.y * along.y)), degrees_of(along.y, along.x), 0.0f32)) }
+    host.keep(left, "Instigator", .Object(by))
+    if host.is_a(left, "PrimalBuff") { host.begin_buff(left) } else { let _ = host.begin_life(left) }
+    if host.is_valid_object(left) { .Some(left) } else { .None }
+}
+
 /// Whether the projectile is over once it has exploded. One that is not stays for its scripts until they or its time end it.
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) bDestroyOnExplode, bStopOnExplode; AShooterProjectile::DisableAndDestroy (0x00f2a5c0) TornOffLifeSpan
 pub fn ArkNativeHost.shot_stays(mut host: ArkNativeHost, shot: ObjectId) -> bool {
