@@ -209,7 +209,8 @@ class Ark:
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
         self.initialisers = cached("initialisers", self._initialisers)
         self.initialised = set()
-        self.class_pointers = cached("class-pointers", self._class_pointers)
+        self.class_pointers = cached("class-pointers-by-owner", self._class_pointers)
+        self.class_kept_at = {BASE + rva: kind for kind, places in self.class_pointers.items() for rva in places}
         for places in self.class_pointers.values():
             for rva in places:
                 self.write(BASE + rva, bytes(8))
@@ -291,7 +292,10 @@ class Ark:
     def _class_pointers(self):
         """The globals that hold each native class. They are empty until its `GetPrivateStaticClassBody` call fills them."""
         head = "GetPrivateStaticClassBody<"
-        targets = {r: n[len(head):-1] for n, places in self.by_name.items() if n.startswith(head) for r, *_ in places}
+        targets = {}
+        for n, places in self.by_name.items():
+            for r, *_ in places if n.startswith(head) else ():
+                targets.setdefault(r, set()).add(n[len(head):-1])
         _, rva, size, *_ = self.sections[0]
         code = self.read(BASE + rva, size)
         found = {}
@@ -299,6 +303,10 @@ class Ark:
             at = code.find(op)
             while at >= 0:
                 kind = targets.get(rva + at + 5 + struct.unpack_from("<i", code, at + 1)[0]) if at + 5 <= size else None
+                if kind and len(kind) > 1:
+                    # Classes of the same shape share one body: which of them it is, the function that calls it says.
+                    kind = kind & {self.name_of(BASE + rva + at).split("::")[0]}
+                kind = min(kind) if kind else None
                 if kind:
                     k = code.rfind(b"\x4c\x8d\x05", max(0, at - 48), at)
                     if k < 0:
