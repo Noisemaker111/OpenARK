@@ -37,6 +37,30 @@ def dice(seed, count):
     return out
 
 
+class Scripts:
+    """What the scripts of a creature, an attack or a damage type said while ARK's function ran. A question carries it as an
+    input: a script's answer is given to both sides, and what differs is ARK's own code."""
+    UNASKED = -1.0
+
+    def __init__(self, a, yes_or_no=(), numbers=()):
+        """`yes_or_no` are the ARK functions that ask a script whether; `numbers` those that hand it a number and take one
+        back, each with the place of that number among its arguments."""
+        self.said = {}
+        for name in yes_or_no:
+            a.hear(name, lambda a: None, lambda _, number, word, name=name: self.said.update({name: float(word & 0xFF != 0)}))
+        for name, at in numbers:
+            a.hear(name, lambda a, at=at: a.farg(at), lambda asked, number, _, name=name: self.said.update({name: (asked, number)}))
+
+    def fresh(self):
+        self.said.clear()
+
+    def yes(self, name):
+        return self.said.get(name, self.UNASKED)
+
+    def number(self, name):
+        return list(self.said.get(name, (self.UNASKED, self.UNASKED)))
+
+
 class Rows:
     """The answers of one family, about every `shares`th subject from the `share`th on."""
 

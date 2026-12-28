@@ -1,0 +1,245 @@
+/// The places sounds are heard in: a map has rooms with an echo and a loudness of their own, and what is outside of them all.
+/// Who listens walks from one to the other, and it changes little by little.
+namespace blood_ark_client
+
+/// An echo, as its file says it.
+/// @derived ShooterGame.pdb UReverbEffect, FAudioReverbEffect
+@derive(Copy, Eq, Show)
+pub struct SoundEcho {
+    pub volume: f32 = 0.0f32
+    pub density: f32 = 1.0f32
+    pub diffusion: f32 = 1.0f32
+    pub gain: f32 = 0.32f32
+    pub gain_high: f32 = 0.89f32
+    pub decay_s: f32 = 1.49f32
+    pub decay_high: f32 = 0.83f32
+    pub reflections: f32 = 0.05f32
+    pub reflections_after_s: f32 = 0.007f32
+    pub late: f32 = 1.26f32
+    pub late_after_s: f32 = 0.011f32
+    pub rolloff: f32 = 0.0f32
+}
+
+/// Which echo a place has.
+/// @derived ShooterGame.pdb FReverbSettings
+@derive(Copy, Eq, Show)
+pub struct SoundEchoAsk {
+    /// False leaves the echo as it is.
+    pub apply: bool = true
+    /// The place of the echo among the map's, or none.
+    pub echo: Option<u64> = .None
+    pub volume: f32 = 0.5f32
+    pub fade_s: f32 = 2.0f32
+}
+
+/// A room, or what is outside of all of them.
+/// @derived ShooterGame.pdb AReverbVolume, FInteriorSettings
+@derive(Copy, Eq, Show)
+pub struct SoundRoom {
+    pub rank: f32 = 0.0f32
+    pub enabled: bool = true
+    pub asks: SoundEchoAsk = SoundEchoAsk {}
+    /// What the map says of everywhere: walking there takes as long as the room that is left says.
+    pub whole_map: bool = false
+    pub volume_s: f32 = 0.5f32
+    /// How much of the high sounds is left.
+    pub high: f32 = 1.0f32
+    pub high_s: f32 = 0.5f32
+}
+
+/// An echo that a script has switched on.
+/// @derived ShooterGame.pdb FActivatedReverb
+@derive(Eq, Show)
+pub struct SoundEchoByScript {
+    pub name: str
+    pub asks: SoundEchoAsk
+    pub rank: f32
+}
+
+/// What a playing sound takes from the room of who listens.
+@derive(Copy, Eq, Show)
+pub struct SoundRoomNow {
+    /// The game's clock, and when it last became another room.
+    pub time: f64 = 0.0f64
+    pub since: f64 = 0.0f64
+    /// How much of the change is done: in loudness, and in high sounds.
+    pub volume_part: f32 = 1.0f32
+    pub high_part: f32 = 1.0f32
+    pub high: f32 = 1.0f32
+}
+
+/// The rooms of a map, and where who listens is in them.
+pub struct SoundRooms {
+    /// The most important first.
+    pub rooms: Vec<SoundRoom> = []
+    pub outside: SoundRoom = SoundRoom { whole_map: true }
+    /// Outside of all rooms, but under water.
+    pub water: SoundRoom = SoundRoom { whole_map: true }
+    pub echoes: Vec<SoundEcho> = []
+    priv scripts: Vec<Option<SoundEchoByScript>> = []
+    priv free: Vec<u64> = []
+    priv top: Option<u64> = .None
+    pub now: SoundRoomNow = SoundRoomNow {}
+    /// The echo that is heard.
+    pub echo: SoundEcho = SoundEcho {}
+    priv here: SoundRoomPlace = .Outside
+    priv room: SoundRoom = SoundRoom {}
+    priv volume_until: f64 = 0.0f64
+    priv high_until: f64 = 0.0f64
+    priv asked: Option<u64> = .None
+    priv from: SoundEcho = SoundEcho {}
+    priv to: SoundEcho = SoundEcho {}
+    priv from_at: f64 = 0.0f64
+    priv to_at: f64 = 0.0f64
+}
+
+@derive(Copy, Eq, Show)
+pub enum SoundRoomPlace { Outside, Water, Room(u64) }
+
+/// The room somebody is in when he is inside of those of `inside`: the most important that is on.
+/// @derived ShooterGame.pdb UWorld::GetAudioSettings
+@budget(max_heap_allocs: 0)
+pub fn SoundRooms.place(r: SoundRooms, inside: Vec<u64>, under_water: bool) -> SoundRoomPlace {
+    for i in 0..r.rooms.len() { if r.rooms[i].enabled && inside.contains(i) { return .Room(i) } }
+    if under_water { .Water } else { .Outside }
+}
+
+pub fn SoundRooms.at(r: SoundRooms, place: SoundRoomPlace) -> SoundRoom {
+    match place {
+        .Room(i) => r.rooms[i]
+        .Water => r.water
+        .Outside => r.outside
+    }
+}
+
+/// A frame at `time`: who listens is at `place`.
+/// @derived ShooterGame.pdb UGameViewportClient::Draw, FAudioDevice::Update
+pub fn SoundRooms.step(mut r: SoundRooms, place: SoundRoomPlace, time: f64) {
+    r.walk(place, time)
+    let asks = r.at(place).asks
+    // A script's echo is heard when it is more important than the room; outside of all rooms it always is.
+    if r.loudest_script() is .Some(top) { if place == .Outside || r.at(place).rank < top.rank { asks = top.asks } }
+    r.ask_echo(asks, time)
+    r.settle(time)
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::SetListener, FListener::ApplyInteriorSettings
+fn SoundRooms.walk(mut r: SoundRooms, place: SoundRoomPlace, time: f64) {
+    if place == r.here { return }
+    let next = r.at(place)
+    let paced = if next.whole_map { r.room } else { next }
+    r.now.since = time
+    r.volume_until = paced.volume_s.to_f64() + time
+    r.high_until = paced.high_s.to_f64() + time
+    r.here = place
+    r.room = next
+}
+
+/// @derived ShooterGame.pdb FListener::UpdateCurrentInteriorSettings, FAudioEffectsManager::Interpolate
+fn SoundRooms.settle(mut r: SoundRooms, time: f64) {
+    let since = r.now.since
+    r.now = SoundRoomNow { time: time, since: since, volume_part: sound_part_done(time, since, r.volume_until), high_part: sound_part_done(time, since, r.high_until), high: r.room.high }
+    let lasts = r.to_at - r.from_at
+    let done = if lasts > 0.0f64 { ((time - r.from_at) / lasts).to_f32() } else { 1.0f32 }
+    r.echo = if done >= 1.0f32 { r.to } else if done <= 0.0f32 { r.from } else { sound_echo_between(done, r.from, r.to) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn sound_part_done(time: f64, since: f64, until: f64) -> f32 {
+    if time < since { 0.0f32 } else if time < until { ((time - since) / (until - since)).to_f32() } else { 1.0f32 }
+}
+
+/// @derived ShooterGame.pdb FAudioReverbEffect::Interpolate
+@budget(max_heap_allocs: 0)
+priv fn sound_echo_between(part: f32, a: SoundEcho, b: SoundEcho) -> SoundEcho {
+    let left = 1.0f32 - part
+    SoundEcho {
+        volume: left * a.volume + part * b.volume, density: left * a.density + part * b.density, diffusion: left * a.diffusion + part * b.diffusion,
+        gain: left * a.gain + part * b.gain, gain_high: left * a.gain_high + part * b.gain_high,
+        decay_s: left * a.decay_s + part * b.decay_s, decay_high: left * a.decay_high + part * b.decay_high,
+        reflections: left * a.reflections + part * b.reflections, reflections_after_s: left * a.reflections_after_s + part * b.reflections_after_s,
+        late: left * a.late + part * b.late, late_after_s: left * a.late_after_s + part * b.late_after_s, rolloff: left * a.rolloff + part * b.rolloff,
+    }
+}
+
+/// Another echo is to be heard from now on, little by little. No echo is the last one without its volume.
+/// @derived ShooterGame.pdb FAudioEffectsManager::SetReverbSettings
+fn SoundRooms.ask_echo(mut r: SoundRooms, asks: SoundEchoAsk, time: f64) {
+    if !asks.apply || asks.echo == r.asked { return }
+    r.from = r.echo
+    r.from_at = time
+    if asks.echo is .Some(k) { r.to = r.echoes[k] }
+    r.to.volume = if asks.echo is .Some(_) { asks.volume } else { 0.0f32 }
+    r.to_at = asks.fade_s.to_f64() + time
+    r.asked = asks.echo
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::ActivateReverbEffect
+pub fn SoundRooms.switch_on(mut r: SoundRooms, name: str, asks: SoundEchoAsk, rank: f32) {
+    let new = SoundEchoByScript { name: umg_ascii_lower(name), asks: asks, rank: rank }
+    let at = if r.script_at(new.name) is .Some(i) { i } else { r.free.pop() catch { NotFound { .. } => r.scripts.len() } }
+    if at < r.scripts.len() { r.scripts[at] = .Some(new) } else { r.scripts.push(.Some(new)) }
+    r.choose_script()
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::DeactivateReverbEffect
+pub fn SoundRooms.switch_off(mut r: SoundRooms, name: str) {
+    let .Some(i) = r.script_at(umg_ascii_lower(name)) else { return }
+    r.scripts[i] = .None
+    r.free.push(i)
+    if r.top == .Some(i) {
+        r.top = .None
+        r.choose_script()
+    }
+}
+
+priv fn SoundRooms.script_at(r: SoundRooms, name: str) -> Option<u64> {
+    for i in 0..r.scripts.len() { if r.scripts[i] is .Some(one) { if one.name == name { return .Some(i) } } }
+    .None
+}
+
+/// The most important echo of the scripts. One that is as important as the one heard now does not take its place, and a new
+/// one lies where the last one went: both decide between two of the same rank.
+/// @derived ShooterGame.pdb FAudioDevice::UpdateHighestPriorityReverb
+priv fn SoundRooms.choose_script(mut r: SoundRooms) {
+    for i in 0..r.scripts.len() {
+        let .Some(one) = r.scripts[i].clone() else { continue }
+        let better = if r.loudest_script() is .Some(best) { best.rank < one.rank } else { true }
+        if better { r.top = .Some(i) }
+    }
+}
+
+/// The echo of a script that is the most important.
+pub fn SoundRooms.loudest_script(r: SoundRooms) -> Option<SoundEchoByScript> {
+    let .Some(i) = r.top else { return .None }
+    r.scripts[i].clone()
+}
+
+/// What the sound card is told of an echo, in the order of its block: the part of echo in per cent, the delay of the first
+/// echoes in ms, twelve small numbers, the filter's height in Hz, and in dB how loud everything, its high sounds, the first and
+/// the late echoes are; then the decay in seconds, the density in per cent and the size of the room.
+/// @derived ShooterGame.pdb FXAudio2EffectsManager::SetReverbEffectParameters, ReverbConvertI3DL2ToNative
+pub fn SoundEcho.for_card(e: SoundEcho) -> [f32; 22] {
+    let room = sound_millibels(e.gain * e.volume, 0i64).to_f32() * 0.01f32
+    let slope = std.f32.log10(e.decay_high)
+    let steps = std.num.clamp((if e.decay_high < 1.0f32 { slope * 4.0f32 } else { slope * -4.0f32 }).to_i64(), -8i64, 0i64) + 8i64
+    let (low, high, decay) = if e.decay_high < 1.0f32 { (8.0f32, steps.to_f32(), e.decay_s) } else { (steps.to_f32(), 8.0f32, e.decay_high * e.decay_s) }
+    let first_ms = e.reflections_after_s * 1000.0f32
+    let first = if first_ms < 300.0f32 { std.f32.max(first_ms, 1.0f32) } else { 299.0f32 }
+    let late_ms = e.late_after_s * 1000.0f32
+    let spread = std.f32.trunc(e.diffusion * 100.0f32 * 15.0f32 * 0.01f32)
+    [
+        100.0f32, std.f32.trunc(first), std.f32.trunc(if late_ms >= 85.0f32 { 84.0f32 } else { late_ms }), 5.0f32, 6.0f32, 6.0f32, 27.0f32, 27.0f32, spread, spread,
+        low, 4.0f32, high, 6.0f32, 2000.0f32, room, sound_millibels(e.gain_high, -45i64).to_f32() * 0.01f32,
+        sound_millibels(e.reflections, 1000i64).to_f32() * 0.01f32, sound_millibels(e.late, 2000i64).to_f32() * 0.01f32, decay, e.density * 100.0f32, 100.0f32,
+    ]
+}
+
+/// A loudness in hundredths of a dB, `most` at most.
+/// @derived ShooterGame.pdb FAudioEffectsManager::VolumeToMilliBels
+@budget(max_heap_allocs: 0)
+priv fn sound_millibels(volume: f32, most: i64) -> i64 {
+    if volume <= 0.0f32 { return -10000i64 }
+    let v = (std.f32.log10(volume) * 2000.0f32).to_i64()
+    if v < -10000i64 { -10000i64 } else if v < most { v } else { most }
+}

@@ -1,0 +1,329 @@
+/// Where an effect is and which way it faces, worked out step for step as ARK does it: a particle's place is carried from tick to
+/// tick, so a sum taken in another order drifts away from the game's.
+namespace blood_ark_client
+
+/// A turn.
+/// @derived ShooterGame.pdb FQuat
+@derive(Copy)
+pub struct ParticleTurn {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+/// Where the effect stands: its turn, its place and its size.
+/// @derived ShooterGame.pdb FTransform
+@derive(Copy)
+pub struct ParticleStand {
+    pub turn: ParticleTurn
+    pub at: ParticleVec
+    pub size: ParticleVec
+}
+
+/// From one space to another: three axes and an origin.
+/// @derived ShooterGame.pdb FMatrix
+@derive(Copy)
+pub struct ParticleFrame {
+    pub x: ParticleVec
+    pub y: ParticleVec
+    pub z: ParticleVec
+    pub o: ParticleVec
+}
+
+@budget(max_heap_allocs: 0)
+pub fn particle_vec(x: f32, y: f32, z: f32) -> ParticleVec { ParticleVec { x, y, z } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.plus(a: ParticleVec, b: ParticleVec) -> ParticleVec { ParticleVec { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.minus(a: ParticleVec, b: ParticleVec) -> ParticleVec { ParticleVec { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.by(a: ParticleVec, b: ParticleVec) -> ParticleVec { ParticleVec { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.times(a: ParticleVec, n: f32) -> ParticleVec { ParticleVec { x: a.x * n, y: a.y * n, z: a.z * n } }
+
+/// The square of its length, added up in ARK's order.
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.square(a: ParticleVec) -> f32 { a.y * a.y + a.x * a.x + a.z * a.z }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.cross(a: ParticleVec, b: ParticleVec) -> ParticleVec {
+    ParticleVec { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+/// One over a square root, by one step of Newton's from a first guess.
+/// @derived ShooterGame.pdb FWindowsPlatformMath::InvSqrt
+@budget(max_heap_allocs: 0)
+pub fn particle_inverse_root(square: f32) -> f32 {
+    let y = 1.0f32 / std.f32.sqrt(square)
+    0.5f32 * y * (3.0f32 - square * y * y)
+}
+
+/// The same way, one long. Too short to have a way, it is none.
+/// @derived ShooterGame.pdb FVector::SafeNormal
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.way(a: ParticleVec) -> ParticleVec {
+    let square = a.square()
+    if square == 1.0f32 { return a }
+    if square < 0.00000001f32 { return PARTICLE_ZERO }
+    a.times(particle_inverse_root(square))
+}
+
+/// The same way, one long. Too short to have a way, it stays as it is.
+/// @derived ShooterGame.pdb FVector::Normalize
+@budget(max_heap_allocs: 0)
+pub fn ParticleVec.lengthened(a: ParticleVec) -> ParticleVec {
+    let square = a.square()
+    if square > 0.00000001f32 { a.times(particle_inverse_root(square)) } else { a }
+}
+
+/// @derived ShooterGame.pdb VectorQuaternionMultiply2
+@budget(max_heap_allocs: 0)
+priv fn ParticleTurn.then(a: ParticleTurn, b: ParticleTurn) -> ParticleTurn {
+    ParticleTurn {
+        x: a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.x * b.y + a.w * b.z - a.y * b.x + a.z * b.w
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleTurn.back(q: ParticleTurn) -> ParticleTurn { ParticleTurn { x: -q.x, y: -q.y, z: -q.z, w: q.w } }
+
+/// A way in the effect's own space, as the world sees it.
+/// @derived ShooterGame.pdb FTransform::TransformVector
+@budget(max_heap_allocs: 0)
+pub fn ParticleStand.way(s: ParticleStand, v: ParticleVec) -> ParticleVec {
+    let t = s.turn.then(ParticleTurn { x: v.x * s.size.x, y: v.y * s.size.y, z: v.z * s.size.z, w: 0.0f32 }).then(s.turn.back())
+    ParticleVec { x: t.x + s.at.x * 0.0f32, y: t.y + s.at.y * 0.0f32, z: t.z + s.at.z * 0.0f32 }
+}
+
+/// A place in the effect's own space, as the world sees it.
+/// @derived ShooterGame.pdb FTransform::TransformPosition
+@budget(max_heap_allocs: 0)
+pub fn ParticleStand.place(s: ParticleStand, v: ParticleVec) -> ParticleVec {
+    let t = s.turn.then(ParticleTurn { x: v.x * s.size.x, y: v.y * s.size.y, z: v.z * s.size.z, w: 0.0f32 }).then(s.turn.back())
+    ParticleVec { x: t.x + s.at.x, y: t.y + s.at.y, z: t.z + s.at.z }
+}
+
+/// One over a size, none for an axis without any.
+/// @derived ShooterGame.pdb FTransform::GetSafeScaleReciprocal
+@budget(max_heap_allocs: 0)
+priv fn particle_shrink(size: f32) -> f32 {
+    if std.f32.max(size, -size) <= 0.00000001f32 { return 0.0f32 }
+    let r = 1.0f32 / size
+    r = (r + r) - r * r * size
+    (r + r) - r * r * size
+}
+
+/// A way in the world, as the effect's own space sees it.
+/// @derived ShooterGame.pdb FTransform::InverseTransformVector
+@budget(max_heap_allocs: 0)
+pub fn ParticleStand.way_back(s: ParticleStand, v: ParticleVec) -> ParticleVec {
+    let t = s.turn.back().then(ParticleTurn { x: v.x, y: v.y, z: v.z, w: 0.0f32 }).then(s.turn)
+    ParticleVec { x: t.x * particle_shrink(s.size.x), y: t.y * particle_shrink(s.size.y), z: t.z * particle_shrink(s.size.z) }
+}
+
+/// The axes of where the effect stands, without its size.
+/// @derived ShooterGame.pdb FTransform::ToMatrixNoScale
+@budget(max_heap_allocs: 0)
+pub fn ParticleStand.frame(s: ParticleStand) -> ParticleFrame {
+    let q = s.turn
+    let y2 = q.y + q.y
+    let z2 = q.z + q.z
+    let xx = q.x * (q.x + q.x)
+    let wx = q.w * (q.x + q.x)
+    ParticleFrame {
+        x: ParticleVec { x: 1.0f32 - (q.z * z2 + q.y * y2), y: q.w * z2 + q.x * y2, z: q.x * z2 - q.w * y2 }
+        y: ParticleVec { x: q.x * y2 - q.w * z2, y: 1.0f32 - (q.z * z2 + xx), z: wx + q.y * z2 }
+        z: ParticleVec { x: q.w * y2 + q.x * z2, y: q.y * z2 - wx, z: 1.0f32 - (q.y * y2 + xx) }
+        o: s.at
+    }
+}
+
+/// The same with its size.
+/// @derived ShooterGame.pdb FTransform::ToMatrixWithScale
+@budget(max_heap_allocs: 0)
+pub fn ParticleStand.frame_sized(s: ParticleStand) -> ParticleFrame {
+    let f = s.frame()
+    ParticleFrame { x: f.x.times(s.size.x), y: f.y.times(s.size.y), z: f.z.times(s.size.z), o: f.o }
+}
+
+/// @derived ShooterGame.pdb FMatrix::Identity
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.same() -> ParticleFrame {
+    ParticleFrame { x: particle_vec(1.0f32, 0.0f32, 0.0f32), y: particle_vec(0.0f32, 1.0f32, 0.0f32), z: particle_vec(0.0f32, 0.0f32, 1.0f32), o: PARTICLE_ZERO }
+}
+
+/// @derived ShooterGame.pdb FMatrix::TransformVector
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.way(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: (f.o.x * 0.0f32 + v.z * f.z.x) + (v.y * f.y.x + v.x * f.x.x)
+        y: (f.o.y * 0.0f32 + v.z * f.z.y) + (v.y * f.y.y + v.x * f.x.y)
+        z: (f.o.z * 0.0f32 + v.z * f.z.z) + (v.y * f.y.z + v.x * f.x.z)
+    }
+}
+
+/// @derived ShooterGame.pdb FMatrix::TransformPosition
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.place(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: (f.o.x + v.z * f.z.x) + (v.y * f.y.x + v.x * f.x.x)
+        y: (f.o.y + v.z * f.z.y) + (v.y * f.y.y + v.x * f.x.y)
+        z: (f.o.z + v.z * f.z.z) + (v.y * f.y.z + v.x * f.x.z)
+    }
+}
+
+/// First this, then the other.
+/// @derived ShooterGame.pdb VectorMatrixMultiply
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.then(a: ParticleFrame, b: ParticleFrame) -> ParticleFrame {
+    ParticleFrame { x: a.x.through(b, 0.0f32), y: a.y.through(b, 0.0f32), z: a.z.through(b, 0.0f32), o: a.o.through(b, 1.0f32) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.through(v: ParticleVec, b: ParticleFrame, w: f32) -> ParticleVec {
+    ParticleVec {
+        x: v.y * b.y.x + v.x * b.x.x + v.z * b.z.x + b.o.x * w
+        y: v.y * b.y.y + v.x * b.x.y + v.z * b.z.y + b.o.y * w
+        z: v.y * b.y.z + v.x * b.x.z + v.z * b.z.z + b.o.z * w
+    }
+}
+
+/// The way back.
+/// @derived ShooterGame.pdb FMatrix::InverseFast
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.back(m: ParticleFrame) -> ParticleFrame {
+    let a = (m.y.y * m.z.z - m.z.y * m.y.z) + m.o.y * 0.0f32
+    let b = (m.x.y * m.z.z - m.x.z * m.z.y) + 0.0f32 * m.o.y
+    let c = (m.x.y * m.y.z - m.x.z * m.y.y) + 0.0f32 * m.o.y
+    let one = 1.0f32 / (((m.x.x * a - m.y.x * b) + m.z.x * c) - m.o.x * 0.0f32)
+    let f22 = m.z.y * m.o.z - m.o.y * m.z.z
+    let f25 = m.y.y * m.o.z - m.o.y * m.y.z
+    let f28 = m.y.y * m.z.z - m.z.y * m.y.z
+    let f19 = m.x.y * m.o.z - m.x.z * m.o.y
+    let f16 = m.x.y * m.z.z - m.x.z * m.z.y
+    let f30 = m.x.y * m.y.z - m.x.z * m.y.y
+    ParticleFrame {
+        x: ParticleVec { x: a * one, y: -(b * one), z: c * one }
+        y: ParticleVec {
+            x: -(((m.y.x * m.z.z - m.z.x * m.y.z) + m.o.x * 0.0f32) * one)
+            y: ((m.x.x * m.z.z - m.z.x * m.x.z) + m.o.x * 0.0f32) * one
+            z: -(((m.x.x * m.y.z - m.y.x * m.x.z) + m.o.x * 0.0f32) * one)
+        }
+        z: ParticleVec {
+            x: ((m.z.y * m.y.x - m.y.y * m.z.x) + 0.0f32 * m.o.x) * one
+            y: -(((m.z.y * m.x.x - m.x.y * m.z.x) + 0.0f32 * m.o.x) * one)
+            z: ((m.y.y * m.x.x - m.x.y * m.y.x) + 0.0f32 * m.o.x) * one
+        }
+        o: ParticleVec {
+            x: -(((f22 * m.y.x - f25 * m.z.x) + f28 * m.o.x) * one)
+            y: ((f22 * m.x.x - f19 * m.z.x) + f16 * m.o.x) * one
+            z: -(((f25 * m.x.x - f19 * m.y.x) + f30 * m.o.x) * one)
+        }
+    }
+}
+
+/// A sine and a cosine, by the short sums ARK uses for them.
+/// @derived ShooterGame.pdb FMath::SinCos
+@budget(max_heap_allocs: 0)
+pub fn particle_sin_cos(angle: f32) -> (f32, f32) {
+    let turns = if angle < 0.0f32 { angle * 0.15915494f32 - 0.5f32 } else { angle * 0.15915494f32 + 0.5f32 }
+    let y = angle - turns.to_i32().to_f32() * 6.2831855f32
+    let sign = 1.0f32
+    if y > 1.5707964f32 {
+        sign = -1.0f32
+        y = 3.1415927f32 - y
+    } else if y < -1.5707964f32 {
+        sign = -1.0f32
+        y = -3.1415927f32 - y
+    }
+    let s = y * y
+    let sine = (((((0.0000027525562f32 - s * 0.000000023889859f32) * s - 0.00019840874f32) * s + 0.008333331f32) * s - 0.16666667f32) * s + 1.0f32) * y
+    let cosine = (((((0.000024760495f32 - s * 0.00000026051615f32) * s - 0.0013888378f32) * s + 0.041666638f32) * s - 0.5f32) * s + 1.0f32) * sign
+    (sine, cosine)
+}
+
+/// The axes of a turn given in degrees: up and down, round, and over.
+/// @derived ShooterGame.pdb FRotationMatrix::FRotationMatrix
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.turned(pitch: f32, yaw: f32, roll: f32, at: ParticleVec) -> ParticleFrame {
+    let (sp, cp) = particle_sin_cos(pitch * 0.017453292f32)
+    let (sy, cy) = particle_sin_cos(yaw * 0.017453292f32)
+    let (sr, cr) = particle_sin_cos(roll * 0.017453292f32)
+    ParticleFrame {
+        x: ParticleVec { x: cy * cp, y: sy * cp, z: sp }
+        y: ParticleVec { x: sr * sp * cy - cr * sy, y: sr * sp * sy + cr * cy, z: -(sr * cp) }
+        z: ParticleVec { x: -(cr * sp * cy + sr * sy), y: sr * cy - cr * sp * sy, z: cr * cp }
+        o: at
+    }
+}
+
+/// The turn that takes one way to the other.
+/// @derived ShooterGame.pdb FQuat::FindBetween
+@budget(max_heap_allocs: 0)
+pub fn ParticleTurn.between(a: ParticleVec, b: ParticleVec) -> ParticleTurn {
+    let axis = ParticleVec { x: b.z * a.y - b.y * a.z, y: b.x * a.z - a.x * b.z, z: a.x * b.y - b.x * a.y }
+    let long = std.f32.sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z)
+    let along = a.x * b.x + b.y * a.y + a.z * b.z
+    if long >= 0.0001f32 {
+        let angle = std.f32.asin(if long >= 1.0f32 { 1.0f32 } else { long })
+        if along < 0.0f32 { angle = 3.1415927f32 - angle }
+        // Microsoft's single sines work in double numbers and round once.
+        let turned = (angle * 0.5f32).to_f64()
+        let half = std.f64.sin(turned).to_f32()
+        let one = 1.0f32 / long
+        return ParticleTurn { x: one * axis.x * half, y: one * axis.y * half, z: axis.z * one * half, w: std.f64.cos(turned).to_f32() }
+    }
+    if along > -0.0001f32 { return ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 } }
+    // Straight back: about any axis across it.
+    let way = (if b.square() < a.square() { a } else { b }).lengthened()
+    let tall = std.f32.max(way.z, -way.z) > std.f32.max(way.x, -way.x) && std.f32.max(way.z, -way.z) > std.f32.max(way.y, -way.y)
+    let side = if tall { particle_vec(1.0f32, 0.0f32, 0.0f32) } else { particle_vec(0.0f32, 0.0f32, 1.0f32) }
+    let across = side.minus(way.times(side.x * way.x + side.y * way.y + side.z * way.z)).way()
+    ParticleTurn { x: across.x, y: across.y, z: across.z, w: 0.0f32 }
+}
+
+/// A turn in degrees: up and down, round, and over.
+/// @derived ShooterGame.pdb FQuat::Rotator
+@budget(max_heap_allocs: 0)
+pub fn ParticleTurn.degrees(q: ParticleTurn) -> ParticleVec {
+    let lean = q.x * q.z - q.y * q.w
+    let yaw_x = 1.0f32 - (q.z * q.z + q.y * q.y) * 2.0f32
+    let yaw_y = (q.y * q.x + q.w * q.z) * 2.0f32
+    let yaw = std.f32.atan2(yaw_y, yaw_x)
+    let pitch = 0.0f32
+    let roll = 0.0f32
+    if lean < -0.4999995f32 {
+        pitch = 4.712389f32
+        roll = -yaw - std.f32.atan2(q.x, q.w) * 2.0f32
+    } else if lean > 0.4999995f32 {
+        pitch = 1.5707964f32
+        roll = yaw - std.f32.atan2(q.x, q.w) * 2.0f32
+    } else {
+        let v = lean * 2.0f32
+        let s = std.f32.max(v, -v)
+        let left = std.f32.max(1.0f32 - s, 0.0f32)
+        let arc = std.f32.sqrt(left)
+            * (((((((0.00667009f32 - s * 0.0012624911f32) * s - 0.017088126f32) * s + 0.03089188f32) * s - 0.050174303f32) * s + 0.08897899f32) * s - 0.2145988f32) * s + 1.5707963f32)
+        pitch = if v < 0.0f32 { arc - 1.5707963f32 } else { 1.5707963f32 - arc }
+        roll = std.f32.atan2((q.w * q.x + q.y * q.z) * -2.0f32, 1.0f32 - (q.y * q.y + q.x * q.x) * 2.0f32)
+    }
+    ParticleVec { x: particle_half_circle(pitch * 57.295776f32), y: particle_half_circle(yaw * 57.295776f32), z: particle_half_circle(roll * 57.295776f32) }
+}
+
+/// An angle between -180 and 180.
+/// @derived ShooterGame.pdb VectorNormalizeRotator
+@budget(max_heap_allocs: 0)
+priv fn particle_half_circle(angle: f32) -> f32 {
+    let turns = angle / 360.0f32
+    let a = angle - turns.to_i32().to_f32() * 360.0f32
+    if a < 0.0f32 { a += 360.0f32 }
+    if a > 180.0f32 { a - 360.0f32 } else { a }
+}

@@ -259,7 +259,7 @@ priv fn ArkServer.wake_defenders(mut srv: ArkServer, si: u64, by: Option<u64>, d
     let at = Vec3.new(st.x, st.y, st.z)
     let team = st.owner_tribe_id
     let range = s.number("DamageNotifyTeamAggroRange")
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.targeting_team[i] != team || srv.gameplay.is_dead[i] != 0u8 { continue }
         let far = std.f32.sqrt(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]).sub(at).len_sq())
         if far >= range { continue }

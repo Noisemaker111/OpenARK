@@ -1,0 +1,32 @@
+/// Which engram and what level ARK asks for before a thing is made at a bench.
+namespace blood_ark_server
+
+@tag("game-files")
+test "a bench asks for the engram an item names and the level it needs, and nothing for what everyone knows" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Maker")
+        let dust = item_kind_from_blueprint_name("PrimalItemResource_ElementDustFromShards_C")
+        if dust == ITEM_NONE { dust = srv.load_item_class("PrimalItemResource_ElementDustFromShards_C") }
+        assert dust != ITEM_NONE && !srv.inventories[0].has_engram(dust)
+        assert srv.knows_engram(0u64, dust) && srv.may_craft(0u64, dust, false)
+        // Sparkpowder is learned like most things; a found blueprint of it is not asked about.
+        assert !srv.may_craft(0u64, ITEM_SPARKPOWDER, false) && srv.may_craft(0u64, ITEM_SPARKPOWDER, true)
+        let _ = srv.inventories[0].unlock_engram(ITEM_SPARKPOWDER)
+        assert srv.may_craft(0u64, ITEM_SPARKPOWDER, false)
+        // Gasoline out of gas goes by the gas collector's engram.
+        let gas = srv.load_item_class("PrimalItemResource_Gasoline_GasCrafted_C")
+        let collector = srv.load_item_class("PrimalItemStructure_GasCollector_C")
+        assert gas != ITEM_NONE && collector != ITEM_NONE && gas != collector
+        let _ = srv.inventories[0].unlock_engram(gas)
+        assert !srv.may_craft(0u64, gas, false)
+        let _ = srv.inventories[0].unlock_engram(collector)
+        assert srv.may_craft(0u64, gas, false)
+        // The Tek helmet asks for level 15, engram or blueprint alike.
+        let _ = srv.inventories[0].unlock_engram(ITEM_TEK_HELMET)
+        srv.gameplay.base_level[0] = 1i32
+        srv.gameplay.extra_level[0] = 13u16
+        assert !srv.may_craft(0u64, ITEM_TEK_HELMET, false) && !srv.may_craft(0u64, ITEM_TEK_HELMET, true)
+        srv.gameplay.extra_level[0] = 14u16
+        assert srv.may_craft(0u64, ITEM_TEK_HELMET, false)
+    }
+}

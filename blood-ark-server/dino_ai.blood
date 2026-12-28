@@ -16,7 +16,7 @@ pub struct DinoAi {
     pub dont_wander: bool
     pub day_sight_range: f32
     pub night_sight_range: f32
-    /// `WaterSubmergedDepthThreshold` (default 0.5 in `APrimalCharacter`, 0.36 on Beaver).
+    /// `WaterSubmergedDepthThreshold` (0.7 in `APrimalCharacter`, 0.36 on Beaver).
     pub water_submerged_depth: f32
     /// `CharMoveComp.DefaultLandMovementMode` (`MODE_FALLING` on Tapejara/Dimorph, else `MODE_WALKING`).
     pub default_land_mode: u8
@@ -35,6 +35,7 @@ pub struct DinoAi {
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    pub fear: FearRules
     /// Health fraction below which the dino runs instead of fighting; 0 means it never does.
     pub flee_health: f32
     pub walk_speed: f32
@@ -92,7 +93,6 @@ pub struct DinoAi {
     pub poop_item: u16
     pub poop_min: f32
     pub poop_max: f32
-    pub poop_life: f32
     pub flight: FlightFacts
 }
 
@@ -106,7 +106,7 @@ pub fn DinoAi.unread() -> DinoAi {
         dont_wander: false,
         day_sight_range: 0.0f32,
         night_sight_range: 0.0f32,
-        water_submerged_depth: 0.5f32,
+        water_submerged_depth: 0.7f32,
         default_land_mode: MODE_WALKING,
         wander_min: 250.0f32,
         wander_extra: 550.0f32,
@@ -119,6 +119,7 @@ pub fn DinoAi.unread() -> DinoAi {
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        fear: FearRules.native(),
         flee_health: 0.0f32,
         walk_speed: 0.0f32,
         run_modifier: SPRINT_SPEED_MULT,
@@ -153,7 +154,6 @@ pub fn DinoAi.unread() -> DinoAi {
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
-        poop_life: 0.0f32,
         flight: FlightFacts.unread(),
     }
 }
@@ -304,7 +304,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         dont_wander: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bDontWander") ?? false,
         day_sight_range: chain_f32(body, "DayTimeTargetingRange", 0i32, 0.0f32),
         night_sight_range: chain_f32(body, "NightTimeTargetingRange", 0i32, 0.0f32),
-        water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.5f32),
+        water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.7f32),
         default_land_mode,
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
@@ -317,6 +317,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
@@ -354,7 +355,6 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
         poop_item,
-        poop_life: if poop_item == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_item) },
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
@@ -460,7 +460,7 @@ priv fn first_attack(roots: ArkMapRoots, body: Vec<ChainLink>) -> (f32, f32, boo
 priv fn assist_attacker(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: u64) {
     let who = if gp.rider_actor_idx[attacker] >= 0i32 { gp.rider_actor_idx[attacker].to_u64() } else { attacker }
     if who >= actors.len() || actors.kind[who] != KIND_PLAYER || gp.targeting_team[who] == gp.targeting_team[victim] { return }
-    for i in 0..gp.len() {
+    for i in 0..gp.is_dead.len() {
         if i >= actors.len() || i == victim || gp.stance[i] != STANCE_ATTACK_TARGET || gp.assist_idx[i] != who.to_i32() { continue }
         if gp.is_tamed[i] == 0u8 || gp.targeting_team[i] != gp.targeting_team[who] || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
         let dx = actors.px[victim] - actors.px[i]
@@ -484,7 +484,7 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
     let au = attacker.to_u64()
     let max_health = actors.max_health[victim]
     if au >= actors.len() || au == victim || gp.targeting_team[au] == gp.targeting_team[victim] || max_health <= 0.0f32 { return }
-    for i in 0..gp.len() {
+    for i in 0..gp.is_dead.len() {
         if i >= actors.len() || i == au || gp.is_tamed[i] == 0u8 || gp.is_dead[i] != 0u8 || gp.targeting_team[i] != gp.targeting_team[victim] { continue }
         let dx = actors.px[i] - actors.px[victim]
         let dy = actors.py[i] - actors.py[victim]
@@ -534,7 +534,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     let range2 = range * range
     start_reaction(actors, mut gp, victim, attacker)
     if range <= 0.0f32 { return }
-    for j in 0..gp.len() {
+    for j in 0..gp.is_dead.len() {
         if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
         if gp.species_id[j] != gp.species_id[victim] || gp.targeting_team[j] != gp.targeting_team[victim] { continue }
         if gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
@@ -570,6 +570,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70)
 pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
+    // The wait for its first attack begins when it had no enemy before.
+    if gp.target_actor_idx[i] < 0i32 { let f = gp.fear[i]; f.since_attack = 0.0f32; gp.fear[i] = f }
     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
     gp.target_actor_idx[i] = target
     gp.ai_state_timer[i] = secs

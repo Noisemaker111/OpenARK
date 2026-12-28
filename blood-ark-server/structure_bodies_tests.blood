@@ -1,0 +1,69 @@
+namespace blood_ark_server
+
+/// A survivor beside one structure of `class`, theirs.
+priv fn beside_structure(mut srv: ArkServer, class: str) -> Option<u64> needs { std.sys.Fs } {
+    srv.load_structure_class(class)
+    let kind = srv.structures.loaded_kind(class)
+    if kind == STRUCT_NONE { return .None }
+    let set = srv.structures.place_structure(PlaceStructureRequest {
+        kind, build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+    }, "Builder", "", srv.collision, mut srv.guid_cache)
+    if set is .Placed { structure_idx, .. } { .Some(structure_idx) } else { .None }
+}
+
+/// A server with Structures Plus where a player stands.
+priv fn builder(name: str) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
+    let srv = lone_survivor(name)
+    let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    srv
+}
+
+priv fn ArkServer.scripted_value(srv: ArkServer, si: u64, name: str) -> Option<RepPropValue> {
+    for i in 0..srv.structures.structures[si].scripted.len() { if srv.structures.structures[si].scripted[i].name == name { return .Some(srv.structures.structures[si].scripted[i].val.dup()) } }
+    .None
+}
+
+@tag("game-files")
+test "a turret's own script turns its target list around, and the save keeps it" {
+    provide { std.sys.Host } {
+        let srv = builder("Lists")
+        let .Some(si) = beside_structure(mut srv, "StructureTurretBaseBP_C") else { assert false; return }
+        // 55822 is the script's own number; one it does not offer is left to the game.
+        assert !srv.structure_multi_use(0u64, 0u64, si, 55821i32) && srv.structures.structures[si].scripted.is_empty()
+        assert srv.structure_multi_use(0u64, 0u64, si, 55822i32)
+        assert srv.scripted_value(si, "bIsInclusionList") == .Some(.Bool { v: true })
+        assert srv.structure_multi_use(0u64, 0u64, si, 55822i32)
+        assert srv.scripted_value(si, "bIsInclusionList") == .Some(.Bool { v: false })
+        assert srv.structure_multi_use(0u64, 0u64, si, 55822i32)
+        let save = create_empty_ark_save("TheIsland")
+        let _ = sync_structures_into_save(mut save, mut srv.structures)
+        let at = srv.structures.structures[si].save_object_index.to_u64()
+        assert ws_read_bool(save, save.objects[at], "bIsInclusionList", 0i32) == .Some(true)
+        // Loaded again, its script goes on from there.
+        srv.structures.structures[si].scripted.clear()
+        srv.load_structure_script_values(save)
+        assert srv.structure_multi_use(0u64, 0u64, si, 55822i32)
+        assert srv.scripted_value(si, "bIsInclusionList") == .Some(.Bool { v: false })
+    }
+}
+
+@tag("game-files")
+test "a Structures Plus fence hides for its owner and offers a stranger nothing" {
+    provide { std.sys.Host } {
+        let srv = builder("Fence")
+        let .Some(si) = beside_structure(mut srv, "Base_FenceFoundation_C") else { assert false; return }
+        let hides = 9001i32
+        srv.structures.structures[si].owner_tribe_id = 2_000_000_000i32
+        srv.structures.structures[si].owner_steam_id = 5u64
+        srv.gameplay.targeting_team[0] = 1_500_000_000i32
+        assert !srv.structure_multi_use(0u64, 0u64, si, hides)
+        assert !(srv.scripted_value(si, "IsHidden") == .Some(.Bool { v: true }))
+        srv.structures.structures[si].owner_tribe_id = 1_500_000_000i32
+        assert srv.structure_multi_use(0u64, 0u64, si, hides)
+        assert srv.scripted_value(si, "IsHidden") == .Some(.Bool { v: true })
+    }
+}

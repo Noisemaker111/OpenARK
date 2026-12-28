@@ -22,6 +22,8 @@ pub struct SharedStats {
     /// Seconds until its status component runs again, and since it last did.
     pub due: f32
     pub held: f32
+    /// The seconds its status component ran for this tick.
+    ran: f32
     /// What the last tick left behind; anything else since then came from outside it.
     left_health: f32
     left_torpor: f32
@@ -33,7 +35,7 @@ pub struct SharedStats {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
-        known: 0u8, watched: 0u8, wait: 0.0f32, due: 0.0f32, held: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        known: 0u8, watched: 0u8, wait: 0.0f32, due: 0.0f32, held: 0.0f32, ran: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
         water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
@@ -59,9 +61,10 @@ pub fn ArkServer.played_survivors(srv: ArkServer) -> Vec<u64> {
 }
 
 /// Whether the whole status component runs. An awake wild creature only heals and sheds torpor.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam, bIsWakingTame, bAlwaysSetTamingTeamOnItemAdd
 fn runs_status(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
     actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM
+        || gp.tame[i].body.lives_as_tame || is_waking_tame(gp, i)
 }
 
 /// A creature's status component runs after 0.4 seconds, and a random part of 0.4 more.
@@ -77,11 +80,13 @@ fn status_seconds(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt:
     let s = gp.shared[i]
     s.held = s.held + dt
     s.due = s.due - dt
+    s.ran = 0.0f32
     if s.due > 0.0f32 {
         gp.shared[i] = s
         return 0.0f32
     }
     let gone = s.held
+    s.ran = gone
     let roll = (actors.actor_id[i].to_u64() << 32u64) ^ gp.xp[i].to_bits().to_u64() ^ gp.food[i].to_bits().to_u64()
     let _ = we_next_rand(mut roll)
     s.held = 0.0f32
@@ -98,7 +103,7 @@ priv const XP_SHARE_SPREAD: f32 = 7.0f32
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) LastReplicatedXPTime, ReplicatedExperiencePoints
 priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
-    if actors.kind[i] == KIND_PLAYER || gp.is_tamed[i] == 0u8 || gp.xp_rep_timer[i] > 0.0f32 { return }
+    if actors.kind[i] == KIND_PLAYER || gp.xp_rep_timer[i] > 0.0f32 { return }
     gp.replicated_xp[i] = gp.xp[i]
     let roll = actors.actor_id[i].to_u64() ^ (gp.xp[i].to_bits().to_u64() << 32u64)
     let _ = we_next_rand(mut roll)
@@ -124,6 +129,12 @@ fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     share_experience(actors, mut gp, i)
 }
 
+/// Whether nothing has changed since the last tick or gradual change.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
+fn SharedStats.told_all(s: SharedStats, actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
+    s.left != 0u8 && (s.known == 0u8 || gp.weight[i] == s.weight) && actors.health[i] == s.left_health && gp.torpor[i] == s.left_torpor && gp.food[i] <= s.left_food && gp.water[i] <= s.left_water
+}
+
 /// Before a tick changes anything: damage, a meal, a drink, a dose or a change of load since the last one is copied at once.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
 fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
@@ -136,7 +147,7 @@ fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u6
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
-priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
     s.left = 1u8
     s.left_health = actors.health[i]
@@ -150,8 +161,8 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
 fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
     note_left(actors, mut gp, i)
-    if dt <= 0.0f32 || !runs_status(actors, gp, i) { return }
     gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
+    if dt <= 0.0f32 || !runs_status(actors, gp, i) { return }
     let s = gp.shared[i]
     s.wait = s.wait - dt
     let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
@@ -167,7 +178,7 @@ fn ArkServer.mark_watched_creatures(mut srv: ArkServer) {
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].viewing_container.is_valid() { continue }
         let .Some(ai) = srv.find_inventory_actor_by_guid(srv.peers[pi].viewing_container) else { continue }
-        if ai >= srv.gameplay.len() { continue }
+        if ai >= srv.gameplay.is_dead.len() { continue }
         let s = srv.gameplay.shared[ai]
         s.watched = 2u8
         srv.gameplay.shared[ai] = s
@@ -198,14 +209,17 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     if srv.gameplay.is_tamed[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "bAllowLevelUps", .Bool { v: true }) }
     let _ = layout.set_by_name(mut vals, "DinoImprintingQuality", .Float { v: srv.metadata[ai].care.quality })
     // The states a creature is in, by the thresholds of `DinoCharacterStatusComponent_BP`: winded and starving at
-    // nothing left, knocked out until it wakes. Each goes out once it differs from the client's.
-    // @derived cooked DinoCharacterStatusComponent_BP.uasset StatusStateThresholds[1,2,4]; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
-    if srv.actors.max_stamina[ai] > 0.0f32 && srv.actors.stamina[ai] <= 0.0f32 {
+    // nothing left, winded until it has some back, knocked out until it wakes, loaded down near all it can carry. Each goes out once it differs from the client's.
+    // @derived cooked DinoCharacterStatusComponent_BP.uasset StatusStateThresholds[1,2,4,7]; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
+    if srv.actors.max_stamina[ai] > 0.0f32 && (srv.actors.stamina[ai] <= 0.0f32 || srv.actors.exhausted[ai] != 0u8) {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[1]", .Int8 { v: -1i8 })
     }
     if srv.gameplay.unconscious[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "CurrentStatusStates[2]", .Int8 { v: 1i8 }) }
     if srv.gameplay.max_food[ai] > 0.0f32 && srv.gameplay.food[ai] <= 0.0f32 {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[4]", .Int8 { v: -1i8 })
+    }
+    if srv.environment.creature_strain.lookup(srv.gameplay.species_id[ai]) is .Some(b) && srv.gameplay.max_weight[ai] > 0.0f32 && load_share(srv.gameplay, ai) >= b.loaded_at {
+        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
     }
     let s = srv.gameplay.shared[ai]
     if s.known == 0u8 { return vals }

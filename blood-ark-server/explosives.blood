@@ -24,7 +24,7 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         if j != ai && !srv.can_be_shot(ai, j) { continue }
         // A creature's blast spares its own side, itself included (the Dragon and its flyers).
         if srv.actors.kind[ai] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai] { continue }
-        if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
+        if j >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[j] != 0u8 { continue }
         let (center, shape) = srv.body_of(j)
         let reach = radius + shape.radius
         let ray = center.sub(at)
@@ -51,7 +51,7 @@ priv fn is_charge(kind: u16) -> bool {
 /// @derived ShooterGameServer.pdb AShooterWeapon_Placer::ServerDetonateExplosives, APrimalStructureExplosive ExplosionDamage, ExplosionRadius, ExplosionDamageType
 pub fn ArkServer.detonate_charges(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
     let team = srv.gameplay.targeting_team[ai]
     let armed = Vec.new<u64>()
     for i in 0..srv.structures.structures.len() {

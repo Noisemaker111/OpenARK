@@ -38,7 +38,7 @@ fn ArkServer.solo_team(srv: ArkServer, pi: u64) -> i32 {
 /// The tribe name shown over a pawn: the tribe's, with the survivor's rank group. Empty outside a tribe.
 /// @derived ShooterGameServer.pdb AShooterCharacter::RefreshTribeName (0x00b79bf0), FTribeData::GetTribeNameWithRankGroup (0x00739380)
 fn ArkServer.pawn_tribe_name(srv: ArkServer, ai: u64) -> str {
-    if ai >= srv.gameplay.len() || ai >= srv.metadata.len() { return "" }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.metadata.len() { return "" }
     let .Some(ti) = srv.tribes.find_tribe_idx(srv.gameplay.targeting_team[ai]) else { return "" }
     let name = srv.tribes.tribes[ti].tribe_name.clone()
     match srv.rank_group_of(ti, srv.survivor_id(srv.metadata[ai].steam_id)) {
@@ -144,7 +144,7 @@ fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, who: Opt
         if srv.structures.structures[i].owner_tribe_id != from { continue }
         srv.give_structure(i, to, tribe_name.clone())
     }
-    for di in 0..srv.gameplay.len() {
+    for di in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
         srv.gameplay.targeting_team[di] = to
         srv.gameplay.taming_team_id[di] = to

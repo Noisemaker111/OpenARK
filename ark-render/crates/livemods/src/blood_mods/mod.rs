@@ -17,6 +17,7 @@ use ark_server_abi::world::{
 use ark_server_abi::{dino_data, dino_items, engrams::set_engram_override, reflect};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use game_toolkit::call::transmute_addr;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -586,19 +587,12 @@ fn boot_id() -> String {
 /// The libraries this one carries, built from `blood-mods/` by `build.rs`, and the first words of the lines each one hears.
 const CARRIED: [(&str, &str, &[u8]); 1] = [("dino-books", "arkmods spellbook", include_bytes!(concat!(env!("OUT_DIR"), "/dino-books.so")))];
 
-unsafe extern "C" {
-    fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlerror() -> *const c_char;
-    fn memfd_create(name: *const c_char, flags: c_int) -> c_int;
-}
-
 /// Loads a carried library from memory, so no file of it lies about to be mistaken for another build's.
 fn load(name: &'static str, hears: &'static str, bytes: &[u8]) -> Result<Loaded, String> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let label = CString::new(name).map_err(|e| e.to_string())?;
     // Safety: a new descriptor that nothing else owns.
-    let fd = unsafe { memfd_create(label.as_ptr(), 1) };
+    let fd = unsafe { libc::memfd_create(label.as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
@@ -607,24 +601,24 @@ fn load(name: &'static str, hears: &'static str, bytes: &[u8]) -> Result<Loaded,
     let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).map_err(|e| e.to_string())?;
     // Safety: a mod's library, whose functions have the shapes docs/blood-mods.md gives them.
     unsafe {
-        let library = dlopen(path.as_ptr(), 2);
+        let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
         if library.is_null() {
-            return Err(CStr::from_ptr(dlerror()).to_string_lossy().into_owned());
+            return Err(CStr::from_ptr(libc::dlerror()).to_string_lossy().into_owned());
         }
         let find = |name: &CStr| {
-            let at = dlsym(library, name.as_ptr());
-            if at.is_null() { Err(format!("it has no {}", name.to_string_lossy())) } else { Ok(at) }
+            let at = libc::dlsym(library, name.as_ptr());
+            if at.is_null() { Err(format!("it has no {}", name.to_string_lossy())) } else { Ok(at as usize) }
         };
         find(c"mod_v1")?;
-        let open: extern "C" fn(*const u8, usize) -> u64 = std::mem::transmute(find(c"mod_open")?);
+        let open: extern "C" fn(*const u8, usize) -> u64 = transmute_addr(find(c"mod_open")?);
         Ok(Loaded {
             name,
             hears,
             me: open(std::ptr::null(), 0),
             open,
-            tell: std::mem::transmute::<*mut c_void, Tell>(find(c"mod_tell")?),
-            fault: std::mem::transmute::<*mut c_void, extern "C" fn() -> c_int>(find(c"blood_cdylib_last_trap")?),
-            why: std::mem::transmute::<*mut c_void, extern "C" fn() -> *const c_char>(find(c"blood_last_trap_msg")?),
+            tell: transmute_addr(find(c"mod_tell")?),
+            fault: transmute_addr(find(c"blood_cdylib_last_trap")?),
+            why: transmute_addr(find(c"blood_last_trap_msg")?),
             faults: 0,
         })
     }

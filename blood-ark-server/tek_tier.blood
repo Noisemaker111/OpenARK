@@ -495,7 +495,7 @@ pub fn step_tek_power_and_structures(
     }
 
     // Pass 4: AutoTurretTek target tracking, BVH LOS & Element-fueled plasma firing
-    let n_actors = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n_actors = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     for i in 0..s_len {
         if sw.structures[i].destroyed || sw.structures[i].kind != STRUCT_AUTO_TURRET_TEK {
             continue
@@ -576,12 +576,10 @@ pub fn step_tek_power_and_structures(
 
 /// Crafts `recipe_kind` inside a placed friendly `TekReplicator` structure, validating:
 /// - Replicator is friendly and currently powered (`tek_powered == true`)
-/// - Crafting player has unlocked the recipe's Tek Engram (`player_inv.has_engram(recipe_kind)`)
 /// - Ingredients are available inside the Replicator's inventory!
 pub fn craft_in_tek_replicator(
     mut sw: StructureWorld,
     rep_idx: u64,
-    player_inv: ActorInventory,
     tribe_id: i32,
     steam_id: u64,
     book: RecipeBook,
@@ -598,9 +596,6 @@ pub fn craft_in_tek_replicator(
     }
     if !sw.structures[rep_idx].tek_powered {
         return .Err("Tek Replicator is not powered")
-    }
-    if !player_inv.has_engram(recipe_kind) {
-        return .Err("player has not unlocked required Tek engram")
     }
     let inv_opt = std.mem.take(mut sw.structures[rep_idx].inventory)
     if inv_opt is .Some(sinv) {
@@ -667,7 +662,7 @@ pub fn execute_tek_teleport(
     }
 
     let r2 = TEK_TELEPORTER_PAD_RADIUS_CM * TEK_TELEPORTER_PAD_RADIUS_CM
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     let moved_indices = Vec.new<u64>()
     let players_moved = 0u64
     let dinos_moved = 0u64

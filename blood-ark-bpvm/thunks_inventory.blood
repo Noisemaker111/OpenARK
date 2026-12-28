@@ -39,6 +39,8 @@ priv fn item_key_from_struct(val: Value) -> u64 {
 fn class_arg_name(val: Value) -> str {
     match val {
         .Class(c) => match c { .Some(s) => s.clone(), .None => "" }
+        // A script's empty pin names no class.
+        .Object(.None) | .WeakObject(.None) => ""
         other => other.as_str_value()
     }
 }
@@ -572,6 +574,7 @@ pub fn call_inventory_thunk(
                         }
                         host.inventories.insert(link.0.id, move inv)
                     }
+                    if host.lookup_item(obj_id) is .Some(now) { host.keep(obj_id, "ItemDurability", .Float(now.durability)) }
                 } else {
                     // An item outside the scripts' own inventories holds it itself.
                     host.keep(obj_id, "ItemDurability", .Float(f32_max_val(host.held_num(obj_id, "ItemDurability") + delta, 0.0f32)))

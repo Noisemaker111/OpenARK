@@ -11,7 +11,7 @@ pub fn ArkServer.upload_survivor_to_cluster(mut srv: ArkServer, pi: u64) -> Resu
         return .Err("invalid peer")
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player actor") }
-    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() {
+    if ai >= srv.actors.len() || ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() {
         return .Err("player actor out of range")
     }
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
@@ -106,7 +106,7 @@ pub fn ArkServer.download_survivor_from_cluster(mut srv: ArkServer, pi: u64, ste
             srv.inventories[ai].unlocked_engrams = record.unlocked_engrams.clone()
             let cargo = srv.adopt_eggs(record.items)
             restore_inventory_from_cluster(mut srv.inventories[ai], cargo, srv.world_time_secs(), utc_now_secs())
-            srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+            srv.weigh(ai)
             srv.peers[pi].profile_xp = record.xp
             if ai < srv.metadata.len() {
                 srv.metadata[ai].player_name = record.player_name.clone()
@@ -135,7 +135,7 @@ pub fn ArkServer.upload_dino_to_cluster(mut srv: ArkServer, pi: u64, dino_idx: u
         return .Err("cluster transfer disabled")
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return .Err("peer has no player") }
-    if dino_idx >= srv.actors.len() || dino_idx >= srv.gameplay.len() || dino_idx >= srv.inventories.len() {
+    if dino_idx >= srv.actors.len() || dino_idx >= srv.gameplay.is_dead.len() || dino_idx >= srv.inventories.len() {
         return .Err("invalid dino")
     }
     if srv.actors.kind[dino_idx] == KIND_PLAYER || srv.gameplay.is_tamed[dino_idx] == 0u8 || srv.gameplay.is_dead[dino_idx] != 0u8 {
@@ -353,8 +353,8 @@ pub fn ArkServer.spawn_dino_record(mut srv: ArkServer, ai: u64, record: DinoTran
             }
         }
     }
-    srv.gameplay.weight[new_idx] = dinv.total_weight()
     srv.inventories.push(move dinv)
+    srv.weigh(new_idx)
     srv.metadata.push(ActorMetadata {
         class_name: record.class_name.clone(),
         player_name: "",

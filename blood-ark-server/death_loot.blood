@@ -31,7 +31,7 @@ pub fn ArkServer.load_death_loot(mut srv: ArkServer, roots: ArkMapRoots, species
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Die replaces the corpse inventory from its death template
 pub fn ArkServer.roll_death_loot(mut srv: ArkServer, i: u64) needs { std.sys.Fs } {
-    if i >= srv.gameplay.len() || i >= srv.inventories.len() { return }
+    if i >= srv.gameplay.is_dead.len() || i >= srv.inventories.len() { return }
     if srv.gameplay.is_dead[i] == 0u8 || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER { return }
     let .Some((ri, chance)) = srv.death_loot.species.lookup(srv.gameplay.species_id[i].to_u32()) else { return }
     if !srv.death_loot.rolled.insert(i) { return }

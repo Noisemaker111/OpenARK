@@ -96,26 +96,35 @@ class Builder:
                 raise ValueError(f"{kind}.{name} = {value!r}")
 
 
-def play(a, files, cue_name, cue_props, parts, k):
-    """Everything one question says: the numbers for our side, and ARK's objects."""
+def attenuation(a, at):
+    """The numbers of ARK's `FAttenuationSettings` that lie at `at`."""
+    out = []
+    for name in ATTENUATION:
+        if name == "AttenuationShapeExtents":
+            out += read_floats(a, at + a.layouts.field("FAttenuationSettings", name)[0], 3)
+        else:
+            v = a.get(at, "FAttenuationSettings", name)
+            out.append(v if isinstance(v, float) else int(v))
+    return out
+
+
+def told(a, w):
+    """What a heard wave is told to the mixer with."""
+    marks = sum(a.get(w, "FWaveInstance", m) << n for n, m in enumerate(MARKS))
+    return [a.get(w, "FWaveInstance", "LoopingMode"), marks, a.get(w, "FWaveInstance", "OutputTarget"), *(a.get(w, "FWaveInstance", f) for f in HEARD)]
+
+
+def play(a, files, cue_name, cue_props, parts, k, params=None):
+    """Everything one question says: the numbers for our side, and ARK's objects. `params`, when cues share them, are the
+    names of the numbers the game sets, which both sides number."""
     b = Builder(a, files)
-    waves, params, order, made = [], [], {}, []
+    params = [] if params is None else params
+    waves, order, made = [], {}, []
 
     def param(name):
         if name not in params:
             params.append(name)
         return params.index(name)
-
-    def attenuation(kind, obj, field):
-        at = obj + (a.layouts.field(kind, field)[0] if field else 0)
-        out = []
-        for name in ATTENUATION:
-            if name == "AttenuationShapeExtents":
-                out += read_floats(a, at + a.layouts.field("FAttenuationSettings", name)[0], 3)
-            else:
-                v = a.get(at, "FAttenuationSettings", name)
-                out.append(v if isinstance(v, float) else int(v))
-        return out
 
     def asset(ref):
         obj = construct(a, "USoundAttenuation")
@@ -185,8 +194,8 @@ def play(a, files, cue_name, cue_props, parts, k):
                 a.set(obj, cls, "AttenuationSettings", asset(ref))
             b.struct(obj + a.layouts.field(cls, "AttenuationOverrides")[0], "FAttenuationSettings", props.pop("AttenuationOverrides", {}))
             a.set(obj, cls, "bOverrideAttenuation", props.pop("bOverrideAttenuation", False))
-            used = (obj, "AttenuationOverrides", cls) if a.get(obj, cls, "bOverrideAttenuation") else (a.get(obj, cls, "AttenuationSettings"), "Attenuation", "USoundAttenuation")
-            own = [1, *attenuation(used[2], used[0], used[1])] if used[0] else [0]
+            used = (obj, cls, "AttenuationOverrides") if a.get(obj, cls, "bOverrideAttenuation") else (a.get(obj, cls, "AttenuationSettings"), "USoundAttenuation", "Attenuation")
+            own = [1, *attenuation(a, used[0] + a.layouts.field(*used[1:])[0])] if used[0] else [0]
         curves = []
         if short == "Enveloper":
             for field in ("VolumeCurve", "PitchCurve"):
@@ -232,7 +241,7 @@ def play(a, files, cue_name, cue_props, parts, k):
     near = [0]
     reach = 3000.0
     if settings:
-        near = [1, *attenuation("FAttenuationSettings", settings, "")]
+        near = [1, *attenuation(a, settings)]
         reach = near[8] + near[12]
     # From beside the listener to just past where it can be heard, on any side; a sound that fades in or out every third time.
     far = (0.2, 0.55, 0.0, 0.4, 0.9, 0.1, 0.7, 0.3, 0.5, 1.02, 0.15)[k % 11] * reach
@@ -316,9 +325,7 @@ def cues(a, s):
                 heard += [int(over), count]
                 playing = [a.u64(at + 8 * n) for n in range(count)]
                 for w in playing:
-                    marks = sum(a.get(w, "FWaveInstance", m) << n for n, m in enumerate(MARKS))
-                    heard += [[obj for _, obj in waves].index(a.get(w, "FWaveInstance", "WaveData")), a.get(w, "FWaveInstance", "LoopingMode"), marks,
-                              a.get(w, "FWaveInstance", "OutputTarget"), *(a.get(w, "FWaveInstance", f) for f in HEARD)]
+                    heard += [[obj for _, obj in waves].index(a.get(w, "FWaveInstance", "WaveData")), *told(a, w)]
                     a.set(w, "FWaveInstance", "bIsStarted", 1)
                 if then == 1 and not over:
                     for w in playing:

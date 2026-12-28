@@ -1,0 +1,68 @@
+/// Our particle effects, played from the game's own files as ARK's own were (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Where `tools/effect-files.sh` puts the game's own files.
+const EFFECT_FILES: str = ".cache/openark/effects"
+
+/// Where `truth-pack/score.ts` keeps what `tools/client-score-files.txt` lists, in a folder for each list it ever had.
+const EFFECT_SCORED: str = ".cache/openark-client-score/ark"
+
+/// One of the game's own effect files, from wherever this machine has it.
+priv fn effect_file(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let own = "$home/$EFFECT_FILES$file.uasset"
+    if !std.sys.Fs.exists(own)? && std.sys.Fs.exists("$home/$EFFECT_SCORED")? {
+        let lists = std.sys.Fs.list("$home/$EFFECT_SCORED")?
+        for i in 0..lists.len() {
+            let scored = "$home/$EFFECT_SCORED/${lists[i].name}$file.uasset"
+            if std.sys.Fs.exists(scored)? { return std.sys.Fs.read(scored)? }
+        }
+    }
+    std.sys.Fs.read(own)?
+}
+
+/// The ticks after which ARK's numbers were taken down.
+/// @derived client-answers/particle_questions.py TAKEN
+const EFFECT_TAKEN: [u64; 6] = [1u64, 3u64, 8u64, 15u64, 22u64, 30u64]
+
+/// FNV-1a, a word at a time.
+@budget(max_heap_allocs: 0)
+priv fn effect_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ word, 16777619u32) }
+
+/// Every particle of an effect, tick by tick: how many there are, and a sum over all their bits, both taken down now and then.
+/// Nothing for an effect with parts that are not built yet.
+priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
+    let bytes = effect_file(file)?
+    let e = try { ParticleEffect.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
+    let stand = ParticleStand {
+        turn: ParticleTurn { x: n[4u64], y: n[5u64], z: n[6u64], w: n[7u64] }
+        at: particle_vec(n[1u64], n[2u64], n[3u64])
+        size: particle_vec(n[8u64], n[9u64], n[10u64])
+    }
+    let first = stand.at
+    let step = particle_vec(n[11u64], n[12u64], n[13u64])
+    let eye = particle_vec(n[14u64], n[15u64], n[16u64])
+    let w = ParticleShow.start(e, stand, n[0u64].to_u32(), n[0u64].to_u32(), PARTICLE_DETAIL_HIGH, 3i32)
+    for f in w.flows { if f.unplayed.len() > 0u64 { return [] } }
+    let out = Vec.new<f32>()
+    let total = 0x811c9dc5u32
+    let ticks = EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64]
+    for t in 0u64..ticks {
+        w.stage.stand.at = first.plus(step.times(t.to_f32()))
+        w.tick(e, n[17u64], eye)
+        let alive = 0u64
+        for i in 0u64..w.flows.len() {
+            let f = w.flows[i]
+            if !f.runs { continue }
+            alive += f.active
+            for word in [t, i, f.active, f.stride] { total = effect_sum(total, word.to_u32()) }
+            for j in 0u64..f.active {
+                let p = f.nth(j)
+                for q in 0u64..f.stride { total = effect_sum(total, std.f32.to_bits(f.data[p + q])) }
+            }
+        }
+        for taken in EFFECT_TAKEN { if taken == t + 1u64 { for x in [alive.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()] { out.push(x) } } }
+    }
+    out
+}

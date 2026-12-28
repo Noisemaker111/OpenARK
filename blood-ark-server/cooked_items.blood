@@ -647,9 +647,17 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
 /// or survivor) and whether the owner only applies them while activated.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
 pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
-    let out = SpoilProfile.none()
+    SpoilProfile {
+        multipliers: read_item_multipliers(roots, class_path, "ItemSpoilingTimeMultipliers"),
+        only_when_active: read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false,
+    }
+}
+
+/// The list of item classes and factors called `prop` on the inventory component owned by `class_path`.
+/// @derived UE4.5 UBlueprintGeneratedClass component templates over the component class's own defaults
+fn read_item_multipliers(roots: ArkMapRoots, class_path: str, prop: str) -> Vec<SpoilMultiplier> needs { std.sys.Fs } {
+    let out = Vec.new<SpoilMultiplier>()
     let pkg_path = package_of_class_path(class_path)
-    out.only_when_active = read_cooked_class_bool(roots, pkg_path.clone(), "bOnlyUseSpoilingMultipliersIfActivated") ?? false
     // Tamed dinos name their inventory component class on `TamedInventoryComponentTemplate`
     // (inheriting e.g. `DinoTamedInventoryComponent_BP_Base`'s 4x eatable spoil multiplier).
     let tamed_inv = read_cooked_class_reference(roots, pkg_path, "TamedInventoryComponentTemplate")
@@ -658,7 +666,7 @@ pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilPr
     } else {
         let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
         if override_props is .Some(props) {
-            if read_spoil_multipliers(pkg, props, mut out) { return out }
+            if push_item_multipliers(pkg, props, prop, mut out) { return out }
         }
         path
     }
@@ -666,7 +674,7 @@ pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilPr
         if cur.is_empty() { break }
         let .Some((raw, cdo)) = open_cooked_package(roots, cur) else { break }
         if default_object_props(cdo, raw.view_of()) is .Some(props) {
-            if read_spoil_multipliers(cdo, props, mut out) { break }
+            if push_item_multipliers(cdo, props, prop, mut out) { break }
         }
         cur = parent_blueprint_package(cdo)
     }
@@ -674,10 +682,10 @@ pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilPr
 }
 
 /// @derived UE4.5 cooked FItemMultiplier array (PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_PreservingBin.uasset)
-priv fn read_spoil_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, mut out: SpoilProfile) -> bool {
+priv fn push_item_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, prop: str, mut out: Vec<SpoilMultiplier>) -> bool {
     let found = false
     for i in 0..props.props.len() {
-        if !pkg.name_is(props.props[i].name, "ItemSpoilingTimeMultipliers") { continue }
+        if !pkg.name_is(props.props[i].name, prop) { continue }
         found = true
         if props.props[i].value is .Array { items } {
             for k in 0..items.len() {
@@ -687,12 +695,16 @@ priv fn read_spoil_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_a
                     for j in 0..fields.props.len() {
                         let name = pkg.name(fields.props[j].name)
                         if name == "ItemClass" {
-                            if fields.props[j].value is .Object { index } { item_package = ascii_lower_str(import_package_path(pkg, index)) }
+                            if fields.props[j].value is .Object { index } {
+                                let path = import_package_path(pkg, index)
+                                // A native class has no package of its own.
+                                item_package = ascii_lower_str(if path.starts_with("/Script/") { import_object_name(pkg, index) } else { path })
+                            }
                         } else if name == "ItemMultiplier" {
                             multiplier = cooked_f32(fields.props[j].value) ?? 1.0f32
                         }
                     }
-                    if !item_package.is_empty() { out.multipliers.push(SpoilMultiplier { item_package: move item_package, multiplier }) }
+                    if !item_package.is_empty() { out.push(SpoilMultiplier { item_package: move item_package, multiplier }) }
                 }
             }
         }

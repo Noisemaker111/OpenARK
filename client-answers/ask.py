@@ -5,7 +5,7 @@
 
 It runs the functions of `ShooterGame.exe` and of the sky and cloud libraries that come with it (trueSKY) in the emulator of `stock-answers/` (no game, window or graphics card). Each family is a
 file of `answers/`, in the same form as the server's: a `#` line with a function's inputs and outputs, a `%` line with how
-many of its basic blocks the questions went through and how many it has, then one line a call. A `%=` line names the packages of
+many of its basic blocks the questions went through and how many it has, then one line a call. A `%!` line is what ARK could not be asked and why. A `%=` line names the packages of
 the game that the answers about one subject prove as a whole. A last output `heard...` is written as `heard#1 heard#2 ...`, as
 many as the longest answer has; a shorter one ends in zeros, so that every answer of a function has as many numbers. A number that is a float in
 ARK is written as its 32 bits, so nothing is rounded.
@@ -86,7 +86,7 @@ class Sheet:
                 ask(s)
             except Unanswered as e:
                 name = str(s[0]) if isinstance(s, (tuple, list)) else str(s)
-                self.missed.append(f"! {name}\t{str(e).split(' < ')[0]}")
+                self.missed.append(f"%! {name}\t{str(e).split(' < ')[0]}")
             self.a.release(mark)
 
 

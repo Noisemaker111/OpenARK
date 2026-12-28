@@ -152,7 +152,7 @@ pub fn ArkServer.handle_folder_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return true }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 { return true }
     if name == "ServerNotifyEditText" {
         srv.notify_edit_text(pi, ai, rpc)
         return true
@@ -245,7 +245,7 @@ priv fn left_chars(flat: str, limit: u64) -> (str, u64) {
 /// A tame of the survivor's tribe within reach takes the name; under two characters clears it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessEditText, NetUpdateDinoNameStrings
 priv fn ArkServer.rename_tame(mut srv: ArkServer, ai: u64, i: u64, text: str) {
-    if i >= srv.gameplay.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
+    if i >= srv.gameplay.is_dead.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] == 0u8 { return }
     if srv.gameplay.targeting_team[i] != srv.gameplay.targeting_team[ai] { return }
     let dx = srv.actors.px[i] - srv.actors.px[ai]
     let dy = srv.actors.py[i] - srv.actors.py[ai]

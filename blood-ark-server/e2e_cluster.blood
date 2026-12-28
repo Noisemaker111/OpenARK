@@ -439,17 +439,24 @@ pub fn run_slice7_world_e2e(map_dir: str) -> Slice7WorldE2eReport needs { std.ta
         let (bfire, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerStartWeaponFire", encode_server_weapon_fire_args(NetworkGuid.invalid()), mut pm, ccache)?
         let (bdis, _) = ch_dino.build_client_rpc_bunch(dino_nc, dino_guid, "ServerClearRider", encode_server_clear_rider_args(1i32), mut pm, ccache)?
         let (bm0, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(dino_guid, MULTI_USE_TOGGLE_MATING), mut pm, ccache)?
-        let (bm1, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(dino1_guid, MULTI_USE_TOGGLE_MATING), mut pm, ccache)?
         conn.send_bunch(move bmv)?
         conn.send_bunch(move bfire)?
         conn.send_bunch(move bdis)?
         conn.send_bunch(move bm0)?
-        conn.send_bunch(move bm1)?
         true
     } catch { NetError { .. } => false }
     let op2 = conn.flush_net()
     for oi in 0..op2.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op2[oi].bytes.view_of())? }
     srv.poll_udp(qfd, gfd, 3u64)
+    // ARK takes the next use only once the last is 0.35 s old.
+    let _ = try {
+        let (bm1, _) = pc_ch.build_client_rpc_bunch(pc_nc, pc_guid, "ServerMultiUse", encode_server_multi_use_args(dino1_guid, MULTI_USE_TOGGLE_MATING), mut pm, ccache)?
+        conn.send_bunch(move bm1)?
+        true
+    } catch { NetError { .. } => false }
+    let op3 = conn.flush_net()
+    for oi in 0..op3.len() { let _ = std.sys.Net.send_to(cfd, game_addr, op3[oi].bytes.view_of())? }
+    srv.poll_udp_ms(qfd, gfd, 3500u64)
     let mounted_move_ok = srv.actors.px[0] > 300.0f32
     let mount_attack_kill_ok = srv.gameplay.is_dead[2] == 1u8 && srv.inventories[0].count_kind(ITEM_RAW_MEAT) > 0u32
     let dismounted_ok = srv.gameplay.mounted_dino_idx[pai] == -1i32

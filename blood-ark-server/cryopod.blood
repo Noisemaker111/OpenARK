@@ -141,7 +141,7 @@ priv fn ArkServer.capture_trace(srv: ArkServer, pi: u64, ai: u64) -> Option<u64>
     let best: Option<u64> = .None
     let best_t = 2.0f32
     for j in 0..srv.actors.len() {
-        if j == ai || j >= srv.gameplay.len() || srv.actors.mode[j] == MODE_NONE { continue }
+        if j == ai || j >= srv.gameplay.is_dead.len() || srv.actors.mode[j] == MODE_NONE { continue }
         let (center, shape) = srv.body_of(j)
         if melee_capsule_contact(start, delta, center, shape, CAPTURE_RADIUS) is .Some(t) {
             if t < best_t { best_t = t; best = .Some(j) }
@@ -152,7 +152,7 @@ priv fn ArkServer.capture_trace(srv: ArkServer, pi: u64, ai: u64) -> Option<u64>
 
 /// @derived ShooterGame/Content WeapEmptyCryopod CanCapture, ShooterGameServer.pdb APrimalDinoCharacter::CanCryo
 pub fn ArkServer.can_cryo(srv: ArkServer, ai: u64, j: u64) -> bool {
-    j < srv.gameplay.len() && j < srv.inventories.len() && j < srv.metadata.len()
+    j < srv.gameplay.is_dead.len() && j < srv.inventories.len() && j < srv.metadata.len()
         && srv.actors.kind[j] != KIND_PLAYER && srv.actors.mode[j] != MODE_NONE
         && srv.gameplay.is_tamed[j] != 0u8 && srv.gameplay.is_dead[j] == 0u8
         && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[ai]
@@ -184,7 +184,7 @@ priv fn ArkServer.start_capture(mut srv: ArkServer, pi: u64, ai: u64, item: Item
         if srv.cryo.charging[k].ai == ai { return }
     }
     let .Some(target) = srv.capture_trace(pi, ai) else { return }
-    if !srv.can_cryo(ai, target) { return }
+    if !srv.can_cryo(ai, target) || !srv.creature_agrees(ai, target, .Cryo) { return }
     let now = srv.world_time_secs()
     let (species, class_guid) = srv.cooked_creature(srv.metadata[target].class_name.clone())
     srv.cryo.charging.push(CryoCharge { pi, ai, item, target, started: now, next_check: now + INGEST_DELAY, species: move species, class_guid })
@@ -239,6 +239,8 @@ priv fn ArkServer.finish_capture(mut srv: ArkServer, pi: u64, ai: u64, item: Ite
     let mating_ready = srv.gameplay.next_allowed_mating_time[target].to_f64()
     let pod = srv.hold_creature(move record, move care, srv.world_time_secs(), mating_ready, species, class_guid)
     let label: str = for k in 0..srv.cryo.held.len() { if srv.cryo.held[k].id == pod { break srv.cryo.held[k].label.clone() } } else { "" }
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo (0x005fe9e0) Multi_OnCryo
+    for q in 0..srv.peers.len() { let _ = srv.send_dino_rpc(q, target, "Multi_OnCryo", [RepPropValue.Object { v: srv.peers[pi].pc_guid }].to_vec()) }
     srv.despawn_creature(target)
     srv.inventories[ai].items[slot].pod = pod
     srv.resend_item(pi, ai, slot)
@@ -432,6 +434,7 @@ priv fn pod_text(c: CryoCreature) -> str {
     b.push_byte(c.care.cuddle)
     b.push_u16_le(c.care.food)
     b.push_byte(if c.care.neutered { 1u8 } else { 0u8 })
+    b.push_byte(if c.care.mutagen { 1u8 } else { 0u8 })
     let digits = std.bytes.of_str("0123456789abcdef")
     let out = std.bytes.Bytes.with_capacity(b.len() * 2u64)
     let raw = b.view_of()
@@ -508,6 +511,7 @@ priv fn parse_pod(raw: [u8]) -> (DinoTransferRecord, Care, f64, f64) fails { Clu
     care.food = read_u16_at(raw, mut pos)?
     // Pods saved before this was kept end here.
     if pos < raw.len() { care.neutered = read_u8_at(raw, mut pos)? != 0u8 }
+    if pos < raw.len() { care.mutagen = read_u8_at(raw, mut pos)? != 0u8 }
     (move record, move care, captured_at, mating_ready)
 }
 

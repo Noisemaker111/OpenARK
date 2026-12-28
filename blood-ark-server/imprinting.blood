@@ -16,6 +16,8 @@ pub struct Care {
     pub walk_from: Vec3
     /// Its owner had it neutered or spayed: it never mates again.
     pub neutered: bool
+    /// Mutagen has raised it, which it does once.
+    pub mutagen: bool
 }
 
 /// How a species wants to be raised.
@@ -37,12 +39,12 @@ pub struct CareFacts {
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter: nobody has imprinted it
 pub fn Care.none() -> Care {
-    Care { quality: 0.0f32, imprinter_id: 0u64, imprinter: "", next_cuddle: 0.0, cuddle: 0u8, food: ITEM_NONE, walk_from: Vec3.zero(), neutered: false }
+    Care { quality: 0.0f32, imprinter_id: 0u64, imprinter: "", next_cuddle: 0.0, cuddle: 0u8, food: ITEM_NONE, walk_from: Vec3.zero(), neutered: false, mutagen: false }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter saved care fields
 pub fn Care.duplicate(c: Care) -> Care {
-    Care { quality: c.quality, imprinter_id: c.imprinter_id, imprinter: c.imprinter.clone(), next_cuddle: c.next_cuddle, cuddle: c.cuddle, food: c.food, walk_from: c.walk_from, neutered: c.neutered }
+    Care { quality: c.quality, imprinter_id: c.imprinter_id, imprinter: c.imprinter.clone(), next_cuddle: c.next_cuddle, cuddle: c.cuddle, food: c.food, walk_from: c.walk_from, neutered: c.neutered, mutagen: c.mutagen }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x8b
@@ -223,7 +225,7 @@ fn ArkServer.neglect(mut srv: ArkServer, di: u64, secs: f32) {
 pub fn ArkServer.step_care_walks(mut srv: ArkServer) {
     if srv.tick_count % 30u64 != 0u64 { return }
     let now = srv.world_time_secs()
-    for di in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) {
+    for di in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) {
         if srv.gameplay.is_baby[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.metadata[di].care.cuddle != CUDDLE_WALK { continue }
         let next = srv.metadata[di].care.next_cuddle
         let lead = srv.gameplay.follow_target_idx[di]
@@ -242,6 +244,7 @@ pub fn ArkServer.step_care_walks(mut srv: ArkServer) {
 pub fn ArkServer.set_care_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: u64) {
     if i >= srv.metadata.len() { return }
     let _ = srv.layout_dino.set_by_name(mut vals, "bNeutered", .Bool { v: srv.metadata[i].care.neutered })
+    let _ = srv.layout_dino.set_by_name(mut vals, "MutagenApplied", .Bool { v: srv.metadata[i].care.mutagen })
     if srv.metadata[i].care.imprinter_id == 0u64 { return }
     let _ = srv.layout_dino.set_by_name(mut vals, "ImprinterName", .Str { v: srv.metadata[i].care.imprinter.clone() })
     let _ = srv.layout_dino.set_by_name(mut vals, "ImprinterPlayerDataID", .UInt64 { v: srv.metadata[i].care.imprinter_id })
@@ -255,6 +258,7 @@ pub fn ArkServer.set_care_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter SaveGame imprinting properties
 pub fn save_care(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, care: Care) {
     if care.neutered { ws_set_bool(mut save, mut idx, obj_idx, "bNeutered", 0i32, true) }
+    if care.mutagen { ws_set_bool(mut save, mut idx, obj_idx, "MutagenApplied", 0i32, true) }
     if care.imprinter_id == 0u64 { return }
     ws_set_f32(mut save, mut idx, obj_idx, "DinoImprintingQuality", 0i32, care.quality)
     ws_set_u64(mut save, mut idx, obj_idx, "ImprinterPlayerDataID", 0i32, care.imprinter_id)
@@ -270,6 +274,7 @@ pub fn read_care(save: ArkSave, obj: SaveObject, quality: f32, at: Vec3) -> Care
     // A stock save keeps the quality on the status component.
     care.quality = quality
     care.neutered = ws_read_bool(save, obj, "bNeutered", 0i32) ?? false
+    care.mutagen = ws_read_bool(save, obj, "MutagenApplied", 0i32) ?? false
     care.imprinter_id = (ws_read_i64(save, obj, "ImprinterPlayerDataID", 0i32) ?? 0i64).to_u64()
     care.imprinter = ws_read_str(save, obj, "ImprinterName", 0i32) ?? ""
     care.next_cuddle = ws_read_f64(save, obj, "BabyNextCuddleTime", 0i32) ?? 0.0

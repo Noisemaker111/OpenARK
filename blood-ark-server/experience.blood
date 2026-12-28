@@ -25,6 +25,15 @@ pub struct GrowthRules {
     pub harvest: f32
     pub craft: f32
     pub special: f32
+    /// It earns nothing, whatever it does.
+    pub never: bool = false
+    /// What it earns by the second once tamed.
+    pub by_second: f32 = 0.01f32
+    /// Whether what it earns is shared with the tribe of who plays it, and how far.
+    pub shares: bool = true
+    pub shares_within: f32 = 10000.0f32
+    /// What each level over the first adds to what its death is worth, as a part of it.
+    pub worth_per_level: f32 = 0.1f32
     /// `MaxLevelUpMultiplier` per point slot, 0 for no limit.
     pub most_raised: [f32; 7]
 }
@@ -49,9 +58,18 @@ pub fn load_growth_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> Growth
         harvest: chain_f32(status, "HarvestEarnXPMultiplier", 0i32, 1.0f32),
         craft: chain_f32(status, "CraftEarnXPMultiplier", 0i32, 1.0f32),
         special: chain_f32(status, "SpecialEarnXPMultiplier", 0i32, 1.0f32),
+        never: chain_mark(status, "bNeverAllowXP", false),
+        by_second: chain_f32(status, "ExperienceAutomaticConsciousIncreaseSpeed", 0i32, XP_PER_SECOND),
+        shares: chain_mark(status, "bAllowSharingXPWithTribe", true),
+        shares_within: chain_f32(status, "ShareXPWithTribeRange", 0i32, TRIBE_XP_RANGE),
+        worth_per_level: chain_f32(status, "KillXPMultiplierPerCharacterLevel", 0i32, 0.1f32),
         most_raised,
     }
 }
+
+/// What a tame of this class earns by the second, before the server's own multiplier.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed (bAddExperienceAutomatically = 1), TickStatus (0x00562300), AddExperience (0x00580d10) XP_GENERIC
+pub fn GrowthRules.tame_trickle(g: GrowthRules) -> f32 { if g.never { 0.0f32 } else { g.by_second * g.any * g.generic } }
 
 /// The growth rules of creature `i`.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
@@ -109,7 +127,8 @@ fn ArkServer.can_afford_level(srv: ArkServer, ai: u64) -> bool {
     let clamp = srv.mode_number("DestroyTamesOverLevelClamp", 0.0f32)
     if clamp >= 1.0f32 && (srv.gameplay.base_level[ai] + extra.to_i32()).to_f32() >= clamp { return false }
     let ramp = srv.growth_rules(ai).ramp.to_u64()
-    ramp < srv.engrams.ramps.len() && extra.to_u64() < srv.engrams.ramps[ramp].len() && srv.gameplay.xp[ai] >= srv.engrams.ramps[ramp][extra.to_u64()]
+    if ramp >= srv.engrams.ramps.len() { return false }
+    match next_level_cost(srv.engrams.ramps[ramp], extra) { .Some(cost) => srv.gameplay.xp[ai] >= cost, .None => false }
 }
 
 /// The connection playing survivor `ai`.
@@ -123,10 +142,11 @@ fn ArkServer.peer_playing(srv: ArkServer, ai: u64) -> Option<u64> {
 /// half as well, and tribe mates near a survivor earn half. Returns what `ai` gained.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10)
 pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share: bool, from: XpFrom) -> f32 {
-    if ai >= srv.gameplay.len() || !(amount > 0.0f32) { return 0.0f32 }
+    if ai >= srv.gameplay.is_dead.len() || !(amount > 0.0f32) { return 0.0f32 }
     let player = srv.actors.kind[ai] == KIND_PLAYER
     // A wild creature has no levels to buy (`bAllowLevelUps` comes with taming).
     if !player && srv.gameplay.is_tamed[ai] == 0u8 { return 0.0f32 }
+    if !player && srv.growth_rules(ai).never { return 0.0f32 }
     let ready = srv.can_afford_level(ai)
     let before = srv.gameplay.xp[ai]
     let after = std.f32.min(before + amount * srv.experience_rate(ai, from), srv.most_experience(ai))
@@ -143,7 +163,8 @@ pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share:
         let _ = srv.add_experience(other.to_u64(), amount * 0.5f32, false, from)
     }
     if !ready && srv.can_afford_level(ai) && human is .Some(pi) { let _ = srv.send_ps_rpc(pi, "ClientNotifyLevelUpAvailable", Vec.new<RepPropValue>()) }
-    if share && human is .Some(pi) { srv.share_with_tribe(pi, ai, amount) }
+    let within = if player { TRIBE_XP_RANGE } else { let g = srv.growth_rules(ai); if g.shares { g.shares_within } else { 0.0f32 } }
+    if share && within > 0.0f32 && human is .Some(pi) { srv.share_with_tribe(pi, ai, amount, within) }
     gained
 }
 
@@ -154,15 +175,15 @@ const TRIBE_XP_SHARE: f32 = 0.5f32
 
 /// Awake tribe mates near `at` earn half of what `pi` did, and are told so.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) ShareXPWithTribeRange, AShooterPlayerController::AddExperience (0x00e6c850)
-priv fn ArkServer.share_with_tribe(mut srv: ArkServer, pi: u64, at: u64, amount: f32) {
+priv fn ArkServer.share_with_tribe(mut srv: ArkServer, pi: u64, at: u64, amount: f32, within: f32) {
     if srv.my_tribe(pi).is_none() { return }
     let team = srv.gameplay.targeting_team[at]
     for q in 0..srv.peers.len() {
         let .Some(mate) = srv.peers[q].player_actor_idx else { continue }
-        if q == pi || mate >= srv.gameplay.len() || srv.gameplay.targeting_team[mate] != team { continue }
+        if q == pi || mate >= srv.gameplay.is_dead.len() || srv.gameplay.targeting_team[mate] != team { continue }
         if srv.gameplay.is_dead[mate] != 0u8 || srv.gameplay.unconscious[mate] != 0u8 { continue }
         let apart = Vec3.new(srv.actors.px[mate] - srv.actors.px[at], srv.actors.py[mate] - srv.actors.py[at], srv.actors.pz[mate] - srv.actors.pz[at])
-        if apart.len_sq() > TRIBE_XP_RANGE * TRIBE_XP_RANGE { continue }
+        if apart.len_sq() > within * within { continue }
         let part = amount * TRIBE_XP_SHARE
         let _ = srv.send_pc_rpc(q, "ClientNotifyTribeXP", [RepPropValue.Float { v: part }].to_vec())
         let _ = srv.add_experience(mate, part, false, .Generic)
@@ -177,7 +198,7 @@ pub const XP_PER_SECOND: f32 = 0.01f32
 pub fn ArkServer.step_survivor_experience(mut srv: ArkServer, dt: f32) {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
         let _ = srv.add_experience(ai, XP_PER_SECOND * dt, false, .Generic)
     }
 }

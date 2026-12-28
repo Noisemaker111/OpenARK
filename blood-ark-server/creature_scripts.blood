@@ -22,7 +22,15 @@ pub struct ScriptedSpecies {
     pub controller: str
     pub starts: bool
     pub ticks: bool
+    /// It has scripts for what becomes of it (`creature_moments.blood`).
+    pub moments: bool
+    /// It has a script its own timer rings.
+    pub rings: bool
+    /// It sends values of its own.
+    pub sends: bool
     pub attacks: Vec<AskedAttack>
+    /// The buffs one of its kind carries from the start (`DefaultBuffs`), by package.
+    pub born_with: Vec<str>
 }
 
 pub struct CreatureScripts {
@@ -34,6 +42,8 @@ pub struct CreatureScripts {
     pub bodies: Vec<ScriptBody>
     /// Where in `bodies` each is, by `ArkServer.script_key`.
     by_key: Map<u64, u64>
+    /// The same, by script object.
+    by_object: Map<u64, u64>
     /// The state objects of their attacks, by body and attack.
     states: Map<u64, blood_ark_bpvm.ObjectId>
     /// The tick everyone awake was last put in place.
@@ -48,7 +58,7 @@ pub struct CreatureScripts {
 pub fn CreatureScripts.none() -> CreatureScripts {
     CreatureScripts {
         rt: .None, species: Map.new<u64, ScriptedSpecies>(), packages: Map.new<str, str>(),
-        bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), states: Map.new<u64, blood_ark_bpvm.ObjectId>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
+        bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), by_object: Map.new<u64, u64>(), states: Map.new<u64, blood_ark_bpvm.ObjectId>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
     }
 }
 
@@ -59,6 +69,7 @@ fn CreatureScripts.package_named(s: CreatureScripts, class: str) -> Option<str> 
 fn CreatureScripts.forget_world(mut s: CreatureScripts) {
     s.bodies.clear()
     s.by_key.clear()
+    s.by_object.clear()
     s.states.clear()
     s.saved.clear()
 }
@@ -86,8 +97,15 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
         .None
     } catch { BpRuntimeError { detail } => .Some(detail) }
     let controller = class_name_of(mind)
-    let starts = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
-    let ticks = rt.has_script(class, TICKS)
+    // What its files leave unsaid, the game's own constructors say.
+    let made: [str; 3] = [class_name_of(SURVIVOR_PAWN), class.clone(), controller.clone()]
+    for k in 0..made.len() { rt.know_native_base(made[k]) }
+    let moments = rt.host.creature_has_moments(class)
+    let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
+    let born_with = chain_packages(body, "DefaultBuffs")
+    let starts = moments || sends || !born_with.is_empty()
+    let ticks = sends && rt.has_script(class, TICKS)
+    let rings = rt.has_script(class, "BPTimerServer")
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
     if starts {
@@ -98,7 +116,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
     }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, attacks: move attacks })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, moments, rings, sends, attacks: move attacks, born_with: move born_with })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -148,24 +166,31 @@ fn CreatureScripts.keep_saved(mut s: CreatureScripts, key: u64, species: u64, sa
 
 /// Starts creature `ai`'s script, unless it has none or has started.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay
-fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) {
+fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     let slot = srv.gameplay.species_id[ai].to_u64()
     let class = match srv.creature_scripts.species.get_view(slot) { .Some(kind) => if kind.starts { kind.class.clone() } else { return }, .None => return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
+    let born_with = Vec.new<str>()
     if !srv.creature_scripts.bodies[at].started {
         srv.creature_scripts.bodies[at].started = true
+        if srv.creature_scripts.species.get_view(slot) is .Some(kind) { for k in 0..kind.born_with.len() { born_with.push(kind.born_with[k].clone()) } }
         let object = srv.creature_scripts.bodies[at].object
         let failed: Option<str> = try {
             rt.construct(object, class)?
-            let _ = rt.call_function(object, STARTS, Vec.new<blood_ark_bpvm.Value>())?
+            if rt.has_script(class, STARTS) { let _ = rt.call_function(object, STARTS, Vec.new<blood_ark_bpvm.Value>())? }
             .None
         } catch { BpRuntimeError { detail } => .Some(detail) }
         if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+        if srv.gameplay.is_tamed[ai] != 0u8 { rt.host.creature_tamed(object, false) }
         // Whoever this opens for reads it from the opening.
         let _ = srv.take_script_changes(rt, at)
     }
     srv.creature_scripts.rt = .Some(move rt)
+    // @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay DefaultBuffs
+    for k in 0..born_with.len() {
+        if srv.buff_of_class(born_with[k].clone()) is .Some(buff) { srv.give_buff(ai, buff, .None) }
+    }
 }
 
 /// A script's value as the wire takes it; an empty struct in a list is all nothing.
@@ -239,16 +264,23 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }
     if srv.tick_count % DROPS_EVERY == 0u64 { srv.drop_script_bodies(mut rt) }
+    if srv.tick_count % TICKS_A_RUN == 0u64 && !srv.structure_scripts.bodies.is_empty() { srv.settle_structures(mut rt) }
     for at in 0..srv.creature_scripts.bodies.len() {
         if !srv.creature_scripts.bodies[at].started { continue }
         let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
-        if ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8 || srv.script_key(ai) != srv.creature_scripts.bodies[at].key { continue }
+        if ai >= srv.actors.len() || srv.script_key(ai) != srv.creature_scripts.bodies[at].key { continue }
+        srv.tell_creature_moments(mut rt, at)
+        if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8 { continue }
+        let (class, ticks, rings, sends) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64()) { .Some(k) => (k.class.clone(), k.ticks, k.rings, k.sends), .None => continue }
+        if rings && rt.host.creature_timer_due(object) {
+            let _ = srv.script_body(mut rt, ai)
+            rt.host.ring_creature_timer(object)
+        }
+        if !sends { continue }
         srv.creature_scripts.bodies[at].waited += dt
         if (srv.tick_count + at) % TICKS_A_RUN != 0u64 { continue }
         let waited = srv.creature_scripts.bodies[at].waited
         srv.creature_scripts.bodies[at].waited = 0.0f32
-        let kind = srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64())
-        let (class, ticks) = match kind { .Some(k) => (k.class.clone(), k.ticks), .None => continue }
         let _ = srv.script_body(mut rt, ai)
         if ticks {
             let args: Vec<blood_ark_bpvm.Value> = [.Float(waited)]
