@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
