@@ -57,8 +57,8 @@ test "a scroll box is as high as its shadows, and its bar stands beside what is 
     assert few.0 == 300.0f32 && few.1 == 8.0f32
     assert umg_scroll_size(st, (300.0f32, 20.0f32), 1.0f32).1 == 21.0f32
     let rect = UmgRect.new(0.0f32, 0.0f32, 300.0f32, 100.0f32)
-    assert umg_scroll_parts(st, rect, (300.0f32, 99.0f32), 1.0f32).1.is_none()
-    let (seen, bar) = umg_scroll_parts(st, rect, (300.0f32, 500.0f32), 1.0f32)
+    assert umg_scroll_parts(st, rect, umg_scroll_on(0.0f32, 0.0f32, 99.0f32, 99.0f32, 0.1f32).1.is_needed()).1.is_none()
+    let (seen, bar) = umg_scroll_parts(st, rect, umg_scroll_on(0.0f32, 0.0f32, 500.0f32, 99.0f32, 0.1f32).1.is_needed())
     let wide = umg_scroll_bar_width(st)
     assert wide == 13.0f32 && seen.w == 287.0f32
     if bar is .Some(b) { assert b.x == 287.0f32 && b.h == 100.0f32 } else { assert false }
