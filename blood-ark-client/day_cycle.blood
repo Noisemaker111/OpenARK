@@ -20,6 +20,10 @@ namespace blood_ark_client
 pub struct CurveKeyF32 {
     pub t: f32
     pub v: f32
+    /// How it goes on to the next key (`scene_curve_mode`), and the slopes into and out of this one.
+    pub mode: u8 = 0u8
+    pub arrive: f32 = 0.0f32
+    pub leave: f32 = 0.0f32
 }
 
 /// One keyframe `(in_val, x, y, z)` from a cooked UE 4.5 `FInterpCurveVector`.
@@ -30,6 +34,9 @@ pub struct CurveKeyVec3 {
     pub x: f32
     pub y: f32
     pub z: f32
+    pub mode: u8 = 0u8
+    pub arrive: [f32; 3] = [0.0f32; 3]
+    pub leave: [f32; 3] = [0.0f32; 3]
 }
 
 /// Evaluated cooked day-cycle state at a specific `time_of_day_hours` in `[0..24)`.
@@ -70,48 +77,31 @@ pub struct CookedDayCycleSample {
     pub has_truesky_clouds: bool
 }
 
-/// Linearly evaluates sorted `FInterpCurveFloat` keys at `t`.
-/// @derived FInterpCurveFloat::Eval (ShooterGame.pdb)
+/// @derived ShooterGame.pdb FInterpCurve<float>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {
     if keys.is_empty() { return .None }
-    if t <= keys[0].t { return .Some(keys[0].v) }
-    let last = keys.len() - 1u64
-    if t >= keys[last].t { return .Some(keys[last].v) }
-    for i in 0..last {
-        let a = keys[i]
-        let b = keys[i + 1u64]
-        if t >= a.t && t <= b.t {
-            let span = b.t - a.t
-            let frac = if span > 1.0e-6f32 { (t - a.t) / span } else { 0.0f32 }
-            return .Some(a.v + (b.v - a.v) * frac)
-        }
-    }
-    .Some(keys[last].v)
+    let (i, k, f) = scene_curve_place(keys.len(), t) { n => (keys[n].t, keys[n].mode) }
+    let a = keys[i]
+    let b = keys[k]
+    if i == k { return .Some(a.v) }
+    .Some(scene_curve_between(a.mode, f, b.t - a.t, a.v, a.leave, b.v, b.arrive))
 }
 
-/// Linearly evaluates sorted `FInterpCurveVector` keys at `t`.
-/// @derived FInterpCurveVector::Eval (ShooterGame.pdb)
+/// @derived ShooterGame.pdb FInterpCurve<FVector>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_vec3(keys: [CurveKeyVec3], t: f32) -> Option<(f32, f32, f32)> {
     if keys.is_empty() { return .None }
-    if t <= keys[0].t { return .Some((keys[0].x, keys[0].y, keys[0].z)) }
-    let last = keys.len() - 1u64
-    if t >= keys[last].t { return .Some((keys[last].x, keys[last].y, keys[last].z)) }
-    for i in 0..last {
-        let a = keys[i]
-        let b = keys[i + 1u64]
-        if t >= a.t && t <= b.t {
-            let span = b.t - a.t
-            let frac = if span > 1.0e-6f32 { (t - a.t) / span } else { 0.0f32 }
-            return .Some((
-                a.x + (b.x - a.x) * frac,
-                a.y + (b.y - a.y) * frac,
-                a.z + (b.z - a.z) * frac,
-            ))
-        }
-    }
-    .Some((keys[last].x, keys[last].y, keys[last].z))
+    let (i, k, f) = scene_curve_place(keys.len(), t) { n => (keys[n].t, keys[n].mode) }
+    let a = keys[i]
+    let b = keys[k]
+    if i == k { return .Some((a.x, a.y, a.z)) }
+    let span = b.t - a.t
+    .Some((
+        scene_curve_between(a.mode, f, span, a.x, a.leave[0], b.x, b.arrive[0]),
+        scene_curve_between(a.mode, f, span, a.y, a.leave[1], b.y, b.arrive[1]),
+        scene_curve_between(a.mode, f, span, a.z, a.leave[2], b.z, b.arrive[2]),
+    ))
 }
 
 /// Converts UE4 `FInterpTrackMove` Euler `(Roll, Pitch, Yaw)` degrees into a UE4 `FQuat` `(x, y, z, w)`
@@ -186,6 +176,13 @@ pub fn eval_sun_dir_from_euler_track(keys: [CurveKeyVec3], t: f32) -> Option<(ma
     .Some((dir, dir.y))
 }
 
+/// A key's `InterpMode`: the name of the mode, or its number in a byte.
+priv fn read_curve_mode(pkg: Ue4Package, d: [u8], at: u64, size: i32) -> u8 {
+    if size == 1i32 { return d[at] }
+    if size != 8i32 { return SCENE_CURVE_LINEAR }
+    scene_curve_mode(pkg.resolve_name(std.bytes.load_i32_le(d, at), std.bytes.load_i32_le(d, at + 4u64)) catch { Ue4Error { .. } => "CIM_Linear" })
+}
+
 /// Parses `FInterpCurveFloat` points from a tagged `StructProperty` payload (`Points` `ArrayProperty`).
 /// @derived UInterpTrackFloatBase (SeekFree theisland.umap)
 pub fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) -> Vec<CurveKeyF32> {
@@ -216,8 +213,7 @@ pub fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) ->
             let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
             if cnt > 0i32 && cnt <= 256i32 {
                 for _ in 0..cnt {
-                    let kv_t = 0.0f32
-                    let kv_v = 0.0f32
+                    let key = CurveKeyF32 { t: 0.0f32, v: 0.0f32 }
                     loop () {
                         if ar.remaining() < 8u64 { break }
                         let fni = ar.i32(d) catch { Ue4Error { .. } => break }
@@ -238,14 +234,16 @@ pub fn parse_interp_curve_float(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) ->
                         }
                         let fp0 = ar.pos
                         if fpsz > 0i32 { ar.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
-                        if str_eq_nocase(fnm, "InVal") && fpsz >= 4i32 {
-                            kv_t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
-                        } else if str_eq_nocase(fnm, "OutVal") && fpsz >= 4i32 {
-                            kv_v = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
-                        }
+                        if str_eq_nocase(fnm, "InterpMode") { key.mode = read_curve_mode(pkg, d, fp0, fpsz); continue() }
+                        if fpsz < 4i32 { continue() }
+                        let v = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
+                        if str_eq_nocase(fnm, "InVal") { key.t = v }
+                        else if str_eq_nocase(fnm, "OutVal") { key.v = v }
+                        else if str_eq_nocase(fnm, "ArriveTangent") { key.arrive = v }
+                        else if str_eq_nocase(fnm, "LeaveTangent") { key.leave = v }
                         continue()
                     }
-                    out.push(CurveKeyF32 { t: kv_t, v: kv_v })
+                    out.push(key)
                 }
             }
         }
@@ -284,7 +282,7 @@ priv fn parse_interp_curve_vec3(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) ->
             let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
             if cnt > 0i32 && cnt <= 256i32 {
                 for _ in 0..cnt {
-                    let kv_t = 0.0f32; let vx = 0.0f32; let vy = 0.0f32; let vz = 0.0f32
+                    let key = CurveKeyVec3 { t: 0.0f32, x: 0.0f32, y: 0.0f32, z: 0.0f32 }
                     loop () {
                         if ar.remaining() < 8u64 { break }
                         let fni = ar.i32(d) catch { Ue4Error { .. } => break }
@@ -305,16 +303,16 @@ priv fn parse_interp_curve_vec3(pkg: Ue4Package, d: [u8], p0: u64, plen: u64) ->
                         }
                         let fp0 = ar.pos
                         if fpsz > 0i32 { ar.skip(fpsz.to_u64()) catch { Ue4Error { .. } => break } }
-                        if str_eq_nocase(fnm, "InVal") && fpsz >= 4i32 {
-                            kv_t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
-                        } else if str_eq_nocase(fnm, "OutVal") && fpsz >= 12i32 {
-                            vx = std.f32.from_bits(std.bytes.load_u32_le(d, fp0))
-                            vy = std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 4u64))
-                            vz = std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 8u64))
-                        }
+                        if str_eq_nocase(fnm, "InterpMode") { key.mode = read_curve_mode(pkg, d, fp0, fpsz); continue() }
+                        if str_eq_nocase(fnm, "InVal") && fpsz >= 4i32 { key.t = std.f32.from_bits(std.bytes.load_u32_le(d, fp0)) }
+                        if fpsz < 12i32 { continue() }
+                        let v: [f32; 3] = [std.f32.from_bits(std.bytes.load_u32_le(d, fp0)), std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 4u64)), std.f32.from_bits(std.bytes.load_u32_le(d, fp0 + 8u64))]
+                        if str_eq_nocase(fnm, "OutVal") { key.x = v[0]; key.y = v[1]; key.z = v[2] }
+                        else if str_eq_nocase(fnm, "ArriveTangent") { key.arrive = v }
+                        else if str_eq_nocase(fnm, "LeaveTangent") { key.leave = v }
                         continue()
                     }
-                    out.push(CurveKeyVec3 { t: kv_t, x: vx, y: vy, z: vz })
+                    out.push(key)
                 }
             }
         }
