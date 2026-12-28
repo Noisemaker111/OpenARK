@@ -1246,7 +1246,11 @@ pub struct UmgWidgetNode {
     pub data_list_v_align: UmgVAlign
     pub data_list_horizontal: bool
     pub use_foreground_color: bool
+    /// @derived UPanelWidget::ClipChildren (ShooterGame.pdb)
     pub clip_children: bool
+    /// Text whose glyphs may leave its own box and every box around it.
+    /// @derived UTextBlock::bDisableInternalClipping (ShooterGame.pdb)
+    pub text_unclipped: bool
     pub display_string: str
     pub display_string_color: UmgColor
     pub display_string_off_x: f32
@@ -1844,7 +1848,10 @@ priv fn umg_build_widget_node_from_props(
     let data_list_v_align: UmgVAlign = .Top
     let data_list_horizontal = false
     let use_foreground_color = false
-    let clip_children = cls == "Border" || cls == "ScrollBox" || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "InventoryPanelContainerWidget"
+    // `UPanelWidget`'s constructor turns it on, and so does `SWidget`'s for everything else.
+    let clip_children = props.bool_opt("ClipChildren") ?? true
+    // `UTextBlock`'s constructor turns its text's own clipping off.
+    let text_unclipped = cls == "TextBlock" && (props.bool_opt("bDisableInternalClipping") ?? true)
     let display_string = props.text_opt("DisplayStringOverride") ?? ""
     let display_string_color = UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
     let display_string_off_x = 5.0f32
@@ -2009,6 +2016,7 @@ priv fn umg_build_widget_node_from_props(
         }
     } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
         text = props.text_opt("Text") ?? ""
+        shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
         let has_ws_font_obj = false
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
@@ -2018,19 +2026,18 @@ priv fn umg_build_widget_node_from_props(
                         if font.has_font_obj { has_ws_font_obj = true }
                     }
                 }
-                if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
-                    color_and_opacity = sc
-                    has_color_and_opacity = true
-                }
-                if ws.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
-                    shadow_off_x = sox
-                    shadow_off_y = soy
-                    if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
-                        has_shadow = true
+                // `UTextBlock::SynchronizeProperties` always hands over the element's own colour and
+                // shadow, so only rich text shows its style's.
+                if cls == "PrimalRichTextBlock" {
+                    if umg_prop_slate_color(ws, "ColorAndOpacity") is .Some(sc) {
+                        color_and_opacity = sc
+                        has_color_and_opacity = true
                     }
-                }
-                if umg_prop_linear_color(ws, "ShadowColorAndOpacity") is .Some(shc) {
-                    shadow_color = shc
+                    if ws.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+                        shadow_off_x = sox
+                        shadow_off_y = soy
+                    }
+                    if umg_prop_linear_color(ws, "ShadowColorAndOpacity") is .Some(shc) { shadow_color = shc }
                 }
             }
         }
@@ -2059,21 +2066,15 @@ priv fn umg_build_widget_node_from_props(
                 has_color_and_opacity = true
             }
         }
-        if props.vec_opt("ShadowOffset") is .Some((sox, soy, _)) {
+        if cls == "TextBlock" {
+            // The constructor's shadow: one unit right and down, and transparent.
+            let (sox, soy, _z) = props.vec_opt("ShadowOffset") ?? (1.0f32, 1.0f32, 0.0f32)
             shadow_off_x = sox
             shadow_off_y = soy
-            if std.f32.abs(sox) > 0.01f32 || std.f32.abs(soy) > 0.01f32 {
-                has_shadow = true
-            }
+            if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(shc) { shadow_color = shc }
         }
-        if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(shc) {
-            shadow_color = shc
-            if shc.a > 0.01f32 && !has_shadow {
-                shadow_off_x = 1.0f32
-                shadow_off_y = 1.0f32
-                has_shadow = true
-            }
-        }
+        // `FSlateTextRun::OnPaint` draws a shadow for any offset; a transparent one leaves nothing.
+        has_shadow = (shadow_off_x != 0.0f32 || shadow_off_y != 0.0f32) && shadow_color.a > 0.0f32
         if props.text_opt("Justification") is .Some(j) {
             justify = umg_parse_text_justify(j)
         }
@@ -2153,36 +2154,14 @@ priv fn umg_build_widget_node_from_props(
             has_color_and_opacity = true
         }
     } else if cls == "SizeBox" {
-        if props.bool_opt("bOverride_WidthOverride") ?? false {
-            if props.float_opt("WidthOverride") is .Some(w) {
-                if w > 0.0f32 { width_override = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_HeightOverride") ?? false {
-            if props.float_opt("HeightOverride") is .Some(h) {
-                if h > 0.0f32 { height_override = .Some(h) }
-            }
-        }
-        if props.bool_opt("bOverride_MinDesiredWidth") ?? false {
-            if props.float_opt("MinDesiredWidth") is .Some(w) {
-                if w > 0.0f32 { min_desired_w = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_MinDesiredHeight") ?? false {
-            if props.float_opt("MinDesiredHeight") is .Some(h) {
-                if h > 0.0f32 { min_desired_h = .Some(h) }
-            }
-        }
-        if props.bool_opt("bOverride_MaxDesiredWidth") ?? false {
-            if props.float_opt("MaxDesiredWidth") is .Some(w) {
-                if w > 0.0f32 { max_desired_w = .Some(w) }
-            }
-        }
-        if props.bool_opt("bOverride_MaxDesiredHeight") ?? false {
-            if props.float_opt("MaxDesiredHeight") is .Some(h) {
-                if h > 0.0f32 { max_desired_h = .Some(h) }
-            }
-        }
+        // `USizeBox::SynchronizeProperties` sets each switched-on size whatever its value; one the
+        // asset does not write is the constructor's 0.
+        if props.bool_opt("bOverride_WidthOverride") ?? false { width_override = .Some(props.float_opt("WidthOverride") ?? 0.0f32) }
+        if props.bool_opt("bOverride_HeightOverride") ?? false { height_override = .Some(props.float_opt("HeightOverride") ?? 0.0f32) }
+        if props.bool_opt("bOverride_MinDesiredWidth") ?? false { min_desired_w = .Some(props.float_opt("MinDesiredWidth") ?? 0.0f32) }
+        if props.bool_opt("bOverride_MinDesiredHeight") ?? false { min_desired_h = .Some(props.float_opt("MinDesiredHeight") ?? 0.0f32) }
+        if props.bool_opt("bOverride_MaxDesiredWidth") ?? false { max_desired_w = .Some(props.float_opt("MaxDesiredWidth") ?? 0.0f32) }
+        if props.bool_opt("bOverride_MaxDesiredHeight") ?? false { max_desired_h = .Some(props.float_opt("MaxDesiredHeight") ?? 0.0f32) }
     } else if cls == "ScaleBox" {
         if props.text_opt("Stretch") is .Some(st) {
             scale_stretch = umg_parse_stretch(st)
@@ -2357,6 +2336,7 @@ priv fn umg_build_widget_node_from_props(
         data_list_horizontal
         use_foreground_color
         clip_children
+        text_unclipped
         display_string: move display_string
         display_string_color
         display_string_off_x
