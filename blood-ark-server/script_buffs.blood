@@ -128,8 +128,6 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
     }
     srv.take_all_changes(mut rt)
     srv.mark_buff_hunters()
-    // What scripts call on players' games is not sent from here yet (`docs/blood-ark-server-gaps.md`).
-    rt.host.remote_calls.clear()
     srv.creature_scripts.asked = std.mem.take(mut rt.host.asked)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
