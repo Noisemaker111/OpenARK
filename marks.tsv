@@ -320,6 +320,7 @@ there	drawing	FLightFunctionPS::SetParameters
 there	drawing	FMaterial::GetShader
 there	drawing	FMaterialShaderMap::GetMeshShaderMap
 exact	drawing	FMatrix::GetMaximumAxisScale
+there	drawing	FParticleSystemSceneProxy::GetDynamicMeshElements
 there	drawing	FPostProcessMaterialPS::SetParameters
 there	drawing	FPostProcessing::Process
 there	drawing	FProjectedShadowInfo::AddSubjectPrimitive
@@ -406,12 +407,22 @@ there	particles	FComposableVectorDistribution::AddDistribution
 there	particles	FComposableVectorDistribution::Initialize
 there	particles	FComposableVectorDistribution::ScaleByVectorDistribution
 there	particles	FDistributionLookupTable::GetRange
+there	particles	FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
+there	particles	FDynamicMeshEmitterData::GetInstanceData
+there	particles	FDynamicMeshEmitterData::GetParticleTransform
+there	particles	FDynamicMeshEmitterData::Init
+there	particles	FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter
+there	particles	FDynamicSpriteEmitterData::GetVertexAndIndexData
+there	particles	FDynamicSpriteEmitterData::UpdateRenderThreadResourcesEmitter
+there	particles	FDynamicSpriteEmitterDataBase::SortSpriteParticles
 there	particles	FParticleCurveTexture::AddCurve
 there	particles	FParticleEmitterInstance::CalculateOrbitOffset
+there	particles	FParticleEmitterInstance::FillReplayData
 there	particles	FParticleEmitterInstance::GetCurrentBurstRateOffset
 there	particles	FParticleEmitterInstance::HasCompleted
 there	particles	FParticleEmitterInstance::Init
 there	particles	FParticleEmitterInstance::InitParameters
+there	particles	FParticleEmitterInstance::IsDynamicDataRequired
 there	particles	FParticleEmitterInstance::KillParticle
 there	particles	FParticleEmitterInstance::KillParticles
 there	particles	FParticleEmitterInstance::PostSpawn
@@ -429,8 +440,11 @@ there	particles	FParticleEmitterInstance::Tick_ModuleUpdate
 there	particles	FParticleEmitterInstance::UpdateBoundingBox
 there	particles	FParticleEmitterInstance::UpdateOrbitData
 there	particles	FParticleEmitterInstance::UpdateTransforms
+there	particles	FParticleMeshEmitterInstance::FillReplayData
 there	particles	FParticleMeshEmitterInstance::PostSpawn
 there	particles	FParticleMeshEmitterInstance::Tick
+there	particles	FParticleSystemSceneProxy::GatherSimpleLights
+there	particles	FParticleSystemSceneProxy::GetObjectPositionAndScale
 there	particles	FTexelAllocator::Allocate
 there	particles	FTexelAllocator::Free
 there	particles	UDistributionFloatParameterBase::GetValue
@@ -464,6 +478,7 @@ there	particles	UParticleModuleTypeDataGpu::Build
 there	particles	UParticleModuleVelocityCone::SpawnEx
 there	particles	UParticleSystemComponent::ActivateSystem
 there	particles	UParticleSystemComponent::ComputeTickComponent_Concurrent
+there	particles	UParticleSystemComponent::CreateDynamicData
 there	particles	UParticleSystemComponent::DeactivateSystem
 there	particles	UParticleSystemComponent::DetermineLODLevelForLocation
 there	particles	UParticleSystemComponent::FinalizeTickComponent
@@ -699,6 +714,7 @@ exact	shared	FLinearColor::ToFColor
 there	shared	FMath::FInterpConstantTo
 there	shared	FMath::FInterpTo
 there	shared	FMatrix::GetScaleVector
+there	shared	FMatrix::GetUnitAxis
 exact	shared	FMatrix::Inverse
 there	shared	FMatrix::InverseFast
 there	shared	FMatrix::RemoveScaling
@@ -961,7 +977,8 @@ there	widget	UWidgetTree::FindWidget
 14117 there	mesh	of the content
 1 there	moving picture	of the content
 15427 exact	moving picture	proven of the content
+2814 exact	particle system	proven of the content
 5549 exact	sound	proven of the content
 607 partly	moving picture	partly proven of the content
-2814 partly	particle system	partly proven of the content
+79 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
