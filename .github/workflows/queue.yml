@@ -125,7 +125,7 @@ jobs:
           # Every script again in both interpreters, at most once an hour: its ten machines are half of the free ones, and checks wait
           # behind them. That marks the list too, once it is done.
           if rested script-verdicts 3600 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then gh workflow run scripts.yml --ref main; fi
-          if rested warm 3600 && started warm; then gh workflow run warm.yml --ref main; fi
+          if rested warm 3600 && started warm; then gh workflow run warm.yml --ref main -f hourly=yes; fi
           [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
         env:
           GH_TOKEN: ${{ github.token }}
