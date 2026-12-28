@@ -91,3 +91,23 @@ test "a forwarded field keeps its offset and cannot hide a changed value" {
     host.watched.steps[0].calls[1].args[1] = .Int(8i32)
     assert !append_native_calls(cast, host.watched, mut out)
 }
+
+test "typed native pointer arguments retain their identity and report all changed fields" {
+    let host = ArkNativeHost.new()
+    let cast = Cast { ids: Map.new(), names: Map.new() }
+    let objects = Vec.new<FrameObject>()
+    let arg = frame_argument(mut cast, mut host, 1u64, "(@AActor Hidden=F,Amount=7)", mut objects)
+    assert arg.is_some()
+    let id = objects[0].before.id
+    assert objects[0].before.class_name == "Actor"
+    assert frame_value(cast, .Object(.Some(id))) == .Some("@arg1;")
+    assert frame_argument(mut cast, mut host, 2u64, "@arg1;", mut objects) == arg
+    let writes = Vec.new<str>()
+    assert frame_object_changes(cast, host, objects, mut writes)
+    assert writes.is_empty()
+    host.keep(id, "Amount", .Int(8i32))
+    assert frame_object_changes(cast, host, objects, mut writes)
+    assert writes == ["arg1=(@AActor Hidden=F,Amount=8)"]
+    host.keep(id, "Outside", .Bool(true))
+    assert !frame_object_changes(cast, host, objects, mut writes)
+}
