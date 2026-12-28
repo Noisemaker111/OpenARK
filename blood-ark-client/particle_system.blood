@@ -1,0 +1,142 @@
+/// A whole effect as it plays: its emitters, how finely it is drawn from where one looks, and when it is over.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb UParticleSystemComponent
+pub struct ParticleShow {
+    pub stage: ParticleStage
+    /// One for each emitter of the effect, `runs` false where one does not run.
+    pub flows: Vec<ParticleFlow>
+    pub level: u64
+    /// How long since the distance to the eye was last looked at.
+    pub looked: f32
+    /// Told to end: it makes no more particles and is over when the last is gone.
+    pub ending: bool
+    pub over: bool
+}
+
+/// The longest an effect is run ahead before it is first seen, and how long each step of that is when it does not say.
+/// @derived ShooterGame.exe UParticleSystemComponent::ActivateSystem
+const PARTICLE_AHEAD: f32 = 2.0f32
+const PARTICLE_AHEAD_STEP: f32 = 0.032f32
+
+/// How much detail effects have at each choice of the settings menu: an emitter that asks for more is left out.
+/// @derived ShooterGame.pdb EDetailMode
+pub const PARTICLE_DETAIL_HIGH: u8 = 2u8
+
+/// Starts an effect where it stands.
+/// @derived ShooterGame.pdb UParticleSystemComponent::InitializeSystem, UParticleSystemComponent::InitParticles
+pub fn ParticleShow.start(e: ParticleEffect, stand: ParticleStand, seed: u32, seed_c: u32, detail: u8, quality: i32) -> ParticleShow {
+    let c = seed_c
+    let delay = if e.delay_rolled { (e.delay - e.delay_low) * particle_roll_c(mut c) * 0.00003051851f32 + e.delay_low } else { e.delay }
+    let show = ParticleShow {
+        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality }
+        flows: [], level: 0u64, looked: 0.0f32, ending: false, over: false
+    }
+    for i in 0u64..e.emitters.len() {
+        if e.emitters[i].lods.len() == 0u64 || e.emitters[i].detail > detail {
+            show.flows.push(ParticleFlow.none(i))
+        } else {
+            show.flows.push(ParticleFlow.start(e, i, mut show.stage))
+        }
+    }
+    show
+}
+
+/// Chooses how finely it is drawn, by how far away the eye is.
+/// @derived ShooterGame.pdb UParticleSystemComponent::DetermineLODLevelForLocation, UParticleSystemComponent::SetLODLevel
+pub fn ParticleShow.seen_from(mut w: ParticleShow, e: ParticleEffect, eye: ParticleVec) {
+    let count = e.lod_distances.len()
+    if count == 0u64 || e.emitters.len() == 0u64 { return }
+    let level = 0u64
+    if count >= 2u64 {
+        let far = std.f32.min(std.f32.sqrt(eye.minus(w.stage.stand.at).square()), 786432.0f32)
+        level = count - 1u64
+        for i in 1u64..count {
+            if far < e.lod_distances[i] {
+                level = i - 1u64
+                break
+            }
+        }
+    }
+    level = std.num.min(level, std.num.max(e.emitters[0u64].lods.len(), 1u64) - 1u64)
+    if level == w.level { return }
+    w.level = level
+    for f in mut w.flows { if f.runs { f.set_level(e, level) } }
+}
+
+/// One tick of the effect, seen from `eye`.
+/// @derived ShooterGame.pdb UParticleSystemComponent::TickComponent, UParticleSystemComponent::ComputeTickComponent_Concurrent, UParticleSystemComponent::FinalizeTickComponent
+pub fn ParticleShow.tick(mut w: ParticleShow, e: ParticleEffect, seconds: f32, eye: ParticleVec) {
+    if w.over { return }
+    w.looked = seconds + w.looked
+    if e.lod_check_seconds < w.looked {
+        w.looked = 0.0f32
+        if e.lod_method == 0u8 { w.seen_from(e, eye) }
+    }
+    let dt = seconds * e.dilation
+    for f in mut w.flows { if f.runs && e.emitters[f.emitter].lods[f.level].on { f.tick(e, mut w.stage, dt) } }
+    w.stage.just_started = false
+    w.over = w.has_ended(e)
+    if w.over { w.flows.clear() }
+    let rate = if dt > 0.0f32 { 1.0f32 / dt } else { 0.0f32 }
+    w.stage.velocity = w.stage.stand.at.minus(w.stage.old).times(rate)
+    w.stage.old = w.stage.stand.at
+}
+
+/// Runs the effect ahead of time, for one that should look as if it had been there all along.
+/// @derived ShooterGame.pdb UParticleSystemComponent::ActivateSystem
+pub fn ParticleShow.run_ahead(mut w: ParticleShow, e: ParticleEffect, eye: ParticleVec) {
+    if e.warmup == 0.0f32 { return }
+    let whole = std.f32.min(e.warmup, PARTICLE_AHEAD)
+    let step = if e.warmup_step > 0.0f32 { std.f32.min(e.warmup_step, whole) } else { PARTICLE_AHEAD_STEP }
+    w.stage.warming = true
+    let gone = 0.0f32
+    while gone < whole {
+        w.tick(e, step, eye)
+        gone += step
+    }
+    w.stage.warming = false
+}
+
+/// Tells the effect to end.
+/// @derived ShooterGame.pdb UParticleSystemComponent::DeactivateSystem
+pub fn ParticleShow.end(mut w: ParticleShow, e: ParticleEffect) {
+    w.ending = true
+    for f in mut w.flows {
+        if f.runs && e.emitters[f.emitter].lods[f.level].required.kill_when_off { f.runs = false }
+        f.halted = true
+    }
+}
+
+/// Whether every emitter has run its loops and its last particle is gone. One that asks for it is let go of as soon as it has.
+/// @derived ShooterGame.pdb UParticleSystemComponent::HasCompleted, FParticleEmitterInstance::HasCompleted
+priv fn ParticleShow.has_ended(mut w: ParticleShow, e: ParticleEffect) -> bool {
+    let all = true
+    for f in mut w.flows {
+        if !f.runs { continue }
+        let lod = e.emitters[f.emitter].lods[f.level]
+        if !lod.on { continue }
+        if w.ending {
+            if f.active != 0u64 { all = false }
+            continue
+        }
+        let done = lod.required.loops > 0i32 && lod.required.loops.to_f32() * f.duration <= f.age && f.active == 0u64
+        if !done { all = false } else if lod.required.kill_when_done { f.runs = false }
+    }
+    all
+}
+
+/// Goes over to another level of detail. A burst whose time has passed does not go off again.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::SetCurrentLODIndex
+fn ParticleFlow.set_level(mut f: ParticleFlow, e: ParticleEffect, level: u64) {
+    let all = e.emitters[f.emitter].lods
+    f.level = if level < all.len() { level } else { 0u64 }
+    f.duration = f.durations[f.level]
+    let lod = all[f.level]
+    let bursts = e.modules[lod.spawn].bursts
+    for b in 0u64..bursts.len() { if bursts[b].time + lod.required.delay < f.time { f.fired[f.level][b] = true } }
+    if !lod.on {
+        f.active = 0u64
+        f.counter = 0u32
+    }
+}

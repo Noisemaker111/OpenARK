@@ -1,0 +1,766 @@
+/// Reads any of ARK's effects from its own cooked file: which emitters it has, and which modules shape their particles. Nothing
+/// here knows an effect by name. What a file leaves out is what ARK's constructor left there (`particle_defaults.blood`).
+namespace blood_ark_client
+
+/// What a module does. A module that keeps its own dice (`_Seeded`) is the same module, `seeded`.
+/// @derived ShooterGame.pdb UParticleModule and what derives from it
+@derive(Copy, Eq, Show)
+pub enum ParticleModuleKind {
+    Acceleration
+    AccelerationConstant
+    AccelerationDrag
+    AccelerationDragScaleOverLife
+    AccelerationOverLifetime
+    AttractorLine
+    AttractorPoint
+    AttractorPointGravity
+    BeamModifier
+    BeamNoise
+    BeamSource
+    BeamTarget
+    CameraOffset
+    Collision
+    CollisionGPU
+    Color
+    ColorOverLife
+    ColorScaleOverLife
+    EventGenerator
+    EventReceiverSpawn
+    KillBox
+    KillHeight
+    Lifetime
+    Light
+    Location
+    LocationBoneSocket
+    LocationDirect
+    LocationEmitter
+    LocationEmitterDirect
+    LocationPrimitiveCylinder
+    LocationPrimitiveSphere
+    LocationPrimitiveTriangle
+    LocationSkelVertSurface
+    LocationWorldOffset
+    MeshMaterial
+    MeshRotation
+    MeshRotationRate
+    MeshRotationRateMultiplyLife
+    MeshRotationRateOverLife
+    Orbit
+    OrientationAxisLock
+    ParameterDynamic
+    PivotOffset
+    Required
+    Rotation
+    RotationOverLifetime
+    RotationRate
+    RotationRateMultiplyLife
+    Size
+    SizeMultiplyLife
+    SizeScale
+    SizeScaleBySpeed
+    SourceMovement
+    Spawn
+    SpawnPerUnit
+    SubUV
+    SubUVMovie
+    TrailSource
+    TypeDataAnimTrail
+    TypeDataBeam2
+    TypeDataGpu
+    TypeDataMesh
+    TypeDataRibbon
+    VectorFieldGlobal
+    VectorFieldLocal
+    VectorFieldRotation
+    VectorFieldRotationRate
+    VectorFieldScale
+    VectorFieldScaleOverLife
+    Velocity
+    VelocityCone
+    VelocityInheritParent
+    VelocityOverLifetime
+}
+
+/// The settings of each module, in the order its numbers (`n` one, `2` two, `3` three), its values (`v`), its names (`t`) and
+/// its assets (`o`) are kept: the first number named is `num[0]`, the first value `val[0]`.
+/// @derived ShooterGame.pdb the fields of each class named, and the 3,475 cooked effects
+const PARTICLE_FIELDS: [(ParticleModuleKind, str, str); 73] = [
+    (.Acceleration, "ParticleModuleAcceleration", "n:bAlwaysInWorldSpace n:bApplyOwnerScale v:Acceleration"),
+    (.AccelerationConstant, "ParticleModuleAccelerationConstant", "n:bAlwaysInWorldSpace 3:Acceleration"),
+    (.AccelerationDrag, "ParticleModuleAccelerationDrag", "n:bAlwaysInWorldSpace v:DragCoefficient"),
+    (.AccelerationDragScaleOverLife, "ParticleModuleAccelerationDragScaleOverLife", "n:bAlwaysInWorldSpace v:DragScale"),
+    (.AccelerationOverLifetime, "ParticleModuleAccelerationOverLifetime", "n:bAlwaysInWorldSpace v:AccelOverLife"),
+    (.AttractorLine, "ParticleModuleAttractorLine", "3:EndPoint0 3:EndPoint1 v:Range v:Strength"),
+    (.AttractorPoint, "ParticleModuleAttractorPoint", "n:StrengthByDistance n:bAffectBaseVelocity n:bOverrideVelocity n:bUseWorldSpacePosition n:Positive_X n:Positive_Y n:Positive_Z n:Negative_X n:Negative_Y n:Negative_Z v:Position v:Range v:Strength"),
+    (.AttractorPointGravity, "ParticleModuleAttractorPointGravity", "3:Position n:Radius v:Strength"),
+    (.BeamModifier, "ParticleModuleBeamModifier", "n:ModifierType n:PositionOptions.bModify n:PositionOptions.bScale n:PositionOptions.bLock n:TangentOptions.bModify n:TangentOptions.bScale n:TangentOptions.bLock n:StrengthOptions.bModify n:StrengthOptions.bScale n:StrengthOptions.bLock n:bAbsoluteTangent v:Position v:Tangent v:Strength"),
+    (.BeamNoise, "ParticleModuleBeamNoise", "n:bLowFreq_Enabled n:Frequency n:Frequency_LowRange n:NoiseLockRadius n:bNoiseLock n:bSmooth n:bOscillate n:NoiseLockTime n:NoiseTension n:bUseNoiseTangents n:NoiseTessellation n:bTargetNoise n:FrequencyDistance n:bApplyNoiseScale n:bNRScaleEmitterTime v:NoiseRange v:NoiseRangeScale v:NoiseSpeed v:NoiseTangentStrength v:NoiseScale"),
+    (.BeamSource, "ParticleModuleBeamSource", "n:SourceMethod n:bSourceAbsolute n:bLockSource n:SourceTangentMethod n:bLockSourceTangent n:bLockSourceStength v:Source v:SourceTangent v:SourceStrength t:SourceName"),
+    (.BeamTarget, "ParticleModuleBeamTarget", "n:TargetMethod n:bTargetAbsolute n:bLockTarget n:TargetTangentMethod n:bLockTargetTangent n:bLockTargetStength n:LockRadius v:Target v:TargetTangent v:TargetStrength t:TargetName"),
+    (.CameraOffset, "ParticleModuleCameraOffset", "n:bSpawnTimeOnly n:UpdateMethod v:CameraOffset"),
+    (.Collision, "ParticleModuleCollision", "n:CollisionCompletionOption n:bApplyPhysics n:bPawnsDoNotDecrementCount n:bOnlyVerticalNormalsDecrementCount n:VerticalFudgeFactor n:DirScalar n:bDropDetail n:bCollideOnlyIfVisible n:bIgnoreSourceActor n:MaxCollisionDistance v:DampingFactor v:DampingFactorRotation v:MaxCollisions v:ParticleMass v:DelayAmount"),
+    (.CollisionGPU, "ParticleModuleCollisionGPU", "n:Friction n:RadiusScale n:RadiusBias n:Response v:Resilience v:ResilienceScaleOverLife"),
+    (.Color, "ParticleModuleColor", "n:bClampAlpha v:StartColor v:StartAlpha"),
+    (.ColorOverLife, "ParticleModuleColorOverLife", "n:bClampAlpha v:ColorOverLife v:AlphaOverLife"),
+    (.ColorScaleOverLife, "ParticleModuleColorScaleOverLife", "n:bEmitterTime v:ColorScaleOverLife v:AlphaScaleOverLife"),
+    (.EventGenerator, "ParticleModuleEventGenerator", ""),
+    (.EventReceiverSpawn, "ParticleModuleEventReceiverSpawn", "n:EventGeneratorType n:bUseParticleTime n:bUsePSysLocation n:bInheritVelocity v:SpawnCount v:InheritVelocityScale t:EventName"),
+    (.KillBox, "ParticleModuleKillBox", "n:bAbsolute n:bKillInside n:bAxisAlignedAndFixedSize v:LowerLeftCorner v:UpperRightCorner"),
+    (.KillHeight, "ParticleModuleKillHeight", "n:bAbsolute n:bFloor n:bApplyPSysScale v:Height"),
+    (.Lifetime, "ParticleModuleLifetime", "v:Lifetime"),
+    (.Light, "ParticleModuleLight", "n:bUseInverseSquaredFalloff n:bAffectsTranslucency n:SpawnFraction v:ColorScaleOverLife v:BrightnessOverLife v:RadiusScale v:LightExponent"),
+    (.Location, "ParticleModuleLocation", "n:DistributeOverNPoints n:DistributeThreshold v:StartLocation"),
+    (.LocationBoneSocket, "ParticleModuleLocationBoneSocket", "n:SourceType n:SelectionMethod n:bUpdatePositionEachFrame n:bOrientMeshEmitters n:bInheritBoneVelocity 3:UniversalOffset t:SkelMeshActorParamName"),
+    (.LocationDirect, "ParticleModuleLocationDirect", "v:Location v:LocationOffset v:ScaleFactor v:Direction"),
+    (.LocationEmitter, "ParticleModuleLocationEmitter", "n:SelectionMethod n:InheritSourceVelocity n:InheritSourceVelocityScale n:bInheritSourceRotation n:InheritSourceRotationScale t:EmitterName"),
+    (.LocationEmitterDirect, "ParticleModuleLocationEmitterDirect", "t:EmitterName"),
+    (.LocationPrimitiveCylinder, "ParticleModuleLocationPrimitiveCylinder", "n:Positive_X n:Positive_Y n:Positive_Z n:Negative_X n:Negative_Y n:Negative_Z n:SurfaceOnly n:Velocity n:RadialVelocity n:HeightAxis v:StartLocation v:VelocityScale v:StartRadius v:StartHeight"),
+    (.LocationPrimitiveSphere, "ParticleModuleLocationPrimitiveSphere", "n:Positive_X n:Positive_Y n:Positive_Z n:Negative_X n:Negative_Y n:Negative_Z n:SurfaceOnly n:Velocity v:StartLocation v:VelocityScale v:StartRadius"),
+    (.LocationPrimitiveTriangle, "ParticleModuleLocationPrimitiveTriangle", "v:StartOffset v:Height v:Angle v:Thickness"),
+    (.LocationSkelVertSurface, "ParticleModuleLocationSkelVertSurface", "n:SourceType n:bUpdatePositionEachFrame n:bOrientMeshEmitters n:bInheritBoneVelocity n:bEnforceNormalCheck 3:UniversalOffset 3:NormalToCompare n:NormalCheckToleranceDegrees n:NormalCheckTolerance t:SkelMeshActorParamName"),
+    (.LocationWorldOffset, "ParticleModuleLocationWorldOffset", "n:DistributeOverNPoints n:DistributeThreshold v:StartLocation"),
+    (.MeshMaterial, "ParticleModuleMeshMaterial", ""),
+    (.MeshRotation, "ParticleModuleMeshRotation", "n:bInheritParent v:StartRotation"),
+    (.MeshRotationRate, "ParticleModuleMeshRotationRate", "v:StartRotationRate"),
+    (.MeshRotationRateMultiplyLife, "ParticleModuleMeshRotationRateMultiplyLife", "v:LifeMultiplier"),
+    (.MeshRotationRateOverLife, "ParticleModuleMeshRotationRateOverLife", "n:bScaleRotRate v:RotRate"),
+    (.Orbit, "ParticleModuleOrbit", "n:ChainMode n:OffsetOptions.bProcessDuringSpawn n:OffsetOptions.bProcessDuringUpdate n:OffsetOptions.bUseEmitterTime n:RotationOptions.bProcessDuringSpawn n:RotationOptions.bProcessDuringUpdate n:RotationOptions.bUseEmitterTime n:RotationRateOptions.bProcessDuringSpawn n:RotationRateOptions.bProcessDuringUpdate n:RotationRateOptions.bUseEmitterTime v:OffsetAmount v:RotationAmount v:RotationRateAmount"),
+    (.OrientationAxisLock, "ParticleModuleOrientationAxisLock", "n:LockAxisFlags"),
+    (.ParameterDynamic, "ParticleModuleParameterDynamic", "n:UpdateFlags n:bUsesVelocity"),
+    (.PivotOffset, "ParticleModulePivotOffset", "2:PivotOffset"),
+    (.Required, "ParticleModuleRequired", "n:ScreenAlignment n:bUseLocalSpace n:bKillOnDeactivate n:bKillOnCompleted n:SortMode n:bUseLegacyEmitterTime n:EmitterDuration n:EmitterDurationLow n:bEmitterDurationUseRange n:bDurationRecalcEachLoop n:EmitterLoops n:EmitterDelay n:EmitterDelayLow n:bEmitterDelayUseRange n:bDelayFirstLoopOnly n:InterpolationMethod n:SubImages_Horizontal n:SubImages_Vertical n:RandomImageChanges n:bScaleUV n:bOverrideSystemMacroUV n:MacroUVRadius 3:MacroUVPosition n:bUseMaxDrawCount n:MaxDrawCount n:EmitterNormalsMode 3:NormalsSphereCenter 3:NormalsCylinderDirection n:bOrbitModuleAffectsVelocityAlignment 3:EmitterOrigin 3:EmitterRotation n:RandomImageTime n:ParticleBurstMethod o:Material"),
+    (.Rotation, "ParticleModuleRotation", "v:StartRotation"),
+    (.RotationOverLifetime, "ParticleModuleRotationOverLifetime", "n:Scale v:RotationOverLife"),
+    (.RotationRate, "ParticleModuleRotationRate", "v:StartRotationRate"),
+    (.RotationRateMultiplyLife, "ParticleModuleRotationRateMultiplyLife", "v:LifeMultiplier"),
+    (.Size, "ParticleModuleSize", "v:StartSize"),
+    (.SizeMultiplyLife, "ParticleModuleSizeMultiplyLife", "n:MultiplyX n:MultiplyY n:MultiplyZ v:LifeMultiplier"),
+    (.SizeScale, "ParticleModuleSizeScale", "n:EnableX n:EnableY n:EnableZ v:SizeScale"),
+    (.SizeScaleBySpeed, "ParticleModuleSizeScaleBySpeed", "2:SpeedScale 2:MaxScale"),
+    (.SourceMovement, "ParticleModuleSourceMovement", "v:SourceMovementScale"),
+    (.Spawn, "ParticleModuleSpawn", "n:bProcessSpawnRate n:bProcessBurstList n:ParticleBurstMethod v:Rate v:RateScale v:BurstScale"),
+    (.SpawnPerUnit, "ParticleModuleSpawnPerUnit", "n:bProcessSpawnRate n:bProcessBurstList n:UnitScalar n:MovementTolerance n:MaxFrameDistance n:bIgnoreSpawnRateWhenMoving n:bIgnoreMovementAlongX n:bIgnoreMovementAlongY n:bIgnoreMovementAlongZ v:SpawnPerUnit"),
+    (.SubUV, "ParticleModuleSubUV", "n:bUseRealTime v:SubImageIndex"),
+    (.SubUVMovie, "ParticleModuleSubUVMovie", "n:bUseRealTime n:bUseEmitterTime n:StartingFrame v:SubImageIndex v:FrameRate"),
+    (.TrailSource, "ParticleModuleTrailSource", "n:SourceMethod n:bLockSourceStength n:bInheritRotation n:SelectionMethod v:SourceStrength t:SourceName"),
+    (.TypeDataAnimTrail, "ParticleModuleTypeDataAnimTrail", "n:bDeadTrailsOnDeactivate n:bEnablePreviousTangentRecalculation n:bTangentRecalculationEveryFrame n:TilingDistance n:DistanceTessellationStepSize n:TangentTessellationStepSize n:WidthTessellationStepSize t:ControlEdgeName"),
+    (.TypeDataBeam2, "ParticleModuleTypeDataBeam2", "n:BeamMethod n:TextureTile n:TextureTileDistance n:Sheets n:MaxBeamCount n:Speed n:InterpolationPoints n:bAlwaysOn n:UpVectorStepSize n:TaperMethod n:RenderGeometry n:RenderDirectLine n:RenderLines n:RenderTessellation v:Distance v:TaperFactor v:TaperScale t:BranchParentName"),
+    (.TypeDataGpu, "ParticleModuleTypeDataGpu", "n:CameraMotionBlurAmount"),
+    (.TypeDataMesh, "ParticleModuleTypeDataMesh", "n:bOverrideMaterial n:bCameraFacing n:bApplyParticleRotationAsSpin n:bFaceCameraDirectionRatherThanPosition n:MeshAlignment n:AxisLockOption n:CameraFacingUpAxisOption n:CameraFacingOption n:bCollisionsConsiderPartilceSize v:RollPitchYawRange o:Mesh"),
+    (.TypeDataRibbon, "ParticleModuleTypeDataRibbon", "n:MaxTessellationBetweenParticles n:SheetsPerTrail n:MaxTrailCount n:MaxParticleInTrailCount n:bDeadTrailsOnDeactivate n:bDeadTrailsOnSourceLoss n:bClipSourceSegement n:bEnablePreviousTangentRecalculation n:bTangentRecalculationEveryFrame n:bSpawnInitialParticle n:RenderAxis n:TangentSpawningScalar n:bRenderGeometry n:bRenderSpawnPoints n:bRenderTangents n:bRenderTessellation n:TilingDistance n:DistanceTessellationStepSize n:bEnableTangentDiffInterpScale n:TangentTessellationScalar"),
+    (.VectorFieldGlobal, "ParticleModuleVectorFieldGlobal", "n:bOverrideGlobalVectorFieldTightness n:GlobalVectorFieldScale n:GlobalVectorFieldTightness"),
+    (.VectorFieldLocal, "ParticleModuleVectorFieldLocal", "3:RelativeTranslation 3:RelativeRotation 3:RelativeScale3D n:Intensity n:Tightness n:bIgnoreComponentTransform n:bTileX n:bTileY n:bTileZ o:VectorField"),
+    (.VectorFieldRotation, "ParticleModuleVectorFieldRotation", "3:MinInitialRotation 3:MaxInitialRotation"),
+    (.VectorFieldRotationRate, "ParticleModuleVectorFieldRotationRate", "3:RotationRate"),
+    (.VectorFieldScale, "ParticleModuleVectorFieldScale", "v:VectorFieldScale"),
+    (.VectorFieldScaleOverLife, "ParticleModuleVectorFieldScaleOverLife", "v:VectorFieldScaleOverLife"),
+    (.Velocity, "ParticleModuleVelocity", "n:bInWorldSpace n:bApplyOwnerScale v:StartVelocity v:StartVelocityRadial"),
+    (.VelocityCone, "ParticleModuleVelocityCone", "n:bInWorldSpace n:bApplyOwnerScale 3:Direction v:Angle v:Velocity"),
+    (.VelocityInheritParent, "ParticleModuleVelocityInheritParent", "n:bInWorldSpace n:bApplyOwnerScale v:Scale"),
+    (.VelocityOverLifetime, "ParticleModuleVelocityOverLifetime", "n:bInWorldSpace n:bApplyOwnerScale n:Absolute v:VelOverLife"),
+]
+
+/// What only ARK's editor used, or what is read apart from the list above.
+/// @derived ShooterGame.pdb UParticleModule, UParticleSystem
+const PARTICLE_APART: str = " bEnabled bSpawnModule bUpdateModule bFinalUpdateModule LODValidity b3DDrawMode SpawnRate BurstList RandomSeedInfo NamedMaterialOverrides DynamicParams Events SourceLocations MeshMaterials CollisionTypes ValidAssociatedBones ValidMaterialIndices bRequiresLoopingNotification RandomImageTime ThumbnailImageOutOfDate CurveEdSetup LODSettings bShouldResetPeakCounts bRegenerateLODDuplicate PeakActiveParticles UpdateTime_FPS UpdateTime_Delta SystemUpdateMode bIsDirty bCanBeBaked InitialAllocationCount "
+
+/// So many particles at once, at a moment of the emitter's life. `low` below 0: always `count`.
+/// @derived ShooterGame.pdb FParticleBurst
+@derive(Copy)
+pub struct ParticleBurst {
+    pub count: i32
+    pub low: i32
+    pub time: f32
+}
+
+/// One of the four numbers an effect hands its material.
+/// @derived ShooterGame.pdb FEmitterDynamicParameter
+pub struct ParticleDynamic {
+    pub name: str
+    pub emitter_time: bool
+    pub spawn_only: bool
+    /// @derived ShooterGame.pdb EEmitterDynamicParameterValue
+    pub method: u8
+    pub scaled: bool
+    pub value: ParticleValue
+}
+
+/// Something that happens to a particle that others can answer to.
+/// @derived ShooterGame.pdb FParticleEvent_GenerateInfo
+pub struct ParticleEventKind {
+    pub kind: u8
+    pub every: i32
+    pub every_particle: i32
+    pub first_only: bool
+    pub last_only: bool
+    pub reflected: bool
+    pub orbit_offset: bool
+    pub name: str
+}
+
+/// A place on a body that particles come from.
+/// @derived ShooterGame.pdb FLocationBoneSocketInfo
+pub struct ParticleSocket {
+    pub name: str
+    pub offset: ParticleVec
+}
+
+/// @derived ShooterGame.pdb UParticleModule
+pub struct ParticleModule {
+    pub kind: ParticleModuleKind
+    pub on: bool
+    pub spawns: bool
+    pub updates: bool
+    pub finals: bool
+    pub num: Vec<f32>
+    pub val: Vec<ParticleValue>
+    pub names: Vec<str>
+    pub assets: Vec<str>
+    /// @derived ShooterGame.pdb FParticleRandomSeedInfo
+    pub seeded: bool
+    pub seeds: Vec<i32>
+    pub seed_name: str
+    pub seed_from_instance: bool
+    pub seed_is_index: bool
+    pub seed_picked: bool
+    pub seed_again: bool
+    pub bursts: Vec<ParticleBurst>
+    pub dynamics: Vec<ParticleDynamic>
+    pub events: Vec<ParticleEventKind>
+    pub sockets: Vec<ParticleSocket>
+}
+
+/// What every level of detail has to say about how it runs and is drawn: `ParticleModuleRequired`, its fields in their order in
+/// `PARTICLE_FIELDS`.
+/// @derived ShooterGame.pdb UParticleModuleRequired
+@derive(Copy)
+pub struct ParticleRequired {
+    pub alignment: u8
+    pub local: bool
+    pub kill_when_off: bool
+    pub kill_when_done: bool
+    pub sort: u8
+    pub old_time: bool
+    pub duration: f32
+    pub duration_low: f32
+    pub duration_rolled: bool
+    pub duration_each_loop: bool
+    pub loops: i32
+    pub delay: f32
+    pub delay_low: f32
+    pub delay_rolled: bool
+    pub delay_once: bool
+    pub images: u8
+    pub images_across: i32
+    pub images_down: i32
+    pub image_changes: i32
+    pub scale_uv: bool
+    pub own_macro: bool
+    pub macro_radius: f32
+    pub macro_place: ParticleVec
+    pub draw_limited: bool
+    pub draw_limit: i32
+    pub normals: u8
+    pub normals_center: ParticleVec
+    pub normals_axis: ParticleVec
+    pub orbit_turns: bool
+    pub origin: ParticleVec
+    pub turn: ParticleVec
+    pub image_time: f32
+    pub burst_method: u8
+}
+
+priv fn particle_at(n: Vec<f32>, i: u64) -> f32 { if i < n.len() { n[i] } else { 0.0f32 } }
+
+/// How long an image picked at random stays is worked out when an emitter starts, whatever the file says.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Init, UParticleModuleRequired::PostLoad
+priv fn ParticleRequired.of(n: Vec<f32>) -> ParticleRequired {
+    ParticleRequired {
+        alignment: particle_at(n, 0u64).to_u8()
+        local: particle_at(n, 1u64) != 0.0f32
+        kill_when_off: particle_at(n, 2u64) != 0.0f32
+        kill_when_done: particle_at(n, 3u64) != 0.0f32
+        sort: particle_at(n, 4u64).to_u8()
+        old_time: particle_at(n, 5u64) != 0.0f32
+        duration: particle_at(n, 6u64)
+        duration_low: particle_at(n, 7u64)
+        duration_rolled: particle_at(n, 8u64) != 0.0f32
+        duration_each_loop: particle_at(n, 9u64) != 0.0f32
+        loops: particle_at(n, 10u64).to_i32()
+        delay: particle_at(n, 11u64)
+        delay_low: particle_at(n, 12u64)
+        delay_rolled: particle_at(n, 13u64) != 0.0f32
+        delay_once: particle_at(n, 14u64) != 0.0f32
+        images: particle_at(n, 15u64).to_u8()
+        images_across: std.num.max(particle_at(n, 16u64).to_i32(), 1i32)
+        images_down: std.num.max(particle_at(n, 17u64).to_i32(), 1i32)
+        image_changes: particle_at(n, 18u64).to_i32()
+        scale_uv: particle_at(n, 19u64) != 0.0f32
+        own_macro: particle_at(n, 20u64) != 0.0f32
+        macro_radius: particle_at(n, 21u64)
+        macro_place: ParticleVec { x: particle_at(n, 22u64), y: particle_at(n, 23u64), z: particle_at(n, 24u64) }
+        draw_limited: particle_at(n, 25u64) != 0.0f32
+        draw_limit: particle_at(n, 26u64).to_i32()
+        normals: particle_at(n, 27u64).to_u8()
+        normals_center: ParticleVec { x: particle_at(n, 28u64), y: particle_at(n, 29u64), z: particle_at(n, 30u64) }
+        normals_axis: ParticleVec { x: particle_at(n, 31u64), y: particle_at(n, 32u64), z: particle_at(n, 33u64) }
+        orbit_turns: particle_at(n, 34u64) != 0.0f32
+        origin: ParticleVec { x: particle_at(n, 35u64), y: particle_at(n, 36u64), z: particle_at(n, 37u64) }
+        turn: ParticleVec { x: particle_at(n, 38u64), y: particle_at(n, 39u64), z: particle_at(n, 40u64) }
+        image_time: if particle_at(n, 18u64) == 0.0f32 { 1.0f32 } else { 0.99f32 / (particle_at(n, 18u64) + 1.0f32) }
+        burst_method: particle_at(n, 42u64).to_u8()
+    }
+}
+
+/// One level of detail of an emitter. The lists hold places in `modules`, whose numbers are places in the effect's.
+/// @derived ShooterGame.pdb UParticleLODLevel::UpdateModuleLists
+pub struct ParticleLod {
+    pub on: bool
+    pub peak: i32
+    pub required: ParticleRequired
+    pub material: str
+    pub spawn: u64
+    pub type_data: Option<u64>
+    pub events: Option<u64>
+    pub modules: Vec<u64>
+    pub spawning: Vec<u64>
+    pub at_spawn: Vec<u64>
+    pub at_update: Vec<u64>
+    pub orbits: Vec<u64>
+    pub receivers: Vec<u64>
+}
+
+/// @derived ShooterGame.pdb UParticleEmitter
+pub struct ParticleEmitter {
+    pub name: str
+    pub detail: u8
+    pub first_count: i32
+    pub quality_scale: f32
+    pub lods: Vec<ParticleLod>
+}
+
+/// @derived ShooterGame.pdb UParticleSystem
+pub struct ParticleEffect {
+    /// An emitter the file names but does not hold has no level of detail.
+    pub emitters: Vec<ParticleEmitter>
+    pub modules: Vec<ParticleModule>
+    pub lod_distances: Vec<f32>
+    /// @derived ShooterGame.pdb ParticleSystemLODMethod
+    pub lod_method: u8
+    pub lod_check_seconds: f32
+    pub warmup: f32
+    pub warmup_step: f32
+    pub delay: f32
+    pub delay_low: f32
+    pub delay_rolled: bool
+    pub inactive_seconds: f32
+    pub dilation: f32
+    pub faces_camera: bool
+    pub high_quality_only: bool
+    pub farthest: f32
+    pub macro_radius: f32
+    pub macro_place: ParticleVec
+    /// The box it is drawn within when it does not measure its own: low corner, high corner.
+    pub box: Option<(ParticleVec, ParticleVec)>
+    pub material_slots: Vec<str>
+    /// What the file sets that nothing here reads: `Class.Setting`.
+    pub unread: Vec<str>
+}
+
+/// What the constructors and choices say, read once and used for every effect.
+pub struct ParticleKinds {
+    defaults: Map<str, f32>
+    choices: Map<str, f32>
+}
+
+/// Reads the constructors' numbers and the choices' names.
+/// @derived ShooterGame.exe (`particle_defaults.blood`)
+pub fn ParticleKinds.read() -> ParticleKinds {
+    let defaults = Map.new<str, f32>()
+    for line in PARTICLE_DEFAULTS.lines() {
+        let words = line.split(" ")
+        for i in 1u64..words.len() {
+            let pair = words[i].split("=")
+            if pair.len() == 2u64 { defaults.insert("${words[0u64]}.${pair[0u64]}", particle_parsed(pair[1u64])) }
+        }
+    }
+    let choices = Map.new<str, f32>()
+    for line in PARTICLE_CHOICES.lines() {
+        let words = line.split(" ")
+        if words.len() == 2u64 { choices.insert(words[0u64].clone(), particle_parsed(words[1u64])) }
+    }
+    ParticleKinds { defaults: move defaults, choices: move choices }
+}
+
+priv fn particle_parsed(word: str) -> f32 {
+    try { std.num.parse_f64(word)? } catch { std.Malformed { .. } => 0.0f64 }.to_f32()
+}
+
+priv fn ParticleKinds.default_of(k: ParticleKinds, class: str, field: str) -> f32 { k.defaults.lookup("$class.$field") ?? 0.0f32 }
+
+/// The setting a file has under a name, as `Outer.Inner` when it sits in a group.
+priv fn particle_find(props: UmgProps, field: str, slot: u32) -> Option<UmgPropVal> {
+    let dot = try { field.find(".")? } catch { NotFound => field.len() }
+    for e in props.entries {
+        if e.name == field[0u64..dot] && e.slot == slot {
+            if dot == field.len() { return .Some(e.value.clone()) }
+            if e.value is .Struct { props: inner } { return particle_find(inner, field[dot + 1u64..field.len()], 0u32) }
+        }
+    }
+    .None
+}
+
+/// A setting as a number: a switch is 0 or 1, a choice its number.
+priv fn ParticleKinds.number(k: ParticleKinds, class: str, props: UmgProps, field: str) -> f32 {
+    match particle_find(props, field, 0u32) {
+        .Some(.Float { v }) => v
+        .Some(.Int { v }) => v.to_f32()
+        .Some(.Bool { v }) => if v { 1.0f32 } else { 0.0f32 }
+        .Some(.Name { v }) => k.choices.lookup(v) ?? k.default_of(class, field)
+        _ => k.default_of(class, field)
+    }
+}
+
+priv fn ParticleKinds.is(k: ParticleKinds, class: str, props: UmgProps, field: str) -> bool { k.number(class, props, field) != 0.0f32 }
+
+/// Three numbers, whether the file calls them a place or a turn.
+priv fn ParticleKinds.vector(k: ParticleKinds, class: str, props: UmgProps, field: str) -> ParticleVec {
+    match particle_find(props, field, 0u32) {
+        .Some(.Vec { x, y, z }) => ParticleVec { x, y, z }
+        _ => ParticleVec { x: k.default_of(class, "$field.X"), y: k.default_of(class, "$field.Y"), z: k.default_of(class, "$field.Z") }
+    }
+}
+
+priv fn particle_text(props: UmgProps, field: str) -> str {
+    match particle_find(props, field, 0u32) {
+        .Some(.Name { v }) => v.clone()
+        .Some(.Str { v }) => v.clone()
+        _ => ""
+    }
+}
+
+/// A place in a curve: one number, two, three or two times three.
+priv fn particle_pair(v: Option<UmgPropVal>, two: bool) -> (ParticleVec, ParticleVec) {
+    match v {
+        .Some(.Float { v: n }) => (ParticleVec { x: n, y: 0.0f32, z: 0.0f32 }, PARTICLE_ZERO)
+        .Some(.Vec { x, y, z }) => if two { (ParticleVec { x, y: 0.0f32, z: 0.0f32 }, ParticleVec { x: y, y: 0.0f32, z: 0.0f32 }) } else { (ParticleVec { x, y, z }, PARTICLE_ZERO) }
+        .Some(.Struct { props }) => (particle_pair(particle_find(props, "v1", 0u32), false).0, particle_pair(particle_find(props, "v2", 0u32), false).0)
+        _ => (PARTICLE_ZERO, PARTICLE_ZERO)
+    }
+}
+
+/// A rule from the object that holds it.
+priv fn ParticleKinds.rule(k: ParticleKinds, class: str, props: UmgProps) -> Option<ParticleRule> {
+    let kind = if class.ends_with("ParticleParameter") {
+        ParticleRuleKind.Named
+    } else if class.ends_with("UniformCurve") {
+        ParticleRuleKind.BetweenCurves
+    } else if class.ends_with("ConstantCurve") {
+        ParticleRuleKind.Curve
+    } else if class.ends_with("Uniform") {
+        ParticleRuleKind.Between
+    } else if class.ends_with("Constant") {
+        ParticleRuleKind.Fixed
+    } else {
+        return .None
+    }
+    let wide = class.starts_with("DistributionVector")
+    let keys = Vec.new<ParticleKey>()
+    if particle_find(props, "ConstantCurve.Points", 0u32) is .Some(.Array { items }) {
+        let two = class == "DistributionFloatUniformCurve"
+        for item in items {
+            if item is .Struct { props: p } {
+                let (low, high) = particle_pair(particle_find(p, "OutVal", 0u32), two)
+                let (arrive_low, arrive_high) = particle_pair(particle_find(p, "ArriveTangent", 0u32), two)
+                let (leave_low, leave_high) = particle_pair(particle_find(p, "LeaveTangent", 0u32), two)
+                let at = if particle_find(p, "InVal", 0u32) is .Some(.Float { v }) { v } else { 0.0f32 }
+                keys.push(ParticleKey { at, mode: scene_curve_mode(particle_text(p, "InterpMode")), low, high, arrive_low, arrive_high, leave_low, leave_high })
+            }
+        }
+    }
+    let ends = if kind == ParticleRuleKind.Between { ("Min", "Max") } else { ("Constant", "") }
+    .Some(ParticleRule {
+        kind
+        name: particle_text(props, "ParameterName")
+        low: k.either(class, props, ends.0, wide)
+        high: k.either(class, props, ends.1, wide)
+        keys: move keys
+        extremes: k.is(class, props, "bUseExtremes")
+        locked: k.choice(class, props, "LockedAxes", 0u32)
+        locked_high: k.choice(class, props, "LockedAxes", 1u32)
+        mirror: [k.choice(class, props, "MirrorFlags", 0u32), k.choice(class, props, "MirrorFlags", 1u32), k.choice(class, props, "MirrorFlags", 2u32)]
+        modes: if wide { [k.choice(class, props, "ParamModes", 0u32), k.choice(class, props, "ParamModes", 1u32), k.choice(class, props, "ParamModes", 2u32)] } else { [k.choice(class, props, "ParamMode", 0u32), 0u8, 0u8] }
+        from_low: k.either(class, props, "MinInput", wide)
+        from_high: k.either(class, props, "MaxInput", wide)
+        to_low: k.either(class, props, "MinOutput", wide)
+        to_high: k.either(class, props, "MaxOutput", wide)
+    })
+}
+
+/// One number or three, as the rule is for.
+priv fn ParticleKinds.either(k: ParticleKinds, class: str, props: UmgProps, field: str, wide: bool) -> ParticleVec {
+    if wide { k.vector(class, props, field) } else { ParticleVec { x: k.number(class, props, field), y: 0.0f32, z: 0.0f32 } }
+}
+
+priv fn ParticleKinds.choice(k: ParticleKinds, class: str, props: UmgProps, field: str, slot: u32) -> u8 {
+    match particle_find(props, field, slot) {
+        .Some(.Name { v }) => (k.choices.lookup(v) ?? 0.0f32).to_u8()
+        .Some(.Int { v }) => v.to_u8()
+        _ => (k.defaults.lookup("$class.$field[$slot]") ?? k.default_of(class, field)).to_u8()
+    }
+}
+
+/// An effect's file, opened: every object in it with its class and settings.
+priv struct ParticleFile {
+    classes: Vec<str>
+    props: Vec<UmgProps>
+}
+
+/// A setting with its table and its rule. A few settings name their rule outright, with no table.
+priv fn ParticleKinds.value(k: ParticleKinds, file: ParticleFile, given: Option<UmgPropVal>) -> ParticleValue {
+    let out = ParticleValue.none()
+    if given is .Some(.Obj { v: .Some(at) }) {
+        if k.rule_at(file, at.export_idx) is .Some(rule) { out.rule.push(rule) }
+        return out
+    }
+    let .Some(.Struct { props }) = given else { return out }
+    if particle_find(props, "Table", 0u32) is .Some(.Struct { props: t }) {
+        out.op = k.number("", t, "Op").to_u8()
+        out.lock = k.number("", t, "LockFlag").to_u8()
+        out.entries = k.number("", t, "EntryCount").to_u64()
+        out.stride = k.number("", t, "EntryStride").to_u64()
+        out.sub = k.number("", t, "SubEntryStride").to_u64()
+        out.scale = k.number("", t, "TimeScale")
+        out.bias = k.number("", t, "TimeBias")
+        if particle_find(t, "Values", 0u32) is .Some(.Array { items }) {
+            for item in items { if item is .Float { v } { out.table.push(v) } }
+        }
+        // A table shorter than it says is none at all.
+        if out.entries * out.stride > out.table.len() { out.entries = 0u64 }
+    }
+    if particle_find(props, "Distribution", 0u32) is .Some(.Obj { v: .Some(at) }) {
+        if k.rule_at(file, at.export_idx) is .Some(rule) { out.rule.push(rule) }
+    }
+    out
+}
+
+priv fn ParticleKinds.rule_at(k: ParticleKinds, file: ParticleFile, export: u64) -> Option<ParticleRule> {
+    if export == 0u64 || export > file.classes.len() { return .None }
+    k.rule(file.classes[export - 1u64], file.props[export - 1u64])
+}
+
+/// A module from the object that holds it. `unread` gains what the file sets and nothing here reads.
+priv fn ParticleKinds.module(k: ParticleKinds, file: ParticleFile, export: u64, mut unread: Vec<str>) -> Option<ParticleModule> {
+    let class = file.classes[export - 1u64]
+    let props = file.props[export - 1u64]
+    let seeded = class.ends_with("_Seeded")
+    let plain = if seeded { class[0u64..class.len() - 7u64].clone() } else { class.clone() }
+    let row = PARTICLE_FIELDS.len()
+    for i in 0u64..PARTICLE_FIELDS.len() { if PARTICLE_FIELDS[i].1 == plain { row = i } }
+    if row == PARTICLE_FIELDS.len() {
+        unread.push(class.clone())
+        return .None
+    }
+    let words = PARTICLE_FIELDS[row].2.split(" ")
+    let m = ParticleModule {
+        kind: PARTICLE_FIELDS[row].0
+        on: k.is(class, props, "bEnabled"), spawns: k.is(class, props, "bSpawnModule"), updates: k.is(class, props, "bUpdateModule")
+        finals: k.is(class, props, "bFinalUpdateModule")
+        num: [], val: [], names: [], assets: [], seeded, seeds: []
+        seed_name: particle_text(props, "RandomSeedInfo.ParameterName")
+        seed_from_instance: k.is(class, props, "RandomSeedInfo.bGetSeedFromInstance")
+        seed_is_index: k.is(class, props, "RandomSeedInfo.bInstanceSeedIsIndex")
+        seed_picked: k.is(class, props, "RandomSeedInfo.bRandomlySelectSeedArray")
+        seed_again: k.is(class, props, "RandomSeedInfo.bResetSeedOnEmitterLooping")
+        bursts: [], dynamics: [], events: [], sockets: []
+    }
+    for word in words {
+        if word.len() < 3u64 { continue }
+        let field = word[2u64..word.len()].clone()
+        let how = word.byte(0u64)
+        if how == 110u8 {
+            m.num.push(k.number(class, props, field))
+        } else if how == 50u8 || how == 51u8 {
+            let v = k.vector(class, props, field)
+            m.num.push(v.x)
+            m.num.push(v.y)
+            if how == 51u8 { m.num.push(v.z) }
+        } else if how == 118u8 {
+            m.val.push(k.value(file, particle_find(props, field, 0u32)))
+        } else if how == 116u8 {
+            m.names.push(particle_text(props, field))
+        } else {
+            m.assets.push(particle_asset_path(particle_find(props, field, 0u32)))
+        }
+    }
+    for item in particle_items(props, "RandomSeedInfo.RandomSeeds") { if item is .Int { v } { m.seeds.push(v.to_i32()) } }
+    for item in particle_items(props, "MeshMaterials") { m.assets.push(particle_asset_path(.Some(item.clone()))) }
+    for item in particle_items(props, "NamedMaterialOverrides") { if item is .Name { v } { m.names.push(v.clone()) } }
+    for item in particle_items(props, "BurstList") {
+        if item is .Struct { props: b } { m.bursts.push(ParticleBurst { count: k.number("", b, "Count").to_i32(), low: k.number("", b, "CountLow").to_i32(), time: k.number("", b, "Time") }) }
+    }
+    for item in particle_items(props, "DynamicParams") {
+        if item is .Struct { props: d } {
+            m.dynamics.push(ParticleDynamic {
+                name: particle_text(d, "ParamName"), emitter_time: k.is("", d, "bUseEmitterTime"), spawn_only: k.is("", d, "bSpawnTimeOnly")
+                method: k.number("", d, "ValueMethod").to_u8(), scaled: k.is("", d, "bScaleVelocityByParamValue"), value: k.value(file, particle_find(d, "ParamValue", 0u32))
+            })
+        }
+    }
+    for item in particle_items(props, "Events") {
+        if item is .Struct { props: e } {
+            m.events.push(ParticleEventKind {
+                kind: k.number("", e, "Type").to_u8(), every: k.number("", e, "Frequency").to_i32(), every_particle: k.number("", e, "ParticleFrequency").to_i32()
+                first_only: k.is("", e, "FirstTimeOnly"), last_only: k.is("", e, "LastTimeOnly"), reflected: k.is("", e, "UseReflectedImpactVector")
+                orbit_offset: k.is("", e, "bUseOrbitOffset"), name: particle_text(e, "CustomName")
+            })
+        }
+    }
+    for item in particle_items(props, "SourceLocations") {
+        if item is .Struct { props: s } { m.sockets.push(ParticleSocket { name: particle_text(s, "BoneSocketName"), offset: k.vector("", s, "Offset") }) }
+    }
+    particle_leftover(class, props, words, mut unread)
+    .Some(m)
+}
+
+priv fn particle_items(props: UmgProps, field: str) -> Vec<UmgPropVal> {
+    if particle_find(props, field, 0u32) is .Some(.Array { items }) { return items.clone() }
+    []
+}
+
+/// `/Game/Folder/Name` of an asset another file holds.
+priv fn particle_asset_path(v: Option<UmgPropVal>) -> str {
+    if v is .Some(.Obj { v: .Some(at) }) { return at.package.clone() }
+    ""
+}
+
+/// Names each setting of the file that is neither read nor known to be the editor's.
+priv fn particle_leftover(class: str, props: UmgProps, words: Vec<str>, mut unread: Vec<str>) {
+    for e in props.entries {
+        let known = PARTICLE_APART.contains(" ${e.name} ")
+        for word in words {
+            if word.len() > 2u64 {
+                let dot = try { word.find(".")? } catch { NotFound => word.len() }
+                if word[2u64..dot] == e.name { known = true }
+            }
+        }
+        if !known { unread.push("$class.${e.name}") }
+    }
+}
+
+/// Reads an effect from the bytes of its cooked file.
+/// @derived ShooterGame.pdb UParticleSystem, UParticleEmitter, UParticleLODLevel
+pub fn ParticleEffect.read(k: ParticleKinds, data: [u8]) -> ParticleEffect fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let file = ParticleFile { classes: [], props: [] }
+    let root = pkg.exports.len()
+    for i in 0u64..pkg.exports.len() {
+        let class = pkg.class_of(pkg.exports[i])
+        if class == "ParticleSystem" { root = i }
+        let (set, _) = umg_read_export_properties(pkg, data, i)?
+        file.props.push(move set)
+        file.classes.push(move class)
+    }
+    if root == pkg.exports.len() { fail Ue4Error { detail: "the file holds no particle system" } }
+    let class = "ParticleSystem"
+    let props = file.props[root].clone()
+    let unread = Vec.new<str>()
+    // Each object becomes a module once, however many levels of detail share it.
+    let places = Map.new<u64, u64>()
+    let modules = Vec.new<ParticleModule>()
+    let emitters = Vec.new<ParticleEmitter>()
+    for item in particle_items(props, "Emitters") {
+        let at = particle_export(.Some(item.clone()))
+        if at == 0u64 {
+            emitters.push(ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 0.0f32, lods: [] })
+            continue
+        }
+        let ep = file.props[at - 1u64].clone()
+        let kind = "ParticleSpriteEmitter"
+        let e = ParticleEmitter {
+            name: particle_text(ep, "EmitterName"), detail: k.number(kind, ep, "DetailMode").to_u8(), first_count: k.number(kind, ep, "InitialAllocationCount").to_i32()
+            quality_scale: std.f32.min(std.f32.max(k.number(kind, ep, "QualityLevelSpawnRateScale"), 0.0f32), 1.0f32), lods: []
+        }
+        for level in particle_items(ep, "LODLevels") {
+            let lat = particle_export(.Some(level.clone()))
+            if lat == 0u64 { continue }
+            let lp = file.props[lat - 1u64].clone()
+            let lod = ParticleLod {
+                on: k.is("ParticleLODLevel", lp, "bEnabled"), peak: k.number("ParticleLODLevel", lp, "PeakActiveParticles").to_i32(), required: ParticleRequired.of([]), material: "", spawn: 0u64
+                type_data: .None, events: .None, modules: [], spawning: [], at_spawn: [], at_update: [], orbits: [], receivers: []
+            }
+            let .Some(spawn) = particle_place(k, file, particle_export(particle_find(lp, "SpawnModule", 0u32)), mut places, mut modules, mut unread) else {
+                fail Ue4Error { detail: "a level of detail has no SpawnModule" }
+            }
+            let .Some(required) = particle_place(k, file, particle_export(particle_find(lp, "RequiredModule", 0u32)), mut places, mut modules, mut unread) else {
+                fail Ue4Error { detail: "a level of detail has no RequiredModule" }
+            }
+            lod.spawn = spawn
+            lod.required = ParticleRequired.of(modules[required].num)
+            lod.material = modules[required].assets[0u64].clone()
+            for m in particle_items(lp, "Modules") {
+                if particle_place(k, file, particle_export(.Some(m.clone())), mut places, mut modules, mut unread) is .Some(p) { lod.modules.push(p) }
+            }
+            lod.type_data = particle_place(k, file, particle_export(particle_find(lp, "TypeDataModule", 0u32)), mut places, mut modules, mut unread)
+            lod.sort(modules)
+            e.lods.push(move lod)
+        }
+        emitters.push(move e)
+    }
+    let out = ParticleEffect {
+        emitters: move emitters, modules: move modules, lod_distances: [], lod_method: k.number(class, props, "LODMethod").to_u8()
+        lod_check_seconds: k.number(class, props, "LODDistanceCheckTime"), warmup: k.number(class, props, "WarmupTime"), warmup_step: k.number(class, props, "WarmupTickRate")
+        delay: k.number(class, props, "Delay"), delay_low: k.number(class, props, "DelayLow"), delay_rolled: k.is(class, props, "bUseDelayRange")
+        inactive_seconds: k.number(class, props, "SecondsBeforeInactive"), dilation: k.number(class, props, "CustomTimeDilation")
+        faces_camera: k.is(class, props, "bOrientZAxisTowardCamera"), high_quality_only: k.is(class, props, "bForceHighQualityEmitter")
+        farthest: k.number(class, props, "OverrideMaxDrawDistance"), macro_radius: k.number(class, props, "MacroUVRadius"), macro_place: k.vector(class, props, "MacroUVPosition")
+        box: .None, material_slots: [], unread: move unread
+    }
+    if k.is(class, props, "bUseFixedRelativeBoundingBox") {
+        out.box = .Some((k.vector(class, props, "FixedRelativeBoundingBox.Min"), k.vector(class, props, "FixedRelativeBoundingBox.Max")))
+    }
+    for item in particle_items(props, "LODDistances") { if item is .Float { v } { out.lod_distances.push(v) } }
+    for item in particle_items(props, "NamedMaterialSlots") { if item is .Struct { props: s } { out.material_slots.push(particle_text(s, "Name")) } }
+    out
+}
+
+priv fn particle_export(v: Option<UmgPropVal>) -> u64 {
+    if v is .Some(.Obj { v: .Some(at) }) { return at.export_idx }
+    0u64
+}
+
+/// Where in the effect's modules the object at `export` is, reading it the first time it is asked for.
+priv fn particle_place(k: ParticleKinds, file: ParticleFile, export: u64, mut places: Map<u64, u64>, mut modules: Vec<ParticleModule>, mut unread: Vec<str>) -> Option<u64> {
+    if export == 0u64 { return .None }
+    if places.lookup(export) is .Some(at) { return .Some(at) }
+    let .Some(m) = k.module(file, export, mut unread) else { return .None }
+    let at = modules.len()
+    modules.push(m)
+    places.insert(export, at)
+    .Some(at)
+}
+
+/// Puts a level's modules in the lists each step of an emitter's life goes through. What tells of events goes first.
+/// @derived ShooterGame.pdb UParticleLODLevel::UpdateModuleLists
+priv fn ParticleLod.sort(mut lod: ParticleLod, all: Vec<ParticleModule>) {
+    for i in 0u64..lod.modules.len() {
+        if all[lod.modules[i]].kind == ParticleModuleKind.EventGenerator {
+            lod.events = .Some(lod.modules[i])
+            let first = lod.modules[i]
+            let j = i
+            while j > 0u64 {
+                lod.modules[j] = lod.modules[j - 1u64]
+                j -= 1u64
+            }
+            lod.modules[0u64] = first
+        }
+    }
+    for i in 0u64..lod.modules.len() {
+        let m = all[lod.modules[i]]
+        if m.spawns { lod.at_spawn.push(i) }
+        if m.updates || m.finals { lod.at_update.push(i) }
+        if m.kind == ParticleModuleKind.Orbit { lod.orbits.push(i) }
+        if m.kind == ParticleModuleKind.SpawnPerUnit { lod.spawning.push(i) }
+        if m.kind == ParticleModuleKind.EventReceiverSpawn { lod.receivers.push(i) }
+    }
+}
