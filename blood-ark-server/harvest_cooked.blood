@@ -770,6 +770,16 @@ priv fn ArkServer.swing_harvests(mut srv: ArkServer, class: u64, damage_type: st
     false
 }
 
+/// A heavy creature's step on a node. No one struck it, so no one gets what breaks off, and the node goes the way it was pushed.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50): a point hit without a causer hands its direction to MulticastHideInstance
+pub fn ArkServer.trample(mut srv: ArkServer, node_idx: u64, class: u64, damage_type: str, damage: f32, away: Vec3) needs { std.sys.Fs } {
+    if !srv.swing_harvests(class, damage_type) { return }
+    let .Some(gain) = srv.strike_cooked(node_idx, class, damage_type, damage, 1.0f32, srv.multipliers.harvest_mult) else { return }
+    if !gain.depleted_now { return }
+    let last = srv.foliage.pending_events.len() - 1u64
+    srv.foliage.pending_events[last].away = Vec3.new(away.x, away.y, 0.0f32).normalize_or(Vec3.zero())
+}
+
 /// The built-in table, for nodes the cooked game says nothing about.
 /// @derived UE4.5 cooked map components without AttachedComponentClass (fixture grids)
 priv fn ArkServer.strike_built_in(mut srv: ArkServer, node_idx: u64, kind: u16, rate: f32) -> Option<HarvestGain> {

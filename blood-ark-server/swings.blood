@@ -199,11 +199,7 @@ fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -
         // The ground in front of it stops the swing.
         let .Some(hit) = srv.collision.meet_swing(eye, along, width) else { continue }
         let .Some(number) = hit.placed_solid() else { continue }
-        let at = srv.collision.static_bvh.placed.solids[number.to_u64()].at.translation
-        let near = srv.foliage.nodes_within(at.x, at.y, at.z, 1.0f32)
-        for i in 0..near.len() {
-            if srv.foliage.nodes[near[i]].solid.number == .Some(number) { return .Some(StruckNode { node: near[i], met: .Some((hit.impact_point, hit.impact_normal)) }) }
-        }
+        if srv.node_of_solid(number) is .Some(node) { return .Some(StruckNode { node, met: .Some((hit.impact_point, hit.impact_normal)) }) }
     }
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let around = srv.foliage.nodes_within(at.x, at.y, at.z, srv.inventories[ai].equipped_weapon_spec().range_cm + 140.0f32)

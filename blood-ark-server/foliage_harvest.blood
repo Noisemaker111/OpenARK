@@ -204,6 +204,8 @@ pub struct FoliageDeltaEvent {
     pub component_guid: NetworkGuid
     pub instance_index: u32
     pub depleted: bool
+    /// Which way what trampled it was from it: flat and one long, or zero when somebody harvested it.
+    pub away: Vec3
 }
 
 /// Spatial-hashed foliage harvest grid indexing all real cooked Island trees, rocks, and bushes.
@@ -541,6 +543,7 @@ pub fn FoliageHarvestGrid.set_node_health(mut grid: FoliageHarvestGrid, node_idx
             component_guid: nd.component_guid,
             instance_index: nd.instance_index,
             depleted: true,
+            away: Vec3.zero(),
         })
     }
     depleted_now
@@ -627,6 +630,7 @@ pub fn FoliageHarvestGrid.step_regrowth(mut grid: FoliageHarvestGrid, dt: f32) -
                 component_guid: grid.nodes[ni].component_guid,
                 instance_index: grid.nodes[ni].instance_index,
                 depleted: false,
+                away: Vec3.zero(),
             })
             regrown += 1u64
         } else {

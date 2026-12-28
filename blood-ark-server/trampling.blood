@@ -1,0 +1,103 @@
+/// Creatures so heavy that walking breaks the bushes and trees in their way (Rex, Diplodocus, Sauropod).
+///
+/// Not built: the same step also hurts creatures and structures, all around the body and under each foot.
+namespace blood_ark_server
+
+/// @derived cooked APrimalDinoCharacter::StepDamage* (PrimalEarth/Dinos/Diplodocus/Diplodocus_Character_BP.uasset)
+pub struct StepDamage {
+    /// Seconds between two steps at its walking speed.
+    interval: f32
+    /// How far beyond its body a step reaches.
+    extra_radius: f32
+    /// How far ahead of its middle the step lands.
+    ahead: f32
+    damage: f32
+    damage_type: str
+    only_running: bool
+    only_tamed: bool
+}
+
+/// A step is due once this much of its interval has passed; a creature that has not taken one is always due.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter LastRadialStepDamageTime -1000
+pub const NO_STEP_YET: f32 = 1000.0f32
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005d6820) bDoStepDamage, StepDamageRadialDamageAmountGeneral
+fn load_step_damage(roots: ArkMapRoots, package: str) -> Option<StepDamage> needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    if !chain_bool(chain, "bDoStepDamage", false) || chain_f32(chain, "StepDamageRadialDamageAmountGeneral", 0i32, 0.0f32) <= 0.0f32 { return .None }
+    .Some(StepDamage {
+        interval: chain_f32(chain, "StepDamageRadialDamageInterval", 0i32, 0.0f32),
+        extra_radius: chain_f32(chain, "StepDamageRadialDamageExtraRadius", 0i32, 0.0f32),
+        ahead: chain_f32(chain, "StepRadialDamageOffset", 0i32, 0.0f32),
+        damage: chain_f32(chain, "StepDamageRadialDamageAmountHarvestable", 0i32, 0.0f32),
+        damage_type: chain_object(chain, "StepHarvestableDamageType"),
+        only_running: chain_bool(chain, "bOnlyDoStepDamageWhenRunning", false),
+        only_tamed: chain_bool(chain, "bDoStepDamageTamedOnly", false),
+    })
+}
+
+pub fn ArkServer.load_trampling(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let slot = species.to_u64()
+    while srv.trampling.len() <= slot { srv.trampling.push(.None) }
+    srv.trampling[slot] = load_step_damage(roots, package)
+}
+
+/// The standing resource nodes an upright body at `at` touches.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMulti (0x02829760) FCollisionShape::MakeCapsule, FOverlapResult::ItemIndex
+fn ArkServer.nodes_touching(srv: ArkServer, at: Vec3, radius: f32, half_height: f32) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let solids = srv.collision.static_bvh.placed.touching(at, radius, f32_max(half_height - radius, 0.0f32))
+    for i in 0..solids.len() {
+        if srv.node_of_solid(solids[i]) is .Some(node) { out.push(node) }
+    }
+    out
+}
+
+/// The steps of every heavy creature under way: what stands in front of it, by the way it is heading, is struck. Nobody gets
+/// what breaks, and clients hear which way it went.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005d6820) at 0x005e19f0..0x005e42e9: TimeSince(LastRadialStepDamageTime) over the interval divided by GetMaxSpeed / GetDefaultMaxSpeed, OverlapMulti, UActorComponent::ReceiveComponentDamage with no instigator and no causer
+pub fn ArkServer.step_trampling(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    let n = srv.gameplay.len()
+    for i in 0..n {
+        let species = srv.gameplay.species_id[i].to_u64()
+        if srv.actors.kind[i] == KIND_PLAYER || species >= srv.trampling.len() || srv.trampling[species] is .None { continue }
+        if srv.gameplay.stasis[i] != 0u8 { continue }
+        srv.gameplay.since_step[i] = srv.gameplay.since_step[i] + dt
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 || srv.gameplay.is_baby[i] != 0u8 { continue }
+        let heading = Vec3.new(srv.actors.ax[i], srv.actors.ay[i], 0.0f32)
+        if heading.dot(heading) <= 0.0f32 { continue }
+        let .Some(step) = srv.trampling[species] else { continue }
+        let runs = srv.actors.flags[i] == FLAG_SPRINT
+        if step.only_running && !runs { continue }
+        if step.only_tamed && srv.gameplay.targeting_team[i] < FIRST_OWNED_TEAM { continue }
+        let quickness = if runs && srv.gameplay.ai[i].cooked { srv.gameplay.ai[i].run_modifier } else { 1.0f32 }
+        if srv.gameplay.since_step[i] <= step.interval / quickness { continue }
+        srv.gameplay.since_step[i] = 0.0f32
+
+        let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i])
+        let yaw = srv.actors.yaw[i] * (std.f32.PI / 180.0f32)
+        let body = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+        let middle = body.add(Vec3.new(std.f32.cos(yaw), std.f32.sin(yaw), 0.0f32).scale(step.ahead))
+        let (damage, damage_type) = (step.damage, step.damage_type.clone())
+        let touched = srv.nodes_touching(middle, shape.radius + step.extra_radius, shape.half_height)
+        for k in 0..touched.len() {
+            let node = srv.foliage.nodes[touched[k]]
+            let away = Vec3.new(node.x - body.x, node.y - body.y, node.z - body.z)
+            if away.dot(heading) <= 0.0f32 { continue }
+            let .Some(class) = srv.harvest_class(touched[k]) else { continue }
+            srv.trample(touched[k], class, damage_type, damage, away)
+        }
+    }
+}
+
+@tag("game-files")
+test "a Rex tramples by its cooked numbers and a Dodo does not" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert load_step_damage(roots, species_asset(SPECIES_DODO).bp_package) is .None
+        let .Some(rex) = load_step_damage(roots, species_asset(SPECIES_REX).bp_package) else { assert false; return }
+        assert rex.interval == 0.5f32 && rex.extra_radius == 50.0f32 && rex.damage == 60.0f32
+        assert rex.damage_type.contains("DmgType_Melee_Dino_Herbivore_Large") && !rex.only_running && !rex.only_tamed
+    }
+}

@@ -277,6 +277,8 @@ pub struct ActorGameplay {
     pub goal_y: f32
     pub goal_z: f32
     pub stuck_ticks: u16
+    /// Seconds since a heavy one last trampled what stands in its way.
+    pub since_step: f32
     pub save_object_index: i64
     pub dino_id1: u32
     pub dino_id2: u32
@@ -410,6 +412,7 @@ pub fn make_actor_gameplay_row(
         goal_y: home_y,
         goal_z: home_z,
         stuck_ticks: 0u16,
+        since_step: NO_STEP_YET,
         save_object_index: -1i64,
         dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
         dino_id2: if is_player { 0u32 } else { 20_000_000u32 + (actor_id ^ 0x55AAu32) },

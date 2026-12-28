@@ -327,6 +327,7 @@ pub struct ArkServer {
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
     pub dino_ai: Vec<Option<DinoAi>>
+    pub trampling: Vec<Option<StepDamage>>
     pub player_spoil: SpoilProfile
     /// World seconds already elapsed when the loaded save was written.
     pub world_time_offset: f64
@@ -602,6 +603,7 @@ pub fn ArkServer.new(
         creature_scripts: CreatureScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
+        trampling: Vec.new<Option<StepDamage>>(),
         player_spoil: SpoilProfile.none(),
         world_time_offset: 0.0,
         container_blueprints: Vec.new<Vec<(NetworkGuid, u32)>>(),
@@ -990,6 +992,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
+    srv.step_trampling(dt)
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()

@@ -454,6 +454,8 @@ this server's, so single swings differ from stock. Levelled and buffed
 melee damage scales every swing at nodes, corpses and structures, and a levelled mount's bite
 (unchecked against the real game). Missing: per-resource server multipliers, corpse size and level scaling, and
 foliage with no harvesting component still uses the built-in table and timer.
+A walking Rex, Diplodocus or Sauropod breaks the bushes and trees in front of it
+(`trampling.blood`). Their steps do not hurt creatures or structures yet.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 

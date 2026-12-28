@@ -238,7 +238,7 @@ priv fn ArkServer.send_foliage_changes(mut srv: ArkServer, pi: u64) {
             if srv.peers[pi].view.foliage[k].actor_guid != actor { continue }
             let args = Vec.with_capacity<RepPropValue>(2u64)
             args.push(.Int32 { v: change.instance_index.to_i32() })
-            if change.depleted { args.push(.Vector { v: Vec3.zero() }) }
+            if change.depleted { args.push(.Vector { v: change.away }) }
             let name = if change.depleted { "MulticastHideInstance" } else { "MulticastShowInstance" }
             let ch = srv.peers[pi].view.foliage[k].ch.ch_index
             if (try {

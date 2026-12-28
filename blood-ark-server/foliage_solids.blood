@@ -201,6 +201,36 @@ fn PlacedSolids.meet(p: PlacedSolids, m: Mover, t_max_in: f32, found: Option<Phy
     best
 }
 
+/// Every standing solid an upright capsule at `at` touches, walked on or not.
+/// @derived ShooterGameServer.pdb UWorld::OverlapMulti (0x02829760)
+fn PlacedSolids.touching(p: PlacedSolids, at: Vec3, radius: f32, half_height: f32) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    if p.nodes.is_empty() { return out }
+    let nudge = 1.0e-4f32
+    let m = Mover { start: at, delta: Vec3.new(0.0f32, 0.0f32, nudge), is_ray: false, radius, half_height, walkable_floor_z: .None, is_swing: true }
+    let size = Vec3.new(radius, radius, radius + half_height)
+    let inv = ray_inv_dir(m.delta)
+    let stack: [u32; 64] = [0u32; 64]
+    let depth = 1u64
+    while depth > 0u64 {
+        depth -= 1u64
+        let node = p.nodes[stack[depth].to_u64()]
+        if node.aabb().expand_vec(size).intersect_ray(at, inv, 1.0f32) is .None { continue }
+        if !node.is_leaf() {
+            depth = push_nearer_last(p.nodes, node.left_or_first, m.delta, mut stack, depth)
+            continue
+        }
+        let first = node.left_or_first.to_u64()
+        for i in first..(first + node.count.to_u64()) {
+            let number = p.order[i]
+            if p.solids[number.to_u64()].hidden { continue }
+            let down = Mover { start: at, delta: Vec3.new(0.0f32, 0.0f32, -nudge), is_ray: false, radius, half_height, walkable_floor_z: .None, is_swing: true }
+            if p.meet_one(number, m, 1.0f32, .None).is_some() || p.meet_one(number, down, 1.0f32, .None).is_some() { out.push(number) }
+        }
+    }
+    out
+}
+
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
 priv fn push_nearer_last(nodes: Vec<BvhNode>, left: u32, along: Vec3, mut stack: [u32; 64], depth: u64) -> u64 {
@@ -293,6 +323,15 @@ fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius
     let look = radius == 0.0f32
     let still = if look { w.raycast(start, delta, 1.0f32) } else { w.sweep_sphere(start, delta, radius, 1.0f32) }
     w.static_bvh.placed.meet(Mover { start, delta, is_ray: look, radius, half_height: 0.0f32, walkable_floor_z: .None, is_swing: true }, 1.0f32, still)
+}
+
+/// The standing resource node a solid of the world is.
+/// @derived ShooterGameServer.pdb FHitResult::Item, the instance's index in its component
+fn ArkServer.node_of_solid(srv: ArkServer, number: u32) -> Option<u64> {
+    let at = srv.collision.static_bvh.placed.solids[number.to_u64()].at.translation
+    let near = srv.foliage.nodes_within(at.x, at.y, at.z, 1.0f32)
+    for i in 0..near.len() { if srv.foliage.nodes[near[i]].solid.number == .Some(number) { return .Some(near[i]) } }
+    .None
 }
 
 /// The tree or rock that was hit, by its number.
