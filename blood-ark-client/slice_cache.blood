@@ -22,7 +22,6 @@ pub struct LoadedWorldSlice {
     pub sea_y_m: f32
     pub world_scale: f32
     pub next_slot: u32
-    pub tile_count: u64
     pub prop_batches: u64
     pub prop_instances: u64
     pub total_verts: u64
@@ -138,9 +137,6 @@ pub struct SliceBlobCache {
     pub gpu_tex_h1: Vec<u64>
     pub gpu_tex_h2: Vec<u64>
     pub gpu_tex_slot: Vec<u32>
-    pub land_key_id: Vec<u32>
-    pub land_h1: Vec<u64>
-    pub land_h2: Vec<u64>
     pub ocean_fx_h1: Vec<u64>
     pub ocean_fx_h2: Vec<u64>
     pub blobs_dir_ready: bool
@@ -159,9 +155,6 @@ pub fn SliceBlobCache.new(cache_dir: str, reuse_gpu_pool: bool) -> SliceBlobCach
         gpu_tex_h1: Vec.new<u64>(),
         gpu_tex_h2: Vec.new<u64>(),
         gpu_tex_slot: Vec.new<u32>(),
-        land_key_id: Vec.new<u32>(),
-        land_h1: Vec.new<u64>(),
-        land_h2: Vec.new<u64>(),
         ocean_fx_h1: Vec.filled(4u64, 0u64),
         ocean_fx_h2: Vec.filled(4u64, 0u64),
         blobs_dir_ready: false,
@@ -268,25 +261,6 @@ priv fn load_blob(mut cache: SliceBlobCache, h1: u64, h2: u64) -> Option<Vec<u8>
         cache.payloads.push(dec.clone())
     }
     .Some(move dec)
-}
-
-/// Checks/updates whether landscape layer `(layer, kind)` already holds `(h1, h2)` on the GPU.
-/// @derived FDerivedDataCacheInterface / ALandscape (ShooterGame.pdb)
-priv fn blob_cache_land_matches(mut cache: SliceBlobCache, layer: u32, kind: u32, h1: u64, h2: u64) -> bool {
-    if !cache.reuse_gpu_pool { return false }
-    let kid = (layer << 4u32) | (kind & 15u32)
-    for i in 0u64..cache.land_key_id.len() {
-        if cache.land_key_id[i] == kid {
-            if cache.land_h1[i] == h1 && cache.land_h2[i] == h2 { return true }
-            cache.land_h1[i] = h1
-            cache.land_h2[i] = h2
-            return false
-        }
-    }
-    cache.land_key_id.push(kid)
-    cache.land_h1.push(h1)
-    cache.land_h2.push(h2)
-    false
 }
 
 /// @derived FDerivedDataCacheInterface::BuildCacheKey (ShooterGame.pdb)
@@ -500,18 +474,17 @@ priv fn read_slice_at(d: [u8], mut pos: u64) -> Option<(u64, u64)> {
 }
 
 /// Attempts to load a verbatim decoded real-world slice from `cache_file`, verifying `expected_fp`
-/// and uploading every real cooked landscape tile, splatmap, ocean mesh, and instanced prop batch
+/// and uploading every ocean mesh and instanced prop batch
 /// straight to `ArkWgpuHost`. Returns `.None` on cache miss or mismatch.
 /// @derived FDerivedDataCacheInterface / ALandscape / UHierarchicalInstancedStaticMeshComponent (ShooterGame.pdb)
 pub fn try_load_slice_cache_to_gpu(
     cache_file: str,
     expected_fp: u64,
     bc_supported: bool,
-    mut land: GpuLandState,
 ) -> Option<LoadedWorldSlice> needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pdir = std.path.parent(cache_file) ?? ""
     let blobs = SliceBlobCache.new(pdir, false)
-    try_load_slice_cache_to_gpu_with_blobs(cache_file, expected_fp, bc_supported, mut land, mut blobs)
+    try_load_slice_cache_to_gpu_with_blobs(cache_file, expected_fp, bc_supported, mut blobs)
 }
 
 /// Shared-blob variant of `try_load_slice_cache_to_gpu` used by `slice-batch` to keep decoded
@@ -521,7 +494,6 @@ pub fn try_load_slice_cache_to_gpu_with_blobs(
     cache_file: str,
     expected_fp: u64,
     bc_supported: bool,
-    mut land: GpuLandState,
     mut blobs: SliceBlobCache,
 ) -> Option<LoadedWorldSlice> needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cache_file)?) } catch { std.sys.IoError { .. } => .None }
@@ -555,127 +527,23 @@ pub fn try_load_slice_cache_to_gpu_with_blobs(
     let .Some(sea_y_m) = read_f32_at(d, mut pos) else { return .None }
     let .Some(world_scale) = read_f32_at(d, mut pos) else { return .None }
 
-    // 1. Landscape weight textures, cooked parameters and layer textures (shared via blob store)
-    let .Some(splat_w) = read_u32_at(d, mut pos) else { return .None }
-    let .Some(splat_h) = read_u32_at(d, mut pos) else { return .None }
-    for which in 0u32..2u32 {
-        let .Some((sp_s, sp_e)) = read_slice_at(d, mut pos) else { return .None }
-        let _ = gpu_land_set_splatmap(mut land, which, splat_w, splat_h, d[sp_s..sp_e])
-    }
-    let .Some((par_s, par_e)) = read_slice_at(d, mut pos) else { return .None }
-    let _ = gpu_land_set_params(mut land, d[par_s..par_e])
-
-    let .Some(pbr_cnt) = read_u32_at(d, mut pos) else { return .None }
-    let land_seen = Vec.filled(30u64, false)
-    for _ in 0..pbr_cnt {
-        let .Some(layer) = read_u32_at(d, mut pos) else { return .None }
-        let .Some(kind) = read_u32_at(d, mut pos) else { return .None }
+    // 1. The land is read from the map itself (`land_draw`). A scene kept before that has its tiles and textures here.
+    pos += 8u64
+    for _ in 0u32..3u32 { let .Some(_) = read_slice_at(d, mut pos) else { return .None } }
+    let .Some(layers) = read_u32_at(d, mut pos) else { return .None }
+    for _ in 0..layers {
+        pos += 8u64
         let .Some(has) = read_u8_at(d, mut pos) else { return .None }
-        let lslot = if kind == 3u32 && layer < 4u32 { 26u64 + layer.to_u64() }
-            else if layer < 8u32 && kind <= 2u32 { 2u64 + kind.to_u64() * 8u64 + layer.to_u64() }
-            else { 99u64 }
-        if has != 0u8 {
-            let .Some(fc) = read_u32_at(d, mut pos) else { return .None }
-            let .Some(tw) = read_u32_at(d, mut pos) else { return .None }
-            let .Some(th) = read_u32_at(d, mut pos) else { return .None }
-            let .Some(h1) = read_u64_at(d, mut pos) else { return .None }
-            let .Some(h2) = read_u64_at(d, mut pos) else { return .None }
-            if lslot < 30u64 { land_seen[lslot] = true }
-            if !blob_cache_land_matches(mut blobs, layer, kind, h1, h2) {
-                let .Some(tb) = load_blob(mut blobs, h1, h2) else { return .None }
-                let _ = gpu_land_set_layer(mut land, layer, kind, fc, tw, th, tb.view_of())
-            }
-        }
+        if has != 0u8 { pos += 28u64 }
     }
-    // Clear any landscape layer slot omitted by this biome (e.g. beach far-textures when switching to snow)
-    for k in 0u32..3u32 {
-        for l in 0u32..8u32 {
-            let si = 2u64 + k.to_u64() * 8u64 + l.to_u64()
-            if !land_seen[si] && !blob_cache_land_matches(mut blobs, l, k, 0u64, 0u64) {
-                gpu_land_clear_layer(mut land, l, k)
-            }
-        }
+    let .Some(tiles) = read_u32_at(d, mut pos) else { return .None }
+    for _ in 0..tiles {
+        pos += 28u64
+        for _ in 0u32..2u32 { let .Some(_) = read_slice_at(d, mut pos) else { return .None } }
     }
-    for l in 0u32..4u32 {
-        let si = 26u64 + l.to_u64()
-        if !land_seen[si] && !blob_cache_land_matches(mut blobs, l, 3u32, 0u64, 0u64) {
-            gpu_land_clear_layer(mut land, l, 3u32)
-        }
-    }
-
-    // 2. LandscapeComponent tile meshes — sort front-to-back before merging into 4 quadrant mega-tiles
-    // so Hardware Early-Z rejects occluded distant hillsides before 44-texture MI_NewIsland runs!
     let slot = 0u32
     let total_verts = 0u64
     let total_tris = 0u64
-    let .Some(tile_cnt) = read_u32_at(d, mut pos) else { return .None }
-    let t_ic = Vec.new<u32>(); let t_d2 = Vec.new<f32>()
-    let t_b0x = Vec.new<f32>(); let t_b0y = Vec.new<f32>(); let t_b0z = Vec.new<f32>()
-    let t_b1x = Vec.new<f32>(); let t_b1y = Vec.new<f32>(); let t_b1z = Vec.new<f32>()
-    let t_vs = Vec.new<u64>(); let t_ve = Vec.new<u64>(); let t_is = Vec.new<u64>(); let t_ie = Vec.new<u64>()
-    for _ in 0..tile_cnt {
-        let .Some(idx_cnt) = read_u32_at(d, mut pos) else { return .None }
-        let .Some(min_x) = read_f32_at(d, mut pos) else { return .None }
-        let .Some(min_y) = read_f32_at(d, mut pos) else { return .None }
-        let .Some(min_z) = read_f32_at(d, mut pos) else { return .None }
-        let .Some(max_x) = read_f32_at(d, mut pos) else { return .None }
-        let .Some(max_y) = read_f32_at(d, mut pos) else { return .None }
-        let .Some(max_z) = read_f32_at(d, mut pos) else { return .None }
-        let .Some((vs, ve)) = read_slice_at(d, mut pos) else { return .None }
-        let .Some((is0, ie0)) = read_slice_at(d, mut pos) else { return .None }
-        if idx_cnt > 0u32 && ve > vs && ie0 >= is0 + idx_cnt.to_u64() * 4u64 {
-            let cx = (min_x + max_x) * 0.5f32; let cz = (min_z + max_z) * 0.5f32
-            t_ic.push(idx_cnt); t_d2.push(cx * cx + cz * cz)
-            t_b0x.push(min_x); t_b0y.push(min_y); t_b0z.push(min_z)
-            t_b1x.push(max_x); t_b1y.push(max_y); t_b1z.push(max_z)
-            t_vs.push(vs); t_ve.push(ve); t_is.push(is0); t_ie.push(ie0)
-        }
-    }
-    let ord = Vec.new<u64>()
-    for i in 0u64..t_ic.len() { ord.push(i) }
-    for i in 1u64..ord.len() {
-        let key = ord[i]; let kd = t_d2[key]; let j = i
-        while j > 0u64 && t_d2[ord[j - 1u64]] > kd { ord[j] = ord[j - 1u64]; j -= 1u64 }
-        ord[j] = key
-    }
-    let lq_vb = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
-    let lq_ib = [std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new()]
-    let lq_vcnt = Vec.filled(4u64, 0u32); let lq_icnt = Vec.filled(4u64, 0u32)
-    let lq_bmin_x = Vec.filled(4u64, 1.0e9f32); let lq_bmin_y = Vec.filled(4u64, 1.0e9f32); let lq_bmin_z = Vec.filled(4u64, 1.0e9f32)
-    let lq_bmax_x = Vec.filled(4u64, -1.0e9f32); let lq_bmax_y = Vec.filled(4u64, -1.0e9f32); let lq_bmax_z = Vec.filled(4u64, -1.0e9f32)
-    for oi in 0u64..ord.len() {
-        let ti = ord[oi]
-        let idx_cnt = t_ic[ti]
-        let min_x = t_b0x[ti]; let min_y = t_b0y[ti]; let min_z = t_b0z[ti]
-        let max_x = t_b1x[ti]; let max_y = t_b1y[ti]; let max_z = t_b1z[ti]
-        let vs = t_vs[ti]; let ve = t_ve[ti]; let is0 = t_is[ti]
-        let cx = (min_x + max_x) * 0.5f32; let cz = (min_z + max_z) * 0.5f32
-        let q = (if cx >= 0.0f32 { 1u64 } else { 0u64 }) | (if cz >= 0.0f32 { 2u64 } else { 0u64 })
-        let vbase = lq_vcnt[q]
-        lq_vb[q].push_bytes(d[vs..ve])
-        for ii in 0u64..idx_cnt.to_u64() {
-            let idx_v = std.bytes.load_u32_le(d, is0 + ii * 4u64) + vbase
-            lq_ib[q].push_u32_le(idx_v)
-        }
-        let tv = ((ve - vs) / GPU_VERTEX_STRIDE).to_u32()
-        lq_vcnt[q] = vbase + tv; lq_icnt[q] += idx_cnt
-        if min_x < lq_bmin_x[q] { lq_bmin_x[q] = min_x }
-        if min_y < lq_bmin_y[q] { lq_bmin_y[q] = min_y }
-        if min_z < lq_bmin_z[q] { lq_bmin_z[q] = min_z }
-        if max_x > lq_bmax_x[q] { lq_bmax_x[q] = max_x }
-        if max_y > lq_bmax_y[q] { lq_bmax_y[q] = max_y }
-        if max_z > lq_bmax_z[q] { lq_bmax_z[q] = max_z }
-        total_verts += tv.to_u64(); total_tris += idx_cnt.to_u64() / 3u64
-    }
-    for q in 0u64..4u64 {
-        if lq_icnt[q] == 0u32 { continue }
-        if gpu_upload_mesh_slot(slot, lq_vb[q].view_of(), lq_ib[q].view_of(), lq_icnt[q]) == 0i32 {
-            gpu_land_upload_vbo(land, slot, lq_vb[q].view_of())
-            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
-            let _ = ArkWgpuHost.set_slot_bounds(slot, lq_bmin_x[q], lq_bmin_y[q], lq_bmin_z[q], lq_bmax_x[q], lq_bmax_y[q], lq_bmax_z[q])
-            slot += 1u32
-        }
-    }
 
     // 3. Ocean mesh + water_n + 3 ocean FX textures
     let .Some(oc_idx) = read_u32_at(d, mut pos) else { return .None }
@@ -824,7 +692,6 @@ pub fn try_load_slice_cache_to_gpu_with_blobs(
     .Some(LoadedWorldSlice {
         origin_ue_x, origin_ue_y, origin_ue_z, sea_y_m, world_scale,
         next_slot: slot,
-        tile_count: tile_cnt.to_u64(),
         prop_batches: prop_cnt.to_u64(),
         prop_instances,
         total_verts,
@@ -853,14 +720,13 @@ pub fn decode_upload_and_cache_world_slice(
     cache_file: str,
     cache_fp: u64,
     write_cache: bool,
-    mut land_state: GpuLandState,
 ) -> LoadedWorldSlice needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } fails { Ue4Error } {
     let pdir = std.path.parent(cache_file) ?? ""
     let blobs = SliceBlobCache.new(pdir, false)
     decode_upload_and_cache_world_slice_with_blobs(
         dirs, ls_path, umap_rels, far_umap_rels, center_ue_x, center_ue_y,
         horizon_radius_uu, prop_radius_uu, view_ue_z, max_tex, cache_file,
-        cache_fp, write_cache, mut land_state, mut blobs,
+        cache_fp, write_cache, mut blobs,
     )?
 }
 
@@ -880,7 +746,6 @@ pub fn decode_upload_and_cache_world_slice_with_blobs(
     cache_file: str,
     cache_fp: u64,
     write_cache: bool,
-    mut land_state: GpuLandState,
     mut blobs: SliceBlobCache,
 ) -> LoadedWorldSlice needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } fails { Ue4Error } {
     let bc_ok = ArkWgpuHost.has_bc() != 0i32
@@ -890,9 +755,6 @@ pub fn decode_upload_and_cache_world_slice_with_blobs(
     blobs.gpu_tex_h1.clear()
     blobs.gpu_tex_h2.clear()
     blobs.gpu_tex_slot.clear()
-    blobs.land_key_id.clear()
-    blobs.land_h1.clear()
-    blobs.land_h2.clear()
     for oi in 0u64..4u64 { blobs.ocean_fx_h1[oi] = 0u64; blobs.ocean_fx_h2[oi] = 0u64 }
 
     let out_buf = std.bytes.Bytes.with_capacity(if write_cache { 4_194_304u64 } else { 64u64 })
@@ -903,19 +765,9 @@ pub fn decode_upload_and_cache_world_slice_with_blobs(
         push_f32_le(mut out_buf, terrain.sea_y_m)
         push_f32_le(mut out_buf, terrain.world_scale)
     }
-    let land = upload_landscape(dirs.content_root, vista, max_tex, bc_ok, mut land_state)?
     if write_cache {
-        out_buf.push_u32_le(vista.splatmap_w)
-        out_buf.push_u32_le(vista.splatmap_h)
-        push_blob(mut out_buf, terrain.splatmap_rgba.view_of())
-        push_blob(mut out_buf, vista.splat1_rgba.view_of())
-        push_blob(mut out_buf, vista.land_params.view_of())
-        out_buf.push_u32_le(land.len().to_u32())
-        for i in 0..land.len() {
-            out_buf.push_u32_le(land[i].layer)
-            out_buf.push_u32_le(land[i].kind)
-            push_cached_tex_ref(mut out_buf, land[i].tex, mut blobs)
-        }
+        // No land: no weights, layers or tiles.
+        for _ in 0u32..7u32 { out_buf.push_u32_le(0u32) }
     }
 
     // Cliff textures also skin cooked rock meshes that reference them.
@@ -928,34 +780,9 @@ pub fn decode_upload_and_cache_world_slice_with_blobs(
         .None => .None
     }
 
-    // Landscape tiles
     let slot = 0u32
     let total_verts = 0u64
     let total_tris = 0u64
-    let up_tiles = Vec.new<u64>()
-    for ti in 0..vista.tile_batches.len() {
-        let tb = vista.tile_batches[ti]
-        if slice_upload_mesh(slot, tb.mesh) {
-            gpu_land_upload_vbo(land_state, slot, tb.mesh.vertex_bytes.view_of())
-            let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
-            let _ = ArkWgpuHost.set_slot_bounds(slot, tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z)
-            total_verts += tb.mesh.vertex_count.to_u64()
-            total_tris += tb.mesh.index_count.to_u64() / 3u64
-            up_tiles.push(ti)
-            slot += 1u32
-        }
-    }
-    if write_cache {
-        out_buf.push_u32_le(up_tiles.len().to_u32())
-        for ui in 0..up_tiles.len() {
-            let tb = vista.tile_batches[up_tiles[ui]]
-            out_buf.push_u32_le(tb.mesh.index_count)
-            push_f32_le(mut out_buf, tb.min_x); push_f32_le(mut out_buf, tb.min_y); push_f32_le(mut out_buf, tb.min_z)
-            push_f32_le(mut out_buf, tb.max_x); push_f32_le(mut out_buf, tb.max_y); push_f32_le(mut out_buf, tb.max_z)
-            push_blob(mut out_buf, tb.mesh.vertex_bytes.view_of())
-            push_blob(mut out_buf, tb.mesh.index_bytes.view_of())
-        }
-    }
 
     // Ocean mesh + real cooked water_n & ocean FX textures
     let _ = slice_upload_mesh(slot, terrain.ocean_mesh)
@@ -1185,7 +1012,6 @@ pub fn decode_upload_and_cache_world_slice_with_blobs(
         sea_y_m: terrain.sea_y_m,
         world_scale: terrain.world_scale,
         next_slot: slot,
-        tile_count: up_tiles.len(),
         prop_batches,
         prop_instances,
         total_verts,

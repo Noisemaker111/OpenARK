@@ -152,11 +152,8 @@ pub struct GpuRenderer {
     pub atmo_irrad_view: u64
     pub atmo_inscat_view: u64
     pub atmo_luts_ready: bool
-    pub land_pipe: u64
-    pub land_ps_bg: u64
-    pub land_vs_bg: u64
-    pub land_cb4_ok: bool
-    pub land_cb4_trace: Vec<f32>
+    pub land: LandDraw
+    pub land_path: str
     pub sh_h: Vec<u64>
     pub world_h: Vec<u64>
     // PostProcess config, preview viewport, stats, trace
@@ -284,7 +281,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         bloom_h: Vec.filled(48u64, 0u64), bloom_dirt_tex: 0u64, bloom_dirt_view: 0u64,
         ssr_pipe: 0u64, ssr_bg: 0u64,
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
-        land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
+        land: land_draw_empty(), land_path: "",
         sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
         pp_cfg: Vec.filled(118u64, 0.0f32), pp_cfg_set: false, csm_far_depth: Vec.filled(4u64, 1.0f32), csm_reach_depth: Vec.filled(4u64, 1.0f32),
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
@@ -595,8 +592,7 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     r.shadow_map_size = if r.shadow_tex != 0u64 { sh_sz } else { 0u32 }
     r.shadow_cascades = if r.shadow_tex != 0u64 { 4u32 } else { 0u32 }
 
-    // Stock ARK BaseScalability.ini [TextureQuality@2] r.MaxAnisotropy=4
-    r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 4u32, 0u32)
+    r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, GPU_ANISOTROPY, 0u32)
     r.clamp_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 1u32, 0u32)
     r.near_samp = WgpuFfi.create_sampler(WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_ADDR_CLAMP, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, WGPU_FILTER_NEAREST, 1u32, 0u32)
 
@@ -1310,10 +1306,14 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             r.meshes[idx].dxbc_vbo = vbo; 0i32
         }
     }
-    fn set_land_pass(pipe: u64, pbg: u64, vbg: u64, cb4_ok: u32, tr: [u8]) -> i32 {
+    fn open_land(content_root: str, path: str) -> i32 {
         state.with { mut r =>
-            r.land_pipe = pipe; r.land_ps_bg = pbg; r.land_vs_bg = vbg; r.land_cb4_ok = cb4_ok != 0u32
-            if tr.len() >= 16u64 { for i in 0u64..4u64 { r.land_cb4_trace[i] = std.f32.from_bits(std.bytes.load_u32_le(tr, i * 4u64)) } }
+            if r.land_path == path { return 0i32 }
+            r.land = land_draw_open(content_root, path) catch {
+                Ue4Error { detail } => { write_line("error: the land cannot be drawn: $detail"); return -1i32 }
+            }
+            r.land_path = path.clone()
+            r.scene_gen += 1u64
             0i32
         }
     }

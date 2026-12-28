@@ -1,0 +1,169 @@
+/// The land as ARK keeps it: square pieces, each with its own heights, layer weights and material, and each drawn in quarters
+/// that take their level of detail from where the eye is.
+namespace blood_ark_client
+
+/// @derived ULandscapeComponent, FLandscapeComponentSceneProxy (ShooterGame.pdb)
+pub struct LandPiece {
+    pub base_x: i32
+    pub base_y: i32
+    pub quads: i64
+    pub sub_quads: i64
+    pub subs: i64
+    /// The map's objects it wears and is shaped by, counted from one.
+    pub material: u64
+    pub heights: u64
+    pub height_uv: [f32; 4]
+    pub weight_uv: [f32; 4]
+    pub weight_sub: f32
+    pub bias: i64
+    pub forced: i64
+    /// The levels its neighbours are held to (255 for none) and what is added to theirs (128 for nothing): above, left, right, below.
+    pub near_forced: [i64; 4]
+    pub near_bias: [i64; 4]
+    /// Its box in its own squares, and where those lie in the world.
+    pub low: [f32; 3]
+    pub high: [f32; 3]
+    pub at: [f32; 3]
+    pub scale: [f32; 3]
+    /// Where the whole land lies.
+    pub land_at: [f32; 3]
+}
+
+/// What the whole land says of its levels.
+/// @derived ALandscapeProxy::ALandscapeProxy, FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
+pub struct LandLevels {
+    pub by_root: bool
+    pub factor: f32
+    pub deepest: i64
+}
+
+/// The levels of one quarter and of the four beside it, and how far away it is counted in levels.
+@derive(Copy)
+pub struct LandLevel {
+    pub own: f32
+    pub near: [f32; 4]
+    pub far: f32
+}
+
+pub fn land_four(p: UmgProps, name: str) -> Option<[f32; 4]> {
+    let .Some(i) = p.get_idx(name) else { return .None }
+    if p.entries[i].value is .Color { r, g, b, a } { return .Some([r, g, b, a]) }
+    .None
+}
+
+/// The bytes of a list, or `other` for each when it is left out.
+priv fn land_bytes(p: UmgProps, name: str, other: i64) -> Vec<i64> {
+    let out = Vec.filled(8u64, other)
+    for i in 0..p.entries.len() {
+        if p.entries[i].name != name || p.entries[i].slot >= 8u32 { continue }
+        if p.entries[i].value is .Int { v } { out[p.entries[i].slot.to_u64()] = v }
+    }
+    out
+}
+
+/// The last level a quarter can have: one with a single square.
+/// @derived FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
+pub fn land_last(sub_quads: i64) -> i64 {
+    let n = 0i64
+    let side = sub_quads + 1i64
+    while side > 1i64 { side = side / 2i64; n += 1i64 }
+    n - 1i64
+}
+
+/// The levels of a quarter of a piece, seen from `eye` in the piece's own squares.
+/// @derived FLandscapeComponentSceneProxy::CalcLODParamsForSubsection, FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced, FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
+pub fn land_level(p: LandPiece, l: LandLevels, eye_x: f32, eye_y: f32, sub_x: i64, sub_y: i64) -> LandLevel {
+    let quads = p.sub_quads.to_f32()
+    let factor = l.factor
+    if l.by_root { let f = std.f32.min(factor * 1.5f32, 10.0f32); factor = f * f }
+    let per_level = std.f32.sqrt(quads * quads * 2.0f32) * 2.0f32 / factor
+    let less = -std.f32.sqrt(quads * 0.5f32 * quads * 0.5f32 * 2.0f32)
+    let last = land_last(p.sub_quads)
+    let bias = if p.bias < -last { -last } else if p.bias > last { last } else { p.bias }
+    let most = if l.deepest >= 0i64 && l.deepest < last { l.deepest } else { last }
+    let low = if bias > 0i64 { bias.to_f32() } else { 0.0f32 }
+    let high = (if bias < 0i64 { most + bias } else { most }).to_f32()
+    let x = eye_x - quads * sub_x.to_f32()
+    let y = eye_y - quads * sub_y.to_f32()
+    let far = (std.f32.sqrt((x - quads * 0.5f32) * (x - quads * 0.5f32) + (y - quads * 0.5f32) * (y - quads * 0.5f32)) + less) / per_level
+    let own = if p.forced >= 0i64 { p.forced.to_f32() } else {
+        let v = if l.by_root { std.f32.sqrt(std.f32.max(far, 0.0f32)) } else { far }
+        if low <= v { if high <= v { high } else { v } } else { low }
+    }
+    let out = LandLevel { own, near: [0.0f32, 0.0f32, 0.0f32, 0.0f32], far }
+    let mids: [(f32, f32); 4] = [(0.5f32, -0.5f32), (-0.5f32, 0.5f32), (1.5f32, 0.5f32), (0.5f32, 1.5f32)]
+    for k in 0u64..4u64 {
+        let (mx, my) = mids[k]
+        let dx = x - quads * mx
+        let dy = y - quads * my
+        let v = (std.f32.sqrt(dx * dx + dy * dy) + less) / per_level
+        if l.by_root { v = std.f32.sqrt(std.f32.max(v, 0.0f32)) }
+        // Another quarter of this piece, or one of the piece beside it.
+        let inside = p.subs > 1i64 && match k { 0u64 => sub_y != 0i64, 1u64 => sub_x != 0i64, 2u64 => sub_x != p.subs - 1i64, _ => sub_y != p.subs - 1i64 }
+        let n = if inside {
+            if p.forced >= 0i64 { p.forced.to_f32() } else if low <= v { if high <= v { high } else { v } } else { low }
+        } else if p.near_forced[k] != 255i64 {
+            p.near_forced[k].to_f32()
+        } else {
+            let hi = std.f32.min(most.to_f32(), (most + p.near_bias[k] - 128i64).to_f32())
+            let lo = std.f32.max((p.near_bias[k] - 128i64).to_f32(), 0.0f32)
+            if lo <= v { if hi <= v { hi } else { v } } else { lo }
+        }
+        // A quarter meets a coarser one at the coarser one's level.
+        out.near[k] = std.f32.max(own, n)
+    }
+    out
+}
+
+/// Every piece of the land in a map, and what it says of its levels.
+/// @derived ULandscapeComponent::Serialize, ALandscapeProxy::LandscapeActorToWorld (ShooterGame.pdb)
+pub fn land_pieces(w: WornFiles) -> (Vec<LandPiece>, LandLevels) needs { std.sys.Fs } fails { Ue4Error } {
+    let pkg = w.files[0u64].pkg
+    let levels = LandLevels { by_root: false, factor: 1.0f32, deepest: -1i64 }
+    let root = 0u64
+    for i in 0..pkg.exports.len() {
+        let class = pkg.class_of(pkg.exports[i])
+        if class != "Landscape" && class != "LandscapeProxy" { continue }
+        let (p, _) = w.props(0u64, i + 1u64)?
+        levels.by_root = umg_ascii_lower(p.text_opt("LODFalloff") ?? "").contains("squareroot")
+        levels.factor = p.float_opt("LODDistanceFactor") ?? 1.0f32
+        levels.deepest = p.int_opt("MaxLODLevel") ?? -1i64
+        if p.obj_opt("RootComponent") is .Some(o) { root = o.export_idx }
+    }
+    if root == 0u64 { fail uerr("the map has no land") }
+    let (rp, _) = w.props(0u64, root)?
+    let (rx, ry, rz) = rp.vec_opt("RelativeLocation") ?? (0.0f32, 0.0f32, 0.0f32)
+    let (sx, sy, sz) = rp.vec_opt("RelativeScale3D") ?? (1.0f32, 1.0f32, 1.0f32)
+    let out = Vec.new<LandPiece>()
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "LandscapeComponent" { continue }
+        let name = pkg.exports[i].object_name
+        let (p, _) = w.props(0u64, i + 1u64)?
+        let .Some(material) = p.obj_opt("MaterialInstance") else { fail uerr("$name wears nothing") }
+        let .Some(heights) = p.obj_opt("HeightmapTexture") else { fail uerr("$name has no heights") }
+        let .Some(height_uv) = land_four(p, "HeightmapScaleBias") else { fail uerr("$name does not say where its heights are") }
+        let .Some(weight_uv) = land_four(p, "WeightmapScaleBias") else { fail uerr("$name does not say where its weights are") }
+        let forced = land_bytes(p, "NeighborLOD", 255i64)
+        let biases = land_bytes(p, "NeighborLODBias", 128i64)
+        let (px, py, pz) = p.vec_opt("RelativeLocation") ?? (0.0f32, 0.0f32, 0.0f32)
+        let low: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
+        let high: [f32; 3] = [0.0f32, 0.0f32, 0.0f32]
+        if p.get_idx("CachedLocalBox") is .Some(bi) {
+            if p.entries[bi].value is .Struct { props: box } {
+                let (ax, ay, az) = box.vec_opt("Min") ?? (0.0f32, 0.0f32, 0.0f32)
+                let (bx, by, bz) = box.vec_opt("Max") ?? (0.0f32, 0.0f32, 0.0f32)
+                low = [ax, ay, az]
+                high = [bx, by, bz]
+            }
+        }
+        out.push(LandPiece {
+            base_x: (p.int_opt("SectionBaseX") ?? 0i64).to_i32(), base_y: (p.int_opt("SectionBaseY") ?? 0i64).to_i32(),
+            quads: p.int_opt("ComponentSizeQuads") ?? 0i64, sub_quads: p.int_opt("SubsectionSizeQuads") ?? 0i64, subs: p.int_opt("NumSubsections") ?? 1i64,
+            material: material.export_idx, heights: heights.export_idx, height_uv, weight_uv, weight_sub: p.float_opt("WeightmapSubsectionOffset") ?? 0.0f32,
+            bias: p.int_opt("LODBias") ?? 0i64, forced: p.int_opt("ForcedLOD") ?? -1i64,
+            near_forced: [forced[1u64], forced[3u64], forced[4u64], forced[6u64]], near_bias: [biases[1u64], biases[3u64], biases[4u64], biases[6u64]],
+            low, high, at: [rx + px * sx, ry + py * sy, rz + pz * sz], scale: [sx, sy, sz], land_at: [rx, ry, rz],
+        })
+    }
+    (move out, levels)
+}
