@@ -2,6 +2,7 @@
 # Scores the Blood server in a T3 box, which comes without the recordings and without the game's files:
 #   bash tools/server-box.sh [score.ts arguments]    such as --family storage, --why Sarco or --json
 # The first run fetches both (the recordings from our private store, 2.8 GB of server files from Steam); later ones only score.
+# A full score ends with what it gained and lost against the trunk commit this checkout started from.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
@@ -26,15 +27,16 @@ if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
   sudo sysctl -qw net.core.rmem_max=16777216
   echo "$ref" >"$ready"
 fi
-# The scorer starts a server for every core it is given, and each needs about 2.5 GB.
-gb=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)
-# A container shows its host's memory there, and its own limit here.
-limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
-[ "$limit" = max ] || [ "$gb" -le "$((limit >> 30))" ] || gb=$((limit >> 30))
-cores=$((gb / 5 * 2))
-[ "$cores" -ge 1 ] || cores=1
-[ "$cores" -le "$(nproc)" ] || cores=$(nproc)
+# A run that was cut off leaves its worlds in /tmp, which is memory here.
+for left in /tmp/openark-truth-*; do
+  pid=${left#/tmp/openark-truth-}
+  [ ! -d "$left" ] || kill -0 "${pid%%-*}" 2>/dev/null || rm -rf "$left"
+done
 # A new box has none of the server's packages, and the build does not fetch them.
 blood pkg fetch >/dev/null
-first=$(taskset -pc $$ | sed 's/.*: //; s/[-,].*//') # the first core this box may use is not always 0
-taskset -c "$first-$((first + cores - 1))" bun truth/score.ts "$@"
+# The scorer counts the cores and the memory itself.
+bun truth/score.ts "$@"
+# What a full score won and lost is said at once, from trunk's published score: nobody plays trunk again to compare.
+case " $* " in *" --family "*) ;; *)
+  mine=$(mktemp); bun truth/score.ts --json >"$mine" 2>/dev/null && bun tools/server-against-trunk.ts "$mine"; rm -f "$mine" ;;
+esac
