@@ -98,8 +98,8 @@ fn Kept.lacks_nothing(k: Kept, s: u64, runs: Vec<bool>, own: Set<str>) -> bool {
 ///  - A behaviour (a tree node or an AI state) does what its scripts do, so it also needs each of those present: reading
 ///    the name another script looks it up by is not running it.
 ///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
-///    function it calls.
-pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, proven: Proven) -> Vec<State> {
+///    function it calls. It is exact when that very script, by its own package and name, did all ARK's interpreter did.
+pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven) -> Vec<State> {
     let read = Vec.with_capacity<bool>(k.names.len())
     let runs = k.has_natives()
     for i in 0..k.names.len() {
@@ -130,8 +130,7 @@ pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, proven: Proven) -> Ve
         k.follow_calls(i, mut started)
         for s in i..end {
             let whole = started[s - i] && k.lacks_nothing(s, runs, own)
-            let key = "${k.entries[s].native}::${k.entries[s].name()}"
-            out.push(if !whole { .Missing } else if exact.contains(key) { .Exact } else { .Present })
+            out.push(if !whole { .Missing } else if scripts.contains(k.entries[s].key) { .Exact } else { .Present })
         }
         i = end
     }

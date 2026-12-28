@@ -160,6 +160,15 @@ priv fn Game.told_of(mut g: Game, it: Named, what: str) -> Option<str> needs { s
     }
     if what == "@team" { return g.value_of(it, "TargetingTeam") }
     if what == "@id" { return if g.is_a(it.at, "PrimalDinoCharacter") { .Some(g.creature_key(it.at)) } else if g.is_a(it.at, "ShooterCharacter") { g.value_of(it, "LinkedPlayerDataID") } else { .Some("null") } }
+    if g.is_a(it.at, "ShooterCharacter") {
+        if what == "@steam" {
+            let state = g.get_pointer(it.at, "PlayerState")
+            if state == 0 { return .Some("0") }
+            return if g.slot("ShooterPlayerState", "UniqueId") is .Some(s) { .Some("${get64(get64(state + s.at) + 0x50)}") } else { .None }
+        }
+        if what == "@admin" { return g.value_of(Named { at: g.get_pointer(it.at, "Controller"), name: it.name.clone(), is_class: false }, "bIsAdmin") }
+        if what == "@riding" { return if g.slot(class_name, "RidingDino") is .Some(s) { .Some("${g.weak_at(it.at + s.at) != 0}") } else { .None } }
+    }
     if what == "@built_on" { return if g.value_of(it, "SaddleStructures#") is .Some(n) { .Some("${n != "0"}") } else { .None } }
     if g.is_a(it.at, "PrimalItem") {
         let inventory = g.holding(it.at)
@@ -261,6 +270,13 @@ priv fn Game.answered(mut g: Game, folder: str, q: [str]) -> Vec<str> needs { st
     // the small world is never saved, so no picture is written
     if ask == "picture" && n == 2 { return [""] }
     if ask == "paint" && n == 5 { g.paint_as(g.creature_named(q[1])?, q[2], q[3]); return out }
+    if ask == "allied" && n == 3 {
+        // nobody in the small world has an alliance; one that has is not guessed at
+        for state in g.every("ShooterPlayerState") {
+            if g.slot("ShooterPlayerState", "MyTribeData") is .Some(tribe) && get32(state + tribe.at + g.place_in_struct("TribeData", "TribeAlliances") + 8) != 0u32 { return refuse<Vec<str>>("alliances are not read here yet")? }
+        }
+        return ["false"]
+    }
     if ask == "tell" && n == 3 {
         if g.player_numbered(q[1]) == 0 { return refuse<Vec<str>>("that survivor is not here")? }
         g.sent.push(q[2].clone())

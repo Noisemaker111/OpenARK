@@ -158,6 +158,10 @@ priv fn ArkServer.player_value(srv: ArkServer, pi: u64, ai: u64, name: str) -> O
     }
     if name == "@id" { return .Some("${srv.player_id(pi)}") }
     if name == "@team" { return .Some("${srv.gameplay.targeting_team[ai]}") }
+    if name == "@steam" { return .Some("${srv.peers[pi].handshake.steam_id}") }
+    if name == "@admin" { return .Some("${srv.admin.admins.contains(pi)}") }
+    if name == "@riding" { return .Some("${srv.gameplay.mounted_dino_idx[ai] >= 0i32}") }
+    if name == "PlayerState.PlayerName" { return .Some(json_text(srv.peers[pi].handshake.player_name)) }
     if name == "@at" { return .Some(json_at(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))) }
     if name == "@yaw" { return .Some("${srv.actors.yaw[ai]}") }
     srv.sent_value(srv.layout_char, srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name), name)
@@ -564,6 +568,7 @@ priv fn ArkServer.answered(mut srv: ArkServer, place: ModPlace, q: [str]) -> Vec
         srv.not_1to1("mod-asked:picture", "a mod asked for a painting's picture, which this server does not keep")
         out.push("")
     } else if ask == "paint" && n == 5u64 { srv.metadata[srv.a_creature(q[1])?].unique_painting_id = float_of(q[2]).to_i32() }
+    else if ask == "allied" && n == 3u64 { out.push("${srv.tribes_allied(float_of(q[1]).to_i32(), float_of(q[2]).to_i32())}") }
     else if ask == "tell" && n == 3u64 { srv.tell_player(number_of(q[1]), q[2])? }
     else if ask == "item_bytes" && n == 2u64 {
         let .Item { owner, slot } = srv.thing(q[1])? else { return no<Vec<str>>("${q[1]} is no item")? }

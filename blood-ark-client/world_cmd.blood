@@ -121,7 +121,7 @@ priv fn LocalWorld.rows(w: LocalWorld, sess: LiveUdpSession) -> Vec<(str, str)> 
         world_row(mut rows, "structures.${drive_item_label(s.class_name)}", "id=${s.actor_guid} at=${s.px},${s.py},${s.pz} yaw=${s.yaw_deg} health=${s.health}/${s.max_health} active=${s.is_activated} open=${s.is_door_open} owner=${s.owner_name}")
     }
     let hour = if sess.server_day_time_secs is .Some(s) { "${server_day_secs_to_hours(s)}" } else { "unknown" }
-    for i in 0..w.view.shown.len() { world_row(mut rows, "mod.shows", w.view.shown[i]) }
+    for m in w.view.marks() { world_row(mut rows, "mod.shows", m) }
     world_row(mut rows, "mod.book", w.view.book)
     for i in 0..w.view.sounds.len() { world_row(mut rows, "mod.sound", w.view.sounds[i]) }
     world_row(mut rows, "world.hour", hour)
@@ -489,6 +489,8 @@ priv fn LocalWorld.run_mods(mut w: LocalWorld, mut sess: LiveUdpSession, events:
     w.mods.heard = sess.rpc_events.local_commands.len()
     w.view.hand = drive_item_label(sess.rpc_events.held_item_class)
     w.view.yaw = w.yaw
+    w.view.map = sess.welcome_level.clone()
+    w.view.team = sess.player_status.team
     w.view.feet = math.Vec3.new(w.at.x, w.at.y, w.at.z - w.stand)
     if events.len() > 0u64 { w.view.aimed = w.look_ahead(sess) }
     for i in 0u64..events.len() { say.push(events[i].clone()) }
@@ -667,7 +669,7 @@ priv fn LocalWorld.picture(mut w: LocalWorld, mut sess: LiveUdpSession) -> Resul
     w.place_actors(sess)
     w.gaps.record_and_print("picture", "the heads-up display, menus, the survivor's hands and the thing in them are not in the local world's pictures yet; what a mod writes on it is")
     let lacks = Vec.new<str>()
-    pages_submit(w.sc.dirs.content_root, w.view.shown.view_of(), w.cfg.width, w.cfg.height, w.cfg.fov_deg, mut w.pages, mut w.icons, mut lacks)
+    pages_submit(w.sc.dirs.content_root, w.view.marks().view_of(), w.cfg.width, w.cfg.height, w.cfg.fov_deg, mut w.pages, mut w.icons, mut lacks)
     for l in lacks { w.gaps.record_and_print("mod page: $l", "a mod shows $l, which is not in the picture") }
     if sess.server_day_time_secs is .Some(secs) {
         let hour = server_day_secs_to_hours(secs)

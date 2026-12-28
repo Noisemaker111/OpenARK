@@ -458,6 +458,10 @@ pub struct ArkNativeHost {
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
+    /// Rolls to take before its own, last first.
+    dice: Vec<u32>
+    /// What scripts do from now on, step by step, when somebody compares it.
+    pub watched: Watched
     pub xp_multiplier: f32
 
     // Object linkage & metadata
@@ -573,6 +577,8 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         ai_controllers: Map.new(),
         ini: IniConfigState.new(),
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
+        dice: Vec.new<u32>(),
+        watched: Watched.new(false),
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -638,6 +644,8 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         ai_controllers: Map.new(),
         ini: IniConfigState.new(),
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
+        dice: Vec.new<u32>(),
+        watched: Watched.new(false),
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),

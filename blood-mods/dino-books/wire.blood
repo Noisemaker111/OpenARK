@@ -14,16 +14,7 @@ pub const FLAG_IN_BOOK: u8 = 8
 pub const FLAG_SHINY: u8 = 16
 
 /// `v` with `places` decimals.
-pub fn fixed(v: f64, places: u32) -> str {
-    let scale = 1u64
-    for _ in 0..places { scale *= 10 }
-    let whole = std.f64.round_ties_even(std.f64.abs(v) * scale.to_f64()).to_u64()
-    let sign = if v < 0.0 && whole > 0 { "-" } else { "" }
-    if places == 0 { return "$sign$whole" }
-    let tail = "${whole % scale}"
-    while tail.len() < places.to_u64() { tail = "0$tail" }
-    "$sign${whole / scale}.$tail"
-}
+pub fn fixed(v: f64, places: u32) -> str { blood_mod.fixed(v, places) }
 
 /// One field: nothing that ends a field or a line, and no longer than a name may be.
 priv fn field(text: str, most: u64, barred: str) -> str {

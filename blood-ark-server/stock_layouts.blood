@@ -18,7 +18,7 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x22EE2107u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0x7F2AB5DCu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0x814E7C9Du32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0xCF8BFB2Cu32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x8D68A934u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x6A633D7Eu32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x931210F5u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xF38F8241u32
@@ -515,6 +515,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     c.add_rpc(85u32, "ClientVoiceHandshakeComplete", 0x01020CC0u32, Vec.new<RpcParamDef>())
     let p_89 = Vec.with_capacity<RpcParamDef>(1u64)
     p_89.push(RpcParamDef { name: "P", ty: .Object })
+    c.add_rpc(86u32, "ClientWasKicked", 0x01020CC0u32, [RpcParamDef { name: "KickReason", ty: .Struct { kind: .Text } }])
     c.add_rpc(89u32, "ServerAcknowledgePossession", 0x80220CC0u32, move p_89)
     c.add_rpc(92u32, "ServerCheckClientPossession", 0x80220C40u32, Vec.new<RpcParamDef>())
     let p_94 = Vec.with_capacity<RpcParamDef>(1u64)

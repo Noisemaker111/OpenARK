@@ -1,13 +1,13 @@
-/// `world`: a small local world for one mod. One command builds what changed, starts our Blood server
-/// and our Blood client on the same patch of The Island with the mod loaded, and drives them without a
-/// screen. No ARK, no graphics card and no live server take part.
+/// `world`: a small local world for one mod or several together. One command builds what changed, starts our Blood
+/// server and our Blood client on the same patch of The Island with them loaded, and drives them without a screen. No ARK, no graphics card and no live server take part.
 namespace openark_studio
 
 const WORLD_USAGE: str = "usage: openark-blood-studio world <mod> [--at <x>,<y>] [--size <width>x<height>] [step...]
          start the world, do the steps in order and stop; without steps it stays up until `world stop`
        openark-blood-studio world do <step>...     do steps in the world that is up
        openark-blood-studio world stop
-  <mod> is a mod's id, folder or name (`dino books`), or `none`. `world do help` lists the steps."
+  <mod> is a mod's id, folder or name (`dino books`), several with + between (`dino books+map`), or `none`.
+  `world do help` lists the steps."
 
 const WORLD_GAME_PORT: u16 = 17787u16
 const WORLD_QUERY_PORT: u16 = 17788u16
@@ -70,9 +70,29 @@ priv fn world_settings(code: str) -> Vec<(str, str)> needs { std.sys.Fs } {
     out
 }
 
-/// Finds a mod among the ones made here (`ark-render/tools/mod/*/mod.json`) and the installed ones.
+/// Every mod named in `asked`, which has a + between two.
+priv fn world_find_mods(asked: str, ark_dir: str) -> Result<Vec<WorldMod>, str> needs { std.sys.Fs } {
+    let out = Vec.new<WorldMod>()
+    if asked == "none" { return .Ok(out) }
+    for one in asked.split("+") {
+        match world_find_mod(one.trim(), ark_dir) {
+            .Ok(m) => out.push(WorldMod { id: m.id.clone(), name: m.name.clone(), dir: m.dir.clone(), library: m.library.clone(), settings: m.settings.clone() })
+            .Err(e) => return .Err(e.clone())
+        }
+    }
+    .Ok(out)
+}
+
+/// The packages of code among them.
+priv fn world_libraries(mods: Vec<WorldMod>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for m in mods { if !m.library.is_empty() { out.push(m.library.clone()) } }
+    out
+}
+
+/// Finds a mod among the ones made here (`ark-render/tools/mod/*/mod.json`, and `blood-mods/*` for those that are only
+/// code) and the installed ones.
 priv fn world_find_mod(asked: str, ark_dir: str) -> Result<WorldMod, str> needs { std.sys.Fs } {
-    if asked == "none" { return .Ok(WorldMod { id: "", name: "no mod", dir: "", library: "", settings: Vec.new<(str, str)>() }) }
     let want = world_plain(asked)
     let names = ""
     let made = "ark-render/tools/mod"
@@ -90,6 +110,14 @@ priv fn world_find_mod(asked: str, ark_dir: str) -> Result<WorldMod, str> needs 
             if !fs_exists("$folder/dist/${m.id}") { return .Err("${m.name} is not cooked: $folder/dist/${m.id} is missing") }
             return .Ok(WorldMod { id: m.id, name: m.name, dir: "$folder/dist", library: m.library.clone(), settings: world_settings(m.code) })
         }
+    }
+    let codes = std.sys.Fs.list("blood-mods") catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+    for i in 0..codes.len() {
+        let library = "blood-mods/${codes[i].name}"
+        // `mod` is what they all share.
+        if codes[i].name == "mod" || !fs_exists("$library/library.blood") { continue }
+        names = "$names\n  ${codes[i].name}"
+        if want == world_plain(codes[i].name) { return .Ok(WorldMod { id: "", name: codes[i].name.clone(), dir: "", library, settings: world_settings(library) }) }
     }
     let installed = std.path.join(ark_dir, "ShooterGame/Content/Mods")
     if !ark_dir.is_empty() && fs_exists(std.path.join(installed, asked)) {
@@ -144,7 +172,7 @@ priv fn world_mod_saved(library: str) -> i64 needs { std.sys.Fs } { std.num.max(
 priv fn world_renew(home: str, library: str, saved: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let slog = "$home/blood-ark-server.log"
     let before = world_swaps(slog)
-    if world_build(home, library, []) is .Err(e) {
+    if world_build(home, [library.clone()], []) is .Err(e) {
         write_line("error: $e")
         return
     }
@@ -182,8 +210,8 @@ priv fn world_memory(server: u32, client: u32) -> str needs { std.sys.Fs } {
     "${(held[0] + held[1]) / 1024} MB at most: server ${held[0] / 1024}, client ${held[1] / 1024}"
 }
 
-/// Builds those of `programs`, and the mod's own code, whose sources changed since the last time, all at once.
-priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+/// Builds those of `programs`, and of the mods' own code, whose sources changed since the last time, all at once.
+priv fn world_build(home: str, libraries: [str], programs: [str]) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let kids = Vec.new_linear<std.sys.IoChild>()
     defer kids.drain_with { move k => k.abort() }
     let names = Vec.new<str>()
@@ -202,7 +230,7 @@ priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str>
         kids.push_linear(move kid)
         names.push(name.clone())
     }
-    if !library.is_empty() {
+    for library in libraries {
         let out = world_library(home, library)
         let made = try { std.sys.Fs.lstat(out)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
         if made == 0i64 || world_mod_saved(library) > made {
@@ -326,11 +354,12 @@ priv fn world_report(home: str) needs { std.sys.Fs, std.sys.Stdio } {
 priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net } {
     let home_dir = std.sys.Env.var("HOME") ?? (std.sys.Env.var("USERPROFILE") ?? ".")
     let ark_dir = std.sys.Env.var("ARK_DIR") ?? ""
-    let found = world_find_mod(asked, ark_dir)
-    let .Ok(m) = found else {
+    let found = world_find_mods(asked, ark_dir)
+    let .Ok(mods) = found else {
         if found is .Err(e) { write_line("error: $e") }
         return 2u8
     }
+    let libraries = world_libraries(mods)
     if world_open() is .Some(fd) {
         std.sys.Net.close_quiet(move fd)
         write_line("error: a local world is already up; use `world do <step>...` or `world stop`")
@@ -343,7 +372,7 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
     }
     let home = "$home_dir/.cache/openark/local-world"
     let _ = try { std.sys.Fs.make_dir_all(home)?; true } catch { std.sys.IoError { .. } => false }
-    if world_build(home, m.library, ["blood-ark-server", "blood-ark-client"]) is .Err(e) {
+    if world_build(home, libraries, ["blood-ark-server", "blood-ark-client"]) is .Err(e) {
         write_line("error: $e")
         return 3u8
     }
@@ -360,33 +389,41 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
         "serve", "--map-dir", server_dir, "--around", "$at,$WORLD_SERVER_UU", "--admin-password", WORLD_ADMIN_WORD,
         "--game-port", "$WORLD_GAME_PORT", "--query-port", "$WORLD_QUERY_PORT",
     ].to_vec()
-    if !m.id.is_empty() {
-        sargs.push("--mods")
-        sargs.push(m.id.clone())
-        sargs.push("--mods-dir")
-        sargs.push(m.dir.clone())
+    let ids = Vec.new<str>()
+    let dir = ""
+    for m in mods {
+        if m.id.is_empty() { continue }
+        if !dir.is_empty() && dir != m.dir {
+            write_line("error: the server reads its cooked mods from one folder, and these are in $dir and ${m.dir}; start one of them at a time, with any that are only code")
+            return 2u8
+        }
+        dir = m.dir.clone()
+        ids.push(m.id.clone())
     }
-    if !m.library.is_empty() {
-        // What the mod keeps from the last world is gone, as this world itself is.
-        let folder = "$home/mod-${m.id}"
+    if !ids.is_empty() { for a in ["--mods", std.text.join(ids, ","), "--mods-dir", dir] { sargs.push(a.clone()) } }
+    if !libraries.is_empty() {
+        // What the mods keep from the last world is gone, as this world itself is.
+        let folder = "$home/mods"
         let ready = try {
             if fs_exists(folder) { std.sys.Fs.remove_tree(folder)? }
             std.sys.Fs.make_dir_all(folder)?
-            for (name, text) in m.settings { std.sys.write_text("$folder/$name", text)? }
+            for m in mods { for (name, text) in m.settings { std.sys.write_text("$folder/$name", text)? } }
             true
         } catch { std.sys.IoError { .. } => false }
         if !ready {
-            write_line("error: could not write the mod's settings in $folder")
+            write_line("error: could not write the mods' settings in $folder")
             return 3u8
         }
-        for a in ["--mod-library", world_library(home, m.library), "--mod-folder", folder] { sargs.push(a.clone()) }
+        for library in libraries { sargs.push("--mod-library"); sargs.push(world_library(home, library)) }
+        sargs.push("--mod-folder")
+        sargs.push(folder)
     }
     let cargs = [
         "world", "--connect", "127.0.0.1:$WORLD_GAME_PORT", "--control", "$WORLD_CONTROL_PORT", "--admin-password", WORLD_ADMIN_WORD,
         "--ue-pos", "$at,0", "--ue-rot", "-35,0", "--width", wh[0].clone(), "--height", wh[1].clone(), "--max-tex", "512", "--no-far",
         "--radius", WORLD_NEAR_UU, "--prop-radius", WORLD_NEAR_UU, "--horizon-radius", WORLD_FAR_UU,
     ].to_vec()
-    if !m.library.is_empty() { for a in ["--mod-library", world_library(home, m.library)] { cargs.push(a.clone()) } }
+    for library in libraries { cargs.push("--mod-library"); cargs.push(world_library(home, library)) }
     let clog = "$home/blood-ark-client.log"
     let kids = Vec.new_linear<std.sys.IoChild>()
     defer kids.drain_with { move k => k.abort() }
@@ -417,19 +454,23 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
         write_line("error: the world did not come up:\n${world_tail(clog)}")
         return 4u8
     }
-    write_line("UP ${m.name} at $at after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms")
+    let names = Vec.new<str>()
+    for m in mods { names.push(m.name.clone()) }
+    write_line("UP ${if names.is_empty() { "no mod" } else { std.text.join(names, " and ") }} at $at after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms")
     let code = 0u8
     if steps.is_empty() {
         write_line("the world stays up: `world do <step>...` drives it, `world stop` ends it")
-        if !m.library.is_empty() { write_line("save a file of ${m.library} and the world runs it") }
-        let built = if m.library.is_empty() { 0i64 } else { world_mod_saved(m.library) }
+        if !libraries.is_empty() { write_line("save a file of ${std.text.join(libraries, " or ")} and the world runs it") }
+        let built = Vec.new<i64>()
+        for library in libraries { built.push(world_mod_saved(library)) }
         while (try { kids[1].try_wait()? } catch { std.sys.IoError { .. } => .None }) is .None {
             std.sys.Clock.sleep(std.time.millis(50i64))
-            if m.library.is_empty() { continue }
-            let saved = world_mod_saved(m.library)
-            if saved == built { continue }
-            built = saved
-            world_renew(home, m.library, saved)
+            for i in 0..libraries.len() {
+                let saved = world_mod_saved(libraries[i])
+                if saved == built[i] { continue }
+                built[i] = saved
+                world_renew(home, libraries[i], saved)
+            }
         }
     } else {
         code = world_do(steps)

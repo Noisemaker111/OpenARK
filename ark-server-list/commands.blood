@@ -7,6 +7,8 @@ const LIST: str = "ark-server-list/stock.tsv"
 const BY_VALUE: str = "stock-answers/verdicts-by-value.tsv"
 /// What the check that runs ARK's own functions says of ours, when it has run in this checkout.
 const VERDICTS: str = "stock-answers/verdicts.tsv"
+/// The same for scripts: what running each in ARK's interpreter and in ours came to (`tools/script-answers.sh`).
+const SCRIPT_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn say(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out(std.bytes.of_str("$s\n").view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln(s) }
@@ -133,7 +135,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")
-    let marks = kept.marks(ours, exact, proven)
+    let marks = kept.marks(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)), proven)
     if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }

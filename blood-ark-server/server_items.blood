@@ -389,6 +389,21 @@ fn ArkServer.step_structure_processors(mut srv: ArkServer, seconds: f64) needs {
     }
 }
 
+/// The two lines of a plant's or rock's menu that only answer: hit it with something, and nothing you hold will do.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::TryMultiUse 0x270b ClientNotifyHitHarvest, 0x270d ClientNotifyCantHitHarvest
+const PICK_HIT_IT: i32 = 9995i32
+const PICK_CANNOT_HIT_IT: i32 = 9997i32
+
+/// Whether what survivor `ai` holds leaves a hand free to gather; bare fists are a weapon of their own.
+/// Without the game's files everything does.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::TryMultiUse AShooterWeapon::bAllowUseHarvesting, off in AShooterWeapon::AShooterWeapon
+priv fn ArkServer.gathers_by_hand(mut srv: ArkServer, ai: u64) -> bool needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return true }
+    let package = if srv.held_entry(ai) is .Some(h) { srv.held.weapons[h].package.clone() } else { FISTS_PACKAGE }
+    read_cooked_class_bool(roots, package, "bAllowUseHarvesting") ?? false
+}
+
 /// Harvests a nearby cooked foliage node (or South Beach ground stone/bush/driftwood) for peer
 /// `pi`, replicates all gained items live via `ClientAddActorItem`/`ClientUpdateItemQuantity`,
 /// plays `ClientPlayHarvestAnim` + weapon harvest animation, and awards harvest XP.
@@ -398,15 +413,27 @@ fn ArkServer.harvest_beach_or_foliage_for_peer(
     pi: u64,
     ai: u64,
     with_weapon_kind: u16,
+    pick: i32,
 ) needs { std.sys.Fs } {
     if pi >= srv.peers.len() || ai >= srv.actors.len() || ai >= srv.inventories.len() { return }
+    let near = srv.foliage.find_nearest_in_range(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], 500.0f32).is_some()
+    if pick == PICK_HIT_IT || pick == PICK_CANNOT_HIT_IT {
+        if !near { return }
+        if pick == PICK_HIT_IT { let _ = srv.send_pc_rpc(pi, "ClientNotifyHitHarvest", Vec.new<RepPropValue>()) } else { let _ = srv.send_pc_rpc(pi, "ClientNotifyCantHitHarvest", Vec.new<RepPropValue>()) }
+        return
+    }
     // Debounce back-to-back ServerMultiUse + ServerCheckDrinkingWater emitted by a single 'E' press.
     let last_h = srv.peers[pi].last_harvest_tick
     if last_h > 0u64 && srv.tick_count < last_h + 10u64 { return }
     srv.peers[pi].last_harvest_tick = srv.tick_count
     let ppos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let harvested_any = false
-    if srv.pickable_node(ppos.x, ppos.y, ppos.z, 500.0f32) is .Some(ni) {
+    let usable = if srv.gathers_by_hand(ai) { srv.pickable_node(ppos.x, ppos.y, ppos.z, 500.0f32) } else { Option<u64>.None }
+    if near && usable.is_none() {
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyCantHarvest", Vec.new<RepPropValue>())
+        return
+    }
+    if usable is .Some(ni) {
         if srv.pick_node(ni, with_weapon_kind, srv.multipliers.harvest_mult) is .Some(gain) {
             harvested_any = !gain.items.is_empty()
             srv.log_net("[net-harvest] pi=$pi foliage_node=$ni stacks=${gain.items.len()}")

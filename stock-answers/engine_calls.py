@@ -135,8 +135,9 @@ def class_of(a, name, parent=None):
                     break
             above = class_of(a, parent) if parent else 0
             a.set(at, "UClass", "SuperStruct", above)
-            if name in a.class_flags:
-                a.set(at, "UClass", "ClassCastFlags", a.class_flags[name][1] | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
+            own = a.class_flags[name][1] if name in a.class_flags else a.layouts.enum("EClassCastFlags").get(f"CASTCLASS_{name}")
+            if own is not None:
+                a.set(at, "UClass", "ClassCastFlags", own | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
             has_interfaces(a, at, [(class_of(a, "U" + b[1:]), offset, 0) for offset, b in a.layouts.of(name)[2] if offset and re.match("I[A-Z]", b) and a.layouts.known("U" + b[1:])])
     if parent and "/" in name:
         a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
@@ -198,12 +199,18 @@ def _subobject(m):
         a.set(obj, kind, "Outer", a.arg(1))
         a.set(obj, kind, "Class", class_of(a, kind))
         register(a, obj)
-        if not BUILT_PARTS.fullmatch(kind):
+        if not a.built_parts.fullmatch(kind):
             a.write(obj, struct.pack("<Q", a.parts))
             a.sealed.append((obj, a.layouts.size(kind)))
             return obj
-        a.set_args(obj, a.arg(0))
-        return GoOn(BASE + a.rva(constructor(kind)))
+        if constructor(kind) in a.by_mangled:
+            a.set_args(obj, a.arg(0))
+            return GoOn(BASE + a.rva(constructor(kind)))
+        # The compiler put this constructor inside the function the engine makes such objects with.
+        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
+        a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
+        a.call(f"InternalConstructor<{kind}>", given)
+        return obj
     return make
 
 
@@ -345,6 +352,7 @@ def _new_year(a):
 
 
 def install(a):
+    a.built_parts = BUILT_PARTS
     a.classes, a.class_names, a.subobject_classes = {}, {}, {}
     a.functions, a.no_code = {}, set()
     a.find_function = lambda kind, name: 0
