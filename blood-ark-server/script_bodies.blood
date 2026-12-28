@@ -15,6 +15,13 @@ pub struct ScriptBody {
     pub waited: f32
     /// The tick whose facts it holds.
     pub shown: u64
+    /// Its values and experience as last taken from it or shown to it; what is different since then a script did.
+    pub told: Vec<f32>
+    pub told_xp: f32
+    /// How its buffs last knew it: its movement mode, asleep, dead.
+    pub mode: u8
+    pub asleep: bool
+    pub dead: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2; a survivor and an unsaved creature have none
@@ -74,14 +81,14 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
     let at = srv.creature_scripts.bodies.len()
-    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX })
+    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8 })
     srv.creature_scripts.by_key.insert(key, at)
     at
 }
 
 /// Tells the script how its creature is: where, how healthy, whose, and whether it has a target or a rider.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter, UPrimalCharacterStatusComponent CurrentStatusValues, MaxStatusValues
-priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
+fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object, controller) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
     let gp = srv.gameplay
     let here = srv.dino_replicated_pos(ai)
@@ -96,6 +103,18 @@ priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64
     st.base_values[blood_ark_bpvm.STAT_FOOD] = base.max_food
     st.current_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.torpor[ai]
     st.max_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.max_torpor[ai]
+    st.current_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.stamina[ai]
+    st.max_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.max_stamina[ai]
+    st.current_values[blood_ark_bpvm.STAT_OXYGEN] = gp.oxygen[ai]
+    st.max_values[blood_ark_bpvm.STAT_OXYGEN] = gp.max_oxygen[ai]
+    st.current_values[blood_ark_bpvm.STAT_WATER] = gp.water[ai]
+    st.max_values[blood_ark_bpvm.STAT_WATER] = gp.max_water[ai]
+    st.current_values[blood_ark_bpvm.STAT_WEIGHT] = gp.weight[ai]
+    st.max_values[blood_ark_bpvm.STAT_WEIGHT] = gp.max_weight[ai]
+    st.current_values[blood_ark_bpvm.STAT_MELEE_DAMAGE] = gp.melee_damage_mult[ai] - 1.0f32
+    st.current_values[blood_ark_bpvm.STAT_SPEED] = gp.speed_mult[ai] - 1.0f32
+    let told = st.current_values.clone()
+    let told_xp = st.experience_points
     st.is_tamed = gp.is_tamed[ai] != 0u8
     st.unconscious = gp.unconscious[ai] != 0u8
     rt.host.statuses.insert(object.id, move st)
@@ -127,6 +146,8 @@ priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64
     // Only taming tells a controller its creature's team; a wild one keeps what its class says.
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ChangeActorTeam (0x00677c90)
     if gp.is_tamed[ai] != 0u8 { let _ = rt.host.memory.try_set_property(controller, "TargetingTeam", .Int(gp.targeting_team[ai])) }
+    srv.creature_scripts.bodies[at].told = move told
+    srv.creature_scripts.bodies[at].told_xp = told_xp
 }
 
 /// How much of a body is under water: none, 0, to all of it, 1.
@@ -191,7 +212,7 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
         match here.lookup(b.key) {
             .Some(row) => {
                 by_key.insert(b.key, kept.len())
-                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown })
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead })
             }
             .None => {
                 rt.host.destroy_actor(b.object)

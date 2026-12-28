@@ -257,7 +257,15 @@ priv fn stackable_item_spec(kind: u16, blueprint_path: str, weight_each: f32, ma
     }
 }
 
+/// An item of the catalog, at the weight its class has.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight BaseItemWeight * GetItemStatModifier(Weight)
 pub fn item_spec(kind: u16) -> ItemSpec {
+    let spec = catalog_item(kind)
+    spec.weight_each = cooked_weight(kind) * item_stat_rule(kind, ITEM_STAT_WEIGHT).modifier(0u16)
+    spec
+}
+
+priv fn catalog_item(kind: u16) -> ItemSpec {
     if kind == ITEM_CHARCOAL { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Charcoal.PrimalItemResource_Charcoal_C", 0.25f32, 100u32) }
     if kind == ITEM_METAL { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Metal.PrimalItemResource_Metal_C", 1.0f32, 300u32) }
     if kind == ITEM_GASOLINE { return stackable_item_spec(kind, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline.PrimalItemResource_Gasoline_C", 0.1f32, 100u32) }
@@ -1018,24 +1026,6 @@ pub fn item_name(kind: u16) -> str {
 // ============================================================================
 // 2. Per-Actor `PrimalInventoryComponent` State (`ActorInventory`)
 // ============================================================================
-
-/// Returns true iff the cooked `UPrimalItem` CDO for `kind` sets `bUseItemStats = true`
-/// (inheriting from `PrimalItemWeaponGeneric` / `PrimalItemArmorGeneric` without `NoStats`),
-/// which tells stock `FItemNetInfo::NetSerialize` (`0x007a3760`) to serialize 8
-/// `DefaultPack<u16>` stat fields. Note: `PrimalItem_WeaponSpear_C` inherits from
-/// `PrimalItemWeaponGenericAmmolessConsumeSelf_C -> PrimalItemWeaponGenericNoStats_C` (`false`).
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-pub fn item_uses_stats(kind: u16) -> bool {
-    kind == ITEM_STONE_PICK
-        || kind == ITEM_STONE_HATCHET
-        || kind == ITEM_WOODEN_CLUB
-        || kind == ITEM_BOW
-        || kind == ITEM_TORCH
-        || kind == ITEM_TEK_RIFLE || is_gun_item(kind) || (cooked_gear(kind) is .Some(g) && g.durability > 0.0f32)
-        || kind == ITEM_TEK_HELMET
-        || (kind >= ITEM_PARA_SADDLE && kind <= ITEM_MEGA_SADDLE)
-        || kind == ITEM_TEK_REX_SADDLE
-}
 
 pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     let w = 0.0f32

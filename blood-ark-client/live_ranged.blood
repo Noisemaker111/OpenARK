@@ -55,6 +55,8 @@ pub fn record_held_weapon_open(mut rpc_events: LiveRpcEvents, ch_index: u32, act
         rpc_events.held_weapon_ch = ch_index
         rpc_events.held_weapon_guid = actor_guid
         rpc_events.held_weapon_arch = arch_path.clone()
+        rpc_events.held_item_class = ""
+        rpc_events.held_item = (0u32, 0u32)
     }
     let lo = arch_path.lower()
     if lo.contains("rain") { rpc_events.weather_rain = 0.75f32 }

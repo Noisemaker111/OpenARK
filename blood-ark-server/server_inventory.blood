@@ -202,7 +202,29 @@ priv fn ArkServer.replicate_item_changes(
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.refresh_inventory(mut srv: ArkServer, at: InventoryRef, requester: Option<u64>) {
     let .Some(inv) = srv.copy_inventory(at) else { return }
-    if srv.refresh_copy(at, mut inv) { srv.commit_inventory(at, move inv, requester, false) }
+    let held = inv.clone()
+    if srv.refresh_copy(at, mut inv) {
+        srv.name_spoiling(at, held, inv)
+        srv.commit_inventory(at, move inv, requester, false)
+    }
+}
+
+/// Tells the survivor who holds a spoiling stack which one each unit goes from, before it goes.
+/// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x0081ad10) SetNextItemSpoilingID, bPreventSendingData
+fn ArkServer.name_spoiling(mut srv: ArkServer, at: InventoryRef, before: ActorInventory, after: ActorInventory) {
+    let .Actor { i } = at else { return }
+    if i >= srv.actors.len() || srv.actors.kind[i] != KIND_PLAYER { return }
+    let .Some(pi) = srv.peer_of(i) else { return }
+    if srv.peers[pi].blood_compat { return }
+    let due = before.due_to_spoil(srv.world_time_secs())
+    for n in 0..due.len() {
+        let (id, units) = due[n]
+        let left: u32 = if after.find_by_id(id) is .Some(k) { after.items[k].quantity } else { 0u32 }
+        let had: u32 = if before.find_by_id(id) is .Some(k) { before.items[k].quantity } else { 0u32 }
+        // A stack whose clock was only rescaled this time loses nothing.
+        if left + units > had { continue }
+        for _ in 0..units { let _ = srv.send_inv_rpc(pi, "SetNextItemSpoilingID", [id.to_prop_value()].to_vec()) }
+    }
 }
 
 /// Moves a stack between two inventories. `capacity > 0` is the destination's slot limit.
@@ -275,6 +297,6 @@ fn ArkServer.step_inventory_refresh(mut srv: ArkServer) needs { std.sys.Fs } {
     for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
-        if srv.actors.kind[i] == KIND_PLAYER { srv.wear_with_time(i) }
+        if srv.actors.kind[i] == KIND_PLAYER { srv.wear_with_time(i); srv.wear_while_worn(i) }
     }
 }

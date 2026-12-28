@@ -1,0 +1,98 @@
+/// The picture ARK keeps for each species, the one its own dossiers and menus show.
+namespace blood_ark_client
+
+/// What has been looked up so far.
+pub struct SpeciesIcons {
+    /// Each creature class asked for and its icon's material, or why it has none.
+    priv known: Map<str, Result<str, str>>
+    /// `UPrimalGameData::DinoEntries`, as packages; read when a creature first needs it.
+    priv entries: Vec<str>
+}
+
+pub fn SpeciesIcons.new() -> SpeciesIcons { SpeciesIcons { known: Map.new<str, Result<str, str>>(), entries: [] } }
+
+/// The material of a species' icon, by the path of its class.
+pub fn SpeciesIcons.of(mut s: SpeciesIcons, content_root: str, class: str) -> Result<str, str> needs { std.sys.Fs } {
+    if s.known.lookup(class) is .Some(r) { return r }
+    let found = s.look_up(drop_content(content_root), class)
+    s.known.insert(class.clone(), found.clone())
+    found
+}
+
+/// The creature's own entry, or the one the game's list has under its name tag.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::GetDinoEntryIcon (0x1406a1410), UPrimalGameData::GetDinoEntry (0x140810bb0)
+fn SpeciesIcons.look_up(mut s: SpeciesIcons, c: DropContent, class: str) -> Result<str, str> needs { std.sys.Fs } {
+    if !class.starts_with("/") { return .Err("$class came without the path of its class") }
+    let chain = match drop_chain(c, drop_object_path(class)) {
+        .Ok(d) => d.clone()
+        .Err(why) => return .Err(why.clone())
+    }
+    let own = drop_ref_package(drop_ref(drop_class_value(chain, "MyDinoEntry")))
+    if !own.is_empty() { return entry_icon(c, own) }
+    let tag = drop_text(drop_class_value(chain, "DinoNameTag"))
+    if tag.is_empty() { return .Err("$class has neither an entry nor a name tag") }
+    if s.entries.is_empty() {
+        s.entries = match game_entries(c) {
+            .Ok(all) => all.clone()
+            .Err(why) => return .Err(why.clone())
+        }
+    }
+    // Most entries are named after their tag, so the one that should hold it is asked first.
+    for named in [true, false] {
+        for i in 0..s.entries.len() {
+            if s.entries[i].lower().ends_with("/dinoentry_${tag.lower()}") != named { continue }
+            let entry = match drop_chain(c, s.entries[i]) {
+                .Ok(d) => d.clone()
+                .Err(_) => continue
+            }
+            if drop_text(drop_class_value(entry, "DinoNameTag")).lower() == tag.lower() { return entry_icon(c, s.entries[i]) }
+        }
+    }
+    .Err("the game's list has no entry for $tag")
+}
+
+fn entry_icon(c: DropContent, entry: str) -> Result<str, str> needs { std.sys.Fs } {
+    let chain = match drop_chain(c, entry) {
+        .Ok(d) => d.clone()
+        .Err(why) => return .Err(why.clone())
+    }
+    let material = drop_ref_package(drop_ref(drop_class_value(chain, "DinoMaterial")))
+    if material.is_empty() { .Err("$entry has no DinoMaterial") } else { .Ok(material) }
+}
+
+/// @derived ShooterGame.pdb UPrimalGameData::DinoEntries
+fn game_entries(c: DropContent) -> Result<Vec<str>, str> needs { std.sys.Fs } {
+    let pkg = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+    for _ in 0..8 {
+        let raw = match drop_read(c, pkg) {
+            .Ok(b) => b.clone()
+            .Err(why) => return .Err(why.clone())
+        }
+        let data = raw.view_of()
+        let read: Option<(Vec<str>, str)> = try {
+            let p = parse_package(data)?
+            let all = Vec.new<str>()
+            for i in 0..p.exports.len() {
+                if !p.exports[i].object_name.starts_with("Default__") { continue }
+                let (props, _) = umg_read_export_properties(p, data, i)?
+                let .Some(at) = props.get_idx("DinoEntries") else { continue }
+                if props.entries[at].value is .Array { items } {
+                    for k in 0..items.len() {
+                        if items[k] is .Obj { v: .Some(o) } && !o.package.is_empty() { all.push(o.package.clone()) }
+                    }
+                }
+            }
+            let parent = ""
+            for i in 0..p.exports.len() {
+                let ex = p.exports[i]
+                if p.class_of(ex).ends_with("GeneratedClass") && ex.super_index < 0i32 { parent = resolve_import_root_pkg(p, ex.super_index) }
+            }
+            .Some((all, parent))
+        } catch { Ue4Error { .. } => .None }
+        let .Some((all, parent)) = read else { return .Err("$pkg could not be read") }
+        if !all.is_empty() { return .Ok(all) }
+        if parent.is_empty() { break }
+        pkg = parent
+    }
+    .Err("ARK's game data lists no DinoEntries")
+}

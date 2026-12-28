@@ -37,6 +37,8 @@ pub struct PlayerCallState {
     pub book: Option<EmoteBook>
     /// Survivors, by actor row, who have their hat hidden.
     pub hat_hidden: Set<u64>
+    /// The least and most food that goes through a survivor between two reliefs, once read.
+    pub poop_span: Option<(f32, f32)>
     /// How far each survivor's voice is set to carry, and whether they are talking, by actor row.
     pub voice: Map<u64, (u32, bool)>
     pub emote_tried: Map<u64, f64>
@@ -56,7 +58,7 @@ pub struct PlayerCallState {
 /// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter bHatHidden, bIsActivelyTalking, VoiceModeForCullingTests 0; AShooterPlayerController::AShooterPlayerController bSuppressAdminIcon true
 pub fn PlayerCallState.new() -> PlayerCallState {
     PlayerCallState {
-        book: .None, hat_hidden: Set.new<u64>(), voice: Map.new<u64, (u32, bool)>(), emote_tried: Map.new<u64, f64>(),
+        book: .None, hat_hidden: Set.new<u64>(), poop_span: .None, voice: Map.new<u64, (u32, bool)>(), emote_tried: Map.new<u64, f64>(),
         emote_played: Map.new<u64, f64>(), mutes: Vec.new<(u64, u64)>(), badge_shown: Set.new<u64>(),
         map_held: Set.new<u64>(), map_next: Set.new<u64>(), before_map: Map.new<u64, ItemNetId>(),
     }
@@ -223,7 +225,7 @@ priv fn ArkServer.bare_hands(mut srv: ArkServer, ai: u64) {
 
 /// The weapon class of the item in the survivor's hand, or empty with bare hands.
 /// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate
-priv fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
+fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return "" }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return "" }
     let .Some(i) = srv.held_weapon(srv.inventories[ai].items[slot].kind) else { return "" }

@@ -167,7 +167,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, fac
         a.facing_min = n[6]
         a.facing_max = n[7]
         a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_WILD_PREY_ONLY)
-            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | attack_mark(n[23], ATTACK_SKIP_TAMED)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | (if n[22] != 0.0f32 { attack_mark(n[36], ATTACK_SPARES_WILD) } else { 0u32 }) | attack_mark(n[23], ATTACK_SKIP_TAMED)
             | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
             | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
@@ -180,7 +180,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, fac
         if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
         let how = q.inputs[31]
         let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
-        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: n[29], tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: if n[27] == 0.0f32 { 0.0f32 } else { n[29] * (n[27] * ark_inverse_root(n[27] * n[27])) }, tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None
@@ -234,7 +234,7 @@ priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, 
         let roll = item_from_dice(kind, n[1], n[2], dice)
         let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, item_rolled_durability(kind, roll)]
         for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
-        for stat in 0u8..8u8 { out.push(if cooked_item_stat(kind, stat) is .Some(rule) { rule.modifier(roll.stats[stat.to_u64()]) } else { 1.0f32 }) }
+        for stat in 0u8..8u8 { out.push(item_stat_value(kind, roll, stat)) }
         return .Some(out)
     }
     if function == "UPrimalItem::calcResourceQuantityRequired" {
@@ -242,7 +242,10 @@ priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, 
         let roll = ItemRoll.none()
         roll.quality = n[2].to_u32().to_u8()
         roll.rating = n[3]
-        let recipe = CookedRecipe { kind, ingredients: [CookedIngredient { kind: ingredient, class_name: "", qty: n[1].to_u32(), package_path: "", exact_class: false, subkinds: Vec.new<u16>() }], output_qty: 1u32, craft_xp: 0.0f32, auto_craft: false, seconds: 0.0f32, slots: false }
+        let asked = CookedIngredient.of(ingredient, n[1].to_u32())
+        asked.per_rating = n[5]
+        asked.rating_power = n[6]
+        let recipe = CookedRecipe.of(kind, [asked].to_vec())
         let cost = blueprint_cost(recipe, kind, roll)
         return .Some([cost[0].1.to_f32()])
     }

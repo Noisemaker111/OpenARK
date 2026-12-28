@@ -860,6 +860,33 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
     .Ok(DropPart { component: p.component.clone(), mesh: p.mesh.clone(), lod, tf: p.tf, materials })
 }
 
+/// The box a creature's meshes fill about its actor, by the size each says it has.
+/// @derived USkinnedMeshComponent::CalcMeshBound (ShooterGame.pdb)
+fn creature_box(content_root: str, asset: str) -> Result<(math.Vec3, math.Vec3), str> needs { std.sys.Fs } {
+    let c = drop_content(content_root)
+    let placements = Vec.new<DropPlacement>()
+    let warnings = Vec.new<str>()
+    let identity = ue_affine_from_trs(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+    if drop_collect(c, drop_object_path(asset), identity, 0u32, mut placements, mut warnings) is .Err(e) { return .Err(e.clone()) }
+    let lo = math.Vec3.new(1.0e9f32, 1.0e9f32, 1.0e9f32)
+    let hi = math.Vec3.new(-1.0e9f32, -1.0e9f32, -1.0e9f32)
+    for p in placements {
+        let raw = match drop_read(c, p.mesh) { .Ok(v) => v.clone(), .Err(e) => return .Err(e.clone()) }
+        let .Ok(b) = try skeletal_mesh_bounds(raw.view_of()) else { continue }
+        for k in 0u64..8u64 {
+            let (x, y, z) = p.tf.apply_point(
+                b.origin_x + (if k & 1u64 == 0u64 { -b.extent_x } else { b.extent_x }),
+                b.origin_y + (if k & 2u64 == 0u64 { -b.extent_y } else { b.extent_y }),
+                b.origin_z + (if k & 4u64 == 0u64 { -b.extent_z } else { b.extent_z }),
+            )
+            lo = math.Vec3.new(std.f32.min(lo.x, x), std.f32.min(lo.y, y), std.f32.min(lo.z, z))
+            hi = math.Vec3.new(std.f32.max(hi.x, x), std.f32.max(hi.y, y), std.f32.max(hi.z, z))
+        }
+    }
+    if lo.x > hi.x { return .Err("$asset has no mesh") }
+    .Ok((lo, hi))
+}
+
 /// Everything `--drop-asset` draws, read from the cooked files; no GPU needed.
 /// @derived AActor::ExecuteConstruction (ShooterGame.pdb)
 priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str> needs { std.sys.Fs } {

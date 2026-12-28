@@ -10,6 +10,7 @@ Package {
         Dep { name: "math", source: .Blood }
         Dep { name: "image", source: .Blood }
         Dep { name: "gpu", source: .Blood }
+        Dep { name: "blood_mod_host", source: .Path { path: "mod-host" }, allow_ffi: true }
     ]
     ffi: Ffi {
         symbols: [
@@ -26,6 +27,7 @@ Package {
             "ark_process_peak_rss_bytes",
             "ark_audio_play_wav",
             "wgpu_ffi_*",
+            "ark_client_mod_ask",
         ]
         linux: Link {
             c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/vorbis_shim.c"]

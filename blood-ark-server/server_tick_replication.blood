@@ -49,6 +49,11 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             srv.set_switch_values(layout, mut svals, si)
             srv.set_turret_values(layout, mut svals, si)
             srv.set_option_values(layout, mut svals, si)
+            let owner = srv.bag_owner(st)
+            if owner != 0u32 {
+                let _ = layout.set_by_name(mut svals, "LinkedPlayerID", .UInt32 { v: owner })
+                let _ = layout.set_by_name(mut svals, "LinkedPlayerName", .Str { v: st.owner_name.clone() })
+            }
         }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {
@@ -116,14 +121,14 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
 /// Replicates authoritative UE 4.5 `FRepLayout` deltas for every joined peer's `ShooterCharacter`
 /// and nearby `PrimalDinoCharacter` actor channels over UDP.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
-pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { std.sys.Net } {
+pub fn ArkServer.replicate_tick(mut srv: ArkServer, game_fd: std.os.Fd) needs { std.sys.Net, std.sys.Fs } {
     srv.replicate_tick_ms(game_fd, srv.last_now_ms)
 }
 
 /// Replicates authoritative UE 4.5 `FRepLayout` deltas and emits SNS/UE4 keepalives so
 /// `GameNetworkingSockets.dll` never times out during long map loads.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
-pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_ms: u64) needs { std.sys.Net } {
+pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_ms: u64) needs { std.sys.Net, std.sys.Fs } {
     srv.last_now_ms = now_ms
     srv.step_attack_anims()
     // Always keep SNS links alive (including peers in AwaitingJoin while loading TheIsland!).
@@ -213,6 +218,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             }
         }
         srv.notify_death(pi)
+        srv.notify_torpor(pi)
         // 2. Dinos in net range: open, close, then each one's deltas at its update frequency.
         srv.update_dino_relevancy(pi)
         for di in 0..srv.peers[pi].dino_channels.len() {

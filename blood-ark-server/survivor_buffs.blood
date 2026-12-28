@@ -65,7 +65,7 @@ priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<(str, b
         let (kind, package) = srv.environment.worn_buffs[g]
         let worn = for i in 0..srv.inventories[ai].items.len() {
             let it = srv.inventories[ai].items[i]
-            if it.kind == kind && it.equipped && it.durability > 0.0f32 { break true }
+            if it.kind == kind && it.equipped && !it.is_spent() { break true }
         } else { false }
         if worn { out.push((package.clone(), true)) }
     }
@@ -77,7 +77,7 @@ priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<(str, b
     }
     let modded = if joined { srv.spawn_buffs } else { srv.resident_buffs }
     for b in 0..modded.len() { out.push((modded[b].clone(), false)) }
-    let eaten = srv.food_buff_packages(ai)
+    let eaten = srv.script_buff_packages(ai)
     for i in 0..eaten.len() { out.push((eaten[i].clone(), false)) }
     out
 }
