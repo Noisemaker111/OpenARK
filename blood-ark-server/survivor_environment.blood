@@ -103,7 +103,7 @@ fn ArkServer.breathe_from_gear(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) ->
     if ai >= srv.inventories.len() { return 0.0f32 }
     for i in 0..srv.inventories[ai].items.len() {
         let it = srv.inventories[ai].items[i]
-        if !it.equipped || it.durability <= 0.0f32 { continue }
+        if !it.equipped || it.is_spent() { continue }
         for g in 0..srv.environment.breathing.len() {
             let gear = srv.environment.breathing[g]
             if gear.kind != it.kind { continue }

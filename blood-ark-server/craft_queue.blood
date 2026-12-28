@@ -28,7 +28,7 @@ pub struct CraftJob {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 pub fn craft_seconds(book: RecipeBook, kind: u16, speed: f32) -> f64 {
     let .Some(ri) = book.index_of(kind) else { return CRAFT_MIN_SECONDS }
-    std.f64.max((book.recipes[ri].seconds / speed).to_f64(), CRAFT_MIN_SECONDS)
+    std.f32.max(book.recipes[ri].seconds / speed, book.recipes[ri].least_seconds).to_f64()
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements
@@ -118,7 +118,7 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     }
     let .Some(at) = inv.find_by_id(from) else { return .None }
     let cost = if job.repair.is_some() {
-        item_repair_cost(book.recipes[ri], job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
+        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
     } else {
         blueprint_cost(book.recipes[ri], job.kind, inv.items[at].roll)
     }
@@ -131,7 +131,8 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     .Some(move spent)
 }
 
-/// Makes what the head job has paid for. A new item takes no hotbar slot by itself.
+/// Makes what the head job has paid for. A new item takes no hotbar slot by itself. What it is worth is the item's own
+/// figure, or for a repair the share that was missing; `craft_worth` has the rest.
 /// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
 priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState) -> Option<CraftResult> {
     let job = inv.craft_queue[0]
@@ -139,14 +140,17 @@ priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods
     let xp_gained = book.recipes[ri].craft_xp
     if job.repair is .Some(item) {
         let .Some(at) = inv.find_by_id(item) else { return .None }
-        inv.items[at].durability = item_rolled_durability(job.kind, inv.items[at].roll)
-        return .Some(CraftResult { crafted_kind: job.kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false, xp_gained })
+        let full = item_rolled_durability(job.kind, inv.items[at].roll)
+        let missing = 1.0f32 - inv.items[at].durability / full
+        inv.items[at].durability = full
+        return .Some(CraftResult { crafted_kind: job.kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false, xp_gained: missing })
     }
     let roll = ItemRoll.none()
     if job.blueprint is .Some(item) {
         let .Some(at) = inv.find_by_id(item) else { return .None }
         roll = inv.items[at].roll
     }
+    if book.recipes[ri].gives_nothing { return .Some(CraftResult { crafted_kind: job.kind, crafted_id: ItemNetId.zero(), crafted_qty: 0u32, was_new_stack: false, xp_gained }) }
     let (crafted_id, crafted_qty, was_new_stack) = inv.add_item_with_stack_cap(job.kind, book.recipes[ri].output_qty, -1i32, mods.effective_max_stack(job.kind))
     if job.blueprint.is_some() && inv.find_by_id(crafted_id) is .Some(made) {
         inv.items[made].roll = roll
@@ -258,7 +262,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 
 /// Runs the queue at `at` for `seconds` and tells everyone looking what happened; false when nothing did.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
-fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool {
+fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool needs { std.sys.Fs } {
     let before_w = if at is .Actor { i } && i < srv.inventories.len() { srv.inventories[i].total_weight_modded(srv.workshop_mods) } else { 0.0f32 }
     let steps: Vec<CraftStep> = match at {
         .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, seconds)

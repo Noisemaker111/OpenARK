@@ -103,7 +103,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if ai >= srv.inventories.len() { return }
             if srv.toggle_worn_armor(pi, ai, item_id) { return }
             let .Some(slot) = srv.inventories[ai].find_by_id(item_id) else { return }
-            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) { return }
+            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) || !srv.may_take_in_hand(ai, item_id) { return }
             srv.start_weapon_switch(pi)
             let _ = srv.inventories[ai].equip_item(item_id)
         }
@@ -123,7 +123,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
                 if srv.goes_in_hand(it.kind) {
                     // Only a weapon the survivor carries comes to hand.
-                    if target_ai != ai || !srv.can_use_item(ai, it, false) { return }
+                    if target_ai != ai || !srv.can_use_item(ai, it, false) || !srv.may_take_in_hand(ai, item_id) { return }
                     // Stock `UPrimalItem::LocalUse` -> `ServerRequestInventoryUseItem` toggles
                     // equip/unequip on weapons/tools (`Stone Pick`, `Torch`, etc.) without consuming!
                     if srv.inventories[ai].equipped_item_id == .Some(item_id) {

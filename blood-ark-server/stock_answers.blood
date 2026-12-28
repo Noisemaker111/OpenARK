@@ -188,7 +188,7 @@ priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, 
         let roll = item_from_dice(kind, n[1], n[2], dice)
         let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, item_rolled_durability(kind, roll)]
         for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
-        for stat in 0u8..8u8 { out.push(if cooked_item_stat(kind, stat) is .Some(rule) { rule.modifier(roll.stats[stat.to_u64()]) } else { 1.0f32 }) }
+        for stat in 0u8..8u8 { out.push(item_stat_value(kind, roll, stat)) }
         return .Some(out)
     }
     if function == "UPrimalItem::calcResourceQuantityRequired" {
@@ -196,7 +196,10 @@ priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, 
         let roll = ItemRoll.none()
         roll.quality = n[2].to_u32().to_u8()
         roll.rating = n[3]
-        let recipe = CookedRecipe { kind, ingredients: [CookedIngredient { kind: ingredient, class_name: "", qty: n[1].to_u32(), package_path: "", exact_class: false, subkinds: Vec.new<u16>() }], output_qty: 1u32, craft_xp: 0.0f32, auto_craft: false, seconds: 0.0f32, slots: false }
+        let asked = CookedIngredient.of(ingredient, n[1].to_u32())
+        asked.per_rating = n[5]
+        asked.rating_power = n[6]
+        let recipe = CookedRecipe.of(kind, [asked].to_vec())
         let cost = blueprint_cost(recipe, kind, roll)
         return .Some([cost[0].1.to_f32()])
     }
