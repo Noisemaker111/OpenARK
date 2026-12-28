@@ -56,6 +56,7 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
     }
+    rt.load_rift_tiers(roots)?
     if rt.read_animations(roots) is .Some(detail) { fail bperr(detail) }
     // What a script makes of any of them starts with what the game's own constructors say.
     for i in 0..todo.len() { rt.know_native_base(rt.host.memory.class_of_package(todo[i])) }
@@ -199,6 +200,8 @@ fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     if srv.creature_scripts.placed == srv.tick_count { return }
     srv.creature_scripts.placed = srv.tick_count
     let clock = rt.host.singleton_day_cycle
+    rt.host.keep(rt.host.singleton_game_state, "DayNumber", .Int(srv.day_number))
+    rt.host.keep(rt.host.singleton_game_state, "DayTime", .Float(srv.day_time_secs))
     let _ = rt.host.memory.try_set_property(clock, "CurrentTime", .Float(srv.day_time_secs))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeStart", .Float(srv.day_clock.day_start))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))

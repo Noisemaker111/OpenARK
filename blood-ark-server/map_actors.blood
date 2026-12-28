@@ -38,6 +38,8 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
             if failed is .Some(detail) { srv.not_1to1("bp:${level[i].class}", detail) }
         }
         let here = rt.host.place_actors(level)
+        let missing: Option<str> = try { rt.load_rift_tiers(roots)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if missing is .Some(why) { srv.not_1to1("bp:rift-tier", why) }
         rt.host.begin_level(here)
         for i in 0..here.len() { if rt.host.is_valid_object(here[i]) { srv.creature_scripts.placed_actors.push(here[i]) } }
         for i in 0..level.len() {
