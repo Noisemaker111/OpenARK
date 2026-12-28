@@ -99,6 +99,9 @@ priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport, classes:
         node.kind = .Selector
     } else if x.class == "BTComposite_Sequence" {
         node.kind = .Sequence
+    } else if x.class == "BTComposite_SimpleParallel" {
+        node.kind = .Parallel
+        node.delayed = bt_value(v, "FinishMode") is .Some(mode) && mode.as_str_value().ends_with("::WaitForBackground")
     } else if x.class == "BTTask_Wait" {
         node.kind = .Wait
         node.value = bt_number(v, "WaitTime", 5.0f32)

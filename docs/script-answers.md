@@ -45,6 +45,6 @@ a change of ours in seconds; a name runs only the classes with it in their path.
 
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it after every merge that touches either interpreter, in ten parts beside each other,
+`.github/workflows/scripts.yml` does it at most once an hour, when a merge touched either interpreter, in ten parts beside each other,
 and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks a script exact by them: by its own package and
 name, and only when it is also present (something of ours starts it and it lacks no native function).

@@ -50,7 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+      - name: The branch as it is once merged
+        # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
+        shell: bash
+        run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
       - uses: ./.github/actions/app-blood
       - shell: pwsh
         run: ./openark-blood-ui/package-client.ps1 -BuildDir "$env:RUNNER_TEMP\client-build" -ReleaseDir "$env:RUNNER_TEMP\client-release"

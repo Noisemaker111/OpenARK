@@ -43,6 +43,11 @@ creature's own class allows (`ForceAllowFoodAsConsumableList`).
 A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
 a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.
 
+An engram (`UPrimalEngramEntry`, family `engrams`) is asked whether a survivor may have it, what asking for it does, and
+what it costs when it is simply given. A mod's is asked about with that mod alone, since of two mods that replace the same
+engram only the first has its way. `bIsSPlusEngram` stays open: the only ARK code found by its name that reads it is a list on
+the screen (`UDataListPanel::RefreshEngramList`). An engram no game data lists cannot be learned, and is not asked about.
+
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
 with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.

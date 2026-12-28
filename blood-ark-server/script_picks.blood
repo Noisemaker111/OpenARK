@@ -23,10 +23,11 @@ priv fn ArkServer.wearer_named(srv: ArkServer, pi: u64, guid: NetworkGuid) -> Op
     .None
 }
 
-/// The script object peer `pi` calls `guid`: a creature, a survivor, a player's controller, or a buff on someone.
+/// The script object peer `pi` calls `guid`: a creature, a survivor, a player's controller, a buff on someone, or a structure whose scripts are at work.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject
 priv fn ArkServer.script_named(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, guid: NetworkGuid) -> Option<blood_ark_bpvm.ObjectId> {
     if !guid.is_valid() { return .None }
+    if srv.structures.find_by_guid(guid) is .Some(si) { return srv.structure_script_object(si) }
     if srv.row_named(pi, guid) is .Some(row) {
         let at = srv.script_body(mut rt, row)
         return .Some(srv.creature_scripts.bodies[at].object)
@@ -76,37 +77,45 @@ fn ArkServer.script_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
 /// @derived ShooterGameServer.pdb FBPNetExecParams
 priv const COMMAND_FIELDS: [str; 10] = ["IntParam1", "IntParam2", "IntParam3", "FloatParam1", "FloatParam2", "FloatParam3", "ObjParam1", "ObjParam2", "ObjParam3", "StringParam1"]
 
+/// A command's own values as its script takes them.
+/// @derived ShooterGameServer.pdb FBPNetExecParams, UPackageMapClient::SerializeObject
+fn ArkServer.command_params(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, command: str, sent: Vec<RepPropValue>) -> blood_ark_bpvm.Value {
+    let given = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(COMMAND_FIELDS.len())
+    for i in 0..COMMAND_FIELDS.len() {
+        let val: blood_ark_bpvm.Value = match sent[i] {
+            .Int32 { v } => .Int(v)
+            .Float { v } => .Float(v)
+            .Str { v } => .Str(v.clone())
+            .Object { v } => {
+                let named = srv.script_named(mut rt, pi, v)
+                if v.is_valid() && named.is_none() { srv.not_1to1("command-object:$command", "it names ${srv.guid_cache.full_path(v) ?? "something"}, which scripts here do not have") }
+                .Object(named)
+            }
+            _ => .None
+        }
+        given.push(blood_ark_bpvm.StructFieldEntry { name: COMMAND_FIELDS[i], val })
+    }
+    .Struct { type_name: "BPNetExecParams", fields: move given }
+}
+
 /// Gives a command a player's game sent to the script of the actor it names. False when that actor has no script here.
 /// @derived ShooterGameServer.pdb APlayerController::ServerProcessNetExecCommandUnreliable_Implementation (0x02635580), AActor::BPServerHandleNetExecCommand (0x029fc430)
 /// @runs APrimalBuff::BPServerHandleNetExecCommand APrimalCharacter::BPServerHandleNetExecCommand
-fn ArkServer.script_command(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool {
+fn ArkServer.script_command(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
     if args.len() < 3u64 { return false }
     let .Object { v: target } = args[0] else { return false }
     let .Name { v: .Dynamic { text: command, .. } } = args[1] else { return false }
     let .Struct { fields: sent } = args[2] else { return false }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     if sent.len() < COMMAND_FIELDS.len() { return false }
+    if srv.structure_command(pi, ai, target, command.clone(), sent) { return true }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
     let to = srv.script_named(mut rt, pi, target)
     if to is .Some(object) {
-        let given = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(COMMAND_FIELDS.len())
-        for i in 0..COMMAND_FIELDS.len() {
-            let val: blood_ark_bpvm.Value = match sent[i] {
-                .Int32 { v } => .Int(v)
-                .Float { v } => .Float(v)
-                .Str { v } => .Str(v.clone())
-                .Object { v } => {
-                    let named = srv.script_named(mut rt, pi, v)
-                    if v.is_valid() && named.is_none() { srv.not_1to1("command-object:$command", "it names ${srv.guid_cache.full_path(v) ?? "something"}, which scripts here do not have") }
-                    .Object(named)
-                }
-                _ => .None
-            }
-            given.push(blood_ark_bpvm.StructFieldEntry { name: COMMAND_FIELDS[i], val })
-        }
+        let params = srv.command_params(mut rt, pi, command, sent)
         let me = srv.script_body(mut rt, ai)
         let player = srv.creature_scripts.bodies[me].controller
-        let _ = rt.host.raise(object, "BPServerHandleNetExecCommand", [.Object(.Some(player)), .Name(command.clone()), .Struct { type_name: "BPNetExecParams", fields: move given }])
+        let _ = rt.host.raise(object, "BPServerHandleNetExecCommand", [.Object(.Some(player)), .Name(command.clone()), move params])
         srv.take_body_changes(mut rt, me)
         srv.tell_script_faults(mut rt)
     }
