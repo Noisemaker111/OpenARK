@@ -18,6 +18,19 @@ pub struct TsSkyKey {
     pub max_distance_km: f32
 }
 
+/// What the constructors of a `Sky` and its keyframer set that the weather sequence does not:
+/// the ozone absorption per wavelength and its strength, and the sun's and stars' light.
+/// @derived SimulSky_MD.dll ??0Sky@sky@simul, ??0BaseSky@sky@simul, ??0SkyKeyframer@sky@simul
+priv struct TsSkyMade {
+    ozone_630nm: f32 = 0.06f32
+    ozone_540nm: f32 = 0.04f32
+    ozone_450nm: f32 = 0.01f32
+    ozone_strength: f32 = 0.1f32
+    sun: f32 = 25.0f32
+    sun_w: f32 = 1.0f32
+    star: f32 = 0.00001f32
+}
+
 /// The keyframes either side of `day` and how far it is from the first to the second.
 /// @derived SimulSky_MD.dll simul::sky::BaseKeyframer::GetSubdivisionInterpolation
 priv fn ts_sky_span(sky: TsKeyframer, day: f32) -> (u64, u64, f32) {
@@ -102,14 +115,14 @@ pub fn ts_sky_interp(sky: TsKeyframer, day: f32) -> f32 {
 }
 
 /// The keyframe at `daytime`, with its brightness. `.None` for a sequence with no keyframes.
-/// Rayleigh, haze and directions come from the sequence; the sun's 25, the stars' 0.00001 and
-/// the ozone are the constructors' values, which the sequence does not set.
+/// Rayleigh, haze and directions come from the sequence; the sun, stars and ozone are the
+/// constructors' (`TsSkyMade`).
 /// @derived SimulSky_MD.dll ??0BaseSky, ??0Sky, ??0SkyKeyframer, SkyKeyframer::InterpolateKeyframe
 pub fn ts_sky_key(sky: TsKeyframer, tables: TsLightTables, daytime: f32) -> Option<TsSkyKey> {
     if sky.keys.is_empty() { return .None }
     let day = std.f32.rem_euclid(daytime, 1.0f32)
     let (a, b, f) = ts_sky_span(sky, day)
-    let strength = 0.1f32
+    let made = TsSkyMade {}
     let air = TsSkyAir {
         atmosphere: TsAtmosphere {},
         haze: ts_key_lerp(sky, a, b, f, "Haze"),
@@ -123,9 +136,14 @@ pub fn ts_sky_key(sky: TsKeyframer, tables: TsLightTables, daytime: f32) -> Opti
             ts_key_part(sky.settings, "Rayleigh", 2u64),
             0.0f32,
         ),
-        ozone: ts_f4(0.06f32 * strength, 0.04f32 * strength, 0.01f32 * strength, 0.0f32),
-        sun_irradiance: ts_f4(25.0f32, 25.0f32, 25.0f32, 1.0f32),
-        starlight: ts_f4(0.00001f32, 0.00001f32, 0.00001f32, 0.0f32),
+        ozone: ts_f4(
+            made.ozone_630nm * made.ozone_strength,
+            made.ozone_540nm * made.ozone_strength,
+            made.ozone_450nm * made.ozone_strength,
+            0.0f32,
+        ),
+        sun_irradiance: ts_f4(made.sun, made.sun, made.sun, made.sun_w),
+        starlight: ts_f4(made.star, made.star, made.star, 0.0f32),
         sun_dir: ts_key_dir(sky, a, b, f, "SunAzimuth", "SunElevation"),
         moon_dir: ts_key_dir(sky, a, b, f, "MoonAzimuth", "MoonElevation"),
     }
