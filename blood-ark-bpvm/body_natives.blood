@@ -1,0 +1,383 @@
+/// What scripts ask of a character's body: who it carries, rides and is stuck to, its buttons, its buffs taken together, its
+/// movement and its values. Ported from ARK's own code, function by function.
+namespace blood_ark_bpvm
+
+/// Something a script wants done that only the server's world can do.
+pub struct AskedOfServer {
+    pub what: str
+    pub who: ObjectId
+}
+
+fn has_body_thunk(lower_name: str) -> bool {
+    match lower_name {
+        "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstopjump" | "onstartrunning" | "onstoprunning"
+        | "gethealth" | "iswatered" | "getbasedragweight" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
+        | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
+        | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
+        | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
+        | "enableik" | "setenableik" | "startforceskelupdate" | "clearcontrolinputvector" | "poop"
+        | "setpausewaterpressureacclimation" | "getwaterpressureacclimationpercent" | "haswaterpressureacclimation" | "toggleunderwaterwalking"
+        | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
+        | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
+        | "bpsetrecoveryratestatusvalue" | "setvaluetoaddpersecond" | "convertinttocharacterstatusenum" | "addstatusvaluemodifier" | "setmaxstatusvalue"
+        | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" => true
+        _ => false
+    }
+}
+
+/// Tells every buff on `who` that listens for it.
+priv fn ArkNativeHost.tell_buffs(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { let _ = host.raise_if(on[i], flag, event, args.clone()) }
+}
+
+/// The class's scripts hear of a button first.
+/// @derived ShooterGameServer.pdb APawn::InterceptInputEvent (0x02a09860)
+priv fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
+    let _ = host.raise(who, "InterceptInputEvent", [.Str(button.clone())])
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetRunning (0x004f3590) bIsRunning, bUseBP_OnSetRunningEvent
+priv fn ArkNativeHost.set_running(mut host: ArkNativeHost, who: ObjectId, runs: bool) {
+    host.keep(who, "bIsRunning", .Bool(runs))
+    let _ = host.raise_if(who, "bUseBP_OnSetRunningEvent", "BP_OnSetRunning", [.Bool(runs)])
+}
+
+/// Whether one character may hurt another, by their sides.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ShouldDealDamageTo (0x00548540)
+priv fn ArkNativeHost.may_hurt(host: ArkNativeHost, who: ObjectId, other: ObjectId, itself: bool, own_side: bool, allies: bool) -> bool {
+    if host.is_dead(who) || host.is_dead(other) { return false }
+    if who == other { return itself }
+    let friendly = host.is_pve && !host.held_flag(host.singleton_game_state, "bPvEDisableFriendlyFire")
+    let (a, b) = (host.held(who, "TargetingTeam").as_i32(), host.held(other, "TargetingTeam").as_i32())
+    if a == b { return own_side || friendly }
+    if host.tribes.is_same_or_allied(a, b) { return allies || friendly }
+    !host.is_pve || (host.is_dino(other) && b <= 49_999i32)
+}
+
+/// Lets go of whoever holds `who`, and tells its buffs.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DoCharacterDetachment (0x00547a10)
+/// @runs APrimalBuff::BPCharacterDetach
+fn ArkNativeHost.detach_character(mut host: ArkNativeHost, who: ObjectId, riding: bool, carrying: bool, but: Option<ObjectId>) {
+    if carrying && host.held(who, "CarryingDino").as_object() is .Some(_) { host.end_carried(who) }
+    if riding && host.held(who, "RidingDino").as_object() is .Some(mount) {
+        host.keep(who, "RidingDino", .Object(.None))
+        host.keep(mount, "Rider", .Object(.None))
+    }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if but is .Some(b) { if b.id == on[i].id { continue } }
+        let _ = host.raise(on[i], "BPCharacterDetach", [])
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::ClearCarryingDino (0x00532400)
+priv fn ArkNativeHost.end_carried(mut host: ArkNativeHost, who: ObjectId) {
+    if host.held(who, "CarryingDino").as_object() is .Some(by) { host.keep(by, "CarriedCharacter", .Object(.None)) }
+    host.keep(who, "CarryingDino", .Object(.None))
+    let _ = host.raise(who, "BP_OnEndCarried", [.Bool(false), .Bool(false)])
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::DetachFromOtherCharacter (0x00547620)
+priv fn ArkNativeHost.unstick(mut host: ArkNativeHost, who: ObjectId) {
+    if !host.held_flag(who, "bIsAttachedOtherCharacter") { return }
+    host.keep(who, "bIsAttachedOtherCharacter", .Bool(false))
+    host.detach_character(who, false, false, .None)
+    host.keep(who, "AttachParent", .Object(.None))
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::AttachToOtherCharacter (0x00546b90)
+priv fn ArkNativeHost.stick_to(mut host: ArkNativeHost, who: ObjectId, other: ObjectId, socket: Value) {
+    if host.held_flag(who, "bIsAttachedOtherCharacter") { host.unstick(who) }
+    host.detach_character(who, false, false, .None)
+    host.keep(who, "bIsAttachedOtherCharacter", .Bool(true))
+    host.keep(who, "AttachParent", .Object(.Some(other)))
+    host.keep(who, "AttachSocketName", socket.clone())
+    host.set_actor_location(who, host.get_actor_location(other))
+}
+
+/// The six colours a creature wears, by region.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter ColorSetIndices
+priv fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let held = host.dino_colors.lookup(who.id) ?? []
+    for i in 0..6u64 { out.push(if i < held.len() { held[i] } else { 0u8 }) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanCryo (0x005fe850)
+priv fn ArkNativeHost.may_freeze(mut host: ArkNativeHost, who: ObjectId, by: Option<ObjectId>) -> bool {
+    let .Some(player) = by else { return false }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.held_flag(on[i], "bBuffPreventsCryo") { return false } }
+    if !host.held_flag(who, "bUseBPCanCryo") { return true }
+    match host.raise(who, "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// @runs APrimalBuff::BPHandleOnStartFire APrimalBuff::BPHandleOnStopFire APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPHandleOnStopAltFire APrimalBuff::BPBuffPreventUploading
+/// @derived ShooterGameServer.pdb APrimalCharacter::exec*, APrimalDinoCharacter::exec*, UPrimalCharacterStatusComponent::exec*, UCharacterMovementComponent::exec*
+fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_body_thunk(lower_name) { return .None }
+    let .Some(id) = target else { return .Some(.None) }
+    let first = arg_at(args, 0)
+    .Some(match lower_name {
+        // --- Buttons ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStartFire (0x004dd390)
+        "onstartfire" => { host.hear_button(id, "FirePressed"); host.tell_buffs(id, "bUseBPHandleOnStartFire", "BPHandleOnStartFire", [first]); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopFire (0x004dd570)
+        "onstopfire" => { host.hear_button(id, "FireReleased"); host.tell_buffs(id, "bUseBPHandleOnStopFire", "BPHandleOnStopFire", [first]); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStartAltFire (0x004dd740): the buffs hear of it before the class does
+        "onstartaltfire" => {
+            host.tell_buffs(id, "bUseBPHandleOnStartAltFire", "BPHandleOnStartAltFire", [first.clone()])
+            host.hear_button(id, if first.as_bool() { "AltFirePressed_Gamepad" } else { "AltFirePressed" })
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopAltFire (0x004dda60)
+        "onstopaltfire" => {
+            host.tell_buffs(id, "bUseBPHandleOnStopAltFire", "BPHandleOnStopAltFire", [first.clone()])
+            host.hear_button(id, if first.as_bool() { "AltFireReleased_Gamepad" } else { "AltFireReleased" })
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopJump (0x004de420)
+        "onstopjump" => {
+            host.hear_button(id, "JumpReleased")
+            host.keep(id, "bPressedJump", .Bool(host.held_flag(id, "bJumpOnRelease")))
+            let _ = host.raise_if(id, "bUseBlueprintJumpInputEvents", "BP_OnJumpReleased", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStartRunning (0x004dded0)
+        "onstartrunning" => { host.hear_button(id, "RunPressed"); host.keep(id, "bIsCrouched", .Bool(false)); host.keep(id, "bIsProne", .Bool(false)); host.set_running(id, true); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopRunning (0x004de010)
+        "onstoprunning" => { host.hear_button(id, "RunReleased"); host.keep(id, "bActiveRunToggle", .Bool(false)); host.set_running(id, false); .None }
+        // --- What it is ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetHealth (0x004f4aa0)
+        "gethealth" => .Some(.Float(match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_HEALTH], .None => 0.0f32 }))
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsWatered (0x0052b070) IsSubmerged
+        "iswatered" => .Some(.Bool(!host.held_flag(id, "bCanIgnoreWater") && host.is_under_water(id)))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetBaseDragWeight
+        "getbasedragweight" => .Some(.Float(host.held_num(id, "DragWeight")))
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsProneOrSitting (0x00547970), AShooterCharacter::IsProneOrSitting
+        "isproneorsitting" => .Some(.Bool(host.held_flag(id, "bIsProne") || (host.held(id, "SeatingStructure").as_object() is .Some(_) && (!first.as_bool() || !host.held_flag(id, "bLockedToSeatingStructure")))))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanFly
+        "canfly" => .Some(.Bool(host.held_flag(id, "bRiderJumpTogglesFlight")))
+        // @derived ShooterGameServer.pdb AShooterPlayerState::GetTribeId (0x00f0d610) MyTribeData
+        "gettribeid" => .Some(.Int(host.held(id, "MyTribeData").get_struct_field("TribeID").as_i32()))
+        "shoulddealdamageto" => .Some(.Bool(match first.as_object() { .Some(other) => host.may_hurt(id, other, arg_at(args, 1).as_bool(), arg_at(args, 2).as_bool(), arg_at(args, 3).as_bool()), .None => false }))
+        // @derived ShooterGameServer.pdb AActor::IsTargetable: characters are, structures unless their class says not, nothing else is; APrimalStructure::IsTargetable (0x0097bf40)
+        "istargetable" => .Some(.Bool(host.is_a(id, "PrimalCharacter") || (host.is_a(id, "PrimalStructure") && !host.held_flag(id, "bIgnoredByTargeting"))))
+        // @derived ShooterGameServer.pdb AShooterCharacter::IsRider (0x00bb75e0) bIsRiding
+        "isrider" => .Some(.Bool(host.is_player(id) && (host.held_flag(id, "bIsRiding") || host.held(id, "RidingDino").as_object() is .Some(_))))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsBossDino
+        "isbossdino" => .Some(.Bool(host.held_flag(id, "bIsBossDino")))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetShortName (0x004f3ec0) DescriptiveName
+        "getshortname" => .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetFloatingHUDLocation (0x0053d6f0)
+        "getfloatinghudlocation" => .Some(.Vector(host.get_actor_location(id)))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleBottomLocation
+        "getcapsulebottomlocation" => {
+            let at = host.get_actor_location(id)
+            .Some(.Vector(Vec3.new(at.x, at.y, at.z - host.held_num(id, "CapsuleHalfHeight"))))
+        }
+        // --- Its buffs, taken together ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetBuffStackCount (0x0052e390)
+        "getbuffstackcount" => {
+            let (class, exact) = (class_arg_name(first), arg_at(args, 1).as_bool())
+            let (on, count) = (host.active_buff_actors(id), 0i32)
+            if !class.is_empty() {
+                for i in 0..on.len() {
+                    let fits = if exact { eq_ignore_ascii_case(host.memory.get_class_name(on[i]) ?? "", class) } else { host.is_a(on[i], class) }
+                    if fits { count += 1i32 }
+                }
+            }
+            .Some(.Int(count))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::HasAnyBuffWithDisabledWeaponTag (0x0054e0f0)
+        "hasanybuffwithdisabledweapontag" => {
+            let (on, tag) = (host.active_buff_actors(id), first.as_str_value())
+            let which: Option<ObjectId> = for i in 0..on.len() {
+                let .Array(tags) = host.held(on[i], "DisabledWeaponTags") else { continue }
+                let has = for t in 0..tags.len() { if eq_ignore_ascii_case(tags[t].as_str_value(), tag) { break true } } else { false }
+                if has { break .Some(on[i]) }
+            } else { .None }
+            if args.len() > 1 { args[1] = .Object(which) }
+            .Some(.Bool(which.is_some()))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::UpdateHasBuffPreSerialize (0x0054df20)
+        "updatehasbuffpreserialize" => {
+            let on = host.active_buff_actors(id)
+            let any = for i in 0..on.len() { if host.held_flag(on[i], "bBuffPreSerializeForInstigator") && !host.held_flag(on[i], "bDeactivated") { break true } } else { false }
+            host.keep(id, "bHasBuffPreSerializeForInstigator", .Bool(any))
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateHasBuffPreventingUploading (0x006ec2d0)
+        "updatehasbuffpreventinguploading" => {
+            let on = host.active_buff_actors(id)
+            let any = for i in 0..on.len() { if (host.raise(on[i], "BPBuffPreventUploading", []) ?? .None).as_bool() { break true } } else { false }
+            host.keep(id, "bHasBuffPreventingUploading", .Bool(any))
+            .Some(.Bool(any))
+        }
+        // --- Who holds it, and whom it holds ---
+        "docharacterdetachment" => { host.detach_character(id, first.as_bool(), arg_at(args, 1).as_bool(), arg_at(args, 2).as_object()); .None }
+        "attachtoothercharacter" => { if first.as_object() is .Some(other) { host.stick_to(id, other, arg_at(args, 1)) }; .None }
+        "detachfromothercharacter" => { host.unstick(id); .None }
+        "clearcarryingdino" => { host.end_carried(id); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::ClearMountedDino (0x00533b60)
+        "clearmounteddino" => {
+            if host.held(id, "MountedDino").as_object() is .Some(mount) { host.keep(mount, "MountCharacter", .Object(.None)) }
+            host.keep(id, "MountedDino", .Object(.None))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetSeatIndexForPassenger
+        "getseatindexforpassenger" => {
+            let who = first.as_object()
+            let seats: Vec<Value> = match host.held(id, "PassengerPerSeat") { .Array(s) => s.clone(), _ => [] }
+            .Some(.Int(for i in 0..seats.len() { if who.is_some() && seats[i].as_object() == who { break i.to_i32() } } else { -1i32 }))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0): nothing without something to leave, nor awake enough to
+        "poop" => {
+            if (host.raise(id, "BPHandlePoop", []) ?? .None).as_bool() { return .Some(.Some(.Bool(false))) }
+            let class = class_arg_name(host.held(id, "PoopItemClass"))
+            let can = (!class.is_empty() || first.as_bool()) && !host.held_flag(id, "bIsSleeping") && !host.is_dead(id)
+            if can { host.asked.push(AskedOfServer { what: "Poop", who: id }) }
+            .Some(.Bool(can))
+        }
+        // --- What only its picture shows ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::EnableIK: off on a server unless the class or the caller says so
+        "enableik" => { host.keep(id, "bIKEnabled", .Bool(first.as_bool() && (arg_at(args, 1).as_bool() || host.held_flag(id, "bForceIKOnDedicatedServer")))); .None }
+        "setenableik" => { host.keep(id, "bEnableIK", first.clone()); host.keep(id, "bIKEnabled", first); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::StartForceSkelUpdate MeshStopForceUpdatingAtTime
+        "startforceskelupdate" => {
+            let until = host.world_time + first.as_f64()
+            if until > host.held_time(id, "MeshStopForceUpdatingAtTime") { host.keep(id, "MeshStopForceUpdatingAtTime", .Double(until)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::ClearControlInputVector (0x0054e0a0)
+        "clearcontrolinputvector" => { host.keep(id, "ControlInputVector", .Vector(Vec3.zero())); host.keep(id, "LastControlInputVector", .Vector(Vec3.zero())); .None }
+        // --- Deep water ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::SetPauseWaterPressureAcclimation (0x00555600)
+        "setpausewaterpressureacclimation" => { if host.is_server { host.keep(id, "bPauseWaterPressureAcclimation", first) }; .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetWaterPressureAcclimationPercent (0x00555300)
+        "getwaterpressureacclimationpercent" => {
+            let clock = host.singleton_day_cycle
+            if !host.held_flag(id, "bUsesWaterPressure") || !host.held_flag(clock, "bUsesWaterPressure") { return .Some(.Some(.Float(0.0f32))) }
+            let (now, zone) = (host.held_num(id, "CurrentWaterPressureAcclimation"), host.held(id, "CurrentWaterPressureZone").as_i32())
+            let goal = if now <= zone.to_f32() { zone } else { zone + 1i32 }
+            let zones = match host.held(clock, "WaterPressureZones") { .Array(z) => z.len(), _ => 0u64 }
+            .Some(.Float(if zones == 0u64 { 0.0f32 } else { 1.0f32 - std.f32.abs(goal.to_f32() - now) / zones.to_f32() }))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::HasWaterPressureAcclimation (0x00555500)
+        "haswaterpressureacclimation" => {
+            let whole = std.f32.floor(host.held_num(id, "CurrentWaterPressureAcclimation")).to_i32()
+            if !args.is_empty() { args[0] = .Int(whole) }
+            .Some(.Bool(whole == host.held(id, "CurrentWaterPressureZone").as_i32()))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::ToggleUnderwaterWalking (0x0054e4a0)
+        "toggleunderwaterwalking" => { if host.held_flag(id, "bUnderwaterWalkingEnabled") { host.keep(id, "bIsUnderwaterWalkingToggledOn", first) }; .None }
+        // --- Creatures ---
+        "setforcedisableclientgravitysim" => { host.keep(id, "bForceDisableClientGravitySim", first); .None }
+        "setpreventsaving" => { host.keep(id, "bPreventSaving", first); .None }
+        "forcesettamedaggressionlevel" => { host.keep(id, "TamedAggressionLevel", .Int(first.as_i32())); .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetUsesColorizationRegion (0x006edfb0)
+        "getusescolorizationregion" => {
+            let at = first.as_i32()
+            .Some(.Bool(host.held_flag(id, "bUseColorization") && at >= 0i32 && at < 6i32 && host.held_row(id, "PreventColorizationRegions", at.to_u64()) == 0.0f32))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetColorSetInidcesAsString: each number, then a comma
+        "getcolorsetinidcesasstring" => {
+            let (text, worn) = ("", host.colour_regions(id))
+            for i in 0..worn.len() { text = "$text${worn[i]}," }
+            .Some(.Str(move text))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetColorSetNamesAsArray ColorSetNames
+        "getcolorsetnamesasarray" => {
+            let names: Vec<Value> = []
+            let held = host.held(id, "ColorSetNames")
+            for i in 0..6u64 { names.push(match held { .Array(n) => if i < n.len() { n[i].clone() } else { .Name("None") }, _ => .Name("None") }) }
+            .Some(.Array(move names))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DestroyController (0x006d3320)
+        "destroycontroller" => {
+            if host.get_controller_of(id) is .Some(mind) {
+                host.destroy_actor(mind)
+                let _ = host.controllers.remove(id.id)
+                let _ = host.pawns.remove(mind.id)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo
+        "oncryo" => { let _ = host.raise(id, "BP_OnCryo", [first]); .None }
+        "cancryo" => .Some(.Bool(host.may_freeze(id, first.as_object())))
+        // --- Values ---
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::BPSetRecoveryRateStatusValue
+        "bpsetrecoveryratestatusvalue" => { host.keep_row(id, "RecoveryRateStatusValue", stat_index_of(first), arg_at(args, 1).as_f32()); .None }
+        // @derived ShooterGameServer.pdb APrimalBuff::SetValueToAddPerSecond
+        "setvaluetoaddpersecond" => { host.keep_row(id, "ValuesToAddPerSecond", stat_index_of(first), arg_at(args, 1).as_f32()); .None }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum (0x0056be80)
+        "convertinttocharacterstatusenum" => .Some(.Byte(first.as_u8()))
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
+        "addstatusvaluemodifier" => {
+            let (stat, amount) = (stat_index_of(first), arg_at(args, 1).as_f32())
+            if stat >= STAT_COUNT || amount == 0.0f32 { return .Some(.None) }
+            let by = class_arg_name(arg_at(args, 11))
+            let from = arg_at(args, 12).as_object()
+            if !by.is_empty() && !eq_ignore_ascii_case(by, "None") { amount = host.adjusted_damage(id, amount, Blow { kind: by, causer: from, from: host.get_actor_location(id), blast: false }) }
+            let extras = host.status_extras.remove(id.id) ?? StatusExtras.none()
+            extras.start(StatusModifier {
+                stat, stops_at: stat_index_of(arg_at(args, 9)), left: amount, amount, speed: arg_at(args, 2).as_f32(),
+                goes_on_unchanged: arg_at(args, 3).as_bool(), sets: arg_at(args, 8).as_bool(), sets_additional: arg_at(args, 4).as_bool(),
+                description: arg_at(args, 5).as_i32(), from,
+            }, arg_at(args, 6).as_bool(), arg_at(args, 7).as_f32())
+            host.status_extras.insert(id.id, move extras)
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetMaxStatusValue (0x00584050)
+        "setmaxstatusvalue" => {
+            let stat = stat_index_of(first)
+            if stat < STAT_COUNT { let st = host.take_or_init_status(id); st.max_values[stat] = arg_at(args, 1).as_f32(); host.statuses.insert(id.id, move st) }
+            .None
+        }
+        // --- Movement ---
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::DisableMovement (0x024b9530)
+        "disablemovement" => {
+            let mv = host.take_or_init_movement(id)
+            mv.movement_mode = 0u8
+            mv.custom_mode = 0u8
+            host.movement.insert(id.id, mv)
+            .None
+        }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetWalkableFloorZ (0x024d05b0)
+        "setwalkablefloorz" => {
+            let z = clamp_f32_safe(first.as_f32(), 0.0f32, 1.0f32)
+            host.keep(id, "WalkableFloorZ", .Float(z))
+            host.keep(id, "WalkableFloorAngle", .Float(std.f32.acos(z) * 57.295_776f32))
+            .None
+        }
+        "k2_getwalkablefloorz" => .Some(.Float(host.held_num(id, "WalkableFloorZ")))
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::ContextMoveReset (0x024dfc40)
+        "contextmovereset" => { host.keep(id, "LastTimeStamp", .Float(-1.0f32)); host.keep(id, "LastMoveAtTime", .Double(-1.0)); .None }
+        // @derived ShooterGameServer.pdb ACharacter::UnCrouch (0x024ac890)
+        "uncrouch" => { host.keep(id, "bWantsToCrouch", .Bool(false)); host.keep(id, "bIsCrouched", .Bool(false)); .None }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::AddForce (0x024cfbc0) PendingForceToApply, worked in over the next frame
+        "addforce" => {
+            let (push, mass) = (first.as_vector(), host.held_num(id, "Mass"))
+            if mass > 0.000_000_01f32 && push.len_sq() > 0.0f32 {
+                let mv = host.take_or_init_movement(id)
+                let share = host.last_delta_seconds / mass
+                mv.velocity = Vec3.new(mv.velocity.x + push.x * share, mv.velocity.y + push.y * share, mv.velocity.z + push.z * share)
+                host.movement.insert(id.id, mv)
+            }
+            .None
+        }
+        _ => .None
+    })
+}
+
+/// Sets one number of a row an object holds, as `held_row` reads it.
+fn ArkNativeHost.keep_row(mut host: ArkNativeHost, id: ObjectId, prop: str, at: u64, to: f32) {
+    if at >= STAT_COUNT { return }
+    let row: Vec<Value> = match host.held(id, prop) { .Array(r) => r.clone(), _ => [] }
+    if row.is_empty() { host.keep(id, if at == 0u64 { prop.clone() } else { "$prop[$at]" }, .Float(to)); return }
+    while row.len() <= at { row.push(.Float(0.0f32)) }
+    row[at] = .Float(to)
+    host.keep(id, prop, .Array(move row))
+}

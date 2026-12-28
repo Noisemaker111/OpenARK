@@ -99,3 +99,17 @@ fn ArkServer.poop_in_hand(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs
     let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", [id.to_prop_value(), .Int32 { v: place }, .Bool { v: true }].to_vec())
     srv.put_on_hotbar(pi, ai, id, place)
 }
+
+/// Does what scripts asked of the world this tick.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop
+fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
+    let asked = std.mem.take(mut srv.creature_scripts.asked)
+    for i in 0..asked.len() {
+        for at in 0..srv.creature_scripts.bodies.len() {
+            if srv.creature_scripts.bodies[at].object != asked[i].who { continue }
+            let row = srv.creature_scripts.bodies[at].row
+            let survivor = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break true } } else { false }
+            if survivor && asked[i].what == "Poop" { srv.relieve(row) }
+        }
+    }
+}
