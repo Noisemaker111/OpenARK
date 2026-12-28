@@ -64,7 +64,7 @@ priv fn taming_given(said: str) -> (TameParams, StatGrowth) {
     p.torpor_per_level = numbers_named(said, "TheMaxTorporIncreasePerBaseLevel")[0]
     let g = StatGrowth {
         first_melee: start[8], first_speed: start[9], tame_add: numbers_named(said, "TamingMaxStatAdditions"), tame_share: numbers_named(said, "TamingMaxStatMultipliers"),
-        imprint: [0.0f32; 12], newborn_share: 0.0f32, newborn_hunger: 0.0f32, grown_hunger: 0.0f32, carrying_hunger: 0.0f32, starves: 0.0f32, newborn_starves: 0.0f32,
+        imprint: [0.0f32; 12], newborn_share: 0.0f32, newborn_hunger: 0.0f32, grown_hunger: 0.0f32, carrying_hunger: 0.0f32,
     }
     (p, g)
 }

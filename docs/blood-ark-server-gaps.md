@@ -61,9 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real
-   destination pick, waits and restart on waking. It is not landed because the scorer counts which dinos a recorded random
-   walk brought to the edge of view, so any change to walking wins or loses a few of them by chance.
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
    Mortar and Pestle, Smithy and Fabricator craft from their cooked inventory lists through the
@@ -348,6 +347,18 @@ clip, reload, ammunition, durability, server-flown projectiles, checked hit repo
 explosions on creatures, survivors and structures. Guns, launchers, ammunition and armor come from
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
+
+A creature whose class has scripts for what becomes of it is told (`creature_moments.blood`, `blood-ark-bpvm/creature_life.blood`):
+ridden and let go of, tamed, asleep and awake, moving another way, out of everyone's sight and back, making an attack, dead,
+gone; its own timer rings; and it is asked before someone rides it, puts it in a cryopod or makes it attack from the saddle.
+Missing: `ReceiveTick` for a class that sends no values of its own, a saddle a script gives (`GiveSaddle`), the mind a script
+gives back (`SpawnDefaultController`), passengers, orders, carried characters and what a script changes in a blow or a harvest.
+A structure whose class has scripts for its use menu gets a script object the first time someone uses one of its own picks
+(`structure_bodies.blood`): the scripts offer the pick or not, and what they make of the structure's own values goes to everyone who
+has it open and to the save. What a script did crosses to the world afterwards, all of it or, when it stopped or did something
+that cannot cross yet, none, and the log says why. Missing: picks that move items, take the structure down or change one of its
+engine values other than its lock; actors a script spawns and messages it shows; commands a mod's own window sends back; and
+the script hearing of a pick the engine handles itself (switching on, locking).
 
 A held weapon whose class has scripts gets a script object while it is in hand (`script_weapons.blood`,
 `blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts

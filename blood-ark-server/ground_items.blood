@@ -221,7 +221,7 @@ pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNe
 /// keep them awake.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005dfa00) UntamedPoopTimeCache, APrimalCharacter::EmitPoop (0x00527320)
 pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER {
             srv.pass_food(i)

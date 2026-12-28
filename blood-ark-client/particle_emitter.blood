@@ -1,0 +1,680 @@
+/// One running emitter of an effect: how many particles it makes, how long each lives and how they move. What its modules do to
+/// them is `particle_modules.blood`. Every particle is kept in the form ARK keeps it in, number for number, so that ours can be
+/// held against the game's.
+namespace blood_ark_client
+
+/// Where each number of a particle is.
+/// @derived ShooterGame.pdb FBaseParticle
+pub const PARTICLE_OLD: u64 = 0u64
+pub const PARTICLE_AGE: u64 = 3u64
+pub const PARTICLE_PLACE: u64 = 4u64
+pub const PARTICLE_ONE_OVER_LIFE: u64 = 7u64
+pub const PARTICLE_VELOCITY_BASE: u64 = 8u64
+pub const PARTICLE_ROTATION: u64 = 11u64
+pub const PARTICLE_VELOCITY: u64 = 12u64
+pub const PARTICLE_SPIN_BASE: u64 = 15u64
+pub const PARTICLE_SIZE_BASE: u64 = 16u64
+pub const PARTICLE_SPIN: u64 = 19u64
+pub const PARTICLE_SIZE: u64 = 20u64
+pub const PARTICLE_FLAGS: u64 = 23u64
+pub const PARTICLE_COLOR: u64 = 24u64
+pub const PARTICLE_COLOR_BASE: u64 = 28u64
+pub const PARTICLE_OWN: u64 = 32u64
+
+/// A particle that stands still altogether, that stays in place, or that does not turn.
+/// @derived ShooterGame.pdb EParticleStates
+pub const PARTICLE_FROZEN: u32 = 0x4000000u32
+pub const PARTICLE_STAYS: u32 = 0x10000000u32
+pub const PARTICLE_UNTURNED: u32 = 0x20000000u32
+const PARTICLE_COUNTED: u32 = 0x3ffffffu32
+
+/// The most particles an emitter holds.
+/// @derived ShooterGame.exe FXConsoleVariables::MaxCPUParticlesPerEmitter
+const PARTICLES_MOST: i32 = 1000i32
+
+/// Which kind of emitter runs.
+/// @derived ShooterGame.pdb FParticleEmitterInstance and what derives from it
+@derive(Copy, Eq, Show)
+pub enum ParticleFlowKind {
+    Sprite
+    Mesh
+    Other
+}
+
+/// The effect as it stands in the world, shared by its emitters.
+/// @derived ShooterGame.pdb UParticleSystemComponent
+pub struct ParticleStage {
+    /// ARK's dice and the C library's.
+    pub seed: u32
+    pub seed_c: u32
+    pub params: Vec<ParticleParam>
+    pub stand: ParticleStand
+    /// Where it was a tick ago, and how fast that makes it.
+    pub old: ParticleVec
+    pub velocity: ParticleVec
+    pub delay: f32
+    pub just_started: bool
+    pub warming: bool
+    /// How rich effects are set to be, 0 to 3.
+    /// @derived ShooterGame.pdb Scalability::FQualityLevels::EffectsQuality
+    pub quality: i32
+}
+
+/// A module's own dice, when it has them.
+/// @derived ShooterGame.pdb FParticleRandomSeedInstancePayload
+@derive(Copy)
+pub struct ParticleDice {
+    pub own: bool
+    pub seed: u32
+}
+
+/// @derived ShooterGame.pdb FParticleEmitterInstance
+pub struct ParticleFlow {
+    pub runs: bool
+    pub kind: ParticleFlowKind
+    pub emitter: u64
+    pub level: u64
+    /// All particles one after another, `stride` numbers each, and the order they are gone through in: the first `active` live.
+    pub data: Vec<f32>
+    pub order: Vec<u16>
+    pub active: u64
+    pub room: u64
+    pub stride: u64
+    /// Where each module keeps its own numbers in a particle, 0 when it keeps none.
+    pub places: Vec<u64>
+    pub dice: Vec<ParticleDice>
+    /// How far the emitter has gone since a module that makes particles by distance last made one.
+    pub travel: Vec<f32>
+    pub image_at: u64
+    pub camera_at: u64
+    pub mesh_at: u64
+    pub mesh_turns: bool
+    pub mesh_seed: u32
+    pub counter: u32
+    pub loops: i32
+    pub age: f32
+    pub time: f32
+    pub duration: f32
+    pub durations: Vec<f32>
+    pub delay: f32
+    pub left: f32
+    pub halted: bool
+    pub place: ParticleVec
+    pub old: ParticleVec
+    pub to_stage: ParticleFrame
+    pub to_world: ParticleFrame
+    pub fired: Vec<Vec<bool>>
+    /// What its modules do that is not built yet.
+    pub unplayed: Vec<str>
+}
+
+/// The nearest whole number, the even one of two.
+/// @derived ShooterGame.exe cvtss2si
+@budget(max_heap_allocs: 0)
+pub fn particle_nearest(x: f32) -> i32 { std.f32.round_ties_even(x).to_i32() }
+
+@budget(max_heap_allocs: 0)
+priv fn particle_down(x: f32) -> i32 { particle_nearest(x * 2.0f32 - 0.5f32) >> 1i32 }
+
+@budget(max_heap_allocs: 0)
+priv fn particle_up(x: f32) -> i32 { -(particle_nearest(-0.5f32 - x * 2.0f32) >> 1i32) }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.vec(f: ParticleFlow, at: u64) -> ParticleVec { ParticleVec { x: f.data[at], y: f.data[at + 1u64], z: f.data[at + 2u64] } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.set(mut f: ParticleFlow, at: u64, v: ParticleVec) {
+    f.data[at] = v.x
+    f.data[at + 1u64] = v.y
+    f.data[at + 2u64] = v.z
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.add(mut f: ParticleFlow, at: u64, v: ParticleVec) {
+    f.data[at] = v.x + f.data[at]
+    f.data[at + 1u64] = v.y + f.data[at + 1u64]
+    f.data[at + 2u64] = v.z + f.data[at + 2u64]
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.flags(f: ParticleFlow, p: u64) -> u32 { std.f32.to_bits(f.data[p + PARTICLE_FLAGS]) }
+
+/// Where the particle that is `i`th in order starts.
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.nth(f: ParticleFlow, i: u64) -> u64 { f.order[i].to_u64() * f.stride }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleStage.one(mut s: ParticleStage, v: ParticleValue, t: f32) -> f32 {
+    let seed = s.seed
+    let n = v.one(t, s.params.view_of(), mut seed)
+    s.seed = seed
+    n
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleStage.three(mut s: ParticleStage, v: ParticleValue, t: f32) -> ParticleVec {
+    let seed = s.seed
+    let n = v.three(t, s.params.view_of(), mut seed)
+    s.seed = seed
+    n
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleStage.roll(mut s: ParticleStage) -> f32 {
+    let seed = s.seed
+    let n = particle_roll(mut seed)
+    s.seed = seed
+    n
+}
+
+/// How many numbers of its own a module keeps in each particle.
+/// @derived ShooterGame.exe UParticleModule::RequiredBytes of each class, asked of ARK's own code
+@budget(max_heap_allocs: 0)
+priv fn ParticleModuleKind.keeps(k: ParticleModuleKind) -> u64 {
+    match k {
+        .Acceleration => 3u64
+        .LocationDirect => 3u64
+        .BeamModifier => 8u64
+        .Collision => 8u64
+        .CameraOffset => 2u64
+        .Light => 6u64
+        .LocationBoneSocket => 1u64
+        .LocationSkelVertSurface => 1u64
+        .SubUVMovie => 1u64
+        .Orbit => 18u64
+        .ParameterDynamic => 4u64
+        .TypeDataAnimTrail => 18u64
+        .TypeDataRibbon => 17u64
+        _ => 0u64
+    }
+}
+
+/// Whether the module turns the meshes of its emitter.
+/// @derived ShooterGame.pdb UParticleModule::TouchesMeshRotation
+@budget(max_heap_allocs: 0)
+priv fn ParticleModuleKind.turns_meshes(k: ParticleModuleKind) -> bool {
+    k == ParticleModuleKind.LocationBoneSocket || k == ParticleModuleKind.LocationSkelVertSurface || k == ParticleModuleKind.MeshRotation
+        || k == ParticleModuleKind.MeshRotationRate || k == ParticleModuleKind.MeshRotationRateOverLife
+}
+
+/// Gives a module its dice, from the seeds its file lists or from the one the game named.
+/// @derived ShooterGame.pdb UParticleModule::PrepRandomSeedInstancePayload
+priv fn ParticleModule.dice(m: ParticleModule, mut s: ParticleStage) -> ParticleDice {
+    let count = m.seeds.len()
+    if !m.seeded || count == 0u64 { return ParticleDice { own: false, seed: 0u32 } }
+    if m.seed_from_instance {
+        for p in s.params {
+            if p.kind == PARTICLE_PARAM_NUMBER && p.name == m.seed_name {
+                if !m.seed_is_index { return ParticleDice { own: true, seed: std.i32.cast_unsigned(particle_nearest(p.number * 2.0f32 + 0.5f32) >> 1i32) } }
+                let at = std.num.max(std.num.min(p.number.to_i32(), count.to_i32() - 1i32), 0i32)
+                return ParticleDice { own: true, seed: std.i32.cast_unsigned(m.seeds[at.to_u64()]) }
+            }
+        }
+    }
+    let at = 0u64
+    if m.seed_picked {
+        let c = s.seed_c
+        at = (particle_roll_c(mut c) * 0.000030517578f32 * count.to_f32()).to_u64()
+        s.seed_c = c
+    }
+    ParticleDice { own: true, seed: std.i32.cast_unsigned(m.seeds[at]) }
+}
+
+/// An emitter that does not run.
+pub fn ParticleFlow.none(emitter: u64) -> ParticleFlow {
+    ParticleFlow {
+        runs: false, kind: ParticleFlowKind.Sprite, emitter, level: 0u64, data: [], order: [], active: 0u64, room: 0u64, stride: 0u64, places: [], dice: []
+        travel: [], image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
+        time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, place: PARTICLE_ZERO, old: PARTICLE_ZERO
+        to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], unplayed: []
+    }
+}
+
+/// An emitter of the effect, ready to run. ARK gives every emitter its duration before it lays out what a particle holds.
+/// @derived ShooterGame.pdb UParticleEmitter::CreateInstance, FParticleEmitterInstance::InitParameters, FParticleEmitterInstance::Init
+pub fn ParticleFlow.start(e: ParticleEffect, emitter: u64, mut s: ParticleStage) -> ParticleFlow {
+    let high = e.emitters[emitter].lods[0u64]
+    let kind = ParticleFlowKind.Sprite
+    let unplayed = Vec.new<str>()
+    if high.type_data is .Some(t) {
+        kind = if e.modules[t].kind == ParticleModuleKind.TypeDataMesh { ParticleFlowKind.Mesh } else { ParticleFlowKind.Other }
+        if kind == ParticleFlowKind.Other { unplayed.push(std.text.show(e.modules[t].kind)) }
+    }
+    let f = ParticleFlow.none(emitter)
+    f.runs = true
+    f.kind = kind
+    f.unplayed = move unplayed
+    f.mesh_turns = high.required.alignment == 3u8
+    f.place = s.stand.at
+    f.old = s.stand.at
+    f.set_duration(e, mut s)
+    let size = PARTICLE_OWN
+    for i in 0u64..high.modules.len() {
+        let m = e.modules[high.modules[i]]
+        let keeps = m.kind.keeps()
+        f.places.push(if keeps == 0u64 { 0u64 } else { size })
+        if m.kind == ParticleModuleKind.CameraOffset && f.camera_at == 0u64 { f.camera_at = size }
+        if m.kind.turns_meshes() { f.mesh_turns = true }
+        size += keeps
+        f.travel.push(0.0f32)
+        f.dice.push(m.dice(mut s))
+        // One that waits for events answers them switched off too.
+        if (m.on || m.kind == ParticleModuleKind.EventReceiverSpawn) && !m.kind.played() { f.unplayed.push(std.text.show(m.kind)) }
+    }
+    for lod in e.emitters[emitter].lods {
+        if lod.required.images != 0u8 && f.image_at == 0u64 {
+            f.image_at = size
+            size += 2u64
+        }
+        let none = Vec.new<bool>()
+        for b in e.modules[lod.spawn].bursts { none.push(false) }
+        f.fired.push(move none)
+    }
+    if f.kind == ParticleFlowKind.Mesh {
+        f.mesh_at = size
+        size += 18u64
+    }
+    if f.kind != ParticleFlowKind.Mesh { f.mesh_turns = false }
+    f.stride = (size + 3u64) / 4u64 * 4u64
+    f.turn_with(s, high.required)
+    if e.emitters[emitter].quality_scale > 0.0f32 {
+        let first = e.emitters[emitter].first_count
+        f.widen((if first > 0i32 { std.num.min(first, 100i32) } else if high.peak > 0i32 { std.num.min(high.peak, 100i32) } else { 10i32 }).to_u64())
+    }
+    f
+}
+
+/// Makes room for so many particles.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Resize
+priv fn ParticleFlow.widen(mut f: ParticleFlow, room: u64) {
+    if room <= f.room { return }
+    while f.data.len() < room * f.stride { f.data.push(0.0f32) }
+    while f.order.len() < room { f.order.push(f.order.len().to_u16()) }
+    f.room = room
+}
+
+/// How long it runs before it starts over, and how long it waits first: for every level of detail, since each may roll its own.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::SetupEmitterDuration
+priv fn ParticleFlow.set_duration(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) {
+    f.durations.clear()
+    let c = s.seed_c
+    for lod in e.emitters[f.emitter].lods {
+        let r = lod.required
+        f.delay = s.delay + r.delay
+        if r.delay_rolled { f.delay = (r.delay - r.delay_low) * particle_roll_c(mut c) * 0.00003051851f32 + r.delay_low + s.delay }
+        let long = if r.duration_rolled { (r.duration - r.duration_low) * particle_roll_c(mut c) * 0.00003051851f32 + r.duration_low + f.delay } else { r.duration + f.delay }
+        if f.loops == 1i32 && r.delay_once && r.loops >= 0i32 && r.loops != 1i32 { long -= f.delay }
+        f.durations.push(long)
+    }
+    s.seed_c = c
+    f.duration = f.durations[f.level]
+}
+
+/// Where the emitter stands in the effect, and how what it makes gets into the world.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::UpdateTransforms
+priv fn ParticleFlow.turn_with(mut f: ParticleFlow, s: ParticleStage, r: ParticleRequired) {
+    let own = ParticleFrame.turned(r.turn.x, r.turn.y, r.turn.z, r.origin)
+    let stand = s.stand.frame()
+    f.to_stage = if r.local { own } else { own.then(stand) }
+    f.to_world = if r.local { stand } else { ParticleFrame.same() }
+}
+
+/// One tick of the emitter.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Tick, FParticleMeshEmitterInstance::Tick
+pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    let r = e.emitters[f.emitter].lods[f.level].required
+    if f.kind == ParticleFlowKind.Mesh && f.mesh_turns { f.turn_meshes(e, r, dt) }
+    let first = f.age <= 0.0f32
+    let wait = f.go_on(e, mut s, r, dt)
+    f.end_old()
+    f.start_over(e, dt)
+    f.change(e, mut s, dt)
+    if !f.halted && f.time >= 0.0f32 && (r.loops == 0i32 || f.loops < r.loops || f.age < r.loops.to_f32() * f.duration || first) { f.left = f.make(e, mut s, dt) }
+    if f.active > 0u64 {
+        f.move_on(dt)
+        f.swing(e, dt)
+    }
+    f.change_last(e, mut s, dt)
+    f.time = wait + f.time
+}
+
+/// Moves the emitter's clock, and starts it over when its time is up. Answers how long it still waits.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Tick_EmitterTimeSetup
+priv fn ParticleFlow.go_on(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, dt: f32) -> f32 {
+    f.old = if s.just_started { s.stand.at } else { f.place }
+    f.place = s.stand.at
+    f.turn_with(s, r)
+    f.age = dt + f.age
+    let over = false
+    if r.old_time {
+        f.time = f.age
+        if f.duration > 0.0001f32 {
+            f.time = f.age % f.duration
+            over = f.duration <= f.age - f.loops.to_f32() * f.duration
+        }
+    } else {
+        f.time = dt + f.time
+        over = f.duration > 0.0f32 && f.time >= f.duration
+    }
+    if over {
+        f.loops += 1i32
+        for lod in 0u64..f.fired.len() { for b in 0u64..f.fired[lod].len() { f.fired[lod][b] = false } }
+        if !r.old_time { f.time -= f.duration }
+        if r.duration_each_loop || (r.delay_once && f.loops == 1i32) { f.set_duration(e, mut s) }
+        let lod = e.emitters[f.emitter].lods[f.level]
+        for i in 0u64..lod.modules.len() {
+            let m = e.modules[lod.modules[i]]
+            if m.seeded && m.seed_again { f.dice[i] = m.dice(mut s) }
+        }
+    }
+    let wait = if r.delay_once && f.loops > 0i32 { 0.0f32 } else { f.delay }
+    f.time -= wait
+    wait
+}
+
+/// Lets go of every particle that has lived out its life.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::KillParticles
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.end_old(mut f: ParticleFlow) {
+    let i = f.active
+    while i > 0u64 {
+        i -= 1u64
+        if f.data[f.nth(i) + PARTICLE_AGE] > 1.0f32 {
+            let gone = f.order[i]
+            f.order[i] = f.order[f.active - 1u64]
+            f.order[f.active - 1u64] = gone
+            f.active -= 1u64
+        }
+    }
+}
+
+/// Lets go of the `i`th particle; those after it move up.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::KillParticle
+@budget(max_heap_allocs: 0)
+pub fn ParticleFlow.end(mut f: ParticleFlow, i: u64) {
+    if i >= f.active { return }
+    let gone = f.order[i]
+    for k in i..f.active - 1u64 { f.order[k] = f.order[k + 1u64] }
+    f.order[f.active - 1u64] = gone
+    f.active -= 1u64
+}
+
+/// Every tick starts from what a particle was born with; the modules then change it anew.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::ResetParticleParameters
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.start_over(mut f: ParticleFlow, e: ParticleEffect, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        f.set(p + PARTICLE_VELOCITY, f.vec(p + PARTICLE_VELOCITY_BASE))
+        f.set(p + PARTICLE_SIZE, f.vec(p + PARTICLE_SIZE_BASE))
+        f.data[p + PARTICLE_SPIN] = f.data[p + PARTICLE_SPIN_BASE]
+        for k in 0u64..4u64 { f.data[p + PARTICLE_COLOR + k] = f.data[p + PARTICLE_COLOR_BASE + k] }
+        f.data[p + PARTICLE_AGE] = dt * f.data[p + PARTICLE_ONE_OVER_LIFE] + f.data[p + PARTICLE_AGE]
+        if f.camera_at > 0u64 { f.data[p + f.camera_at + 1u64] = f.data[p + f.camera_at] }
+        for m in lod.orbits {
+            let o = p + f.places[m]
+            f.set(o + 15u64, f.vec(o + 3u64))
+            f.set(o + 3u64, f.vec(o))
+            f.set(o + 12u64, f.vec(o + 9u64))
+        }
+    }
+}
+
+/// Moves and turns every particle.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::UpdateBoundingBox
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.move_on(mut f: ParticleFlow, dt: f32) {
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let flags = f.flags(p)
+        let at = f.vec(p + PARTICLE_PLACE)
+        let turn = f.data[p + PARTICLE_ROTATION]
+        // ARK adds how far the world's origin moved this tick, which is nothing here but does turn a -0 into a 0.
+        f.set(p + PARTICLE_OLD, at.plus(PARTICLE_ZERO))
+        if (flags & PARTICLE_FROZEN) == 0u32 {
+            if (flags & PARTICLE_STAYS) == 0u32 {
+                let v = f.vec(p + PARTICLE_VELOCITY)
+                at = ParticleVec { x: dt * v.x + at.x, y: dt * v.y + at.y, z: dt * v.z + at.z }
+            }
+            if (flags & PARTICLE_UNTURNED) == 0u32 { turn = dt * f.data[p + PARTICLE_SPIN] + turn }
+        }
+        f.set(p + PARTICLE_PLACE, at.plus(PARTICLE_ZERO))
+        f.data[p + PARTICLE_ROTATION] = turn % 6.2831855f32
+    }
+}
+
+/// How many particles are born this tick, by the rate, by the distance gone and by the bursts whose time has come. Answers what
+/// is left over of one for the next tick.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Spawn
+priv fn ParticleFlow.make(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, delta: f32) -> f32 {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let own = e.emitters[f.emitter].quality_scale
+    if own <= 0.0f32 { return f.left }
+    let dt = delta
+    let spawn = e.modules[lod.spawn]
+    let by_rate = true
+    let by_burst = true
+    let rate = 0.0f32
+    let burst = 0i32
+    for i in lod.spawning {
+        let m = e.modules[lod.modules[i]]
+        if !m.on { continue }
+        let (more, go_on) = f.by_distance(m, i, mut s, dt)
+        if !go_on { by_rate = false }
+        rate += std.f32.max(more, 0.0f32)
+        // It makes no bursts of its own, but may keep the emitter's from going off.
+        if m.num[1u64] == 0.0f32 { by_burst = false }
+    }
+    if by_rate {
+        let scale = s.one(spawn.val[1u64], f.time)
+        rate = std.f32.max(rate + s.one(spawn.val[0u64], f.time) * scale, 0.0f32)
+    }
+    if by_burst {
+        for b in 0u64..spawn.bursts.len() {
+            if f.fired[f.level][b] || !(spawn.bursts[b].time <= f.time) { continue }
+            if dt < 0.00001f32 { dt = 0.00001f32 }
+            let n = spawn.bursts[b].count
+            let low = spawn.bursts[b].low
+            if low >= 0i32 { n = (particle_nearest(s.roll() * (n - low).to_f32() * 2.0f32 + 0.5f32) >> 1i32) + low }
+            burst += particle_up(s.one(spawn.val[2u64], f.time) * n.to_f32())
+            f.fired[f.level][b] = true
+        }
+    }
+    let share = 1.0f32
+    for k in s.quality..2i32 { share *= own }
+    rate = std.f32.max(share * rate, 0.0f32)
+    burst = particle_up(burst.to_f32() * share)
+    if !(rate > 0.0f32 || burst > 0i32) { return f.left }
+    let left = rate * dt + f.left
+    let count = particle_down(left)
+    let every = if rate > 0.0f32 { 1.0f32 / rate } else { 0.0f32 }
+    left -= count.to_f32()
+    let since = every * f.left + dt - every
+    let had = f.active.to_i32()
+    if had + count + burst > PARTICLES_MOST {
+        let most = PARTICLES_MOST - had
+        burst = std.num.min(burst, most)
+        count = std.num.min(count, most - burst)
+    }
+    let total = had + count + burst
+    if total >= f.room.to_i32() {
+        f.widen(((std.f32.sqrt(std.f32.sqrt(total.to_f32())) + 1.0f32).to_i32() + total).to_u64())
+    }
+    f.bear(e, mut s, count, since, every)
+    f.bear(e, mut s, burst, since, 0.0f32)
+    left
+}
+
+/// How many particles the way gone since the last tick makes, as a rate, and whether the emitter's own rate still counts.
+/// @derived ShooterGame.pdb UParticleModuleSpawnPerUnit::GetSpawnAmount
+priv fn ParticleFlow.by_distance(mut f: ParticleFlow, m: ParticleModule, i: u64, mut s: ParticleStage, dt: f32) -> (f32, bool) {
+    let each = s.one(m.val[0u64], f.time) / m.num[2u64]
+    let rate = 0.0f32
+    let moves = false
+    if each >= 0.0f32 {
+        let d = f.place.minus(f.old)
+        if m.num[6u64] != 0.0f32 { d.x = d.x * 0.0f32 }
+        if m.num[7u64] != 0.0f32 { d.y = d.y * 0.0f32 }
+        if m.num[8u64] != 0.0f32 { d.z = d.z * 0.0f32 }
+        let far = std.f32.sqrt(d.square())
+        if m.num[4u64] > 0.0f32 && far > m.num[4u64] {
+            f.travel[i] = 0.0f32
+        } else if far > 0.0f32 {
+            moves = m.num[3u64] * m.num[2u64] < far
+            let gone = far + f.travel[i]
+            let count = particle_nearest(gone * each * 2.0f32 - 0.5f32) >> 1i32
+            rate = count.to_f32() * (if dt > 0.0f32 { 1.0f32 / dt } else { 0.0f32 })
+            f.travel[i] = std.f32.max(gone - count.to_f32() * m.num[2u64], 0.0f32)
+        }
+    }
+    (rate, if m.num[5u64] == 0.0f32 { m.num[0u64] != 0.0f32 } else { !moves })
+}
+
+/// Brings `count` particles into the world, the first `since` seconds ago and the others `every` seconds after one another.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::SpawnParticles, FParticleEmitterInstance::PreSpawn
+priv fn ParticleFlow.bear(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, count: i32, since: f32, every: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let part = 1.0f32
+    let step = if count > 0i32 && every > 0.0f32 { 1.0f32 / count.to_f32() } else { 0.0f32 }
+    for n in 0i32..count {
+        let i = f.active
+        f.active += 1u64
+        part -= step
+        let p = f.nth(i)
+        for k in 0u64..f.stride { f.data[p + k] = 0.0f32 }
+        f.set(p + PARTICLE_PLACE, f.to_stage.o)
+        for m in lod.at_spawn { if e.modules[lod.modules[m]].on { f.born(e, e.modules[lod.modules[m]], m, mut s, p, since) } }
+        f.settle(e, mut s, lod.required, p, part, since)
+        if f.data[p + PARTICLE_AGE] > 1.0f32 { f.end(i) }
+    }
+}
+
+/// The last a new particle is given: its place between where the emitter was and is, and the way it has gone since it was born.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::PostSpawn, FParticleMeshEmitterInstance::PostSpawn
+priv fn ParticleFlow.settle(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, r: ParticleRequired, p: u64, part: f32, since: f32) {
+    if !r.local && f.place.minus(f.old).square() > 1.0f32 { f.add(p + PARTICLE_PLACE, f.old.minus(f.place).times(part)) }
+    f.set(p + PARTICLE_OLD, f.vec(p + PARTICLE_PLACE))
+    f.add(p + PARTICLE_PLACE, f.vec(p + PARTICLE_VELOCITY).times(since))
+    f.data[p + PARTICLE_FLAGS] = std.f32.from_bits(f.flags(p) | (f.counter & PARTICLE_COUNTED))
+    f.counter += 1u32
+    if f.kind != ParticleFlowKind.Mesh { return }
+    let at = p + f.mesh_at
+    if r.alignment == 3u8 {
+        let turn = ParticleTurn.between(ParticleVec { x: 1.0f32, y: 0.0f32, z: 0.0f32 }, f.vec(p + PARTICLE_VELOCITY).lengthened()).degrees()
+        f.add(at + 6u64, ParticleVec { x: turn.z, y: turn.x, z: turn.y })
+    }
+    if e.emitters[f.emitter].lods[0u64].type_data is .Some(t) {
+        let seed = f.mesh_seed
+        let range = e.modules[t].val[0u64].three(since, s.params.view_of(), mut seed)
+        f.mesh_seed = seed
+        f.set(at, range)
+        f.add(at + 6u64, range)
+    }
+}
+
+/// Turns the meshes: along their way, or by how they were turned at birth and how fast they spin.
+/// @derived ShooterGame.pdb FParticleMeshEmitterInstance::Tick
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.turn_meshes(mut f: ParticleFlow, e: ParticleEffect, r: ParticleRequired, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    for i in 0u64..f.active {
+        let p = f.nth(i)
+        let at = p + f.mesh_at
+        f.set(at + 12u64, f.vec(at + 15u64))
+        let spun = f.vec(at + 9u64)
+        let first = f.vec(at)
+        let given = f.vec(at + 3u64)
+        if r.alignment == 3u8 || r.alignment == 4u8 {
+            let way = f.vec(p + PARTICLE_VELOCITY)
+            if r.alignment == 4u8 {
+                way = f.vec(p + PARTICLE_PLACE)
+            } else if r.orbit_turns && lod.orbits.len() > 0u64 {
+                let o = p + f.places[lod.orbits[lod.orbits.len() - 1u64]]
+                way = f.vec(p + PARTICLE_PLACE).plus(f.vec(o + 3u64)).minus(f.vec(p + PARTICLE_OLD).plus(f.vec(o + 15u64)))
+            }
+            let turn = ParticleTurn.between(ParticleVec { x: 1.0f32, y: 0.0f32, z: 0.0f32 }, way.lengthened()).degrees()
+            f.set(at + 6u64, first.plus(given).plus(ParticleVec { x: turn.z, y: turn.x, z: turn.y }).plus(spun))
+        } else if (f.flags(p) & PARTICLE_UNTURNED) == 0u32 {
+            f.set(at + 6u64, first.plus(given).plus(spun))
+        }
+        f.set(at + 9u64, f.vec(at + 12u64).times(dt).plus(spun))
+    }
+}
+
+/// Swings every particle round the place it would have been in: the chain of the emitter's orbits, each on top of the last.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::UpdateOrbitData
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.swing(mut f: ParticleFlow, e: ParticleEffect, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    let count = lod.orbits.len()
+    if count == 0u64 { return }
+    let n = f.active
+    while n > 0u64 {
+        n -= 1u64
+        let p = f.nth(n)
+        if (f.flags(p) & PARTICLE_FROZEN) != 0u32 { continue }
+        let away = PARTICLE_ZERO
+        let turn = PARTICLE_ZERO
+        let rate = PARTICLE_ZERO
+        let sum = PARTICLE_ZERO
+        let frame = ParticleFrame.same()
+        // How the last orbit that is on hangs on to the next, and where it keeps its numbers.
+        let linked = false
+        let before = 0u64
+        for i in 0u64..count {
+            let m = e.modules[lod.modules[lod.orbits[i]]]
+            let o = p + f.places[lod.orbits[i]]
+            let here = (f.vec(o + 3u64), f.vec(o + 6u64), f.vec(o + 12u64))
+            if m.num[0u64] == 0.0f32 {
+                if m.on {
+                    away = away.plus(here.0)
+                    turn = turn.plus(here.1)
+                    rate = rate.plus(here.2)
+                }
+            } else if m.num[0u64] == 1.0f32 {
+                if m.on {
+                    away = away.by(here.0)
+                    turn = turn.by(here.1)
+                    rate = rate.by(here.2)
+                }
+            } else {
+                if i > 0u64 && linked {
+                    sum = sum.plus(f.swung(before, away, turn, rate, dt, mut frame))
+                    away = PARTICLE_ZERO
+                    turn = PARTICLE_ZERO
+                    rate = PARTICLE_ZERO
+                }
+                if m.on {
+                    away = here.0
+                    turn = here.1
+                    rate = here.2
+                }
+            }
+            if i == count - 1u64 {
+                sum = sum.plus(f.swung(o, away, turn, rate, dt, mut frame))
+                f.set(o + 3u64, sum)
+            }
+            if m.on {
+                linked = m.num[0u64] == 2.0f32
+                before = o
+            }
+        }
+    }
+}
+
+/// How far one orbit takes a particle, turned by all the orbits before it.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::CalculateOrbitOffset
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.swung(mut f: ParticleFlow, o: u64, away: ParticleVec, from: ParticleVec, rate: ParticleVec, dt: f32, mut frame: ParticleFrame) -> ParticleVec {
+    let turn = rate.times(dt).plus(from)
+    f.set(o + 6u64, turn)
+    if std.f32.abs(turn.x) < 0.0001f32 && std.f32.abs(turn.y) < 0.0001f32 && std.f32.abs(turn.z) < 0.0001f32 { return away }
+    let t = ParticleVec {
+        x: (turn.x * frame.x.x + turn.y * frame.y.x + turn.z * frame.z.x + frame.o.x * 0.0f32) * 360.0f32
+        y: (turn.x * frame.x.y + turn.y * frame.y.y + turn.z * frame.z.y + frame.o.y * 0.0f32) * 360.0f32
+        z: (turn.x * frame.x.z + turn.y * frame.y.z + turn.z * frame.z.z + frame.o.z * 0.0f32) * 360.0f32
+    }
+    frame = frame.then(ParticleFrame.turned(t.y, t.z, t.x, PARTICLE_ZERO))
+    frame.place(away)
+}

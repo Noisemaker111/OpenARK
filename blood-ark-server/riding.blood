@@ -67,7 +67,7 @@ pub fn equip_dino_saddle(
     dino_idx: u64,
     saddle_item_id: ItemNetId,
 ) -> Option<(u16, f32)> {
-    if dino_idx >= gp.len() { return .None }
+    if dino_idx >= gp.is_dead.len() { return .None }
     if gp.is_tamed[dino_idx] == 0u8 || gp.is_dead[dino_idx] != 0u8 || gp.is_baby[dino_idx] != 0u8 {
         return .None
     }
@@ -103,7 +103,7 @@ pub fn unequip_dino_saddle(
     mut gp: ActorGameplay.SoA,
     dino_idx: u64,
 ) -> Option<ItemNetId> {
-    if dino_idx >= gp.len() || gp.rider_actor_idx[dino_idx] >= 0i32 || gp.saddle_item_kind[dino_idx] == ITEM_NONE {
+    if dino_idx >= gp.is_dead.len() || gp.rider_actor_idx[dino_idx] >= 0i32 || gp.saddle_item_kind[dino_idx] == ITEM_NONE {
         return .None
     }
     let id = ItemNetId { item_id1: gp.saddle_item_id1[dino_idx], item_id2: gp.saddle_item_id2[dino_idx] }
@@ -137,7 +137,7 @@ pub fn request_mount_dino(
     rider_idx: u64,
     dino_idx: u64,
 ) -> MountOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n || dino_idx >= n || rider_idx == dino_idx {
         return .Rejected { reason: "invalid actor indices" }
     }
@@ -206,7 +206,7 @@ pub fn request_dismount_dino(
     rider_idx: u64,
     side_dir: i32,
 ) -> MountOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n {
         return .Rejected { reason: "invalid rider" }
     }
@@ -374,11 +374,7 @@ pub fn step_mounted_move(
             exhausted = 1u8
         }
     } else if !charging {
-        // A charge spends stamina on the server tick instead (`step_charges`).
-        stam = stam + STAMINA_REGEN_PER_SEC * 1.4f32 * dt
-        if stam > actors.max_stamina[dino_idx] {
-            stam = actors.max_stamina[dino_idx]
-        }
+        // A charge spends stamina on the server tick instead (`step_charges`), and it comes back in `live_on`.
         if exhausted != 0u8 && stam >= actors.max_stamina[dino_idx] * EXHAUSTED_RECOVERY_FRAC {
             exhausted = 0u8
         }
@@ -621,7 +617,7 @@ pub fn perform_mount_attack(
     attack_kind: u8,
     mults: GameplayMultipliers,
 ) -> MountAttackOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n || dino_idx >= n || gp.rider_actor_idx[dino_idx] != rider_idx.to_i32() {
         return empty_mount_attack(attack_kind, SPECIES_DODO)
     }

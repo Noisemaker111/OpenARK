@@ -14,7 +14,7 @@ fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropV
     let _ = srv.layout_char.set_by_name(mut vals, "PlayerState", .Object { v: srv.peers[q].ps_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsConnected", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsTargeting", .Bool { v: srv.aiming.contains(actor) })
-    if actor < srv.gameplay.len() {
+    if actor < srv.gameplay.is_dead.len() {
         let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor] })
     }
     if srv.seat_of(q) is .Some(k) {
@@ -31,7 +31,7 @@ fn ArkServer.seen_pawn_props(srv: ArkServer, q: u64, actor: u64) -> Vec<RepPropV
 priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: u64) {
     let cid = srv.peers[q].handshake.client_id
     let name = srv.peers[q].handshake.player_name.clone()
-    let team = if actor < srv.gameplay.len() { srv.gameplay.targeting_team[actor] } else { TEAM_PLAYER_BASE + cid }
+    let team = if actor < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor] } else { TEAM_PLAYER_BASE + cid }
     let vals = srv.layout_ps.default_values()
     let _ = srv.layout_ps.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_ps.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
@@ -97,7 +97,7 @@ fn ArkServer.survivor_of(srv: ArkServer, char_guid: NetworkGuid) -> Option<(u64,
     for q in 0..srv.peers.len() {
         if srv.peers[q].handshake.state != .Joined || srv.peers[q].char_guid != char_guid { continue }
         let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
-        if actor >= srv.actors.len() || actor >= srv.gameplay.len() || srv.actors.mode[actor] == MODE_NONE { continue }
+        if actor >= srv.actors.len() || actor >= srv.gameplay.is_dead.len() || srv.actors.mode[actor] == MODE_NONE { continue }
         return .Some((q, actor))
     }
     .None
@@ -118,7 +118,7 @@ pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
     for q in 0..srv.peers.len() {
         if q == pi || srv.peers[q].handshake.state != .Joined || !srv.peers[q].ps_guid.is_valid() { continue }
         let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
-        if actor >= srv.actors.len() || actor >= srv.gameplay.len() || srv.actors.mode[actor] == MODE_NONE { continue }
+        if actor >= srv.actors.len() || actor >= srv.gameplay.is_dead.len() || srv.actors.mode[actor] == MODE_NONE { continue }
         let known = false
         for k in 0..srv.peers[pi].view.players.len() {
             if srv.peers[pi].view.players[k].actor_guid == srv.peers[q].ps_guid { known = true }

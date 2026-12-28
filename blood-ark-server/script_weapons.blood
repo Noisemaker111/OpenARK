@@ -85,7 +85,7 @@ priv fn ArkServer.weapon_facts(srv: ArkServer, ai: u64, slot: u64) -> (Vec<blood
 /// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, SetCurrentWeapon
 fn ArkServer.wield(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     srv.unwield(ai)
-    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let package = srv.wielded_package(ai, slot)
@@ -122,7 +122,7 @@ fn ArkServer.unwield(mut srv: ArkServer, ai: u64) {
 
 /// Which script object is the weapon in `ai`'s hands.
 fn ArkServer.weapon_script(srv: ArkServer, ai: u64) -> Option<u64> {
-    if srv.weapon_scripts.live.is_empty() || ai >= srv.gameplay.len() { return .None }
+    if srv.weapon_scripts.live.is_empty() || ai >= srv.gameplay.is_dead.len() { return .None }
     let holder = srv.script_key(ai)
     for n in 0..srv.weapon_scripts.live.len() { if srv.weapon_scripts.live[n].holder == holder { return .Some(n) } }
     .None

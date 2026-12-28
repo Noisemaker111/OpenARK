@@ -73,11 +73,11 @@ fn ArkServer.goes_in_hand(mut srv: ArkServer, kind: u16) -> bool needs { std.sys
     if srv.held_weapon(kind) is .Some(i) { !srv.held.weapons[i].package.is_empty() } else { false }
 }
 
-/// Class names of the kinds past the catalog, in order.
+/// Class paths of the kinds past the catalog, in order.
 /// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
-pub fn SurvivalItemGuidRegistry.loaded_class_names(reg: SurvivalItemGuidRegistry) -> Vec<str> {
+pub fn SurvivalItemGuidRegistry.loaded_class_paths(reg: SurvivalItemGuidRegistry) -> Vec<str> {
     let out = Vec.with_capacity<str>(reg.loaded.len())
-    for i in 0..reg.loaded.len() { out.push(after_last_dot(reg.loaded[i].class_path)) }
+    for i in 0..reg.loaded.len() { out.push(reg.loaded[i].class_path.clone()) }
     out
 }
 
@@ -150,6 +150,10 @@ pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.
                 srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
                 srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
             }
+        }
+        // What it wears or is loaded with may be of a class no item in the save is.
+        for name in ["ItemSkinTemplate", "ItemCustomClass"] {
+            if ws_find_prop(save, obj, name, 0i32) is .Some(.ObjPath { path }) { let _ = srv.load_item_class(after_last_dot(path)) }
         }
         if read_item_extras(save, obj, mut srv.guid_cache) is .Some(extras) {
             if ws_item_id(save, obj) is .Some(id) { srv.item_guids.extras.insert(id, extras) }

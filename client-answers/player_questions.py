@@ -51,6 +51,8 @@ class SoundCard:
             a.write(self.device + a.layouts.field("FAudioDevice", field)[0], struct.pack("<Qii", rows, channels, channels))
         ears = a.alloc(a.layouts.size("FListener"), "FListener")
         a.write(ears, struct.pack("<12f", 0, 0, 0, 1, *listener, 0, 1, 1, 1, 0))
+        # As `FAudioDevice::Init` makes the first one: nothing is indoors.
+        a.write(ears + a.layouts.field("FListener", "InteriorSettings")[0], struct.pack("<I8f", 0, *[1.0, 0.5] * 4))
         a.write(self.device + a.layouts.field("FAudioDevice", "Listeners")[0], struct.pack("<Qii", ears, 1, 1))
         return self.device
 

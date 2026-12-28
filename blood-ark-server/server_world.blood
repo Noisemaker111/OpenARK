@@ -118,7 +118,7 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
             let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], 50_000.0f32, srv.actors.floor_z[i])
             srv.actors.floor_z[i] = gz
             srv.actors.pz[i] = gz
-            if i < srv.gameplay.len() {
+            if i < srv.gameplay.is_dead.len() {
                 srv.gameplay.home_z[i] = gz
                 srv.gameplay.goal_z[i] = gz
             }
@@ -193,7 +193,7 @@ pub fn ArkServer.load_world_from_save_file(
     }
     srv.world_time_offset = parsed.game_time.to_f64() - srv.tick_count.to_f64() * FIXED_DT_30HZ.to_f64()
     for i in 0..srv.actors.len() {
-        if srv.actors.kind[i] != KIND_PLAYER && i < srv.gameplay.len() && srv.gameplay.is_tamed[i] != 0u8 && i < srv.inventories.len() {
+        if srv.actors.kind[i] != KIND_PLAYER && i < srv.gameplay.is_dead.len() && srv.gameplay.is_tamed[i] != 0u8 && i < srv.inventories.len() {
             srv.refresh_inventory(.Actor { i }, .None)
         }
     }
@@ -210,7 +210,7 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_sleeper_rests(parsed)
     // Those saved dead already left their bodies.
     for i in 0..srv.actors.len() {
-        if srv.actors.kind[i] == KIND_PLAYER && i < srv.gameplay.len() && srv.gameplay.is_dead[i] != 0u8 {
+        if srv.actors.kind[i] == KIND_PLAYER && i < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[i] != 0u8 {
             srv.fallen_sleepers.push(FallenSleeper { actor: i, bag_id: 0u32 })
         }
     }
@@ -222,22 +222,22 @@ pub fn ArkServer.load_world_from_save_file(
     for i in 0..srv.actors.len() {
         if srv.actors.mode[i] == MODE_WALKING {
             let is_dino = srv.actors.kind[i] != KIND_PLAYER
-            let half = if is_dino && i < srv.gameplay.len() {
+            let half = if is_dino && i < srv.gameplay.is_dead.len() {
                 character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
             } else { 0.0f32 }
             // A creature is saved at its capsule centre; walking simulation keeps pz at the floor under it.
             let stood = if is_dino { srv.actors.pz[i] - half - CHARACTER_FLOOR_DIST } else { srv.actors.floor_z[i] }
-            if is_dino && i < srv.gameplay.len() { srv.gameplay.stasis[i] = 1u8 }
+            if is_dino && i < srv.gameplay.is_dead.len() { srv.gameplay.stasis[i] = 1u8 }
             if !srv.collision.extra_tiles.is_empty() {
                 let probe_z = if srv.actors.kind[i] == KIND_FLYER { srv.actors.pz[i] } else { srv.actors.pz[i] + 500.0f32 }
                 let probe_fallback = if srv.actors.kind[i] == KIND_FLYER { -1_000_000.0f32 } else { stood }
                 let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], probe_z, probe_fallback)
                 srv.actors.floor_z[i] = if gz > -900_000.0f32 && !is_dino { gz } else { stood }
                 if is_dino {
-                    let (sub_thresh, land_mode) = if i < srv.gameplay.len() {
+                    let (sub_thresh, land_mode) = if i < srv.gameplay.is_dead.len() {
                         let sp = srv.gameplay.species_id[i].to_u64()
                         if sp < srv.dino_ai.len() {
-                            match srv.dino_ai[sp] { .Some(a) => (a.water_submerged_depth, a.default_land_mode), .None => (0.5f32, MODE_WALKING) }
+                            match srv.dino_ai[sp] { .Some(a) => (a.water_submerged_depth, a.default_land_mode), .None => (0.7f32, MODE_WALKING) }
                         } else { (0.5f32, MODE_WALKING) }
                     } else { (0.5f32, MODE_WALKING) }
                     let water_opt = srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
@@ -249,7 +249,7 @@ pub fn ArkServer.load_world_from_save_file(
                     if water_opt is .Some(wz) { srv.actors.water_z[i] = wz }
                     if submerged {
                         srv.actors.mode[i] = if srv.actors.kind[i] == KIND_FLYER { MODE_FLYING } else { MODE_SWIMMING }
-                    } else if srv.actors.kind[i] == KIND_FLYER && (i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8) && srv.actors.pz[i] > gz + half + 15.0f32 {
+                    } else if srv.actors.kind[i] == KIND_FLYER && (i >= srv.gameplay.is_dead.len() || srv.gameplay.is_tamed[i] == 0u8) && srv.actors.pz[i] > gz + half + 15.0f32 {
                         srv.actors.mode[i] = MODE_FLYING
                     } else {
                         srv.actors.pz[i] = stood
@@ -296,7 +296,7 @@ pub fn ArkServer.checkpoint_world_atomic(
     }
     let game_secs = srv.world_time_secs().to_f32()
     let patch_idx = SavePatchIndex.from_save(base_save)
-    patch_idx.loaded_items = srv.item_guids.loaded_class_names()
+    patch_idx.loaded_items = srv.item_guids.loaded_class_paths()
     let saved_actors = srv.actors_as_saved()
     let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
         mut base_save,

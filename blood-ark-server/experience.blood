@@ -124,7 +124,7 @@ fn ArkServer.peer_playing(srv: ArkServer, ai: u64) -> Option<u64> {
 /// half as well, and tribe mates near a survivor earn half. Returns what `ai` gained.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10)
 pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share: bool, from: XpFrom) -> f32 {
-    if ai >= srv.gameplay.len() || !(amount > 0.0f32) { return 0.0f32 }
+    if ai >= srv.gameplay.is_dead.len() || !(amount > 0.0f32) { return 0.0f32 }
     let player = srv.actors.kind[ai] == KIND_PLAYER
     // A wild creature has no levels to buy (`bAllowLevelUps` comes with taming).
     if !player && srv.gameplay.is_tamed[ai] == 0u8 { return 0.0f32 }
@@ -160,7 +160,7 @@ priv fn ArkServer.share_with_tribe(mut srv: ArkServer, pi: u64, at: u64, amount:
     let team = srv.gameplay.targeting_team[at]
     for q in 0..srv.peers.len() {
         let .Some(mate) = srv.peers[q].player_actor_idx else { continue }
-        if q == pi || mate >= srv.gameplay.len() || srv.gameplay.targeting_team[mate] != team { continue }
+        if q == pi || mate >= srv.gameplay.is_dead.len() || srv.gameplay.targeting_team[mate] != team { continue }
         if srv.gameplay.is_dead[mate] != 0u8 || srv.gameplay.unconscious[mate] != 0u8 { continue }
         let apart = Vec3.new(srv.actors.px[mate] - srv.actors.px[at], srv.actors.py[mate] - srv.actors.py[at], srv.actors.pz[mate] - srv.actors.pz[at])
         if apart.len_sq() > TRIBE_XP_RANGE * TRIBE_XP_RANGE { continue }
@@ -178,7 +178,7 @@ pub const XP_PER_SECOND: f32 = 0.01f32
 pub fn ArkServer.step_survivor_experience(mut srv: ArkServer, dt: f32) {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
         let _ = srv.add_experience(ai, XP_PER_SECOND * dt, false, .Generic)
     }
 }

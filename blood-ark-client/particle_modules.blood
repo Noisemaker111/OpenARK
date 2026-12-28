@@ -1,0 +1,687 @@
+/// What each module of an effect does to a particle: when it is born, on every tick, and once the tick is done.
+namespace blood_ark_client
+
+/// Whether what the module does is built. What it only tells the renderer, or the graphics card's particles, counts as done here.
+@budget(max_heap_allocs: 0)
+pub fn ParticleModuleKind.played(k: ParticleModuleKind) -> bool {
+    k != ParticleModuleKind.Collision && k != ParticleModuleKind.EventReceiverSpawn && k != ParticleModuleKind.LocationBoneSocket && k != ParticleModuleKind.LocationDirect
+        && k != ParticleModuleKind.LocationEmitter && k != ParticleModuleKind.LocationEmitterDirect && k != ParticleModuleKind.LocationSkelVertSurface
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleStage.own_three(mut s: ParticleStage, v: ParticleValue, t: f32, mut d: ParticleDice) -> ParticleVec {
+    if !d.own { return s.three(v, t) }
+    let seed = d.seed
+    let n = v.three(t, s.params.view_of(), mut seed)
+    d.seed = seed
+    n
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleStage.own_one(mut s: ParticleStage, v: ParticleValue, t: f32, mut d: ParticleDice) -> f32 {
+    if !d.own { return s.one(v, t) }
+    let seed = d.seed
+    let n = v.one(t, s.params.view_of(), mut seed)
+    d.seed = seed
+    n
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleStage.own_roll(mut s: ParticleStage, mut d: ParticleDice) -> f32 {
+    if !d.own { return s.roll() }
+    let seed = d.seed
+    let n = particle_roll(mut seed)
+    d.seed = seed
+    n
+}
+
+/// Adds to a particle's speed and to the speed it starts every tick with.
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.push(mut f: ParticleFlow, p: u64, v: ParticleVec) {
+    f.add(p + PARTICLE_VELOCITY, v)
+    f.add(p + PARTICLE_VELOCITY_BASE, v)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.shade(mut f: ParticleFlow, at: u64, c: ParticleVec, a: f32) {
+    f.set(at, c)
+    f.data[at + 3u64] = a
+}
+
+@budget(max_heap_allocs: 0)
+priv fn particle_long(v: ParticleVec) -> f32 { std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) }
+
+/// What a module gives a new particle.
+/// @derived ShooterGame.pdb UParticleModule::Spawn, UParticleModule::SpawnEx of each class
+pub fn ParticleFlow.born(mut f: ParticleFlow, e: ParticleEffect, m: ParticleModule, i: u64, mut s: ParticleStage, p: u64, since: f32) {
+    let d = f.dice[i]
+    let r = e.emitters[f.emitter].lods[f.level].required
+    let t = f.time
+    let age = f.data[p + PARTICLE_AGE]
+    let own = p + f.places[i]
+    let size = s.stand.size
+    match m.kind {
+        .Lifetime => {
+            let life = s.own_one(m.val[0u64], t, mut d)
+            let one = f.data[p + PARTICLE_ONE_OVER_LIFE]
+            one = if one > 0.0f32 { 1.0f32 / (1.0f32 / one + life) } else if life > 0.0f32 { 1.0f32 / life } else { 0.0f32 }
+            f.data[p + PARTICLE_ONE_OVER_LIFE] = one
+            f.data[p + PARTICLE_AGE] = since * one
+        }
+        .Size => {
+            let v = s.own_three(m.val[0u64], t, mut d)
+            f.add(p + PARTICLE_SIZE, v)
+            f.add(p + PARTICLE_SIZE_BASE, v)
+        }
+        .Rotation => { f.data[p + PARTICLE_ROTATION] = s.own_one(m.val[0u64], t, mut d) * 6.2831855f32 + f.data[p + PARTICLE_ROTATION] }
+        .RotationRate => {
+            let v = s.own_one(m.val[0u64], t, mut d) * 6.2831855f32
+            f.data[p + PARTICLE_SPIN_BASE] = v + f.data[p + PARTICLE_SPIN_BASE]
+            f.data[p + PARTICLE_SPIN] = v + f.data[p + PARTICLE_SPIN]
+        }
+        .RotationRateMultiplyLife => { f.data[p + PARTICLE_SPIN] = s.one(m.val[0u64], age) * f.data[p + PARTICLE_SPIN] }
+        .Color => {
+            let c = s.own_three(m.val[0u64], t, mut d)
+            let a = s.own_one(m.val[1u64], t, mut d)
+            f.shade(p + PARTICLE_COLOR, c, a)
+            f.shade(p + PARTICLE_COLOR_BASE, c, a)
+        }
+        .ColorOverLife => {
+            let c = s.three(m.val[0u64], age)
+            let a = s.one(m.val[1u64], age)
+            f.shade(p + PARTICLE_COLOR, c, a)
+            f.shade(p + PARTICLE_COLOR_BASE, c, a)
+        }
+        .ColorScaleOverLife => { f.dim(m, mut s, p) }
+        .SizeMultiplyLife => { f.grow(m, mut s, p) }
+        .SizeScale => { f.set(p + PARTICLE_SIZE, s.three(m.val[0u64], age).by(f.vec(p + PARTICLE_SIZE_BASE))) }
+        .Location => {
+            let many = m.num[0u64]
+            let spread = many != 0.0f32 && many != 1.0f32
+            if spread { spread = (t - t.to_i32().to_f32()) * s.roll() <= m.num[1u64] }
+            let v = PARTICLE_ZERO
+            if spread {
+                let (low, high) = m.val[0u64].ends()
+                let part = (s.roll() * (many - 1.0f32) + 0.5f32).to_i32().to_f32() / (many - 1.0f32)
+                v = high.minus(low).times(part).plus(low)
+            } else {
+                v = s.own_three(m.val[0u64], t, mut d)
+            }
+            f.add(p + PARTICLE_PLACE, f.to_stage.way(v))
+        }
+        .LocationWorldOffset => {
+            let v = s.own_three(m.val[0u64], t, mut d)
+            f.add(p + PARTICLE_PLACE, if r.local { s.stand.frame_sized().back().way(v) } else { v })
+        }
+        .LocationPrimitiveSphere => { f.in_ball(m, mut s, mut d, p) }
+        .LocationPrimitiveCylinder => { f.in_drum(m, mut s, mut d, p) }
+        .LocationPrimitiveTriangle => { f.in_wedge(m, mut s, p) }
+        .Velocity => {
+            let v = s.own_three(m.val[0u64], t, mut d)
+            let out = f.vec(p + PARTICLE_PLACE).minus(f.to_stage.o).way()
+            let scale = if m.num[1u64] != 0.0f32 { size } else { ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+            if m.num[0u64] == 0.0f32 { v = f.to_stage.way(v) } else if r.local { v = f.to_world.back().way(v) }
+            let fast = s.own_one(m.val[1u64], t, mut d)
+            f.push(p, v.by(scale).plus(out.times(fast).by(scale)))
+        }
+        .VelocityCone => { f.in_cone(m, mut s, r, p) }
+        .VelocityInheritParent => {
+            let v = if r.local { s.stand.way_back(s.velocity) } else { s.velocity }
+            f.push(p, v.by(s.three(m.val[0u64], t)))
+        }
+        .VelocityOverLifetime => {
+            if m.num[2u64] != 0.0f32 {
+                let v = s.three(m.val[0u64], age)
+                if m.num[1u64] != 0.0f32 { v = size.by(v) }
+                f.set(p + PARTICLE_VELOCITY, v)
+                f.set(p + PARTICLE_VELOCITY_BASE, v)
+            }
+        }
+        .Acceleration => {
+            let v = s.three(m.val[0u64], t)
+            if m.num[1u64] != 0.0f32 { v = size.by(v) }
+            let world = m.num[0u64] != 0.0f32
+            if r.local && !world { v = f.to_stage.way(v) }
+            f.set(own, v)
+            f.push(p, (if r.local && world { s.stand.way_back(v) } else { v }).times(since))
+        }
+        .AccelerationConstant => { f.push(p, f.steady(m, s, r).times(since)) }
+        .AttractorPoint => {}
+        .CameraOffset => { f.nearer(m, mut s, r, p, own, true) }
+        .Light => {
+            let bright = s.own_one(m.val[1u64], age, mut d)
+            f.set(own, s.own_three(m.val[0u64], age, mut d).times(bright))
+            f.data[own + 3u64] = s.own_one(m.val[2u64], t, mut d)
+            f.data[own + 4u64] = if m.num[0u64] != 0.0f32 { 0.0f32 } else { s.own_one(m.val[3u64], t, mut d) }
+            let lit = if s.own_roll(mut d) < m.num[2u64] { 1u32 } else { 0u32 }
+            f.data[own + 5u64] = std.f32.from_bits(lit | (if m.num[1u64] != 0.0f32 { 0x100u32 } else { 0u32 }))
+        }
+        .MeshRotation => {
+            if f.mesh_at == 0u64 { return }
+            let v = s.own_three(m.val[0u64], t, mut d)
+            if m.num[0u64] != 0.0f32 {
+                let turn = s.stand.turn.degrees()
+                v = v.plus(ParticleVec { x: turn.z, y: turn.x, z: turn.y }.times(0.0027777778f32))
+            }
+            v = v.times(360.0f32)
+            f.set(p + f.mesh_at + 3u64, v)
+            f.add(p + f.mesh_at + 6u64, v)
+        }
+        .MeshRotationRate => {
+            if f.mesh_at == 0u64 { return }
+            let v = s.own_three(m.val[0u64], t, mut d).times(360.0f32)
+            f.add(p + f.mesh_at + 15u64, v)
+            f.add(p + f.mesh_at + 12u64, v)
+        }
+        .MeshRotationRateMultiplyLife => { f.spin_mesh(m, mut s, p) }
+        .MeshRotationRateOverLife => { f.spin_mesh(m, mut s, p) }
+        .Orbit => {
+            if m.num[1u64] != 0.0f32 {
+                let v = s.three(m.val[0u64], if m.num[3u64] != 0.0f32 { t } else { age })
+                f.add(own, v)
+                f.add(own + 3u64, v)
+            }
+            if m.num[4u64] != 0.0f32 { f.add(own + 6u64, s.three(m.val[1u64], if m.num[6u64] != 0.0f32 { t } else { age })) }
+            if m.num[7u64] != 0.0f32 {
+                let v = s.three(m.val[2u64], if m.num[9u64] != 0.0f32 { t } else { age })
+                f.add(own + 9u64, v)
+                f.add(own + 12u64, v)
+            }
+        }
+        .ParameterDynamic => {
+            for k in 0u64..std.num.min(m.dynamics.len(), 4u64) {
+                let v = m.dynamics[k]
+                let by = f.speed_by(v, p)
+                f.data[own + k] = if v.scaled || v.method == 0u8 { s.own_one(v.value, if v.emitter_time { t } else { age }, mut d) * by } else { 1.0f32 * by }
+            }
+        }
+        .SubUV => { if f.pictured(r) { f.data[p + f.image_at] = f.picture(m, mut s, r, p, own, since) } }
+        .SubUVMovie => {
+            if !f.pictured(r) { return }
+            if r.images != 1u8 && r.images != 2u8 {
+                f.data[p + f.image_at] = f.picture(m, mut s, r, p, own, since)
+                return
+            }
+            let last = (r.images_across * r.images_down - 1i32).to_f32()
+            let rate = s.one(m.val[1u64], if m.num[1u64] != 0.0f32 { t } else { age })
+            f.data[own] = 0.0f32
+            if m.num[2u64] >= 2.0f32 {
+                f.data[own] = std.f32.min(m.num[2u64], last)
+            } else if m.num[2u64] == 0.0f32 {
+                f.data[own] = (s.roll() * last).to_i32().to_f32()
+            }
+            f.data[p + f.image_at] = rate * f.data[own]
+        }
+        _ => {}
+    }
+    f.dice[i] = d
+}
+
+/// What every module that is on does on a tick, one after another.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Tick_ModuleUpdate
+pub fn ParticleFlow.change(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    for i in lod.at_update {
+        let m = e.modules[lod.modules[i]]
+        if m.on && m.updates { f.changed(m, i, mut s, lod.required, dt) }
+    }
+}
+
+/// What a module does to the particles there are, the newest first.
+/// @derived ShooterGame.pdb UParticleModule::Update of each class
+priv fn ParticleFlow.changed(mut f: ParticleFlow, m: ParticleModule, i: u64, mut s: ParticleStage, r: ParticleRequired, dt: f32) {
+    // What holds for all particles of the tick is worked out, and rolled, once.
+    let once = PARTICLE_ZERO
+    let twice = PARTICLE_ZERO
+    let reach = 0.0f32
+    let wide = 1.0f32
+    let frame = ParticleFrame.same()
+    let world = m.num.len() > 0u64 && m.num[0u64] != 0.0f32
+    let t = f.time
+    match m.kind {
+        .AccelerationConstant => { once = f.steady(m, s, r).times(dt) }
+        .AttractorPoint => {
+            once = s.three(m.val[0u64], t)
+            reach = s.one(m.val[1u64], t)
+            let size = ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+            if !r.local && m.num[3u64] == 0.0f32 {
+                once = s.stand.place(once)
+                size = s.stand.size
+            }
+            wide = particle_long(size)
+            reach *= wide
+        }
+        .KillBox => {
+            let a = s.three(m.val[0u64], t)
+            let b = s.three(m.val[1u64], t)
+            once = ParticleVec { x: std.f32.min(a.x, b.x), y: std.f32.min(a.y, b.y), z: std.f32.min(a.z, b.z) }
+            twice = ParticleVec { x: std.f32.max(a.x, b.x), y: std.f32.max(a.y, b.y), z: std.f32.max(a.z, b.z) }
+            if !world {
+                once = s.stand.at.plus(once)
+                twice = s.stand.at.plus(twice)
+            }
+        }
+        .KillHeight => {
+            reach = s.one(m.val[0u64], t)
+            if m.num[2u64] != 0.0f32 { reach *= s.stand.size.z }
+            if !world { reach += s.stand.at.z }
+        }
+        .SubUV => { if !f.pictured(r) || (r.images >= 3u8 && r.image_changes == 0i32) { return } }
+        .SubUVMovie => { if !f.pictured(r) || (r.images >= 3u8 && r.image_changes == 0i32) { return } }
+        .CameraOffset => { if world { return } }
+        .VelocityOverLifetime => {
+            once = if m.num[1u64] != 0.0f32 { s.stand.size } else { ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+            if !r.local && !world { frame = s.stand.frame() }
+            if r.local && world { frame = s.stand.frame().back() }
+        }
+        _ => {}
+    }
+    let n = f.active
+    while n > 0u64 {
+        n -= 1u64
+        let p = f.nth(n)
+        if (f.flags(p) & PARTICLE_FROZEN) != 0u32 { continue }
+        let age = f.data[p + PARTICLE_AGE]
+        let own = p + f.places[i]
+        match m.kind {
+            .RotationRateMultiplyLife => { f.data[p + PARTICLE_SPIN] = s.one(m.val[0u64], age) * f.data[p + PARTICLE_SPIN] }
+            .RotationOverLifetime => {
+                let v = s.one(m.val[0u64], age) * 0.017453292f32 * 360.0f32
+                let had = f.data[p + PARTICLE_ROTATION]
+                f.data[p + PARTICLE_ROTATION] = if world { v * had } else { v + had }
+            }
+            .ColorOverLife => {
+                let c = s.three(m.val[0u64], age)
+                f.shade(p + PARTICLE_COLOR, c, s.one(m.val[1u64], age))
+            }
+            .ColorScaleOverLife => { f.dim(m, mut s, p) }
+            .SizeMultiplyLife => { f.grow(m, mut s, p) }
+            .SizeScale => { f.set(p + PARTICLE_SIZE, s.three(m.val[0u64], age).by(f.vec(p + PARTICLE_SIZE_BASE))) }
+            .SizeScaleBySpeed => {
+                let fast = particle_long(f.vec(p + PARTICLE_VELOCITY))
+                let x = std.f32.min(std.f32.max(fast * m.num[0u64], 1.0f32), m.num[2u64])
+                let y = std.f32.min(std.f32.max(m.num[1u64] * fast, 1.0f32), m.num[3u64])
+                f.set(p + PARTICLE_SIZE, ParticleVec { x, y, z: 1.0f32 }.by(f.vec(p + PARTICLE_SIZE_BASE)))
+            }
+            .VelocityOverLifetime => {
+                let v = s.three(m.val[0u64], age)
+                let whole = m.num[2u64] != 0.0f32
+                if !r.local && !world {
+                    v = frame.way(v)
+                } else if r.local && world {
+                    v = if whole { frame.way(v) } else { frame.way(v) }
+                }
+                v = once.by(v)
+                f.set(p + PARTICLE_VELOCITY, if whole { v } else { v.by(f.vec(p + PARTICLE_VELOCITY)) })
+            }
+            .Acceleration => {
+                let v = f.vec(own)
+                f.push(p, (if r.local && world { s.stand.way_back(v) } else { v }).times(dt))
+            }
+            .AccelerationConstant => { f.push(p, once) }
+            .AccelerationDrag => {
+                let drag = -s.one(m.val[0u64], age)
+                f.push(p, f.vec(p + PARTICLE_VELOCITY).times(drag).times(dt))
+            }
+            .AccelerationOverLifetime => {
+                let v = s.three(m.val[0u64], age)
+                f.push(p, (if r.local && world { s.stand.way_back(v) } else { v }).times(dt))
+            }
+            .AttractorPoint => { f.pull(m, mut s, r, p, once, reach, wide, dt) }
+            .AttractorLine => { f.wind(m, mut s, p, dt) }
+            .KillBox => {
+                let v = f.vec(p + PARTICLE_PLACE)
+                if r.local {
+                    v = s.stand.way(v)
+                } else if m.num[2u64] == 0.0f32 && !world {
+                    v = s.stand.way_back(v.minus(s.stand.at)).plus(s.stand.at)
+                }
+                let inside = v.x > once.x && v.x < twice.x && v.y > once.y && v.y < twice.y && v.z > once.z && v.z < twice.z
+                if inside == (m.num[1u64] != 0.0f32) { f.end(n) }
+            }
+            .KillHeight => {
+                let v = f.vec(p + PARTICLE_PLACE)
+                if r.local { v = s.stand.way(v) }
+                if m.num[1u64] != 0.0f32 { if v.z < reach { f.end(n) } } else if reach < v.z { f.end(n) }
+            }
+            .CameraOffset => { f.nearer(m, mut s, r, p, own, false) }
+            .Light => {
+                let bright = s.one(m.val[1u64], age)
+                f.set(own, s.three(m.val[0u64], age).times(bright))
+            }
+            .MeshRotationRateMultiplyLife => { f.spin_mesh(m, mut s, p) }
+            .MeshRotationRateOverLife => { f.spin_mesh(m, mut s, p) }
+            .Orbit => {
+                if m.num[2u64] != 0.0f32 { f.add(own + 3u64, s.three(m.val[0u64], if m.num[3u64] != 0.0f32 { t } else { age })) }
+                if m.num[5u64] != 0.0f32 { f.add(own + 6u64, s.three(m.val[1u64], if m.num[6u64] != 0.0f32 { t } else { age })) }
+                if m.num[8u64] != 0.0f32 { f.add(own + 12u64, s.three(m.val[2u64], if m.num[9u64] != 0.0f32 { t } else { age })) }
+            }
+            .ParameterDynamic => {
+                let which = m.num[0u64].to_u32()
+                for k in 0u64..std.num.min(m.dynamics.len(), 4u64) {
+                    if (which >> k.to_u32() & 1u32) == 0u32 { continue }
+                    let v = m.dynamics[k]
+                    let at = if v.emitter_time { t } else { age }
+                    if m.num[1u64] == 0.0f32 {
+                        f.data[own + k] = s.one(v.value, at)
+                    } else {
+                        let by = f.speed_by(v, p)
+                        f.data[own + k] = if v.scaled || v.method == 0u8 { s.one(v.value, at) * by } else { 1.0f32 * by }
+                    }
+                }
+            }
+            .SubUV => { if age <= 1.0f32 { f.data[p + f.image_at] = f.picture(m, mut s, r, p, own, dt) } }
+            .SubUVMovie => { if age <= 1.0f32 { f.data[p + f.image_at] = f.picture(m, mut s, r, p, own, dt) } }
+            _ => {}
+        }
+    }
+}
+
+/// What modules do once the particles have moved.
+/// @derived ShooterGame.pdb FParticleEmitterInstance::Tick_ModuleFinalUpdate, UParticleModuleSourceMovement::FinalUpdate
+pub fn ParticleFlow.change_last(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    let lod = e.emitters[f.emitter].lods[f.level]
+    for i in lod.at_update {
+        let m = e.modules[lod.modules[i]]
+        if !m.on || !m.finals || m.kind != ParticleModuleKind.SourceMovement { continue }
+        let gone = s.stand.at.minus(s.old)
+        let n = f.active
+        while n > 0u64 {
+            n -= 1u64
+            let p = f.nth(n)
+            let age = f.data[p + PARTICLE_AGE]
+            if (f.flags(p) & PARTICLE_FROZEN) != 0u32 || !(dt * 2.0f32 * f.data[p + PARTICLE_ONE_OVER_LIFE] < age) { continue }
+            f.add(p + PARTICLE_PLACE, s.three(m.val[0u64], age).by(gone))
+        }
+    }
+}
+
+/// The steady pull of `AccelerationConstant`, in the space the particles are in.
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.steady(f: ParticleFlow, m: ParticleModule, s: ParticleStage, r: ParticleRequired) -> ParticleVec {
+    let v = ParticleVec { x: m.num[1u64], y: m.num[2u64], z: m.num[3u64] }
+    if !r.local { return v }
+    if m.num[0u64] != 0.0f32 { s.stand.way_back(v) } else { f.to_stage.way(v) }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleColorScaleOverLife::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.dim(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, p: u64) {
+    let t = if m.num[0u64] != 0.0f32 { f.time } else { f.data[p + PARTICLE_AGE] }
+    let c = s.three(m.val[0u64], t)
+    let a = s.one(m.val[1u64], t)
+    f.shade(p + PARTICLE_COLOR, c.by(f.vec(p + PARTICLE_COLOR)), a * f.data[p + PARTICLE_COLOR + 3u64])
+}
+
+/// @derived ShooterGame.pdb UParticleModuleSizeMultiplyLife::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.grow(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, p: u64) {
+    let v = s.three(m.val[0u64], f.data[p + PARTICLE_AGE])
+    let had = f.vec(p + PARTICLE_SIZE)
+    if m.num[0u64] != 0.0f32 { had.x = v.x * had.x }
+    if m.num[1u64] != 0.0f32 { had.y = v.y * had.y }
+    if m.num[2u64] != 0.0f32 { had.z = v.z * had.z }
+    f.set(p + PARTICLE_SIZE, had)
+}
+
+/// @derived ShooterGame.pdb UParticleModuleMeshRotationRateMultiplyLife::Update, UParticleModuleMeshRotationRateOverLife::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.spin_mesh(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, p: u64) {
+    if f.mesh_at == 0u64 { return }
+    let at = p + f.mesh_at + 12u64
+    let v = s.three(m.val[0u64], f.data[p + PARTICLE_AGE])
+    if m.kind == ParticleModuleKind.MeshRotationRateMultiplyLife {
+        f.set(at, v.by(f.vec(at)))
+        return
+    }
+    v = v.times(360.0f32)
+    f.set(at, if m.num[0u64] != 0.0f32 { v.by(f.vec(at)) } else { v.plus(f.vec(at)) })
+}
+
+/// How much nearer to the eye a particle is drawn than it is.
+/// @derived ShooterGame.pdb UParticleModuleCameraOffset::Spawn, UParticleModuleCameraOffset::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.nearer(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, r: ParticleRequired, p: u64, own: u64, new: bool) {
+    let at = if f.camera_at != 0u64 { p + f.camera_at } else { own }
+    let v = s.one(m.val[0u64], f.data[p + PARTICLE_AGE])
+    let size = s.stand.size
+    if new && !r.local { v *= std.f32.max(std.f32.max(std.f32.abs(size.x), std.f32.abs(size.y)), std.f32.abs(size.z)) }
+    if m.num[1u64] == 1.0f32 {
+        v += f.data[at + 1u64]
+    } else if m.num[1u64] == 2.0f32 {
+        v *= f.data[at + 1u64]
+    } else if new {
+        f.data[at] = v
+    }
+    f.data[at + 1u64] = v
+}
+
+/// The part of a particle's speed that a number handed to its material follows.
+/// @derived ShooterGame.pdb UParticleModuleParameterDynamic::GetParameterValue
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.speed_by(f: ParticleFlow, v: ParticleDynamic, p: u64) -> f32 {
+    if v.method >= 1u8 && v.method <= 3u8 { return f.data[p + PARTICLE_VELOCITY + v.method.to_u64() - 1u64] }
+    if v.method == 4u8 { return particle_long(f.vec(p + PARTICLE_VELOCITY)) }
+    1.0f32
+}
+
+/// Whether the emitter shows one picture of several.
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.pictured(f: ParticleFlow, r: ParticleRequired) -> bool { r.images != 0u8 && f.image_at != 0u64 && f.kind != ParticleFlowKind.Other }
+
+/// Which picture of its sheet a particle shows.
+/// @derived ShooterGame.pdb UParticleModuleSubUV::DetermineImageIndex, UParticleModuleSubUVMovie::DetermineImageIndex
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.picture(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, r: ParticleRequired, p: u64, own: u64, dt: f32) -> f32 {
+    let age = f.data[p + PARTICLE_AGE]
+    if m.kind == ParticleModuleKind.SubUVMovie {
+        let rate = s.one(m.val[1u64], if m.num[1u64] != 0.0f32 { f.time } else { age })
+        f.data[own] = dt + f.data[own]
+        let image = rate * f.data[own]
+        return if r.images == 2u8 { image } else { image.to_i32().to_f32() }
+    }
+    if r.images == 1u8 || r.images == 2u8 {
+        let image = s.one(m.val[0u64], age)
+        return if r.images == 1u8 { image.to_i32().to_f32() } else { image }
+    }
+    if r.images != 3u8 && r.images != 4u8 { return 0.0f32 }
+    let image = f.data[p + f.image_at]
+    let since = f.data[p + f.image_at + 1u64]
+    if r.image_time == 0.0f32 || r.image_time < age - since || since == 0.0f32 {
+        image = (s.roll() * (r.images_down * r.images_across).to_f32()).to_i32().to_f32()
+        f.data[p + f.image_at + 1u64] = age
+    }
+    if r.images == 3u8 { image.to_i32().to_f32() } else { image }
+}
+
+/// A random way, on the sides the module allows.
+/// @derived ShooterGame.pdb UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
+@budget(max_heap_allocs: 0)
+priv fn ParticleModule.somewhere(m: ParticleModule, mut s: ParticleStage, mut d: ParticleDice) -> ParticleVec {
+    let x = m.side(0u64, s.own_roll(mut d))
+    let y = m.side(1u64, s.own_roll(mut d))
+    ParticleVec { x, y, z: m.side(2u64, s.own_roll(mut d)) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleModule.side(m: ParticleModule, axis: u64, roll: f32) -> f32 {
+    let more = m.num[axis] != 0.0f32
+    let less = m.num[axis + 3u64] != 0.0f32
+    if more && less { return roll * 2.0f32 - 1.0f32 }
+    if more { roll } else if less { -roll } else { 0.0f32 }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn particle_within(v: f32, most: f32) -> f32 { if v < -most { -most } else if most <= v { most } else { v } }
+
+/// @derived ShooterGame.pdb UParticleModuleLocationPrimitiveSphere::SpawnEx
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.in_ball(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, mut d: ParticleDice, p: u64) {
+    let middle = s.own_three(m.val[0u64], f.time, mut d)
+    let way = m.somewhere(mut s, mut d)
+    let edge = way.lengthened()
+    if m.num[6u64] != 0.0f32 { way = edge }
+    let wide = s.own_one(m.val[2u64], f.time, mut d)
+    let v = PARTICLE_ZERO
+    if m.num[0u64] != 0.0f32 || m.num[3u64] != 0.0f32 { v.x = particle_within(way.x * wide, std.f32.abs(edge.x) * wide) }
+    if m.num[1u64] != 0.0f32 || m.num[4u64] != 0.0f32 { v.y = particle_within(way.y * wide, std.f32.abs(edge.y) * wide) }
+    if m.num[2u64] != 0.0f32 || m.num[5u64] != 0.0f32 { v.z = particle_within(way.z * wide, std.f32.abs(edge.z) * wide) }
+    v = v.plus(middle)
+    f.add(p + PARTICLE_PLACE, f.to_stage.way(v))
+    if m.num[7u64] != 0.0f32 { f.push(p, f.to_stage.way(v.minus(middle).times(s.own_one(m.val[1u64], f.time, mut d)))) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.axis(v: ParticleVec, k: u8) -> f32 { if k == 0u8 { v.x } else if k == 1u8 { v.y } else { v.z } }
+
+/// The three numbers along two axes and up a third, put in their places.
+@budget(max_heap_allocs: 0)
+priv fn particle_along(up: u8, a: f32, b: f32, h: f32) -> ParticleVec {
+    if up == 0u8 { ParticleVec { x: h, y: a, z: b } } else if up == 1u8 { ParticleVec { x: a, y: h, z: b } } else { ParticleVec { x: a, y: b, z: h } }
+}
+
+/// @derived ShooterGame.pdb UParticleModuleLocationPrimitiveCylinder::SpawnEx
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.in_drum(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, mut d: ParticleDice, p: u64) {
+    let up = m.num[9u64].to_u8()
+    let one = if up == 0u8 { 1u8 } else { 0u8 }
+    let two = if up == 2u8 { 1u8 } else { 2u8 }
+    let middle = s.own_three(m.val[0u64], f.time, mut d)
+    let wide = s.own_one(m.val[2u64], f.time, mut d)
+    let high = s.own_one(m.val[3u64], f.time, mut d) * 0.5f32
+    let way = PARTICLE_ZERO
+    // A way that points out of the round is rolled again, but not for ever.
+    for k in 0u64..51u64 {
+        way = m.somewhere(mut s, mut d)
+        let a = way.axis(one)
+        let b = way.axis(two)
+        if wide * a * wide * a + wide * b * wide * b <= wide * wide { break }
+    }
+    let a = way.axis(one)
+    let b = way.axis(two)
+    let edge_a = 0.0f32
+    let edge_b = 0.0f32
+    let square = b * b + a * a
+    if square > 0.00000001f32 {
+        let by = particle_inverse_root(square)
+        edge_a = a * by
+        edge_b = b * by
+    }
+    let h = high * way.axis(up)
+    // On the wall, unless it is on the lid or the floor.
+    let wall = m.num[6u64] != 0.0f32 && !(std.f32.abs(std.f32.abs(h) - high) < 0.00000001f32)
+    let x = wide * (if wall { edge_a } else { a })
+    let y = wide * (if wall { edge_b } else { b })
+    let off = particle_along(up, particle_within(x, std.f32.abs(edge_a) * wide), particle_within(y, std.f32.abs(edge_b) * wide), particle_within(h, high))
+    let v = off.plus(middle)
+    f.add(p + PARTICLE_PLACE, f.to_stage.way(v))
+    if m.num[7u64] == 0.0f32 { return }
+    let out = v.minus(middle)
+    if m.num[8u64] != 0.0f32 { out = particle_along(up, out.axis(one), out.axis(two), 0.0f32) }
+    f.push(p, f.to_stage.way(out.times(s.own_one(m.val[1u64], f.time, mut d))))
+}
+
+/// @derived ShooterGame.pdb UParticleModuleLocationPrimitiveTriangle::SpawnEx
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.in_wedge(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, p: u64) {
+    let at = s.three(m.val[0u64], f.time)
+    let long = s.one(m.val[1u64], f.time)
+    let angle = s.one(m.val[2u64], f.time)
+    let thick = s.one(m.val[3u64], f.time)
+    let side = std.f32.tan(angle * 0.5f32 * 3.1415927f32 * 0.0055555557f32) * long
+    let a = s.roll()
+    let b = s.roll()
+    let c = s.roll()
+    let depth = s.roll() * thick - thick * 0.5f32
+    let sum = b + a + c
+    let by = 1.0f32 / (if sum > 0.0001f32 { sum } else { 0.0001f32 })
+    a = by * a
+    b = by * b
+    c = by * c
+    let near = long * 0.5f32 + at.x
+    let far = long * -0.5f32 + at.x
+    f.add(p + PARTICLE_PLACE, f.to_stage.way(ParticleVec {
+        x: 0.0f32 + near * a + far * b + far * c
+        y: 0.0f32 + at.y * a + (at.y + side) * b + (-side + at.y) * c
+        z: depth
+    }))
+}
+
+/// @derived ShooterGame.pdb UParticleModuleVelocityCone::SpawnEx
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.in_cone(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, r: ParticleRequired, p: u64) {
+    let scale = if m.num[1u64] != 0.0f32 { s.stand.size } else { ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 } }
+    let wide = s.one(m.val[0u64], f.time)
+    let fast = s.one(m.val[1u64], f.time)
+    // ARK turns both angles into whole numbers of its own, and then takes those for degrees.
+    let round = (s.roll() * 6.2831855f32 * 10430.0f32).to_i32().to_f32()
+    let tip = (wide * 0.017453292f32 * 10430.0f32).to_i32().to_f32()
+    let v = ParticleFrame.turned(tip, round, 0.0f32, PARTICLE_ZERO).z
+    let to = ParticleVec { x: m.num[2u64], y: m.num[3u64], z: m.num[4u64] }
+    to = if to.x == 0.0f32 && to.y == 0.0f32 && to.z == 0.0f32 { ParticleVec { x: 0.0f32, y: 0.0f32, z: 1.0f32 } } else { to.way() }
+    let a = PARTICLE_ZERO
+    let b = PARTICLE_ZERO
+    if to.x == 0.0f32 && to.y == 0.0f32 && std.f32.abs(to.z) == 1.0f32 {
+        b = to.cross(ParticleVec { x: 1.0f32, y: 0.0f32, z: 0.0f32 })
+        a = b.cross(to)
+    } else {
+        a = ParticleVec { x: 0.0f32, y: 0.0f32, z: 1.0f32 }.cross(to)
+        b = to.cross(a)
+    }
+    let way = to.times(v.z).plus(PARTICLE_ZERO).plus(b.way().times(v.y)).plus(a.way().times(v.x))
+    let world = m.num[0u64] != 0.0f32
+    if !r.local && !world { way = s.stand.way(way) } else if r.local && world { way = s.stand.way_back(way) }
+    f.push(p, way.times(fast).by(scale))
+}
+
+/// Pulls a particle to a point, or away from it.
+/// @derived ShooterGame.pdb UParticleModuleAttractorPoint::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.pull(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, r: ParticleRequired, p: u64, to: ParticleVec, reach: f32, wide: f32, dt: f32) {
+    let v = to.minus(f.vec(p + PARTICLE_PLACE))
+    let far = std.f32.sqrt(v.square())
+    if !(far <= reach) { return }
+    let hard = 0.0f32
+    if m.num[0u64] == 0.0f32 {
+        hard = s.one(m.val[2u64], f.time)
+    } else if reach != 0.0f32 {
+        hard = s.one(m.val[2u64], (reach - far) / reach)
+    }
+    if !r.local && m.num[3u64] == 0.0f32 { hard *= wide }
+    v = v.lengthened()
+    if hard < 0.0f32 {
+        v = ParticleVec { x: -v.x, y: -v.y, z: -v.z }
+        hard = -hard
+    }
+    v = ParticleVec { x: m.held(0u64, v.x), y: m.held(1u64, v.y), z: m.held(2u64, v.z) }.times(hard).times(dt)
+    f.add(p + PARTICLE_VELOCITY, v)
+    if m.num[1u64] != 0.0f32 { f.add(p + PARTICLE_VELOCITY_BASE, v) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleModule.held(m: ParticleModule, axis: u64, v: f32) -> f32 {
+    let low = if m.num[axis + 7u64] != 0.0f32 { -1.0f32 } else { 0.0f32 }
+    let high = if m.num[axis + 4u64] != 0.0f32 { 1.0f32 } else { 0.0f32 }
+    if v < low { low } else if high <= v { high } else { v }
+}
+
+/// Winds a particle round a line.
+/// @derived ShooterGame.pdb UParticleModuleAttractorLine::Update
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.wind(mut f: ParticleFlow, m: ParticleModule, mut s: ParticleStage, p: u64, dt: f32) {
+    let from = ParticleVec { x: m.num[0u64], y: m.num[1u64], z: m.num[2u64] }
+    let line = ParticleVec { x: m.num[3u64], y: m.num[4u64], z: m.num[5u64] }.minus(from)
+    let at = f.vec(p + PARTICLE_PLACE).minus(s.stand.at)
+    let along = (at.y - from.y) * line.y + (at.x - from.x) * line.x + (at.z - from.z) * line.z
+    let near = line.times(along).times(1.0f32 / line.square())
+    let part = if line.x != 0.0f32 { (near.x - from.x) / line.x } else { 0.0f32 }
+    if part == 0.0f32 && line.y != 0.0f32 { part = (near.y - from.y) / line.y }
+    if part == 0.0f32 && line.z != 0.0f32 { part = (near.z - from.z) / line.z }
+    if part < 0.0f32 || part > 1.0f32 { return }
+    let reach = s.one(m.val[0u64], part)
+    let off = at.minus(near)
+    let far = std.f32.sqrt(off.square())
+    if !(reach > 0.0f32 && far <= reach) { return }
+    let hard = s.one(m.val[1u64], (reach - far) / reach)
+    f.add(p + PARTICLE_VELOCITY, off.cross(line).times(hard).times(dt))
+}

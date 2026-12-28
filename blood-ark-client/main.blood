@@ -1382,7 +1382,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
 
     // Upload each real LandscapeComponent tile into its own frustum-cullable GPU mesh slot
     for ti in 0..vista.tile_batches.len() {
-        if slot >= 64u32 { break }
         let tb = vista.tile_batches[ti]
         if !upload_slot(slot, tb.mesh) { continue }
         gpu_land_upload_vbo(gpu_passes.land, slot, tb.mesh.vertex_bytes.view_of()); let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
@@ -1448,9 +1447,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         }
     }
 
-    let max_prop_slots = WORLD_SLOTS
     for ui in 0..umap_rels.len() {
-        if slot >= max_prop_slots { break }
         let up = std.path.join(dirs.seekfree_root, umap_rels[ui])
         if !umap_fs_exists(up) { continue }
         // High preset (`[FoliageQuality@2]`, `[ViewDistanceQuality@2]`): stream full dense foliage, ground clutter, rocks, and distant cliffs
@@ -1458,7 +1455,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let props_res = try load_seekfree_umap_instanced_props_validated(
             up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu,
             terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 4500u64, terrain,
-            detail_view_share(cfg.ue_fov_deg, cfg.width.to_f32(), cfg.height.to_f32()),
         )
         if props_res is .Ok(wp) {
             sublevels_loaded += 1u64
@@ -1469,7 +1465,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             for ci in 0..wp.colliders.len() {
                 all_colliders.push(wp.colliders[ci])
             }
-            let sent = upload_prop_batches(slot, max_prop_slots, wp.batches.view_of(), cliff_diff_fallback, cliff_norm_fallback)
+            let sent = upload_prop_batches(slot, wp.batches.view_of(), cliff_diff_fallback, cliff_norm_fallback)
             slot = sent.next_slot
             total_verts += sent.verts
             total_tris += sent.tris
@@ -1478,7 +1474,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
     }
 
     let clutter = upload_island_ground_clutter(
-        slot, max_prop_slots, dirs, cfg.center_ue_x, cfg.center_ue_y, terrain, cfg.max_tex,
+        slot, dirs, cfg.center_ue_x, cfg.center_ue_y, terrain, cfg.max_tex,
     ) catch {
         Ue4Error { detail } => {
             write_line("error: ground clutter: $detail")

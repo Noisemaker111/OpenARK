@@ -56,7 +56,7 @@ fn SpoilBook.lightens(book: SpoilBook, list: Vec<SpoilMultiplier>, kind: u16) ->
 fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f32 {
     let list = match at {
         .Actor { i } => {
-            let species = if i < srv.gameplay.len() { srv.gameplay.species_id[i].to_u64() } else { srv.loads.carriers.len() }
+            let species = if i < srv.gameplay.is_dead.len() { srv.gameplay.species_id[i].to_u64() } else { srv.loads.carriers.len() }
             if species < srv.loads.carriers.len() { srv.loads.carriers[species].clone() } else { Vec.new<SpoilMultiplier>() }
         }
         .Structure { i } => {
@@ -79,6 +79,6 @@ fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f
 /// Weighs what `ai` carries again, after it changed.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60)
 fn ArkServer.weigh(mut srv: ArkServer, ai: u64) {
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
     srv.gameplay.weight[ai] = srv.load_of(.Actor { i: ai }, srv.inventories[ai])
 }

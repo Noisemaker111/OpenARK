@@ -14,7 +14,7 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
             let .Some(to) = srv.inventory_ref(inv_guid) else { return true }
             let .Some(moved) = srv.transfer_item(pi, .Actor { i: ai }, to, item_id, q, -1i32) else { return true }
             srv.finish_transfer(pi, .None)
-            if to is .Actor { i: dst_ai } && dst_ai < srv.gameplay.len() {
+            if to is .Actor { i: dst_ai } && dst_ai < srv.gameplay.is_dead.len() {
                 srv.note_dino_deposit(ai, dst_ai)
                 if also_equip && is_saddle_item(moved.kind) && srv.gameplay.is_tamed[dst_ai] != 0u8 && srv.gameplay.targeting_team[dst_ai] == srv.gameplay.targeting_team[ai] {
                     srv.saddle_dino(dst_ai, moved.dst_id)
@@ -108,7 +108,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if srv.use_water_container(pi, ai, req_inv, item_id) { return }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
-            if target_ai >= srv.inventories.len() || target_ai >= srv.gameplay.len() { return }
+            if target_ai >= srv.inventories.len() || target_ai >= srv.gameplay.is_dead.len() { return }
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
@@ -141,7 +141,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-        if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
+        if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
         let is_alt = rpc.function_name == "ServerStartWeaponAltFire"
         // If mounted on a tamed dino, route fire/alt-fire to mount primary/secondary attack & harvest!
         if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
@@ -158,7 +158,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_request_place_structure_args(rpc.args) is .Some(pargs) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-            if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
+            if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
             // Resolve structure kind from the inventory item being placed (or StructureIndex if cheat)
             let inv_item_opt = srv.inventories[ai].find_by_id(pargs.place_using_item_id)
             let skind: u16 = if inv_item_opt is .Some(slot) {
@@ -222,10 +222,11 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         if parse_server_multi_use_args(rpc.args) is .Some((for_obj, use_idx)) {
             srv.log_net("[net-use] pi=$pi target=${for_obj.val} use_index=$use_idx structure=${srv.structures.find_by_guid(for_obj).is_some()}")
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-            let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+            if !srv.may_use(pi, ai) { return }
+            let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-            if srv.tribe_pick(pi, for_obj, use_idx) || srv.script_multi_use(pi, ai, for_obj, use_idx) { return }
-            if srv.pick_up_ground_item(pi, ai, for_obj, use_idx) || srv.tap_multi_use(ai, for_obj, use_idx) || srv.start_itself_multi_use(ai, for_obj, use_idx) || srv.device_multi_use(pi, ai, for_obj, use_idx) || srv.seat_multi_use(pi, ai, for_obj, use_idx) || srv.lock_multi_use(ai, for_obj, use_idx) || srv.ladder_multi_use(pi, ai, for_obj, use_idx) { return }
+            if srv.tribe_pick(pi, for_obj, use_idx) || srv.script_multi_use(pi, ai, for_obj, use_idx) { srv.note_use(pi); return }
+            if srv.pick_up_ground_item(pi, ai, for_obj, use_idx) || srv.tap_multi_use(ai, for_obj, use_idx) || srv.start_itself_multi_use(ai, for_obj, use_idx) || srv.device_multi_use(pi, ai, for_obj, use_idx) || srv.seat_multi_use(pi, ai, for_obj, use_idx) || srv.lock_multi_use(ai, for_obj, use_idx) || srv.ladder_multi_use(pi, ai, for_obj, use_idx) { srv.note_use(pi); return }
             if use_idx == MULTI_USE_TOGGLE_CONTAINER {
                 let si = srv.structures.find_by_guid(for_obj) ?? (srv.structures.find_storage_by_inv_guid(for_obj) ?? srv.structures.structures.len())
                 if si < srv.structures.structures.len() && is_structure_friendly(srv.structures.structures[si], team, steam_id) {
@@ -236,6 +237,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                             let distance = Vec3.new(srv.actors.px[ai] - st.x, srv.actors.py[ai] - st.y, srv.actors.pz[ai] - st.z)
                             if distance.len_sq() > spec.activation_distance * spec.activation_distance { return }
                         }
+                        srv.note_use(pi)
                         let underwater = srv.container_underwater(si, spec)
                         srv.refresh_inventory(.Structure { i: si }, .Some(pi))
                         let was = srv.structures.structures[si].processor.active
@@ -249,7 +251,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 }
             }
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
-            if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+            if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+                srv.note_use(pi)
                 if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                     let char_guid = srv.peers[pi].char_guid
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
@@ -257,8 +260,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 return
             }
             if srv.find_dino_actor_by_guid(pi, for_obj) is .Some(di) {
-                if srv.take_dino_pick(pi, di, for_obj, use_idx) { return }
-                if ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
+                if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
+                if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
+                    srv.note_use(pi)
                     if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                         let char_guid = srv.peers[pi].char_guid
                         let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
@@ -266,6 +270,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     return
                 }
                 if srv.ride_picked(ai, di, use_idx) {
+                    srv.note_use(pi)
                     srv.total_mounts += 1u64
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(for_obj, ViewTargetTransitionParams.instant()))
                 }
@@ -275,6 +280,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // stock plays `ActivateInventoryAnimation` on the survivor and answers `ClientDoMultiUse`.
             if srv.inventory_access(ai, for_obj) is .Some(allowed) {
                 if allowed && use_idx == MULTI_USE_ACCESS_INVENTORY {
+                    srv.note_use(pi)
                     srv.play_open_inventory(pi)
                     let args = Vec.with_capacity<RepPropValue>(2u64)
                     args.push(.Object { v: for_obj })
@@ -285,8 +291,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             }
             // 2. Landed SupplyCrate inventory access!
             if srv.world_events.find_crate_by_actor_guid(for_obj) is .Some(ci) {
-                let p_lvl = if ai < srv.gameplay.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
+                let p_lvl = if ai < srv.gameplay.is_dead.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
                 if srv.world_events.can_access_crate(ci, p_lvl) {
+                    srv.note_use(pi)
                     let ig = srv.world_events.crates[ci].inv_guid
                     let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                     let cnt = srv.world_events.crates[ci].inventory.items.len()
@@ -303,21 +310,25 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 let known = srv.structures.find_by_guid(for_obj).is_some()
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
                 // Stock answers every pick on an object once the object has dealt with it.
-                if known { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }]) }
+                if known { srv.note_use(pi); let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }]) }
                 return
             }
             if srv.structures.find_by_guid(for_obj) is .Some(si) {
                 if srv.pick_structure_option(pi, ai, si, use_idx) {
+                    srv.note_use(pi)
                     let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }])
                     return
                 }
+                if srv.structure_multi_use(pi, ai, si, use_idx) { return }
                 if !srv.rank_allows_structure(pi, si, srv.structures.structures[si].inv_guid.is_valid()) { return }
             }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {
+                srv.note_use(pi)
                 return
             }
             if srv.structures.find_by_guid(for_obj) is .Some(si) {
                 if srv.structures.structures[si].inv_guid.is_valid() && srv.may_open_structure(si, ai) {
+                    srv.note_use(pi)
                     srv.play_open_inventory(pi)
                     let args = Vec.with_capacity<RepPropValue>(2u64)
                     args.push(.Object { v: for_obj })
@@ -327,6 +338,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 }
             }
             if srv.structures.find_death_bag_by_actor_guid(for_obj) is .Some(bi) {
+                srv.note_use(pi)
                 let ig = srv.structures.death_bags[bi].inv_guid
                 let _ = srv.send_pc_rpc(pi, "ClientStartReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                 let cnt = srv.structures.death_bags[bi].inventory.items.len()
@@ -383,7 +395,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         }
         if parse_tek_net_exec_rpc(rpc.args) is .Some(tek_cmd) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-            let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+            let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
             match tek_cmd {
                 .Toggle { struct_guid, enable } => {
@@ -449,7 +461,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.peers[pi].player_actor_idx is .Some(ai) {
                 if !srv.may_respawn(pi) || !srv.wakes_in_bed(pi, ai, spawn_point_id) { return }
                 let respawn_pt: Option<(Vec3, f32)> = if spawn_point_id > 0i32 {
-                    let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
+                    let team = if ai < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[ai] } else { 0i32 }
                     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
                     match srv.structures.request_bed_respawn(spawn_point_id, team, steam_id, srv.world_time_secs()) {
                         .Allowed { loc, yaw, .. } => {

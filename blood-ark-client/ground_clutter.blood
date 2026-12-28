@@ -600,7 +600,7 @@ priv fn emit_clutter_batches(
             roughness: mm.roughness,
             specular: mm.specular,
             pigment_contrib: mm.pigment_contrib,
-            cut_m: std.f32.MAX,
+            detail: detail_always(),
             min_x: bucket.min_x, min_y: bucket.min_y, min_z: bucket.min_z,
             max_x: bucket.max_x, max_y: bucket.max_y, max_z: bucket.max_z,
         })
@@ -723,11 +723,10 @@ pub struct UploadedProps {
     pub instances: u64
 }
 
-/// Uploads instanced prop batches into GPU mesh slots from `first_slot`, stopping at `max_slots`.
+/// Uploads instanced prop batches into GPU mesh slots from `first_slot` on.
 /// @derived UInstancedStaticMeshComponent::CreateSceneProxy (ShooterGame.pdb)
 pub fn upload_prop_batches(
     first_slot: u32,
-    max_slots: u32,
     batches: [InstancedPropBatch],
     cliff_diff: Option<DecodedRawTexture>,
     cliff_norm: Option<DecodedRawTexture>,
@@ -736,13 +735,13 @@ pub fn upload_prop_batches(
     let verts = 0u64
     let tris = 0u64
     let instances = 0u64
+    let groups = DetailGroups.new()
     for bi in 0..batches.len() {
-        if slot >= max_slots { break }
         let b = batches[bi]
         if !upload_slot(slot, b.gpu_mesh) { continue }
         let _ = ArkWgpuHost.upload_instances_mat4x3(slot, b.instance_mat4x3_bytes.view_of(), b.instance_count)
         let _ = ArkWgpuHost.set_slot_bounds(slot, b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z)
-        let _ = ArkWgpuHost.set_slot_cut(slot, b.cut_m)
+        let _ = ArkWgpuHost.set_slot_detail(slot, groups.at(b.detail, slot))
         if b.diffuse_tex is .Some(dt) {
             let _ = upload_raw_texture_to_slot(slot, false, dt)
         } else if cliff_diff is .Some(cd) {
@@ -769,7 +768,6 @@ pub fn upload_prop_batches(
 /// @derived UGroundClutterComponent::CreateSceneProxy (ShooterGame.pdb)
 pub fn upload_island_ground_clutter(
     first_slot: u32,
-    max_slots: u32,
     dirs: ArkGameDirs,
     x: f32,
     y: f32,
@@ -785,5 +783,5 @@ pub fn upload_island_ground_clutter(
         dirs.content_root, x, y, ground_z, terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z,
         terrain.world_scale, max_tex,
     )?
-    upload_prop_batches(first_slot, max_slots, batches.view_of(), .None, .None)
+    upload_prop_batches(first_slot, batches.view_of(), .None, .None)
 }

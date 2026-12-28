@@ -338,7 +338,7 @@ pub fn run_survival_loop_e2e(
     // Keep aggressive wild dinos outside the immediate beach starter zone so the survivor isn't
     // spawn-killed (which now drops a grounded DeathBag and empties player inventory!).
     for di in 1..srv.actors.len() {
-        if srv.actors.kind[di] != KIND_PLAYER && di < srv.gameplay.len() && srv.gameplay.temperament[di] == TEMPER_AGGRESSIVE {
+        if srv.actors.kind[di] != KIND_PLAYER && di < srv.gameplay.is_dead.len() && srv.gameplay.temperament[di] == TEMPER_AGGRESSIVE {
             let dx = srv.actors.px[di] - 240.0f32
             let dy = srv.actors.py[di]
             if dx * dx + dy * dy < 3000.0f32 * 3000.0f32 {

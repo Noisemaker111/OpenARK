@@ -1,0 +1,35 @@
+/// Every creature ARK has, from the list of everything its server does.
+namespace blood_ark_server
+
+@tag("game-files")
+test "every creature of ARK is loaded from its own files, but for the parents that have no status of their own" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Every creature", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.load_cooked_content("")
+        let roots = srv.dino_registry.roots.clone()
+        let listed = std.sys.Fs.read_text("ark-server-list/content.tsv") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        if listed.is_empty() { listed = std.sys.Fs.read_text("../ark-server-list/content.tsv") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" } }
+        let rows = listed.lines()
+        let (asked, loaded, bare, absent) = (0u64, 0u64, 0u64, 0u64)
+        let left = Vec.new<str>()
+        for i in 0..rows.len() {
+            let c = rows[i].split("\t")
+            if c.len() < 6u64 || c[0] != "creature" || c[3] != "ARK" || !c[4].is_empty() { continue }
+            asked += 1u64
+            if srv.ensure_dino_species(class_name_of(c[1])) is .Some(id) {
+                loaded += 1u64
+                let r = srv.dino_rules[id.to_u64()]
+                assert r is .Some(rules) && !rules.status_component.is_empty()
+                let st = srv.species_stats.get_stats(id)
+                assert std.f32.is_finite(st.max_health) && st.max_health >= 0.0f32
+                continue
+            }
+            // A machine with only a part of ARK's files (`tools/ark-test-files.txt`) asks about that part.
+            if resolve_game_uasset_path(roots, c[1]) is .None { absent += 1u64; continue }
+            if status_chain(roots, c[1]).is_empty() { bare += 1u64 } else { left.push(c[1].clone()) }
+        }
+        std.sys.Stdio.eprintln("${loaded} of $asked creatures loaded, $bare parents without a status, $absent not on this machine")
+        for i in 0..left.len() { std.sys.Stdio.eprintln("not loaded: ${left[i]}") }
+        assert left.is_empty() && loaded > 0u64 && bare < 20u64
+    }
+}
