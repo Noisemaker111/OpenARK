@@ -367,6 +367,15 @@ fn items_match(a: &StoredItem, b: &StoredItem) -> bool {
         && (a.durability - b.durability).abs() < 0.05
 }
 
+/// Unix time `ready` as `NextAllowedMatingTime` on a world whose clock says `world_now`: 0, ready, once
+/// it has passed.
+pub fn mating_time(ready_unix_s: u64, now_unix_s: u64, world_now: f64) -> f64 {
+    match ready_unix_s.saturating_sub(now_unix_s) {
+        0 => 0.0,
+        left => world_now + left as f64,
+    }
+}
+
 /// Applies passive progress to a snapshot and updates its mating timer against wall-clock `now`.
 pub fn prepare_for_summon(dino: &mut DinoSnapshot, now_unix_s: u64, rules: &RulesSettings) {
     let elapsed = now_unix_s.saturating_sub(dino.captured_unix_s) as f32;
@@ -511,6 +520,8 @@ mod tests {
             max_stats: [7850.0, 3480.0, 2000.0, 500.0, 4000.0, 0.0, 0.0, 2910.0, 5.12, 1.0, 0.0, 0.0],
             color_ids: [1, 2, 3, 0, 5, 6],
             mating_ready_unix_s: 1_700_005_000,
+            tamed_unix_s: 0,
+            uploaded_from: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
             behavior: DinoBehavior { aggression_level: 2, ignore_whistles: true, ..DinoBehavior::default() },
