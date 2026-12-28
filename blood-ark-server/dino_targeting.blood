@@ -43,6 +43,8 @@ pub const TRAIT_IGNORES_LIVE_UNRIDDEN: u8 = 16u8
 /// @derived ShooterGameServer.pdb APrimalDinoAIController bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
 pub const TRAIT_ONLY_PLAYERS: u8 = 32u8
 pub const TRAIT_ONLY_PLAYERS_OR_TAMED: u8 = 64u8
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBigDino
+pub const TRAIT_BIG: u8 = 128u8
 
 /// What stands in for whoever has no Blueprint read, a survivor among them: wanted by nearness alone.
 /// @derived ShooterGameServer.pdb APrimalCharacter BaseTargetingDesirability
@@ -55,6 +57,7 @@ const LOGGED_OUT_DESIRABILITY: f32 = 0.2f32
 
 /// @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0)
 const LYING_RANGE_LOSS: f32 = 0.4f32
+const CROUCHED_RANGE_LOSS: f32 = 0.2f32
 const LEAST_SEEN_RANGE: f32 = 105.0f32
 
 /// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
@@ -74,22 +77,29 @@ fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: Targe
     desire * beyond * (if player { hunter.player_multiplier } else { 1.0f32 })
 }
 
-/// Whether a creature that looks `range` far notices someone `away` from it, who can be seen from `seen` of that. A wild
-/// creature is noticed only within `wild_part` of that, and one that walks not more than `above` over it or `below` under it.
-/// ARK looks in a box and not a ball, and notices a survivor who crouches or lies down later:
-/// `bash tools/stock-answers.sh FindTarget` lists where ours differs.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) RangeTargetWildDinosMultiplier, WildAboveDeltaZTargetingRange, WildBelowDeltaZTargetingRange
+/// Whether a creature that looks `range` far each way, a box and not a ball, notices someone `away` from it. Whoever can
+/// only be seen from `seen` of the range must be that near in a straight line. A wild creature (`wild_prey`) must be within
+/// `wild_part` of the range, and a wild walker that is not big passes over anyone more than `above` over it or `below`
+/// under it. `bash tools/stock-answers.sh FindTarget` compares it with ARK's.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) NaturalTargetingRange, RangeTargetWildDinosMultiplier, WildAboveDeltaZTargetingRange, WildBelowDeltaZTargetingRange, APrimalDinoCharacter bIsBigDino
 @budget(max_heap_allocs: 0)
-fn notices(range: f32, seen: f32, wild_part: f32, above: f32, below: f32, is_wild: bool, walks: bool, away: Vec3) -> bool {
+fn notices(range: f32, seen: f32, wild_part: f32, above: f32, below: f32, wild_prey: bool, wild_walker: bool, away: Vec3) -> bool {
+    if std.f32.abs(away.x) > range || std.f32.abs(away.y) > range || std.f32.abs(away.z) > range { return false }
     let d2 = away.x * away.x + away.y * away.y + away.z * away.z
-    if d2 >= range * range { return false }
     if seen < 1.0f32 {
         let near = std.f32.max(range * seen, LEAST_SEEN_RANGE)
         if d2 > near * near { return false }
     }
-    if !is_wild { return true }
+    if wild_walker && (away.z > above || 0.0f32 - away.z > below) { return false }
     let reach = range * wild_part
-    d2 <= reach * reach && !(walks && (away.z > above || 0.0f32 - away.z > below))
+    !wild_prey || d2 <= reach * reach
+}
+
+/// How much of a creature's range a survivor can be seen from: lying asleep or prone less than crouched.
+/// @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0)
+@budget(max_heap_allocs: 0)
+fn seen_part(lying: bool, posture: u8) -> f32 {
+    if lying || posture == POSTURE_PRONE { 1.0f32 - LYING_RANGE_LOSS } else if posture == POSTURE_CROUCHED { 1.0f32 - CROUCHED_RANGE_LOSS } else { 1.0f32 }
 }
 
 /// What `j` is worth to others before distance counts.
@@ -134,9 +144,9 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     let dz = actors.pz[j] - actors.pz[i]
     let player = actors.kind[j] == KIND_PLAYER
     let is_wild = !player && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked
-    // Someone lying asleep or out cold is only seen from nearer.
-    let seen = if player && gp.unconscious[j] != 0u8 { 1.0f32 - LYING_RANGE_LOSS } else { 1.0f32 }
-    if !notices(gp.aggro_range[i], seen, gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, actors.mode[j] == MODE_WALKING, Vec3.new(dx, dy, dz)) { return -1.0f32 }
+    let seen = if player { seen_part(gp.unconscious[j] != 0u8, gp.posture[j]) } else { 1.0f32 }
+    let wild_walker = gp.is_tamed[i] == 0u8 && actors.mode[i] == MODE_WALKING && (gp.ai[i].traits.marks & TRAIT_BIG) == 0u8
+    if !notices(gp.aggro_range[i], seen, gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, wild_walker, Vec3.new(dx, dy, dz)) { return -1.0f32 }
     let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
     target_desire(true, std.f32.sqrt(dx * dx + dy * dy + dz * dz), hunter, traits_of(actors, gp, j), player, gp.is_tamed[j] != 0u8)
 }
@@ -195,7 +205,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
     if decides && seeks_prey(gp, i) && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
         if is_boss_species(gp.species_id[i]) || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
-            let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
+            let range = gp.aggro_range[i]
             let best_desire = 0.0f32
             let (my_x, my_y) = (actors.px[i], actors.py[i])
             // Only the awake can be prey, and nearly the whole map sleeps.
@@ -204,9 +214,9 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                 let j = if all_rows { k } else { lists.awake_at[k].to_u64() }
                 // Most of the rest are out of reach, so that is asked first.
                 let near_x = actors.px[j] - my_x
-                if near_x * near_x >= best_d2 { continue }
+                if std.f32.abs(near_x) > range { continue }
                 let near_y = actors.py[j] - my_y
-                if near_x * near_x + near_y * near_y >= best_d2 { continue }
+                if std.f32.abs(near_y) > range { continue }
                 let desire = prey_desire(actors, gp, i, j)
                 if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
                     best_desire = desire
