@@ -594,7 +594,26 @@ pub fn call_actor_thunk(
             .Some(.Bool(false))
         }
         "isinputkeydown" => .Some(.Bool(false))
-        "getmovementbase" | "getphysicsvolume" => .Some(.Object(.None))
+        "getmovementbase" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb USceneComponent::GetPhysicsVolume, UWorld::DefaultPhysicsVolume: the one it is in, and
+        // otherwise the one that is everywhere
+        "getphysicsvolume" => {
+            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
+            if host.held(id, "PhysicsVolume").as_object() is .Some(of) { return .Some(.Some(.Object(.Some(of)))) }
+            let world = host.singleton_world
+            if host.held(world, "DefaultPhysicsVolume").as_object() is .Some(of) { return .Some(.Some(.Object(.Some(of)))) }
+            let of = host.memory.spawn_object("DefaultPhysicsVolume", "DefaultPhysicsVolume")
+            host.keep(world, "DefaultPhysicsVolume", .Object(.Some(of)))
+            .Some(.Object(.Some(of)))
+        }
+        // @derived ShooterGameServer.pdb UStaticMeshComponent::SetStaticMesh: whether that is another one than it had
+        "setstaticmesh" => {
+            let .Some(id) = target else { return .Some(.Some(.Bool(false))) }
+            let to = arg_at(args, 0)
+            if host.held(id, "StaticMesh").as_object() == to.as_object() { return .Some(.Some(.Bool(false))) }
+            host.keep(id, "StaticMesh", to.clone())
+            .Some(.Bool(true))
+        }
         "setmovementmode" => {
             if target is .Some(id) {
                 let m = arg_at(args, 0).as_u8()
@@ -746,7 +765,7 @@ pub fn call_actor_thunk(
             if target is .Some(id) { host.set_material(id, arg_at(args, 0).as_i32(), arg_at(args, 1).as_object()) }
             .None
         }
-        "setstaticmesh" | "setskeletalmesh" | "setmasterposecomponent"
+        "setskeletalmesh" | "setmasterposecomponent"
         | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
         | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
         | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"

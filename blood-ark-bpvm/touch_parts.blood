@@ -158,13 +158,13 @@ fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
         if pkg_class_of(pkg, pkg.exports[i]) != "SCS_Node" { continue }
         let node = placed_props(pkg, data, i)?
         let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
-        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: told_of(pkg, data, made)? })
+        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: said_of_part(pkg, data, made)? })
     }
     out
 }
 
 /// What a file says of one of its things, but for what names another object of it: that is that file's own business.
-priv fn told_of(pkg: ParsedPkg, data: [u8], at: u64) -> Vec<PropertyEntry> fails { LoaderError } {
+priv fn said_of_part(pkg: ParsedPkg, data: [u8], at: u64) -> Vec<PropertyEntry> fails { LoaderError } {
     let all = placed_props(pkg, data, at)?
     let set = Vec.new<PropertyEntry>()
     for k in 0..all.len() { if all[k].val is .Object(_) { continue }; set.push(all[k].clone()) }
@@ -180,7 +180,7 @@ fn added_parts(data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
     let .Array(listed) = value_of(placed_props(pkg, data, class)?, "ComponentTemplates") else { return out }
     for i in 0..listed.len() {
         let .Some(at) = object_at(listed[i]) else { continue }
-        out.push(MadePart { name: pkg_name(pkg, pkg.exports[at].object_name), class: pkg_class_of(pkg, pkg.exports[at]), set: told_of(pkg, data, at)? })
+        out.push(MadePart { name: pkg_name(pkg, pkg.exports[at].object_name), class: pkg_class_of(pkg, pkg.exports[at]), set: said_of_part(pkg, data, at)? })
     }
     out
 }

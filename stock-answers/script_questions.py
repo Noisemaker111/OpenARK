@@ -837,10 +837,22 @@ class Asker:
         root = a.get(at, kind, "RootComponent")
         if not root or not self.t.filled(root + a.layouts.field("USceneComponent", "ComponentToWorld")[0], 48):
             return
-        a.set(root, "USceneComponent", "ComponentToWorld", struct.pack("<12f", 0, 0, 0.5 ** 0.5, 0.5 ** 0.5, *place, 0, 1, 1, 1, 0))
+        given = a.alloc(32, note="which way it looks")
+        a.write(given, struct.pack("<3f", 0, 90, 0))
+        a.call("FRotator::Quaternion", given, given + 16)
+        a.set(root, "USceneComponent", "ComponentToWorld", a.read(given + 16, 16) + struct.pack("<8f", *place, 0, 1, 1, 1, 0))
         a.set(root, "USceneComponent", "RelativeLocation", struct.pack("<3f", *place))
         a.set(root, "USceneComponent", "RelativeRotation", struct.pack("<3f", 0, 90, 0))
         self.standing.append((name, *place))
+        # And what hangs on it is where that puts it, as it is once an actor is in the world.
+        for _, part in self.parts.get(at, ()):
+            of = a.class_names.get(a.u64(part + 0x10)) if self.t.filled(part, 24) else None
+            native = of if of and of[0] != "/" else self.b.native_class(self.w.cooked.native(of)) if of else ""
+            if native and "USceneComponent" in self.b.native_chain(native) and self.t.filled(part + a.layouts.field("USceneComponent", "AttachParent")[0], 8) and a.get(part, "USceneComponent", "AttachParent"):
+                try:
+                    a.call("USceneComponent::UpdateComponentToWorld", part, 0)
+                except FAULTS:
+                    continue
 
     def tell_state(self, name, at, kind, package=""):
         a = self.a
@@ -861,6 +873,8 @@ class Asker:
             text = self.t.field(at, f)
             if text not in (QUIET, "0", "F", "f00000000", "@;", "[]", "nNone;", "s;", "d0000000000000000"):
                 self.say("set", name, field, text)
+        if name == "self" and self.t.filled(at + a.layouts.field("UObject", "Outer")[0], 8) and (inside := a.get(at, "UObject", "Outer")) in self.t.names:
+            self.say("set", name, "Outer", self.t.thing(inside))
         for p in self.w.cooked.chain(package) if package else ():
             for offset, field, *_ in self.b.lay_out(p)[1]:
                 prop = self.b.things[f"{self.b.class_path(p)}.{field}"]

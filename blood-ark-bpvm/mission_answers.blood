@@ -74,7 +74,8 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         }
         // @derived ShooterGameServer.pdb AShooterGameState::SetNextEnvironmentIndex
         "setnextenvironmentindex" => { host.keep(id, "NextEnvironmentIndex", .Int(first.as_i32())); .None }
-        "getworld" => .Some(.Object(if host.lists_nobody { .None } else { .Some(host.singleton_world) }))
+        // @derived ShooterGameServer.pdb UMissionModuleBase::GetWorld: the world of what it is a part of
+        "getworld" => .Some(.Object(if host.lists_nobody && host.held(id, "Outer").as_object().is_none() { .None } else { .Some(host.singleton_world) }))
         _ => return .None
     }
     .Some(answer)

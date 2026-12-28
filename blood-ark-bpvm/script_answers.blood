@@ -685,7 +685,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "makes" => k.load_files(c[1].split("|"))
             "stands" => if k.cast.ids.lookup(c[1]) is .Some(id) {
                 let at = Vec3.new(place_of(c[2]), place_of(c[3]), place_of(c[4]))
-                k.places.insert(id.id, Transform { rotation: Quat.new(0.0f32, 0.0f32, 0.70710677f32, 0.70710677f32), translation: at, scale3d: Vec3.one() })
+                k.places.insert(id.id, Transform { rotation: rotator_to_quat(Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 }), translation: at, scale3d: Vec3.one() })
             }
             "set" => {
                 if k.cast.ids.lookup(c[1]) is .Some(id) {

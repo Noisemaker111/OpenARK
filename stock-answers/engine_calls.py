@@ -479,6 +479,8 @@ def _asset(m):
     def found(a):
         at = a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
         a.set(at, "UObject", "ObjectFlags", 0)
+        if m[1] != "UBlueprint" and (table := a.table_of(m[1])):
+            a.write(at, struct.pack("<Q", BASE + table))
         return at
     return found
 
@@ -610,6 +612,7 @@ def install(a):
     # The server was started, with none of the switches that ARK's own makers have.
     a.set_global("FCommandLine::bIsInitialized", b"\1")
     a.set_global("FCommandLine::CmdLine", bytes(2))
+    a.set_global("GNoTreebuilding", b"\0")
 
     def depends(a):
         """A material somebody cooked was there first: it is made from nothing a script makes."""
