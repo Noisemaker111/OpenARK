@@ -43,7 +43,7 @@ fn ArkServer.kill_experience(srv: ArkServer, victim: u64) -> f32 {
     if slot >= srv.kill_worth.len() { return 0.0f32 }
     let level = srv.gameplay.base_level[victim] + srv.gameplay.extra_level[victim].to_i32()
     let levels_over_one = if level > 1i32 { (level - 1i32).to_f32() } else { 0.0f32 }
-    srv.kill_worth[slot].base * (1.0f32 + 0.1f32 * levels_over_one)
+    srv.kill_worth[slot].base * (1.0f32 + srv.growth_rules(victim).worth_per_level * levels_over_one)
 }
 
 /// Settles every death since the last tick that somebody caused: whoever struck the last blow, survivor

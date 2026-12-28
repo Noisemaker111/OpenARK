@@ -958,11 +958,11 @@ pub fn step_ai_and_status_tick(
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
         gp.health_was[i] = actors.health[i]
-        // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
+        // Conscious tamed dinos accumulate passive XP (its class's `ExperienceAutomaticConsciousIncreaseSpeed`,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
         if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && gp.is_baby[i] == 0u8 && !played.is_empty() {
-            gp.xp[i] = gp.xp[i] + XP_PER_SECOND * 4.0f32 * mults.xp_mult * status_dt
+            gp.xp[i] = gp.xp[i] + gp.tame[i].xp_by_second * 4.0f32 * mults.xp_mult * status_dt
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
