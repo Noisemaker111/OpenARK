@@ -290,11 +290,3 @@ priv fn ArkServer.log_structure_end(mut srv: ArkServer, si: u64, by: Option<u64>
         srv.add_tribe_log(theirs, "<RichColor Color=\"1, 0.75, 0.3, 1\">$who destroyed their '$name ($owner)')!</>")
     }
 }
-
-/// @derived ShooterGameServer.pdb AShooterCharacter::GetDescriptiveName PlayerName " - Lvl ", APrimalDinoCharacter::GetDescriptiveName
-fn ArkServer.name_in_logs(mut srv: ArkServer, i: u64) -> str needs { std.sys.Fs } {
-    let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_i32()
-    if srv.actors.kind[i] == KIND_PLAYER { return "${srv.metadata[i].player_name} - Lvl $level" }
-    let species = srv.species_name(srv.metadata[i].class_name.clone())
-    if srv.metadata[i].tamed_name.is_empty() { "$species - Lvl $level" } else { "${srv.metadata[i].tamed_name} - Lvl $level ($species)" }
-}

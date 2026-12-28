@@ -227,12 +227,6 @@ priv fn bool_bytes(v: bool) -> Vec<RepPropValue> {
     out
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName the tame's own name first
-priv fn ArkServer.tame_log_name(srv: ArkServer, di: u64) -> str {
-    if di >= srv.metadata.len() { return "" }
-    if srv.metadata[di].tamed_name.is_empty() { srv.metadata[di].class_name.clone() } else { srv.metadata[di].tamed_name.clone() }
-}
-
 /// Unclaiming by admins only, and rank groups that prevent it.
 /// @derived ShooterGameServer.pdb FTribeGovernment::TribeGovern_DinoUnclaimAdminOnly, FTribeRankGroup::bPreventUnclaiming
 fn ArkServer.may_unclaim(srv: ArkServer, pi: u64) -> bool {
@@ -251,7 +245,7 @@ fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
     if !srv.may_unclaim(pi) { return }
     if srv.my_tribe(pi) is .Some((tid, _)) && srv.peers[pi].player_actor_idx is .Some(me) && me < srv.metadata.len() {
         let who = srv.metadata[me].player_name.clone()
-        let dino = srv.tame_log_name(di)
+        let dino = srv.name_in_logs(di)
         srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$who unclaimed '$dino'!</>")
     }
     srv.gameplay.targeting_team[di] = UNCLAIMED_TEAM
@@ -280,7 +274,7 @@ fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     srv.metadata[di].tribe_name = tribe.clone()
     srv.tell_tame_tribe(di)
     if srv.my_tribe(pi) is .Some((tid, _)) {
-        let dino = srv.tame_log_name(di)
+        let dino = srv.name_in_logs(di)
         srv.add_tribe_log(tid, "<RichColor Color=\"1, 0, 1, 1\">$who claimed '$dino'!</>")
     }
 }

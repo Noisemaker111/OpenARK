@@ -7,16 +7,31 @@ pub struct KillWorth {
     pub base: f32
     /// Nobody is told who killed it.
     pub quiet: bool
+    /// Its owners are not told it died.
+    pub unannounced: bool
+    /// It is `destroyed`, not `killed`.
+    pub vehicle: bool
+    /// Half a side of the box in which everyone is told a boss fell, 0 for a creature that is none.
+    pub boss_range: f32
+    /// What the kind is called.
+    pub called: str
 }
 
-/// @derived cooked APrimalCharacter::KillXPBase (the constructor's 2.0 where unlisted), APrimalDinoCharacter::bNoKillXP
+/// @derived cooked APrimalCharacter::KillXPBase (the constructor's 2.0 where unlisted), APrimalDinoCharacter::bNoKillXP, bSuppressDeathNotification, bIsVehicle, bDisplayKilledNotification, DeathGiveItemRange, APrimalCharacter::DescriptiveName
 pub fn ArkServer.load_kill_worth(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
-    push_class_chain(roots, package, mut body)
+    push_class_chain(roots, package.clone(), mut body)
     let base = if chain_bool(body, "bNoKillXP", false) { 0.0f32 } else { chain_f32(body, "KillXPBase", 0i32, 2.0f32) }
     let slot = species.to_u64()
-    while srv.kill_worth.len() <= slot { srv.kill_worth.push(KillWorth { base: 0.0f32, quiet: false }) }
-    srv.kill_worth[slot] = KillWorth { base, quiet: chain_bool(body, "bSuppressPlayerKillNotification", false) }
+    while srv.kill_worth.len() <= slot { srv.kill_worth.push(KillWorth { base: 0.0f32, quiet: false, unannounced: false, vehicle: false, boss_range: 0.0f32, called: "" }) }
+    srv.kill_worth[slot] = KillWorth {
+        base,
+        quiet: chain_bool(body, "bSuppressPlayerKillNotification", false),
+        unannounced: chain_bool(body, "bSuppressDeathNotification", false),
+        vehicle: chain_bool(body, "bIsVehicle", false),
+        boss_range: if chain_bool(body, "bDisplayKilledNotification", false) { chain_f32(body, "DeathGiveItemRange", 0i32, 21000.0f32) } else { 0.0f32 },
+        called: match read_cooked_class_value(roots, package, "DescriptiveName") { .Some(.Str { v }) => v.to_string_lossy(), _ => "" },
+    }
 }
 
 /// What `victim`'s death is worth before the earner's own multipliers. A survivor's is worth none
@@ -45,6 +60,7 @@ pub fn ArkServer.settle_kills(mut srv: ArkServer) {
         if srv.gameplay.kill_settled[i] != 0u8 { continue }
         srv.gameplay.kill_settled[i] = 1u8
         srv.show_dying(i)
+        srv.tell_death(i)
         if srv.gameplay.killed_by[i] < 0i32 { continue }
         let by = srv.gameplay.killed_by[i].to_u64()
         if by >= srv.gameplay.len() || by == i { continue }

@@ -88,22 +88,10 @@ fn ArkServer.reset_tribe_requests(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.tribes.shown_names.insert(id, srv.pawn_tribe_name(ai))
 }
 
-/// Calls `name` with a survivor's name and a tribe's on player `pi`'s own state.
+/// Tells player `pi` that a survivor joined or left a tribe.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::NotifyPlayerJoinedTribe (0x0136f9e0), NotifyPlayerLeftTribe (0x0136fb40)
 priv fn ArkServer.notify_tribe_change(mut srv: ArkServer, pi: u64, name: str, survivor: str, tribe: str) {
-    if !srv.peers[pi].ps_channel.opened { return }
-    let ch = srv.peers[pi].ps_channel.ch_index
-    let guid = srv.peers[pi].ps_guid
-    let args = [RepPropValue.Str { v: survivor.clone() }, .Str { v: tribe.clone() }].to_vec()
-    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
-        .Some(build_actor_rpc_bunch(
-            ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, name, args,
-            mut srv.peers[pi].package_map, srv.guid_cache,
-        )?)
-    } catch { NetError { .. } => .None }
-    if built is .Some((b, ex)) {
-        let _ = srv.queue_peer_bunch(pi, move b, ex)
-    }
+    let _ = srv.send_ps_rpc(pi, name, [RepPropValue.Str { v: survivor.clone() }, .Str { v: tribe.clone() }].to_vec())
 }
 
 /// Founds a tribe for survivor `pi`.
