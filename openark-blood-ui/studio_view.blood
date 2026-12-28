@@ -10,8 +10,6 @@ pub fn render_studio_screenshot_1080p(out_path: str) -> u8
     if !sh.is_open() { return 2u8 }
     defer sh.close()
 
-    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
-    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
     let client_tool = detect_blood_ark_client()
     let server_tool = detect_blood_ark_server()

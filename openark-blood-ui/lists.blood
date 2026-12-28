@@ -1,0 +1,110 @@
+namespace openark_ui
+
+// The two long lists, servers and mods: what is in them, in what order, and which rows show.
+
+/// Rows that fit between the bars above and below the server list.
+pub fn AppState.servers_per_page(s: AppState) -> u64 { rows_that_fit(s.viewport_h - 154.0, SERVER_ROW_H + 2.0) }
+
+pub fn AppState.mods_per_page(s: AppState) -> u64 {
+    rows_that_fit(s.viewport_h - (if s.mod_tab == .SelectedServer { 110.0 } else { 154.0 }), MOD_ROW_H + 2.0)
+}
+
+priv fn rows_that_fit(room: f32, row_h: f32) -> u64 {
+    if room < row_h * 3.0 { 3u64 } else { (room / row_h).to_u64() }
+}
+
+priv fn order_of(before: bool) -> std.Ordering { if before { .Less } else { .Greater } }
+
+/// The servers the filters leave, favorites first, then by the chosen order.
+pub fn AppState.filtered_sorted_server_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.servers.len() { if s.server_matches(i) { out.push(i) } }
+    out.sort_by(|a: u64, b: u64| if a == b { .Equal } else { order_of(server_comes_before(s, a, b)) })
+    out
+}
+
+/// What the Play page lists: the player's own servers, or the best public ones on a first run.
+pub fn AppState.play_rail_indices(s: AppState) -> Vec<u64> {
+    let mine = s.personal_server_indices()
+    if !mine.is_empty() { return mine }
+    let out: Vec<u64> = []
+    for i in 0..s.servers.len() { out.push(i) }
+    out.sort_by(|a: u64, b: u64| if a == b { .Equal } else { order_of(recommended_comes_before(s.servers[a], a, s.servers[b], b)) })
+    out
+}
+
+pub fn AppState.favorite_indices(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.servers.len() { if s.is_favorite(i) { out.push(i) } }
+    out
+}
+
+/// The server the Play button joins: the one picked, else the player's own first one.
+pub fn AppState.play_server(s: AppState) -> Option<u64> {
+    if s.selected_server < s.servers.len() && (s.user_selected_server || s.is_personal_server(s.selected_server)) { return .Some(s.selected_server) }
+    let mine = s.personal_server_indices()
+    if mine.is_empty() { .None } else { .Some(mine[0]) }
+}
+
+/// The mods of the current tab, filtered and sorted.
+pub fn AppState.browser_rows(s: AppState) -> Vec<WorkshopMod> {
+    match s.mod_tab {
+        .Workshop => filter_sort_mods(s.workshop.rows, s.steam.installed_mods, s.workshop.filter, s.workshop.sort, "")
+        .Installed => {
+            let mine = local_workshop_rows(s.steam.installed_mods, s.workshop.known)
+            filter_sort_mods(mine, s.steam.installed_mods, s.workshop.filter, s.workshop.sort, s.workshop.query)
+        }
+        // In the server's own load order, what is still missing first.
+        .SelectedServer => {
+            let out: Vec<WorkshopMod> = []
+            let Some(i) = s.play_server() else { return out }
+            for here in [false, true] {
+                for id in s.servers[i].mod_ids {
+                    if (mod_status(s.steam.installed_mods, id) != .NotInstalled) == here { out.push(s.workshop_item(id)) }
+                }
+            }
+            out
+        }
+    }
+}
+
+pub fn AppState.clamped_mod_top(s: AppState, total: u64) -> u64 {
+    let shown = s.mods_per_page()
+    std.num.min<u64>(s.mod_top, if total > shown { total - shown } else { 0u64 })
+}
+
+/// Ids of the rows (or the open item) the Mods page is showing.
+pub fn AppState.visible_mod_ids(s: AppState) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    if s.page != .Mods { return ids }
+    if s.workshop.detail is .Some(id) {
+        ids.push(id)
+        return ids
+    }
+    let rows = s.browser_rows()
+    let top = s.clamped_mod_top(rows.len())
+    for i in top..std.num.min<u64>(rows.len(), top + s.mods_per_page()) { ids.push(rows[i].id) }
+    ids
+}
+
+pub fn scroll_mods(mut s: AppState, down: bool, rows: u64) {
+    if s.workshop.detail.is_some() { return }
+    let total = s.browser_rows().len()
+    let top = s.clamped_mod_top(total)
+    s.mod_top = if down { top + rows } else if top > rows { top - rows } else { 0u64 }
+    s.mod_top = s.clamped_mod_top(total)
+    if s.mod_tab == .Workshop && s.mod_top + s.mods_per_page() * 2u64 >= total { s.workshop.load_more() }
+}
+
+pub fn move_mod_list(mut s: AppState, key: ListKey) {
+    let page = s.mods_per_page()
+    let all = s.browser_rows().len()
+    match key {
+        .Up | .Left => scroll_mods(mut s, false, 1u64)
+        .Down | .Right => scroll_mods(mut s, true, 1u64)
+        .PageUp => scroll_mods(mut s, false, page)
+        .PageDown => scroll_mods(mut s, true, page)
+        .Home => scroll_mods(mut s, false, all)
+        .End => scroll_mods(mut s, true, all)
+    }
+}

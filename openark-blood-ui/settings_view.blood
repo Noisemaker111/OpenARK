@@ -1,236 +1,141 @@
 namespace openark_ui
 
-pub fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
-    let wide = s.viewport_w >= 1500.0
-    let pad = v.style(ui.Style { pad: ui.Insets.xy(if wide { 48.0 } else { 28.0 }, if wide { 32.0 } else { 24.0 }) })
-    let div_st = v.style(ui.Style { bg: .Some(c_line()) })
-    let left_col_w: f32 = if wide { 720.0 } else { 510.0 }
-    let col_gap: f32 = if wide { 56.0 } else { 40.0 }
-    let path_lim: u64 = if wide { 84u64 } else { 56u64 }
+// Settings: ARK on this PC, what OpenARK fixes in the game, the app itself, and the way out.
 
-    v.row("settings_page", ui.Box { w: .Fill, h: .Fill, gap: col_gap, style: pad }) { mut v =>
-        // Left column: IN GAME (persisted to %LOCALAPPDATA%\OpenARK\config.json)
-        v.col("in_game", ui.Box { w: .Fixed(left_col_w), h: .Fill, gap: 0.0 }) { mut v =>
-            v.text("h", "IN GAME", st_display(mut v, if wide { 24.0 } else { 20.0 }, c_ink()))
-            v.spacer("sp", .Fixed(1.0), .Fixed(10.0))
-            v.rect("top_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+priv fn section(mut v: ui.View<Msg>, key: str, title: str, rows: |mut ui.View<Msg>| -> ()) {
+    let card = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 8.0, clip_children: true })
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+        v.text("h", title, st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+        v.col("card", ui.Box { w: .Fill, h: .Hug, style: card }) { mut v => rows(mut v) }
+    }
+}
 
-            for i in 0..9u64 {
-                let spec = SETTINGS[i]
-                let on = s.toggles[i]
-                let row_st = v.style(ui.Style {
-                    hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.03))
-                    pad: ui.Insets.xy(4.0, if wide { 11.0 } else { 6.0 })
-                })
-                v.row_ix(i, ui.Box { w: .Fill, h: .Hug, align: .Center, style: row_st }) { mut v =>
-                    v.on_click(.ToggleSetting(i))
-                    v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                        v.text("t", spec.title, st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                        v.text("d", spec.detail, st_body(mut v, if wide { 13.0 } else { 12.0 }, ui.FACE_REGULAR, c_ink3()))
-                    }
-                    let track_st = v.style(ui.Style {
-                        bg: .Some(if on { c_amber() } else { c_raised() })
-                        border: .Some(if on { c_amber() } else { c_line_bright() })
-                        border_w: 1.0
-                        radius: 2.0
-                        pad: ui.Insets.all(2.0)
-                    })
-                    let knob_st = v.style(ui.Style {
-                        bg: .Some(if on { c_amber_ink() } else { c_ink3() })
-                        radius: 1.5
-                    })
-                    v.row("sw", ui.Box { w: .Fixed(38.0), h: .Fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, style: track_st }) { mut v =>
-                        v.rect("knob", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob_st })
-                    }
-                }
-                v.rect("div_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-            }
+priv fn divider(mut v: ui.View<Msg>, key: str) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(c_line()) }) })
+}
 
-            // The app's own two switches: the game's live self-update and opt-in diagnostics.
-            for i in 0..2u64 {
-                let on = if i == 0u64 { s.live_updates } else { s.diag_on }
-                let row_st = v.style(ui.Style {
-                    hover_bg: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.03))
-                    pad: ui.Insets.xy(4.0, if wide { 11.0 } else { 6.0 })
-                })
-                v.row_ix(9u64 + i, ui.Box { w: .Fill, h: .Hug, align: .Center, style: row_st }) { mut v =>
-                    v.on_click(if i == 0u64 { .ToggleLiveUpdates } else { .ToggleDiagnostics })
-                    v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                        v.text("t", if i == 0u64 { "Live updates" } else { "Send diagnostics" }, st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                        v.text("d", if i == 0u64 { "A running ARK takes new OpenARK releases by itself, no restart" } else { "Crashes and join failures, without names, ids, IPs or passwords" }, st_body(mut v, if wide { 13.0 } else { 12.0 }, ui.FACE_REGULAR, c_ink3()))
-                    }
-                    let track_st = v.style(ui.Style {
-                        bg: .Some(if on { c_amber() } else { c_raised() })
-                        border: .Some(if on { c_amber() } else { c_line_bright() })
-                        border_w: 1.0
-                        radius: 2.0
-                        pad: ui.Insets.all(2.0)
-                    })
-                    let knob_st = v.style(ui.Style {
-                        bg: .Some(if on { c_amber_ink() } else { c_ink3() })
-                        radius: 1.5
-                    })
-                    v.row("sw", ui.Box { w: .Fixed(38.0), h: .Fixed(20.0), align: .Center, justify: if on { .End } else { .Start }, style: track_st }) { mut v =>
-                        v.rect("knob", ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob_st })
-                    }
-                }
-                v.rect("own_div_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-            }
+/// One setting: what it is, what it is now, and the buttons that change it.
+priv fn setting(mut v: ui.View<Msg>, key: str, title: str, now: str, now_col: ui.Color, acts: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(60.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            v.text("t", title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
+            v.text("d", now, st_body(mut v, 12.0, ui.FACE_REGULAR, now_col))
         }
+        acts(mut v)
+    }
+}
 
-        // Right column: THIS PC (real Steam / ARK folder picker + transactional patcher + self-updater + Blood tools)
-        v.col("this_pc", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            v.text("h", "THIS PC", st_display(mut v, if wide { 24.0 } else { 20.0 }, c_ink()))
-            v.spacer("sp", .Fixed(1.0), .Fixed(10.0))
-            v.rect("top_div", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
+priv fn switch_row(mut v: ui.View<Msg>, i: u64, title: str, detail: str, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { hover_bg: .Some(c_veil(0.03)), pad: ui.Insets.xy(16.0, 0.0) })
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 12.0, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            v.text("t", title, st_body(mut v, 13.5, ui.FACE_MEDIUM, c_ink()))
+            v.text("d", detail, st_body(mut v, 12.0, ui.FACE_REGULAR, c_ink3()))
+        }
+        draw_switch(mut v, "sw", on)
+    }
+}
 
-            // Row 1: ARK folder + Browse + Rescan
-            let ark_sub = match s.steam.ark_dir {
-                .Some(p) => {
-                    let kind_lbl = if s.steam.ark_kind == "tiny" {
-                        "Tiny Install"
-                    } else if s.steam.ark_kind == "custom" {
-                        "Custom"
-                    } else {
-                        "Steam"
-                    }
-                    "${kind_lbl} · ${p}"
-                }
-                .None => "ARK folder not detected — click Browse to locate ShooterGame"
-            }
-            let row_st = v.style(ui.Style { pad: ui.Insets.xy(4.0, if wide { 18.0 } else { 14.0 }) })
-            v.row("pc_ark", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "ARK folder", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    v.text("d", trunc_label(ark_sub, path_lim), st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
-                }
-                draw_small_btn(mut v, "btn_browse", "Browse…", false, false, .BrowseArkFolder)
-                draw_small_btn(mut v, "btn_rescan", "Rescan", false, false, .RefreshLive)
-            }
-            v.rect("pd1", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-
-            // Row 2: OpenARK patch status + Install / Repair + Verify files
-            let patch_sub = if s.steam.d3d11_installed {
-                match s.steam.payload_active_version {
-                    .Some(pv) => "Installed  ·  version ${pv}"
-                    .None => "Installed  ·  finishes setting up the first time ARK starts"
-                }
-            } else {
-                "Not installed yet"
-            }
-            v.row("pc_patch", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "OpenARK game fixes", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    v.text("d", patch_sub, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.steam.d3d11_installed { c_good() } else { c_ink3() }))
-                }
-                draw_small_btn(mut v, "btn_install", "Install / Repair", true, false, .InstallOrRepairPatch)
-                draw_small_btn(mut v, "btn_verify", "Verify files", false, false, .VerifyPatchFiles)
-            }
-            v.rect("pd2", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-
-            // Row 3: Tiny Install, ARK in its own small folder
-            v.row("pc_tiny", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "Tiny Install", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    let tiny_sub = match s.steam.tiny_dir {
-                        .Some(p) => "Installed  ·  ${p}"
-                        .None => "ARK in its own folder, about 0.4 GB; the rest streams while you play"
-                    }
-                    let tiny_line = if s.tiny.remove_armed { tiny_remove_words(s.tiny.remove_bytes) } else { trunc_label(tiny_sub, path_lim + 14u64) }
-                    v.text("d", tiny_line, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.tiny.remove_armed { c_warn() } else { c_ink3() }))
-                }
-                if s.tiny.remove_armed {
-                    draw_small_btn(mut v, "btn_tiny_rm_ok", "Confirm remove", false, true, .Tiny(.Remove))
-                    draw_small_btn(mut v, "btn_tiny_rm_no", "Keep", false, false, .Tiny(.KeepInstall))
-                } else {
-                    draw_small_btn(mut v, "btn_tiny", if s.steam.tiny_dir.is_some() { "Repair Tiny" } else { "Install Tiny ARK" }, false, false, .Tiny(.Open))
-                    if s.steam.tiny_dir.is_some() {
-                        if s.steam.ark_kind == "tiny" {
-                            draw_small_btn(mut v, "btn_tiny_full", "Use full ARK", false, false, .Tiny(.UseFull))
-                        } else {
-                            draw_small_btn(mut v, "btn_tiny_use", "Use Tiny", false, false, .Tiny(.UseTiny))
-                        }
-                        draw_small_btn(mut v, "btn_tiny_rm", "Remove Tiny", false, false, .Tiny(.AskRemove))
+pub fn draw_settings_page(s: AppState, mut v: ui.View<Msg>) {
+    let col_w = std.num.min<f32>(720.0, page_width(s) - 48.0)
+    v.scroll("settings_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("settings_mid", ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(0.0, 24.0) }) { mut v =>
+            v.col("settings", ui.Box { w: .Fixed(col_w), h: .Hug, gap: 28.0 }) { mut v =>
+                section(mut v, "sec_ark", "ARK on this PC") { mut v => draw_ark_settings(s, mut v, cols_in(col_w - 250.0)) }
+                section(mut v, "sec_game", "In the game") { mut v =>
+                    for i in 0..SETTINGS.len() {
+                        if i > 0u64 { divider(mut v, "sd_${i}") }
+                        switch_row(mut v, i, SETTINGS[i].title, SETTINGS[i].detail, s.toggles[i], .ToggleSetting(i))
                     }
                 }
+                section(mut v, "sec_app", "OpenARK") { mut v => draw_app_settings(s, mut v) }
             }
-            v.rect("pdt", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-
-            // Row 4: OpenARK version + Check for updates + Install update
-            let ver_sub = match s.update_staged_tag {
-                .Some(st) => "${APP_VERSION}  ·  ${st} staged (restart to apply)"
-                .None => match s.release {
-                    .Some(r) => if is_newer_release_tag(r.tag, APP_VERSION) { "${APP_VERSION}  ·  ${r.tag} is available" } else { "${APP_VERSION}  ·  up to date" }
-                    .None => if s.update_checked { "${APP_VERSION}  ·  could not check for updates" } else { APP_VERSION }
-                }
-            }
-            v.row("pc_ver", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "OpenARK version", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    v.text("d", ver_sub, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
-                }
-                if s.has_update_available() {
-                    draw_small_btn(mut v, "btn_upd_now", "Update now", true, false, .InstallSelfUpdate)
-                }
-                draw_small_btn(mut v, "btn_chk_upd", "Check updates", false, false, .CheckUpdates)
-            }
-            v.rect("pd3", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-
-            // Row 5: Steam Workshop mods (mod count first so it is never truncated)
-            let ws_root = match s.steam.steam_root {
-                .Some(sr) => "${s.steam.installed_mods.len()} installed  ·  ${sr}\\steamapps\\workshop\\content\\346110"
-                .None => "Steam root not found"
-            }
-            v.row("pc_ws", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "Steam Workshop mods", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    v.text("d", trunc_label(ws_root, path_lim), st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink3()))
-                }
-                draw_small_btn(mut v, "btn_mods", "View mods", false, false, .OpenPage(.Mods))
-            }
-            v.rect("pd4", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
-
-            // Row 6: Companion Blood Tools (Client, Server, Studio)
-            if s.client_tool.found || s.server_tool.found || s.studio_tool.found { v.col("pc_tools", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: row_st }) { mut v =>
-                v.text("t", "Companion Blood tools", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                v.row("tool_pills", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                    if s.client_tool.found {
-                        draw_mod_status_pill(mut v, "tp_cli", "CLIENT READY · ${tool_source_label(s.client_tool.source)}", c_cyan())
-                    } else {
-                        draw_mod_status_pill(mut v, "tp_cli", "CLIENT NOT FOUND", c_ink3())
-                    }
-                    if s.server_tool.found {
-                        draw_mod_status_pill(mut v, "tp_srv", "SERVER READY · ${tool_source_label(s.server_tool.source)}", c_good())
-                    } else {
-                        draw_mod_status_pill(mut v, "tp_srv", "SERVER NOT FOUND", c_ink3())
-                    }
-                    draw_mod_status_pill(mut v, "tp_stu", "MOD STUDIO · BUILT IN", c_amber())
-                }
-            }
-            v.rect("pd5", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st }) }
-
-            // Row 7: Uninstall OpenARK (safe 2-step confirmation)
-            v.row("pc_rm", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: row_st }) { mut v =>
-                v.col("txt", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                    v.text("t", "Uninstall OpenARK", st_body(mut v, if wide { 15.0 } else { 13.5 }, ui.FACE_MEDIUM, c_ink()))
-                    let rm_sub = if s.steam.ark_kind == "tiny" {
-                        "A Tiny Install is its own folder: use Remove Tiny above."
-                    } else if s.uninstall_confirm_armed {
-                        "Removes managed files & restores Steam LaunchOptions."
-                    } else {
-                        "Puts your Steam copy of ARK back the way it was."
-                    }
-                    v.text("d", rm_sub, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, if s.uninstall_confirm_armed { c_warn() } else { c_ink3() }))
-                }
-                if s.steam.ark_kind == "tiny" {
-                } else if s.uninstall_confirm_armed {
-                    draw_small_btn(mut v, "btn_rm_ok", "Confirm uninstall", false, true, .ConfirmUninstallPatch)
-                    draw_small_btn(mut v, "btn_rm_no", "Cancel", false, false, .CancelUninstallPatch)
-                } else {
-                    draw_small_btn(mut v, "btn_rm", "Uninstall OpenARK", false, false, .RequestUninstallPatch)
-                }
-            }
-            v.rect("pd6", ui.Box { w: .Fill, h: .Fixed(1.0), style: div_st })
         }
     }
+}
+
+priv fn draw_ark_settings(s: AppState, mut v: ui.View<Msg>, cols: u64) {
+    let folder = match s.steam.ark_dir {
+        .Some(p) => p.clone()
+        .None => if s.steam_checked { "Not found. Choose the folder that holds ShooterGame." } else { "Looking…" }
+    }
+    setting(mut v, "pc_ark", "ARK folder", trunc_label(folder, cols), c_ink3()) { mut v =>
+        draw_small_btn(mut v, "btn_rescan", "Look again", false, false, .RefreshLive)
+        draw_small_btn(mut v, "btn_browse", "Choose…", true, false, .BrowseArkFolder)
+    }
+    divider(mut v, "pd1")
+    let fixes = if !s.steam.d3d11_installed { "Not installed yet" } else {
+        match s.steam.payload_active_version {
+            .Some(pv) => "Installed, version $pv"
+            .None => "Installed. Finishes setting up the first time ARK starts."
+        }
+    }
+    setting(mut v, "pc_patch", "Game fixes", fixes, c_ink3()) { mut v =>
+        draw_small_btn(mut v, "btn_verify", "Check files", false, false, .VerifyPatchFiles)
+        draw_small_btn(mut v, "btn_install", if s.steam.d3d11_installed { "Repair" } else { "Install" }, true, false, .InstallOrRepairPatch)
+    }
+    divider(mut v, "pd2")
+    draw_tiny_setting(s, mut v, cols)
+    if s.steam.ark_kind != "tiny" && s.steam.d3d11_installed {
+        divider(mut v, "pd3")
+        let armed = s.uninstall_confirm_armed
+        setting(mut v, "pc_rm", "Uninstall OpenARK", if armed { "Removes OpenARK's files and restores Steam's launch options." } else { "Puts your Steam copy of ARK back the way it was." }, if armed { c_warn() } else { c_ink3() }) { mut v =>
+            if armed {
+                draw_small_btn(mut v, "btn_rm_no", "Cancel", false, false, .CancelUninstallPatch)
+                draw_small_btn(mut v, "btn_rm_ok", "Uninstall", false, true, .ConfirmUninstallPatch)
+            } else {
+                draw_small_btn(mut v, "btn_rm", "Uninstall…", false, false, .RequestUninstallPatch)
+            }
+        }
+    }
+}
+
+priv fn draw_tiny_setting(s: AppState, mut v: ui.View<Msg>, cols: u64) {
+    let line = if s.tiny.remove_armed { tiny_remove_words(s.tiny.remove_bytes) } else {
+        match s.steam.tiny_dir {
+            .Some(p) => trunc_label(p, cols)
+            .None => "ARK in its own 0.4 GB folder. The rest streams while you play."
+        }
+    }
+    setting(mut v, "pc_tiny", "Small ARK", line, if s.tiny.remove_armed { c_warn() } else { c_ink3() }) { mut v =>
+        if s.tiny.remove_armed {
+            draw_small_btn(mut v, "btn_tiny_rm_no", "Keep", false, false, .Tiny(.KeepInstall))
+            draw_small_btn(mut v, "btn_tiny_rm_ok", "Remove", false, true, .Tiny(.Remove))
+        } else if s.steam.tiny_dir.is_none() {
+            draw_small_btn(mut v, "btn_tiny", "Install", true, false, .Tiny(.Open))
+        } else {
+            draw_small_btn(mut v, "btn_tiny_rm", "Remove…", false, false, .Tiny(.AskRemove))
+            draw_small_btn(mut v, "btn_tiny", "Repair", false, false, .Tiny(.Open))
+            if s.steam.ark_kind == "tiny" {
+                draw_small_btn(mut v, "btn_tiny_full", "Use full ARK", true, false, .Tiny(.UseFull))
+            } else {
+                draw_small_btn(mut v, "btn_tiny_use", "Use this one", true, false, .Tiny(.UseTiny))
+            }
+        }
+    }
+}
+
+priv fn draw_app_settings(s: AppState, mut v: ui.View<Msg>) {
+    let version = if s.update_staged_tag is .Some(st) { "$APP_VERSION. $st is ready and starts with the next launch." }
+        else if s.release is .Some(r) { if is_newer_release_tag(r.tag, APP_VERSION) { "$APP_VERSION. ${r.tag} is available." } else { "$APP_VERSION, up to date" } }
+        else if s.update_checked { "$APP_VERSION. Could not check for updates." }
+        else { APP_VERSION }
+    setting(mut v, "pc_ver", "Version", version, c_ink3()) { mut v =>
+        if s.has_update_available() {
+            draw_small_btn(mut v, "btn_upd_now", "Update now", true, false, .InstallSelfUpdate)
+        } else {
+            draw_small_btn(mut v, "btn_chk_upd", "Check for updates", false, false, .CheckUpdates)
+        }
+    }
+    divider(mut v, "ad1")
+    switch_row(mut v, 9u64, "Live updates", "A running ARK takes new OpenARK releases by itself.", s.live_updates, .ToggleLiveUpdates)
+    divider(mut v, "ad2")
+    if !s.server_tool.found {
+        setting(mut v, "pc_host", "Your own server", "Host one, or send admin commands to one you run.", c_ink3()) { mut v =>
+            draw_small_btn(mut v, "btn_host", "Open", false, false, .OpenPage(.Host))
+        }
+        divider(mut v, "ad3")
+    }
+    switch_row(mut v, 10u64, "Send crash reports", "Crashes and failed joins, without names, IDs, addresses or passwords.", s.diag_on, .ToggleDiagnostics)
 }

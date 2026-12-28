@@ -464,53 +464,30 @@ priv fn tiny_status_line(t: TinyScreen) -> str {
 }
 
 pub fn draw_tiny_modal(s: AppState, mut v: ui.View<Msg>) {
-    let scrim_st = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x05080Au32, 0.86)) })
-    let card_st = v.style(ui.Style {
-        bg: .Some(c_panel())
-        border: .Some(c_amber())
-        border_w: 1.0
-        radius: 2.0
-        pad: ui.Insets.all(24.0)
-    })
-    let (title, body, action) = tiny_copy(s)
+    let (title, _, _) = tiny_copy(s)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Tiny(.Close))
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .Tiny(.Go))
+    draw_dialog(mut v, "tiny_modal", 500.0, title, tiny_step_number(s.tiny.step, s.tiny.from_full)) { mut v => tiny_body(s, mut v) }
+}
+
+priv fn tiny_body(s: AppState, mut v: ui.View<Msg>) {
+    let (_, body, action) = tiny_copy(s)
     let status = tiny_status_line(s.tiny)
-    let failed = s.tiny.step == .Failed
-    v.col("tiny_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
-        v.key(ui.KeyIn.Escape, ui.Mods {}, .Tiny(.Close))
-        v.key(ui.KeyIn.Enter, ui.Mods {}, .Tiny(.Go))
-        v.col("tiny_card", ui.Box { w: .Fixed(540.0), h: .Hug, gap: 10.0, style: card_st }) { mut v =>
-            v.text("step", tiny_step_number(s.tiny.step, s.tiny.from_full), st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_ink3()))
-            v.text("h", title, st_display(mut v, 24.0, if failed { c_warn() } else { c_ink() }))
-            v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                for i in 0..body.len() {
-                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                        v.text("line", body[i], st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
-                    }
-                }
-            }
-            if s.tiny.installing && s.tiny.total > 0 {
-                let filled: f32 = 492.0 * std.u64.to_f32(s.tiny.done) / std.u64.to_f32(s.tiny.total)
-                let track_st = v.style(ui.Style { bg: .Some(c_raised()), radius: 3.0 })
-                v.row("bar", ui.Box { w: .Fixed(492.0), h: .Fixed(8.0), style: track_st }) { mut v =>
-                    v.rect("fill", ui.Box { w: .Fixed(filled), h: .Fixed(8.0), style: v.style(ui.Style { bg: .Some(c_amber()), radius: 3.0 }) })
-                }
-            }
-            if !s.tiny.note.is_empty() {
-                v.text("note", s.tiny.note, st_body(mut v, 12.0, ui.FACE_REGULAR, c_good()))
-            }
-            if !status.is_empty() {
-                v.text("status", status, st_body(mut v, 12.0, ui.FACE_REGULAR, c_cyan()))
-            }
-            v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                if s.tiny.step == .FreeSpace {
-                    draw_outline_btn(mut v, "tiny_keep", "Keep both", .Tiny(.KeepBoth))
-                } else {
-                    draw_outline_btn(mut v, "tiny_close", if s.tiny.step == .Ready { "Close" } else { "Cancel" }, .Tiny(.Close))
-                }
-                if !action.is_empty() {
-                    draw_primary_btn(mut v, "tiny_go", action, .Tiny(.Go))
-                }
-            }
+    v.text_box("body", std.text.join(body, " "), .Fill, .Hug, st_body(mut v, 13.0, ui.FACE_REGULAR, if s.tiny.step == .Failed { c_warn() } else { c_ink2() }))
+    if s.tiny.installing && s.tiny.total > 0 {
+        let filled: f32 = 460.0 * std.u64.to_f32(s.tiny.done) / std.u64.to_f32(s.tiny.total)
+        v.row("bar", ui.Box { w: .Fixed(460.0), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(c_raised()), radius: 3.0 }) }) { mut v =>
+            v.rect("fill", ui.Box { w: .Fixed(filled), h: .Fixed(6.0), style: v.style(ui.Style { bg: .Some(c_action()), radius: 3.0 }) })
         }
+    }
+    if !s.tiny.note.is_empty() { v.text_box("note", s.tiny.note, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_good())) }
+    if !status.is_empty() { v.text_box("status", status, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3())) }
+    v.row("act", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }) { mut v =>
+        if s.tiny.step == .FreeSpace {
+            draw_btn(mut v, "tiny_keep", "Keep both", .Neutral, .None, .Tiny(.KeepBoth))
+        } else {
+            draw_btn(mut v, "tiny_close", if s.tiny.step == .Ready { "Close" } else { "Cancel" }, .Neutral, .None, .Tiny(.Close))
+        }
+        if !action.is_empty() { draw_btn(mut v, "tiny_go", action, .Primary, .None, .Tiny(.Go)) }
     }
 }

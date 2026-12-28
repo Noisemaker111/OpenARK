@@ -44,15 +44,8 @@ Usage:
   OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
   OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
   OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>>... [--page p] [--live]
-  OpenARK.exe --rcon-test
-  OpenARK.exe --verify-live-host [--map MapName]
-  OpenARK.exe --verify-audit-pack [--mods id1,id2,...]
-  OpenARK.exe --screenshot-play <out.png> [--offline]
-  OpenARK.exe --screenshot-servers <out.png> [--offline]
-  OpenARK.exe --screenshot-mods <out.png> [--live]
+  OpenARK.exe --screenshot <out.png> [--screenshot-tab first-run|play|servers|favorites|add-server|share-list|password|mods|mod-details|studio|host|settings] [--offline]
   OpenARK.exe --screenshot-studio <out.png>
-  OpenARK.exe --screenshot-host <out.png> [--live] | --screenshot-host-live <out.png>
-  OpenARK.exe --screenshot-settings <out.png>
   OpenARK.exe --screenshot-all <out_dir> [--offline]
 """
     let bytes = std.bytes.of_str(text)
@@ -321,114 +314,11 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     exit_code
 }
 
-/// Runs the live loopback TCP Valve Source RCON smoke test (`--rcon-test`) and prints JSON.
-pub fn run_rcon_test_cli() -> u8
-    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
-{
-    let (json, code) = match run_rcon_loopback_smoke() {
-        .Ok(rep) => (format_rcon_smoke_json(rep), 0u8)
-        .Err(err) => {
-            let w = std.json.Writer.with_capacity(256u64)
-            w.object { mut w =>
-                w.field_bool("ok", false)
-                w.field_bool("rcon_test", true)
-                w.field_str("error", err)
-            }
-            (w.finish(), 2u8)
-        }
-    }
-    let line = "${json}\n"
-    let bytes = std.bytes.of_str(line)
-    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-    code
-}
-
-/// Runs the end-to-end live lifecycle check against staged `blood-ark-server.exe` (`--verify-live-host`)
-/// on ephemeral loopback ports + temporary save directory, verifying A2S_INFO/A2S_RULES, Source RCON
-/// (`ListPlayers`, `SaveWorld`, `DoExit`), live stdout/stderr log tail, clean exit, and temp cleanup.
-pub fn run_verify_live_host_cli(args: Vec<str>) -> u8
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
-{
-    let cfg = LiveHostVerifyConfig {}
-    if find_flag_value(args, "--game-port") is .Some(v) {
-        if parse_host_port_str("UDP Game Port", v) is .Ok(p) { cfg.game_port = p }
-    }
-    if find_flag_value(args, "--query-port") is .Some(v) {
-        if parse_host_port_str("A2S Query Port", v) is .Ok(p) { cfg.query_port = p }
-    }
-    if find_flag_value(args, "--rcon-port") is .Some(v) {
-        if parse_host_port_str("RCON Port", v) is .Ok(p) { cfg.rcon_port = p }
-    }
-    if find_flag_value(args, "--map") is .Some(v) {
-        if validate_host_map_name(v) is .Ok(m) { cfg.map = m }
-    }
-    let rep = run_verify_live_host(cfg)
-    let ok = rep.ok
-    let json = format_verify_live_host_json(rep)
-    let line = "${json}\n"
-    let bytes = std.bytes.of_str(line)
-    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-    if ok { 0u8 } else { 2u8 }
-}
-
-/// Runs `openark-blood-studio.exe audit-pack --mods <csv> --json` live via direct `CreateProcessW`
-/// (zero shell, strictly validated numeric mod IDs) and prints structured JSON proof (`--verify-audit-pack`).
-pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
-{
-    let raw_mods = find_flag_value(args, "--mods") ?? "731604991,761535755,1404697612"
-    let mod_ids = match parse_workshop_mod_ids_csv(raw_mods) {
-        .Ok(ids) => ids
-        .Err(e) => {
-            let w = std.json.Writer.with_capacity(256u64)
-            w.object { mut w =>
-                w.field_bool("ok", false)
-                w.field_bool("verify_audit_pack", true)
-                w.field_str("status", "ERROR")
-                w.field_str("error", e)
-            }
-            let out_line = "${w.finish()}\n"
-            let bytes = std.bytes.of_str(out_line)
-            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-            return 2u8
-        }
-    }
-
-    let cfg = match resolve_config_path() {
-        .Some(p) => load_config_from(p)
-        .None => AppConfig {}
-    }
-    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
-    let studio_tool = detect_blood_studio()
-
-    let rep = match build_audit_pack_plan(mod_ids, studio_tool, det.ark_dir) {
-        .Ok(plan) => if plan.studio_bin_found {
-            execute_audit_pack_plan(plan, 60000u32)
-        } else {
-            audit_mod_pack_builtin(plan.mod_ids, det.ark_dir, det.steam_root, 1500u64)
-        }
-        .Err(e) => ModPackAuditSummary {
-            ok: false
-            status: "ERROR"
-            passed: false
-            error: e
-            studio_bin_source: studio_tool.source.clone()
-        }
-    }
-
-    let ok = rep.ok
-    let json = format_verify_audit_pack_json(rep)
-    let line = "${json}\n"
-    let bytes = std.bytes.of_str(line)
-    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-    if ok { 0u8 } else { 2u8 }
-}
-
 pub fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -445,7 +335,7 @@ pub fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot-play" || a == "--screenshot-settings" || a == "--screenshot-host" || a == "--screenshot-host-live" || a == "--screenshot-mods" || a == "--screenshot-servers" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--rcon-cmd" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
             i += 2u64
             continue
         }

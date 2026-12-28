@@ -1,0 +1,174 @@
+namespace openark_ui
+
+// Hosting: a server on this PC, its log, and its admin console. Shown once blood-ark-server.exe is
+// beside the app.
+
+priv struct HostBox {
+    pub key: str
+    pub label: str
+    pub value: str
+    pub hint: str
+    pub field: HostField
+    pub cols: u64 = 40u64
+}
+
+priv fn draw_host_box(s: AppState, mut v: ui.View<Msg>, move b: HostBox) {
+    v.col(b.key, ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        v.text("lbl", b.label, st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink2()))
+        draw_text_box(mut v, "box", TextBox { value: b.value, hint: b.hint, focused: s.host_focus == b.field, cols: b.cols }, .Some(.HostFocusField(b.field))) { mut v => }
+    }
+}
+
+priv fn bind_host_keys(s: AppState, mut v: ui.View<Msg>) {
+    if s.host_focus == .None || s.panel_modal_open || s.add_modal_open || s.cluster_modal_open { return }
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .HostBlurFields)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, if s.host_focus == .RconCmd || s.host_focus == .RconPassword { .HostSendRcon } else { .HostBlurFields })
+    v.key(ui.KeyIn.Backspace, ui.Mods {}, .HostFieldBackspace)
+    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .HostFieldPaste)
+    bind_typing(mut v, |ch: u32| Msg.HostFieldChar(ch))
+}
+
+pub fn draw_host_page(s: AppState, mut v: ui.View<Msg>) {
+    v.scroll("host_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        bind_host_keys(s, mut v)
+        v.col("host", ui.Box { w: .Fill, h: .Hug, gap: 20.0, pad: ui.Insets.all(20.0) }) { mut v =>
+            draw_host_head(s, mut v)
+            v.row("host_cols", ui.Box { w: .Fill, h: .Hug, gap: 28.0 }) { mut v =>
+                if s.server_tool.found { v.col("host_setup", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v => draw_host_setup(s, mut v) } }
+                v.col("host_live", ui.Box { w: .Fill, h: .Hug, gap: 20.0 }) { mut v =>
+                    draw_host_log(s, mut v)
+                    draw_host_console(s, mut v)
+                    draw_host_panel(s, mut v)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_host_head(s: AppState, mut v: ui.View<Msg>) {
+    v.row("host_head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.col("t", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }) { mut v =>
+            v.text("h1", "Host a server", st_body(mut v, 18.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("st", trunc_label(s.host_status_text, 60u64), st_body(mut v, 12.5, ui.FACE_REGULAR, if s.host_running { c_good() } else { c_ink3() }))
+        }
+        v.space()
+        if !s.server_tool.found {
+            draw_btn(mut v, "hp_docs", "How to host", .Neutral, .None, .OpenDocs)
+        } else if s.host_running {
+            draw_btn(mut v, "btn_restart", "Restart", .Neutral, .Some(.Refresh), .HostRestartServer)
+            draw_btn(mut v, "btn_stop", "Stop", .Danger, .None, .HostStopServer)
+            draw_btn(mut v, "btn_join_local", "Play on it", .Primary, .Some(.Play), .HostJoinLocal)
+            if s.client_tool.found { draw_btn(mut v, "btn_join_bc", "Blood client", .Neutral, .None, .HostJoinBloodClient) }
+        } else {
+            draw_btn(mut v, "btn_start", "Start server", .Primary, .Some(.Play), .HostStartServer)
+        }
+    }
+    if !s.server_tool.found {
+        v.text("nobin", "To host from this PC, put blood-ark-server.exe next to OpenARK.exe.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+    }
+    if !s.host_error.is_empty() { v.text("h_err", s.host_error, st_body(mut v, 13.0, ui.FACE_REGULAR, c_bad())) }
+}
+
+priv fn draw_host_setup(s: AppState, mut v: ui.View<Msg>) {
+    v.row("presets", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        for i in 0..std.num.min<u64>(s.hosts_store.presets.len(), 3u64) {
+            draw_filter_pill(mut v, "hp_$i", trunc_label(s.hosts_store.presets[i].server_name, 18u64), i == s.hosts_store.active_preset, .HostSelectPreset(i))
+        }
+        draw_icon_btn(mut v, "hp_new", "New server", .Plus, c_ink2(), .HostNewPreset)
+        v.space()
+        if s.hosts_store.presets.len() > 1u64 { draw_btn(mut v, "btn_del", "Delete", .Ghost, .None, .HostDeletePreset) }
+        draw_btn(mut v, "btn_save", "Save", .Neutral, .None, .HostSavePreset)
+    }
+    v.col("maps", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.text("ml", "Map", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink2()))
+        for line in 0..2u64 {
+            v.row_ix(line, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                for i in line * 4u64..line * 4u64 + 4u64 { draw_filter_pill(mut v, "hm_$i", HOST_MAP_LABELS[i], s.host_map_idx == i, .HostSelectMap(i)) }
+            }
+        }
+    }
+    if s.host_map_idx == 7u64 {
+        draw_host_box(s, mut v, HostBox { key: "f_cmap", label: "Map name", value: s.host_custom_map_input.clone(), hint: "CrystalIsles", field: .CustomMap })
+    }
+    draw_host_box(s, mut v, HostBox { key: "f_name", label: "Server name", value: s.host_name_input.clone(), hint: "My OpenARK Server", field: .ServerName })
+    v.row("ports", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        draw_host_box(s, mut v, HostBox { key: "f_gp", label: "Game port", value: s.host_game_port_input.clone(), hint: "7777", field: .GamePort })
+        draw_host_box(s, mut v, HostBox { key: "f_qp", label: "Query port", value: s.host_query_port_input.clone(), hint: "27015", field: .QueryPort })
+        draw_host_box(s, mut v, HostBox { key: "f_rp", label: "RCON port", value: s.host_rcon_port_input.clone(), hint: "27020", field: .RconPort })
+        draw_host_box(s, mut v, HostBox { key: "f_mp", label: "Players", value: s.host_max_players_input.clone(), hint: "70", field: .MaxPlayers })
+    }
+    draw_host_box(s, mut v, HostBox { key: "f_mods", label: "Workshop mod IDs", value: s.host_mods_input.clone(), hint: "731604991, 1404697612", field: .ModIds })
+    v.row("save_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+        draw_host_box(s, mut v, HostBox { key: "f_save", label: "World folder", value: s.host_save_dir_input.clone(), hint: "The server's own folder", field: .SaveDir })
+        draw_btn(mut v, "sd_browse", "Choose…", .Neutral, .None, .HostBrowseSaveDir)
+    }
+    draw_btn(mut v, "btn_cp_cmd", if s.host_copied_kind == 1u8 { "Copied" } else { "Copy the start command" }, .Ghost, .None, .HostCopyCommand)
+}
+
+priv fn draw_host_lines_head(mut v: ui.View<Msg>, title: str, up: Msg, down: Msg, clear: Msg) {
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        v.text("t", title, st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+        v.space()
+        draw_filter_pill(mut v, "up", "Older", false, up)
+        draw_filter_pill(mut v, "down", "Newer", false, down)
+        draw_filter_pill(mut v, "clear", "Clear", false, clear)
+    }
+}
+
+priv fn draw_host_log(s: AppState, mut v: ui.View<Msg>) {
+    if !s.server_tool.found { return }
+    let lines = s.host_log_buf.tail_window(s.host_log_scroll, 7u64)
+    let well = v.style(ui.Style { bg: .Some(c_bar()), border: .Some(c_line()), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(12.0), clip_children: true })
+    v.col("log", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        draw_host_lines_head(mut v, "Server log", .HostLogScrollUp, .HostLogScrollDown, .HostLogClear)
+        v.col("lines", ui.Box { w: .Fill, h: .Fixed(140.0), gap: 3.0, style: well }) { mut v =>
+            if lines.is_empty() { v.text("none", "Start the server to see its output here.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3())) }
+            for i in 0..lines.len() { v.text("l_$i", trunc_label(lines[i], cols_in(page_width(s) * 0.45)), st_mono(mut v, 11.5, c_ink2())) }
+        }
+    }
+}
+
+priv fn draw_host_console(s: AppState, mut v: ui.View<Msg>) {
+    let lines = s.rcon_log_window(7u64)
+    let well = v.style(ui.Style { bg: .Some(c_bar()), border: .Some(c_line()), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(12.0), clip_children: true })
+    v.col("rcon", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        draw_host_lines_head(mut v, "Admin console", .HostRconScrollUp, .HostRconScrollDown, .HostRconClearLog)
+        v.row("conn", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+            draw_host_box(s, mut v, HostBox { key: "f_rhost", label: "Address", value: s.host_rcon_host_input.clone(), hint: "127.0.0.1", field: .RconHost, cols: 20u64 })
+            draw_host_box(s, mut v, HostBox { key: "f_rpw", label: "Admin password", value: if s.host_rcon_pw_reveal { s.host_rcon_pw_input.clone() } else { masked_bullets(s.host_rcon_pw_input.len()) }, hint: "Not saved", field: .RconPassword, cols: 18u64 })
+            draw_btn(mut v, "eye", if s.host_rcon_pw_reveal { "Hide" } else { "Show" }, .Ghost, .None, .HostRconToggleReveal)
+        }
+        v.col("out", ui.Box { w: .Fill, h: .Fixed(140.0), gap: 3.0, style: well }) { mut v =>
+            if lines.is_empty() { v.text("none", "Answers to your commands show up here.", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3())) }
+            for i in 0..lines.len() {
+                let col = if lines[i].kind == 0u8 { c_ink() } else if lines[i].kind == 2u8 { c_bad() } else { c_ink2() }
+                v.text("l_$i", trunc_label("${lines[i].timestamp}  ${lines[i].text}", cols_in(page_width(s) * 0.45)), st_mono(mut v, 11.5, col))
+            }
+        }
+        if !s.host_rcon_last_error.is_empty() { v.text("err", trunc_label(s.host_rcon_last_error, 70u64), st_body(mut v, 12.5, ui.FACE_REGULAR, c_bad())) }
+        v.row("quick", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let names: [str; 4] = ["Players", "Save world", "Chat", "Broadcast"]
+            for i in 0..4u64 { draw_filter_pill(mut v, "rq$i", names[i], s.host_rcon_cmd_input == RCON_QUICK_COMMANDS[i], .HostSelectRconQuick(i)) }
+        }
+        v.row("cmd", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .End }) { mut v =>
+            draw_host_box(s, mut v, HostBox { key: "f_rcon", label: "Command", value: s.host_rcon_cmd_input.clone(), hint: "ListPlayers", field: .RconCmd, cols: 34u64 })
+            draw_btn(mut v, "send", if s.host_rcon_sending { "Sending…" } else { "Send" }, .Neutral, .None, .HostSendRcon)
+        }
+    }
+}
+
+priv fn draw_host_panel(s: AppState, mut v: ui.View<Msg>) {
+    v.row("panel", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            v.text("h", "Web panel", st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+            v.text("u", trunc_label(s.config.host_panel_url.clone() ?? "Manage a server elsewhere from its own web page.", 46u64), st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+        }
+        if s.config.host_panel_url.is_some() {
+            draw_btn(mut v, "clr", "Remove", .Ghost, .None, .ClearPanelUrl)
+            draw_btn(mut v, "edit", "Edit", .Ghost, .None, .OpenPanelModal)
+            draw_btn(mut v, "open", "Open", .Neutral, .None, .OpenConfiguredPanel)
+        } else {
+            draw_btn(mut v, "set", "Connect…", .Neutral, .None, .OpenPanelModal)
+        }
+    }
+}

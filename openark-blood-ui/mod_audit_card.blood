@@ -1,0 +1,145 @@
+namespace openark_ui
+
+// What the check of a mod pack found, shown in Mod Studio.
+
+pub fn draw_mod_pack_audit_card(s: AppState, mut v: ui.View<Msg>, wide: bool) {
+    if s.mod_audit_running {
+        let run_st = v.style(ui.Style {
+            bg: .Some(ui.Color.from_rgb(0x0C151Bu32, 0.96))
+            border: .Some(c_cyan())
+            border_w: 1.0
+            radius: 2.0
+            clip_children: true
+        })
+        v.row("audit_card", ui.Box { w: .Fill, h: .Hug, align: .Center, style: run_st }) { mut v =>
+            v.rect("ac_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(c_cyan()) }) })
+            v.col("ac_body", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets.xy(if wide { 20.0 } else { 14.0 }, if wide { 14.0 } else { 10.0 }) }) { mut v =>
+                v.row("ac_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("at", "MOD PACK CONFLICT AUDIT", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
+                    draw_mod_status_pill(mut v, "ac_st", "SWEEPING UASSETS...", c_cyan())
+                }
+                v.text("asub", "Running openark-blood-studio.exe audit-pack (direct CreateProcessW, zero shell) — scanning PrimalGameData remaps, stack overrides, and cross-mod load-order collisions...", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_REGULAR, c_ink2()))
+            }
+        }
+        return
+    }
+
+    let .Some(rep) = s.mod_audit_report else { return }
+    let is_clean = rep.ok && rep.status == "CLEAN"
+    let accent = if is_clean { c_good() } else { c_bad() }
+    let card_st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x0C1318u32, 0.96))
+        border: .Some(accent)
+        border_w: 1.0
+        radius: 2.0
+        clip_children: true
+    })
+    v.row("audit_card", ui.Box { w: .Fill, h: .Fill, align: .Center, style: card_st }) { mut v =>
+        v.rect("ac_stripe", ui.Box { w: .Fixed(5.0), h: .Fill, style: v.style(ui.Style { bg: .Some(accent) }) })
+        v.col("ac_body", ui.Box { w: .Fill, h: .Fill, gap: if wide { 9.0 } else { 6.0 }, justify: .Center, pad: ui.Insets.xy(if wide { 20.0 } else { 14.0 }, if wide { 12.0 } else { 9.0 }) }) { mut v =>
+            // Top summary bar
+            v.row("ac_hdr", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                v.text("at", "MOD PACK CONFLICT AUDIT", st_display(mut v, if wide { 17.5 } else { 15.0 }, c_ink()))
+                draw_mod_status_pill(mut v, "ac_st", rep.status, accent)
+                if rep.ok {
+                    draw_mod_status_pill(mut v, "ac_ua", "${rep.total_uassets} .UASSETS SWEPT", c_cyan())
+                    draw_mod_status_pill(mut v, "ac_ms", "${rep.elapsed_ms} MS", c_ink2())
+                    if rep.hard_collisions > 0u64 {
+                        let hc_lbl = if rep.hard_collisions == 1u64 { "1 HARD CONFLICT" } else { "${rep.hard_collisions} HARD CONFLICTS" }
+                        draw_mod_status_pill(mut v, "ac_hc", hc_lbl, c_bad())
+                    }
+                    if rep.overlap_warnings > 0u64 {
+                        let ow_lbl = if rep.overlap_warnings == 1u64 { "1 OVERLAP" } else { "${rep.overlap_warnings} OVERLAPS" }
+                        draw_mod_status_pill(mut v, "ac_ow", ow_lbl, c_warn())
+                    }
+                    if wide && rep.stack_overrides > 0u64 {
+                        draw_mod_status_pill(mut v, "ac_so", "${rep.stack_overrides} STACK OVERRIDES", c_amber())
+                    }
+                }
+                v.space()
+                draw_small_btn(mut v, "ac_rerun", "Re-run Audit", false, false, .AuditModPack)
+                draw_small_btn(mut v, "ac_close", "Dismiss", false, false, .DismissAuditPack)
+            }
+
+            if !rep.ok {
+                v.text("ac_err", rep.error, st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_MEDIUM, c_bad()))
+            } else {
+                // Audited load-order mod strip
+                if rep.mods.len() > 0u64 {
+                    let mod_parts: Vec<str> = []
+                    let max_m = if wide { 6u64 } else { 4u64 }
+                    let show_m = if rep.mods.len() < max_m { rep.mods.len() } else { max_m }
+                    for mi in 0..show_m {
+                        let am = rep.mods[mi]
+                        let extra = if am.remap_items > 0u64 { " · ${am.remap_items} remaps" } else { "" }
+                        mod_parts.push("#${am.load_order} ${am.display_name} (${am.files_scanned} .uassets${extra})")
+                    }
+                    let load_line = std.text.join(mod_parts, "   ·   ")
+                    v.text("ac_mods", trunc_label("Load Order: ${load_line}", if wide { 155u64 } else { 112u64 }), st_mono(mut v, if wide { 11.5 } else { 10.5 }, c_ink2()))
+                }
+
+                // Exact load-order conflicts / overlaps list
+                if rep.conflicts.len() == 0u64 {
+                    v.text("ac_clean", "✓ Zero load-order conflicts or compatibility overlaps across ${rep.mod_count} mod(s) — all ${rep.valid_packages} cooked .uasset packages valid.", st_body(mut v, if wide { 12.5 } else { 11.5 }, ui.FACE_MEDIUM, c_good()))
+                } else {
+                    let max_c = if wide { 3u64 } else { 2u64 }
+                    let show_c = if rep.conflicts.len() < max_c { rep.conflicts.len() } else { max_c }
+                    for ci in 0..show_c {
+                        let cf = rep.conflicts[ci]
+                        let is_hard = cf.severity == "error"
+                        let scol = if is_hard { c_bad() } else { c_warn() }
+                        let slbl = if is_hard { "CONFLICT" } else { "OVERLAP" }
+                        v.row_ix(ci, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                            draw_mod_status_pill(mut v, "cs", slbl, scol)
+                            if !cf.winner_mod_name.is_empty() {
+                                draw_mod_status_pill(mut v, "cw", "WINNER #${cf.winner_load_order} ${trunc_label(cf.winner_mod_name, 18u64)}", c_cyan())
+                            }
+                            v.text("cm", trunc_label(cf.summary, if wide { 118u64 } else { 78u64 }), st_body(mut v, if wide { 12.0 } else { 11.0 }, ui.FACE_REGULAR, if is_hard { c_ink() } else { c_ink2() }))
+                        }
+                    }
+                    if rep.conflicts.len() > show_c {
+                        v.text("ac_more", "+ ${rep.conflicts.len() - show_c} additional conflict/overlap finding(s) in pack report.", st_body(mut v, 11.0, ui.FACE_REGULAR, c_ink3()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+/// Splits a monospace command string cleanly on word boundaries into up to `max_lines` lines
+/// so CLI flags never break mid-token (`--m` / `ap`).
+pub fn wrap_mono_lines(text: str, max_cols: u64, max_lines: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    if max_lines == 0u64 || text.trim().is_empty() { return lines }
+    let cur = ""
+    for tok in text.split(" ") {
+        if tok.is_empty() { continue }
+        if cur.is_empty() {
+            cur = tok.clone()
+        } else if cur.len() + 1u64 + tok.len() <= max_cols {
+            cur = "${cur} ${tok}"
+        } else {
+            if lines.len() + 1u64 >= max_lines {
+                cur = trunc_label("${cur} ${tok}", max_cols)
+                lines.push(move cur)
+                return lines
+            }
+            lines.push(move cur)
+            cur = tok.clone()
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(trunc_label(cur, max_cols))
+    }
+    lines
+}
+
+pub fn tool_source_label(source: str) -> str {
+    if source == "app_dir" { return "app folder" }
+    if source == "blood_bins" { return "~/.cache/blood-bins" }
+    if source == "path" { return "system PATH" }
+    if source == "env" { return "OPENARK_SERVER_BIN" }
+    "not detected"
+}
+

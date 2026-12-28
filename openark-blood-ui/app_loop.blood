@@ -49,8 +49,6 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     if !sh.is_open() { return 2u8 }
     defer sh.close()
 
-    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
-    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
     let ev_ch = std.sync.Channel.new<BackendEvent>(128u64)
     let ev_sink = ev_ch.sink()

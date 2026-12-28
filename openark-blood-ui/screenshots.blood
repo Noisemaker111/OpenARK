@@ -1,0 +1,119 @@
+namespace openark_ui
+
+// Pictures of every page without a window: the same drawing the player sees, from what this PC and
+// the public server list say right now.
+
+pub const PICTURE_PAGES: [str; 13] = ["first-run", "pick-server", "play", "servers", "favorites", "add-server", "share-list", "password", "mods", "mod-details", "studio", "host", "settings"]
+
+/// Sets up one picture. False when there is nothing on this PC to show for it.
+priv fn stage_picture(mut s: AppState, name: str) -> bool {
+    s.add_modal_open = false
+    s.cluster_modal_open = false
+    s.pw_modal_open = false
+    s.only_favorites = false
+    s.workshop.detail = .None
+    // Pictures of the usual state: ARK is where Steam put it.
+    let found = s.steam.ark_dir.clone()
+    s.steam.ark_dir = if name == "first-run" { .None } else { .Some(found ?? "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK") }
+    if name == "first-run" || name == "pick-server" {
+        s.page = .Play
+    } else if name == "play" || name == "home" {
+        s.page = .Play
+        pick_some_servers(mut s)
+    } else if name == "servers" {
+        s.page = .Servers
+    } else if name == "favorites" {
+        s.page = .Servers
+        s.only_favorites = true
+    } else if name == "add-server" {
+        s.page = .Servers
+        s.add_modal_open = true
+        s.add_input = "steam://connect/203.0.113.10:27015"
+    } else if name == "share-list" {
+        s.page = .Servers
+        s.cluster_modal_open = true
+    } else if name == "password" {
+        s.page = .Servers
+        s.pw_modal_open = !s.servers.is_empty()
+        s.pw_modal_server = s.selected_server
+        s.pw_input = "example"
+    } else if name == "mods" {
+        s.page = .Mods
+        s.mod_tab = .Workshop
+    } else if name == "mod-details" {
+        s.page = .Mods
+        let rows = s.browser_rows()
+        if rows.is_empty() { return false }
+        s.workshop.detail = .Some(rows[0].id)
+    } else if name == "studio" {
+        s.page = .Studio
+    } else if name == "host" {
+        s.page = .Host
+    } else if name == "settings" {
+        s.page = .Settings
+    } else {
+        return false
+    }
+    true
+}
+
+/// Stars the three best public servers, in memory only, so a picture shows a player's own list.
+priv fn pick_some_servers(mut s: AppState) {
+    if s.play_server().is_some() { return }
+    let best = s.play_rail_indices()
+    for k in 0..std.num.min<u64>(best.len(), 3u64) {
+        let key = s.server_key_at(best[k])
+        let _ = s.config.toggle_favorite_key(key)
+    }
+    if !best.is_empty() {
+        s.selected_server = best[0]
+        s.user_selected_server = true
+    }
+}
+
+/// Writes `name`, or every page for "all", into `out`. Exit codes: 2 no graphics, 3 not written.
+pub fn write_pictures(name: str, out: str, offline: bool) -> u8
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+{
+    let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    let all = name == "all"
+    let dir = if all { Option<str>.Some(out.clone()) } else { parent_dir_of(out) }
+    if dir is .Some(d) {
+        let _ = try { std.sys.Fs.make_dir_all(d)?; true } catch { std.sys.IoError { .. } => false }
+    }
+
+    let s = AppState { viewport_w: WIN_W, viewport_h: WIN_H, public_loaded: true, now_ms: unix_now_ms() }
+    if offline {
+        apply_backend_event(mut s, .SteamReady(detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), .None)))
+    } else {
+        apply_live_snapshot(mut s, run_live_snapshot(1500u64))
+        s.page = .Mods
+        s.enter_mod_tab()
+        // The first pass asks for the list, the second for the pictures of the rows it brought.
+        for _ in 0..2u64 {
+            for cmd in move workshop_commands(mut s) {
+                for ev in move run_workshop_cmd(move cmd, std.sys.Env.var("LOCALAPPDATA")) { apply_app_event(mut s, mut sh, move ev) }
+            }
+        }
+    }
+    if s.steam.steam_root is .Some(root) {
+        if load_hero_art(root) is .Some(ev) { apply_app_event(mut s, mut sh, move ev) }
+    }
+
+    let failed = false
+    for page in PICTURE_PAGES {
+        if !all && page != name { continue }
+        if !stage_picture(mut s, page) {
+            if !all { return 3u8 }
+            continue
+        }
+        let scene = ui.Scene.open<Msg>(2048u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        let k = scene.step_host_with(s, mut sh, draw_app)
+        let _ = sh.present_offscreen(mut scene, k, false)
+        if !sh.screenshot(if all { "$out/$page.png" } else { out.clone() }) { failed = true }
+    }
+    if failed { 3u8 } else { 0u8 }
+}

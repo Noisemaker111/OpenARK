@@ -1,0 +1,156 @@
+namespace openark_ui
+
+// The window around every page: the sidebar, notices, the join in progress, and dialogs on top.
+
+pub const SIDEBAR_W: f32 = 212.0
+priv const PAGE_INSET: f32 = 8.0
+
+/// Width of the page area.
+pub fn page_width(s: AppState) -> f32 { s.viewport_w - SIDEBAR_W - PAGE_INSET }
+
+pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
+    let root_st = v.style(ui.Style { bg: .Some(c_bar()) })
+    v.stack("app_stack", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        v.row("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            bind_page_keys(s, mut v)
+            bind_list_keys(s, mut v)
+            draw_sidebar(s, mut v)
+            let page_st = v.style(ui.Style { bg: .Some(c_bg()), border: .Some(c_line()), border_w: 1.0, radius: 10.0, clip_children: true })
+            v.col("page_wrap", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: PAGE_INSET, right: PAGE_INSET, bottom: PAGE_INSET } }) { mut v =>
+                v.col("page", ui.Box { w: .Fill, h: .Fill, style: page_st }) { mut v =>
+                    draw_game_status(s, mut v)
+                    if s.status_kind != 0u64 { draw_notice(s, mut v) }
+                    match s.page {
+                        .Play => draw_play_page(s, mut v)
+                        .Servers => draw_servers_page(s, mut v)
+                        .Mods => draw_mods_page(s, mut v)
+                        .Studio => draw_studio_page(s, mut v)
+                        .Host => draw_host_page(s, mut v)
+                        .Settings => draw_settings_page(s, mut v)
+                    }
+                }
+            }
+        }
+        if s.tiny.open {
+            draw_tiny_modal(s, mut v)
+        } else if s.battleye_join.is_some() {
+            draw_battleye_modal(s, mut v)
+        } else if s.pw_modal_open {
+            draw_password_modal(s, mut v)
+        } else if s.add_modal_open {
+            draw_add_server_modal(s, mut v)
+        } else if s.cluster_modal_open {
+            draw_cluster_modal(s, mut v)
+        } else if s.panel_modal_open {
+            draw_panel_url_modal(s, mut v)
+        }
+    }
+}
+
+priv fn bind_page_keys(s: AppState, mut v: ui.View<Msg>) {
+    if s.has_text_modal_or_focus() { return }
+    let pages: [Page; 5] = [.Play, .Servers, .Mods, .Studio, .Settings]
+    for i in 0..5u64 { v.key(ui.KeyIn.Char { ch: 49u32 + i.to_u32() }, ui.Mods {}, .OpenPage(pages[i])) }
+}
+
+/// The keys of the server list and the mod grid, live whenever no dialog is up.
+priv fn bind_list_keys(s: AppState, mut v: ui.View<Msg>) {
+    if s.page != .Servers && s.page != .Mods { return }
+    if s.tiny.open || s.battleye_join.is_some() || s.pw_modal_open || s.add_modal_open || s.cluster_modal_open || s.panel_modal_open { return }
+    v.key(ui.KeyIn.Up, ui.Mods {}, .ListKey(.Up))
+    v.key(ui.KeyIn.Down, ui.Mods {}, .ListKey(.Down))
+    v.key(ui.KeyIn.Left, ui.Mods {}, .ListKey(.Left))
+    v.key(ui.KeyIn.Right, ui.Mods {}, .ListKey(.Right))
+    v.key(ui.KeyIn.PageUp, ui.Mods {}, .ListKey(.PageUp))
+    v.key(ui.KeyIn.PageDown, ui.Mods {}, .ListKey(.PageDown))
+    v.key(ui.KeyIn.Home, ui.Mods {}, .ListKey(.Home))
+    v.key(ui.KeyIn.End, ui.Mods {}, .ListKey(.End))
+    if s.has_text_modal_or_focus() { return }
+    if s.page == .Servers {
+        v.key(ui.KeyIn.Tab, ui.Mods {}, .SearchFocus)
+        v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, .SearchFocus)
+    } else {
+        v.key(ui.KeyIn.Tab, ui.Mods {}, .ModSearchFocus)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, .ModListEnter)
+    }
+}
+
+priv fn draw_nav(mut v: ui.View<Msg>, key: str, icon: Icon, label: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: .Some(if active { c_veil(0.12) } else { ui.Color.clear() })
+        hover_bg: .Some(if active { c_veil(0.12) } else { c_hover() })
+        pressed_bg: .Some(c_press())
+        radius: 6.0
+        pad: ui.Insets.xy(9.0, 0.0)
+    })
+    let ink = if active { c_ink() } else { c_ink2() }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        draw_icon(mut v, "i", icon, 16.0, ink)
+        v.text("lbl", label, st_body(mut v, 13.0, ui.FACE_MEDIUM, ink))
+    }
+}
+
+priv fn draw_sidebar(s: AppState, mut v: ui.View<Msg>) {
+    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 16.0, right: 10.0, bottom: 12.0 } }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 9.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.canvas_static("implant", ui.Size { w: 17.0, h: 19.0 }) { mut c => paint_implant(mut c, 17.0, 19.0) }
+            v.text("wordmark", "OpenARK", st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+        }
+        v.spacer("brand_gap", .Fixed(1.0), .Fixed(12.0))
+        draw_nav(mut v, "nav_play", .Play, "Play", s.page == .Play, .OpenPage(.Play))
+        draw_nav(mut v, "nav_servers", .Servers, "Servers", s.page == .Servers, .OpenPage(.Servers))
+        draw_nav(mut v, "nav_mods", .Mods, "Mods", s.page == .Mods, .OpenPage(.Mods))
+
+        let mine = s.favorite_indices()
+        if !mine.is_empty() {
+            v.spacer("fav_gap", .Fixed(1.0), .Fixed(14.0))
+            v.row("fav_head", ui.Box { w: .Fill, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+                v.text("t", "Favorites", st_body(mut v, 12.0, ui.FACE_MEDIUM, c_ink3()))
+            }
+            let room = if s.viewport_h > 380.0 { ((s.viewport_h - 372.0) / 34.0).to_u64() } else { 0u64 }
+            for k in 0..std.num.min<u64>(mine.len(), std.num.min<u64>(room, 12u64)) { draw_favorite(s, mut v, mine[k]) }
+        }
+
+        v.space()
+        if s.has_update_available() {
+            if s.release is .Some(rel) { draw_nav(mut v, "nav_update", .Refresh, "Update to ${rel.tag}", true, .InstallSelfUpdate) }
+        }
+        draw_nav(mut v, "nav_studio", .Studio, "Mod Studio", s.page == .Studio, .OpenPage(.Studio))
+        // Hosting needs a server beside the app; without one there is nothing to press there.
+        if s.server_tool.found || s.page == .Host { draw_nav(mut v, "nav_host", .Host, "Host a server", s.page == .Host, .OpenPage(.Host)) }
+        draw_nav(mut v, "nav_settings", .Settings, "Settings", s.page == .Settings, .OpenPage(.Settings))
+    }
+}
+
+priv fn draw_favorite(s: AppState, mut v: ui.View<Msg>, i: u64) {
+    let sv = s.servers[i]
+    let active = s.page == .Play && s.selected_server == i
+    let st = v.style(ui.Style {
+        bg: .Some(if active { c_veil(0.08) } else { ui.Color.clear() })
+        hover_bg: .Some(c_hover())
+        pressed_bg: .Some(c_press())
+        radius: 6.0
+        pad: ui.Insets.xy(8.0, 0.0)
+        clip_children: true
+    })
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(32.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+        v.on_click(.ShowServer(i))
+        draw_map_tile(mut v, "tile", sv.map, sv.accent_rgb, 18.0)
+        v.text("nm", trunc_label(sv.name, 17u64), st_body(mut v, 13.0, ui.FACE_REGULAR, if sv.online || !sv.queried { c_ink2() } else { c_ink3() }))
+    }
+}
+
+/// What the last action did, or why it did not.
+priv fn draw_notice(s: AppState, mut v: ui.View<Msg>) {
+    let col = if s.banner_is_error { c_bad() } else { c_ink() }
+    let st = v.style(ui.Style {
+        bg: .Some(if s.banner_is_error { ui.Color.from_rgb(0xEB5A46u32, 0.10) } else { c_veil(0.05) })
+        pad: ui.Insets { left: 20.0, top: 0.0, right: 10.0, bottom: 0.0 }
+    })
+    v.row("status_banner", ui.Box { w: .Fill, h: .Fixed(40.0), gap: 10.0, align: .Center, style: st }) { mut v =>
+        v.text("msg", trunc_label(status_text(s), cols_in(page_width(s) - 80.0)), st_body(mut v, 13.0, ui.FACE_REGULAR, col))
+        v.space()
+        draw_icon_btn(mut v, "dismiss", "Dismiss", .Close, c_ink2(), .DismissBanner)
+    }
+}
