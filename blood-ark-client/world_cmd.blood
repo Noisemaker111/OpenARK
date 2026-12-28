@@ -305,7 +305,7 @@ priv fn LocalWorld.hear(mut w: LocalWorld, mut sess: LiveUdpSession, text: str) 
         std.sys.Clock.sleep(std.time.millis(2i64))
     }
     let last = sess.rpc_events.local_commands
-    .Err(if last.len() > w.heard { "the mod said only: ${std.text.join(last.slice(w.heard, last.len()), "\n")}" } else { "the mod said nothing" })
+    .Err(if last.len() > w.heard { "the mod said only: ${std.text.join(last.slice(w.heard, last.len()), "\n")}" } else { "the mod said nothing${if sess.conn.channels_in.stuck().is_empty() { "" } else { "; channel ${std.text.join(sess.conn.channels_in.stuck(), ", channel ")}" }}" })
 }
 
 /// Uses an item from the inventory, as the player's Use does.

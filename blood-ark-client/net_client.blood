@@ -1167,6 +1167,10 @@ pub struct ClientNetConn {
     pub pending_acks: Vec<i32>
     priv out_channel_seq: Map<u32, i32>
     channels_in: ChannelsIn
+    priv in_packet_id: i32
+    priv out_ack_packet_id: i32
+    /// Reliable bunches the server has not said it has.
+    priv sent: Vec<SentBunch>
 }
 
 pub fn ClientNetConn.new() -> ClientNetConn {
@@ -1176,173 +1180,54 @@ pub fn ClientNetConn.new() -> ClientNetConn {
         pending_acks: Vec.new<i32>(),
         out_channel_seq: Map.new<u32, i32>(),
         channels_in: ChannelsIn.new(),
+        in_packet_id: -1i32,
+        out_ack_packet_id: -1i32,
+        sent: Vec.new<SentBunch>(),
     }
 }
 
 /// Frames a standalone ACK-only UE 4.5 UDP packet if `pending_acks` is non-empty.
 pub fn ClientNetConn.frame_ack_packet(mut conn: ClientNetConn) -> Option<Vec<u8>> {
     if conn.pending_acks.is_empty() { return .None }
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
-    let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
+    let (_, w) = conn.start_packet()
     .Some(w.finish_packet())
 }
 
 /// Frames one reliable Control Channel (`ChIndex = 0`) bunch plus any pending ACKs into a UE 4.5 UDP packet.
-pub fn ClientNetConn.frame_control_packet(
-    mut conn: ClientNetConn,
-    open: bool,
-    payload: ClientBitWriter,
-) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
+pub fn ClientNetConn.frame_control_packet(mut conn: ClientNetConn, open: bool, payload: ClientBitWriter) -> Vec<u8> {
     conn.out_reliable_seq += 1i32
-    let seq = conn.out_reliable_seq
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    for i in 0..conn.pending_acks.len() {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        // Client sends ARK ack hash flag on ack_id % 16 == 0
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    conn.pending_acks.clear()
-
-    // Non-ACK bunch header
-    w.write_bit(false)
     w.write_bit(open) // bControl
     if open {
         w.write_bit(true)  // bOpen
         w.write_bit(false) // bClose
     }
-    w.write_bit(true) // bReliable
-    w.write_int_wrapped(0u32, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_CONTROL, NET_CHTYPE_MAX)
-    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.write_bits(payload.buf.view_of(), payload.num_bits)
-    w.finish_packet()
+    write_reliable_bunch(mut w, 0u32, conn.out_reliable_seq, NET_CH_CONTROL, payload)
+    conn.frame_reliable(w)
 }
 
 /// Frames a reliable UE 4.5 Control Channel (`ChIndex = 0`) teardown (`bClose = true`) packet
 /// plus any pending ACKs for clean disconnect from `blood-ark-server`.
 pub fn ClientNetConn.frame_control_close_packet(mut conn: ClientNetConn) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
     conn.out_reliable_seq += 1i32
-    let seq = conn.out_reliable_seq
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
-
-    w.write_bit(false) // not ACK
     w.write_bit(true)  // bControl = true
     w.write_bit(false) // bOpen = false
     w.write_bit(true)  // bClose = true
     w.write_bit(false) // bDormant = false
-    w.write_bit(true)  // bReliable = true
-    w.write_int_wrapped(0u32, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_CONTROL, NET_CHTYPE_MAX)
-    w.write_int_wrapped(0u32, (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.finish_packet()
+    write_reliable_bunch(mut w, 0u32, conn.out_reliable_seq, NET_CH_CONTROL, ClientBitWriter.new())
+    conn.frame_reliable(w)
 }
 
 /// Frames one reliable Actor Channel (`NET_CH_ACTOR`) RPC bunch on `ch_index` (with independent
 /// per-channel UE 4.5 reliable sequence numbering) plus any pending ACKs into a UE 4.5 UDP packet.
-pub fn ClientNetConn.frame_actor_rpc_packet(
-    mut conn: ClientNetConn,
-    ch_index: u32,
-    payload: ClientBitWriter,
-) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
+pub fn ClientNetConn.frame_actor_rpc_packet(mut conn: ClientNetConn, ch_index: u32, payload: ClientBitWriter) -> Vec<u8> {
     let seq = (conn.out_channel_seq.lookup(ch_index) ?? 0i32) + 1i32
     conn.out_channel_seq.insert(ch_index, seq)
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
-
-    w.write_bit(false) // not ACK
     w.write_bit(false) // bControl = false
-    w.write_bit(true)  // bReliable = true
-    w.write_int_wrapped(ch_index, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_ACTOR, NET_CHTYPE_MAX)
-    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.write_bits(payload.buf.view_of(), payload.num_bits)
-    w.finish_packet()
+    write_reliable_bunch(mut w, ch_index, seq, NET_CH_ACTOR, payload)
+    conn.frame_reliable(w)
 }
 
 /// Stock v361.7 `ShooterPlayerController` / `ShooterCharacter` / `PrimalDinoCharacter` RPC indices.
@@ -1954,6 +1839,11 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
             let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
                 std.sys.IoError { .. } => 0u64
             }
+        }
+    }
+    for pkt in sess.conn.frame_lost_again() {
+        let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+            std.sys.IoError { .. } => 0u64
         }
     }
     // Flush queued UE4 packet ACKs back to blood-ark-server so PackageMapClient marks exports ACKed!

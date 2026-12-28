@@ -834,14 +834,14 @@ pub fn build_nmt_join_payload(join_token: u64) -> ClientBitWriter {
 pub fn ClientNetConn.receive_server_packet(mut conn: ClientNetConn, raw: [u8]) -> Vec<ClientBunch> fails { ClientNetError } {
     let r = ClientBitReader.from_packet(raw)?
     let raw_pid = r.read_int_wrapped(raw, NET_MAX_PACKET_ID)?.to_i32()
-    conn.pending_acks.push(raw_pid)
+    if !conn.is_new_packet(raw_pid) { return [] }
     let max_pbits = (NET_MAX_PACKET_BYTES * 8u64).to_u32()
     let out = Vec.new<ClientBunch>()
 
     while !r.at_end() {
         let is_ack = r.read_bit(raw)?
         if is_ack {
-            let _ack_id = r.read_int_wrapped(raw, NET_MAX_PACKET_ID)?
+            conn.server_has(r.read_int_wrapped(raw, NET_MAX_PACKET_ID)?.to_i32())
         } else {
             let control = r.read_bit(raw)?
             let open = false
