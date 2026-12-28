@@ -2,13 +2,29 @@
 
 The M map and minimap drawn by the client payload (`ark-render/crates/ark-render/src/map/`), with its server half in `ark-render/crates/livemods/src/map_social*`.
 
+## The design
+
+Jon, Dec 28, on the first pictures: "same with map, those tabs uptop i hate them, the map doesnt look native or old
+either or the feel of it ... both things are bring ahdn up aniamtion things instead of full page ui, and i need to see
+different resources better and ancient notes dimmer for waht you got and all things show a certain greyness when they
+are under the ground/cave, also dont hsow them the scale for temp of the placements".
+
+- **In the hand.** Opening the map raises an old paper map in the survivor's hands, animated, as the Dino Book is. It is
+  never a full page of menus. Everything is drawn on the paper, and it stays quick to read, zoom and move.
+- **Old and from ARK.** Aged paper and ink, from ARK's own map and note art. No row of buttons along the top, no blue
+  glass panels. The few controls left belong to the paper.
+- **Resources** are told apart at a glance: each has its own mark and colour, never colour alone.
+- **Explorer notes** you already have are dimmed.
+- **Under ground:** anything in a cave or below the surface is greyed, the same way for every kind of thing.
+- **Heatmap:** the colours stay; its number scale is not shown.
+
 ## Dino heatmap
 
 It shows the wild dinos alive on the server, counted by the server, never guessed spawn zones.
 
 - While counts are on screen the client sends `arkmods mapheat <species|*>` every 10 s.
 - The server walks its actors a slice per tick (wild only: no tame, dead or tribe-owned creature), caches the result for 10 s and answers in chunks: species totals (with each class path, for ARK's species icon) plus counts per 100 m cell (`helpers/ark-contracts/src/map_heat.rs`).
-- The colour of a spot is the number of the selected dinos within about 250 m of it. The legend gives the range, and hovering gives the number.
+- The colour of a spot is the number of the selected dinos within about 250 m of it. Hovering gives the number.
 - A server without this answer gets "This server sends no dino counts"; nothing else is drawn in its place.
 
 ## Checking it
