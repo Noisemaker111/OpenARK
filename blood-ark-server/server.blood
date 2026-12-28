@@ -1083,6 +1083,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     srv.step_script_targets()
+    srv.step_class_paces()
     srv.step_script_attacks()
     let woke = srv.step_bodies(dt)
     srv.step_creature_trees(dt)
@@ -1141,6 +1142,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_touches()
     srv.step_bag_news()
     srv.step_bag_scripts()
+    srv.step_creature_bags()
     srv.run_creature_scripts(dt)
     srv.step_animations(dt)
     srv.step_supply_drops(dt)
@@ -1165,8 +1167,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 for k in 0..srv.inventories[i].items.len() {
                     before_ids.push(srv.inventories[i].items[k].id)
                 }
+                let was = srv.inventories[i].items.clone()
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
+                for k in 0..was.len() { if srv.inventories[i].find_by_id(was[k].id) is .Some(at) && srv.inventories[i].items[at].quantity == was[k].quantity { continue }; srv.class_hears_meal(i, was[k]) }
             }
             if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)

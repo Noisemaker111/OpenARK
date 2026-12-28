@@ -54,7 +54,7 @@ pub struct DinoAi {
     /// Its behaviour tree for having an enemy is a flee tree.
     pub flees: bool
     /// Its controller's own script has the last word on whom it hunts, so `ArkServer.step_script_targets` picks its target.
-    /// @derived ShooterGameServer.pdb APrimalDinoAIController bUseBPTargetingDesire
+    /// @derived ShooterGameServer.pdb APrimalDinoAIController bUseBPTargetingDesire, bUseBPSetupFindTarget, bUseBPUpdateBestTarget
     pub asks_script: bool
     pub hunts_players: bool
     /// It looks around for prey (`bUseOverlapTargetCheck`); without it only anger gives it a target.
@@ -358,7 +358,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         speeds: CreatureSpeeds.of(look, movement),
         stays_here: chain_mark(body, "bPreventUploading", false),
         turning: TurnRules.of(look, movement),
-        asks_script: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false,
+        asks_script: (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false)
+            || (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPSetupFindTarget") ?? false) || (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPUpdateBestTarget") ?? false),
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
         // A controller that only looks for corpses until it has a target never goes for anybody from rest.

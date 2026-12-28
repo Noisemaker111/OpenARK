@@ -345,6 +345,8 @@ pub struct ActorGameplay {
     pub fear: Fear
     /// Against whom it wants help since `step_ally_calls` last looked, and how much anger there is to share; nobody when under 0.
     pub calls_out: (i32, f32)
+    /// What its class last said of how it moves.
+    pub class_pace: ClassPace
     pub bite: Bite
     pub cast_left: f32
     /// Above 0, this creature's own flying speed limit (a boss on its flight path).
@@ -495,6 +497,7 @@ pub fn make_actor_gameplay_row(
         body_times: BodyTimes.new(),
         fear: Fear.none(),
         calls_out: (-1i32, 0.0f32),
+        class_pace: ClassPace.plain(),
         bite: Bite.none(),
         cast_left: 0.0f32,
         fly_cap: 0.0f32,

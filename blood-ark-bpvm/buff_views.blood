@@ -8,6 +8,10 @@ priv const PLAIN_VIEW: f32 = 90.0f32
 /// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager (0x00dfeb90) TargetingFOV
 priv const AIMED_VIEW: f32 = 60.0f32
 
+/// How fast a view widens or narrows when the weapon does not say.
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::UpdateCamera (0x00e035f0) TargetingFOVInterpSpeed, 7.0
+priv const PLAIN_VIEW_PACE: f32 = 7.0f32
+
 /// One step of the camera of the player in `who`: how wide it sees, then every picture effect a buff may put over it.
 /// Gives how wide.
 /// @derived ShooterGameServer.pdb UWorld::Tick (0x025d0180) and APlayerController::UpdateCameraManager (0x026352a0) for every player; AShooterPlayerCameraManager::UpdateCamera (0x00e035f0). It asks of effects only where the map holds an unbound APostProcessVolume (APostProcessVolume::BeginPlay 0x0263c210), and every map places Global_PostProcess_Blueprint
@@ -19,7 +23,7 @@ pub fn ArkNativeHost.camera_looks(mut host: ArkNativeHost, who: ObjectId) -> f32
 
 /// The view a player has in `who`: narrower while it aims, and then as its class or its newest buff that has a say makes it.
 /// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::UpdateCamera (0x00e035f0), AShooterCharacter::GetActualTargetingFOV (0x00b52580) OverrideTargetingFOV, bIgnoreTargetingFOV; APrimalCharacter::BPModifyFOV_Implementation (0x00544200) bBPModifyCharacterFOV
-/// @runs APrimalBuff::BP_ModifyCharacterFOV
+/// @runs APrimalBuff::BP_ModifyCharacterFOV APrimalCharacter::BPModifyFOV APrimalCharacter::BPModifyFOVInterpSpeed
 /// @runs mods APrimalBuff::BP_ModifyCharacterFOV
 priv fn ArkNativeHost.view_width(mut host: ArkNativeHost, who: ObjectId) -> f32 {
     let wide = PLAIN_VIEW
@@ -31,7 +35,10 @@ priv fn ArkNativeHost.view_width(mut host: ArkNativeHost, who: ObjectId) -> f32 
     }
     // Who rides steers the mount, and it is the body steered whose class and buffs are asked.
     let steered = host.object_prop(who, "RidingDino") ?? who
-    if host.raise(steered, "BPModifyFOV", [.Float(wide)]) is .Some(v) { return v.as_f32() }
+    let own_view = host.raise(steered, "BPModifyFOV", [.Float(wide)])
+    let pace = match host.object_prop(who, "CurrentWeapon") { .Some(weapon) => host.held_num(weapon, "TargetingFOVInterpSpeed"), .None => 0.0f32 }
+    let _ = host.raise_if(steered, "bUseBPModifyFOVInterpSpeed", "BPModifyFOVInterpSpeed", [.Float(if pace > 0.0f32 { pace } else { PLAIN_VIEW_PACE })])
+    if own_view is .Some(v) { return v.as_f32() }
     let on = host.active_buff_actors(steered)
     for i in 0..on.len() {
         let buff = on[on.len() - 1u64 - i]
