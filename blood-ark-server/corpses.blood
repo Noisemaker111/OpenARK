@@ -16,35 +16,56 @@ pub const STOCK_TAMED_CORPSE_LIFESPAN: f32 = 1800.0f32
 pub struct CorpseLifespans {
     pub wild: Vec<f32>
     pub tamed: Vec<f32>
+    /// Whose bodies lie their own time whatever the owner's setting says.
+    pub fixed: Vec<bool>
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn CorpseLifespans.stock() -> CorpseLifespans {
     let wild = Vec.new<f32>()
     let tamed = Vec.new<f32>()
+    let fixed = Vec.new<bool>()
     for _ in 0u16..=DINO_SPECIES_LAST {
         wild.push(STOCK_CORPSE_LIFESPAN)
         tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
+        fixed.push(false)
     }
-    CorpseLifespans { wild: move wild, tamed: move tamed }
+    CorpseLifespans { wild: move wild, tamed: move tamed, fixed: move fixed }
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn load_corpse_lifespans(roots: ArkMapRoots) -> CorpseLifespans needs { std.sys.Fs } {
     let out = CorpseLifespans.stock()
-    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
-        let pkg = species_asset(species).bp_package
-        let i = species.to_u64()
-        out.wild[i] = read_cooked_class_f32(roots, pkg, "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
-        out.tamed[i] = read_cooked_class_f32(roots, pkg, "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
-    }
+    for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { out.read_class(roots, species, species_asset(species).bp_package) }
     out
+}
+
+/// What a creature's own class says of its body.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) bIgnoreCorpseDecompositionMultipliers, APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
+pub fn CorpseLifespans.read_class(mut spans: CorpseLifespans, roots: ArkMapRoots, species_id: u16, package: str) needs { std.sys.Fs } {
+    let i = species_id.to_u64()
+    while spans.wild.len() <= i {
+        spans.wild.push(STOCK_CORPSE_LIFESPAN)
+        spans.tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
+        spans.fixed.push(false)
+    }
+    spans.wild[i] = read_cooked_class_f32(roots, package.clone(), "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
+    spans.tamed[i] = read_cooked_class_f32(roots, package.clone(), "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
+    spans.fixed[i] = read_cooked_class_bool(roots, package, "bIgnoreCorpseDecompositionMultipliers") ?? false
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn CorpseLifespans.of(spans: CorpseLifespans, species_id: u16, is_tamed: bool) -> f32 {
-    let i = if species_id <= DINO_SPECIES_LAST { species_id.to_u64() } else { 0u64 }
+    let i = if species_id.to_u64() < spans.wild.len() { species_id.to_u64() } else { SPECIES_PLAYER.to_u64() }
     if is_tamed { spans.tamed[i] } else { spans.wild[i] }
+}
+
+/// How long the body lies when the owner's setting is `scale`; zero or less counts as one.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) OriginalCorpseLifespan
+pub fn CorpseLifespans.scaled(spans: CorpseLifespans, species_id: u16, is_tamed: bool, scale: f32) -> f32 {
+    let i = species_id.to_u64()
+    if scale <= 0.0f32 || i < spans.fixed.len() && spans.fixed[i] { return spans.of(species_id, is_tamed) }
+    spans.of(species_id, is_tamed) * scale
 }
 
 /// One body waiting to decompose; `destroy_at` is in server world seconds.

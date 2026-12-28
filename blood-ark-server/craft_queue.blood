@@ -305,6 +305,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let at: InventoryRef = .Actor { i: target_ai }
     if !srv.may_make_for(ai, at, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
+    if !srv.old_enough_for(ai, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: level too low"); return }
     let queued = if srv.inventories[target_ai].is_rolled_blueprint(item) {
         srv.inventories[target_ai].queue_blueprint(srv.recipes, item, crafter)
     } else {

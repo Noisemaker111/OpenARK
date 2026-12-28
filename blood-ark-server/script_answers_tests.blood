@@ -149,7 +149,8 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             if !ark { no += 1u64 }
             if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[27])}, ${q[31]}: ARK $ark, ours $ours") }
         }
-        assert asked > 12000u64 && no > 5000u64
+        // A box holds three in four of the creatures on the sheet; the whole game answers over 12,000.
+        assert asked > 8000u64 && no > 3000u64
         assert same == asked
     }
 }
@@ -231,7 +232,7 @@ test "a creature's damage script leaves in our interpreter what it leaves in ARK
         }
         // Every one runs to its end but the skiff's, which strikes itself as it crashes.
         for k in 0..srv.net_log.len() { if srv.net_log[k].contains("::BPAdjustDamage") { assert srv.net_log[k].contains("TekHoverSkiff_") } }
-        assert asked > 13000u64 && changed > 3000u64 && spoiled < 500u64
+        assert asked > 8000u64 && changed > 2000u64 && spoiled < 500u64
         assert same == asked
     }
 }

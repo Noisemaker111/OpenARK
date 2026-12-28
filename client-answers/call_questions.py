@@ -27,8 +27,6 @@ def sound_calls(a, s):
     for name in CALLS:
         s.function(name, "session...", "held...")
     files, card = Cooked(), SoundCard(a)
-    # How a sound is heard through walls and doors is asked by itself.
-    a.answer("FActiveSound::HandleInteriorVolumes", lambda a: 0)
 
     # The engine and its world, as far as sounds ask for them.
     engine, world = a.alloc(a.layouts.size("UEngine"), "UEngine", keep=True), a.alloc(a.layouts.size("UWorld"), "UWorld", keep=True)

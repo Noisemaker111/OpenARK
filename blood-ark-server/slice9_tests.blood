@@ -249,9 +249,9 @@ test "tek teleporter, replicator, auto turret tek & cryofridge mechanics + RPC w
             let ing_qty = book.recipes[rifle].ingredients[i].qty
             let _ = tek_add_item_to_structure(mut sw, ri, ing_kind, ing_qty, 0.0f32)
         }
-        assert craft_in_tek_replicator(mut sw, ri, invs[0], team, steam, book, ITEM_TEK_RIFLE).is_ok()
+        assert craft_in_tek_replicator(mut sw, ri, team, steam, book, ITEM_TEK_RIFLE).is_ok()
         // Enemy tribe cannot craft in Alice's TekReplicator
-        assert craft_in_tek_replicator(mut sw, ri, invs[0], 2002i32, 999u64, book, ITEM_TEK_RIFLE).is_err()
+        assert craft_in_tek_replicator(mut sw, ri, 2002i32, 999u64, book, ITEM_TEK_RIFLE).is_err()
 
         // Teleport Alice + Tamed Rex from Pad A to Pad B
         let tp_res = execute_tek_teleport(sw, pag, pbg, 0u64, team, steam, mut actors, mut gp, col)
