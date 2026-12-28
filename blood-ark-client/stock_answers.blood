@@ -328,6 +328,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     if screen.package != c[1] { screen = asked_screen(c[1])? }
                     // A thing ARK draws and we do not is no number at all.
                     if n[2].to_u64() < screen.rows.len() { ours = screen.rows[n[2].to_u64()].clone() }
+                } else if function == "FParticleSystemSceneProxy::GetDynamicMeshElements" || function == "FParticleSystemSceneProxy::GatherSimpleLights" {
+                    ours = effect_drawn(kinds, c[1], n, function.ends_with("Lights"))?
                 } else if function == "FFXSystem::SimulateGPUParticles" {
                     ours = effect_on_card(kinds, mut card, c[1], n)?
                 } else if function == "UAnimSequence::GetAnimationPose" {
@@ -340,6 +342,12 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if asks_a_space(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.space_like_ark(function, c[1], n)
+                } else if asks_a_graph(function) {
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.graph_like_ark(function, c[1], n[1].to_u32())
+                } else if asks_nodes(function) {
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.node_like_ark(function, c[1], n)
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own

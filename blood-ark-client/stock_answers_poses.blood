@@ -9,6 +9,10 @@ struct PoseFiles {
     bones: AnimBones
     files: AnimFiles
     spaces: Vec<AnimSpace> = []
+    /// What each graph played at was, and the poses it made: two functions are asked of one play.
+    plays: Map<str, (Vec<f32>, Vec<f32>)> = Map.new()
+    /// The same for what each of its nodes did.
+    nodes: Map<str, NodesSaid> = Map.new()
 }
 
 fn PoseFiles.here() -> PoseFiles needs { std.sys.Fs } {

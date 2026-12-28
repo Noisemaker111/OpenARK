@@ -48,6 +48,9 @@ STARTS_ZERO = {
     "APrimalStructureTurret::bIntializedStaticLocalization": "raised by the first turret",
     "GUndo": "the editor's",
     "GObjTransientPkg": "where things nobody saves are put; compared with, never looked into",
+    "GMaxRHIShaderPlatform": "only a graphics card's driver sets it, and the server has none",
+    "GFastPathUniqueNameGeneration": "nothing in the program ever sets it",
+    "bIsOverriden": "raised only by a console command",
     "GIsConsoleServer": "raised on a games console",
     "DefaultCollisionChannel": "the first channel",
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
@@ -214,7 +217,7 @@ class Ark:
         self.journal, self.began, self.rolls = None, 0, []
         # Lists that handlers write down what ARK does in: taken back too when a call starts over.
         self.notes = []
-        self.handlers, self.first_bytes = {}, {}
+        self.handlers, self.first_bytes, self.replaced = {}, {}, []
         self.traps = []
         self.why = None
         self.calls = self.running = 0
@@ -485,8 +488,19 @@ class Ark:
         self.answer(name, began)
         run = self.original(name)
 
+    def put_back(self, since=0):
+        """ARK's own functions again where calls have been answered here since `replaced` was that long."""
+        while len(self.replaced) > since:
+            name, rva, code, handler, known = self.replaced.pop()
+            self.uc.mem_write(BASE + rva, code)
+            if handler:
+                self.handlers[name] = handler
+            if not known:
+                del self.first_bytes[name]
+
     def _divert(self, rva, name, handler):
         slot = self._slot(name)
+        self.replaced.append((name, rva, self.read(BASE + rva, 5), self.handlers.get(name), name in self.first_bytes))
         self.first_bytes.setdefault(name, (rva, self.read(BASE + rva, 32)))
         self.handlers[name] = handler
         self.uc.mem_write(BASE + rva, b"\xe9" + struct.pack("<i", slot - (BASE + rva + 5)))

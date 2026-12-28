@@ -1,0 +1,125 @@
+/// What our animation graphs show, from the game's own blueprints as ARK's did (`client-answers/graph_questions.py`): the same dice
+/// stand in for the blueprint's script.
+namespace blood_ark_client
+
+fn asks_a_graph(function: str) -> bool { function == "UAnimInstance::UpdateAnimation" || function == "UAnimInstance::EvaluateAnimation" }
+
+/// The C library's dice, from 0 up to but not 1.
+struct AskedDice { seed: u32 }
+
+fn AskedDice.roll(mut d: AskedDice) -> f64 {
+    d.seed = std.u32.wrapping_add(std.u32.wrapping_mul(d.seed, 214013u32), 2531011u32)
+    ((d.seed >> 16u32) & 0x7FFFu32).to_f64() / 32768.0f64
+}
+
+/// How long a step takes.
+fn AskedDice.step(mut d: AskedDice) -> f32 { [0.015625f32, 0.03125f32, 0.03125f32, 0.1f32, 0.1f32, 0.4f32][(d.roll() * 6.0f64).to_u64()] }
+
+/// Where in its world the body stands: turned, moved and of another size.
+fn asked_stand() -> SkelTransform {
+    SkelTransform { rot_x: 0.1f32, rot_y: -0.7f32, rot_z: 0.1f32, rot_w: 0.7f32, pos_x: 120.0f32, pos_y: -45.0f32, pos_z: 30.0f32, scale_x: 1.25f32, scale_y: 0.8f32, scale_z: 1.5f32 }
+}
+
+/// Whether a number changes now, and to which part of all it may be.
+priv fn AskedDice.turn(mut d: AskedDice, first: bool) -> Option<f64> {
+    let changes = d.roll()
+    let v = d.roll()
+    if first || changes < 0.25f64 { .Some(v) } else { .None }
+}
+
+/// Every number a script would set in the nodes it speaks to changes now and then.
+fn PlayingGraph.steer(mut p: PlayingGraph, g: AnimGraph, mut d: AskedDice, first: bool) {
+    let turns = [[0.6f32, 0.0f32, 0.0f32, 0.8f32], [0.0f32, 0.6f32, 0.0f32, 0.8f32], [0.0f32, 0.0f32, 0.6f32, 0.8f32], [0.5f32, 0.5f32, 0.5f32, 0.5f32]]
+    for i in 0..g.nodes.len() {
+        let n = g.nodes[i]
+        if !n.steered { continue }
+        match n.does {
+            .PicksByBool => if d.turn(first) is .Some(v) { p.set[i].picks = if v < 0.5f64 { 1i64 } else { 0i64 } }
+            .PicksByEnum => if d.turn(first) is .Some(v) { p.set[i].picks = (v * n.table.len().to_f64()).to_i64() }
+            .PicksByNumber => if d.turn(first) is .Some(v) { p.set[i].picks = (v * n.from.len().to_f64()).to_i64() }
+            .PlaysSequence => if d.turn(first) is .Some(v) { p.set[i].rate = (v * 3.0f64 - 0.5f64).to_f32() }
+            .HoldsSequence => if d.turn(first) is .Some(v) { p.set[i].at = (v * 2.0f64).to_f32() }
+            .Layers => for k in 0..p.set[i].shares.len() { if d.turn(first) is .Some(v) { p.set[i].shares[k] = (v * 1.25f64).to_f32() } }
+            .Allows => if d.turn(first) is .Some(v) { p.set[i].may = v < 0.3f64 }
+            _ => {}
+        }
+        if n.does == .PlaysSpace || n.does == .Aims {
+            let plain = [AnimAxis { low: 0.0f32, high: 1.0f32 }, AnimAxis { low: 0.0f32, high: 1.0f32 }]
+            let axes = if n.space is .Some(s) { [g.spaces[s].axes[0], g.spaces[s].axes[1]] } else { plain }
+            if d.turn(first) is .Some(v) { p.set[i].x = axes[0].low + (axes[0].high - axes[0].low) * v.to_f32() }
+            if d.turn(first) is .Some(v) { p.set[i].y = axes[1].low + (axes[1].high - axes[1].low) * v.to_f32() }
+            if d.turn(first) is .Some(v) { p.set[i].rate = (v * 3.0f64 - 0.5f64).to_f32() }
+        }
+        if n.has_alpha { if d.turn(first) is .Some(v) { p.set[i].alpha = (v * 1.5f64 - 0.25f64).to_f32() } }
+        if n.does == .BendsBone {
+            for k in 0u64..3u64 { if d.turn(first) is .Some(v) { p.set[i].place[k] = (v * 40.0f64 - 20.0f64).to_f32() } }
+            for k in 0u64..3u64 { if d.turn(first) is .Some(v) { p.set[i].turn[k] = (v * 360.0f64 - 180.0f64).to_f32() } }
+            for k in 0u64..3u64 { if d.turn(first) is .Some(v) { p.set[i].size[k] = (v + 0.5f64).to_f32() } }
+            if d.turn(first) is .Some(v) { p.set[i].turned = turns[(v * 4.0f64).to_u64()] }
+        }
+    }
+}
+
+/// Any count of numbers in one, each times a weight of its own.
+/// @derived client-answers/graph_questions.py told
+fn told_in_one(numbers: Vec<f32>) -> f32 {
+    let (sum, seed) = (0.0f64, 1u32)
+    for i in 0..numbers.len() {
+        seed = std.u32.wrapping_add(std.u32.wrapping_mul(seed, 214013u32), 2531011u32)
+        sum += numbers[i].to_f64() * (((seed >> 16u32) & 0x7FFFu32).to_f64() / 16383.5f64 - 1.0f64)
+    }
+    sum.to_f32()
+}
+
+/// The animations of a graph are known by the order its nodes name them in.
+priv fn AnimGraph.named(g: AnimGraph) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].picture is .Some(of) && !out.contains(of) { out.push(of) }
+        if g.nodes[i].space is .Some(s) { for k in 0..g.spaces[s].samples.len() { if g.spaces[s].samples[k] is .Some(of) && !out.contains(of) { out.push(of) } } }
+    }
+    out
+}
+
+/// Our answer to one row of family `graphs`. Nothing for a file we cannot read.
+/// @derived client-answers/graph_questions.py Graphs.ask
+fn PoseFiles.graph_like_ark(mut f: PoseFiles, function: str, package: str, seed: u32) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } {
+    let shows = function.ends_with("EvaluateAnimation")
+    if f.plays.lookup(package) is .Some((steps, posed)) { return if shows { posed.clone() } else { steps.clone() } }
+    let g = match f.files.graph(mut f.bones, package) { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln(e); return [] } }
+    let book = f.files.book
+    let named = g.named()
+    let body = f.bones.body(g.skeleton)
+    let d = AskedDice { seed }
+    let p = PlayingGraph.of(g)
+    p.stands = asked_stand()
+    let (steps, posed): (Vec<f32>, Vec<f32>) = ([], [body.len().to_f32()])
+    p.steer(g, mut d, true)
+    p.begin(g, book)
+    for step in 0u64..12u64 {
+        let dt = d.step()
+        if step > 0u64 { p.steer(g, mut d, false) }
+        p.step(g, book, dt)
+        steps.push(p.ticks.len().to_f32())
+        steps.push(told_in_one(p.ticks.map { t => p.time(g, t) }))
+        steps.push(told_in_one(p.ticks.map { t => t.seen }))
+        let states = p.states(g)
+        for i in 0..states.len() { steps.push(states[i].1.to_f32()) }
+        // The blueprint's own moments come while the nodes move on, the animations' after.
+        let (which, seen) = (0i64, p.told.map { _ => 1.0f32 })
+        for i in 0..p.told.len() { which += 1000i64 + p.told[i].to_i64() }
+        for i in 0..p.came.len() {
+            let (m, share) = p.came[i]
+            for k in 0..named.len() { if named[k] == m.picture { which += (k + 2u64).to_i64() * 1000i64 } }
+            which += if book.pictures[m.picture].moments[m.moment].doing is .Some(x) { x.to_i64() } else { -1i64 }
+            seen.push(share)
+        }
+        steps.push(seen.len().to_f32())
+        steps.push(which.to_f32())
+        steps.push(told_in_one(seen))
+        p.told = []
+        if step % 4u64 == 3u64 { pose_sums(p.pose(g, book, f.bones, body.view_of()), mut posed) }
+    }
+    f.plays.insert(package.clone(), (steps.clone(), posed.clone()))
+    if shows { posed } else { steps }
+}

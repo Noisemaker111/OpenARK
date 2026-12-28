@@ -6,16 +6,17 @@ answers that are all the same as ours, is proven; our side loads it from the coo
 import struct
 from pathlib import Path
 
-from cooked import class_package
+from cooked import class_package, put
+from engine_calls import class_of, construct
 from questions import dice, family
 
 LIST = Path(__file__).parent.parent / "ark-server-list" / "content.tsv"
 
 
-def listed(kind, native, origin="ARK"):
-    """Every thing of the list a player can reach, of one kind and C++ class."""
+def listed(kind, native, mods=False):
+    """Every thing of the list a player can reach, of one kind and C++ class; those of the mods our server runs too, when asked."""
     rows = (line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#"))
-    return [r[1] for r in rows if r[0] == kind and r[2] == native and r[3] == origin and not r[4]]
+    return [r[1] for r in rows if r[0] == kind and r[2] == native and (mods or r[3] == "ARK") and not r[4]]
 
 
 def default_object(w, kind, package):
@@ -188,3 +189,162 @@ def spawns(w, rows):
                 for nth, member in enumerate([*said["came"], [0.0] * len(MEMBER)]):
                     rows.add(function, package, [seed, wanted, hard, level, ",".join(map(str, there)) or "none", nth, *PLACE], (said["where"] or [-1.0] + [0.0] * (len(ENTRY) - 1)) + member)
     rows.each(listed("spawn list", kind), ask)
+
+
+GIVEN = ["came", "as", "quality", "least_random", "clamp", "blueprint", "ungrindable", "stat_clamps", "quantity"]
+INVENTORY = "UPrimalInventoryComponent"
+
+
+@family("loot", "UPrimalInventoryComponent::GenerateCrateItems")
+def loot(w, rows):
+    """Everything a crate that holds one set, or one list of sets, puts in itself: which items, how good, which as blueprints.
+    What a new item then rolls for itself is `UPrimalItem::InitNewItem`, asked about by itself."""
+    a, function = w.ark, "UPrimalInventoryComponent::GenerateCrateItems"
+    rows.head(function, ["seed", "sets", "worst", "best", "amount", "even", "nth"], ["count", "order", *GIVEN])
+    real = lambda k: struct.unpack("<f", struct.pack("<I", a.arg(k) & 0xFFFFFFFF))[0]
+    given, made = [], {}
+
+    def new_item(a):
+        """`AddNewItem(Class, Inventory, .., Quality, .., MaxItemDifficultyClamp, .., MinRandomQuality, ..)` without an inventory."""
+        cls = a.arg(0)
+        if not cls:
+            return 0  # An item the game no longer has.
+        item = w.copy("UPrimalItem", a.get(cls, "UClass", "ClassDefaultObject"))
+        made[item] = [name_number(a.class_names[cls]), real(4), real(11), real(8)]
+        return item
+
+    def info(a):
+        made["last"] = a.arg(0)
+        return a.arg(1)
+
+    def add(a):
+        item = made["last"]
+        get = lambda field: float(a.get(item, "UPrimalItem", field))
+        given.append([1.0, *made[item], get("bIsBlueprint"), get("bForcePreventGrinding"), get("ItemStatClampsMultiplier"), get("ItemQuantity")])
+        return 0
+
+    a.notes.append(given)
+    a.answer("UActorComponent::GetWorld", lambda a: w.world)
+    # The copy sets its two yes-or-no values one at a time in a word of new memory, whose other bits nobody uses.
+    marks = a.layouts.field("FSupplyCrateItemEntry", "bForceBlueprint")[0]
+    a.hear("??0FSupplyCrateItemEntry@@QEAA@AEBU0@@Z", lambda a: a.write(a.arg(0) + marks, bytes(4)), lambda *_: None)
+    a.answer("UPrimalItem::AddNewItem", new_item)
+    a.answer("UPrimalItem::ClampStats", lambda a: None)
+    a.answer("UPrimalItem::GetItemNetInfo", info)
+    a.answer("UPrimalInventoryComponent::AddItem", add)
+    a.answer("FItemNetInfo::~FItemNetInfo", lambda a: None)
+    a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0) % (a.arg(0) & 0xFFFFFFFF))
+    ready = set()
+
+    def sets_of(props, field):
+        value = props.get((field, 0), {"value": []})["value"]
+        return value if isinstance(value, list) else [value]
+
+    def prepare(sets):
+        for one in sets:
+            for entry in one.get("ItemEntries", []):
+                for item in filter(None, map(class_package, entry.get("Items", []))):
+                    if item not in ready:
+                        w.cooked.all_here(item)
+                        w.default_item(item)
+                        ready.add(item)
+            if inner := class_package(one.get("ItemSetOverride")):
+                w.cooked.all_here(inner)
+                prepare(sets_of(w.cooked.defaults(inner), "ItemSet"))
+                default_object(w, "UPrimalSupplyCrateItemSet", inner)
+
+    def ask_of(kind, field):
+        def ask(package):
+            ready.clear()
+            props = w.cooked.defaults(package)
+            prepare(sets_of(props, field))
+            obj = default_object(w, kind, package)
+            box = w.made(INVENTORY, {})
+            if kind.endswith("Sets"):
+                a.set(box, INVENTORY, "ItemSetsOverride", w.blueprint_class(package))
+            else:
+                name = package.rsplit("/", 1)[1]
+                put(a, box, INVENTORY, "ItemSets", 0, [{"ItemSetOverride": f"BlueprintGeneratedClass'{package}.{name}_C'"}])
+            again = a.between_questions(obj)
+            with rows.reading(function, package, obj, kind):
+                for seed in range(1, 13):
+                    again()
+                    given.clear()
+                    made.clear()
+                    few = dice(seed * 7919, 4)
+                    count, worst, best = 1 + few[0] % 3, [1.0, 0.5, 2.5][few[1] % 3], [1.0, 3.0, 0.75][few[2] % 3]
+                    amount, even = [(1.0, 1.0), (1.0, 1.0), (2.5, 1.0), (1.0, 0.5)][few[3] % 4]
+                    for name, value in (("MinItemSets", float(count)), ("MaxItemSets", float(count)), ("NumItemSetsPower", 1.0), ("bSetsRandomWithoutReplacement", seed % 2)):
+                        a.set(box, INVENTORY, name, value)
+                    a.rolls[:] = dice(seed, 30000)
+                    a.call(function, box, worst, best, 1, amount, even, 0.0)
+                    # Every item counts, by its place and its class; eight of them are looked at whole.
+                    order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
+                    for nth in sorted({k * max(len(given) - 1, 0) // 7 for k in range(8)}):
+                        rows.add(function, package, [seed, count, worst, best, amount, even, nth], [float(len(given)), order, *(given[nth] if given else [0.0] * len(GIVEN))])
+        return ask
+
+    try:
+        rows.each(listed("loot", "UPrimalSupplyCrateItemSet"), ask_of("UPrimalSupplyCrateItemSet", "ItemSet"))
+        rows.each(listed("loot", "UPrimalSupplyCrateItemSets"), ask_of("UPrimalSupplyCrateItemSets", "ItemSets"))
+    finally:
+        a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
+
+
+SURVIVOR = "AShooterCharacter"
+
+
+@family("offers", "AShooterCharacter::ServerRequestHexagonTrade_Implementation")
+def offers(w, rows):
+    """What asking for an offer of the hexagon store comes to: the hexagons a survivor is left with, and what they are given.
+    An offer that asks its own script whether, for how much or what is asked no further than ARK's code goes by itself."""
+    a, function, kind = w.ark, "AShooterCharacter::ServerRequestHexagonTrade_Implementation", "UHexagonTradableOption"
+    rows.head(function, ["has", "times", "price", "engrams_only"], ["left", "as", "many", "told"])
+    who, player, bag, sky = (construct(a, k) for k in (SURVIVOR, "AShooterPlayerController", INVENTORY, "ADayCycleManager"))
+    a.set(who, SURVIVOR, "Controller", player)
+    a.set(who, SURVIVOR, "Role", 3)
+    a.set(player, "AShooterPlayerController", "Pawn", who)
+    said = {}
+
+    def give(a):
+        said["given"] = [name_number(a.class_names[a.arg(1)]), float(a.arg(2) & 0xFFFFFFFF)]
+        return a.arg(2)
+
+    a.answer("APrimalCharacter::GetPrimalCharMovementMode", lambda a: 1)
+    a.answer("UPrimalGlobals::GetDayCycleManager", lambda a: sky)
+    a.answer("AShooterCharacter::GetPlayerHexagonCount", lambda a: said["has"])
+    a.answer("AShooterCharacter::SetPlayerHexagonCount", lambda a: said.update(left=struct.unpack("<i", struct.pack("<I", a.arg(1) & 0xFFFFFFFF))[0]))
+    a.answer("AShooterPlayerController::GetPlayerInventory", lambda a: bag)
+    a.answer("AShooterPlayerController::ClientServerNotificationSingle", lambda a: said.update(told=1.0))
+    a.answer("UPrimalInventoryComponent::IncrementItemTemplateQuantity", give)
+    # The game data's own offers follow the map's; the one asked about is the first.
+    at, size, *_ = a.layouts.field("UPrimalGameData", "CoreTradableOptions")
+    a.write(w.data + at, bytes(size))
+    a.set(sky, "ADayCycleManager", "Class", class_of(a, "ADayCycleManager"))
+
+    def ask(package):
+        props = w.cooked.defaults(package)
+        sells = class_package(props.get(("ItemClass", 0), {"value": ""})["value"])
+        if sells:
+            w.cooked.all_here(sells)
+            w.default_item(sells)
+        obj = default_object(w, kind, package)
+        put(a, sky, "ADayCycleManager", "GenesisTradableOptions", 0, [f"BlueprintGeneratedClass'{package}.{package.rsplit('/', 1)[1]}_C'"])
+        again = a.between_questions(obj)
+        cost = props.get(("ItemCost", 0), {"value": 0})["value"]
+        most = props.get(("MaxItemPurchaseTimes", 0), {"value": -1})["value"]
+        with rows.reading(function, package, obj, kind, marks=("bOverrideTradeAction", "bUseBPAllowedToBePurchased", "bUseBPGetItemCost", "bIsEngramTradeOption")):
+            for times in sorted({0, 1, 2, 7, max(most, 1), max(most, 1) + 1, 200000, 200001}):
+                for price in (1.0, 0.5, 0.0):
+                    for has in sorted({0, *(min(max(int(cost * times * price) - less, 0), 2000000000) for less in (0, 1)), 2000000}):
+                        for only in (0, 1):
+                            if price != 1.0 and (only or times > 2):
+                                continue
+                            again()
+                            said.clear()
+                            said.update(has=has, left=has, told=0.0, given=[0.0, 0.0])
+                            a.set(w.state, "AShooterGameState", "HexagonCostMultiplier", price)
+                            a.set(w.state, "AShooterGameState", "bHexStoreAllowOnlyEngramTradeOption", only)
+                            a.call(function, who, 0, times)
+                            rows.add(function, package, [has, times, price, only], [float(said["left"]), *said["given"], said["told"]])
+    rows.each(listed("loot", kind), ask)

@@ -94,11 +94,12 @@ def item_setup(w, rows):
     place = lambda name: a.layouts.field(ITEM, name)[0]
 
     def class_at(at):
+        """The class pointed at, in small letters: the engine's names have no case, and a mod's file and class are not always spelled alike."""
         cls = a.u64(at)
         name = a.class_names[cls] if cls else ""
-        return f"{name}.{name.rsplit('/', 1)[1]}_C" if name.startswith("/Game/") else name
+        return (f"{name}.{name.rsplit('/', 1)[1]}_C" if name.startswith("/Game/") else name).lower()
 
-    everything = listed("item", ITEM)
+    everything = listed("item", ITEM, mods=True)
     w.cooked.read(everything)
     # What each skin goes on, and which map puts it on what.
     value = lambda package, name: w.cooked.defaults(package).get((name, 0), {"value": []})["value"] or []

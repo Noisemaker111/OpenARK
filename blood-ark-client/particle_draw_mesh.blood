@@ -1,0 +1,253 @@
+/// How the meshes of an effect lie: each particle's place, turn and size as one matrix, with every way ARK has to turn a mesh
+/// to the eye, along its path or about an axis.
+namespace blood_ark_client
+
+/// First this, then the other: whole matrices, a row at a time.
+/// @derived ShooterGame.pdb VectorMatrixMultiply
+@budget(max_heap_allocs: 0)
+priv fn particle_grid_then(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    let out = [[0.0f32; 4]; 4]
+    for r in 0u64..4u64 { for c in 0u64..4u64 { out[r][c] = a[r][1] * b[1][c] + a[r][0] * b[0][c] + a[r][2] * b[2][c] + a[r][3] * b[3][c] } }
+    out
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleFrame.grid(f: ParticleFrame) -> [[f32; 4]; 4] {
+    [[f.x.x, f.x.y, f.x.z, 0.0f32], [f.y.x, f.y.y, f.y.z, 0.0f32], [f.z.x, f.z.y, f.z.z, 0.0f32], [f.o.x, f.o.y, f.o.z, 1.0f32]]
+}
+
+/// How an emitter's meshes are turned, the same for all of them.
+/// @derived ShooterGame.pdb FDynamicMeshEmitterData::Init
+@derive(Copy)
+priv struct ParticleMeshWays {
+    /// Each was turned at birth.
+    turned: bool
+    locked: bool
+    axis: ParticleVec
+    /// The turn onto that axis.
+    onto: ParticleTurn
+    facing: bool
+    /// @derived ShooterGame.pdb EMeshCameraFacingOptions
+    how: u8
+    /// The side of the mesh that is kept up.
+    up: ParticleVec
+    spins: bool
+    along_sight: bool
+    /// @derived ShooterGame.pdb EMeshScreenAlignment
+    alignment: u8
+}
+
+const PARTICLE_AHEAD_AXIS: ParticleVec = ParticleVec { x: 1.0f32, y: 0.0f32, z: 0.0f32 }
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleMeshWays.of(m: ParticleModule, lock: u8) -> ParticleMeshWays {
+    let (low, high) = m.val[0u64].ends()
+    let option = m.num[5u64].to_u8()
+    let facing = m.num[1u64] != 0.0f32
+    let how = if facing { m.num[7u64].to_u8() } else { 0u8 }
+    let axis = if option == 0u8 && lock != 0u8 { particle_lock_way(if lock > 6u8 { 3u8 } else { lock }) } else { PARTICLE_ZERO }
+    let locked = option >= 1u8 && option <= 6u8
+    if locked {
+        axis = particle_lock_way(option)
+    } else if how >= 5u8 && how <= 8u8 {
+        locked = true
+        axis = PARTICLE_AHEAD_AXIS
+    }
+    let up = if how == 0u8 { PARTICLE_ZERO } else {
+        match (how - 1u8) % 4u8 {
+            0u8 => particle_vec(0.0f32, 0.0f32, 1.0f32)
+            1u8 => particle_vec(0.0f32, 0.0f32, -1.0f32)
+            2u8 => particle_vec(0.0f32, 1.0f32, 0.0f32)
+            _ => particle_vec(0.0f32, -1.0f32, 0.0f32)
+        }
+    }
+    ParticleMeshWays {
+        turned: low.square() != 0.0f32 || high.square() != 0.0f32, locked, axis, facing, how, up, alignment: m.num[4u64].to_u8()
+        onto: if locked { ParticleTurn.between(PARTICLE_AHEAD_AXIS, axis) } else { ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 } }
+        spins: facing && m.num[2u64] != 0.0f32, along_sight: facing && m.num[3u64] != 0.0f32
+    }
+}
+
+/// @derived ShooterGame.pdb EParticleAxisLock
+@budget(max_heap_allocs: 0)
+priv fn particle_lock_way(lock: u8) -> ParticleVec {
+    match lock {
+        1u8 => particle_vec(1.0f32, 0.0f32, 0.0f32)
+        2u8 => particle_vec(0.0f32, 1.0f32, 0.0f32)
+        4u8 => particle_vec(-1.0f32, 0.0f32, 0.0f32)
+        5u8 => particle_vec(0.0f32, -1.0f32, 0.0f32)
+        6u8 => particle_vec(0.0f32, 0.0f32, -1.0f32)
+        _ => particle_vec(0.0f32, 0.0f32, 1.0f32)
+    }
+}
+
+/// So far about an axis.
+/// @derived ShooterGame.pdb FQuat::FQuat
+@budget(max_heap_allocs: 0)
+priv fn ParticleTurn.about(axis: ParticleVec, angle: f32) -> ParticleTurn {
+    let half = (angle * 0.5f32).to_f64()
+    let sine = std.f64.sin(half).to_f32()
+    ParticleTurn { x: sine * axis.x, y: sine * axis.y, z: sine * axis.z, w: std.f64.cos(half).to_f32() }
+}
+
+/// @derived ShooterGame.pdb FQuat::RotateVector
+@budget(max_heap_allocs: 0)
+priv fn ParticleTurn.of(q: ParticleTurn, v: ParticleVec) -> ParticleVec {
+    let twice = q.w * 2.0f32
+    let own = q.w * q.w - (q.y * q.y + q.x * q.x + q.z * q.z)
+    let along = (v.y * q.y + v.x * q.x + v.z * q.z) * 2.0f32
+    ParticleVec {
+        x: (v.z * q.y - v.y * q.z) * twice + v.x * own + along * q.x
+        y: (v.x * q.z - v.z * q.x) * twice + v.y * own + along * q.y
+        z: (v.y * q.x - v.x * q.y) * twice + v.z * own + along * q.z
+    }
+}
+
+/// What of `v` is across the axis, one long.
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.across(v: ParticleVec, axis: ParticleVec) -> ParticleVec { v.minus(axis.times(axis.y * v.y + axis.x * v.x + axis.z * v.z)).lengthened() }
+
+/// The way from one place to the eye, one long; ahead when there is none.
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.or_ahead(v: ParticleVec) -> ParticleVec {
+    let way = v.lengthened()
+    if way.square() < 0.5f32 { PARTICLE_AHEAD_AXIS } else { way }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleFrame.turned_by(t: ParticleVec) -> [[f32; 4]; 4] { ParticleFrame.turned(t.x, t.y, t.z, PARTICLE_ZERO).grid() }
+
+/// Where one mesh lies in the world.
+/// @derived ShooterGame.pdb FDynamicMeshEmitterData::GetParticleTransform
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.mesh_lies(f: ParticleFlow, s: ParticleSource, v: ParticleView, m: ParticleMeshWays, eye: ParticleVec, p: u64) -> [[f32; 4]; 4] {
+    let at = f.vec(p + PARTICLE_PLACE)
+    if f.camera_at != 0u64 { at = at.plus(particle_nearer(eye, at, f.data[p + f.camera_at + 1u64])) }
+    let size = s.size.by(f.vec(p + PARTICLE_SIZE))
+    let angle = f.data[p + PARTICLE_ROTATION]
+    let own = p + f.mesh_at
+    let world = s.world
+    // Two turns, in degrees: the one that points it, and the one given on top of that.
+    let points = PARTICLE_ZERO
+    let given = PARTICLE_ZERO
+    if m.facing {
+        let speed = f.vec(p + PARTICLE_VELOCITY)
+        let seen = at
+        if s.r.local {
+            seen = world.place(at)
+            if m.how <= 4u8 || m.how >= 9u8 {
+                if m.how >= 9u8 { speed = world.back().against(speed) }
+                world = ParticleFrame.same()
+                at = seen
+            }
+        }
+        speed = speed.lengthened()
+        let sight = (if m.along_sight { particle_vec(-v.look[0][2], -v.look[1][2], -v.look[2][2]) } else { v.eye.minus(seen) }).or_ahead()
+        points = f.mesh_faces(s, m, world, speed, sight, angle)
+    } else if m.locked {
+        points = ParticleTurn.about(m.axis, angle).then(m.onto).degrees()
+    } else if s.r.alignment == 5u8 {
+        if s.r.local {
+            at = world.place(at)
+            world = ParticleFrame.same()
+        }
+        let sight = v.eye.minus(at).or_ahead()
+        if m.alignment == 2u8 {
+            let onto = ParticleTurn.between(particle_vec(0.0f32, 0.0f32, 1.0f32), m.axis)
+            let flat = sight.across(m.axis)
+            given = ParticleTurn.between(onto.of(PARTICLE_AHEAD_AXIS), flat).then(onto).degrees()
+        } else {
+            let level = ParticleTurn.between(PARTICLE_AHEAD_AXIS, sight).degrees()
+            let axis = if m.alignment == 1u8 { particle_vec(sight.z * 0.0f32 - sight.y, sight.x - sight.z * 0.0f32, sight.y * 0.0f32 - sight.x * 0.0f32).or_ahead() } else { sight }
+            given = ParticleTurn.about(axis, angle).then(ParticleTurn.of_degrees(level.x, level.y, 0.0f32)).degrees()
+        }
+    } else {
+        let round = angle * 180.0f32 * 0.31830987f32
+        given = particle_vec(round + f.data[own + 7u64], round + f.data[own + 8u64], round + f.data[own + 6u64])
+    }
+    let sized = [[size.x, 0.0f32, 0.0f32, 0.0f32], [0.0f32, size.y, 0.0f32, 0.0f32], [0.0f32, 0.0f32, size.z, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32]]
+    let g = sized
+    if m.turned { g = particle_grid_then(ParticleFrame.turned_by(particle_vec(f.data[own + 1u64], f.data[own + 2u64], f.data[own])), sized) }
+    if m.locked || m.facing {
+        g = particle_grid_then(particle_grid_then(g, ParticleFrame.turned_by(points)), ParticleFrame.turned_by(given))
+    } else if m.turned {
+        let spun = f.vec(own + 3u64).plus(f.vec(own + 9u64))
+        g = particle_grid_then(g, ParticleFrame.turned_by(particle_vec(spun.y, spun.z, spun.x)))
+    } else {
+        g = particle_grid_then(g, ParticleFrame.turned_by(given))
+    }
+    let moved = ParticleFrame.same()
+    moved.o = at
+    g = particle_grid_then(g, moved.grid())
+    if s.orbit != 0u64 {
+        let away = f.vec(p + s.orbit + 3u64)
+        moved.o = if s.r.local { away } else { world.way(away) }
+        g = particle_grid_then(g, moved.grid())
+    }
+    if s.r.local { particle_grid_then(g, world.grid()) } else { g }
+}
+
+/// How a mesh that faces the eye is turned.
+@budget(max_heap_allocs: 0)
+priv fn ParticleFlow.mesh_faces(f: ParticleFlow, s: ParticleSource, m: ParticleMeshWays, world: ParticleFrame, speed: ParticleVec, sight: ParticleVec, angle: f32) -> ParticleVec {
+    if m.how == 0u8 { return ParticleTurn.about(sight, angle).then(ParticleTurn.between(PARTICLE_AHEAD_AXIS, sight)).degrees() }
+    let axis = speed
+    let front = sight
+    let onto = m.onto
+    let moves = true
+    if m.how >= 9u8 {
+        moves = !(std.f32.abs(speed.x) < 0.0001f32 && std.f32.abs(speed.y) < 0.0001f32 && std.f32.abs(speed.z) < 0.0001f32)
+        onto = ParticleTurn.between(PARTICLE_AHEAD_AXIS, speed)
+    } else if m.how <= 4u8 {
+        axis = sight
+        front = particle_vec(0.0f32, 0.0f32, 1.0f32)
+        onto = ParticleTurn.between(PARTICLE_AHEAD_AXIS, sight)
+    } else {
+        axis = m.axis
+        if s.r.local { front = world.against(sight) }
+    }
+    let turn = ParticleTurn.between(onto.of(m.up), front.across(axis)).then(onto)
+    if !m.spins { return ParticleTurn.about(sight, angle).then(turn).degrees() }
+    if !moves { return PARTICLE_ZERO }
+    ParticleTurn.about(axis, angle).then(turn).degrees()
+}
+
+/// The meshes of an emitter, the last first.
+/// @derived ShooterGame.pdb FDynamicMeshEmitterData::GetInstanceData, FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter
+fn ParticleFlow.drawn_meshes(f: ParticleFlow, e: ParticleEffect, s: ParticleSource, v: ParticleView) -> ParticleBatch {
+    let ways = ParticleMeshWays.of(e.modules[e.emitters[f.emitter].lods[0u64].type_data ?? 0u64], s.lock)
+    let eye = if s.r.local { s.world.inverse().place(v.eye) } else { v.eye }
+    let corners = Vec.with_capacity<f32>(s.count * PARTICLE_MESH)
+    let dynamics = Vec.new<f32>()
+    let n = s.count
+    while n > 0u64 {
+        n -= 1u64
+        let p = f.nth(n)
+        for k in 0u64..4u64 { corners.push(f.data[p + PARTICLE_COLOR + k]) }
+        let g = f.mesh_lies(s, v, ways, eye, p)
+        for c in 0u64..3u64 { for r in 0u64..4u64 { corners.push(g[r][c]) } }
+        let way = f.vec(p + PARTICLE_PLACE).minus(f.vec(p + PARTICLE_OLD))
+        if s.orbit != 0u64 { way = f.vec(p + s.orbit + 3u64).plus(f.vec(p + PARTICLE_PLACE)).minus(f.vec(p + PARTICLE_OLD).plus(f.vec(p + s.orbit + 15u64))) }
+        if way.x == 0.0f32 && way.y == 0.0f32 && way.z == 0.0f32 {
+            way = PARTICLE_ZERO
+        } else {
+            if s.r.local { way = s.world.way(way) }
+            let long = std.f32.sqrt(way.square())
+            way = if long <= 0.00000001f32 { PARTICLE_ZERO } else { way.times(1.0f32 / long) }
+        }
+        for x in [way.x, way.y, way.z] { corners.push(x) }
+        if s.r.images != 0u8 && f.image_at > 0u64 {
+            let image = f.data[p + f.image_at]
+            let first = particle_nearest(image * 2.0f32 - 0.5f32) >> 1i32
+            let across = s.r.images_across
+            for i in [first, first + 1i32] { corners.push(std.f32.from_bits((std.i32.cast_unsigned(i % across) & 0xffffu32) | std.i32.cast_unsigned(i / across) << 16u32)) }
+            corners.push(image - image.to_i32().to_f32())
+        } else {
+            for _ in 0u64..3u64 { corners.push(0.0f32) }
+        }
+        corners.push(f.data[p + PARTICLE_AGE])
+        corners.push(0.0f32)
+        if s.dynamic > 0u64 { for k in 0u64..4u64 { dynamics.push(f.data[p + s.dynamic + k]) } }
+    }
+    ParticleBatch { kind: ParticleBatchKind.Meshes, emitter: f.emitter, count: s.count, corners: move corners, dynamics: move dynamics, told: [], sorted: false, offset: 0u32, spots: [] }
+}

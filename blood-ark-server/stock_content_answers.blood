@@ -13,15 +13,30 @@ struct AskedContent {
     book: ClassBook
     rules: Option<MissionRules>
     list: Option<SpawnContainer>
+    loot: LootRules
+    /// What the last question gave: the next ones look at other items of the same crate.
+    rolled: (str, Vec<LootPick>)
 }
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), mission: .None, book: ClassBook.new(), rules: .None, list: .None }
+    let out = AskedContent {
+        roots: ArkMapRoots.empty(),
+        colour_names: Vec.new<str>(),
+        engrams: EngramBook.empty(),
+        subject: "",
+        colours: Vec.new<Vec<ColourChoice>>(),
+        mission: .None,
+        book: ClassBook.new(),
+        rules: .None,
+        list: .None,
+        loot: LootRules.new(),
+        rolled: ("", Vec.new<LootPick>()),
+    }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
-    out.roots = out.roots.remembering()
+    out.roots = out.roots.with_mod_folders().remembering()
     out.colour_names = read_colour_names(out.roots)
     out.engrams = load_engram_book(out.roots)
     out
@@ -31,12 +46,30 @@ fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
         || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
         || function == MISSION_REWARDS || function == MISSION_ENDS || function == MISSION_TIME || function == MISSION_WORDS || asks_an_item_rule(function)
+        || asks_a_use(function)
         || function == "ANPCZoneManager::SpawnFromEntries"
+        || function == "UPrimalInventoryComponent::GenerateCrateItems"
+        || function == HEXAGON_TRADE
 }
+
+/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py
+const ITEM_USES_ASKED: [str; 6] = [
+    "UPrimalItem::CanUse",
+    "UPrimalItem::Use",
+    "UPrimalItem::CanUseWithItemSource",
+    "UPrimalItem_Dye::CanUseWithItemSource",
+    "UPrimalItem::IsDyed",
+    "UPrimalInventoryComponent::GiveInitialItems",
+]
 
 /// @derived stock-answers/item_rule_questions.py FUNCTIONS, item_made_questions.py
 const ITEM_RULES_ASKED: [str; 14] = ["UPrimalItem::FinishCraftingBlueprint", "UPrimalItem::FinishRepairing", "UPrimalItem::GetItemWeight", "UPrimalItem::GetMaxItemQuantity", "UPrimalItem::GetSpoilingTime", "UPrimalItem::CanSpoil", "UPrimalItem::GetTimeToCraftBlueprint", "UPrimalItem::GetItemStatModifier", "UPrimalItem::UsesDurability",
     "UPrimalItem::CanBeArkTributeItem", "UPrimalItem::CanCraftInInventory", "UPrimalItem::AllowEquipItem", "UPrimalInventoryComponent::GetItemTemplateQuantity", "UVictoryCore::IsValidItemForGrinding"]
+
+priv fn asks_a_use(function: str) -> bool {
+    for i in 0..ITEM_USES_ASKED.len() { if ITEM_USES_ASKED[i] == function { return true } }
+    false
+}
 
 priv fn asks_an_item_rule(function: str) -> bool {
     for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
@@ -151,6 +184,36 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
         return item_rule_answer(function, q, c.book.classes[class], first)
     }
+    if function == "UPrimalItem::CanUseWithItemSource" {
+        let (class, host) = (c.book.find(c.roots, q.subject), c.book.find(c.roots, q.inputs[0]))
+        let on = DraggedOnto { blueprint: q.inputs[1] == "blueprint", custom: if q.inputs[1] == "wears_one" { q.subject.clone() } else { "" } }
+        return [one_if(goes_onto(c.book.classes[class], c.book.classes[host], on, false, false, false))]
+    }
+    if function == "UPrimalItem_Dye::CanUseWithItemSource" || function == "UPrimalItem::IsDyed" {
+        let class = c.book.find(c.roots, q.subject)
+        let s = c.book.classes[class].clone()
+        let how = q.inputs[0]
+        let skin: Option<bool> = if how == "under_a_coloured_skin" { .Some(true) } else if how == "under_a_plain_skin" { .Some(false) } else { .None }
+        let takes = s.on("bAllowCustomColors")
+        if function == "UPrimalItem::IsDyed" { return [one_if(is_dyed(s, skin, how == "coloured" || skin.is_some(), takes))] }
+        return [one_if(how != "blueprint" && shows_colours(s, skin) && takes)]
+    }
+    if function == "UPrimalInventoryComponent::GiveInitialItems" {
+        let class = c.book.find(c.roots, q.subject)
+        let start = starts_in_bag(c.book.classes[class], q.inputs[0] == "as_blueprints", q.inputs[0] == "hidden")
+        return [one_if(start.blueprint), one_if(start.hidden)]
+    }
+    if function == "UPrimalItem::Use" {
+        let class = c.book.find(c.roots, q.subject)
+        return used_answer(c.book.classes[class], q.inputs[0], answer_int(q.inputs[1]).to_u32().to_u64())
+    }
+    if function == "UPrimalItem::CanUse" {
+        let class = c.book.find(c.roots, q.subject)
+        let s = c.book.classes[class].clone()
+        let weapon = c.book.find(c.roots, package_of_class_path(s.text("WeaponTemplate")))
+        let body = c.book.find(c.roots, "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest")
+        return [one_if(item_user(q.inputs[0], s).can_use(s, c.book.classes[weapon], c.book.classes[body]))]
+    }
     if function.starts_with("UPrimalItem::") {
         let class = c.book.find(c.roots, q.subject)
         // `on:<map>:<item>` is this skin on that item, `map:<map>:<item>` what that map makes of the item with this look.
@@ -170,6 +233,8 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         return item_setup_answer(function, q, c.book.classes[class], it)
     }
     if function == "ANPCZoneManager::SpawnFromEntries" { return c.spawned(q) }
+    if function == "UPrimalInventoryComponent::GenerateCrateItems" { return c.given(q) }
+    if function == HEXAGON_TRADE { return bought(read_trade_option(c.roots, q.subject), q) }
     let entry: Option<u64> = for i in 0..c.engrams.entries.len() { if c.engrams.entries[i].package == q.subject { break .Some(i) } } else { .None }
     let .Some(e) = entry else { return [std.f32.NAN] }
     let learned = Vec.new<u16>()
@@ -184,9 +249,63 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
     [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
 }
 
+/// What using an item of class `s` does, with its change number `k` (`stock-answers/item_use_gives_questions.py`).
+priv fn used_answer(s: ClassSettings, how: str, k: u64) -> Vec<f32> {
+    let roll = ItemRoll.none()
+    if how == "fine" { roll.stats[0] = 500u16 }
+    let full = whole_durability(s, stat_rule_of(s, ITEM_STAT_DURABILITY).modifier(0u16))
+    let u = UseCase { creature: how == "by_creature", quality: stat_rule_of(s, 0u8).modifier(roll.stats[0]), durability: 30.0f32, unworn: if full > 0.0f32 { 30.0f32 / full } else { 0.0f32 }, in_water: how == "in_water", submerged: how == "in_water" }
+    let list = s.list("UseItemAddCharacterStatusValues")
+    for i in 0..list.len() {
+        let status = status_named("::${status_name_of(list[i])}")
+        if status != STATUS_NONE { u.have.insert(status_name_of(list[i]), (50.0f32 + status.to_f32(), 100.0f32 + 10.0f32 * status.to_f32())) }
+    }
+    let use = use_of(s, u)
+    let out = [use.values.len().to_f32()].to_vec()
+    if k < use.values.len() {
+        let v = use.values[k]
+        let stop: f32 = if v.stop_near == STATUS_NONE { 12.0f32 } else { v.stop_near.to_f32() }
+        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), 0.0f32, v.label.to_f32(), one_if(v.replaces), v.most, 0.0f32, stop]
+        for i in 0..row.len() { out.push(row[i]) }
+    } else { for _ in 0..11 { out.push(0.0f32) } }
+    out.push(text_number(ascii_lower_str(package_of_class_path(use.gives))))
+    out.push(one_if(how == "fine" && !use.gives.is_empty() && use.gives_like_it))
+    out.push(text_number(ascii_lower_str(package_of_class_path(use.buff))))
+    out.push(one_if(!use.animation.is_empty()))
+    out.push(use.spent.to_f32())
+    out.push(-use.worn)
+    out.push(one_if(use.filled))
+    out.push(one_if(use.eaten))
+    out.push(use.affinity * 1000.0f32)
+    out
+}
+
+/// The survivor a question about using an item of class `s` is about (`stock-answers/item_use_questions.py`).
+priv fn item_user(way: str, s: ClassSettings) -> ItemUser {
+    let u = ItemUser {}
+    let values = s.list("UseItemAddCharacterStatusValues")
+    for k in 0..values.len() { u.full.insert(status_name_of(values[k]), if way == "full" { 1.0f32 } else { 0.5f32 }) }
+    u.durability = 50.0f32
+    match way {
+        "swimming" => { u.mode = MODE_SWIMMING; u.wet = true }
+        "falling" => { u.mode = MODE_FALLING }
+        "asleep" => { u.asleep = true; u.conscious = false }
+        "nothing_left" => { u.durability = 0.0f32 }
+        "broken_mendable" => { u.durability = 0.0f32; u.can_mend = true }
+        "seated" => { u.seated = true; u.mode = MODE_NONE }
+        "logged_out" => { u.played = false }
+        "waiting" => { u.rested = false }
+        "script_says_no" => { u.script_allows = !s.on("bBPCanUse") }
+        "at_tame_limit" => { u.at_tame_limit = true }
+        _ => {}
+    }
+    if way.starts_with("knows:") { u.knows_emote = s.text("UseUnlocksEmoteName") == way[6u64..way.len()].clone() }
+    u
+}
+
 /// What the server answers about an item set up from class `c`.
 priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: ItemSetup) -> Vec<f32> {
-    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(it.structure)] }
+    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(ascii_lower_str(it.structure))] }
     if function == "UPrimalItem::GetEngramRequirementLevel" {
         let asked = answer_int(q.inputs[0]).to_f32()
         return [if asked < 1.0f32 { it.sort_level.to_f32() } else { asked }]
@@ -197,7 +316,7 @@ priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: I
         if it.coloured[i] { parts += bit }
         bit = bit * 2.0f32
     }
-    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(it.weapon), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
+    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(ascii_lower_str(it.weapon)), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
 }
 
 /// What the server answers about making an item of class `c`, or mending one.
@@ -267,7 +386,7 @@ priv fn recipe_text(c: ClassSettings) -> str {
     for i in 0..needs.len() {
         let of = needs[i].field("ResourceItemType").as_text()
         let asked = if of.is_empty() { 0i32 } else { std.num.max(std.f32.floor(needs[i].field("BaseResourceRequirement").as_number()).to_i32(), 1i32) }
-        out.push("$of*$asked")
+        out.push("${ascii_lower_str(of)}*$asked")
     }
     std.text.join(out, "|")
 }
@@ -304,6 +423,49 @@ fn AskedContent.spawned(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs {
     let named = match m.becomes { .Some((r, to)) => entry.swaps[r].to[to].clone(), .None => entry.classes[m.k].clone() }
     push_all(mut out, [1.0f32, answer_f32(q.inputs[6]) + m.offset.x, answer_f32(q.inputs[7]) + m.offset.y, answer_f32(q.inputs[8]) + m.offset.z, name_number(named), if m.level.forced { 1.0f32 } else { 0.0f32 }, m.level.offset.to_f32(), m.level.scale, if m.level.offset_first { 1.0f32 } else { 0.0f32 }, name_number(entry.colour_set)])
     out
+}
+
+/// Everything a crate that holds one set or list puts in itself, and item `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
+fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.subject != q.subject {
+        c.subject = q.subject.clone()
+        let s = read_class_settings(c.roots, q.subject)
+        c.loot.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
+    }
+    let asked = "${q.subject} ${q.inputs[0]}"
+    if c.rolled.0 != asked {
+        c.loot.min_sets = answer_int(q.inputs[1]).to_f32()
+        c.loot.max_sets = c.loot.min_sets
+        c.loot.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
+        c.loot.min_quality = answer_f32(q.inputs[2])
+        c.loot.max_quality = answer_f32(q.inputs[3])
+        c.loot.amount = answer_f32(q.inputs[4])
+        c.loot.even = answer_f32(q.inputs[5])
+        let dice = answer_int(q.inputs[0]).to_u64()
+        c.rolled = (move asked, c.loot.roll(1.0f32, mut dice))
+    }
+    let given = c.rolled.1
+    let order = 0u64
+    for i in 0..given.len() { order = (order + (i + 1u64) * name_number(given[i].package).to_u64()) % 1000003u64 }
+    let nth = answer_int(q.inputs[6]).to_u64()
+    if nth >= given.len() { return [given.len().to_f32(), order.to_f32(), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+    let g = given[nth]
+    let class = c.book.classes[c.book.find(c.roots, g.package)]
+    [given.len().to_f32(), order.to_f32(), 1.0f32, name_number(g.package), g.quality, g.min_random_quality, 0.0f32, one_if(g.blueprint && can_be_blueprint(class)), one_if(g.never_ground || class.on("bForcePreventGrinding")), g.stat_clamps, 1.0f32]
+}
+
+const HEXAGON_TRADE: str = "AShooterCharacter::ServerRequestHexagonTrade_Implementation"
+
+/// What asking for an offer comes to. One that acts by its own script is not asked about, so nothing here stands for it.
+priv fn bought(o: TradeOption, q: StockAnswer) -> Vec<f32> {
+    let (have, times) = (answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32())
+    if o.asks_allowed || o.asks_cost || o.acts_itself { return [std.f32.NAN, std.f32.NAN, std.f32.NAN, std.f32.NAN] }
+    if !o.may_be_asked(times, q.inputs[3] == "1") { return [have.to_f32(), 0.0f32, 0.0f32, 0.0f32] }
+    match sale(have, o.cost, times, answer_f32(q.inputs[2])) {
+        .Left { hexagons } => [hexagons.to_f32(), if o.item.is_empty() { 0.0f32 } else { name_number(o.item) }, o.gives(times).to_f32(), 0.0f32]
+        .TooDear => [have.to_f32(), 0.0f32, 0.0f32, 0.0f32]
+        .NoneLeft => [have.to_f32(), 0.0f32, 0.0f32, 1.0f32]
+    }
 }
 
 /// A class as a number both sides can work out: its name in small letters.

@@ -31,7 +31,7 @@ length was: what is in it is only as proven as the questions are varied.
 
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
-Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
+Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
@@ -40,6 +40,11 @@ with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same num
 A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
 where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
 is the table that swaps creatures on every map.
+
+Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
+sets, puts in itself. What a new item then rolls for itself is another function's answer. A hexagon offer
+(`AShooterCharacter::ServerRequestHexagonTrade_Implementation`) is asked for what the survivor is left with and given; one
+that decides by its own script is not compared, and stays open.
 
 ## To close a function
 

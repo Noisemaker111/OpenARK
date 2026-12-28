@@ -1,0 +1,26 @@
+/// ARK's own trees, read from the cooked game.
+namespace blood_ark_server
+
+fn tree_of_controller(controller: Vec<ChainLink>, property: str) -> str { package_of_class_path(chain_object(controller, property)) }
+
+@tag("game-files")
+test "the dino tree loads with the trees its controller names in place" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let controller: Vec<ChainLink> = []
+        push_class_chain(roots, "/Game/PrimalEarth/CoreAI/Dino_AIController_BP", mut controller)
+        let loaded = load_behavior_tree(roots, "/Game/PrimalEarth/CoreAI/Dino_BT", { property => tree_of_controller(controller, property) }, { package, class => .Some(BtClass { ticks: false, abort: 0u8, inverse: false }) })
+        let .Some(dino) = loaded else { assert false; return }
+        let trees: Vec<str> = []
+        for i in 0..dino.tree.nodes.len() {
+            let package = dino.tree.nodes[i].package.clone()
+            if dino.tree.nodes[i].kind == .Subtree && !trees.contains(package) { trees.push(move package) }
+        }
+        assert trees.contains("/Game/PrimalEarth/CoreAI/DinoAttack_BT")
+        assert trees.contains("/Game/PrimalEarth/CoreAI/DinoFlee_BT")
+        assert trees.contains("/Game/PrimalEarth/CoreAI/DinoSeek_BT")
+        // Fleeing is asked first once it has a target: the root's third child.
+        assert dino.tree.nodes[dino.tree.root].children.len() == 5u64
+        assert dino.tree.nodes[dino.tree.root].services.len() == 2u64
+    }
+}

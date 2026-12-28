@@ -1,0 +1,231 @@
+/// A pose of which single bones are bent as the body sees them, not each on its parent: a head that looks somewhere, a wheel
+/// that turns, a tail held up. Checked against ARK's own functions: family `graphs` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// `t` as `o` sees it.
+/// @derived ShooterGame.pdb FTransform::SetToRelativeTransform, FTransform::GetRelativeTransform
+@budget(max_heap_allocs: 0)
+pub fn SkelTransform.seen_from(t: SkelTransform, o: SkelTransform) -> SkelTransform {
+    let back = AnimQuat { x: -o.rot_x, y: -o.rot_y, z: -o.rot_z, w: o.rot_w }
+    let q = AnimQuat.mul(back, t.to_quat())
+    let (x, y, z) = AnimQuat.rotate(back, t.pos_x - o.pos_x, t.pos_y - o.pos_y, t.pos_z - o.pos_z)
+    let (sx, sy, sz) = (anim_part_of(o.scale_x), anim_part_of(o.scale_y), anim_part_of(o.scale_z))
+    SkelTransform {
+        rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, pos_x: x * sx, pos_y: y * sy, pos_z: z * sz,
+        scale_x: t.scale_x * sx, scale_y: t.scale_y * sy, scale_z: t.scale_z * sz,
+    }
+}
+
+/// @derived ShooterGame.pdb FTransform::GetSafeScaleReciprocal
+@budget(max_heap_allocs: 0)
+priv fn anim_part_of(scale: f32) -> f32 { if scale == 0.0f32 { 0.0f32 } else { 1.0f32 / scale } }
+
+/// Bones some of which are where the body sees them, the others on their parents.
+/// @derived ShooterGame.pdb FA2CSPose
+pub struct AnimInBody {
+    pub pose: Vec<SkelTransform>
+    priv there: Vec<bool>
+}
+
+/// @derived ShooterGame.pdb FA2CSPose::AllocateLocalPoses
+pub fn AnimInBody.of(pose: Vec<SkelTransform>) -> AnimInBody {
+    let there = Vec.filled(pose.len(), false)
+    if !there.is_empty() { there[0] = true }
+    AnimInBody { pose: pose.clone(), there }
+}
+
+/// Where the body sees a bone.
+/// @derived ShooterGame.pdb FA2CSPose::GetComponentSpaceTransform, FA2CSPose::CalculateComponentSpaceTransform
+pub fn AnimInBody.bone(mut b: AnimInBody, bones: [SkelBone], i: u64) -> SkelTransform {
+    if !b.there[i] {
+        if bones[i].parent is .Some(up) { b.pose[i] = SkelTransform.compose(b.bone(bones, up), b.pose[i]).normalized() }
+        b.there[i] = true
+    }
+    b.pose[i]
+}
+
+/// How many bones are where the body sees them.
+fn AnimInBody.many(b: AnimInBody) -> u64 { b.there.filter { x => x }.len() }
+
+/// Whether a bone is.
+fn AnimInBody.has(b: AnimInBody, i: u64) -> bool { b.there[i] }
+
+/// Puts a bone and all below it, or only those below, back on their parents.
+/// @derived ShooterGame.pdb FA2CSPose::ConvertBoneToLocalSpace
+priv fn AnimInBody.hang(mut b: AnimInBody, bones: [SkelBone], first: u64, itself: bool) {
+    let below = Vec.filled(bones.len(), false)
+    below[first] = true
+    for i in 0..bones.len() { if bones[i].parent is .Some(up) && below[up] { below[i] = true } }
+    for k in 0..bones.len() {
+        let i = bones.len() - 1u64 - k
+        if !below[i] || !b.there[i] || (i == first && !itself) { continue }
+        let .Some(up) = bones[i].parent else { continue }
+        b.pose[i] = b.pose[i].seen_from(b.bone(bones, up))
+        b.there[i] = false
+    }
+}
+
+/// Bends a bone this much of the way to `to`; those below it go with it.
+/// @derived ShooterGame.pdb FA2CSPose::LocalBlendCSBoneTransforms, FA2CSPose::SafeSetCSBoneTransforms
+pub fn AnimInBody.bend(mut b: AnimInBody, bones: [SkelBone], i: u64, to: SkelTransform, share: f32) {
+    if share >= 0.99999f32 {
+        b.hang(bones, i, false)
+        if bones[i].parent is .Some(up) { let _ = b.bone(bones, up) }
+        b.pose[i] = to
+        b.there[i] = true
+        return
+    }
+    let on_parent = if bones[i].parent is .Some(up) { to.seen_from(b.bone(bones, up)) } else { to }
+    b.hang(bones, i, true)
+    if share > ANIM_WEIGHT_MIN { b.pose[i] = SkelTransform.mix(on_parent, share, b.pose[i], 1.0f32 - share).normalized() }
+}
+
+/// @derived ShooterGame.pdb FA2CSPose::ConvertToLocalPoses
+pub fn AnimInBody.on_parents(b: AnimInBody, bones: [SkelBone]) -> Vec<SkelTransform> {
+    let out = b.pose.clone()
+    for k in 1..out.len() {
+        let i = out.len() - k
+        if !b.there[i] { continue }
+        if bones[i].parent is .Some(up) { out[i] = out[i].seen_from(out[up]).normalized() }
+    }
+    out
+}
+
+/// @derived ShooterGame.pdb FAnimationRuntime::ConvertCSTransformToBoneSpace
+priv fn AnimInBody.from_body(mut b: AnimInBody, bones: [SkelBone], stands: SkelTransform, i: u64, t: SkelTransform, to: AnimBendIn) -> SkelTransform {
+    match to {
+        .World => SkelTransform.compose(stands, t)
+        .Body => t
+        .Parent => if bones[i].parent is .Some(up) { t.seen_from(b.bone(bones, up)) } else { t }
+        .Bone => t.seen_from(b.bone(bones, i))
+    }
+}
+
+/// @derived ShooterGame.pdb FAnimationRuntime::ConvertBoneSpaceTransformToCS
+priv fn AnimInBody.to_body(mut b: AnimInBody, bones: [SkelBone], stands: SkelTransform, i: u64, t: SkelTransform, from: AnimBendIn) -> SkelTransform {
+    match from {
+        .World => t.seen_from(stands)
+        .Body => t
+        .Parent => if bones[i].parent is .Some(up) { SkelTransform.compose(b.bone(bones, up), t) } else { t }
+        .Bone => SkelTransform.compose(b.bone(bones, i), t)
+    }
+}
+
+/// Where a bone goes when it is moved, turned and sized as `how` says, on a body that stands at `stands`.
+/// @derived ShooterGame.pdb FAnimNode_ModifyBone::EvaluateBoneTransforms
+pub fn AnimInBody.bent(mut b: AnimInBody, bones: [SkelBone], stands: SkelTransform, i: u64, how: AnimBend, by: AnimSet) -> SkelTransform {
+    let t = b.bone(bones, i)
+    if how.size != .Leaves {
+        t = b.from_body(bones, stands, i, t, how.size_in)
+        let old = if how.size == .Adds { [t.scale_x, t.scale_y, t.scale_z] } else { [1.0f32, 1.0f32, 1.0f32] }
+        t.scale_x = old[0] * by.size[0]
+        t.scale_y = old[1] * by.size[1]
+        t.scale_z = old[2] * by.size[2]
+        t = b.to_body(bones, stands, i, t, how.size_in)
+    }
+    if how.turn != .Leaves {
+        t = b.from_body(bones, stands, i, t, how.turn_in)
+        let q = if how.by_turned { AnimQuat { x: by.turned[0], y: by.turned[1], z: by.turned[2], w: by.turned[3] }.by_axes() } else {
+            let d = ParticleTurn.of_degrees(by.turn[0], by.turn[1], by.turn[2])
+            AnimQuat { x: d.x, y: d.y, z: d.z, w: d.w }
+        }
+        if how.turn == .Adds { q = AnimQuat.mul(q, t.to_quat()) }
+        t.rot_x = q.x
+        t.rot_y = q.y
+        t.rot_z = q.z
+        t.rot_w = q.w
+        t = b.to_body(bones, stands, i, t, how.turn_in)
+    }
+    if how.place != .Leaves {
+        t = b.from_body(bones, stands, i, t, how.place_in)
+        let old = if how.place == .Adds { [t.pos_x, t.pos_y, t.pos_z] } else { [0.0f32, 0.0f32, 0.0f32] }
+        t.pos_x = old[0] + by.place[0]
+        t.pos_y = old[1] + by.place[1]
+        t.pos_z = old[2] + by.place[2]
+        t = b.to_body(bones, stands, i, t, how.place_in)
+    }
+    t
+}
+
+/// A turn made into three axes and back, as ARK hands it on: of the two that are the same turn the one with the larger part above 0.
+/// @derived ShooterGame.pdb FQuatRotationTranslationMatrix::FQuatRotationTranslationMatrix, FQuat::FQuat
+@budget(max_heap_allocs: 0)
+priv fn AnimQuat.by_axes(q: AnimQuat) -> AnimQuat {
+    let (x2, y2, z2) = (q.x + q.x, q.y + q.y, q.z + q.z)
+    let m = [
+        [1.0f32 - (z2 * q.z + y2 * q.y), z2 * q.w + y2 * q.x, z2 * q.x - y2 * q.w],
+        [y2 * q.x - z2 * q.w, 1.0f32 - (z2 * q.z + x2 * q.x), x2 * q.w + z2 * q.y],
+        [y2 * q.w + z2 * q.x, z2 * q.y - x2 * q.w, 1.0f32 - (y2 * q.y + x2 * q.x)],
+    ]
+    let all = m[1][1] + m[0][0] + m[2][2]
+    if all > 0.0f32 {
+        let root = std.f32.sqrt(all + 1.0f32)
+        let half = 0.5f32 / root
+        return AnimQuat { x: (m[1][2] - m[2][1]) * half, y: (m[2][0] - m[0][2]) * half, z: (m[0][1] - m[1][0]) * half, w: root * 0.5f32 }
+    }
+    let i = if m[0][0] < m[1][1] { 1u64 } else { 0u64 }
+    if m[i][i] < m[2][2] { i = 2u64 }
+    let j = (i + 1u64) % 3u64
+    let k = (j + 1u64) % 3u64
+    let root = std.f32.sqrt(m[i][i] - m[j][j] - m[k][k] + 1.0f32)
+    let half = 0.5f32 / root
+    let out = [0.0f32, 0.0f32, 0.0f32]
+    out[i] = root * 0.5f32
+    out[j] = (m[i][j] + m[j][i]) * half
+    out[k] = (m[k][i] + m[i][k]) * half
+    AnimQuat { x: out[0], y: out[1], z: out[2], w: (m[j][k] - m[k][j]) * half }
+}
+
+/// Where a bone goes that looks at another, or at a place in the world, with one of its axes.
+/// @derived ShooterGame.pdb FAnimNode_LookAt::EvaluateBoneTransforms, FAnimNode_LookAt::GetAlignVector
+pub fn AnimInBody.looking(mut b: AnimInBody, bones: [SkelBone], stands: SkelTransform, i: u64, at: Option<u64>, place: [f32; 3], axis: u64) -> SkelTransform {
+    let t = b.bone(bones, i)
+    let (x, y, z) = if at is .Some(o) { let s = b.bone(bones, o); (s.pos_x, s.pos_y, s.pos_z) } else {
+        let s = SkelTransform { pos_x: place[0], pos_y: place[1], pos_z: place[2], ..SkelTransform.identity() }.seen_from(stands)
+        (s.pos_x, s.pos_y, s.pos_z)
+    }
+    let one = [0.0f32, 0.0f32, 0.0f32]
+    one[axis % 3u64] = 1.0f32
+    let (ax, ay, az) = AnimQuat.rotate(t.to_quat(), one[0], one[1], one[2])
+    let way = particle_vec(x - t.pos_x, y - t.pos_y, z - t.pos_z).lengthened()
+    if axis >= 3u64 { way = way.times(-1.0f32) }
+    let turn = ParticleTurn.between(particle_vec(ax, ay, az), way)
+    let q = AnimQuat.mul(AnimQuat { x: turn.x, y: turn.y, z: turn.z, w: turn.w }, t.to_quat())
+    SkelTransform { rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, ..t }
+}
+
+/// Layers over a pose: `layer` says for each bone which of them has it and how much. Turned as the body sees the bones, an arm
+/// that aims keeps its aim whatever the back below it does.
+/// @derived ShooterGame.pdb FAnimationRuntime::BlendLocalPosesPerBoneWeights, FAnimationRuntime::BlendMeshPosesPerBoneWeights
+pub fn blend_layers(bones: [SkelBone], base: Vec<SkelTransform>, layers: Vec<Vec<SkelTransform>>, layer: Vec<(u64, f32)>, in_body: bool) -> Vec<SkelTransform> {
+    let out = Vec.with_capacity<SkelTransform>(base.len())
+    let (below, above, mixed): (Vec<AnimQuat>, Vec<AnimQuat>, Vec<AnimQuat>) = ([], [], [])
+    for i in 0..base.len() {
+        let (of, share) = layer[i]
+        let (a, c) = (base[i], layers[of][i])
+        let t = if share >= 0.99999f32 { c } else if share <= ANIM_WEIGHT_MIN { a } else { SkelTransform.mix(c, share, a, 1.0f32 - share).normalized() }
+        if in_body {
+            let (p, q) = (a.to_quat(), c.to_quat())
+            if bones[i].parent is .Some(up) {
+                p = AnimQuat.mul(below[up], p)
+                q = AnimQuat.mul(above[up], q)
+            }
+            below.push(p)
+            above.push(q)
+            let m = p
+            if share >= ANIM_WEIGHT_MIN {
+                let side = if p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w < 0.0f32 { share - 1.0f32 } else { 1.0f32 - share }
+                let s = SkelTransform { rot_x: p.x * side + q.x * share, rot_y: p.y * side + q.y * share, rot_z: p.z * side + q.z * share, rot_w: p.w * side + q.w * share, ..t }.normalized()
+                m = s.to_quat()
+            }
+            mixed.push(m)
+            if bones[i].parent is .Some(up) {
+                let u = mixed[up]
+                let q = AnimQuat.mul(AnimQuat { x: -u.x, y: -u.y, z: -u.z, w: u.w }, m)
+                t = SkelTransform { rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, ..t }
+            }
+        }
+        out.push(t)
+    }
+    out
+}

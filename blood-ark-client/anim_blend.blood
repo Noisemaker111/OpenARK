@@ -119,11 +119,14 @@ struct AnimFade {
     from: u64
     to: u64
     whole_s: f32
+    /// Which of the machine's ways it goes, and whether it goes at one pace.
+    way: u64 = 0u64
+    linear: bool = false
     elapsed_s: f32 = 0.0f32
     alpha: f32 = 0.0f32
 }
 
-/// Which state the graph is in, and the fades that still show the ones before it. Every fade is ARK's cubic one.
+/// Which state the graph is in, and the fades that still show the ones before it.
 /// @derived FAnimNode_StateMachine (ShooterGame.pdb)
 pub struct AnimStates {
     pub current: u64 = 0u64
@@ -150,28 +153,41 @@ pub fn AnimStates.weight(s: AnimStates, state: u64) -> f32 {
 
 /// Goes to `state` over `seconds`, sooner when part of it still shows. True when nothing of it did: it then starts from the beginning.
 /// @derived FAnimationActiveTransitionEntry::FAnimationActiveTransitionEntry FAnimNode_StateMachine::SetState (ShooterGame.pdb)
-pub fn AnimStates.enter(mut s: AnimStates, state: u64, seconds: f32) -> bool {
+pub fn AnimStates.enter(mut s: AnimStates, state: u64, seconds: f32) -> bool { s.go(state, seconds, 0u64, false) }
+
+/// The same by one of the machine's ways, at one pace or slow at both ends.
+/// @derived FAnimationActiveTransitionEntry::FAnimationActiveTransitionEntry FAnimNode_StateMachine::SetState (ShooterGame.pdb)
+fn AnimStates.go(mut s: AnimStates, state: u64, seconds: f32, way: u64, linear: bool) -> bool {
     let missing = 1.0f32 - s.weight(state)
-    let part = (missing * missing * missing * 1.3333334f32 - missing * missing * 2.0f32) + missing * 1.6666666f32
-    s.fades.push(AnimFade { from: s.current, to: state, whole_s: part * seconds })
+    let part = if linear { std.num.clamp(missing, 0.0f32, 1.0f32) } else { (missing * missing * missing * 1.3333334f32 - missing * missing * 2.0f32) + missing * 1.6666666f32 }
+    let anew = state != s.current
+    s.fades.push(AnimFade { from: s.current, to: state, whole_s: part * seconds, way, linear })
     s.current = state
-    s.weight(state) <= 0.0f32
+    anew && s.weight(state) <= 0.0f32
 }
 
 /// Moves the fades on; a finished one ends those before it too.
 /// @derived FAnimNode_StateMachine::Update (ShooterGame.pdb)
 pub fn AnimStates.step(mut s: AnimStates, dt: f32) {
-    let keep_from = 0u64
+    let done = s.fade(dt)
+    s.end(done)
+}
+
+/// Moves the fades on; gives how many are to end, once their states have moved on too.
+fn AnimStates.fade(mut s: AnimStates, dt: f32) -> u64 {
+    let done = 0u64
     for i in 0..s.fades.len() {
         let f = s.fades[i]
         f.elapsed_s += dt
         let t = f.elapsed_s / f.whole_s
-        f.alpha = if t >= 1.0f32 { 1.0f32 } else if t >= 0.0f32 { (3.0f32 - t * 2.0f32) * t * t } else { 0.0f32 }
-        if f.elapsed_s >= f.whole_s { keep_from = i + 1u64 }
+        f.alpha = if t >= 1.0f32 { 1.0f32 } else if t >= 0.0f32 { if f.linear { t } else { (3.0f32 - t * 2.0f32) * t * t } } else { 0.0f32 }
+        if f.elapsed_s >= f.whole_s { done = i + 1u64 }
         s.fades[i] = f
     }
-    if keep_from > 0u64 { s.fades = s.fades.slice(keep_from, s.fades.len()) }
+    done
 }
+
+fn AnimStates.end(mut s: AnimStates, done: u64) { if done > 0u64 { s.fades = s.fades.slice(done, s.fades.len()) } }
 
 /// Whether `state` is part of what shows, and so moves on.
 @budget(max_heap_allocs: 0)

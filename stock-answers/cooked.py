@@ -20,14 +20,44 @@ THIS_CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 CONTENT = Path(os.environ.get("ARK_CONTENT", KEEP / "content/ShooterGame/Content"))
 
 
+def mod_folders():
+    """Folder of each installed mod by the lowercased name its packages go by, which its `mod.info` starts with."""
+    out = {}
+    for info in CONTENT.glob("Mods/*/mod.info"):
+        said = info.read_bytes()
+        out[said[4:3 + struct.unpack_from("<i", said)[0]].decode().lower()] = info.parent.name
+    return out
+
+
+MODS = mod_folders()
+
+
 def package_file(package):
-    return CONTENT / f"{package.removeprefix('/Game/')}.uasset"
+    """A package's file: a map's is named otherwise."""
+    parts = package.removeprefix("/Game/").split("/")
+    if parts[0] == "Mods" and len(parts) > 2:
+        parts[1] = MODS.get(parts[1].lower(), parts[1])
+    at = CONTENT / ("/".join(parts) + ".uasset")
+    level = at.with_suffix(".umap")
+    return level if level.exists() and not at.exists() else at
 
 
 def class_package(reference):
     """`BlueprintGeneratedClass'/Game/A/B.B_C'` is the class in package `/Game/A/B`."""
     m = re.search(r"'(/Game/[^.']+)\.", reference or "")
     return m[1] if m else ""
+
+
+REFERENCE = re.compile(r"(\S+) \((\w+)\)")
+
+
+def plain(value):
+    """A value that names no object of the file it is in."""
+    if isinstance(value, dict):
+        return all(plain(v) for v in value.values())
+    if isinstance(value, list):
+        return all(plain(v) for v in value)
+    return not (isinstance(value, str) and REFERENCE.fullmatch(value))
 
 
 class KeepPart(Exception):
@@ -82,7 +112,12 @@ class Cooked:
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
             keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SphereComponent")]
-            out[p] = {"parent": r["parent_class"], "refs": [x["path"] for x in r["refs"]],
+            named = set()
+            if f.suffix == ".umap":
+                # What stands in a level that its script speaks of.
+                named = {m[1] for e in keep if e["default"] for v in e["props"] if isinstance(v["value"], str) and (m := REFERENCE.fullmatch(v["value"]))}
+            placed = {e["name"]: {"class": e["class"], "props": [v for v in e["props"] if plain(v["value"])]} for e in r["exports"] if e["name"] in named and e["outer"] == "PersistentLevel"}
+            out[p] = {"parent": r["parent_class"], "placed": placed, "refs": [x["path"] for x in r["refs"]],
                       "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "props": e["props"]} for e in keep]}
         return out
 

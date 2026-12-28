@@ -102,6 +102,8 @@ pub struct ParticleFlow {
     pub delay: f32
     pub left: f32
     pub halted: bool
+    /// How long its last tick was.
+    pub step: f32
     pub place: ParticleVec
     pub old: ParticleVec
     pub to_stage: ParticleFrame
@@ -229,7 +231,7 @@ pub fn ParticleFlow.none(emitter: u64) -> ParticleFlow {
     ParticleFlow {
         runs: false, kind: ParticleFlowKind.Sprite, emitter, level: 0u64, data: [], order: [], active: 0u64, room: 0u64, stride: 0u64, places: [], dice: []
         travel: [], image_at: 0u64, camera_at: 0u64, mesh_at: 0u64, mesh_turns: false, mesh_seed: 0u32, counter: 0u32, loops: 0i32, age: 0.0f32
-        time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, place: PARTICLE_ZERO, old: PARTICLE_ZERO
+        time: 0.0f32, duration: 0.0f32, durations: [], delay: 0.0f32, left: 0.0f32, halted: false, step: 0.0f32, place: PARTICLE_ZERO, old: PARTICLE_ZERO
         to_stage: ParticleFrame.same(), to_world: ParticleFrame.same(), fired: [], card: ParticleCardFlow.none(), unplayed: []
     }
 }
@@ -331,6 +333,7 @@ priv fn ParticleFlow.turn_with(mut f: ParticleFlow, s: ParticleStage, r: Particl
 /// One tick of the emitter.
 /// @derived ShooterGame.pdb FParticleEmitterInstance::Tick, FParticleMeshEmitterInstance::Tick
 pub fn ParticleFlow.tick(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage, dt: f32) {
+    f.step = dt
     if f.kind == ParticleFlowKind.Card { return f.tick_card(e, mut s, dt) }
     let r = e.emitters[f.emitter].lods[f.level].required
     if f.kind == ParticleFlowKind.Mesh && f.mesh_turns { f.turn_meshes(e, r, dt) }
