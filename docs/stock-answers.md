@@ -130,6 +130,9 @@ is asked over dry ground only, and whether a buff keeps its wearer down (`HasBuf
 A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
 the server does not run that script.
 
+Whether a creature sleeps once nobody is near, stays awake, or is gone for good (`APrimalDinoCharacter::Stasis`, family `asleep`) is
+asked of every one, wild and a player's; what its script or a linked crate says is not.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
