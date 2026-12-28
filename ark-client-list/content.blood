@@ -41,6 +41,8 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
     if key.contains("AnimSequence") { return [moments, ContentPart { name: "how its bones move", by: ["UAnimSequence::GetAnimationPose"] }] }
     if key.contains("AnimMontage") { return [moments, ContentPart { name: "how the bones of its sequences are laid together", by: [] }] }
     if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent"] }, ContentPart { name: "how they are drawn", by: [] }] }
+    // What its compiled shaders paint is not a material's own: the list has the shaders and the drawing apart.
+    if key.contains("(Material") { return [ContentPart { name: "its parameters and textures, how it blends and is shaded, and whose shaders draw it", by: ["UMaterialInstance::GetScalarParameterValue"] }] }
     []
 }
 

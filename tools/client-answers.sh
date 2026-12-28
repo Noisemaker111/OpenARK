@@ -3,7 +3,8 @@
 #   bash tools/client-answers.sh                                   every function
 #   bash tools/client-answers.sh FConvexVolume::IntersectSphere    one, by its name or a part of it
 # It prints the inputs where ours differs, with both answers. The effects are played from the game's own
-# files, fetched the first time (tools/effect-files.sh), and so are the poses (tools/pose-files.sh). No game starts.
+# files, fetched the first time (tools/effect-files.sh), and so are the poses (tools/pose-files.sh) and the materials
+# (tools/material-files.sh). No game starts.
 #   bash tools/client-answers.sh ask [sky|clouds] [family ...]            asks ARK, or its sky and cloud libraries, again (docs/client-answers.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -31,6 +32,7 @@ if [ "${1:-}" = ask ]; then
     cabextract -q -d "$placing/files" "$placing/cabs/Feb2010_X3DAudio_x64.cab" 2>/dev/null
   fi
   [[ " ${*:-effects} " != *" effects "* ]] || bash tools/effect-files.sh
+  [[ " ${*:-materials} " != *" materials "* ]] || bash tools/material-files.sh
   [[ " ${*:-poses} " != *" poses "* ]] || bash tools/pose-files.sh
   # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
   voices=$HOME/.cache/openark/vorbis
@@ -51,6 +53,7 @@ mkdir -p "$out"
 how=--dev
 if [[ "UParticleSystemComponent::TickComponent" == *"${1:-}"* ]]; then how=--release && bash tools/effect-files.sh; fi
 if [[ "UAnimSequence::GetAnimationPose" == *"${1:-}"* ]]; then bash tools/pose-files.sh; fi
+if [[ "UMaterialInstance::GetScalarParameterValue" == *"${1:-}"* ]]; then how=--release && bash tools/material-files.sh; fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
 blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
