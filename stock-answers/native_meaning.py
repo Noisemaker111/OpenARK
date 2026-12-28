@@ -2058,7 +2058,7 @@ class Reader:
             out = []
             for leaf, lo, hi in self.pieces(base, off, n):
                 if leaf is None:
-                    out.append((s.mem.get((whole, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) else node("unk", hi - lo))
+                    out.append((s.mem.get((whole, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) else self.inner_table(base, lo, hi))
                     continue
                 now = s.mem.get((whole, leaf))
                 if now is not None:
@@ -2072,7 +2072,7 @@ class Reader:
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
             if leaf is None:
-                out.append((s.mem.get((base, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) and base != "result" else node("unk", hi - lo))
+                out.append((s.mem.get((base, TABLE)) or self.table(base)) if (lo, hi) == (0, 64) and base != "result" else self.inner_table(base, lo, hi))
                 continue
             now = s.mem.get((base, leaf))
             if now is None:
@@ -2090,6 +2090,15 @@ class Reader:
 
     def is_table(self, v):
         return v.op == "const" and self.a.names.get(v.a[0] - BASE, "").endswith("`vftable'")
+
+    def inner_table(self, base, lo, hi):
+        """The table of virtual functions of what lies further on in a thing: of another parent, or of a thing it holds."""
+        kind = self.kinds.get(base)
+        at = self.p.inner_table(kind, lo // 8) if kind and base not in ("result", "program") and lo % 64 == 0 and hi - lo == 64 else None
+        if at is None:
+            return node("unk", hi - lo)
+        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
+        return const(BASE + at, 64)
 
     def table(self, base):
         """The virtual functions of a thing's class, taken to be the class its pointer names."""

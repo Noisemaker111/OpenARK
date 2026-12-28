@@ -237,6 +237,42 @@ class Program:
                 return rest, own[rest]
         return None
 
+    @lru_cache(maxsize=None)
+    def inner_table(self, kind, off):
+        """The table that stands `off` bytes into a thing of that class, where a parent or a thing it holds begins there."""
+        if off <= 0 or not self.a.layouts.known(kind):
+            return None
+        _, fields, parents = self.a.layouts.of(kind)[:3]
+        here = [base for at, base in parents if at == off]
+        own = self.class_tables.get(kind, {})
+        for base in here:
+            if base + "@@@" in own:
+                return own[base + "@@@"]
+        if here:
+            # A class keeps its first parent's name for a table that parent has for a parent of its own.
+            first = next((base for at, base in parents if at == 0), None)
+            main = self.main_table(kind)
+            rest = [r for name, r in own.items() if first and name == first + "@@@" and (main is None or r != main[1])]
+            others = {at for at, base in parents if at and not any(b + "@@@" in own for a, b in parents if a == at) and self.has_functions(base)}
+            return rest[0] if len(rest) == 1 and others == {off} else None
+        for name, (at, _, _, bits, decl) in fields.items():
+            if at <= off and not bits and " : " not in decl:
+                held = decl.removesuffix(name).strip().removeprefix("const ").strip()
+                if held.endswith(("*", "&")) or not self.a.layouts.known(held) or off >= at + self.a.layouts.of(held)[0]:
+                    continue
+                if off > at:
+                    return self.inner_table(held, off - at)
+                if "<" in held:
+                    found = {r for r, *_ in self.a.by_name.get(f"{held}::`vftable'", ())}
+                    return found.pop() if len(found) == 1 else None
+                main = self.main_table(held)
+                return main and main[1]
+        return None
+
+    def has_functions(self, kind):
+        """Whether a class has virtual functions, as far as its own table or one made from it shows."""
+        return bool(self.class_tables.get(kind)) or any(kind + "@@@" in tables for tables in self.class_tables.values())
+
     @cached_property
     def made_from(self):
         """For each class with virtual functions, those made from it."""
