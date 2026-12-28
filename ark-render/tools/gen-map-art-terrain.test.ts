@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { decodeGrid, encodeGrid, type Grid, quadTexel, shade, treeKind } from "./gen-map-art-terrain.ts";
+import { decodeGrid, encodeGrid, frameOf, type Grid, quadTexel, shade, treeKind } from "./gen-map-art-terrain.ts";
 
 test("the two subsections of a landscape component share no texel", () => {
   expect([quadTexel(0, 127, 2), quadTexel(126, 127, 2), quadTexel(127, 127, 2), quadTexel(254, 127, 2)]).toEqual([0, 126, 128, 255]);
@@ -13,7 +13,9 @@ test("grass and bushes are not trees", () => {
 test("water is blue, land keeps its ground colour, and the grid survives its file", () => {
   const n = 16;
   const g: Grid = {
+    map: "Aberration_P",
     size: n,
+    cell: 100,
     seaZ: 0,
     height: Float32Array.from({ length: n * n }, (_, i) => (i % n < n / 2 ? -5000 : 5000)),
     albedo: new Uint8Array(n * n * 3).map((_, i) => [70, 110, 40][i % 3]!),
@@ -27,4 +29,9 @@ test("water is blue, land keeps its ground colour, and the grid survives its fil
   const [sea, land] = [px(2), px(13)];
   expect(sea[2]!).toBeGreaterThan(sea[0]!);
   expect(land[1]!).toBeGreaterThan(land[2]!);
+});
+
+test("GPS 0..100 spans the scale the map's world settings give", () => {
+  expect(frameOf({ bOverrideLongitudeAndLatitude: true, LongitudeOrigin: -655123, LatitudeOrigin: -655123, LongitudeScale: 1310, LatitudeScale: 1310 })).toEqual({ x: -655123, y: -655123, width: 1_310_000, height: 1_310_000 });
+  expect(frameOf({}).width).toBe(800_000);
 });
