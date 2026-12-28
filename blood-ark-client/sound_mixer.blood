@@ -1,0 +1,171 @@
+/// The sound card's work: every wave that has a voice is played at its pitch, through its filter, to the six speakers ARK
+/// mixes for, and those are brought down to the speakers the player has.
+/// Not in it yet: what the echo, the radio and the equalizer do to a wave. What a voice sends there is not heard.
+namespace blood_ark_client
+
+/// What a voice is told to play, new every frame of the game.
+@derive(Copy)
+pub struct SoundOrder {
+    /// The number of the voice's use (`SoundVoiceUse.id`): another number begins another wave.
+    pub id: u64
+    /// Which of the mixer's waves.
+    pub wave: u64
+    pub how: SoundVoice = SoundVoice {}
+    pub loops: bool = false
+    pub paused: bool = false
+    /// Seconds into the wave to begin at.
+    pub start: f32 = 0.0f32
+}
+
+/// A wave that is being played.
+@derive(Copy)
+priv struct MixedWave {
+    order: SoundOrder
+    /// How far it is, in samples of its own.
+    at: f64 = 0.0f64
+    begun: bool = false
+    /// How loud it was at the end of the last piece, from where it goes evenly to how loud it shall be.
+    dry: [f32; 36] = [0.0f32; 36]
+    /// What the filter remembers of each channel.
+    band: [f32; 6] = [0.0f32; 6]
+    low: [f32; 6] = [0.0f32; 6]
+}
+
+pub struct SoundMixer {
+    pub rate: u32 = 48000u32
+    pub card: SoundCard = SoundCard {}
+    /// The recordings, by the number the game gives them. `.None`: still being read.
+    pub waves: Vec<Option<SoundSamples>> = []
+    /// The numbers of the voices that have played their wave to its end since this was emptied last.
+    pub ended: Vec<u64> = []
+    priv playing: Vec<MixedWave> = []
+    priv six: Vec<f32> = []
+    priv down: Vec<f32> = []
+}
+
+/// @derived ShooterGame.pdb FXAudio2Device::InitializeHardware
+pub fn SoundMixer.of(rate: u32, card: SoundCard) -> SoundMixer {
+    let m = SoundMixer {}
+    m.plays_on(rate, card)
+    m
+}
+
+/// The player's card is another one: what plays goes on there.
+pub fn SoundMixer.plays_on(mut m: SoundMixer, rate: u32, card: SoundCard) {
+    m.rate = rate
+    m.card = card
+    m.down = sound_card_mix(card)
+}
+
+/// Number `wave` is `samples`. One that has none is over as soon as it is played.
+pub fn SoundMixer.put(mut m: SoundMixer, wave: u64, move samples: SoundSamples) {
+    while m.waves.len() <= wave { m.waves.push(.None) }
+    m.waves[wave] = .Some(samples)
+}
+
+/// All that the voices play from now on. A voice that is not among them is silent at once.
+/// @derived ShooterGame.pdb FXAudio2SoundSource::Update, FXAudio2SoundSource::Stop
+pub fn SoundMixer.follow(mut m: SoundMixer, orders: Vec<SoundOrder>) {
+    let next: Vec<MixedWave> = Vec.with_capacity(orders.len())
+    for i in 0..orders.len() {
+        if m.ended.contains(orders[i].id) { continue }
+        let w = MixedWave { order: orders[i], dry: orders[i].how.dry }
+        for k in 0..m.playing.len() {
+            if m.playing[k].order.id != orders[i].id { continue }
+            w = m.playing[k]
+            w.order = orders[i]
+        }
+        next.push(w)
+    }
+    m.playing = next
+}
+
+/// The next piece of what is heard: `out` holds a number for each speaker of the card, and that again for each moment.
+pub fn SoundMixer.mix(mut m: SoundMixer, mut out: [f32]) {
+    let speakers = m.down.len() / 6u64
+    let moments = if speakers == 0u64 { 0u64 } else { out.len() / speakers }
+    m.six.clear()
+    for _ in 0..moments * 6u64 { m.six.push(0.0f32) }
+    let i = 0u64
+    while i < m.playing.len() {
+        let w = m.playing[i]
+        if w.order.paused {
+            i += 1u64
+            continue
+        }
+        let .Some(samples) = m.waves.get_view(w.order.wave) else {
+            i += 1u64
+            continue
+        }
+        let .Some(s) = samples else {
+            i += 1u64
+            continue
+        }
+        let goes_on = w.onto(s, m.rate, mut m.six.items.slice_mut(0u64, moments * 6u64))
+        if goes_on {
+            m.playing[i] = w
+            i += 1u64
+        } else {
+            m.ended.push(w.order.id)
+            let _ = m.playing.remove(i) catch { NotFound { .. } => return }
+        }
+    }
+    for t in 0..moments {
+        for to in 0..speakers {
+            let all = 0.0f32
+            for from in 0u64..6u64 { all += m.six[t * 6u64 + from] * m.down[to * 6u64 + from] }
+            out[t * speakers + to] = all
+        }
+    }
+}
+
+/// Adds the next piece of a wave to the six speakers; `false` when it is over.
+/// Between two samples it goes in a straight line. The filter is the one XAudio2 documents for its voices.
+/// @derived XAudio2 IXAudio2SourceVoice::SetFrequencyRatio, IXAudio2Voice::SetFilterParameters, IXAudio2Voice::SetOutputMatrix
+@budget(max_heap_allocs: 0)
+priv fn MixedWave.onto(mut w: MixedWave, s: SoundSamples, rate: u32, mut six: [f32]) -> bool {
+    let channels = s.channels
+    if channels == 0u64 || channels > 6u64 { return false }
+    let long = s.samples.len() / channels
+    if !w.begun {
+        w.begun = true
+        w.at = w.order.start.to_f64() * s.rate.to_f64()
+    }
+    if long == 0u64 || (!w.order.loops && w.at >= long.to_f64()) { return false }
+    let step = w.order.how.pitch.to_f64() * s.rate.to_f64() / rate.to_f64()
+    let moments = six.len() / 6u64
+    let part = 1.0f32 / std.num.max(moments, 1u64).to_f32()
+    let filters = w.order.how.filter < 1.0f32
+    let end = long.to_f64()
+    for t in 0..moments {
+        while w.at >= end { w.at -= end }
+        let here = w.at.to_u64()
+        let between = (w.at - here.to_f64()).to_f32()
+        let next = if here + 1u64 < long { here + 1u64 } else if w.order.loops { 0u64 } else { here }
+        let turned = t.to_f32() * part
+        for c in 0..channels {
+            let a = s.samples[here * channels + c].to_f32()
+            let x = (a + (s.samples[next * channels + c].to_f32() - a) * between) * 0.000030517578f32
+            if filters {
+                let low = w.low[c] + w.order.how.filter * w.band[c]
+                let high = x - low - w.order.how.damping * w.band[c]
+                w.band[c] = w.order.how.filter * high + w.band[c]
+                w.low[c] = low
+                x = low
+            }
+            for to in 0u64..6u64 {
+                let k = to * channels + c
+                let was = w.dry[k]
+                six[t * 6u64 + to] += x * (was + (w.order.how.dry[k] - was) * turned)
+            }
+        }
+        w.at += step
+        if w.at >= end && !w.order.loops { return false }
+    }
+    w.dry = w.order.how.dry
+    true
+}
+
+/// How many speakers it mixes for in the end.
+@budget(max_heap_allocs: 0)
+pub fn SoundMixer.speakers(m: SoundMixer) -> u64 { m.down.len() / 6u64 }

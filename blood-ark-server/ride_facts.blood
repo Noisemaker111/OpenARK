@@ -64,8 +64,6 @@ pub struct MountProfile {
     pub stays_in_water: bool
     pub fly_speed: f32
     pub jump_z: f32
-    pub sprint_stamina_per_sec: f32
-    pub fly_stamina_per_sec: f32
     pub jump_stamina_cost: f32
     /// The rider's socket from the dino's position: ahead, right and up.
     pub rider_ahead: f32
@@ -100,7 +98,7 @@ pub fn MountProfile.unread() -> MountProfile {
     MountProfile {
         species_id: SPECIES_PLAYER, rideable: false, can_fly: false, can_jump: false,
         walk_speed: 0.0f32, sprint_speed: 0.0f32, walk_part: 1.0f32, run_part: 1.0f32, swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
-        sprint_stamina_per_sec: 0.0f32, fly_stamina_per_sec: 0.0f32, jump_stamina_cost: 0.0f32,
+        jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
         primary_anims: 0u8, secondary_anims: 0u8,
         water_exit_z: 0.0f32, surface_jump: Vec3.zero(), surface_jump_stamina: 0.0f32,
@@ -246,8 +244,6 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     }
     prof.fly_speed = if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 }
     prof.jump_z = jump_z
-    prof.sprint_stamina_per_sec = -chain_f32(status, "RunningStaminaConsumptionRate", 0i32, -4.0f32)
-    prof.fly_stamina_per_sec = if fly { -chain_f32(status, "SwimmingOrFlyingStaminaConsumptionRate", 0i32, -3.0f32) } else { 0.0f32 }
     prof.jump_stamina_cost = -chain_f32(status, "JumpStaminaConsumption", 0i32, -7.0f32)
     prof.rider_ahead = seat.x
     prof.rider_right = seat.y

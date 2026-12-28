@@ -2,7 +2,7 @@
 namespace blood_ark_client
 
 pub struct SoundFiles {
-    priv content: DropContent
+    pub content: DropContent
     pub cues: Vec<SoundCue> = []
     priv by_path: Map<str, u64> = Map.new()
     priv falloffs: Map<str, SoundFalloff> = Map.new()
@@ -39,7 +39,7 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
             let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave], lasts: lasts }
             cue.crowd_of(d.exports[i].props)
             if f.falloff(d.exports[i].props) is .Some(near) { cue.falloff = .Some(near) }
-            cue.class = f.class(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject")), package)
+            cue.class = f.class_of_sound(d.exports[i].props, package)
             if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
             cue.reach = cue.reach_of(f.falloff_named(d.exports[i].props))
             return .Ok(cue)
@@ -55,7 +55,7 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str)
     let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
     cue.crowd_of(props)
     if f.falloff(props) is .Some(near) { cue.falloff = .Some(near) }
-    cue.class = f.class(drop_ref(drop_prop(props, "SoundClassObject")), package)
+    cue.class = f.class_of_sound(props, package)
     if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
     // Every node of the file, and where each is among the cue's.
     let place: Map<str, i64> = Map.new()
@@ -177,6 +177,17 @@ priv fn SoundFiles.falloff_named(mut f: SoundFiles, props: Vec<DropProp>) -> Opt
     .None
 }
 
+/// `DefaultSoundClassName` of the game's settings (ShooterGame/Config/DefaultEngine.ini).
+priv const SOUND_CLASS_OF_ALL: str = "/Game/OldAssets/Sounds/SoundClassesAndMixes/Master.Master"
+
+/// The class a sound says it is in, and the one of all sounds when it says nothing.
+/// @derived ShooterGame.pdb USoundBase::PostInitProperties
+priv fn SoundFiles.class_of_sound(mut f: SoundFiles, props: Vec<DropProp>, package: str) -> Option<u64> needs { std.sys.Fs } {
+    let said = drop_prop(props, "SoundClassObject")
+    if said is .None { return f.class(SOUND_CLASS_OF_ALL, package) }
+    f.class(drop_ref(said), package)
+}
+
 /// The place of a sound class on the board, with every class and mix that it names. `package` is the file that names it.
 /// @derived ShooterGame.pdb FAudioDevice::InitSoundClasses
 pub fn SoundFiles.class(mut f: SoundFiles, reference: str, package: str) -> Option<u64> needs { std.sys.Fs } {
@@ -258,7 +269,7 @@ priv fn sound_named(reference: str, package: str) -> str {
 }
 
 priv fn sound_wave_of(props: Vec<DropProp>, path: str) -> SoundCueWave {
-    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
+    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32), channels: drop_num(drop_prop(props, "NumChannels"), 0.0f32).to_u64() }
 }
 
 priv fn sound_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {

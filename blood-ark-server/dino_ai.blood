@@ -16,7 +16,7 @@ pub struct DinoAi {
     pub dont_wander: bool
     pub day_sight_range: f32
     pub night_sight_range: f32
-    /// `WaterSubmergedDepthThreshold` (default 0.5 in `APrimalCharacter`, 0.36 on Beaver).
+    /// `WaterSubmergedDepthThreshold` (0.7 in `APrimalCharacter`, 0.36 on Beaver).
     pub water_submerged_depth: f32
     /// `CharMoveComp.DefaultLandMovementMode` (`MODE_FALLING` on Tapejara/Dimorph, else `MODE_WALKING`).
     pub default_land_mode: u8
@@ -105,7 +105,7 @@ pub fn DinoAi.unread() -> DinoAi {
         dont_wander: false,
         day_sight_range: 0.0f32,
         night_sight_range: 0.0f32,
-        water_submerged_depth: 0.5f32,
+        water_submerged_depth: 0.7f32,
         default_land_mode: MODE_WALKING,
         wander_min: 250.0f32,
         wander_extra: 550.0f32,
@@ -302,7 +302,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         dont_wander: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bDontWander") ?? false,
         day_sight_range: chain_f32(body, "DayTimeTargetingRange", 0i32, 0.0f32),
         night_sight_range: chain_f32(body, "NightTimeTargetingRange", 0i32, 0.0f32),
-        water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.5f32),
+        water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.7f32),
         default_land_mode,
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
