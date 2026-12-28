@@ -1,0 +1,164 @@
+/// One stored TrueSKY cloud volume, made by stock's own compute passes from our inputs: the
+/// density grid, its lit and unlit form the raytrace samples, and the light volumes.
+/// @derived SimulClouds_MD.dll simul::clouds::BaseGpuCloudGenerator
+namespace blood_ark_client
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator (RestoreDeviceObjects)
+pub struct TsVolume {
+    pub tex: u64
+    pub view: u64
+    pub size: (u32, u32, u32)
+    pub bytes_per_texel: u32
+}
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator (RestoreDeviceObjects)
+priv fn ts_volume(size: (u32, u32, u32), format: u32, bytes_per_texel: u32, dim: u32) -> TsVolume needs { WgpuFfi } {
+    let usage = WGPU_TEX_STORAGE | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST
+    let tex = WgpuFfi.create_texture(size.0, size.1, size.2, 1u32, dim, format, usage, 0u32)
+    let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    TsVolume { tex, view, size, bytes_per_texel }
+}
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::FillDensityGrid (mask clear, Make3DNoiseTexture)
+priv fn ts_upload(v: TsVolume, values: [f32]) needs { WgpuFfi } {
+    let bytes = std.bytes.Bytes.with_capacity(values.len() * 4u64)
+    for i in 0..values.len() { bytes.push_u32_le(values[i].to_bits()) }
+    let data = bytes.into_vec()
+    let row = v.size.0 * v.bytes_per_texel
+    let _ = WgpuFfi.write_texture(v.tex, 0u32, 0u32, 0u32, 0u32, v.size.0, v.size.1, v.size.2, row, v.size.1, data.view_of())
+}
+
+/// The cloud passes, ready to run.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/simul_gpu_clouds.fxo
+pub struct TsCloudPasses {
+    priv density: TsKernel
+    priv lighting: TsKernel
+    priv transform: TsKernel
+    mask: TsVolume
+    noise: TsVolume
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/simul_gpu_clouds.fxo
+priv fn ts_cloud_kernel(fx: TsEffects, name: str, uav: str, wgsl: str, format: u32) -> Option<TsKernel> needs { WgpuFfi } {
+    for i in 0..fx.passes.len() {
+        if fx.passes[i].name != name { continue }
+        let uavs: Vec<TsUavFormat> = [TsUavFormat { name: uav.clone(), wgsl: wgsl.clone(), format }]
+        return ts_kernel_new(fx.passes[i], fx.states.view_of(), uavs.view_of())
+    }
+    .None
+}
+
+/// The passes with their inputs that do not change: the storm mask (all ones without storms)
+/// and the random volume of seed 1. `.None` when the install lacks a pass or wgpu refuses one.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::FillDensityGrid, CellularCloudGrid (RandomSeed)
+pub fn ts_cloud_passes(fx: TsEffects, grid: TsCloudGrid) -> Option<TsCloudPasses> needs { WgpuFfi } {
+    let .Some(density) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_density_compute/wrap", "targetTexture1", "r32float", WGPU_FMT_R32_FLOAT) else { return .None }
+    let .Some(lighting) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_lighting_compute/p0", "targetTexture1", "r32float", WGPU_FMT_R32_FLOAT) else { return .None }
+    let .Some(transform) = ts_cloud_kernel(fx, "simul_gpu_clouds/gpu_transform_compute/p0", "targetTexture", "rgba8unorm", WGPU_FMT_RGBA8_UNORM) else { return .None }
+    let mask = ts_volume((grid.width, grid.length, 1u32), 0x29u32, 16u32, WGPU_DIM_2D)
+    let ones = Vec.filled((grid.width * grid.length * 4u32).to_u64(), 1.0f32)
+    ts_upload(mask, ones.view_of())
+    let n = grid.noise_resolution
+    let noise = ts_volume((n, n, n), WGPU_FMT_R32_FLOAT, 4u32, WGPU_DIM_3D)
+    let random = ts_random_floats(1u32, (n * n * n).to_u64())
+    ts_upload(noise, random.view_of())
+    .Some(TsCloudPasses { density, lighting, transform, mask, noise })
+}
+
+/// @derived ID3D11DeviceContext::Dispatch (stock TrueSKY frame)
+priv fn ts_groups(texels: u32) -> u32 { (texels + 7u32) / 8u32 }
+
+/// Records the density grid of one keyframe.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::FillDensityGrid
+pub fn ts_cloud_density(mut p: TsCloudPasses, grid: TsCloudGrid, c: TsDensityConstants, enc: u64) -> Option<TsVolume> needs { WgpuFfi } {
+    let out = ts_volume((grid.width, grid.length, grid.height), WGPU_FMT_R32_FLOAT, 4u32, WGPU_DIM_3D)
+    let _ = ts_set_floats(mut p.density.program, "noiseScale", [c.noise_scale.0, c.noise_scale.1, c.noise_scale.2])
+    let _ = ts_set_words(mut p.density.program, "octaves", [c.octaves])
+    let _ = ts_set_words(mut p.density.program, "threadOffset", [0u32, 0u32, 0u32])
+    let _ = ts_set_floats(mut p.density.program, "time", [c.time])
+    let _ = ts_set_floats(mut p.density.program, "persistence", [c.persistence])
+    let _ = ts_set_floats(mut p.density.program, "humidity", [c.humidity])
+    let _ = ts_set_floats(mut p.density.program, "zPixel", [c.z_pixel])
+    let _ = ts_set_floats(mut p.density.program, "baseLayer", [c.base_layer])
+    let _ = ts_set_floats(mut p.density.program, "transition", [c.transition])
+    let _ = ts_set_floats(mut p.density.program, "upperDensity", [c.upper_density])
+    let _ = ts_set_floats(mut p.density.program, "diffusivity", [c.diffusivity])
+    let io: Vec<TsView> = [
+        TsView { name: "maskTexture", view: p.mask.view },
+        TsView { name: "volumeNoiseTexture", view: p.noise.view },
+        TsView { name: "targetTexture1", view: out.view },
+    ]
+    if !ts_dispatch(p.density, enc, io.view_of(), ts_groups(grid.width), ts_groups(grid.length), ts_groups(grid.height)) { return .None }
+    .Some(out)
+}
+
+/// Records one light volume of a density grid.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::PerformGPURelight
+pub fn ts_cloud_light(
+    mut p: TsCloudPasses,
+    density: TsVolume,
+    light: TsLightSetup,
+    extinctions: (f32, f32),
+    enc: u64,
+) -> Option<TsVolume> needs { WgpuFfi } {
+    let out = ts_volume(light.size, WGPU_FMT_R32_FLOAT, 4u32, WGPU_DIM_3D)
+    let _ = ts_set_floats(mut p.lighting.program, "transformMatrix", light.matrix.view_of())
+    let _ = ts_set_floats(mut p.lighting.program, "extinctions", [extinctions.0, extinctions.1])
+    let _ = ts_set_floats(mut p.lighting.program, "stepLength", [light.step_length])
+    let _ = ts_set_words(mut p.lighting.program, "threadOffset", [0u32, 0u32, 0u32])
+    let io: Vec<TsView> = [
+        TsView { name: "densityTexture", view: density.view },
+        TsView { name: "targetTexture1", view: out.view },
+    ]
+    if !ts_dispatch(p.lighting, enc, io.view_of(), ts_groups(light.size.0), ts_groups(light.size.1), 1u32) { return .None }
+    .Some(out)
+}
+
+/// Records the RGBA8 volume the raytrace samples, from a density grid. `toward_sun` is the
+/// sun now, not at the keyframe.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GPUTransferDataToTexture
+pub fn ts_cloud_transform(
+    mut p: TsCloudPasses,
+    grid: TsCloudGrid,
+    key: TsCloudKey,
+    density: TsVolume,
+    toward_sun: (f32, f32, f32),
+    enc: u64,
+) -> Option<TsVolume> needs { WgpuFfi } {
+    let out = ts_volume(density.size, WGPU_FMT_RGBA8_UNORM, 4u32, WGPU_DIM_3D)
+    let depth = grid.height.to_u64().to_f64().to_f32()
+    let (first, second) = ts_light_extinctions(key, false)
+    let _ = ts_set_floats(mut p.transform.program, "extinctions", [first * 1000.0f32, second * 1000.0f32])
+    let _ = ts_set_floats(mut p.transform.program, "stepLength", [key.height_km / depth])
+    let _ = ts_set_words(mut p.transform.program, "threadOffset", [0u32, 0u32, 0u32])
+    let _ = ts_set_floats(mut p.transform.program, "zPixel", [1.0f32 / depth])
+    let _ = ts_set_floats(mut p.transform.program, "cloudScalesKm", [key.width_km, key.width_km, key.height_km])
+    let _ = ts_set_floats(mut p.transform.program, "lightDir", [toward_sun.0, toward_sun.1, toward_sun.2])
+    let io: Vec<TsView> = [
+        TsView { name: "densityTexture", view: density.view },
+        TsView { name: "targetTexture", view: out.view },
+    ]
+    if !ts_dispatch(p.transform, enc, io.view_of(), ts_groups(grid.width), ts_groups(grid.length), ts_groups(grid.height)) { return .None }
+    .Some(out)
+}
+
+/// The volume's texels, row by row without padding, once `enc` has been submitted.
+/// @derived ID3D11DeviceContext::CopyResource (stock TrueSKY frame)
+pub fn ts_volume_read(v: TsVolume) -> Vec<u8> needs { WgpuFfi } {
+    let line = v.size.0 * v.bytes_per_texel
+    let row = ((line + 255u32) / 256u32) * 256u32
+    let size = (row * v.size.1 * v.size.2).to_u64()
+    let buf = WgpuFfi.create_buffer(size, WGPU_BUF_MAP_READ | WGPU_BUF_COPY_DST)
+    let enc = WgpuFfi.begin_encoder()
+    WgpuFfi.copy_tex_to_buf(enc, v.tex, buf, v.size.0, v.size.1, v.size.2, row)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let padded = Vec.filled(size, 0u8)
+    let _ = WgpuFfi.readback_buffer(buf, mut padded.items.slice_mut(0u64, padded.len()))
+    let _ = WgpuFfi.release(buf)
+    let out = Vec.with_capacity<u8>((line * v.size.1 * v.size.2).to_u64())
+    for r in 0u64..(v.size.1 * v.size.2).to_u64() {
+        let at = r * row.to_u64()
+        for i in 0u64..line.to_u64() { out.push(padded[at + i]) }
+    }
+    out
+}
