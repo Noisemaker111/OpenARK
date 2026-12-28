@@ -13,7 +13,7 @@ bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its na
 It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
 needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
 
-Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+Without a name it also writes these tables for other programs, next to `answers/` and not in git:
 
 - `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
   line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
@@ -22,6 +22,23 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 - `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
 - `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
   a thing that ARK's function read while it answered.
+
+- `stock-answers/replication-verdicts.tsv` records how each replicated value compared on each server layout, including each element of fixed arrays. A difference on any of them keeps that value open.
+
+## Replicated values
+
+Run `bash tools/stock-answers.sh replication` to check the server's replication layouts and sender. The full check runs this too. A value needs a writer on the server list and a matching update from a layout the server uses. A setting of the same name cannot prove it.
+
+The questioner walks every class named by a value on the server list. In the emulator it registers the class, runs its constructor, then runs `FRepLayout::InitFromObjectClass`, which calls the class default's `GetLifetimeReplicatedProps`. It asks `RebuildConditionalProperties` about all 16 combinations of owner, initial update, simulation and physics, with each parent active. `CompareProperties` selects changes and `SendProperties` writes the bits. The check sets and clears each number, flag or string and repeats both updates. The changed number is one and the string is the field's own name. It also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
+
+The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, object references, names, structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
+
+To regenerate the replies with the private server image and symbols, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/replicated_values.py > /var/tmp/replicated.tsv
+cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
+```
 
 ## Native tree calls
 
@@ -120,6 +137,10 @@ gives an item another actor, and what a death or a broken container drops.
 What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
 the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
 not asked, and stay open.
+
+What is left of a hit of each kind of damage (family `kinds_of_hit`, beside `hurt` and `struck`, which ask about every creature and
+structure) is asked on a dodo, a raft, a survivor who wears nothing and a wall: wild and tamed, ridden and riding, with turrets hurting
+creatures more, soon after a blow of a kind that needs a rest, and from their own tribe. Not asked: armor and shields.
 
 Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
 show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.

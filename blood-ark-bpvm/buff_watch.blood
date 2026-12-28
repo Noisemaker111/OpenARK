@@ -117,6 +117,14 @@ pub fn ArkNativeHost.buff_of_blow(mut host: ArkNativeHost, victim: ObjectId, dam
     }
 }
 
+/// Tells the buffs that their wearer takes a blow it would die of, before its class may keep it alive.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490)
+/// @runs APrimalBuff::BPInstigatorReceivedKillingDamage
+pub fn ArkNativeHost.buffs_feel_death_near(mut host: ArkNativeHost, who: ObjectId) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { let _ = host.raise(on[i], "BPInstigatorReceivedKillingDamage", []) }
+}
+
 /// Tells the buffs their wearer has died, the newest first.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying
 pub fn ArkNativeHost.buffs_see_death(mut host: ArkNativeHost, who: ObjectId) {

@@ -466,6 +466,8 @@ pub struct PhysHit {
     pub start_penetrating: bool
     pub face_index: u32
     pub material_index: u16
+    /// Tile selected by the world sweep, even where sublevels overlap.
+    pub tile_index: Option<u32> = .None
 }
 
 // ============================================================================
@@ -2007,6 +2009,7 @@ pub struct LandscapeTile {
     pub world_bounds: Aabb
     pub hf: PxHeightField
     pub component_name: str
+    pub component_path: str = ""
 }
 
 /// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent::CreateCollisionObject (0x028369e0)
@@ -2273,6 +2276,7 @@ pub fn CollisionWorld.raycast(w: CollisionWorld, origin: Vec3, delta: Vec3, t_ma
                 z: th.normal.z * inv_sz,
             }.normalize_or(Vec3.unit_z())
             let world_hit = PhysHit {
+                tile_index: .Some(ti.to_u32()),
                 t: th.t,
                 impact_point: Vec3 {
                     x: tile.origin.x + th.impact_point.x * tile.scale.x,
@@ -2343,6 +2347,7 @@ pub fn CollisionWorld.sweep_capsule(
         }
         if tile.hf.sweep_capsule_local(start.sub(tile.origin), delta, radius, half_height, cur_t, tile.scale) is .Some(th) {
             let world_hit = th
+            world_hit.tile_index = .Some(ti.to_u32())
             world_hit.impact_point = th.impact_point.add(tile.origin)
             if hit_is_better(world_hit, best, delta) {
                 cur_t = world_hit.t

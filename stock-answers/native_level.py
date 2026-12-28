@@ -30,6 +30,8 @@ class Level:
             a.set(world, "UWorld", field, value)
         a.set(world, "UWorld", "StreamingLevels", bytes(a.layouts.field("UWorld", "StreamingLevels")[1]))
         set_world_time(a, world)
+        # As in the script world, the level has never paused.
+        a.set(world, "UWorld", "RealTimeSeconds", a.get(world, "UWorld", "TimeSeconds"))
 
         def place(at):
             a.set(at, "AActor", "Outer", level)
@@ -82,6 +84,7 @@ class Level:
             a.set(context, "FWorldContext", "GameViewport", viewport)
             self.objects[viewport] = "viewport", "UShooterGameViewportClient"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
+        self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
     def place(self, a, kind, at):
         if kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]:

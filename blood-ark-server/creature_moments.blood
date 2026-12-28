@@ -84,7 +84,8 @@ enum CreatureQuestion { Rides, Cryo, Attacks { which: i32 } }
 /// What creature `di`'s class says to survivor `ai`; yes when it has no script for it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide, CanCryo, ServerRequestAttack_Implementation (0x0063cb30)
 fn ArkServer.creature_agrees(mut srv: ArkServer, ai: u64, di: u64, what: CreatureQuestion) -> bool {
-    match srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) { .Some(kind) => { if !kind.moments { return true } }, .None => return true }
+    let hears = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) { .Some(kind) => kind.moments, .None => false }
+    if !hears && !(what is .Rides && (srv.buffed_body(di).is_some() || srv.buffed_body(ai).is_some())) { return true }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
     let (k, a) = (srv.script_body(mut rt, di), srv.script_body(mut rt, ai))
     let (it, who, player) = (srv.creature_scripts.bodies[k].object, srv.creature_scripts.bodies[a].object, srv.creature_scripts.bodies[a].controller)
