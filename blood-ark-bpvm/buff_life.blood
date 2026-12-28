@@ -1027,9 +1027,16 @@ pub fn has_buff_thunk(lower_name: str) -> bool {
         "staticaddbuff" | "bpdeactivate" | "deactivate" | "deactivatebuffs" | "bpdeactivated"
         | "extendbufftime" | "reducebufftime" | "resetbuffstart" | "addbufflifetime" | "updatebufflifetime"
         | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime"
-        | "immobilize" | "setunderwaterwalkingenabled" => true
+        | "immobilize" | "setunderwaterwalkingenabled" | "getbufftype" | "getbuffdescription" => true
         _ => false
     }
+}
+
+/// Whether a buff is good (1), bad (2) or neither: a Tek bed takes the bad ones off whoever lies in it.
+/// @derived ShooterGameServer.pdb APrimalBuff::GetBuffType_Implementation (0x0043e340)
+pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
+    let told: Option<Value> = if host.held_flag(buff, "bOverrideBuffType") { host.raise(buff, "GetBuffDescription", []) } else { .None }
+    (told ?? host.held(buff, "BuffDescription")).get_struct_field("BuffType").as_i32()
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
@@ -1070,6 +1077,8 @@ pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_
         "addbufflifetime" => { host.add_buff_lifetime(id, arg_at(args, 0).as_f32()); .None }
         "updatebufflifetime" => { host.set_buff_lifetime(id, arg_at(args, 0).as_f32(), arg_at(args, 1).as_bool()); .None }
         "getremainingtime" => .Some(.Float(host.buff_time_left(id)))
+        "getbufftype" => .Some(.Int(host.buff_type(id)))
+        "getbuffdescription" => .Some(host.held(id, "BuffDescription"))
         "getdeactivationtime" => .Some(.Double(host.held_time(id, "TickingDeactivationTime")))
         "resetserverbufftick" => {
             if host.held_flag(id, "bUseBuffTickServer") {

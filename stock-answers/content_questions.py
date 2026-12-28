@@ -12,10 +12,10 @@ from questions import family
 LIST = Path(__file__).parent.parent / "ark-server-list" / "content.tsv"
 
 
-def listed(kind, native, origin="ARK"):
-    """Every thing of the list a player can reach, of one kind and C++ class."""
+def listed(kind, native="", origin="ARK"):
+    """Every thing of the list a player can reach, of one kind and, when given, one C++ class."""
     rows = (line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#"))
-    return [r[1] for r in rows if r[0] == kind and r[2] == native and r[3] == origin and not r[4]]
+    return [r[1] for r in rows if r[0] == kind and native in ("", r[2]) and r[3] == origin and not r[4]]
 
 
 def default_object(w, kind, package):
@@ -99,3 +99,20 @@ def engrams(w, rows):
                 got = a.call(function, obj, state, 0, 0) & 0xFF
                 rows.add(function, package, [level_now, free, groups, ",".join(learned) or "nothing"], [float(got != 0)])
     rows.each(listed("engram", kind), ask)
+
+
+@family("buffs", "APrimalBuff::GetBuffType_Implementation")
+def buff_types(w, rows):
+    """Good, bad or neither, for every buff there is. One whose script says so is asked through its script."""
+    a, function = w.ark, "APrimalBuff::GetBuffType_Implementation"
+    rows.head(function, ["asked"], ["type"])
+
+    def ask(package):
+        w.blueprint_class(package)
+        kind = "A" + w.cooked.native(package)
+        scripted = w.cooked.defaults(package).get(("bOverrideBuffType", 0), {"value": False})["value"]
+        obj = w.thing(kind, package) if scripted else default_object(w, kind, package)
+        with rows.reading(function, package, obj, kind, marks=("bOverrideBuffType",)):
+            got = a.call(function, obj)
+        rows.add(function, package, ["now"], [float(struct.unpack("<i", struct.pack("<I", got & 0xFFFFFFFF))[0])])
+    rows.each(listed("buff"), ask)

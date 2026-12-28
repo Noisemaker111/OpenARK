@@ -10,12 +10,14 @@ struct AskedContent {
     subject: str
     colours: Vec<Vec<ColourChoice>>
     book: ClassBook
+    /// Where the scripts of the buffs asked about run.
+    scripts: ServerBpRuntime
 }
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), book: ClassBook.new() }
+    let out = AskedContent { roots: ArkMapRoots.empty(), colour_names: Vec.new<str>(), engrams: EngramBook.empty(), subject: "", colours: Vec.new<Vec<ColourChoice>>(), book: ClassBook.new(), scripts: ServerBpRuntime.new(false) }
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
     out.roots = out.roots.remembering()
@@ -27,6 +29,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
         || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
+        || function.starts_with("APrimalBuff::")
 }
 
 /// The answer, or not-a-number where the server does not have the thing at all.
@@ -40,6 +43,12 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let roll = answer_int(q.inputs[2]).to_f32() * 3.051851e-5f32
         // The server keeps a colour's number one higher, with 0 for none.
         return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
+    }
+    if function.starts_with("APrimalBuff::") {
+        let read = try { c.scripts.load_class_chain(c.roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
+        if !read { return [std.f32.NAN] }
+        let buff = c.scripts.host.default_object("${class_name_of(q.subject)}")
+        return [c.scripts.host.buff_type(buff).to_f32()]
     }
     if function.starts_with("UPrimalItem::") {
         let class = c.book.find(c.roots, q.subject)

@@ -1,5 +1,6 @@
 """Names the cooked files the questions need and this machine lacks, one a line, as Steam names them: every structure an
-item builds, the settings each uses, and every parent of a creature, item or structure."""
+item builds, the settings each uses, every buff, projectile and weapon of the list, and every parent of all these."""
+from content_questions import listed
 from cooked import CONTENT, Cooked, class_package
 
 
@@ -19,7 +20,7 @@ def missing():
         return sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for pattern in patterns for p in CONTENT.rglob(pattern))
 
     items = of("PrimalItemStructure*.uasset")
-    every = of("*_Character_BP*.uasset", "PrimalItem*.uasset", "DmgType*.uasset")
+    every = of("*_Character_BP*.uasset", "PrimalItem*.uasset", "DmgType*.uasset") + listed("buff") + listed("projectile") + listed("weapon")
     cooked.read(every)
     for package in every:
         here(package)
