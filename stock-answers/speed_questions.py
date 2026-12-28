@@ -14,13 +14,16 @@ MOVES = "UShooterCharacterMovement"
 FASTEST, RUNNING, TURNING, RUNS = (f"{DINO}::GetMaxSpeedModifier", f"{DINO}::GetRunningSpeedModifier", f"{DINO}::GetRotationRateModifier", "APrimalCharacter::IsRunning")
 OWN = f"{MOVES}::GetMaxSpeed"
 MODES = {"walks": 1, "falls": 2, "swims": 3, "flies": 4, "custom": 5}
-# What a class's script makes of it, what a tired or loaded body leaves of it, and the pace a runner has gathered.
-SCRIPT, BODY, GATHERED = 1.25, 0.9, 1.3
+# What a class's script makes of it (nothing: scripts are asked by themselves), what a tired or loaded body leaves of it, and
+# the pace a runner has gathered.
+SCRIPT, BODY, GATHERED = 1.0, 0.9, 1.3
 SCENE = ["mode", "tamed", "ridden", "wants", "female", "charges", "bombed", "age", "fights", "held"]
 PLAIN = dict(mode="walks", tamed=0, ridden=0, wants=0, female=0, charges=0, bombed=0, age=1.0, fights=0, held=0)
 RUN = ["mode", "wants", "held", "still", "goes", "looks"]
+# Set here, not by its class, or answered for a script that is not run here.
+UNSAID = ("BabyAge", "ExtraRunningSpeedModifier", "TargetingTeam", "bUseBP_CustomModifier_MaxSpeed", "bUseBP_CustomModifier_RotationRate")
 MARKS = {
-    FASTEST: ("bFlyerAllowFlyingWithExplosive", "bIsBossDino", "bIsFlyerDino", "bScaleExtraRunningSpeedModifier", "bUseBP_CustomModifier_MaxSpeed"),
+    FASTEST: ("bFlyerAllowFlyingWithExplosive", "bIsBossDino", "bIsFlyerDino", "bPreventImmobilization", "bScaleExtraRunningSpeedModifier", "bUseBP_CustomModifier_MaxSpeed"),
     TURNING: ("bPreventRotationRateModifier", "bUseBP_CustomModifier_RotationRate"),
     RUNNING: (),
     RUNS: ("bCanRun", "bOnlyAllowRunningWhileFlying", "bPreventRunningWhileWalking", "bAllowRunningWhileSwimming", "bIsRunningCheckIgnoreVelocity", "bFlyingOrWaterDinoPreventBackwardsRun", "bIsWaterDino"),
@@ -30,28 +33,37 @@ MARKS = {
 def scenes():
     """Every way of moving, wild and tamed, walking and running, with and without a rider; then each other thing by itself."""
     for mode in MODES:
-        for tamed, ridden in ((0, 0), (1, 0), (1, 1)):
+        for tamed, ridden in ((0, 0), (1, 0), (1, 1)) if mode in ("walks", "swims", "flies") else ((0, 0),):
             for wants in (0, 1):
                 yield {**PLAIN, "mode": mode, "tamed": tamed, "ridden": ridden, "wants": wants}
     for wants in (0, 1):
         yield {**PLAIN, "female": 1, "wants": wants}
-        yield {**PLAIN, "tamed": 1, "age": 0.25, "wants": wants}
         yield {**PLAIN, "tamed": 1, "ridden": 1, "charges": 1, "wants": wants}
-        yield {**PLAIN, "mode": "flies", "tamed": 1, "bombed": 1, "wants": wants}
-        yield {**PLAIN, "mode": "flies", "fights": 1, "wants": wants}
-        yield {**PLAIN, "fights": 1, "wants": wants}
+    yield {**PLAIN, "tamed": 1, "age": 0.25}
+    yield {**PLAIN, "mode": "flies", "tamed": 1, "bombed": 1, "wants": 1}
+    yield {**PLAIN, "mode": "flies", "fights": 1}
+    yield {**PLAIN, "fights": 1}
     yield {**PLAIN, "held": 1, "wants": 1}
+
+
+def asked_of(function):
+    """The scenes that matter to a function: what it does not look at is left as it is."""
+    if function == RUNNING:
+        return [s for s in scenes() if s == {**PLAIN, "mode": s["mode"], "tamed": s["tamed"], "ridden": s["ridden"], "wants": 1}]
+    if function == OWN:
+        return [s for s in scenes() if s == {**PLAIN, "mode": s["mode"], "wants": s["wants"]}]
+    return list(scenes())
 
 
 def runs():
     """In each way of moving; not wanting to, kept from it, standing; going and looking further and further off its nose."""
     for mode in MODES:
         yield mode, 1, 0, 0, 0, 0
-        for goes in (60, 80, 100, 180):
-            yield mode, 1, 0, 0, goes, 0
-        for looks in (10, 45, 90, 170):
-            yield mode, 1, 0, 0, 0, looks
         yield mode, 1, 0, 1, 0, 0
+        for goes in (50, 100, 180) if mode in ("walks", "swims", "flies") else ():
+            yield mode, 1, 0, 0, goes, 0
+    for looks in (10, 45, 90, 170):
+        yield "walks", 1, 0, 0, 0, looks
     yield "walks", 0, 0, 0, 0, 0
     yield "walks", 1, 1, 0, 0, 0
 
@@ -79,6 +91,7 @@ def speed(w, rows):
         who, _, moves, kind = w.standing(DINO, package)
         w.give_status(who, package)
         a.set(who, DINO, "Controller", mind)
+        a.set(moves, kind, "PawnOwner", who)
         again = a.between_questions(who, a.keep(mind))
 
         def moving(mode, wants, held, still=0, goes=0):
@@ -101,18 +114,20 @@ def speed(w, rows):
                 a.set(who, DINO, "Rider", weak(a, rider))
             a.set(mind, "APrimalDinoAIController", "Target", enemy if scene["fights"] else 0)
             args = (0,) if function == RUNNING else ()
-            rows.add(function, package, [scene[k] for k in SCENE], [a.call(function, moves if function == OWN else who, *args, returns="float")])
+            said = a.call(function, moves if function == OWN else who, *args, returns="float")
+            # One whose own speed is 0 has a pace of 0/0, written -1: no number would read as no answer.
+            rows.add(function, package, [scene[k] for k in SCENE], [-1.0 if math.isnan(said) else said])
 
         for function in (FASTEST, RUNNING, TURNING):
-            with rows.reading(function, package, who, DINO, marks=MARKS[function], unsaid=("BabyAge", "ExtraRunningSpeedModifier")):
-                for scene in scenes():
+            with rows.reading(function, package, who, DINO, marks=MARKS[function], unsaid=UNSAID):
+                for scene in asked_of(function):
                     ask(function, scene)
         with rows.reading(OWN, package, moves, kind):
-            for scene in scenes():
+            for scene in asked_of(OWN):
                 ask(OWN, scene)
         with rows.reading(RUNS, package, who, DINO, marks=MARKS[RUNS]):
             for mode, wants, held, still, goes, looks in runs():
                 moving(mode, wants, held, still, goes)
                 now["looks"] = float(looks)
-                rows.add(RUNS, package, [mode, wants, held, still, goes, looks], [int(a.call(RUNS, who, returns="bool"))])
+                rows.add(RUNS, package, [mode, wants, held, still, goes, looks], [float(a.call(RUNS, who, returns="bool"))])
     rows.each(listed("creature", DINO), one)

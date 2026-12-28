@@ -338,6 +338,8 @@ pub struct ActorGameplay {
     pub faces_held: u8
     /// Degrees a second it turns now, for one that builds that up (`CurrentRotationSpeed`).
     pub turn_speed: f32
+    /// Degrees it has yet to come round to where it wants to go.
+    pub to_turn: f32
     /// Its health at the last status tick, and the seconds since it last fell.
     pub health_was: f32
     /// The same for stamina, and the seconds since any was spent.
@@ -491,6 +493,7 @@ pub fn make_actor_gameplay_row(
         held_by_attack: 0u8,
         faces_held: 0u8,
         turn_speed: 0.0f32,
+        to_turn: 0.0f32,
         health_was: 0.0f32,
         stamina_was: 0.0f32,
         untired: 0.0f32,

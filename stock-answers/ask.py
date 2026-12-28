@@ -16,18 +16,6 @@ from importlib import import_module
 from multiprocessing import get_context
 from pathlib import Path
 
-import attack_questions  # noqa: F401
-import content_questions  # noqa: F401
-import damage_questions  # noqa: F401
-import item_made_questions  # noqa: F401
-import item_questions  # noqa: F401
-import item_rule_questions  # noqa: F401
-import level_questions  # noqa: F401
-import mission_questions  # noqa: F401
-import place_questions  # noqa: F401 - each file adds its families
-import speed_questions  # noqa: F401
-import status_questions  # noqa: F401
-import target_questions  # noqa: F401
 from blueprints import reader
 from questions import FAMILIES, Rows
 from world import World

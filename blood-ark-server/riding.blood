@@ -339,20 +339,19 @@ pub fn step_mounted_move(
     if swimming { mode = MODE_SWIMMING }
 
     // 2. Compute authoritative max speed & clamp single-frame request
-    let runs = can_sprint && prof.speeds.may_run(mode)
+    let raw_delta = req.sub(from)
+    let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
+    let runs = can_sprint && prof.speeds.runs(mode, raw_delta.len() < 0.001f32, raw_delta.x, raw_delta.y, actors.yaw[dino_idx], 0.0f32)
     let pace = PaceScene {
         mode, tamed: true, female: gp.is_female[dino_idx] != 0u8, ridden: true, runs, charges: prof.charging, bombed: false,
         age: if gp.is_baby[dino_idx] != 0u8 { gp.baby_age[dino_idx] } else { 1.0f32 },
-        body: (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx] * gp.body_speed[dino_idx], gathered: 1.0f32, size: 0.0f32,
+        body: (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx] * gp.body_speed[dino_idx], size: 0.0f32,
     }
     let own = if mode == MODE_SWIMMING { prof.swim_speed } else if mode == MODE_FLYING { prof.fly_speed } else { prof.walk_speed }
     let max_spd = own * prof.speeds.modifier(pace) * prof.speeds.top
     // One that leapt from the water still has the speed of its leap.
     if mode == MODE_FALLING { max_spd = std.f32.max(max_spd, prof.swim_speed + prof.surface_jump.x) }
     let max_step = max_spd * dt * 1.5f32 + 45.0f32
-
-    let raw_delta = req.sub(from)
-    let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
 
     let auth_pos = from
     let blocked = false
