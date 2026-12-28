@@ -2,7 +2,6 @@
 Package {
     name: "tree_questions"
     entry: "tree_questions.main"
-    deps: [Dep { name: "blood_ark_bpvm", source: .Path { path: "../../blood-ark-bpvm" } }]
     ffi: Ffi {
         symbols: ["dlopen", "dlsym", "@indirect"]
         linux: Link { libs: ["dl"] }

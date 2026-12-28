@@ -15,39 +15,6 @@ struct ServiceTimes {
     count: u64 = 0u64
 }
 
-fn ServiceTimes.collect(mut s: ServiceTimes, mut e: Emulator, world: u64, ark: u64, nodes: Vec<blood_ark_bpvm.PlacedExport>) needs { Runtime, std.Unsafe } fails { Unanswered } {
-    for i in 0..nodes.len() {
-        for j in 0..nodes[i].values.len() {
-            if nodes[i].values[j].name != "Services" { continue }
-            let .Array(services) = nodes[i].values[j].val else { fail Unanswered { why: "invalid service array" } }
-            for k in 0..services.len() {
-                let .Object(.Some(id)) = services[k] else { fail Unanswered { why: "no service object" } }
-                let index = for n in 0..nodes.len() { if nodes[n].number == id.id { break n } } else { fail Unanswered { why: "missing service export" } }
-                let n = nodes[index]
-                let identity = "${n.class_package}.${n.class}"
-                if !s.defaults.contains(identity) {
-                    let obj = if n.class_package.starts_with("/Game/") {
-                        let kind = e.text("UBTService_BlueprintBase")?
-                        let path = e.text(n.class_package)?
-                        e.method(world, c"thing", [kind, path])?
-                    } else { e.make(world, "U${n.class}")? }
-                    let interval = e.raw_float(ark, obj, "UBTService", "Interval")?
-                    let spread = e.raw_float(ark, obj, "UBTService", "RandomDeviation")?
-                    s.defaults.insert(identity.clone(), (interval, spread))
-                }
-                let (interval, spread) = s.defaults.lookup(identity) ?? fail Unanswered { why: "no default for $identity" }
-                for k in 0..n.values.len() {
-                    let name = n.values[k].name
-                    if name != "Interval" && name != "RandomDeviation" { continue }
-                    let .Float(value) = n.values[k].val else { fail Unanswered { why: "bad $name on $identity" } }
-                    if name == "Interval" { interval = value } else { spread = value }
-                }
-                if !s.times.contains((interval, spread)) { s.times.push((interval, spread)) }
-                s.count += 1u64
-            }
-        }
-    }
-}
 
 fn ServiceTimes.questions(s: ServiceTimes, mut e: Emulator, world: u64, ark: u64, brain: u64) -> str needs { Runtime, std.Unsafe, std.sys.Stdio } fails { Unanswered } {
     if s.times.is_empty() { fail Unanswered { why: "no service intervals" } }

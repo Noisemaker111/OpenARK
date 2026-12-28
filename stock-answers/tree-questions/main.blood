@@ -76,8 +76,8 @@ fn ask(mut e: Emulator, b: Batch, native: str, package: str, index: u64) -> str 
 
 fn run() -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
     let args = std.os.args()
-    if args.len() == 4u64 && args[1] == "--ticks" { let session = connect(args[0])?; return ask_ticks(mut session, args[2], args[3])? }
-    if args.len() != 2u64 { fail Unanswered { why: "tree_questions <libpython> <ark-server-list/content.tsv or --keys or --ticks tree-inputs.tsv Content>" } }
+    if args.len() == 3u64 && args[1] == "--ticks" { let session = connect(args[0])?; return ask_ticks(mut session, args[2])? }
+    if args.len() != 2u64 { fail Unanswered { why: "tree_questions <libpython> <ark-server-list/content.tsv or --keys or --ticks tree-timers.tsv>" } }
     if args[1] == "--keys" { let session = connect(args[0])?; return ask_keys(mut session)? }
     let table = std.sys.Fs.read_text(args[1]) catch { _ => fail Unanswered { why: "cannot read the list" } }
     let lines = table.lines()

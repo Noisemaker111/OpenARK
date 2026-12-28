@@ -25,46 +25,54 @@ fn Emulator.component(mut e: Emulator, world: u64, ark: u64, owner: u64, kind: s
     component
 }
 
-fn wait_times(table: str, root: str, mut e: Emulator, world: u64, ark: u64, mut services: ServiceTimes) -> Vec<f32> needs { Runtime, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { Unanswered } {
-    let raw = std.sys.Fs.read_text(table) catch { _ => fail Unanswered { why: "missing tree inputs" } }
+fn timer_value(cell: str) -> f32 fails { Unanswered } {
+    let bits = std.num.parse_u64(cell) catch { _ => fail Unanswered { why: "invalid timer $cell" } }
+    if bits > 4294967295u64 { fail Unanswered { why: "timer bits out of range" } }
+    std.f32.from_bits(bits.to_u32())
+}
+
+fn wait_times(table: str, mut e: Emulator, world: u64, ark: u64, mut services: ServiceTimes) -> Vec<f32> needs { Runtime, std.Unsafe, std.sys.Fs } fails { Unanswered } {
+    let raw = std.sys.Fs.read_text(table) catch { _ => fail Unanswered { why: "missing timer inputs" } }
     let lines = raw.lines()
-    let trees = Set.new<str>()
-    let waits = Set.new<str>()
-    let found = Set.new<str>()
     let times = Vec.new<f32>()
+    let tasks = 0u64
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() != 6u64 || c[0] != "node" { continue }
-        let path = c[2]
-        if !path.starts_with("/Game/") { fail Unanswered { why: "unknown tree path $path" } }
-        if trees.insert(path.clone()) {
-            let file = std.path.join(root, "${path[6u64..path.len()]}.uasset")
-            let bytes = std.sys.Fs.read(file) catch { _ => fail Unanswered { why: "cannot read $file" } }
-            let nodes = blood_ark_bpvm.placed_exports(bytes.view_of()) catch { _ => fail Unanswered { why: "cannot parse $file" } }
-            services.collect(mut e, world, ark, nodes)?
-            for j in 0..nodes.len() {
-                if nodes[j].class != "BTTask_Wait" { continue }
-                let _ = waits.insert(path.clone())
-                let _ = found.insert("$path.${nodes[j].number}")
-                for k in 0..nodes[j].values.len() {
-                    if nodes[j].values[k].name != "WaitTime" { continue }
-                    let .Float(t) = nodes[j].values[k].val else { fail Unanswered { why: "invalid WaitTime in $path" } }
-                    if !times.contains(t) { times.push(t) }
-                }
+        if c.len() == 4u64 && c[0] == "wait" {
+            tasks += 1u64
+            if c[3] != "-" {
+                let t = timer_value(c[3])?
+                if !times.contains(t) { times.push(t) }
             }
+            continue
         }
-        if c[4] == "/Script/AIModule.BTTask_Wait" && !found.contains("$path.${c[3]}") { fail Unanswered { why: "missing Wait in $path export ${c[3]}" } }
+        if c.len() != 7u64 || c[0] != "service" { fail Unanswered { why: "invalid timer row $i" } }
+        let identity = "${c[3]}.${c[4]}"
+        if !services.defaults.contains(identity) {
+            let obj = if c[3].starts_with("/Game/") {
+                let kind = e.text("UBTService_BlueprintBase")?
+                let path = e.text(c[3])?
+                e.method(world, c"thing", [kind, path])?
+            } else { e.make(world, "U${c[4]}")? }
+            let interval = e.raw_float(ark, obj, "UBTService", "Interval")?
+            let spread = e.raw_float(ark, obj, "UBTService", "RandomDeviation")?
+            services.defaults.insert(identity.clone(), (interval, spread))
+        }
+        let (interval, spread) = services.defaults.lookup(identity) ?? fail Unanswered { why: "no default for $identity" }
+        if c[5] != "-" { interval = timer_value(c[5])? }
+        if c[6] != "-" { spread = timer_value(c[6])? }
+        if !services.times.contains((interval, spread)) { services.times.push((interval, spread)) }
+        services.count += 1u64
     }
-    if found.is_empty() { fail Unanswered { why: "no task inputs" } }
-    std.sys.Stdio.eprintln("${found.len()} Wait tasks across ${waits.len()} of ${trees.len()} assets, ${times.len()} distinct overrides")
+    if tasks == 0u64 { fail Unanswered { why: "no Wait inputs" } }
     move times
 }
 
-fn ask_ticks(mut e: Emulator, table: str, root: str) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+fn ask_ticks(mut e: Emulator, table: str) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
     let world = e.world()?
     let ark = e.attr(world, c"ark")?
     let services = ServiceTimes {}
-    let times = wait_times(table, root, mut e, world, ark, mut services)?
+    let times = wait_times(table, mut e, world, ark, mut services)?
     let owner = e.make(world, "APrimalDinoAIController")?
     let level = e.attr(world, c"level")?
     e.set(ark, owner, "APrimalDinoAIController", "Outer", level)?
