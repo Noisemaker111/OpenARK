@@ -60,8 +60,9 @@ def let_run(ark, code, pattern):
     ark.uc.ctl_flush_tb()
 
 
-def drawn(ark, placed, screen, classes, rubbish):
-    """What ARK draws of one screen, one after the other."""
+def drawn(ark, placed, screen, classes, rubbish, change=None):
+    """What ARK draws of one screen, one after the other. `change` is told of the screen once it stands, and what is drawn after it
+    is the answer."""
     ark.rubbish, ark.texts_read = rubbish, 0
     s = placed.Screen(ark, screen["objects"], classes)
     root = s.make(screen["root"])
@@ -88,7 +89,9 @@ def drawn(ark, placed, screen, classes, rubbish):
     ark.write(args, struct.pack("<8xQQii2f4iQ", parent, grid, -1, 0, 0, 0, 0, 0, 1920, 1080, glass))
     out = ark.alloc(ark.layouts.size("FSlateWindowElementList"), "FSlateWindowElementList")
     # A text that wraps knows how wide it is only once it was drawn: ARK's second frame is the one that stays.
-    for _ in range(2):
+    for frame in range(4 if change else 2):
+        if frame == 2:
+            change(s)
         ark.call("SWidget::SlatePrepass", top)
         ark.write(out, bytes(0x60))
         ark.call(PAINT, top, args, geometry, glass, glass, out, 0, style, 1)
