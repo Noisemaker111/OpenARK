@@ -38,15 +38,13 @@ if [ -n "$VERSION" ]; then
   cp -r "$tmp/new/site/." "$A/panel-static/dist/"
   chown -R ark:ark "$A/panel-static/dist"
   # The repo's file as this box had it before: with 40, so the first build brings 120, and without what this box never
-  # had (which maps run, names), so those arrive too. Every value set on the website since stays.
+  # had (which maps run, names, settings the repo named since), so those arrive too. Every value set on the website stays.
   if [ ! -f "$A/server-base.json" ] && [ -f "$A/panel.json" ]; then
     python3 -I - "$tmp/new/server.json" "$A/panel.json" "$A/server-base.json" <<'PY'
 import json, sys
 repo, box = (json.load(open(p)) for p in sys.argv[1:3])
 base = {k: v for k, v in repo.items() if k in box}
-for k in base["settings"]:
-    if k.endswith("|EggHatchSpeedMultiplier"):
-        base["settings"][k] = "40.0"
+base["settings"] = {k: "40.0" if k.endswith("|EggHatchSpeedMultiplier") else v for k, v in repo["settings"].items() if k in box["settings"]}
 json.dump(base, open(sys.argv[3], "w"))
 PY
     chown ark:ark "$A/server-base.json"

@@ -373,13 +373,10 @@ pub fn add_hit_marker_rpc(mut c: ClassNetCache) {
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::AdjustDamage (0x00a6aa10)
-fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) {
-    let kind = srv.structures.structures[idx].kind.to_u64()
-    if kind >= srv.structure_profiles.len() { return }
-    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[ai]
-    let damage = 0.0f32
-    if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(srv.ranged.profiles[p].structure, target, friendly) }
-    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) needs { std.sys.Fs } {
+    let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let at = Vec3.new(srv.structures.structures[idx].x, srv.structures.structures[idx].y, srv.structures.structures[idx].z)
+    let _ = srv.strike_structure(idx, srv.ranged.profiles[p].structure.clone(), 1.0f32, .Some(ai), .Point { from, at })
 }
 
 /// Where the segment enters a structure's box, as a share of its length.
@@ -595,7 +592,7 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
-priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
+priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
     // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
@@ -673,7 +670,7 @@ priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: 
 
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.step_stuck_arrows(dt)
     let i = 0u64
     while i < srv.ranged.projectiles.len() {

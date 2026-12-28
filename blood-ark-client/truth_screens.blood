@@ -304,10 +304,14 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     }
 }
 
+/// Marks the second place of an element that stands in two panels.
+/// @derived UPanelWidget::Slots (ShooterGame.pdb)
+const UMG_TWICE: str = " (again)"
+
 /// Where our layout puts each element on a glass of 1920 by 1080, as `"name": [left, top, width, height]`. ARK's own answers leave
 /// out what moves or hides an element once it is laid out, and give every text one size, so this does too. It draws nothing.
 /// @derived SWidget::ArrangeChildren (ShooterGame.pdb)
-fn umg_places(move doc: UmgDocument) -> str needs { std.sys.Fs } {
+fn umg_places(move doc: UmgDocument, own: u64) -> str needs { std.sys.Fs } {
     let .Some(root) = doc.root_id else { return "" }
     for i in 0u64..doc.nodes.len() {
         if doc.nodes[i].visibility == .Hidden { doc.nodes[i].visibility = .HitTestInvisible }
@@ -322,6 +326,7 @@ fn umg_places(move doc: UmgDocument) -> str needs { std.sys.Fs } {
         doc.nodes[i].fill_brush.present = false
         doc.nodes[i].text = ""
         doc.nodes[i].hint_text = ""
+        if doc.nodes[i].again { doc.nodes[i].name = "${doc.nodes[i].name}$UMG_TWICE" }
     }
     let bank = UmgAssetBank.new()
     bank.asked_text_size = .Some((100.0f32, 20.0f32))
@@ -330,9 +335,19 @@ fn umg_places(move doc: UmgDocument) -> str needs { std.sys.Fs } {
     let rects = Map.new<str, UmgRect>()
     umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32)
     let out = std.bytes.Bytes.with_capacity(4096u64)
-    for i in 0u64..doc.nodes.len() {
+    for i in 0u64..own {
+        if doc.nodes[i].again { continue }
         let name = doc.nodes[i].name
-        if rects.lookup(umg_ascii_lower(name)) is .Some(r) {
+        let key = umg_ascii_lower(name)
+        // One that stands in two panels is asked for where ARK comes to it first.
+        for k in rects.keys_view() {
+            if k == key { break }
+            if k == "$key$UMG_TWICE" { 
+                key = k.clone()
+                break
+            }
+        }
+        if rects.lookup(key) is .Some(r) {
             out.push_str("${if out.is_empty() { "" } else { ", " }}${oa_tp_str(name)}: [${r.x}, ${r.y}, ${r.w}, ${r.h}]")
         }
     }
@@ -361,6 +376,7 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
         if doc is .Some(d) {
             for i in 0u64..d.nodes.len() {
                 let n = d.nodes[i]
+                if n.again { continue }
                 let parent = match n.parent_id { .Some(p) => d.nodes[p].name.clone(), .None => "" }
                 let v = ScreenValues { out: std.bytes.Bytes.with_capacity(1024u64), first: true }
                 sv_element(mut v, n)
@@ -368,7 +384,10 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
                 sb.push_str(if i == 0u64 { "\n" } else { ",\n" })
                 sb.push_str("      {\"name\": ${oa_tp_str(n.name)}, \"kind\": ${oa_tp_str(n.class_name)}, \"parent\": ${oa_tp_str(parent)}, \"values\": {$values}}")
             }
-            placed.push_str("${if placed.is_empty() { "" } else { "," }}\n    ${oa_tp_str(file)}: {${umg_places(move d)}}")
+            // ARK lays a screen out with the screens inside it; its own elements are what is asked for.
+            let own = d.nodes.len()
+            umg_open_inner_screens(dirs.content_root, mut d)
+            placed.push_str("${if placed.is_empty() { "" } else { "," }}\n    ${oa_tp_str(file)}: {${umg_places(move d, own)}}")
         }
         sb.push_str("]")
     }

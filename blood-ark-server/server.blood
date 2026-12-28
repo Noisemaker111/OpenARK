@@ -146,6 +146,8 @@ pub struct ArkServer {
     /// When each item that wears with time last lost some (`item_wear.blood`).
     pub worn_at: Map<ItemNetId, f64>
     pub script_buffs: ScriptBuffs
+    /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
+    pub structure_health_told: Map<u32, f32>
     pub admin: AdminState
     pub cryo: CryoWorld
     pub laying: Laying
@@ -469,6 +471,7 @@ pub fn ArkServer.new(
         item_uses: Map.new(),
         worn_at: Map.new(),
         script_buffs: ScriptBuffs.empty(),
+        structure_health_told: Map.new(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
         laying: Laying.empty(),

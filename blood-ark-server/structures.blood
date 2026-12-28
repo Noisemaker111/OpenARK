@@ -539,6 +539,11 @@ pub struct PlacedStructure {
     /// `bIsLocked` and `bIsPinLocked`: either keeps other tribes out.
     pub locked: bool
     pub pin_locked: bool
+    /// The lowest tribe rank that may use it, and that may open what it holds.
+    pub use_rank: u8
+    pub open_rank: u8
+    /// `CurrentVariant`: which of its class's looks it wears, -1 for its own.
+    pub look: i32
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.
@@ -1342,6 +1347,9 @@ pub fn StructureWorld.commit_placement(
         bed_id,
         given_name: move given_name,
         next_bed_use_time: 0.0,
+        use_rank: 0u8,
+        open_rank: 0u8,
+        look: -1i32,
         is_door_open: false,
         destroyed: false,
         tek_enabled: false,

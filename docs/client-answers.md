@@ -23,8 +23,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 
 ## To add a function
 
-Add a `@family` to `client-answers/client_questions.py`, run `bash tools/client-answers.sh ask <family>`, and add the
-function to `answer_like_ark`. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
+Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
+function to `answer_like_ark`, or a `<subject>_like_ark` in a file of its own that it asks, so that two batches at once do
+not change the same lines. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
 nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
 symbols, which `openark pdb client src <any function>` puts in place. The sky and clouds are a library of their own
 (trueSKY, `SimulSky_MD.dll`): its families are in `sky_questions.py`, `ask sky [family]` asks it, and

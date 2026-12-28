@@ -348,9 +348,10 @@ class Blueprints:
         of = element_type(decl) if what == "ArrayProperty" else None
         if of and member_kind(of):
             a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, member_kind(of), 1, 0, struct_of(of, member_kind(of))))
-        a.set(at, "UProperty", "Offset_Internal", offset)
+        # ARK keeps a flag by the very byte it is in: a script tests the first byte it is given and no other.
+        a.set(at, "UProperty", "Offset_Internal", offset + bit // 8)
         if nbits:
-            for field, value in (("ByteOffset", bit // 8), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
+            for field, value in (("ByteOffset", 0), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
                 a.set(at, "UBoolProperty", field, value)
             # Its byte holds other flags too, so it may not be copied whole.
             a.set(at, "UProperty", "PropertyFlags", a.get(at, "UProperty", "PropertyFlags") & ~PLAIN)

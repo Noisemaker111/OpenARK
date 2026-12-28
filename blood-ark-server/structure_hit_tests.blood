@@ -1,0 +1,82 @@
+/// A structure under attack and its own menu, as a connected client is told of them.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a struck foundation shows the blow and its end, and its menu's picks reach the client" {
+    provide { std.sys.Host } {
+    let local = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+        let srv = ArkServer.new("Blows", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let (_, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Raider", "76561198000000905", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let (x, y) = (srv.actors.px[ai] + 250.0f32, srv.actors.py[ai])
+        let z = srv.collision.ground_z_at(x, y, 50_000.0f32, 0.0f32)
+        for n in 0u64..2u64 {
+            assert srv.structures.place_structure(PlaceStructureRequest {
+                kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(x + n.to_f32() * 900.0f32, y, z), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+                owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.peers[0].handshake.steam_id,
+            }, "Raider", "", srv.collision, mut srv.guid_cache) is .Placed { .. }
+        }
+        srv.peers[0].blood_compat = false
+        for _ in 0..4 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.replicate_tick(gfd)
+        }
+        assert srv.peers[0].structure_indices.len() == 2u64
+        // The three shapes of a blow and of an end all fit their calls.
+        let me = srv.structures.structures[0].actor_guid
+        let at = Vec3.new(x, y, z)
+        let shapes = [BlowShape.General, .Point { from: Vec3.new(x - 100.0f32, y, z), at }, .Radial { centre: at, radius: 300.0f32 }]
+        for i in 0..3u64 {
+            for k in 0..2 {
+                let name = call_for(shapes[i], k == 1)
+                let args = [RepPropValue.Float { v: 5.0f32 }, event_of(shapes[i], 5.0f32, me, me), .Object { v: me }, .Object { v: me }].to_vec()
+                assert srv.say_of_structure(0u64, name, args) == 1u64
+                assert srv.shortcuts.count_of("piece-call-not-sent:$name") == 0u64
+            }
+        }
+        // A blast hurts it by what its class takes from that kind of damage.
+        let bomb = damage_of_type(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Explosion", 40.0f32)
+        let full = srv.structures.structures[0].health
+        let lost = srv.strike_structure(0u64, bomb, 1.0f32, .Some(ai), .Radial { centre: at, radius: 300.0f32 })
+        assert lost > 0.0f32 && std.f32.abs(full - lost - srv.structures.structures[0].health) < 0.01f32
+        // Another tribe's hand does nothing in peace.
+        srv.a2s_state.is_pve = true
+        srv.structures.structures[1].owner_tribe_id = 2_000_000_000i32
+        srv.gameplay.targeting_team[ai] = 1_500_000_000i32
+        assert srv.strike_structure(1u64, bomb, 1.0f32, .Some(ai), .General) == 0.0f32
+        srv.a2s_state.is_pve = false
+        assert srv.strike_structure(1u64, bomb, 1000.0f32, .Some(ai), .General) > 0.0f32 && srv.structures.structures[1].destroyed
+        // Ranks: only the owner's side sets them, and clients hear of it.
+        srv.structures.structures[0].owner_tribe_id = 1_500_000_000i32
+        assert srv.pick_structure_option(0u64, ai, 0u64, WASH)
+        let ranked = srv.structure_settings(STRUCT_THATCH_FOUNDATION).on("bUseTribeGroupStructureRank")
+        assert srv.pick_structure_option(0u64, ai, 0u64, USE_RANK_FIRST + 4i32)
+        assert srv.structures.structures[0].use_rank == (if ranked { 4u8 } else { 0u8 })
+        // A thatch foundation has one other look, the block.
+        assert srv.pick_structure_option(0u64, ai, 0u64, LOOK_FIRST) && srv.structures.structures[0].look == 0i32
+        assert srv.pick_structure_option(0u64, ai, 0u64, LOOK_FIRST - 1i32) && srv.structures.structures[0].look == -1i32
+        assert !srv.pick_structure_option(0u64, ai, 0u64, LOOK_FIRST + 1i32)
+        for i in 0..6u64 {
+            let name = ["UpdateTribeGroupStructureRank", "UpdateTribeGroupInventoryRank", "ClearCustomColors", "NetSetIgnoreDestructionEffects", "PlayDyingGeneric", "MultiRefreshVariantSettings"][i]
+            assert srv.shortcuts.count_of("piece-call-not-sent:$name") == 0u64
+        }
+        true
+    } catch { _ => false }
+    assert played
+    }
+}

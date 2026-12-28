@@ -88,7 +88,7 @@ fn ArkServer.end_charging(mut srv: ArkServer, di: u64) {
 /// Spends stamina for every running charge and lets it hit. A charge ends with its stamina, its
 /// rider or its dino.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick ChargingStaminaPerSecondDrain, NotifyBumpedPawn
-fn ArkServer.step_charges(mut srv: ArkServer, dt: f32) {
+fn ArkServer.step_charges(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.charges.clock += dt.to_f64()
     if srv.charges.active.is_empty() { return }
     let running = Vec.new<(u64, ChargeFacts)>()
@@ -146,7 +146,7 @@ priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts
 
 /// The structure the charger has run into.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::NotifyBumpedStructure bChargeDamageStructures, ChargeBumpDamage
-priv fn ArkServer.ram_structure(mut srv: ArkServer, di: u64) {
+priv fn ArkServer.ram_structure(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
     let (at, shape) = srv.body_of(di)
     let .Some(idx) = srv.structures.struck_by_swing(at.x, at.y, at.z, srv.actors.yaw[di], shape.radius) else { return }
     let kind = srv.structures.structures[idx].kind.to_u64()
@@ -154,13 +154,8 @@ priv fn ArkServer.ram_structure(mut srv: ArkServer, di: u64) {
     // Structures share the bump timer, above every actor index.
     if !srv.ram_ready(0x1_0000_0000u64 + idx) { return }
     if !srv.charges.rams.contains(di) || !(srv.structure_profiles[kind] is .Some(_)) { return }
-    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[di]
-    let damage = 0.0f32
-    if srv.structure_profiles[kind] is .Some(profile) {
-        let weapon = try { srv.charges.rams.get(di)? } catch { std.NotFound { .. } => return }
-        damage = structure_damage_of(weapon, profile, friendly)
-    }
-    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+    let weapon = try { srv.charges.rams.get(di)? } catch { std.NotFound { .. } => return }
+    let _ = srv.strike_structure(idx, weapon, 1.0f32, .Some(di), .Point { from: at, at: Vec3.new(srv.structures.structures[idx].x, srv.structures.structures[idx].y, srv.structures.structures[idx].z) })
 }
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerToggleCharging 223

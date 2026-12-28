@@ -60,7 +60,12 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
     if actor_idx >= srv.gameplay.len() || srv.structures.structures[idx].destroyed { return }
     // Another tribe may only clear what has decayed.
     let owned = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
-    if !owned && !srv.structure_decayed(idx) { return }
+    let class = srv.structure_settings(srv.structures.structures[idx].kind)
+    if by_menu && !class.native.is_empty() && !class.on("bCanDemolish") { return }
+    if !owned && !class.on("bAllowEnemyDemolish") {
+        let decays = if srv.a2s_state.is_pve { srv.rule_value("DisableStructureDecayPvE") == 0.0f32 } else { srv.rule_value("PvPStructureDecay") != 0.0f32 }
+        if !decays || !srv.structure_decayed(idx) { return }
+    }
     if owned && !srv.rank_allows_demolish(pi) {
         srv.log_net("[tribe] pi=$pi rank group does not allow demolishing")
         return
@@ -70,10 +75,11 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
     if by_menu { srv.play_pickup(pi) }
     let most = srv.structures.structures[idx].max_health
     let health_share = if most > 0.0f32 { srv.structures.structures[idx].health / most } else { 1.0f32 }
-    let down = srv.structures.collapse(idx)
-    for k in 0..down.len() {
-        srv.spill_structure_inventory(down[k])
+    let tribe = srv.gameplay.targeting_team[actor_idx]
+    if by_menu && owned && tribe > TEAM_OF_TRIBES {
+        srv.add_tribe_log(tribe, "<RichColor Color=\"1, 1, 0, 1\">${srv.metadata[actor_idx].player_name} demolished a '${class.text("DescriptiveName")}'!</>")
     }
+    srv.bring_down(idx, !class.on("bDemolishJustDestroy"))
     if !owned { return }
     srv.refund_demolished(pi, actor_idx, kind, health_share)
 }
