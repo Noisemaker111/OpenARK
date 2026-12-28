@@ -247,6 +247,9 @@ def put(a, obj, kind, name, index, value):
             if field in own:
                 put(a, obj + at + each * index, inside, field, 0, v)
         return
+    # `CollisionCylinder (CapsuleComponent)` is a part inside the class's own file: the one the constructor made.
+    if "*" in decl and isinstance(value, str) and re.fullmatch(r"\S+ \(\w+\)", value) and a.u64(obj + at + each * index):
+        raise KeepPart()
     data = _bytes(a, decl, value, each)
     a.write(obj + at + each * index, data[:each].ljust(each, b"\0"))
 
