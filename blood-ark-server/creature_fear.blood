@@ -37,10 +37,12 @@ pub struct Fear {
     /// Since it last began to run from being hurt, and whether it is on that run now.
     pub since_fled: f32
     pub fleeing_hurt: bool
+    /// Its class's own script says it must run (`step_frights`).
+    pub told_to: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) LastForcedFleeTime, LastExecutedAttackTime, LastFleeLocCheckTime -1000
-pub fn Fear.none() -> Fear { Fear { since_run: 1000.0f32, since_attack: 0.0f32, since_look: 1000.0f32, looked_x: 0.0f32, looked_y: 0.0f32, runs: false, since_fled: 1000.0f32, fleeing_hurt: false } }
+pub fn Fear.none() -> Fear { Fear { since_run: 1000.0f32, since_attack: 0.0f32, since_look: 1000.0f32, looked_x: 0.0f32, looked_y: 0.0f32, runs: false, since_fled: 1000.0f32, fleeing_hurt: false, told_to: false } }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) defaults
 pub fn FearRules.native() -> FearRules {
@@ -82,7 +84,7 @@ pub fn FearRules.runs_now(rules: FearRules, mut fear: Fear, scene: FearScene) ->
         fear.looked_y = 0.0f32
         return true
     }
-    if scene.health < rules.health_under && scene.since_hurt < rules.lasts || scene.torpor > rules.torpor_over {
+    if scene.health < rules.health_under && scene.since_hurt < rules.lasts || scene.torpor > rules.torpor_over || fear.told_to {
         fear.since_run = 0.0f32
         return true
     }
