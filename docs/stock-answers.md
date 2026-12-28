@@ -1,5 +1,7 @@
 # Stock answers
 
+The launcher combines the Steam patterns in `stock-answers/files/*.txt` for comparisons and `stock-answers/ask-files/*.txt` for recording.
+
 Our server checked against ARK's own functions. The real function is run on an input, its answer is written down, and
 the Blood function that does the same job is given the same input. No game, no server and no recording is involved.
 
