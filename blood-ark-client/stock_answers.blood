@@ -264,6 +264,15 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
         if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: ARK $ark, ours $mine") }
     }
     if line.is_empty() { return }
+    if names[0] == "frame..." {
+        let want = Vec.new<f32>()
+        for i in 0..answers.len() { want.push(answer_number(answers[i])) }
+        let question = blood_ark_bpvm.native_text(asked) ?? "invalid frame"
+        let expected = blood_ark_bpvm.native_text(want) ?? "invalid frame"
+        let actual = blood_ark_bpvm.native_text(ours) ?? "invalid frame"
+        s.lines.push("$subject\t$question\tARK $expected, ours $actual")
+        return
+    }
     let q = Vec.new<str>()
     for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
     s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
@@ -314,7 +323,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let asked = 0u64
             let answered: Set<str> = Set.new()
             let blocks = "\t"
-            for i in 0..lines.len() {
+            // Native frames are contiguous. Scan each batch once, even with thousands of functions.
+            let frame = head[1] == "frame..."
+            let end = if frame { h + 1u64 } else { lines.len() }
+            if frame { while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 } }
+            let start = if frame { h + 1u64 } else { 0u64 }
+            let incomplete = false
+            for i in start..end {
                 let c = lines[i].split("\t")
                 if c.len() == 3u64 && c[0] == "% $function" { blocks = "${c[1]}\t${c[2]}" }
                 if c.len() != 4u64 || c[0] != function { continue }
@@ -322,7 +337,10 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let ours = Vec.new<f32>()
-                if function == "UParticleSystemComponent::TickComponent" {
+                if frame {
+                    let .Some(own) = blood_ark_bpvm.native_answer(function, n) else { incomplete = true; break }
+                    ours = own
+                } else if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
                 } else if function == "SWidget::Paint" {
                     // Too much to fetch for whoever only wants the other functions: then nothing answers it.
@@ -365,10 +383,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 asked += 1u64
                 let _ = answered.insert(c[1].clone())
             }
+            if incomplete { asked = 0u64 }
             let wrong: Set<str> = Set.new()
             for i in 0..s.lines.len() { let _ = wrong.insert(s.lines[i].split("\t")[0].clone()) }
             // The game's own files that one question says all there is to say of.
-            for i in 0..lines.len() {
+            for i in start..end {
                 let c = lines[i].split("\t")
                 if c.len() != 3u64 || c[0] != "%= $function" || !answered.contains(c[1]) { continue }
                 let packages = c[2].split(" ")
@@ -378,7 +397,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             std.sys.write_text(list, std.text.join(s.lines, "\n"))?
             std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
             for i in 0..outputs.len() {
-                verdicts.push_str("$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t0\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n")
+                verdicts.push_str("$function\t${outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t${if incomplete { 1u64 } else { 0u64 }}\t${if asked == 0u64 { "nothing of ours answers it" } else { "" }}\t$blocks\n")
             }
             done += 1u64
         }
