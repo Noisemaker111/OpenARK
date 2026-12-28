@@ -588,8 +588,8 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let in_b = arg_at(args, 2).as_f32()
             let out_a = arg_at(args, 3).as_f32()
             let out_b = arg_at(args, 4).as_f32()
-            let pct = if in_b - in_a == 0.0f32 { 0.0f32 } else { (val - in_a) / (in_b - in_a) }
-            .Float(out_a + (out_b - out_a) * pct)
+            // @derived ShooterGameServer.exe UKismetMathLibrary::execMapRange
+            .Float(if in_b == in_a { out_a } else { (out_b - out_a) * (val - in_a) / (in_b - in_a) + out_a })
         }
         "maprangeclamped" => {
             let val = arg_at(args, 0).as_f32()
