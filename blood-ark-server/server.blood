@@ -329,6 +329,7 @@ pub struct ArkServer {
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
     pub breeding: Vec<Option<BreedingFacts>>
+    pub care_facts: Vec<Option<CareFacts>>
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
     pub wild: WildSpawner
@@ -614,6 +615,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         swaps: CreatureSwaps.empty(),
         breeding: Vec.new<Option<BreedingFacts>>(),
+        care_facts: Vec.new<Option<CareFacts>>(),
         cuddle_foods: Vec.new<u16>(),
         climate: Climate.empty(),
         weather: Weather.clear(),

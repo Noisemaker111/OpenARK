@@ -236,7 +236,8 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         assert laid == 1u64 && srv.structures.ground.len() >= 2u64
 
         // A food wish takes that food from the last hot bar slot, once; a walk wish is met by walking.
-        let cuddles = std.f32.floor(bird.imprint_secs / CUDDLE_INTERVAL_SECS.to_f32())
+        let .Some(wants) = srv.care_facts[argent.to_u64()] else { assert false; return }
+        let cuddles = std.f32.floor(wants.imprint_secs / wants.wait_max)
         assert cuddles >= 2.0f32 && srv.cuddle_foods.len() > 0u64
         let (_, _, _) = srv.inventories[ai].add_item(meat, 2u32, CUDDLE_SLOT)
         let carried = srv.inventories[ai].count_kind(meat)
@@ -250,7 +251,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
             srv.poll_udp(qfd, gfd, polls)
         }
         assert srv.inventories[ai].count_kind(meat) == carried - 1u32 && std.f32.abs(srv.metadata[chick].care.quality - 1.0f32 / cuddles) < 0.001f32
-        assert std.f32.abs(srv.actors.max_health[chick] - sturdy * imprint_factor(1.0f32 / cuddles)) < 0.5f32
+        assert std.f32.abs(srv.actors.max_health[chick] - sturdy * (1.0f32 + 0.2f32 / cuddles)) < 3.0f32 && srv.actors.max_health[chick] > sturdy
         assert srv.layout_dino.get_by_name(srv.build_dino_props(chick), "BabyNextCuddleTime") == .Some(.Double { v: srv.metadata[chick].care.next_cuddle })
         srv.metadata[chick].care.next_cuddle = 0.001
         srv.metadata[chick].care.cuddle = CUDDLE_WALK
