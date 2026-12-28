@@ -109,7 +109,7 @@ Minimap, before and after:
 - **A real player's ARK** taking the new files while playing.
 - **The new paper map** on a player's screen: the arms holding it, thumbs on the paper, walking with it, its cost per frame, and the server working out what is under ground.
 - **The book**: pages staying on the paper while moving, reading at night, the dino model on the page, saddle and bag, the mating wait, and what learning tames costs a busy map.
-- **The repaired book**: storing and placing a pregnant dino, a baby, or one with orders or in turret mode. It passed in a small test world that runs ARK's own functions.
+- **The repaired book**: storing and placing a pregnant dino, a baby, or one with orders or in turret mode. All but turret mode passed in a small test world that runs ARK's own functions; that a placed turret dino stands still was tried nowhere.
 - **Skins and smaller stacks**: a dyed skin on joining, and a stack change with a full inventory.
 - **The app**: a real join into ARK, a join into an ARK that is already open, and a real Workshop download. v0.1.20 updating itself was tried on a Windows test machine, not on a player's PC.
 - **Bringing a lost creature back** into a running map.
