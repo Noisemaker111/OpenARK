@@ -124,6 +124,13 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             c.pawn = sp.actor_guid
             let .Some(at) = sp.location else { fail nerr("missing pawn position") }
             let yaw = if sp.rotation is .Some(rot) { rot.yaw } else { 0.0f32 }
+            let layout = build_shooter_character_layout()
+            let look = Vec.new<str>()
+            for k in 0..LOOK_VALUES {
+                let .Some(.Float { v }) = layout.get_by_name(c.body, look_prop(k)) else { fail nerr("missing appearance field") }
+                look.push("${v.to_bits()}")
+            }
+            c.events.push("look\t${std.text.join(look, ",")}")
             c.events.push("pawn\t$class\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${yaw.to_bits()}")
         }
     }
@@ -228,7 +235,7 @@ priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
     args.push(.Bool { v: false })
     for _ in 0..16u8 { args.push(.Float { v: 0.0f32 }) }
     args.push(.Str { v: "Ember" })
-    for _ in 0..22u8 { args.push(.Float { v: 0.0f32 }) }
+    for i in 0..22u8 { args.push(.Float { v: (i % 5u8).to_f32() * 0.25f32 - 0.5f32 }) }
     args.push(.Int32 { v: c.zone })
     args.push(.Float { v: 0.0f32 })
     let calls = build_player_state_net_cache()
@@ -258,6 +265,10 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let srv = ArkServer.new("Evening", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
     let roots = find_ark_content_roots("")
     if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
+    srv.load_creation_colors(roots)
+    let defaults = load_pawn_cdo_colors(roots)
+    let layout = build_shooter_character_layout()
+    for i in 0..defaults.len() { let _ = layout.set_by_name(mut c.body, look_prop(i), .Float { v: defaults[i] }) }
     let _ = srv.boot_from_map_dir_named("${roots.content_root}/Maps", "TheIsland", 1u64, 1u64)?
     let pre = build_ark_preconnect(ARK_BUILD_ID)
     // The same silent, stock-layout classification as the other no-Steam loopback tests.
