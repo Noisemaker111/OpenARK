@@ -651,15 +651,16 @@ priv fn waves_as_met(cue: SoundCue, node: u64, mut order: Vec<i64>) {
     for k in 0..cue.nodes[node].kids.len() { if cue.nodes[node].kids[k] >= 0i64 { waves_as_met(cue, cue.nodes[node].kids[k].to_u64(), mut order) } }
 }
 
-/// Plays the cues of ARK's answers from the game's own files instead of the numbers of the question, and prints those that
-/// are not heard as ARK's were: `cue-files <Content folder> <cues.tsv>`.
+/// Plays the sounds of ARK's answers from the game's own files instead of the numbers of the question, and prints those that
+/// are not heard as ARK's were: `cue-files <Content folder> <cues.tsv>`. Of cues that share their nodes the one ARK played, for
+/// each has numbers of its own; every wave that an answer proves.
 fn cmd_cue_files(content_root: str, answers: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let (played, wrong) = play_cue_files(content_root, answers, [])
-    std.sys.Stdio.eprintln("$played cues played from their files, $wrong not as ARK's")
+    std.sys.Stdio.eprintln("$played sounds played from their files, $wrong not as ARK's")
     if wrong > 0u64 || played == 0u64 { 1u8 } else { 0u8 }
 }
 
-/// How many cues were played, and how many of them not as ARK's; `only` names the ones to play, all when it is empty.
+/// How many sounds were played, and how many of them not as ARK's; `only` names the ones to play, all when it is empty.
 fn play_cue_files(content_root: str, answers: str, only: Vec<str>) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio } {
     let text = std.sys.Fs.read_text(answers) catch {
         std.sys.IoError { .. } => ""
@@ -667,32 +668,39 @@ fn play_cue_files(content_root: str, answers: str, only: Vec<str>) -> (u64, u64)
     }
     let files = SoundFiles.at(content_root)
     let lines = text.lines()
+    let alike: Map<str, Vec<str>> = Map.new()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() == 3u64 && c[0] == "%= FActiveSound::UpdateWaveInstances" { alike.insert(c[1].clone(), c[2].split(" ")) }
+    }
     let (played, wrong) = (0u64, 0u64)
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
         if c.len() != 4u64 || c[0] != "FActiveSound::UpdateWaveInstances" || (!only.is_empty() && !only.contains(c[1])) { continue }
-        played += 1u64
-        let at = match files.cue(c[1]) {
-            .Ok(k) => k
-            .Err(e) => {
-                wrong += 1u64
-                std.sys.Stdio.eprintln("${c[1]}: $e")
-                continue
+        let (asked, ark) = (c[2].split(" ").map { x => answer_number(x) }, c[3].split(" ").map { x => answer_number(x) })
+        let names = alike.lookup(c[1]) ?? []
+        if names.is_empty() { names.push(c[1].clone()) }
+        let each = if files.is_wave(names[0]) { names.len() } else { 1u64 }
+        for k in 0..each {
+            played += 1u64
+            let why: Option<str> = match files.cue(names[k]) {
+                .Ok(at) => apart(cue_like_ark(asked, .Some(files.cues[at].clone())), ark)
+                .Err(e) => .Some(e.clone())
             }
+            let .Some(said) = why else { continue }
+            wrong += 1u64
+            std.sys.Stdio.eprintln("${names[k]}: $said")
         }
-        let ours = cue_like_ark(c[2].split(" ").map { x => answer_number(x) }, .Some(files.cues[at].clone()))
-        let ark = c[3].split(" ").map { x => answer_number(x) }
-        // Every answer of the file is as long as the longest: a shorter one ends in zeros.
-        while ours.len() < ark.len() { ours.push(0.0f32) }
-        let same = ours.len() == ark.len()
-        let k = 0u64
-        while same && k < ark.len() {
-            same = std.f32.abs(ours[k] - ark[k]) <= 0.000001f32 * std.f32.max(1.0f32, std.f32.abs(ark[k]))
-            if same { k += 1u64 }
-        }
-        if same { continue }
-        wrong += 1u64
-        std.sys.Stdio.eprintln("${c[1]}: ${ours.len()} numbers, ARK ${ark.len()}; number $k differs: ${if k < ours.len() { ours[k] } else { 0.0f32 }}, ARK ${if k < ark.len() { ark[k] } else { 0.0f32 }}")
     }
     (played, wrong)
+}
+
+/// Where our numbers leave ARK's, if they do. Every answer of the file is as long as the longest: a shorter one ends in zeros.
+priv fn apart(ours: Vec<f32>, ark: Vec<f32>) -> Option<str> {
+    if ours.len() > ark.len() { return .Some("${ours.len()} numbers, ARK ${ark.len()}") }
+    for k in 0..ark.len() {
+        let one = if k < ours.len() { ours[k] } else { 0.0f32 }
+        if !(std.f32.abs(one - ark[k]) <= 0.000001f32 * std.f32.max(1.0f32, std.f32.abs(ark[k]))) { return .Some("number $k is $one, ARK ${ark[k]}") }
+    }
+    .None
 }
