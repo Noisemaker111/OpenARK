@@ -69,7 +69,7 @@ priv fn ArkServer.set_tree_key(mut srv: ArkServer, key: str, move val: blood_ark
     let at = srv.creature_trees.controller
     let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return }
     let board = match rt.host.blackboards.remove(at) { .Some(b) => b, .None => blood_ark_bpvm.BlackboardState.new() }
-    board.values.insert(ascii_lower_str(key), move val)
+    board.write_key(key, move val)
     rt.host.blackboards.insert(at, move board)
     srv.creature_trees.rt = .Some(move rt)
 }
@@ -175,7 +175,7 @@ priv fn ArkServer.walk_toward(mut srv: ArkServer, node: u64, starts: bool) -> u8
     let key = match srv.tree_value(node, "BlackboardKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
     if srv.gameplay.ai_state[i] == AI_STATE_TAMED_FOLLOW { return srv.walk_after(node, key) }
     let .Some(.Vector(goal)) = srv.tree_key(key) else { return BT_FAILED }
-    if goal.x == 0.0f32 && goal.y == 0.0f32 && goal.z == 0.0f32 { return BT_FAILED }
+    if goal == blood_ark_bpvm.invalid_ai_location() || goal.x == 0.0f32 && goal.y == 0.0f32 && goal.z == 0.0f32 { return BT_FAILED }
     let radius = match srv.tree_value(node, "AcceptableRadius") { .Some(v) => v.as_f32(), .None => 5.0f32 }
     let dx = goal.x - srv.actors.px[i]
     let dy = goal.y - srv.actors.py[i]
@@ -245,6 +245,19 @@ impl BtHost for ArkServer {
         }
         let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
         let id = h.creature_trees.controller
+        if root == tree.root && !tree.initial.is_empty() {
+            let board = rt.host.blackboards.remove(id) ?? blood_ark_bpvm.BlackboardState.new()
+            if board.initial.is_empty() {
+                let previous = std.mem.replace(mut board.values, tree.initial.clone())
+                board.initial = tree.initial.clone()
+                let keys = previous.keys_view()
+                for k in 0..keys.len() {
+                    if previous.lookup(keys[k]) is .Some(v) { board.write_key(keys[k], move v) }
+                }
+                if h.creature_scripts.by_key.lookup(h.script_key(h.creature_trees.row)) is .Some(at) { board.write_key("SelfActor", .Object(.Some(h.creature_scripts.bodies[at].object))) }
+            }
+            rt.host.blackboards.insert(id, move board)
+        }
         let stack = rt.host.bt_services.remove(id) ?? Vec.new<Vec<blood_ark_bpvm.ObjectId>>()
         stack.push(move services)
         rt.host.bt_services.insert(id, move stack)
@@ -304,29 +317,17 @@ impl BtHost for ArkServer {
 
     fn roll(mut h: ArkServer) -> f32 { h.tree_roll() }
 
-    fn key_set(mut h: ArkServer, key: str) -> bool {
-        match h.tree_key(key) {
-            .Some(.Bool(b)) => b
-            .Some(.Object(o)) => o.is_some()
-            .Some(.None) => false
-            .Some(_) => true
-            .None => false
-        }
-    }
+    fn key_value(mut h: ArkServer, key: str) -> Option<blood_ark_bpvm.Value> { h.tree_key(key) }
 
     fn key_float(mut h: ArkServer, key: str) -> f32 { match h.tree_key(key) { .Some(v) => v.as_f32(), .None => 0.0f32 } }
 
     fn key_stamp(mut h: ArkServer, key: str) -> u64 {
-        match h.tree_key(key) {
-            .Some(.Bool(b)) => if b { 2u64 } else { 1u64 }
-            .Some(.Int(n)) => n.to_u32().to_u64() + 3u64
-            .Some(.Float(f)) => f.to_bits().to_u64() + 3u64
-            .Some(.Object(.Some(id))) => id.id + 3u64
-            .Some(.Vector(v)) => v.x.to_bits().to_u64().wrapping_mul(1099511628211u64) ^ v.y.to_bits().to_u64().wrapping_mul(16777619u64) ^ v.z.to_bits().to_u64()
-            .Some(.None) => 1u64
-            .Some(_) => 3u64
-            .None => 0u64
-        }
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return 0u64 }
+        let revision = if rt.host.blackboards.get_view(h.creature_trees.controller) is .Some(board) {
+            board.revisions.lookup(ascii_lower_str(key)) ?? 0u64
+        } else { 0u64 }
+        h.creature_trees.rt = .Some(move rt)
+        revision
     }
 
     fn take_resets(mut h: ArkServer, tree: BehaviorTree) -> Vec<u64> {

@@ -212,6 +212,7 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
         }
         .Text(s) => match v {
             .Str(x) => yes_if(x == s)
+            .Text(x) => yes_if(x.source == s)
             .None => yes_if(s.is_empty())
             _ => .No
         }
@@ -444,6 +445,8 @@ fn AskedClass.keep(mut k: AskedClass) {
 }
 
 fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
+    // An animation is told with how long it lasts before anything that names it is.
+    if name.starts_with("asset ") && class.starts_with("UAnim") && k.cast.ids.lookup(name) is .Some(_) { return }
     // A class's own first object goes by the name everything of ours looks it up by.
     let called = if name.starts_with("default ") { "Default__${class_text(name[8u64..name.len()].clone())}" } else if name.starts_with("asset ") { name[6u64..name.len()].clone() } else { name.clone() }
     let id = k.host.memory.spawn_object(called, class_text(class))

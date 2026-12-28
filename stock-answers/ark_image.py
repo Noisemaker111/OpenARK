@@ -260,7 +260,7 @@ class Ark:
         uc.mem_write(THREAD + 0x30, struct.pack("<Q", THREAD))
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
-        self.journal, self.began, self.rolls = None, 0, []
+        self.journal, self.began, self.kept_before, self.rolls = None, 0, 0, []
         # Lists that handlers write down what ARK does in: taken back too when a call starts over.
         self.notes = []
         self.handlers, self.first_bytes, self.replaced = {}, {}, []
@@ -645,7 +645,7 @@ class Ark:
                 if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
                     return
                 # Nothing was here when the call began, so there is nothing to note.
-                if not reads and address >= self.began:
+                if not reads and self.began <= address < self.kept_before:
                     filled[address - HEAP:address - HEAP + size] = b"\1" * size
                     return
                 handler(uc, access, address, size, value, None)
@@ -694,7 +694,7 @@ class Ark:
     def _keep(self, address, size):
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
         # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
-        if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
+        if self.journal is not None and not self.began <= address < self.kept_before and (address, size) not in self.journal:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.data_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
@@ -904,8 +904,9 @@ class Ark:
             if stack is not None:
                 self.uc.mem_write(STACK, stack)
             start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
-            waiting, self.journal = (self.journal, self.began), {}
-            self.began = self.top
+            waiting, self.journal = (self.journal, self.began, self.kept_before), {}
+            # New things come between the two: those that last grow down from the end, and the older ones are above.
+            self.began, self.kept_before = self.top, self.kept
             try:
                 result = self._call(address, args, returns)
             except UnsetGlobal as e:
@@ -922,10 +923,12 @@ class Ark:
                 finally:
                     self._start_over(*start)
             finally:
-                inner, (self.journal, self.began) = self.journal or {}, waiting
+                inner, (self.journal, self.began, self.kept_before) = self.journal or {}, waiting
                 if self.journal is not None:
                     for place, held in inner.items():
-                        self.journal.setdefault(place, held)
+                        # What the waiting one has seen made is not there for it to put back.
+                        if not self.began <= place[0] < self.kept_before:
+                            self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
     def stretch(self, name, begin, end, holds):
@@ -953,7 +956,13 @@ class Ark:
         start = self.sorted[bisect.bisect_right(self.sorted, rva) - 1]
         name = self.names[start]
         guard = name.endswith("`local static guard'")
-        for at in () if guard else (e.address, BASE + start):
+        kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
+        # The nearest preceding symbol may belong to a different global.
+        # Only run its initializer if the read falls inside the PDB extent.
+        candidates = [e.address]
+        if kind and start < rva < start + kind[0]:
+            candidates.append(BASE + start)
+        for at in () if guard else candidates:
             waiting = [r for r in self.initialisers.get(at, []) if r not in self.initialised]
             if waiting:
                 self.initialised.update(waiting)
@@ -963,13 +972,16 @@ class Ark:
         if guard or self._is_guard(e.pc):
             self.write(e.address, bytes(4))
             return
+        # The text library sets up all it keeps when it is first asked, so none of that has start-up code.
+        if re.match(r"icu_53::|CReg::|\w+_53\b", self.name_of(e.pc)) and "::`vftable'" not in name:
+            self.write(e.address, bytes(8 if rva % 8 == 0 else 4 if rva % 4 == 0 else 1))
+            return
         if self.name_of(e.address) in STARTS_ZERO and rva % 8 == 0:
             self.write(e.address, bytes(8))
             return
         if self._sets_it_alone(e.pc, rva):
             self.write(e.address, bytes(4 if rva % 4 == 0 else 1))
             return
-        kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
         if kind and rva < start + kind[0] and (name in STARTS_ZERO or kind[1].endswith("B") or re.fullmatch(r"\$S\d+", name)):
             self.write(BASE + start, bytes(kind[0]))
             return
@@ -1044,7 +1056,7 @@ class Ark:
             return True
         return bool(re.match(r"(mov (e\w+), dword ptr \[rip [^;]*; )?((?:mov|xorps|xor) [^;]*; )?(and e\w+, (\d|0x\d0) ; test e|test [^;]*, (1|2|4|8|0x\d0) ; jn?e )", text))
 
-    def _call(self, address, args, returns):
+    def _call(self, address, args, returns, *, require_return=False):
         uc = self.uc
         self.calls += 1
         if self.running:
@@ -1071,6 +1083,11 @@ class Ark:
         self.running += 1
         try:
             uc.emu_start(address, end, count=0)
+            # Some setup calls intentionally stop at a breakpoint. A completed
+            # x64 question must instead have popped its actual return address.
+            if require_return and not self.why and (uc.reg_read(X.UC_X86_REG_RIP) != end
+                                                    or uc.reg_read(X.UC_X86_REG_RSP) != rsp+8):
+                raise Unanswered("stopped before returning at " + self.where())
             single, value = uc.reg_read(XMM[0]) & 0xFFFFFFFF, uc.reg_read(X.UC_X86_REG_RAX)
         except U.UcError as e:
             self.why = self.why or Unanswered(f"{e} at {self.where()}")

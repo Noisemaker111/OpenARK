@@ -1,0 +1,160 @@
+/// How ARK writes numbers and sentences for people. It leaves both to a text library with the rules of American English,
+/// which a server machine is set to.
+namespace blood_ark_bpvm
+
+/// What a script says of a number it wants written.
+struct NumberRules { rounding: u8, grouped: bool, whole_min: i32, whole_max: i32, places_min: i32, places_max: i32 }
+
+priv fn larger(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+priv fn smaller(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+
+/// Every digit of a number and how many of them stand before its point, kept to fifteen as `sprintf("%.14e")` does.
+@overflow(wrap)
+priv fn digits_of(v: f64) -> (Vec<u8>, i64) {
+    let bits = v.to_bits()
+    let power = ((bits >> 52u32) & 0x7FFu64).to_i64()
+    let whole = bits & 0xF_FFFF_FFFF_FFFFu64
+    if power == 0i64 { power = 1i64 } else { whole = whole | 0x10_0000_0000_0000u64 }
+    power -= 1075i64
+    let out = Vec.new<u8>()
+    if whole == 0u64 { return (move out, 0i64) }
+    while whole % 2u64 == 0u64 { whole = whole / 2u64; power += 1i64 }
+    // Lowest first while it grows. Half of a number is five times it, one place further back.
+    while whole > 0u64 { out.push((whole % 10u64).to_u8()); whole = whole / 10u64 }
+    let times = if power < 0i64 { 5u32 } else { 2u32 }
+    for _ in 0i64..(if power < 0i64 { -power } else { power }) {
+        let carry = 0u32
+        for i in 0u64..out.len() {
+            let n = out[i].to_u32() * times + carry
+            out[i] = (n % 10u32).to_u8()
+            carry = n / 10u32
+        }
+        if carry > 0u32 { out.push(carry.to_u8()) }
+    }
+    let before = out.len().to_i64() + (if power < 0i64 { power } else { 0i64 })
+    let first = Vec.new<u8>()
+    for i in 0u64..out.len() { first.push(out[out.len() - 1u64 - i]) }
+    let more = rounded_at(mut first, 15i64, 1u8, false)
+    (move first, before + more)
+}
+
+/// Keeps so many of the digits, rounded one of ARK's seven ways, and says whether that made one more before the point.
+/// @derived ShooterGameServer.pdb UEToICU, icu_53::DigitList::shouldRoundUp
+priv fn rounded_at(mut digits: Vec<u8>, keep: i64, rounding: u8, below_zero: bool) -> i64 {
+    if keep >= digits.len().to_i64() { return 0i64 }
+    let rest = false
+    let at = if keep > 0i64 { keep.to_u64() } else { 0u64 }
+    for i in at..digits.len() { rest = rest || digits[i] != 0u8 }
+    // Against half of the last one kept: 0 less, 1 the same, 2 more.
+    let half = if keep < 0i64 || digits[at] < 5u8 { 0u8 } else if digits[at] > 5u8 { 2u8 } else { 1u8 }
+    if half == 1u8 { for i in (at + 1u64)..digits.len() { if digits[i] != 0u8 { half = 2u8 } } }
+    let odd = at > 0u64 && digits[at - 1u64] % 2u8 == 1u8
+    let up = match rounding {
+        1u8 => half >= 1u8
+        2u8 => half == 2u8
+        3u8 => rest
+        4u8 => false
+        5u8 => rest && below_zero
+        6u8 => rest && !below_zero
+        _ => half == 2u8 || (half == 1u8 && odd)
+    }
+    while digits.len() > at { let _ = digits.pop() ?? 0u8 }
+    if !up { return 0i64 }
+    let i = at
+    while i > 0u64 {
+        i -= 1u64
+        if digits[i] < 9u8 { digits[i] = digits[i] + 1u8; return 0i64 }
+        digits[i] = 0u8
+    }
+    let grown: Vec<u8> = [1u8]
+    for i in 0u64..digits.len() { grown.push(digits[i]) }
+    digits = move grown
+    if keep < 0i64 { -keep + 1i64 } else { 1i64 }
+}
+
+/// @derived ShooterGameServer.pdb FText::AsNumberTemplate, FText::AsPercentTemplate, FCulture::FICUCultureImplementation::GetDecimalFormatter, icu_53::DecimalFormat::subformat
+fn number_for_people(v: f64, rules: NumberRules, percent: bool) -> str {
+    let after = if percent { "%" } else { "" }
+    if v != v { return "NaN" }
+    let below = v.to_bits() >> 63u32 != 0u64
+    let before = if below { "-" } else { "" }
+    if std.f64.abs(v) > 1.7976931348623157e308 { return "$before\u{221E}$after" }
+    // The most is set last, so it lowers the least.
+    let whole_max = larger(rules.whole_max.to_i64(), 0i64)
+    let whole_min = smaller(larger(rules.whole_min.to_i64(), 0i64), whole_max)
+    let places_max = larger(rules.places_max.to_i64(), 0i64)
+    let places_min = smaller(larger(rules.places_min.to_i64(), 0i64), places_max)
+    let (digits, point) = digits_of(v)
+    if percent && !digits.is_empty() { point += 2i64 }
+    point += rounded_at(mut digits, point + places_max, rules.rounding, below)
+    let whole = larger(smaller(larger(point, 0i64), whole_max), whole_min)
+    let out = ""
+    for k in 0i64..whole {
+        let left = whole - k
+        if rules.grouped && k > 0i64 && left % 3i64 == 0i64 { out = "$out," }
+        out = "$out${digit(digits, point - left)}"
+    }
+    let places = smaller(digits.len().to_i64() - point, places_max)
+    while places > places_min && digit(digits, point + places - 1i64) == 0u8 { places -= 1i64 }
+    if places < places_min { places = places_min }
+    if whole == 0i64 && places <= 0i64 { out = "0" }
+    if places > 0i64 { out = "$out." }
+    for k in 0i64..places { out = "$out${digit(digits, point + k)}" }
+    "$before$out$after"
+}
+
+/// What stands at a place of a number: nothing where it has no digit.
+priv fn digit(digits: Vec<u8>, i: i64) -> u8 { if i >= 0i64 && i < digits.len().to_i64() { digits[i.to_u64()] } else { 0u8 } }
+
+/// The numbers a script hands with it, from `args[first]` on: rounding, commas, least and most digits before and behind.
+fn number_rules(args: Vec<Value>, first: u64) -> NumberRules {
+    NumberRules { rounding: arg_at(args, first).as_u8(), grouped: arg_at(args, first + 1u64).as_bool(), whole_min: arg_at(args, first + 2u64).as_i32(), whole_max: arg_at(args, first + 3u64).as_i32(), places_min: arg_at(args, first + 4u64).as_i32(), places_max: arg_at(args, first + 5u64).as_i32() }
+}
+
+/// A sentence with each `{name}` in it replaced by what goes by that name. A name nobody gave stays as it is,
+/// and a sentence that breaks the rules is no sentence at all.
+/// @derived ShooterGameServer.pdb UKismetTextLibrary::Format, FText::FormatInternal, icu_53::MessagePattern::parseMessage, icu_53::MessageFormat::format
+fn filled_sentence(pattern: str, given: Value) -> Option<str> {
+    let out = ""
+    let n = pattern.len()
+    let from = 0u64
+    let i = 0u64
+    while i < n {
+        let c = pattern.byte(i)
+        if c == '{' {
+            out = "$out${pattern[from..i]}"
+            i += 1u64
+            while i < n && blank(pattern.byte(i)) { i += 1u64 }
+            let start = i
+            while i < n && named_with(pattern.byte(i)) { i += 1u64 }
+            let name = pattern[start..i].clone()
+            while i < n && blank(pattern.byte(i)) { i += 1u64 }
+            if name.is_empty() || i >= n || (name.len() > 1u64 && name.byte(0u64) == '0' && numbered(name)) { return .Some("") }
+            // A number, date or choice written inside the sentence: nobody makes one here yet.
+            if pattern.byte(i) == ',' { return .None }
+            if pattern.byte(i) != '}' { return .Some("") }
+            i += 1u64
+            from = i
+            out = "$out${said_for(given, name)}"
+        } else { i += 1u64 }
+    }
+    .Some("$out${pattern[from..n]}")
+}
+
+priv fn numbered(name: str) -> bool {
+    for i in 0u64..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
+    true
+}
+
+priv fn blank(c: u8) -> bool { c == ' ' || (c >= 9u8 && c <= 13u8) }
+
+priv fn named_with(c: u8) -> bool { c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 128u8 }
+
+priv fn said_for(given: Value, name: str) -> str {
+    if given is .Array(items) {
+        for i in 0u64..items.len() {
+            if items[i].get_struct_field("ArgumentName").as_str_value() == name { return items[i].get_struct_field("TextValue").as_str_value() }
+        }
+    }
+    "{$name}"
+}

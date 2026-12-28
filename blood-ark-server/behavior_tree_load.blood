@@ -51,7 +51,8 @@ priv fn bt_abort_mode(text: str) -> u8 {
 }
 
 /// One tree being put together.
-priv struct Building {
+struct Building {
+    initial: Map<str, blood_ark_bpvm.Value> = Map.new<str, blood_ark_bpvm.Value>()
     path: Vec<str> = []
     nodes: Vec<BtNode> = []
     values: Vec<Vec<blood_ark_bpvm.PropertyEntry>> = []
@@ -91,8 +92,10 @@ priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport) -> u64 {
     } else if x.class == "BTDecorator_Blackboard" {
         node.kind = .Blackboard
         node.keys = bt_keys(v)
-        // `EBasicKeyOperation`: Set, NotSet. A number or vector comparison is another matter.
-        node.inverse = bt_number(v, "OperationType", 0.0f32) > 0.5f32
+        node.operation = match bt_value(v, "OperationType") { .Some(op) => op.as_u8(), .None => 0u8 }
+        node.compare_int = match bt_value(v, "IntValue") { .Some(n) => n.as_i32(), .None => 0i32 }
+        node.value = bt_number(v, "FloatValue", 0.0f32)
+        node.inverse = bt_yes(v, "bInverseCondition")
         node.abort = bt_abort(v, 0u8)
     } else if x.class == "BTDecorator_TimeLimit" {
         node.kind = .TimeLimit
@@ -168,6 +171,40 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
     .Some(here)
 }
 
+/// @derived ShooterGameServer.pdb UBlackboardComponent::InitializeBlackboard, UBlackboardData::GetKeyID
+fn Building.read_board(mut b: Building, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    let seen = Set.new<str>()
+    let path = package.clone()
+    while !path.is_empty() {
+        if !seen.insert(path.clone()) { b.unrun.push("recursive blackboard $path"); return }
+        let raw = read_cooked_package(roots, path) ?? { b.unrun.push("missing $path"); return }
+        let all = blood_ark_bpvm.placed_exports(raw.view_of()) catch { _ => { b.unrun.push("cannot read $path"); return } }
+        let index = for i in 0..all.len() { if all[i].class == "BlackboardData" { break i } } else { b.unrun.push("no blackboard in $path"); return }
+        let asset = all[index]
+        if bt_value(asset.values, "Keys") is .Some(.Array(keys)) {
+            for k in 0..keys.len() {
+                let name = ascii_lower_str(keys[k].get_struct_field("EntryName").as_str_value())
+                if b.initial.contains(name) { continue }
+                let number = bt_object(keys[k].get_struct_field("KeyType"))
+                let at = bt_export(all, number) ?? { b.unrun.push("no type for $path $name"); continue }
+                let value: blood_ark_bpvm.Value = match all[at].class {
+                    "BlackboardKeyType_Bool" => .Bool(false)
+                    "BlackboardKeyType_Object" => .Object(.None)
+                    "BlackboardKeyType_Vector" => .Vector(blood_ark_bpvm.invalid_ai_location())
+                    "BlackboardKeyType_Int" => .Int(0i32)
+                    "BlackboardKeyType_Float" => .Float(0.0f32)
+                    "BlackboardKeyType_Enum" => .Byte(0u8)
+                    _ => { b.unrun.push("unsupported key $path $name ${all[at].class}"); continue }
+                }
+                b.initial.insert(move name, move value)
+            }
+        }
+        path = for i in 0..asset.imports.len() {
+            if asset.imports[i].0 == "Parent" { break package_of_class_path(asset.imports[i].1) }
+        } else { "" }
+    }
+}
+
 /// Reads the tree in `package` in, and gives the node it begins at.
 priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, controller: (str) -> str) -> Option<u64> needs { std.sys.Fs } {
     if b.path.contains(package) { b.unrun.push("recursive subtree $package"); return .None }
@@ -178,6 +215,12 @@ priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, cont
     let all: Vec<blood_ark_bpvm.PlacedExport> = try { blood_ark_bpvm.placed_exports(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => Vec.new<blood_ark_bpvm.PlacedExport>() }
     for i in 0..all.len() {
         if all[i].class == "BehaviorTree" {
+            // A subtree uses the board of the component that pushed it.
+            if b.path.is_empty() {
+                for k in 0..all[i].imports.len() {
+                    if all[i].imports[k].0 == "BlackboardAsset" { b.read_board(roots, package_of_class_path(all[i].imports[k].1)) }
+                }
+            }
             let root = match bt_value(all[i].values, "RootNode") { .Some(v) => bt_object(v), .None => 0u64 }
             b.path.push(package.clone())
             let here = b.take(roots, all, root, controller)
@@ -196,7 +239,7 @@ priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, cont
 pub fn read_behavior_tree(roots: ArkMapRoots, package: str, controller: (str) -> str) -> Option<LoadedTree> needs { std.sys.Fs } {
     let b = Building {}
     let root = b.tree_of(roots, package, controller) ?? return .None
-    let tree = BehaviorTree { nodes: std.mem.take(mut b.nodes), root, unrun: std.mem.take(mut b.unrun) }
+    let tree = BehaviorTree { nodes: std.mem.take(mut b.nodes), root, unrun: std.mem.take(mut b.unrun), initial: move b.initial }
     .Some(LoadedTree { tree: move tree, values: std.mem.take(mut b.values) })
 }
 
