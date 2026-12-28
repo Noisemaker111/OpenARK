@@ -52,7 +52,7 @@ pub fn FAnimNode_ApplyAdditive.cache_bones(this: FAnimNode_ApplyAdditive, arg0: 
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 32))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.base_linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.base_linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -61,7 +61,7 @@ pub fn FAnimNode_ApplyAdditive.cache_bones(this: FAnimNode_ApplyAdditive, arg0: 
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 56))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.additive_linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.additive_linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -75,7 +75,7 @@ pub fn FAnimNode_ConvertComponentToLocalSpace.cache_bones(this: FAnimNode_Conver
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 32))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.component_pose_linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.component_pose_linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -89,7 +89,7 @@ pub fn FAnimNode_RotationOffsetBlendSpace.cache_bones(this: FAnimNode_RotationOf
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 240))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.base_pose_linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.base_pose_linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -126,9 +126,10 @@ pub fn FAnimSegment.get_valid_play_rate(this: FAnimSegment, this_anim_reference:
 /// @derived ShooterGame.exe FAnimTrack::IsAdditive
 /// Holds where a `UAnimSequenceBase` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimTrack.is_additive(this: FAnimTrack, mut heard: Heard) -> bool {
+    let v1 = (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference
     if 0i32 < this.anim_segments_count {
-        if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
-            heard.call(">one of several functions with the same code()")
+        if v1 != 0u64 {
+            heard.call(">UAnimSequenceBase::IsValidAdditive(${heard.thing(v1)})")
         }
     }
     false
@@ -137,9 +138,10 @@ pub fn FAnimTrack.is_additive(this: FAnimTrack, mut heard: Heard) -> bool {
 /// @derived ShooterGame.exe FAnimTrack::IsRotationOffsetAdditive
 /// Holds where a `UAnimSequenceBase` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimTrack.is_rotation_offset_additive(this: FAnimTrack, mut heard: Heard) -> bool {
+    let v1 = (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference
     if 0i32 < this.anim_segments_count {
-        if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
-            heard.call(">one of several functions with the same code()")
+        if v1 != 0u64 {
+            heard.call(">UAnimSequenceBase::IsValidAdditive(${heard.thing(v1)})")
         }
     }
     false
@@ -157,7 +159,7 @@ pub fn FPoseLinkBase.cache_bones(this: FPoseLinkBase, arg0: FAnimationCacheBones
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 16))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -171,7 +173,7 @@ pub fn FPoseLinkBase.update(this: FPoseLinkBase, arg0: FAnimationUpdateContext, 
         heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 16))},${"@stack65528;"})")
         heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
         if this.linked_node != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">FAnimNode_Base::Update(${heard.thing(this.linked_node)},${heard.thing(ark_place(16, 0))})")
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
@@ -223,6 +225,13 @@ pub fn FUMGDragDropOp.get_operation(this: FUMGDragDropOp, every_fu_object_item: 
     let v8 = (every_u_object_base.lookup(v6) ?? UObjectBase {}).object_flags
     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 56))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     (if (((this.drag_operation_object_serial_number == 0i32) || ((this.drag_operation_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.drag_operation_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion
+pub fn UAnimInstance.consume_extracted_root_motion(mut this: UAnimInstance) -> FRootMotionMovementParams {
+    let was_extracted_root_motion_b_has_root_motion = this.extracted_root_motion_b_has_root_motion
+    this.extracted_root_motion_b_has_root_motion = false
+    FRootMotionMovementParams { b_has_root_motion: was_extracted_root_motion_b_has_root_motion, root_motion_transform_rotation_m128_f32_0: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_0, root_motion_transform_rotation_m128_f32_1: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_1, root_motion_transform_rotation_m128_f32_2: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_2, root_motion_transform_rotation_m128_f32_3: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_3, root_motion_transform_translation_m128_f32_0: this.extracted_root_motion_root_motion_transform_translation_m128_f32_0, root_motion_transform_translation_m128_f32_1: this.extracted_root_motion_root_motion_transform_translation_m128_f32_1, root_motion_transform_translation_m128_f32_2: this.extracted_root_motion_root_motion_transform_translation_m128_f32_2, root_motion_transform_translation_m128_f32_3: this.extracted_root_motion_root_motion_transform_translation_m128_f32_3, root_motion_transform_scale3_d_m128_f32_0: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_0, root_motion_transform_scale3_d_m128_f32_1: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_1, root_motion_transform_scale3_d_m128_f32_2: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_2, root_motion_transform_scale3_d_m128_f32_3: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_3 }
 }
 
 /// @derived ShooterGame.exe UAnimMontage::GetAnimCompositeSectionIndexFromPos

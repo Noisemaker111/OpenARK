@@ -416,7 +416,7 @@ class Places:
     """The named numbers a type is made of: where each lies, how wide it is and what kind of value it holds."""
 
     def __init__(self, layouts):
-        self.layouts, self.made = layouts, {}
+        self.layouts, self.made, self.faces = layouts, {}, {}
 
     def size(self, t):
         if t.endswith(("*", "&")):
@@ -438,7 +438,10 @@ class Places:
     def of(self, t):
         if t not in self.made:
             self.made[t] = None
-            self.made[t] = self.merge(list(self.parts(t, 0, "", 0)))
+            parts = list(self.parts(t, 0, "", 0))
+            # The other faces of a union say again what its first one holds.
+            self.faces[t] = [p._replace(kind=p.kind[5:]) for p in parts if p.kind.startswith("face:")]
+            self.made[t] = self.merge([p for p in parts if not p.kind.startswith("face:")])
         if self.made[t] is None:
             raise NotPlain("a type inside itself: " + t)
         return self.made[t]
@@ -463,7 +466,8 @@ class Places:
             each, count = array[1], 1
             for n in re.findall(r"\d+", array[2]):
                 count *= int(n)
-            if count > 64 or array[2].count("[") > 1:
+            # A frame writes a table of rows as one list.
+            if count > 64:
                 yield Leaf(at, 8 * self.size(each) * count, "clash", (path,), "")
                 return
             for i in range(count):
@@ -502,16 +506,22 @@ class Places:
                 for part in self.parts(fields["Object"][4].removesuffix("Object").strip(), at, path + ".Object", depth + 1) if "Object" in fields else ():
                     yield part._replace(to=own)
                 return
+            taken = []
             for name, (off, n, bit, bits, decl) in fields.items():
                 where = f"{path}.{name}"
+                lo = 8 * off + bit
+                hi = lo + (bits or 8 * n)
+                again = any(lo < b and a < hi for a, b in taken)
+                taken.append((lo, hi))
                 if bits:
-                    yield Leaf(at + 8 * off + bit, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")
-                    continue
-                kind = decl.removesuffix(name).strip()
-                try:
-                    yield from self.parts(kind, at + 8 * off, where, depth + 1)
-                except NotPlain:
-                    yield Leaf(at + 8 * off, 8 * n, "clash", (where,), "")
+                    found = [Leaf(at + lo, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")]
+                else:
+                    try:
+                        found = list(self.parts(decl.removesuffix(name).strip(), at + lo, where, depth + 1))
+                    except NotPlain:
+                        found = [Leaf(at + lo, 8 * n, "clash", (where,), "")]
+                for x in found:
+                    yield x._replace(kind="face:" + x.kind) if again and not x.kind.startswith("face:") else x
 
 
 # ---- running the code --------------------------------------------------------------------------------------------------------
@@ -541,8 +551,8 @@ class Loop:
 class Ways:
     """The blocks of a function, where two ways meet again, and its loops: `{head: (blocks, where it is left to)}`."""
 
-    def __init__(self, start, blocks):
-        self.blocks = blocks
+    def __init__(self, start, blocks, tables):
+        self.blocks, self.tables = blocks, tables
         after = {b: set(t) for b, (_, t) in blocks.items()}
         before = {b: set() for b in blocks}
         for b, some in after.items():
@@ -700,7 +710,7 @@ class Reader:
             if not m:
                 raise NotPlain("reads the global " + name)
             kind = clean(m[1])
-            self.globals[name] = [p._replace(at=p.at + 8 * places[0][0], paths=tuple("." + name + q for q in p.paths)) for p in self.places.merge(list(self.places.parts(kind, 0, "", 0)))]
+            self.globals[name] = [p._replace(at=p.at + 8 * places[0][0], paths=tuple("." + name + q for q in p.paths)) for p in self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])]
         return self.globals[name]
 
     def settled(self, at, n):
@@ -929,17 +939,26 @@ class Reader:
 
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
+        tables, straight = {}, set()
         while todo:
+            here = []
             for insn in self.p.md.disasm(code[(at := todo.pop()) - start:], at):
                 if insn.address in insns:
                     break
                 insns[insn.address] = insn
+                here.append(insn)
                 name = insn.mnemonic
                 if name in ("ret", "int3"):
                     break
                 if name.startswith("j"):
                     if insn.operands[0].type != x86.X86_OP_IMM:
+                        if table := self.jump_table(here, at, insns):
+                            tables[insn.address] = at, table
+                            heads.update(table[2])
+                            straight.update(table[2])
+                            todo.extend(t for t in table[2] if start <= t < start + size)
                         break
+                    straight.add(insn.operands[0].imm)
                     some = [insn.operands[0].imm] + ([insn.address + insn.size] if name != "jmp" else [])
                     heads.update(some)
                     todo.extend(t for t in some if start <= t < start + size)
@@ -957,8 +976,16 @@ class Reader:
                 here.append(insn)
                 at += insn.size
                 name = insn.mnemonic
-                if name in ("ret", "int3") or name == "jmp" and insn.operands[0].type != x86.X86_OP_IMM:
+                if name in ("ret", "int3"):
                     after = ()
+                elif name == "jmp" and insn.operands[0].type != x86.X86_OP_IMM:
+                    # The check before a table holds only where nobody else comes to it.
+                    begin, table = tables.get(insn.address, (None, None))
+                    if begin != head or begin in straight:
+                        tables.pop(insn.address, None)
+                        after = ()
+                    else:
+                        after = tuple(dict.fromkeys(table[2]))
                 elif name.startswith("j"):
                     after = (insn.operands[0].imm,) if name == "jmp" else (insn.operands[0].imm, at)
                 elif at in heads:
@@ -967,7 +994,44 @@ class Reader:
                     continue
                 blocks[head] = here, after
                 break
-        return Ways(start, blocks)
+        return Ways(start, blocks, {at: table for at, (_, table) in tables.items()})
+
+    def jump_table(self, here, at, insns):
+        """A `switch`: the register that picks, the instructions that only look the place up, and where each number from 0 leads.
+        `None` where the jump goes somewhere else."""
+        jump, looks, place, bytes_at = here[-1], set(), None, None
+        if jump.operands[0].type != x86.X86_OP_REG:
+            return None
+        want = FULL[jump.reg_name(jump.operands[0].reg)][0]
+        for insn in reversed(here[:-1]):
+            ops = insn.operands
+            if len(ops) != 2 or ops[0].type != x86.X86_OP_REG or FULL.get(insn.reg_name(ops[0].reg), ("",))[0] != want:
+                continue
+            if insn.mnemonic == "add" and place is None:
+                looks.add(insn.address)
+                continue
+            m = ops[1].mem if ops[1].type == x86.X86_OP_MEM else None
+            if insn.mnemonic == "mov" and m and m.index and m.scale == 4 and place is None:
+                place = m.disp
+            elif insn.mnemonic == "movzx" and m and m.index and m.scale == 1 and ops[1].size == 1 and place is not None:
+                bytes_at = m.disp
+            else:
+                break
+            looks.add(insn.address)
+            want = FULL[insn.reg_name(m.index)][0]
+            if bytes_at is not None:
+                break
+        # Its bound is checked right before it.
+        before = sorted((i for i in insns.values() if i.address < at), key=lambda i: -i.address)[:8]
+        bound = None
+        if before and before[0].mnemonic == "ja" and before[0].address + before[0].size == at:
+            bound = next((i.operands[1].imm for i in before if i.mnemonic == "cmp" and i.operands[1].type == x86.X86_OP_IMM), None)
+        if place is None or bound is None or not 0 <= bound < 1024:
+            return None
+        many = range(bound + 1)
+        if bytes_at is not None:
+            many = self.a.read(BASE + bytes_at, bound + 1)
+        return want, looks, [BASE + self.a.u32(BASE + place + 4 * k) for k in many]
 
     def run(self, fn, at, s, stops, inside=()):
         """Runs from `at` until each way ends, comes to one of `stops` or returns: `{where: (condition, state)}`, `None` for
@@ -991,7 +1055,12 @@ class Reader:
             if not insns:
                 s = self.call(at, s)
                 return {None: (ONE, s)} if s else {}
+            picks, looks, leads = fn.tables.get(insns[-1].address, (None, (), ()))
+            picked = None
             for insn in insns:
+                if insn.address in looks:
+                    picked = picked or ext(self.reg(s, picks), 0, 32)
+                    continue
                 self.steps += 1
                 if self.steps > 20000:
                     raise NotPlain("too many ways through")
@@ -1016,14 +1085,33 @@ class Reader:
             if len(after) == 1:
                 at = after[0]
                 continue
+            meet = fn.meet[at]
+            until = stops if meet is None else stops | {meet}
+            if picks:
+                if picked.op == "const":
+                    at = leads[picked.a[0]]
+                    continue
+                out = None
+                for to in reversed(after):
+                    here = ZERO
+                    for k, lead in enumerate(leads):
+                        if lead == to:
+                            here = either(here, same(picked, const(k, 32)))
+                    one = self.run(fn, to, s.copy(), until, inside)
+                    out = one if out is None else self.merge(here, one, out)
+                if meet is None or meet in stops or meet not in out:
+                    return out
+                c, s = out.pop(meet)
+                if out:
+                    return self.merge(c, self.run(fn, meet, s, stops, inside), out)
+                at = meet
+                continue
             c = self.condition(insn.mnemonic[1:], s)
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
             if c.op == "unk":
                 raise NotPlain("a jump on something undefined")
-            meet = fn.meet[at]
-            until = stops if meet is None else stops | {meet}
             one, two = self.run(fn, after[0], s.copy(), until, inside), self.run(fn, after[1], s, until, inside)
             out = self.merge(c, one, two)
             if meet is None or meet in stops or meet not in out:
@@ -1408,7 +1496,7 @@ class Reader:
                     if (own := self.own_name(at, n)) is not None:
                         return own
                     return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
-                if name.endswith("`local static guard'") or re.fullmatch(r"\$S\d+", name):
+                if self.a.name_of(at) == name and n <= 4 and (name.endswith("`local static guard'") or re.fullmatch(r"\$S\d+", name)):
                     # A static of a function is taken as set up: it is from the second call on.
                     self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)

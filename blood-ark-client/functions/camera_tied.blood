@@ -1,0 +1,83 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APlayerController::CalcCamera" => {
+            let this = APlayerController { pawn: f.thing(["this.Pawn"]), control_rotation_pitch: f.f32(["this.ControlRotation.Pitch"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), control_rotation_roll: f.f32(["this.ControlRotation.Roll"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FMinimalViewInfo { location_x: f.f32(["arg1.Location.X"]), location_y: f.f32(["arg1.Location.Y"]), location_z: f.f32(["arg1.Location.Z"]), rotation_pitch: f.f32(["arg1.Rotation.Pitch"]), rotation_yaw: f.f32(["arg1.Rotation.Yaw"]), rotation_roll: f.f32(["arg1.Rotation.Roll"]) }
+            let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]), default_actor_location_x: f.f32(["this.Pawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.Pawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.Pawn.DefaultActorLocation.Z"]) }
+            let this_pawn_root_component = USceneComponent { component_to_world_translation_m128_f32_0: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.m128_f32.0"]), component_to_world_translation_m128_f32_1: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.m128_f32.1"]), component_to_world_translation_m128_f32_2: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.m128_f32.2"]) }
+            let this_spectator_pawn = ASpectatorPawn { root_component: f.thing(["this.SpectatorPawn.RootComponent"]), default_actor_location_x: f.f32(["this.SpectatorPawn.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.SpectatorPawn.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.SpectatorPawn.DefaultActorLocation.Z"]) }
+            let this_spectator_pawn_root_component = USceneComponent { component_to_world_translation_m128_f32_0: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Translation.m128_f32.0"]), component_to_world_translation_m128_f32_1: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Translation.m128_f32.1"]), component_to_world_translation_m128_f32_2: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Translation.m128_f32.2"]) }
+            APlayerController.calc_camera(this, arg0, mut arg1, this_pawn, this_pawn_root_component, this_spectator_pawn, this_spectator_pawn_root_component, mut f.heard)
+            f.put(["arg1.Location.X"], f.heard.f32(arg1.location_x))
+            f.put(["arg1.Location.Y"], f.heard.f32(arg1.location_y))
+            f.put(["arg1.Location.Z"], f.heard.f32(arg1.location_z))
+            f.put(["arg1.Rotation.Pitch"], f.heard.f32(arg1.rotation_pitch))
+            f.put(["arg1.Rotation.Yaw"], f.heard.f32(arg1.rotation_yaw))
+            f.put(["arg1.Rotation.Roll"], f.heard.f32(arg1.rotation_roll))
+            f.give("-")
+        }
+        "APrimalCharacter::GetBuffForPostEffect" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Buffs") {
+                row1.push(f.thing(["this.Buffs.$i"]))
+            }
+            let this = APrimalCharacter { buffs: row1, buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at.push(APrimalBuff { b_dino_ignore_buff_postprocess_effect_when_ridden: f.bool(["this.Buffs.$i*.bDinoIgnoreBuffPostprocessEffectWhenRidden"]), buff_post_process_effect: f.thing(["this.Buffs.$i*.BuffPostProcessEffect"]) })
+            }
+            let given = APrimalCharacter.get_buff_for_post_effect(this, arg0, this_buffs_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FMinimalViewInfo::Equals" => {
+            let this = FMinimalViewInfo { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), fov: f.f32(["this.FOV"]), ortho_width: f.f32(["this.OrthoWidth"]), aspect_ratio: f.f32(["this.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["this.bConstrainAspectRatio"]), projection_mode: f.number(["this.ProjectionMode"]).to_u8() }
+            let arg0 = FMinimalViewInfo { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), rotation_pitch: f.f32(["arg0.Rotation.Pitch"]), rotation_yaw: f.f32(["arg0.Rotation.Yaw"]), rotation_roll: f.f32(["arg0.Rotation.Roll"]), fov: f.f32(["arg0.FOV"]), ortho_width: f.f32(["arg0.OrthoWidth"]), aspect_ratio: f.f32(["arg0.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["arg0.bConstrainAspectRatio"]), projection_mode: f.number(["arg0.ProjectionMode"]).to_u8() }
+            let given = FMinimalViewInfo.equals(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSceneView::WorldToPixel" => {
+            let this = FSceneView { view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32(), view_projection_matrix_m_0: f.f32(["this.ViewProjectionMatrix.M.0"]), view_projection_matrix_m_1: f.f32(["this.ViewProjectionMatrix.M.1"]), view_projection_matrix_m_3: f.f32(["this.ViewProjectionMatrix.M.3"]), view_projection_matrix_m_4: f.f32(["this.ViewProjectionMatrix.M.4"]), view_projection_matrix_m_5: f.f32(["this.ViewProjectionMatrix.M.5"]), view_projection_matrix_m_7: f.f32(["this.ViewProjectionMatrix.M.7"]), view_projection_matrix_m_8: f.f32(["this.ViewProjectionMatrix.M.8"]), view_projection_matrix_m_9: f.f32(["this.ViewProjectionMatrix.M.9"]), view_projection_matrix_m_11: f.f32(["this.ViewProjectionMatrix.M.11"]), view_projection_matrix_m_12: f.f32(["this.ViewProjectionMatrix.M.12"]), view_projection_matrix_m_13: f.f32(["this.ViewProjectionMatrix.M.13"]), view_projection_matrix_m_15: f.f32(["this.ViewProjectionMatrix.M.15"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            let program = ArkProgram {}
+            let given = FSceneView.world_to_pixel(this, arg0, mut arg1, program)
+            f.put(["arg1.X"], f.heard.f32(arg1.x))
+            f.put(["arg1.Y"], f.heard.f32(arg1.y))
+            f.give(if given { "T" } else { "F" })
+        }
+        "FViewMatrices::GetInvViewProjMatrix" => {
+            let this = FViewMatrices { proj_matrix_m_0: f.f32(["this.ProjMatrix.M.0"]), proj_matrix_m_1: f.f32(["this.ProjMatrix.M.1"]), proj_matrix_m_2: f.f32(["this.ProjMatrix.M.2"]), proj_matrix_m_3: f.f32(["this.ProjMatrix.M.3"]), proj_matrix_m_4: f.f32(["this.ProjMatrix.M.4"]), proj_matrix_m_5: f.f32(["this.ProjMatrix.M.5"]), proj_matrix_m_6: f.f32(["this.ProjMatrix.M.6"]), proj_matrix_m_7: f.f32(["this.ProjMatrix.M.7"]), proj_matrix_m_8: f.f32(["this.ProjMatrix.M.8"]), proj_matrix_m_9: f.f32(["this.ProjMatrix.M.9"]), proj_matrix_m_10: f.f32(["this.ProjMatrix.M.10"]), proj_matrix_m_11: f.f32(["this.ProjMatrix.M.11"]), proj_matrix_m_12: f.f32(["this.ProjMatrix.M.12"]), proj_matrix_m_13: f.f32(["this.ProjMatrix.M.13"]), proj_matrix_m_14: f.f32(["this.ProjMatrix.M.14"]), proj_matrix_m_15: f.f32(["this.ProjMatrix.M.15"]), view_matrix_m_0: f.f32(["this.ViewMatrix.M.0"]), view_matrix_m_1: f.f32(["this.ViewMatrix.M.1"]), view_matrix_m_2: f.f32(["this.ViewMatrix.M.2"]), view_matrix_m_3: f.f32(["this.ViewMatrix.M.3"]), view_matrix_m_4: f.f32(["this.ViewMatrix.M.4"]), view_matrix_m_5: f.f32(["this.ViewMatrix.M.5"]), view_matrix_m_6: f.f32(["this.ViewMatrix.M.6"]), view_matrix_m_7: f.f32(["this.ViewMatrix.M.7"]), view_matrix_m_8: f.f32(["this.ViewMatrix.M.8"]), view_matrix_m_9: f.f32(["this.ViewMatrix.M.9"]), view_matrix_m_10: f.f32(["this.ViewMatrix.M.10"]), view_matrix_m_11: f.f32(["this.ViewMatrix.M.11"]), view_matrix_m_12: f.f32(["this.ViewMatrix.M.12"]), view_matrix_m_13: f.f32(["this.ViewMatrix.M.13"]), view_matrix_m_14: f.f32(["this.ViewMatrix.M.14"]), view_matrix_m_15: f.f32(["this.ViewMatrix.M.15"]) }
+            let given = FViewMatrices.get_inv_view_proj_matrix(this, mut f.heard)
+            f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
+        }
+        "UCameraModifier::ModifyCamera" => {
+            let this = UCameraModifier { b_disabled: f.bool(["this.bDisabled"]), b_pending_disable: f.bool(["this.bPendingDisable"]), alpha: f.f32(["this.Alpha"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FMinimalViewInfo {  }
+            let arg3 = f.bool(["arg3"])
+            let given = UCameraModifier.modify_camera(mut this, arg0, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.bDisabled"], if this.b_disabled { "T" } else { "F" })
+            f.put(["this.bPendingDisable"], if this.b_pending_disable { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCameraShake::GetLocOscillationMagnitude" => {
+            let this = UCameraShake { loc_oscillation_x_amplitude: f.f32(["this.LocOscillation.X.Amplitude"]), loc_oscillation_y_amplitude: f.f32(["this.LocOscillation.Y.Amplitude"]), loc_oscillation_z_amplitude: f.f32(["this.LocOscillation.Z.Amplitude"]) }
+            let given = UCameraShake.get_loc_oscillation_magnitude(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCameraShake::GetRotOscillationMagnitude" => {
+            let this = UCameraShake { rot_oscillation_pitch_amplitude: f.f32(["this.RotOscillation.Pitch.Amplitude"]), rot_oscillation_yaw_amplitude: f.f32(["this.RotOscillation.Yaw.Amplitude"]), rot_oscillation_roll_amplitude: f.f32(["this.RotOscillation.Roll.Amplitude"]) }
+            let given = UCameraShake.get_rot_oscillation_magnitude(this)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

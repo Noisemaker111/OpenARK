@@ -284,6 +284,20 @@ def nothing(kind):
     return "[]" if kind[0] == "V" else "false" if kind == "bool" else "0.0" if kind[0] == "f" else "0"
 
 
+def a_place(n, seen=()):
+    """Whether this is a place in memory: one that was handed over, one of the program's own, or none."""
+    if n in seen:
+        return True
+    if n.op == "ite":
+        return a_place(n.a[1], seen) and a_place(n.a[2], seen)
+    if n.op in ("leaf", "elem"):
+        return n.a[-1].kind in ("obj", "data") or n.w == 64
+    if n.op == "var":
+        loop = n.a[0]
+        return n.w == 64 and all(a_place(x, (*seen, n)) for x in (loop.first.get(n), loop.next.get(n)) if x is not None)
+    return n.op in ("ptr", "class") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
+
+
 def simple(leaf):
     return leaf.paths == ("",)
 
@@ -391,6 +405,8 @@ class Function:
         for (base, leaf), v in writes.items():
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
+            if leaf.kind in ("obj", "data") and not a_place(v):
+                raise NotPlain("makes a place out of numbers")
         finals = list(writes.values()) + ([m.gives] if m.gives is not None else [])
         uses, order, level, live = Counter(), [], {}, {}
 
@@ -459,6 +475,13 @@ class Function:
                 lines.append(f"let {was} = {self.place(base, leaf)}")
                 self.old[base, leaf] = was
         self.lets = 0
+        # A long chain of conditions is told in steps: Blood reads no line of any depth.
+        deep, steps = {}, set()
+        for n in order:
+            deep[n] = 1 + max((deep.get(x, 0) for x in n.a if hasattr(x, "op")), default=0)
+            if n.w == 1 and deep[n] > 24 and n.op in ("both", "either", "ite"):
+                steps.add(n)
+                deep[n] = 1
 
         def view(n):
             return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
@@ -484,7 +507,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and uses[n] > 1 and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "named", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "named", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -776,6 +799,17 @@ class Made:
         """How the comparer's frame becomes the arguments, and what the function leaves becomes the frame again."""
         m, lines = fn.m, []
         self.rows = 0
+        # A union's other faces change with the one that is written, and take all of it that lies under them.
+        turned_too = defaultdict(list)
+        for base, name, _, changed in fn.params:
+            if not changed or base not in m.kinds:
+                continue
+            written = [x for b, x in m.writes if b == base]
+            for face in self.places.faces.get(m.kinds[base], ()):
+                if any(x.at < face.at + face.width and face.at < x.at + x.width for x in written):
+                    turned_too[base].append((face, self.under(m.kinds[base], face)))
+                    for x in turned_too[base][-1][1]:
+                        fn.touched[base][x] = True
         for base, name, kind, changed in fn.params:
             if base == "program":
                 lines.append("let program = ArkProgram {}")
@@ -808,8 +842,28 @@ class Made:
                 if b == base:
                     value = name if simple(leaf) else f"{name}.{self.field(m.kinds[base], leaf)}"
                     lines.append(self.put(where, leaf, value))
+            for face, _ in turned_too[base]:
+                lines.append(self.put(where, face, self.seen(m.kinds[base], face, name)))
         lines.append('f.give("-")' if fn.gives is None else f"f.give({self.show(fn)})")
         return lines
+
+    def under(self, kind, face):
+        """The numbers of a union's first face that lie under one of another."""
+        found = [x for x in self.places.of(kind) if x.width and x.at < face.at + face.width and face.at < x.at + x.width]
+        if face.kind == "clash" or any(x.kind == "clash" for x in found) or sum(x.width for x in found) < face.width:
+            raise NotPlain(f"{kind}{face.paths[0]} is another face of it")
+        return found
+
+    def seen(self, kind, face, holder):
+        """What another face of a union says, from the first one's numbers in `holder`."""
+        from native_meaning import cat, ext, node
+        under = self.under(kind, face)
+        at = under[0].at
+        whole = cat(*(node("leaf", x.width, holder, x) for x in under))
+
+        class Held:
+            place = staticmethod(lambda base, leaf: f"{base}.{self.field(kind, leaf)}")
+        return Writer(Held).as_kind(ext(whole, face.at - at, face.width), face)
 
     def row(self, fn, name, kind, base, count, where, lines):
         lines.append(f"let {name}: {kind} = []")
@@ -872,10 +926,14 @@ class Made:
         leaves = {p: x for x in self.places.of(fn.m.result) for p in x.paths}
         t = re.sub(r"\bconst ", "", t).strip()
         if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", t):
-            return "[" + ",".join(self.spelled(array[1], f"{path}.{i}", fn) for i in range(int(array[2][1:-1]))) + "]"
-        if path in leaves:
-            leaf = leaves[path]
-            value = "given" if simple(leaf) else "given." + self.field(fn.m.result, leaf)
+            many = 1
+            for n in re.findall(r"\d+", array[2]):
+                many *= int(n)
+            return "[" + ",".join(self.spelled(array[1], f"{path}.{i}", fn) for i in range(many)) + "]"
+        faces = {p: x for x in self.places.faces[fn.m.result] for p in x.paths}
+        if path in leaves or path in faces:
+            leaf = leaves.get(path) or faces[path]
+            value = self.seen(fn.m.result, leaf, "given") if path in faces else "given" if simple(leaf) else "given." + self.field(fn.m.result, leaf)
             text = self.put("", leaf, value).split("], ", 1)[1][:-1]
             return text[1:-1] if text.startswith('"') else "${" + text + "}"
         if path + "#num" in leaves:

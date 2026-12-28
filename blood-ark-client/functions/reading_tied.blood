@@ -28,6 +28,11 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FEngineVersion.is_compatible_with(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "FOutputDevice::VerbosityToString" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FOutputDevice.verbosity_to_string(arg0)
+            f.give(f.heard.thing(given))
+        }
         "FPackageName::DLCToAppID" => {
             let arg0 = f.number(["arg0"])
             let given = FPackageName.dlc_to_app_id(arg0)
@@ -390,6 +395,13 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
@@ -399,13 +411,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_class, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
             let arg0 = f.thing(["arg0"])

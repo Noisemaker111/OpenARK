@@ -1,0 +1,333 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe APlayerController::CalcCamera
+/// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APlayerController.calc_camera(this: APlayerController, arg0: f32, mut arg1: FMinimalViewInfo, this_pawn: APawn, this_pawn_root_component: USceneComponent, this_spectator_pawn: ASpectatorPawn, this_spectator_pawn_root_component: USceneComponent, mut heard: Heard) {
+    let v1 = this.pawn == 0u64
+    let v2 = (if v1 { this.spectator_pawn } else { this.pawn }) == 0u64
+    let v3 = (if v1 { this_spectator_pawn.root_component } else { this_pawn.root_component }) == 0u64
+    heard.call(">APlayerController::GetFocalLocation(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
+    heard.call(">AController::GetControlRotation(${heard.thing(ark_place(1, 0))},${"@stack65560;"})")
+    arg1.rotation_pitch = this.control_rotation_pitch
+    arg1.rotation_yaw = this.control_rotation_yaw
+    arg1.rotation_roll = this.control_rotation_roll
+    if v2 {
+        arg1.location_x = this.spawn_location_x
+        arg1.location_y = this.spawn_location_y
+        arg1.location_z = this.spawn_location_z
+    } else {
+        if v3 {
+            if v1 {
+                arg1.location_x = this_spectator_pawn.default_actor_location_x
+                arg1.location_y = this_spectator_pawn.default_actor_location_y
+                arg1.location_z = this_spectator_pawn.default_actor_location_z
+            } else {
+                arg1.location_x = this_pawn.default_actor_location_x
+                arg1.location_y = this_pawn.default_actor_location_y
+                arg1.location_z = this_pawn.default_actor_location_z
+            }
+        } else {
+            if v1 {
+                arg1.location_x = this_spectator_pawn_root_component.component_to_world_translation_m128_f32_0
+                arg1.location_y = this_spectator_pawn_root_component.component_to_world_translation_m128_f32_1
+                arg1.location_z = this_spectator_pawn_root_component.component_to_world_translation_m128_f32_2
+            } else {
+                arg1.location_x = this_pawn_root_component.component_to_world_translation_m128_f32_0
+                arg1.location_y = this_pawn_root_component.component_to_world_translation_m128_f32_1
+                arg1.location_z = this_pawn_root_component.component_to_world_translation_m128_f32_2
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::GetBuffForPostEffect
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.get_buff_for_post_effect(this: APrimalCharacter, arg0: u64, this_buffs_each_at: Vec<APrimalBuff>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    heard.call(">AActor::IsShooterCharacter(${heard.thing(ark_place(1, 0))})")
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.buffs_count
+        way1 = if !v1 { 1u8 } else if v1 && (((this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).buff_post_process_effect == arg0) && !(this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_dino_ignore_buff_postprocess_effect_when_ridden) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v2 = way1 == 1u8
+    if v2 {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(ark_place(1, 0))})")
+    }
+    (if v2 { 0u64 } else { (this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) })
+}
+
+/// @derived ShooterGame.exe FMinimalViewInfo::Equals
+pub fn FMinimalViewInfo.equals(this: FMinimalViewInfo, arg0: FMinimalViewInfo) -> bool {
+    (((arg0.location_x == this.location_x) || (std.f32.is_nan(arg0.location_x) || std.f32.is_nan(this.location_x))) && (((arg0.location_y == this.location_y) || (std.f32.is_nan(arg0.location_y) || std.f32.is_nan(this.location_y))) && (((arg0.location_z == this.location_z) || (std.f32.is_nan(arg0.location_z) || std.f32.is_nan(this.location_z))) && (((arg0.rotation_pitch == this.rotation_pitch) || (std.f32.is_nan(arg0.rotation_pitch) || std.f32.is_nan(this.rotation_pitch))) && (((arg0.rotation_yaw == this.rotation_yaw) || (std.f32.is_nan(arg0.rotation_yaw) || std.f32.is_nan(this.rotation_yaw))) && (((arg0.rotation_roll == this.rotation_roll) || (std.f32.is_nan(arg0.rotation_roll) || std.f32.is_nan(this.rotation_roll))) && (((arg0.fov == this.fov) || (std.f32.is_nan(arg0.fov) || std.f32.is_nan(this.fov))) && (((arg0.ortho_width == this.ortho_width) || (std.f32.is_nan(arg0.ortho_width) || std.f32.is_nan(this.ortho_width))) && (((arg0.aspect_ratio == this.aspect_ratio) || (std.f32.is_nan(arg0.aspect_ratio) || std.f32.is_nan(this.aspect_ratio))) && (!(arg0.b_constrain_aspect_ratio != this.b_constrain_aspect_ratio) && (this.projection_mode == arg0.projection_mode)))))))))))
+}
+
+/// @derived ShooterGame.exe FSceneView::WorldToPixel
+pub fn FSceneView.world_to_pixel(this: FSceneView, arg0: FVector, mut arg1: FVector2D, program: ArkProgram) -> bool {
+    let v1 = ((1.0f32 * this.view_projection_matrix_m_15) + (arg0.z * this.view_projection_matrix_m_11)) + ((arg0.y * this.view_projection_matrix_m_7) + (arg0.x * this.view_projection_matrix_m_3))
+    let v2 = 0.0f32 < v1
+    let v3 = 1.0f32 / v1
+    let v4 = ((1.0f32 * this.view_projection_matrix_m_13) + (arg0.z * this.view_projection_matrix_m_9)) + ((arg0.y * this.view_projection_matrix_m_5) + (arg0.x * this.view_projection_matrix_m_1))
+    if v2 {
+        arg1.x = ((((((((1.0f32 * this.view_projection_matrix_m_12) + (arg0.z * this.view_projection_matrix_m_8)) + ((arg0.y * this.view_projection_matrix_m_4) + (arg0.x * this.view_projection_matrix_m_0))) * 0.5f32) * v3) + 0.5f32) * this.view_rect_max_x.wrapping_sub(this.view_rect_min_x).to_f32()) + this.view_rect_min_x.to_f32())
+        arg1.y = (((0.5f32 - (((if (0.0f32 < program.g_projection_sign_y) { v4 } else { (1.0f32 - v4) }) * 0.5f32) * v3)) * this.view_rect_max_y.wrapping_sub(this.view_rect_min_y).to_f32()) + this.view_rect_min_y.to_f32())
+    }
+    v2
+}
+
+/// @derived ShooterGame.exe FViewMatrices::GetInvViewProjMatrix
+pub fn FViewMatrices.get_inv_view_proj_matrix(this: FViewMatrices, mut heard: Heard) -> FMatrix {
+    let v1 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_0) & 0x7fffffffu32)
+    let v2 = (this.proj_matrix_m_10 * this.proj_matrix_m_15) - (this.proj_matrix_m_11 * this.proj_matrix_m_14)
+    let v3 = this.proj_matrix_m_5 * v2
+    let v4 = (this.proj_matrix_m_6 * this.proj_matrix_m_15) - (this.proj_matrix_m_7 * this.proj_matrix_m_14)
+    let v5 = (this.proj_matrix_m_6 * this.proj_matrix_m_11) - (this.proj_matrix_m_7 * this.proj_matrix_m_10)
+    let v6 = (this.proj_matrix_m_2 * this.proj_matrix_m_15) - (this.proj_matrix_m_3 * this.proj_matrix_m_14)
+    let v7 = (this.proj_matrix_m_2 * this.proj_matrix_m_11) - (this.proj_matrix_m_3 * this.proj_matrix_m_10)
+    let v8 = (this.proj_matrix_m_2 * this.proj_matrix_m_7) - (this.proj_matrix_m_3 * this.proj_matrix_m_6)
+    let v9 = v8 * this.proj_matrix_m_13
+    let v10 = v8 * this.proj_matrix_m_9
+    let v11 = (((((v3 - (this.proj_matrix_m_9 * v4)) + (this.proj_matrix_m_13 * v5)) * this.proj_matrix_m_0) - ((((this.proj_matrix_m_1 * v2) - (v6 * this.proj_matrix_m_9)) + (v7 * this.proj_matrix_m_13)) * this.proj_matrix_m_4)) + ((((this.proj_matrix_m_1 * v4) - (v6 * this.proj_matrix_m_5)) + v9) * this.proj_matrix_m_8)) - ((((this.proj_matrix_m_1 * v5) - (v7 * this.proj_matrix_m_5)) + v10) * this.proj_matrix_m_12)
+    let v12 = (v11 == 0.0f32) || std.f32.is_nan(v11)
+    let v13 = (this.proj_matrix_m_15 * this.proj_matrix_m_2) - (this.proj_matrix_m_14 * this.proj_matrix_m_3)
+    let v14 = (this.proj_matrix_m_11 * this.proj_matrix_m_2) - (this.proj_matrix_m_10 * this.proj_matrix_m_3)
+    let v15 = ((v2 * this.proj_matrix_m_1) - (v13 * this.proj_matrix_m_9)) + (v14 * this.proj_matrix_m_13)
+    let v16 = (this.proj_matrix_m_15 * this.proj_matrix_m_6) - (this.proj_matrix_m_14 * this.proj_matrix_m_7)
+    let v17 = (this.proj_matrix_m_11 * this.proj_matrix_m_6) - (this.proj_matrix_m_10 * this.proj_matrix_m_7)
+    let v18 = (v3 - (this.proj_matrix_m_9 * v16)) + (this.proj_matrix_m_13 * v17)
+    let v19 = ((this.proj_matrix_m_1 * v16) - (this.proj_matrix_m_5 * v13)) + v9
+    let v20 = ((this.proj_matrix_m_1 * v17) - (this.proj_matrix_m_5 * v14)) + v10
+    let v21 = 1.0f32 / ((((v18 * this.proj_matrix_m_0) - (v15 * this.proj_matrix_m_4)) + (v19 * this.proj_matrix_m_8)) - (v20 * this.proj_matrix_m_12))
+    let v22 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v15 * v21)) ^ 0x80000000u32) }
+    let v23 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_1) & 0x7fffffffu32)
+    let v24 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_2) & 0x7fffffffu32)
+    let v25 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_4) & 0x7fffffffu32)
+    let v26 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_5) & 0x7fffffffu32)
+    let v27 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_6) & 0x7fffffffu32)
+    let v28 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_8) & 0x7fffffffu32)
+    let v29 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_9) & 0x7fffffffu32)
+    let v30 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.proj_matrix_m_10) & 0x7fffffffu32)
+    let v31 = if v1 { v22 } else { (if v23 { v22 } else { (if v24 { v22 } else { (if v25 { v22 } else { (if v26 { v22 } else { (if v27 { v22 } else { (if v28 { v22 } else { (if v29 { v22 } else { (if v30 { v22 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v32 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_0) & 0x7fffffffu32)
+    let v33 = (this.view_matrix_m_10 * this.view_matrix_m_15) - (this.view_matrix_m_11 * this.view_matrix_m_14)
+    let v34 = this.view_matrix_m_5 * v33
+    let v35 = (this.view_matrix_m_6 * this.view_matrix_m_15) - (this.view_matrix_m_7 * this.view_matrix_m_14)
+    let v36 = (this.view_matrix_m_6 * this.view_matrix_m_11) - (this.view_matrix_m_7 * this.view_matrix_m_10)
+    let v37 = (this.view_matrix_m_2 * this.view_matrix_m_15) - (this.view_matrix_m_3 * this.view_matrix_m_14)
+    let v38 = (this.view_matrix_m_2 * this.view_matrix_m_11) - (this.view_matrix_m_3 * this.view_matrix_m_10)
+    let v39 = (this.view_matrix_m_2 * this.view_matrix_m_7) - (this.view_matrix_m_3 * this.view_matrix_m_6)
+    let v40 = v39 * this.view_matrix_m_13
+    let v41 = v39 * this.view_matrix_m_9
+    let v42 = (((((v34 - (this.view_matrix_m_9 * v35)) + (this.view_matrix_m_13 * v36)) * this.view_matrix_m_0) - ((((this.view_matrix_m_1 * v33) - (v37 * this.view_matrix_m_9)) + (v38 * this.view_matrix_m_13)) * this.view_matrix_m_4)) + ((((this.view_matrix_m_1 * v35) - (v37 * this.view_matrix_m_5)) + v40) * this.view_matrix_m_8)) - ((((this.view_matrix_m_1 * v36) - (v38 * this.view_matrix_m_5)) + v41) * this.view_matrix_m_12)
+    let v43 = (v42 == 0.0f32) || std.f32.is_nan(v42)
+    let v44 = (this.view_matrix_m_15 * this.view_matrix_m_6) - (this.view_matrix_m_14 * this.view_matrix_m_7)
+    let v45 = (this.view_matrix_m_11 * this.view_matrix_m_6) - (this.view_matrix_m_10 * this.view_matrix_m_7)
+    let v46 = (v34 - (this.view_matrix_m_9 * v44)) + (this.view_matrix_m_13 * v45)
+    let v47 = (this.view_matrix_m_15 * this.view_matrix_m_2) - (this.view_matrix_m_14 * this.view_matrix_m_3)
+    let v48 = (this.view_matrix_m_11 * this.view_matrix_m_2) - (this.view_matrix_m_10 * this.view_matrix_m_3)
+    let v49 = ((v33 * this.view_matrix_m_1) - (v47 * this.view_matrix_m_9)) + (v48 * this.view_matrix_m_13)
+    let v50 = ((this.view_matrix_m_1 * v44) - (this.view_matrix_m_5 * v47)) + v40
+    let v51 = ((this.view_matrix_m_1 * v45) - (this.view_matrix_m_5 * v48)) + v41
+    let v52 = 1.0f32 / ((((v46 * this.view_matrix_m_0) - (v49 * this.view_matrix_m_4)) + (v50 * this.view_matrix_m_8)) - (v51 * this.view_matrix_m_12))
+    let v53 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v33 * this.view_matrix_m_4) - (this.view_matrix_m_8 * v44)) + (this.view_matrix_m_12 * v45)) * v52)) ^ 0x80000000u32) }
+    let v54 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_1) & 0x7fffffffu32)
+    let v55 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_2) & 0x7fffffffu32)
+    let v56 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_4) & 0x7fffffffu32)
+    let v57 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_5) & 0x7fffffffu32)
+    let v58 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_6) & 0x7fffffffu32)
+    let v59 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_8) & 0x7fffffffu32)
+    let v60 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_9) & 0x7fffffffu32)
+    let v61 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(this.view_matrix_m_10) & 0x7fffffffu32)
+    let v62 = if v32 { v53 } else { (if v54 { v53 } else { (if v55 { v53 } else { (if v56 { v53 } else { (if v57 { v53 } else { (if v58 { v53 } else { (if v59 { v53 } else { (if v60 { v53 } else { (if v61 { v53 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v63 = if v12 { 1.0f32 } else { (v18 * v21) }
+    let v64 = if v1 { v63 } else { (if v23 { v63 } else { (if v24 { v63 } else { (if v25 { v63 } else { (if v26 { v63 } else { (if v27 { v63 } else { (if v28 { v63 } else { (if v29 { v63 } else { (if v30 { v63 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v65 = if v43 { 1.0f32 } else { (v46 * v52) }
+    let v66 = if v32 { v65 } else { (if v54 { v65 } else { (if v55 { v65 } else { (if v56 { v65 } else { (if v57 { v65 } else { (if v58 { v65 } else { (if v59 { v65 } else { (if v60 { v65 } else { (if v61 { v65 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v67 = if v12 { 0.0f32 } else { (v19 * v21) }
+    let v68 = if v1 { v67 } else { (if v23 { v67 } else { (if v24 { v67 } else { (if v25 { v67 } else { (if v26 { v67 } else { (if v27 { v67 } else { (if v28 { v67 } else { (if v29 { v67 } else { (if v30 { v67 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v69 = (this.view_matrix_m_15 * this.view_matrix_m_9) - (this.view_matrix_m_11 * this.view_matrix_m_13)
+    let v70 = (this.view_matrix_m_5 * this.view_matrix_m_15) - (this.view_matrix_m_13 * this.view_matrix_m_7)
+    let v71 = (this.view_matrix_m_5 * this.view_matrix_m_11) - (this.view_matrix_m_9 * this.view_matrix_m_7)
+    let v72 = if v43 { 0.0f32 } else { ((((v69 * this.view_matrix_m_4) - (v70 * this.view_matrix_m_8)) + (v71 * this.view_matrix_m_12)) * v52) }
+    let v73 = if v32 { v72 } else { (if v54 { v72 } else { (if v55 { v72 } else { (if v56 { v72 } else { (if v57 { v72 } else { (if v58 { v72 } else { (if v59 { v72 } else { (if v60 { v72 } else { (if v61 { v72 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v74 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v20 * v21)) ^ 0x80000000u32) }
+    let v75 = if v1 { v74 } else { (if v23 { v74 } else { (if v24 { v74 } else { (if v25 { v74 } else { (if v26 { v74 } else { (if v27 { v74 } else { (if v28 { v74 } else { (if v29 { v74 } else { (if v30 { v74 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v76 = (this.view_matrix_m_14 * this.view_matrix_m_9) - (this.view_matrix_m_10 * this.view_matrix_m_13)
+    let v77 = (this.view_matrix_m_5 * this.view_matrix_m_14) - (this.view_matrix_m_13 * this.view_matrix_m_6)
+    let v78 = (this.view_matrix_m_5 * this.view_matrix_m_10) - (this.view_matrix_m_9 * this.view_matrix_m_6)
+    let v79 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v76 * this.view_matrix_m_4) - (v77 * this.view_matrix_m_8)) + (v78 * this.view_matrix_m_12)) * v52)) ^ 0x80000000u32) }
+    let v80 = if v32 { v79 } else { (if v54 { v79 } else { (if v55 { v79 } else { (if v56 { v79 } else { (if v57 { v79 } else { (if v58 { v79 } else { (if v59 { v79 } else { (if v60 { v79 } else { (if v61 { v79 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v81 = if v43 { 1.0f32 } else { ((((v33 * this.view_matrix_m_0) - (this.view_matrix_m_8 * v47)) + (this.view_matrix_m_12 * v48)) * v52) }
+    let v82 = if v32 { v81 } else { (if v54 { v81 } else { (if v55 { v81 } else { (if v56 { v81 } else { (if v57 { v81 } else { (if v58 { v81 } else { (if v59 { v81 } else { (if v60 { v81 } else { (if v61 { v81 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v83 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v49 * v52)) ^ 0x80000000u32) }
+    let v84 = if v32 { v83 } else { (if v54 { v83 } else { (if v55 { v83 } else { (if v56 { v83 } else { (if v57 { v83 } else { (if v58 { v83 } else { (if v59 { v83 } else { (if v60 { v83 } else { (if v61 { v83 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v85 = (this.view_matrix_m_15 * this.view_matrix_m_1) - (this.view_matrix_m_3 * this.view_matrix_m_13)
+    let v86 = (this.view_matrix_m_11 * this.view_matrix_m_1) - (this.view_matrix_m_3 * this.view_matrix_m_9)
+    let v87 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.view_matrix_m_0 * v69) - (v85 * this.view_matrix_m_8)) + (v86 * this.view_matrix_m_12)) * v52)) ^ 0x80000000u32) }
+    let v88 = if v32 { v87 } else { (if v54 { v87 } else { (if v55 { v87 } else { (if v56 { v87 } else { (if v57 { v87 } else { (if v58 { v87 } else { (if v59 { v87 } else { (if v60 { v87 } else { (if v61 { v87 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v89 = (this.view_matrix_m_14 * this.view_matrix_m_1) - (this.view_matrix_m_2 * this.view_matrix_m_13)
+    let v90 = (this.view_matrix_m_10 * this.view_matrix_m_1) - (this.view_matrix_m_2 * this.view_matrix_m_9)
+    let v91 = if v43 { 0.0f32 } else { ((((this.view_matrix_m_0 * v76) - (v89 * this.view_matrix_m_8)) + (v90 * this.view_matrix_m_12)) * v52) }
+    let v92 = if v32 { v91 } else { (if v54 { v91 } else { (if v55 { v91 } else { (if v56 { v91 } else { (if v57 { v91 } else { (if v58 { v91 } else { (if v59 { v91 } else { (if v60 { v91 } else { (if v61 { v91 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v93 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.view_matrix_m_0 * v44) - (this.view_matrix_m_4 * v47)) + (this.view_matrix_m_12 * v39)) * v52)) ^ 0x80000000u32) }
+    let v94 = if v32 { v93 } else { (if v54 { v93 } else { (if v55 { v93 } else { (if v56 { v93 } else { (if v57 { v93 } else { (if v58 { v93 } else { (if v59 { v93 } else { (if v60 { v93 } else { (if v61 { v93 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v95 = if v43 { 0.0f32 } else { (v50 * v52) }
+    let v96 = if v32 { v95 } else { (if v54 { v95 } else { (if v55 { v95 } else { (if v56 { v95 } else { (if v57 { v95 } else { (if v58 { v95 } else { (if v59 { v95 } else { (if v60 { v95 } else { (if v61 { v95 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v97 = (this.view_matrix_m_1 * this.view_matrix_m_7) - (this.view_matrix_m_5 * this.view_matrix_m_3)
+    let v98 = if v43 { 1.0f32 } else { ((((this.view_matrix_m_0 * v70) - (v85 * this.view_matrix_m_4)) + (v97 * this.view_matrix_m_12)) * v52) }
+    let v99 = if v32 { v98 } else { (if v54 { v98 } else { (if v55 { v98 } else { (if v56 { v98 } else { (if v57 { v98 } else { (if v58 { v98 } else { (if v59 { v98 } else { (if v60 { v98 } else { (if v61 { v98 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v100 = (this.view_matrix_m_1 * this.view_matrix_m_6) - (this.view_matrix_m_5 * this.view_matrix_m_2)
+    let v101 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.view_matrix_m_0 * v77) - (v89 * this.view_matrix_m_4)) + (v100 * this.view_matrix_m_12)) * v52)) ^ 0x80000000u32) }
+    let v102 = if v32 { v101 } else { (if v54 { v101 } else { (if v55 { v101 } else { (if v56 { v101 } else { (if v57 { v101 } else { (if v58 { v101 } else { (if v59 { v101 } else { (if v60 { v101 } else { (if v61 { v101 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v103 = if v43 { 0.0f32 } else { ((((this.view_matrix_m_0 * v45) - (this.view_matrix_m_4 * v48)) + (this.view_matrix_m_8 * v39)) * v52) }
+    let v104 = if v32 { v103 } else { (if v54 { v103 } else { (if v55 { v103 } else { (if v56 { v103 } else { (if v57 { v103 } else { (if v58 { v103 } else { (if v59 { v103 } else { (if v60 { v103 } else { (if v61 { v103 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v105 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits((v51 * v52)) ^ 0x80000000u32) }
+    let v106 = if v32 { v105 } else { (if v54 { v105 } else { (if v55 { v105 } else { (if v56 { v105 } else { (if v57 { v105 } else { (if v58 { v105 } else { (if v59 { v105 } else { (if v60 { v105 } else { (if v61 { v105 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v107 = if v43 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.view_matrix_m_0 * v71) - (v86 * this.view_matrix_m_4)) + (v97 * this.view_matrix_m_8)) * v52)) ^ 0x80000000u32) }
+    let v108 = if v32 { v107 } else { (if v54 { v107 } else { (if v55 { v107 } else { (if v56 { v107 } else { (if v57 { v107 } else { (if v58 { v107 } else { (if v59 { v107 } else { (if v60 { v107 } else { (if v61 { v107 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v109 = if v43 { 1.0f32 } else { ((((this.view_matrix_m_0 * v78) - (v90 * this.view_matrix_m_4)) + (v100 * this.view_matrix_m_8)) * v52) }
+    let v110 = if v32 { v109 } else { (if v54 { v109 } else { (if v55 { v109 } else { (if v56 { v109 } else { (if v57 { v109 } else { (if v58 { v109 } else { (if v59 { v109 } else { (if v60 { v109 } else { (if v61 { v109 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v111 = if v12 { 1.0f32 } else { ((((v2 * this.proj_matrix_m_0) - (this.proj_matrix_m_8 * v13)) + (this.proj_matrix_m_12 * v14)) * v21) }
+    let v112 = if v1 { v111 } else { (if v23 { v111 } else { (if v24 { v111 } else { (if v25 { v111 } else { (if v26 { v111 } else { (if v27 { v111 } else { (if v28 { v111 } else { (if v29 { v111 } else { (if v30 { v111 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v113 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v2 * this.proj_matrix_m_4) - (this.proj_matrix_m_8 * v16)) + (this.proj_matrix_m_12 * v17)) * v21)) ^ 0x80000000u32) }
+    let v114 = if v1 { v113 } else { (if v23 { v113 } else { (if v24 { v113 } else { (if v25 { v113 } else { (if v26 { v113 } else { (if v27 { v113 } else { (if v28 { v113 } else { (if v29 { v113 } else { (if v30 { v113 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v115 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.proj_matrix_m_0 * v16) - (this.proj_matrix_m_4 * v13)) + (this.proj_matrix_m_12 * v8)) * v21)) ^ 0x80000000u32) }
+    let v116 = if v1 { v115 } else { (if v23 { v115 } else { (if v24 { v115 } else { (if v25 { v115 } else { (if v26 { v115 } else { (if v27 { v115 } else { (if v28 { v115 } else { (if v29 { v115 } else { (if v30 { v115 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v117 = if v12 { 0.0f32 } else { ((((this.proj_matrix_m_0 * v17) - (this.proj_matrix_m_4 * v14)) + (this.proj_matrix_m_8 * v8)) * v21) }
+    let v118 = if v1 { v117 } else { (if v23 { v117 } else { (if v24 { v117 } else { (if v25 { v117 } else { (if v26 { v117 } else { (if v27 { v117 } else { (if v28 { v117 } else { (if v29 { v117 } else { (if v30 { v117 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v119 = (this.proj_matrix_m_15 * this.proj_matrix_m_9) - (this.proj_matrix_m_11 * this.proj_matrix_m_13)
+    let v120 = (this.proj_matrix_m_15 * this.proj_matrix_m_1) - (this.proj_matrix_m_3 * this.proj_matrix_m_13)
+    let v121 = (this.proj_matrix_m_11 * this.proj_matrix_m_1) - (this.proj_matrix_m_3 * this.proj_matrix_m_9)
+    let v122 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.proj_matrix_m_0 * v119) - (v120 * this.proj_matrix_m_8)) + (v121 * this.proj_matrix_m_12)) * v21)) ^ 0x80000000u32) }
+    let v123 = if v1 { v122 } else { (if v23 { v122 } else { (if v24 { v122 } else { (if v25 { v122 } else { (if v26 { v122 } else { (if v27 { v122 } else { (if v28 { v122 } else { (if v29 { v122 } else { (if v30 { v122 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v124 = (this.proj_matrix_m_5 * this.proj_matrix_m_15) - (this.proj_matrix_m_13 * this.proj_matrix_m_7)
+    let v125 = (this.proj_matrix_m_5 * this.proj_matrix_m_11) - (this.proj_matrix_m_9 * this.proj_matrix_m_7)
+    let v126 = if v12 { 0.0f32 } else { ((((v119 * this.proj_matrix_m_4) - (v124 * this.proj_matrix_m_8)) + (v125 * this.proj_matrix_m_12)) * v21) }
+    let v127 = if v1 { v126 } else { (if v23 { v126 } else { (if v24 { v126 } else { (if v25 { v126 } else { (if v26 { v126 } else { (if v27 { v126 } else { (if v28 { v126 } else { (if v29 { v126 } else { (if v30 { v126 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v128 = (this.proj_matrix_m_1 * this.proj_matrix_m_7) - (this.proj_matrix_m_5 * this.proj_matrix_m_3)
+    let v129 = if v12 { 1.0f32 } else { ((((this.proj_matrix_m_0 * v124) - (v120 * this.proj_matrix_m_4)) + (v128 * this.proj_matrix_m_12)) * v21) }
+    let v130 = if v1 { v129 } else { (if v23 { v129 } else { (if v24 { v129 } else { (if v25 { v129 } else { (if v26 { v129 } else { (if v27 { v129 } else { (if v28 { v129 } else { (if v29 { v129 } else { (if v30 { v129 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    let v131 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.proj_matrix_m_0 * v125) - (v121 * this.proj_matrix_m_4)) + (v128 * this.proj_matrix_m_8)) * v21)) ^ 0x80000000u32) }
+    let v132 = if v1 { v131 } else { (if v23 { v131 } else { (if v24 { v131 } else { (if v25 { v131 } else { (if v26 { v131 } else { (if v27 { v131 } else { (if v28 { v131 } else { (if v29 { v131 } else { (if v30 { v131 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v133 = (this.proj_matrix_m_14 * this.proj_matrix_m_9) - (this.proj_matrix_m_10 * this.proj_matrix_m_13)
+    let v134 = (this.proj_matrix_m_14 * this.proj_matrix_m_1) - (this.proj_matrix_m_2 * this.proj_matrix_m_13)
+    let v135 = (this.proj_matrix_m_10 * this.proj_matrix_m_1) - (this.proj_matrix_m_2 * this.proj_matrix_m_9)
+    let v136 = if v12 { 0.0f32 } else { ((((this.proj_matrix_m_0 * v133) - (v134 * this.proj_matrix_m_8)) + (v135 * this.proj_matrix_m_12)) * v21) }
+    let v137 = if v1 { v136 } else { (if v23 { v136 } else { (if v24 { v136 } else { (if v25 { v136 } else { (if v26 { v136 } else { (if v27 { v136 } else { (if v28 { v136 } else { (if v29 { v136 } else { (if v30 { v136 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v138 = (this.proj_matrix_m_5 * this.proj_matrix_m_14) - (this.proj_matrix_m_13 * this.proj_matrix_m_6)
+    let v139 = (this.proj_matrix_m_5 * this.proj_matrix_m_10) - (this.proj_matrix_m_9 * this.proj_matrix_m_6)
+    let v140 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((v133 * this.proj_matrix_m_4) - (v138 * this.proj_matrix_m_8)) + (v139 * this.proj_matrix_m_12)) * v21)) ^ 0x80000000u32) }
+    let v141 = if v1 { v140 } else { (if v23 { v140 } else { (if v24 { v140 } else { (if v25 { v140 } else { (if v26 { v140 } else { (if v27 { v140 } else { (if v28 { v140 } else { (if v29 { v140 } else { (if v30 { v140 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v142 = (this.proj_matrix_m_1 * this.proj_matrix_m_6) - (this.proj_matrix_m_5 * this.proj_matrix_m_2)
+    let v143 = if v12 { 0.0f32 } else { std.f32.from_bits(std.f32.to_bits(((((this.proj_matrix_m_0 * v138) - (v134 * this.proj_matrix_m_4)) + (v142 * this.proj_matrix_m_12)) * v21)) ^ 0x80000000u32) }
+    let v144 = if v1 { v143 } else { (if v23 { v143 } else { (if v24 { v143 } else { (if v25 { v143 } else { (if v26 { v143 } else { (if v27 { v143 } else { (if v28 { v143 } else { (if v29 { v143 } else { (if v30 { v143 } else { 0.0f32 }) }) }) }) }) }) }) }) }
+    let v145 = if v12 { 1.0f32 } else { ((((this.proj_matrix_m_0 * v139) - (v135 * this.proj_matrix_m_4)) + (v142 * this.proj_matrix_m_8)) * v21) }
+    let v146 = if v1 { v145 } else { (if v23 { v145 } else { (if v24 { v145 } else { (if v25 { v145 } else { (if v26 { v145 } else { (if v27 { v145 } else { (if v28 { v145 } else { (if v29 { v145 } else { (if v30 { v145 } else { 1.0f32 }) }) }) }) }) }) }) }) }
+    heard.call(">FMatrix::Inverse(${heard.thing(ark_place(1, 64))},${"@stack65720;"})")
+    if v32 {
+        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+    } else {
+        if v54 {
+            heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+        } else {
+            if v55 {
+                heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+            } else {
+                if v56 {
+                    heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                } else {
+                    if v57 {
+                        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                    } else {
+                        if v58 {
+                            heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                        } else {
+                            if v59 {
+                                heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                            } else {
+                                if v60 {
+                                    heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                                } else {
+                                    if v61 {
+                                        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 64))})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    heard.call(">FMatrix::Inverse(${heard.thing(ark_place(1, 0))},${"@stack65656;"})")
+    if v1 {
+        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+    } else {
+        if v23 {
+            heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+        } else {
+            if v24 {
+                heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+            } else {
+                if v25 {
+                    heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                } else {
+                    if v26 {
+                        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                    } else {
+                        if v27 {
+                            heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                        } else {
+                            if v28 {
+                                heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                            } else {
+                                if v29 {
+                                    heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                                } else {
+                                    if v30 {
+                                        heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 0))})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    FMatrix { m_0: ((((v31 * v62) + (v64 * v66)) + (v68 * v73)) + (v75 * v80)), m_1: ((((v31 * v82) + (v64 * v84)) + (v68 * v88)) + (v75 * v92)), m_2: ((((v31 * v94) + (v64 * v96)) + (v68 * v99)) + (v75 * v102)), m_3: ((((v31 * v104) + (v64 * v106)) + (v68 * v108)) + (v75 * v110)), m_4: ((((v112 * v62) + (v114 * v66)) + (v116 * v73)) + (v118 * v80)), m_5: ((((v112 * v82) + (v114 * v84)) + (v116 * v88)) + (v118 * v92)), m_6: ((((v112 * v94) + (v114 * v96)) + (v116 * v99)) + (v118 * v102)), m_7: ((((v112 * v104) + (v114 * v106)) + (v116 * v108)) + (v118 * v110)), m_8: ((((v123 * v62) + (v127 * v66)) + (v130 * v73)) + (v132 * v80)), m_9: ((((v123 * v82) + (v127 * v84)) + (v130 * v88)) + (v132 * v92)), m_10: ((((v123 * v94) + (v127 * v96)) + (v130 * v99)) + (v132 * v102)), m_11: ((((v123 * v104) + (v127 * v106)) + (v130 * v108)) + (v132 * v110)), m_12: ((((v137 * v62) + (v141 * v66)) + (v144 * v73)) + (v146 * v80)), m_13: ((((v137 * v82) + (v141 * v84)) + (v144 * v88)) + (v146 * v92)), m_14: ((((v137 * v94) + (v141 * v96)) + (v144 * v99)) + (v146 * v102)), m_15: ((((v137 * v104) + (v141 * v106)) + (v144 * v108)) + (v146 * v110)) }
+}
+
+/// @derived ShooterGame.exe UCameraModifier::ModifyCamera
+/// Holds where a `UCameraModifier` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCameraModifier.modify_camera(mut this: UCameraModifier, arg0: u64, arg1: f32, arg2: FMinimalViewInfo, arg3: bool, mut heard: Heard) -> bool {
+    let was_b_disabled = this.b_disabled
+    let was_b_pending_disable = this.b_pending_disable
+    let v1 = this.alpha <= 0.0f32
+    if was_b_pending_disable {
+        if v1 {
+            heard.call(">UCameraModifier::DisableModifier(${heard.thing(ark_place(1, 0))},${(if true { "T" } else { "F" })})")
+        }
+    }
+    if was_b_pending_disable {
+        this.b_disabled = (v1 || was_b_disabled)
+        this.b_pending_disable = (!v1 && was_b_pending_disable)
+    }
+    false
+}
+
+/// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
+pub fn UCameraShake.get_loc_oscillation_magnitude(this: UCameraShake) -> f32 {
+    std.f32.sqrt((((this.loc_oscillation_y_amplitude * this.loc_oscillation_y_amplitude) + (this.loc_oscillation_x_amplitude * this.loc_oscillation_x_amplitude)) + (this.loc_oscillation_z_amplitude * this.loc_oscillation_z_amplitude)))
+}
+
+/// @derived ShooterGame.exe UCameraShake::GetRotOscillationMagnitude
+pub fn UCameraShake.get_rot_oscillation_magnitude(this: UCameraShake) -> f32 {
+    std.f32.sqrt((((this.rot_oscillation_yaw_amplitude * this.rot_oscillation_yaw_amplitude) + (this.rot_oscillation_pitch_amplitude * this.rot_oscillation_pitch_amplitude)) + (this.rot_oscillation_roll_amplitude * this.rot_oscillation_roll_amplitude)))
+}

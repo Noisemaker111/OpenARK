@@ -55,6 +55,12 @@ pub fn AActor.get_input_axis_value(this: AActor, arg0: u64, this_input_component
     (if v1 { 0.0f32 } else { (if (way1 == 1u8) { 0.0f32 } else { (this_input_component.axis_bindings.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FInputAxisBinding {}).axis_value }) })
 }
 
+/// @derived ShooterGame.exe AActor::GetTransform
+pub fn AActor.get_transform(this: AActor, this_root_component: USceneComponent) -> FTransform {
+    let v1 = this.root_component == 0u64
+    FTransform { rotation_m128_f32_0: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_m128_f32_0 }), rotation_m128_f32_1: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_m128_f32_1 }), rotation_m128_f32_2: (if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_m128_f32_2 }), rotation_m128_f32_3: (if v1 { 1.0f32 } else { this_root_component.component_to_world_rotation_m128_f32_3 }), translation_m128_f32_0: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_m128_f32_0 }), translation_m128_f32_1: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_m128_f32_1 }), translation_m128_f32_2: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_m128_f32_2 }), translation_m128_f32_3: (if v1 { 0.0f32 } else { this_root_component.component_to_world_translation_m128_f32_3 }), scale3_d_m128_f32_0: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_m128_f32_0 }), scale3_d_m128_f32_1: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_m128_f32_1 }), scale3_d_m128_f32_2: (if v1 { 1.0f32 } else { this_root_component.component_to_world_scale3_d_m128_f32_2 }), scale3_d_m128_f32_3: (if v1 { 0.0f32 } else { this_root_component.component_to_world_scale3_d_m128_f32_3 }) }
+}
+
 /// @derived ShooterGame.exe AActor::IsInGameplayWorld
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AActor.is_in_gameplay_world(this: AActor, every_u_world: Map<u64, UWorld>, this_outer: ULevel, mut heard: Heard) -> bool {
@@ -190,8 +196,8 @@ pub fn APointOfInterestActor.get_my_point_of_interest_data(this: APointOfInteres
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalBuff_Grappled.get_actor_attach_parent_char(arg0: u64, mut heard: Heard) -> u64 {
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AActor::IsPrimalCharacter(${heard.thing(arg0)})")
+        heard.call(">AActor::IsPrimalStructure(${heard.thing(arg0)})")
     }
     0u64
 }
@@ -619,7 +625,7 @@ pub fn APrimalCharacter.is_attached_to_something(this: APrimalCharacter, mut hea
         if !this.b_is_being_dragged {
             if !this.b_is_mounted {
                 if !this.b_is_attached_other_character {
-                    heard.call(">one of several functions with the same code()")
+                    heard.call(">AActor::IsShooterCharacter(${heard.thing(ark_place(1, 0))})")
                 }
             }
         }
@@ -678,7 +684,7 @@ pub fn APrimalCharacter.is_input_allowed(this: APrimalCharacter, every_u_class: 
 pub fn APrimalCharacter.is_owning_client(this: APrimalCharacter, mut heard: Heard) -> bool {
     heard.call(">APawn::IsLocallyControlledByPlayer(${heard.thing(ark_place(1, 0))})")
     if this.controller != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AController::IsLocalPlayerController(${heard.thing(this.controller)})")
     }
     false
 }
@@ -1067,7 +1073,7 @@ pub fn APrimalDinoCharacter.reset_current_attack_index(mut this: APrimalDinoChar
 /// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalDinoCharacter.update_attack_targets(this: APrimalDinoCharacter, mut heard: Heard) {
     if this.controller != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AController::IsPlayerController(${heard.thing(this.controller)})")
     }
 }
 
@@ -1124,7 +1130,8 @@ pub fn APrimalStructure.get_attached_to_ship(this: APrimalStructure, every_fu_ob
     } else {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2804))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     }
-    (if v12 { (if v24 { 0u64 } else { (if (v27 || (way1 != 1u8)) { 0u64 } else { v25 }) }) } else { (if v6 { 0u64 } else { (if v11 { 0u64 } else { v9 }) }) })
+    let v30 = v27 || (way1 != 1u8)
+    (if v12 { (if v24 { 0u64 } else { (if v30 { 0u64 } else { v25 }) }) } else { (if v6 { 0u64 } else { (if v11 { 0u64 } else { v9 }) }) })
 }
 
 /// @derived ShooterGame.exe APrimalStructure::GetLinkedDoor
@@ -1204,7 +1211,7 @@ pub fn APrimalStructureElevatorPlatform.has_reached_max_weight(this: APrimalStru
 /// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalStructureTurret.get_target_alt_aim_socket(this: APrimalStructureTurret, arg0: u64, mut heard: Heard) -> u64 {
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AActor::IsPrimalDino(${heard.thing(arg0)})")
     }
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     0u64
@@ -1355,7 +1362,8 @@ pub fn AShooterCharacter.get_controlled_turret_ballista(this: AShooterCharacter,
             }
         }
     }
-    (if v12 { 0u64 } else { (if (v15 || (way1 != 1u8)) { 0u64 } else { v13 }) })
+    let v18 = v15 || (way1 != 1u8)
+    (if v12 { 0u64 } else { (if v18 { 0u64 } else { v13 }) })
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetCurrentVoiceMode
@@ -1541,14 +1549,15 @@ pub fn AShooterCharacter.is_controlling_ballista_turret(this: AShooterCharacter,
             }
         }
     }
-    !(v8 || (v15 || (way1 != 1u8)))
+    let v18 = v15 || (way1 != 1u8)
+    !(v8 || v18)
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::IsUsingClimbingPick
 /// Holds where a `AShooterWeapon` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterCharacter.is_using_climbing_pick(this: AShooterCharacter, mut heard: Heard) -> bool {
     if this.current_weapon != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AShooterWeapon::IsClimbing(${heard.thing(this.current_weapon)})")
     }
     false
 }
@@ -1749,7 +1758,7 @@ pub fn AShooterPlayerController.does_player_own_ping(arg0: u64, arg1: u32, arg0_
 /// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.get_controller_player(this: AShooterPlayerController, mut heard: Heard) -> u64 {
     if this.pawn != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.pawn)})")
     }
     0u64
 }
@@ -1772,7 +1781,7 @@ pub fn AShooterPlayerController.is_player_viewing_ping(arg0: u64, arg1: FPingDat
         if !((arg1.ping_id == 0u8) || (arg1.created_by_player_id == 0u32)) {
             heard.call(">AShooterPlayerController::GetControllerPlayer(${heard.thing(arg0)})")
             if arg0_at.pawn != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">AActor::IsPrimalCharacter(${heard.thing(arg0_at.pawn)})")
             }
         }
     }
@@ -1787,7 +1796,7 @@ pub fn AShooterPlayerController.respond_to_ping(this: AShooterPlayerController, 
         if this.player_state != 0u64 {
             heard.call(">AShooterPlayerController::GetControllerPlayer(${heard.thing(ark_place(1, 0))})")
             if this.pawn != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.pawn)})")
             }
         }
     }
@@ -1811,7 +1820,7 @@ pub fn AShooterPlayerController.should_hide_gameplay_ui(this: AShooterPlayerCont
 /// @derived ShooterGame.exe FArchive::AtEnd
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FArchive.at_end(this: FArchive, mut heard: Heard) -> bool {
-    heard.call(">one of several functions with the same code()")
+    heard.call(">FArchive::Tell(${heard.thing(ark_place(1, 0))})")
     false
 }
 
@@ -2049,7 +2058,7 @@ pub fn FBufferReader.total_size(this: FBufferReader) -> i64 {
 /// @derived ShooterGame.exe FByteBulkData::SerializeElement
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FByteBulkData.serialize_element(this: FByteBulkData, arg0: FArchive, arg1: u64, arg2: i32, mut heard: Heard) {
-    heard.call(">one of several functions with the same code()")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${heard.thing(arg2.to_i64().to_u64().wrapping_add(arg1))},${"${1i64}"})")
 }
 
 /// @derived ShooterGame.exe FCanvasItem::SetColor
@@ -2169,6 +2178,16 @@ pub fn FDamageEvent.is_of_type(this: FDamageEvent, arg0: i32) -> bool {
     (arg0 == 0i32)
 }
 
+/// @derived ShooterGame.exe FEngineShowFlags::GetSingleFlag
+pub fn FEngineShowFlags.get_single_flag(this: FEngineShowFlags, arg0: u32) -> bool {
+    let v1 = if (arg0 == 112u32) { this.high_res_screenshot_mask } else { (if (arg0 == 113u32) { this.hmd_distortion } else { (if (arg0 == 114u32) { this.stereo_rendering } else { (if (arg0 == 115u32) { this.distance_culled_primitives } else { (if (arg0 == 116u32) { this.visualize_light_culling } else { (if (arg0 == 117u32) { this.precomputed_visibility } else { (if (arg0 == 118u32) { this.sky_lighting } else { (if (arg0 == 119u32) { this.visualize_lpv } else { (if (arg0 == 120u32) { this.preview_shadows_indicator } else { (if (arg0 == 121u32) { this.precomputed_visibility_cells } else { (if (arg0 == 122u32) { this.volume_lighting_samples } else { (if (arg0 == 123u32) { this.lpv_lighting_only } else { (if (arg0 == 124u32) { this.paper2_d_sprites } else { (if (arg0 == 125u32) { this.visualize_distance_field_ao } else { (if (arg0 == 126u32) { this.visualize_distance_field_gi } else { (if (arg0 == 127u32) { this.visualize_mesh_distance_fields } else { (if (arg0 == 128u32) { this.visualize_global_distance_field } else { (if (arg0 == 129u32) { this.distance_field_ao } else { (if (arg0 == 130u32) { this.distance_field_gi } else { (if (arg0 == 132u32) { this.force_g_buffer } else { (if (arg0 == 133u32) { this.visualize_senses } else { (if (arg0 == 134u32) { this.true_sky } else { (if (arg0 == 135u32) { this.ground_clutter } else { this.allow_masked_z_equal }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v2 = if (arg0 == 86u32) { this.bounds } else { (if (arg0 == 87u32) { this.hit_proxies } else { (if (arg0 == 88u32) { this.property_coloration } else { (if (arg0 == 89u32) { this.light_influences } else { (if (arg0 == 90u32) { this.pivot } else { (if (arg0 == 91u32) { this.shadow_frustums } else { (if (arg0 == 92u32) { this.wireframe } else { (if (arg0 == 93u32) { this.materials } else { (if (arg0 == 94u32) { this.static_meshes } else { (if (arg0 == 95u32) { this.landscape } else { (if (arg0 == 96u32) { this.light_radius } else { (if (arg0 == 98u32) { this.volumes } else { (if (arg0 == 101u32) { this.bsp } else { (if (arg0 == 102u32) { this.collision } else { (if (arg0 == 103u32) { this.collision_visibility } else { (if (arg0 == 104u32) { this.collision_pawn } else { (if (arg0 == 105u32) { this.light_shafts } else { (if (arg0 == 106u32) { this.post_process_material } else { (if (arg0 == 107u32) { this.atmosphere } else { (if (arg0 == 108u32) { this.camera_aspect_ratio_bars } else { (if (arg0 == 109u32) { this.camera_safe_frames } else { (if (arg0 == 110u32) { this.text_render } else { (if (arg0 == 111u32) { this.rendering } else { v1 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v3 = if (arg0 == 62u32) { this.billboard_sprites } else { (if (arg0 == 63u32) { this.lod } else { (if (arg0 == 65u32) { this.shader_complexity } else { (if (arg0 == 66u32) { this.stationary_light_overlap } else { (if (arg0 == 67u32) { this.light_map_density } else { (if (arg0 == 68u32) { this.streaming_bounds } else { (if (arg0 == 69u32) { this.constraints } else { (if (arg0 == 70u32) { this.camera_frustums } else { (if (arg0 == 71u32) { this.audio_radius } else { (if (arg0 == 72u32) { this.bsp_split } else { (if (arg0 == 73u32) { this.brushes } else { (if (arg0 == 74u32) { this.lighting } else { (if (arg0 == 75u32) { this.deferred_lighting } else { (if (arg0 == 76u32) { this.editor } else { (if (arg0 == 77u32) { this.bsp_triangles } else { (if (arg0 == 78u32) { this.large_vertices } else { (if (arg0 == 79u32) { this.grid } else { (if (arg0 == 80u32) { this.snap } else { (if (arg0 == 81u32) { this.mesh_edges } else { (if (arg0 == 82u32) { this.cover } else { (if (arg0 == 83u32) { this.splines } else { (if (arg0 == 84u32) { this.selection } else { (if (arg0 == 85u32) { this.mode_widgets } else { v2 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    let v4 = if (arg0 == 37u32) { this.separate_translucency } else { (if (arg0 == 38u32) { this.screen_percentage } else { (if (arg0 == 39u32) { this.visualize_motion_blur } else { (if (arg0 == 40u32) { this.reflection_environment } else { (if (arg0 == 41u32) { this.visualize_out_of_bounds_pixels } else { (if (arg0 == 42u32) { this.diffuse } else { (if (arg0 == 43u32) { this.specular } else { (if (arg0 == 44u32) { this.selection_outline } else { (if (arg0 == 45u32) { this.screen_space_reflections } else { (!(((arg0 == 47u32) || (arg0 == 55u32)) || (arg0 == 131u32)) && (if (arg0 == 48u32) { this.indirect_lighting_cache } else { (if (arg0 == 49u32) { this.debug_ai } else { (if (arg0 == 50u32) { this.vis_log } else { (if (arg0 == 51u32) { this.navigation } else { (if (arg0 == 52u32) { this.gameplay_debug } else { (if (arg0 == 53u32) { this.textured_light_profiles } else { (if (arg0 == 54u32) { this.light_functions } else { (if (arg0 == 56u32) { this.instanced_static_meshes } else { (if (arg0 == 57u32) { this.dynamic_shadows } else { (if (arg0 == 58u32) { this.particles } else { (if (arg0 == 59u32) { this.skeletal_meshes } else { (if (arg0 == 60u32) { this.builder_brush } else { (if (arg0 == 61u32) { this.translucency } else { v3 }) }) }) }) }) }) }) }) }) }) }) }) })) }) }) }) }) }) }) }) }) }
+    let v5 = if (arg0 == 9u32) { this.global_illumination } else { (if (arg0 == 10u32) { this.vignette } else { (if (arg0 == 11u32) { this.grain } else { (if (arg0 == 12u32) { this.ambient_occlusion } else { (if (arg0 == 13u32) { this.decals } else { (if (arg0 == 14u32) { this.camera_imperfections } else { (if (arg0 == 15u32) { this.on_screen_debug } else { (if (arg0 == 16u32) { this.override_diffuse_and_specular } else { (if (arg0 == 17u32) { this.reflection_override } else { (if (arg0 == 18u32) { this.visualize_buffer } else { (if (arg0 == 23u32) { this.color_grading } else { (if (arg0 == 24u32) { this.vector_fields } else { (if (arg0 == 26u32) { this.shadows_from_editor_hidden_actors } else { (if (arg0 == 27u32) { this.g_buffer_hints } else { (if (arg0 == 28u32) { this.motion_blur } else { (if (arg0 == 29u32) { this.composite_editor_primitives } else { (if (arg0 == 30u32) { this.test_image } else { (if (arg0 == 31u32) { this.visualize_dof } else { (if (arg0 == 32u32) { this.visualize_adaptive_dof } else { (if (arg0 == 33u32) { this.vertex_colors } else { (if (arg0 == 34u32) { this.refraction } else { (if (arg0 == 35u32) { this.camera_interpolation } else { (if (arg0 == 36u32) { this.scene_color_fringe } else { v4 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }
+    ((((((((((((arg0 == 0u32) || (arg0 == 19u32)) || (arg0 == 20u32)) || (arg0 == 21u32)) || (arg0 == 22u32)) || (arg0 == 25u32)) || (arg0 == 46u32)) || (arg0 == 64u32)) || (arg0 == 97u32)) || (arg0 == 99u32)) || (arg0 == 100u32)) || (if (arg0 == 1u32) { this.bloom } else { (if (arg0 == 2u32) { this.tonemapper } else { (if (arg0 == 3u32) { this.anti_aliasing } else { (if (arg0 == 4u32) { this.temporal_aa } else { (if (arg0 == 5u32) { this.ambient_cubemap } else { (if (arg0 == 6u32) { this.eye_adaptation } else { (if (arg0 == 7u32) { this.visualize_hdr } else { (if (arg0 == 8u32) { this.lens_flares } else { v5 }) }) }) }) }) }) }) }))
+}
+
 /// @derived ShooterGame.exe FEventWin::IsManualReset
 pub fn FEventWin.is_manual_reset(this: FEventWin) -> bool {
     this.manual_reset
@@ -2209,6 +2228,18 @@ pub fn FGenericSaveGameSystem.get_saved_files(this: FGenericSaveGameSystem, arg0
     TArray_FString_TSizedDefaultAllocator_32 { data: 0u64, count: 0i32, room: 0i32 }
 }
 
+/// @derived ShooterGame.exe FGeometry::AbsoluteToLocal
+pub fn FGeometry.absolute_to_local(this: FGeometry, arg0: FVector2D) -> FVector2D {
+    let v1 = 1.0f32 / ((this.accumulated_render_transform_m_m_0 * this.accumulated_render_transform_m_m_3) - (this.accumulated_render_transform_m_m_1 * this.accumulated_render_transform_m_m_2))
+    let v2 = std.f32.from_bits(std.f32.to_bits((this.accumulated_render_transform_m_m_2 * v1)) ^ 0x80000000u32)
+    let v3 = std.f32.from_bits(std.f32.to_bits(this.accumulated_render_transform_trans_y) ^ 0x80000000u32)
+    let v4 = this.accumulated_render_transform_m_m_3 * v1
+    let v5 = std.f32.from_bits(std.f32.to_bits(this.accumulated_render_transform_trans_x) ^ 0x80000000u32)
+    let v6 = this.accumulated_render_transform_m_m_0 * v1
+    let v7 = std.f32.from_bits(std.f32.to_bits((this.accumulated_render_transform_m_m_1 * v1)) ^ 0x80000000u32)
+    FVector2D { x: (((v2 * v3) + (v4 * v5)) + ((v4 * arg0.x) + (v2 * arg0.y))), y: (((v6 * v3) + (v7 * v5)) + ((v7 * arg0.x) + (v6 * arg0.y))) }
+}
+
 /// @derived ShooterGame.exe FGeometry::GetAccumulatedRenderTransform
 pub fn FGeometry.get_accumulated_render_transform(this: FGeometry) -> u64 {
     ark_place(1, 28)
@@ -2230,6 +2261,30 @@ pub fn FGeometry.get_clipping_rect(this: FGeometry, mut heard: Heard) -> FSlateR
         heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65524;"},${"@stack65516;"})")
     }
     FSlateRect { left: (if v4 { v1 } else { v3 }), top: (if v7 { v5 } else { v6 }), right: (if v4 { v3 } else { v1 }), bottom: (if v7 { v6 } else { v5 }) }
+}
+
+/// @derived ShooterGame.exe FGeometry::IsUnderLocation
+pub fn FGeometry.is_under_location(this: FGeometry, arg0: FVector2D) -> bool {
+    let v1 = 1.0f32 / ((this.accumulated_render_transform_m_m_0 * this.accumulated_render_transform_m_m_3) - (this.accumulated_render_transform_m_m_1 * this.accumulated_render_transform_m_m_2))
+    let v2 = std.f32.from_bits(std.f32.to_bits((this.accumulated_render_transform_m_m_2 * v1)) ^ 0x80000000u32)
+    let v3 = std.f32.from_bits(std.f32.to_bits(this.accumulated_render_transform_trans_y) ^ 0x80000000u32)
+    let v4 = this.accumulated_render_transform_m_m_3 * v1
+    let v5 = std.f32.from_bits(std.f32.to_bits(this.accumulated_render_transform_trans_x) ^ 0x80000000u32)
+    let v6 = ((v2 * v3) + (v4 * v5)) + ((arg0.y * v2) + (arg0.x * v4))
+    let v7 = this.accumulated_render_transform_m_m_0 * v1
+    let v8 = std.f32.from_bits(std.f32.to_bits((this.accumulated_render_transform_m_m_1 * v1)) ^ 0x80000000u32)
+    let v9 = ((v7 * v3) + (v8 * v5)) + ((arg0.y * v7) + (arg0.x * v8))
+    ((0.0f32 <= v6) && !((this.size_x <= v6) || (!(0.0f32 <= v9) || (this.size_y <= v9))))
+}
+
+/// @derived ShooterGame.exe FGeometry::ToPaintGeometry#1
+pub fn FGeometry.to_paint_geometry_1(this: FGeometry) -> FPaintGeometry {
+    FPaintGeometry { draw_position_x: this.absolute_position_x, draw_position_y: this.absolute_position_y, draw_scale: this.scale, draw_size_x: 0.0f32, draw_size_y: 0.0f32, local_size_x: this.size_x, local_size_y: this.size_y, accumulated_render_transform_m_m_0: this.accumulated_render_transform_m_m_0, accumulated_render_transform_m_m_1: this.accumulated_render_transform_m_m_1, accumulated_render_transform_m_m_2: this.accumulated_render_transform_m_m_2, accumulated_render_transform_m_m_3: this.accumulated_render_transform_m_m_3, accumulated_render_transform_trans_x: this.accumulated_render_transform_trans_x, accumulated_render_transform_trans_y: this.accumulated_render_transform_trans_y, b_using_legacy_constructor: false }
+}
+
+/// @derived ShooterGame.exe FGeometry::ToPaintGeometry#2
+pub fn FGeometry.to_paint_geometry_2(this: FGeometry, arg0: FVector2D, arg1: FSlateLayoutTransform) -> FPaintGeometry {
+    FPaintGeometry { draw_position_x: (this.absolute_position_x + (this.scale * arg1.translation_x)), draw_position_y: (this.absolute_position_y + (this.scale * arg1.translation_y)), draw_scale: (arg1.scale * this.scale), draw_size_x: 0.0f32, draw_size_y: 0.0f32, local_size_x: arg0.x, local_size_y: arg0.y, accumulated_render_transform_m_m_0: ((this.accumulated_render_transform_m_m_0 * arg1.scale) + (this.accumulated_render_transform_m_m_2 * 0.0f32)), accumulated_render_transform_m_m_1: ((this.accumulated_render_transform_m_m_1 * arg1.scale) + (this.accumulated_render_transform_m_m_3 * 0.0f32)), accumulated_render_transform_m_m_2: ((this.accumulated_render_transform_m_m_2 * arg1.scale) + (this.accumulated_render_transform_m_m_0 * 0.0f32)), accumulated_render_transform_m_m_3: ((this.accumulated_render_transform_m_m_3 * arg1.scale) + (this.accumulated_render_transform_m_m_1 * 0.0f32)), accumulated_render_transform_trans_x: (((this.accumulated_render_transform_m_m_0 * arg1.translation_x) + (this.accumulated_render_transform_m_m_2 * arg1.translation_y)) + this.accumulated_render_transform_trans_x), accumulated_render_transform_trans_y: (((this.accumulated_render_transform_m_m_1 * arg1.translation_x) + (this.accumulated_render_transform_m_m_3 * arg1.translation_y)) + this.accumulated_render_transform_trans_y), b_using_legacy_constructor: false }
 }
 
 /// @derived ShooterGame.exe FGraphEvent::CheckDontCompleteUntilIsEmpty
@@ -3616,6 +3671,52 @@ pub fn FLocalVertexFactory.get_type(this: FLocalVertexFactory) -> u64 {
     ark_place(3, 2)
 }
 
+/// @derived ShooterGame.exe FMaterialTileVertex::Initialize
+pub fn FMaterialTileVertex.initialize(mut this: FMaterialTileVertex, arg0: f32, arg1: f32, arg2: f32, arg3: f32) {
+    let v1 = ark_whole_32_32(255.0f32)
+    let v2 = if ((v1.to_u32() & 0x80000000u32) != 0u32) { 0u8 } else { (if (v1 < 255i32) { v1.to_u32().to_u8() } else { 255u8 }) }
+    let v3 = ark_whole_32_32(127.5f32)
+    let v4 = if ((v3.to_u32() & 0x80000000u32) != 0u32) { 0u8 } else { (if (v3 < 255i32) { v3.to_u32().to_u8() } else { 255u8 }) }
+    this.position_x = arg0
+    this.position_y = arg1
+    this.position_z = 0.0f32
+    this.tangent_x_vector_w = 128u8
+    this.tangent_z_vector_w = 255u8
+    this.color = 0xffffffffu32
+    this.u = arg2
+    this.v = arg3
+    if (v1.to_u32() & 0x80000000u32) != 0u32 {
+        this.tangent_x_vector_x = 0u8
+        this.tangent_z_vector_z = 0u8
+    } else {
+        if v1 < 255i32 {
+            this.tangent_x_vector_x = v1.to_u32().to_u8()
+            this.tangent_z_vector_z = v1.to_u32().to_u8()
+        } else {
+            this.tangent_x_vector_x = 255u8
+            this.tangent_z_vector_z = 255u8
+        }
+    }
+    if (v3.to_u32() & 0x80000000u32) != 0u32 {
+        this.tangent_x_vector_y = 0u8
+        this.tangent_x_vector_z = 0u8
+        this.tangent_z_vector_x = 0u8
+        this.tangent_z_vector_y = 0u8
+    } else {
+        if v3 < 255i32 {
+            this.tangent_x_vector_y = v3.to_u32().to_u8()
+            this.tangent_x_vector_z = v3.to_u32().to_u8()
+            this.tangent_z_vector_x = v3.to_u32().to_u8()
+            this.tangent_z_vector_y = v3.to_u32().to_u8()
+        } else {
+            this.tangent_x_vector_y = 255u8
+            this.tangent_x_vector_z = 255u8
+            this.tangent_z_vector_x = 255u8
+            this.tangent_z_vector_y = 255u8
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FMath::ClosestPointOnSegment
 pub fn FMath.closest_point_on_segment(arg0: FVector, arg1: FVector, arg2: FVector) -> FVector {
     let v1 = arg2.y - arg1.y
@@ -3678,6 +3779,112 @@ pub fn FMath.vector2_d_interp_to(arg0: FVector2D, arg1: FVector2D, arg2: f32, ar
     let v5 = arg2 * arg3
     let v6 = if (0.0f32 <= v5) { (if (1.0f32 <= v5) { 1.0f32 } else { v5 }) } else { 0.0f32 }
     FVector2D { x: (if v1 { (if v4 { (arg0.x + (v6 * v2)) } else { arg1.x }) } else { arg1.x }), y: (if v1 { (if v4 { (arg0.y + (v6 * v3)) } else { arg1.y }) } else { arg1.y }) }
+}
+
+/// @derived ShooterGame.exe FMatrix2x2::GetScale
+pub fn FMatrix2x2.get_scale(this: FMatrix2x2) -> FScale2D {
+    FScale2D { scale_x: std.f32.sqrt(((this.m_0 * this.m_0) + (this.m_1 * this.m_1))), scale_y: std.f32.sqrt(((this.m_2 * this.m_2) + (this.m_3 * this.m_3))) }
+}
+
+/// @derived ShooterGame.exe FMatrix::Determinant
+pub fn FMatrix.determinant(this: FMatrix) -> f32 {
+    let v1 = (this.m_10 * this.m_15) - (this.m_11 * this.m_14)
+    let v2 = (this.m_6 * this.m_15) - (this.m_7 * this.m_14)
+    let v3 = (this.m_6 * this.m_11) - (this.m_7 * this.m_10)
+    let v4 = (this.m_2 * this.m_15) - (this.m_3 * this.m_14)
+    let v5 = (this.m_2 * this.m_11) - (this.m_3 * this.m_10)
+    let v6 = (this.m_2 * this.m_7) - (this.m_3 * this.m_6)
+    (((((((this.m_5 * v1) - (this.m_9 * v2)) + (this.m_13 * v3)) * this.m_0) - ((((this.m_1 * v1) - (v4 * this.m_9)) + (v5 * this.m_13)) * this.m_4)) + ((((this.m_1 * v2) - (v4 * this.m_5)) + (v6 * this.m_13)) * this.m_8)) - ((((this.m_1 * v3) - (v5 * this.m_5)) + (v6 * this.m_9)) * this.m_12))
+}
+
+/// @derived ShooterGame.exe FMatrix::ExtractScaling
+pub fn FMatrix.extract_scaling(mut this: FMatrix, arg0: f32) -> FVector {
+    let was_m_0 = this.m_0
+    let was_m_1 = this.m_1
+    let was_m_2 = this.m_2
+    let was_m_4 = this.m_4
+    let was_m_5 = this.m_5
+    let was_m_6 = this.m_6
+    let was_m_8 = this.m_8
+    let was_m_9 = this.m_9
+    let was_m_10 = this.m_10
+    let v1 = ((was_m_0 * was_m_0) + (was_m_1 * was_m_1)) + (was_m_2 * was_m_2)
+    let v2 = 0.00000001f32 < v1
+    let v3 = std.f32.sqrt(v1)
+    let v4 = ((was_m_4 * was_m_4) + (was_m_5 * was_m_5)) + (was_m_6 * was_m_6)
+    let v5 = 0.00000001f32 < v4
+    let v6 = std.f32.sqrt(v4)
+    let v7 = ((was_m_8 * was_m_8) + (was_m_9 * was_m_9)) + (was_m_10 * was_m_10)
+    let v8 = 0.00000001f32 < v7
+    let v9 = std.f32.sqrt(v7)
+    let v10 = 1.0f32 / v3
+    let v11 = 1.0f32 / v6
+    let v12 = 1.0f32 / v9
+    if v2 {
+        this.m_0 = (v10 * was_m_0)
+        this.m_1 = (v10 * was_m_1)
+        this.m_2 = (v10 * was_m_2)
+    }
+    if v5 {
+        this.m_4 = (v11 * was_m_4)
+        this.m_5 = (v11 * was_m_5)
+        this.m_6 = (v11 * was_m_6)
+    }
+    if v8 {
+        this.m_8 = (v12 * was_m_8)
+        this.m_9 = (v12 * was_m_9)
+        this.m_10 = (v12 * was_m_10)
+    }
+    FVector { x: (if v2 { v3 } else { 0.0f32 }), y: (if v5 { v6 } else { 0.0f32 }), z: (if v8 { v9 } else { 0.0f32 }) }
+}
+
+/// @derived ShooterGame.exe FMatrix::GetScaleVector
+pub fn FMatrix.get_scale_vector(this: FMatrix, arg0: f32) -> FVector {
+    let v1 = ((this.m_0 * this.m_0) + (this.m_1 * this.m_1)) + (this.m_2 * this.m_2)
+    let v2 = ((this.m_8 * this.m_8) + (this.m_9 * this.m_9)) + (this.m_10 * this.m_10)
+    let v3 = ((this.m_4 * this.m_4) + (this.m_5 * this.m_5)) + (this.m_6 * this.m_6)
+    FVector { x: (if (arg0 < v1) { std.f32.sqrt(v1) } else { 0.0f32 }), y: (if (arg0 < v3) { std.f32.sqrt(v3) } else { 0.0f32 }), z: (if (arg0 < v2) { std.f32.sqrt(v2) } else { 0.0f32 }) }
+}
+
+/// @derived ShooterGame.exe FMatrix::GetScaledAxes
+pub fn FMatrix.get_scaled_axes(this: FMatrix, mut arg0: FVector, mut arg1: FVector, mut arg2: FVector) {
+    arg0.x = this.m_0
+    arg0.y = this.m_1
+    arg0.z = this.m_2
+    arg1.x = this.m_4
+    arg1.y = this.m_5
+    arg1.z = this.m_6
+    arg2.x = this.m_8
+    arg2.y = this.m_9
+    arg2.z = this.m_10
+}
+
+/// @derived ShooterGame.exe FMatrix::InverseFast
+pub fn FMatrix.inverse_fast(this: FMatrix) -> FMatrix {
+    let v1 = (this.m_10 * this.m_15) - (this.m_11 * this.m_14)
+    let v2 = (this.m_6 * this.m_15) - (this.m_7 * this.m_14)
+    let v3 = (this.m_6 * this.m_11) - (this.m_7 * this.m_10)
+    let v4 = ((this.m_5 * v1) - (this.m_9 * v2)) + (this.m_13 * v3)
+    let v5 = (this.m_2 * this.m_15) - (this.m_3 * this.m_14)
+    let v6 = (this.m_2 * this.m_11) - (this.m_3 * this.m_10)
+    let v7 = ((this.m_1 * v1) - (v5 * this.m_9)) + (v6 * this.m_13)
+    let v8 = (this.m_2 * this.m_7) - (this.m_3 * this.m_6)
+    let v9 = ((this.m_1 * v2) - (v5 * this.m_5)) + (v8 * this.m_13)
+    let v10 = ((this.m_1 * v3) - (v6 * this.m_5)) + (v8 * this.m_9)
+    let v11 = 1.0f32 / ((((this.m_0 * v4) - (this.m_4 * v7)) + (this.m_8 * v9)) - (this.m_12 * v10))
+    let v12 = (this.m_9 * this.m_15) - (this.m_13 * this.m_11)
+    let v13 = (this.m_5 * this.m_15) - (this.m_13 * this.m_7)
+    let v14 = (this.m_5 * this.m_11) - (this.m_9 * this.m_7)
+    let v15 = (this.m_1 * this.m_15) - (this.m_3 * this.m_13)
+    let v16 = (this.m_1 * this.m_11) - (this.m_3 * this.m_9)
+    let v17 = (this.m_1 * this.m_7) - (this.m_3 * this.m_5)
+    let v18 = (this.m_9 * this.m_14) - (this.m_13 * this.m_10)
+    let v19 = (this.m_5 * this.m_14) - (this.m_13 * this.m_6)
+    let v20 = (this.m_5 * this.m_10) - (this.m_9 * this.m_6)
+    let v21 = (this.m_1 * this.m_14) - (this.m_2 * this.m_13)
+    let v22 = (this.m_1 * this.m_10) - (this.m_2 * this.m_9)
+    let v23 = (this.m_1 * this.m_6) - (this.m_2 * this.m_5)
+    FMatrix { m_0: (v4 * v11), m_1: std.f32.from_bits(std.f32.to_bits((v7 * v11)) ^ 0x80000000u32), m_2: (v9 * v11), m_3: std.f32.from_bits(std.f32.to_bits((v10 * v11)) ^ 0x80000000u32), m_4: std.f32.from_bits(std.f32.to_bits(((((this.m_4 * v1) - (this.m_8 * v2)) + (this.m_12 * v3)) * v11)) ^ 0x80000000u32), m_5: ((((this.m_0 * v1) - (this.m_8 * v5)) + (this.m_12 * v6)) * v11), m_6: std.f32.from_bits(std.f32.to_bits(((((this.m_0 * v2) - (this.m_4 * v5)) + (this.m_12 * v8)) * v11)) ^ 0x80000000u32), m_7: ((((this.m_0 * v3) - (this.m_4 * v6)) + (this.m_8 * v8)) * v11), m_8: ((((v12 * this.m_4) - (v13 * this.m_8)) + (v14 * this.m_12)) * v11), m_9: std.f32.from_bits(std.f32.to_bits(((((v12 * this.m_0) - (v15 * this.m_8)) + (v16 * this.m_12)) * v11)) ^ 0x80000000u32), m_10: ((((v13 * this.m_0) - (v15 * this.m_4)) + (v17 * this.m_12)) * v11), m_11: std.f32.from_bits(std.f32.to_bits(((((v14 * this.m_0) - (v16 * this.m_4)) + (v17 * this.m_8)) * v11)) ^ 0x80000000u32), m_12: std.f32.from_bits(std.f32.to_bits(((((v18 * this.m_4) - (v19 * this.m_8)) + (v20 * this.m_12)) * v11)) ^ 0x80000000u32), m_13: ((((v18 * this.m_0) - (v21 * this.m_8)) + (v22 * this.m_12)) * v11), m_14: std.f32.from_bits(std.f32.to_bits(((((v19 * this.m_0) - (v21 * this.m_4)) + (v23 * this.m_12)) * v11)) ^ 0x80000000u32), m_15: ((((v20 * this.m_0) - (v22 * this.m_4)) + (v23 * this.m_8)) * v11) }
 }
 
 /// @derived ShooterGame.exe FMemoryArchive::Seek
@@ -3852,6 +4059,21 @@ pub fn FOverlapResult.get_component(this: FOverlapResult, every_fu_object_item: 
     let v8 = (every_u_object_base.lookup(v6) ?? UObjectBase {}).object_flags
     heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 8))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
     (if (((this.component_object_serial_number == 0i32) || ((this.component_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.component_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe FPaintGeometry::CommitTransformsIfUsingLegacyConstructor
+pub fn FPaintGeometry.commit_transforms_if_using_legacy_constructor(mut this: FPaintGeometry) {
+    let v1 = 1.0f32 / this.draw_scale
+    if this.b_using_legacy_constructor {
+        this.local_size_x = (v1 * this.draw_size_x)
+        this.local_size_y = (v1 * this.draw_size_y)
+        this.accumulated_render_transform_m_m_0 = this.draw_scale
+        this.accumulated_render_transform_m_m_1 = 0.0f32
+        this.accumulated_render_transform_m_m_2 = 0.0f32
+        this.accumulated_render_transform_m_m_3 = this.draw_scale
+        this.accumulated_render_transform_trans_x = this.draw_position_x
+        this.accumulated_render_transform_trans_y = this.draw_position_y
+    }
 }
 
 /// @derived ShooterGame.exe FPaintGeometry::GetLocalSize
@@ -4425,6 +4647,11 @@ pub fn FTimerManager.find_timer_in_list_2(this: FTimerManager, arg0: TArray_FTim
     (if v1 { (-1i32) } else { (if v2 { (-1i32) } else { (if (way1 == 1u8) { x1.to_i32() } else { (-1i32) }) }) })
 }
 
+/// @derived ShooterGame.exe FTransform2D::Concatenate
+pub fn FTransform2D.concatenate(this: FTransform2D, arg0: FTransform2D) -> FTransform2D {
+    FTransform2D { m_m_0: ((arg0.m_m_0 * this.m_m_0) + (arg0.m_m_2 * this.m_m_1)), m_m_1: ((arg0.m_m_1 * this.m_m_0) + (arg0.m_m_3 * this.m_m_1)), m_m_2: ((arg0.m_m_0 * this.m_m_2) + (arg0.m_m_2 * this.m_m_3)), m_m_3: ((arg0.m_m_1 * this.m_m_2) + (arg0.m_m_3 * this.m_m_3)), trans_x: (((arg0.m_m_0 * this.trans_x) + (arg0.m_m_2 * this.trans_y)) + arg0.trans_x), trans_y: (((arg0.m_m_1 * this.trans_x) + (arg0.m_m_3 * this.trans_y)) + arg0.trans_y) }
+}
+
 /// @derived ShooterGame.exe FTransform2D::GetTranslation
 pub fn FTransform2D.get_translation(this: FTransform2D) -> u64 {
     ark_place(1, 16)
@@ -4527,6 +4754,11 @@ pub fn FVector.vector_plane_project(arg0: FVector, arg1: FVector) -> FVector {
 /// @derived ShooterGame.exe FVectorFieldVisualizationVertexFactory::GetType
 pub fn FVectorFieldVisualizationVertexFactory.get_type(this: FVectorFieldVisualizationVertexFactory) -> u64 {
     ark_place(3, 3)
+}
+
+/// @derived ShooterGame.exe FViewMatrices::GetViewProjMatrix
+pub fn FViewMatrices.get_view_proj_matrix(this: FViewMatrices) -> FMatrix {
+    FMatrix { m_0: ((((this.view_matrix_m_0 * this.proj_matrix_m_0) + (this.view_matrix_m_1 * this.proj_matrix_m_4)) + (this.view_matrix_m_2 * this.proj_matrix_m_8)) + (this.view_matrix_m_3 * this.proj_matrix_m_12)), m_1: ((((this.view_matrix_m_0 * this.proj_matrix_m_1) + (this.view_matrix_m_1 * this.proj_matrix_m_5)) + (this.view_matrix_m_2 * this.proj_matrix_m_9)) + (this.view_matrix_m_3 * this.proj_matrix_m_13)), m_2: ((((this.view_matrix_m_0 * this.proj_matrix_m_2) + (this.view_matrix_m_1 * this.proj_matrix_m_6)) + (this.view_matrix_m_2 * this.proj_matrix_m_10)) + (this.view_matrix_m_3 * this.proj_matrix_m_14)), m_3: ((((this.view_matrix_m_0 * this.proj_matrix_m_3) + (this.view_matrix_m_1 * this.proj_matrix_m_7)) + (this.view_matrix_m_2 * this.proj_matrix_m_11)) + (this.view_matrix_m_3 * this.proj_matrix_m_15)), m_4: ((((this.view_matrix_m_4 * this.proj_matrix_m_0) + (this.view_matrix_m_5 * this.proj_matrix_m_4)) + (this.view_matrix_m_6 * this.proj_matrix_m_8)) + (this.view_matrix_m_7 * this.proj_matrix_m_12)), m_5: ((((this.view_matrix_m_4 * this.proj_matrix_m_1) + (this.view_matrix_m_5 * this.proj_matrix_m_5)) + (this.view_matrix_m_6 * this.proj_matrix_m_9)) + (this.view_matrix_m_7 * this.proj_matrix_m_13)), m_6: ((((this.view_matrix_m_4 * this.proj_matrix_m_2) + (this.view_matrix_m_5 * this.proj_matrix_m_6)) + (this.view_matrix_m_6 * this.proj_matrix_m_10)) + (this.view_matrix_m_7 * this.proj_matrix_m_14)), m_7: ((((this.view_matrix_m_4 * this.proj_matrix_m_3) + (this.view_matrix_m_5 * this.proj_matrix_m_7)) + (this.view_matrix_m_6 * this.proj_matrix_m_11)) + (this.view_matrix_m_7 * this.proj_matrix_m_15)), m_8: ((((this.view_matrix_m_8 * this.proj_matrix_m_0) + (this.view_matrix_m_9 * this.proj_matrix_m_4)) + (this.view_matrix_m_10 * this.proj_matrix_m_8)) + (this.view_matrix_m_11 * this.proj_matrix_m_12)), m_9: ((((this.view_matrix_m_8 * this.proj_matrix_m_1) + (this.view_matrix_m_9 * this.proj_matrix_m_5)) + (this.view_matrix_m_10 * this.proj_matrix_m_9)) + (this.view_matrix_m_11 * this.proj_matrix_m_13)), m_10: ((((this.view_matrix_m_8 * this.proj_matrix_m_2) + (this.view_matrix_m_9 * this.proj_matrix_m_6)) + (this.view_matrix_m_10 * this.proj_matrix_m_10)) + (this.view_matrix_m_11 * this.proj_matrix_m_14)), m_11: ((((this.view_matrix_m_8 * this.proj_matrix_m_3) + (this.view_matrix_m_9 * this.proj_matrix_m_7)) + (this.view_matrix_m_10 * this.proj_matrix_m_11)) + (this.view_matrix_m_11 * this.proj_matrix_m_15)), m_12: ((((this.view_matrix_m_12 * this.proj_matrix_m_0) + (this.view_matrix_m_13 * this.proj_matrix_m_4)) + (this.view_matrix_m_14 * this.proj_matrix_m_8)) + (this.view_matrix_m_15 * this.proj_matrix_m_12)), m_13: ((((this.view_matrix_m_12 * this.proj_matrix_m_1) + (this.view_matrix_m_13 * this.proj_matrix_m_5)) + (this.view_matrix_m_14 * this.proj_matrix_m_9)) + (this.view_matrix_m_15 * this.proj_matrix_m_13)), m_14: ((((this.view_matrix_m_12 * this.proj_matrix_m_2) + (this.view_matrix_m_13 * this.proj_matrix_m_6)) + (this.view_matrix_m_14 * this.proj_matrix_m_10)) + (this.view_matrix_m_15 * this.proj_matrix_m_14)), m_15: ((((this.view_matrix_m_12 * this.proj_matrix_m_3) + (this.view_matrix_m_13 * this.proj_matrix_m_7)) + (this.view_matrix_m_14 * this.proj_matrix_m_11)) + (this.view_matrix_m_15 * this.proj_matrix_m_15)) }
 }
 
 /// @derived ShooterGame.exe FWeakObjectPtr::Get#1
@@ -4802,7 +5034,7 @@ pub fn UActorComponent.execute_unregister_events(mut this: UActorComponent, mut 
     let was_b_physics_state_created = this.b_physics_state_created
     if was_b_physics_state_created {
         heard.call(">UActorComponent::DestroyPhysicsState(${heard.thing(ark_place(1, 0))})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">UActorComponent::HasValidPhysicsState(${heard.thing(ark_place(1, 0))})")
     }
     if was_b_render_state_created {
         heard.call(">UActorComponent::DestroyRenderState_Concurrent(${heard.thing(ark_place(1, 0))})")
@@ -4825,7 +5057,7 @@ pub fn UActorComponent.get_owner(mut this: UActorComponent, every_u_object: Map<
             x1 = this.outer
             loop {
                 let v1 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                heard.call(">one of several functions with the same code()")
+                heard.call(">UObject::IsActor(${heard.thing(x1)})")
                 if v1 == 0u64 { break }
                 x1 = v1
             }
@@ -4851,11 +5083,11 @@ pub fn UActorComponent.recreate_physics_state(mut this: UActorComponent, arg0: b
     let was_b_physics_state_created = this.b_physics_state_created
     if was_b_physics_state_created {
         heard.call(">UActorComponent::DestroyPhysicsState(${heard.thing(ark_place(1, 0))})")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">UActorComponent::HasValidPhysicsState(${heard.thing(ark_place(1, 0))})")
     }
     if this.b_registered {
         if this_world.physics_scene != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">UActorComponent::ShouldCreatePhysicsState(${heard.thing(ark_place(1, 0))})")
         }
     }
     this.b_physics_state_created = false
@@ -6083,6 +6315,64 @@ pub fn UScriptStruct_TCppStructOps_FKey.construct(this: UScriptStruct_TCppStruct
     }
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FMultiUseEntry>::Construct
+pub fn UScriptStruct_TCppStructOps_FMultiUseEntry.construct(this: UScriptStruct_TCppStructOps_FMultiUseEntry, arg0: u64, mut arg0_at: FMultiUseEntry) {
+    let was_b_hide_from_ui = arg0_at.b_hide_from_ui
+    let was_b_disable_use = arg0_at.b_disable_use
+    let was_b_hide_activation_key = arg0_at.b_hide_activation_key
+    let was_b_repeat_multi_use = arg0_at.b_repeat_multi_use
+    let was_b_display_on_inventory_ui = arg0_at.b_display_on_inventory_ui
+    let was_b_display_on_inventory_ui_secondary = arg0_at.b_display_on_inventory_ui_secondary
+    let was_b_harvestable = arg0_at.b_harvestable
+    let was_b_is_secondary_use = arg0_at.b_is_secondary_use
+    let was_b_persist_wheel_on_activation = arg0_at.b_persist_wheel_on_activation
+    let was_b_override_use_text_color = arg0_at.b_override_use_text_color
+    let was_b_display_on_inventory_ui_tertiary = arg0_at.b_display_on_inventory_ui_tertiary
+    let was_b_use_bp_draw_entry = arg0_at.b_use_bp_draw_entry
+    let was_b_client_side_only = arg0_at.b_client_side_only
+    let was_b_persist_wheel_requires_direct_activation = arg0_at.b_persist_wheel_requires_direct_activation
+    let was_b_draw_tooltip = arg0_at.b_draw_tooltip
+    let v1 = arg0 == 0u64
+    arg0_at.b_hide_from_ui = (v1 && was_b_hide_from_ui)
+    arg0_at.b_disable_use = (v1 && was_b_disable_use)
+    arg0_at.b_hide_activation_key = (v1 && was_b_hide_activation_key)
+    arg0_at.b_repeat_multi_use = (v1 && was_b_repeat_multi_use)
+    arg0_at.b_display_on_inventory_ui = (v1 && was_b_display_on_inventory_ui)
+    arg0_at.b_display_on_inventory_ui_secondary = (v1 && was_b_display_on_inventory_ui_secondary)
+    arg0_at.b_harvestable = (v1 && was_b_harvestable)
+    arg0_at.b_is_secondary_use = (v1 && was_b_is_secondary_use)
+    arg0_at.b_persist_wheel_on_activation = (v1 && was_b_persist_wheel_on_activation)
+    arg0_at.b_override_use_text_color = (v1 && was_b_override_use_text_color)
+    arg0_at.b_display_on_inventory_ui_tertiary = (v1 && was_b_display_on_inventory_ui_tertiary)
+    arg0_at.b_use_bp_draw_entry = (v1 && was_b_use_bp_draw_entry)
+    arg0_at.b_client_side_only = (v1 && was_b_client_side_only)
+    arg0_at.b_persist_wheel_requires_direct_activation = (v1 && was_b_persist_wheel_requires_direct_activation)
+    arg0_at.b_draw_tooltip = (v1 && was_b_draw_tooltip)
+    if arg0 != 0u64 {
+        arg0_at.for_component = 0u64
+        arg0_at.use_string_data = 0u64
+        arg0_at.use_string_count = 0i32
+        arg0_at.use_string_room = 0i32
+        arg0_at.use_index = 0i32
+        arg0_at.priority = 0i32
+        arg0_at.wheel_category = 0i32
+        arg0_at.disable_use_color_b = 175u8
+        arg0_at.disable_use_color_g = 175u8
+        arg0_at.disable_use_color_r = 175u8
+        arg0_at.disable_use_color_a = 255u8
+        arg0_at.use_text_color_b = 255u8
+        arg0_at.use_text_color_g = 255u8
+        arg0_at.use_text_color_r = 255u8
+        arg0_at.use_text_color_a = 255u8
+        arg0_at.entry_activation_timer = 0.0f32
+        arg0_at.default_entry_activation_timer = 0.0f32
+        arg0_at.activation_sound = 0u64
+        arg0_at.use_inventory_button_style_override_index = (-1i32)
+        arg0_at.additional_buttons_index = (-1i32)
+        arg0_at.bp_draw_entry_target_ref = 0u64
+    }
+}
+
 /// @derived ShooterGame.exe UShooterGameInstance::GetInitialState
 pub fn UShooterGameInstance.get_initial_state(this: UShooterGameInstance) -> u64 {
     0x80000004u64
@@ -6126,18 +6416,20 @@ pub fn UStruct.get_prefix_cpp(this: UStruct) -> u64 {
 
 /// @derived ShooterGame.exe UStruct::InstanceSubobjectTemplates
 /// Holds where a `UProperty` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UStruct.instance_subobject_templates(this: UStruct, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, every_u_property: Map<u64, UProperty>, mut heard: Heard) {
+pub fn UStruct.instance_subobject_templates(this: UStruct, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, every_u_property: Map<u64, UProperty>, arg2_at: UStruct, mut heard: Heard) {
     let x1: u64 = 0
+    let v1 = arg2 == 0u64
     if this.ref_link != 0u64 {
         x1 = this.ref_link
         loop {
-            let v1 = (every_u_property.lookup(x1) ?? UProperty {}).next_ref
-            let v2 = (every_u_property.lookup(x1) ?? UProperty {}).property_flags
-            if ((v2 & 0x80000u64) != 0u64) || ((v2 & 0x8000000000u64) != 0u64) {
-                heard.call(">one of several functions with the same code()")
+            let v2 = (every_u_property.lookup(x1) ?? UProperty {}).next_ref
+            let v3 = (every_u_property.lookup(x1) ?? UProperty {}).property_flags
+            let v4 = (every_u_property.lookup(x1) ?? UProperty {}).offset_internal.to_u32()
+            if ((v3 & 0x80000u64) != 0u64) || ((v3 & 0x8000000000u64) != 0u64) {
+                heard.call(">UProperty::InstanceSubobjects(${heard.thing(x1)},${heard.thing((every_u_property.lookup(x1) ?? UProperty {}).offset_internal.to_i64().to_u64().wrapping_add(arg0))},${heard.thing((if (arg1 == 0u64) { 0u64 } else { (if (((if v1 { 0x7fffffffu32 } else { (arg2_at.properties_size.to_u32() & 0x7fffffffu32) }) | ((if ((arg2 != 0u64) && (arg2_at.properties_size < 0i32)) { 1u8 } else { 0u8 }).to_u32() << 31u32)).to_i32() < (every_u_property.lookup(x1) ?? UProperty {}).element_size.wrapping_mul((every_u_property.lookup(x1) ?? UProperty {}).array_dim).wrapping_add((every_u_property.lookup(x1) ?? UProperty {}).offset_internal)) { 0u64 } else { (every_u_property.lookup(x1) ?? UProperty {}).offset_internal.to_i64().to_u64().wrapping_add(arg1) }) }))},${heard.thing(arg3)},${heard.thing(arg4)})")
             }
-            if v1 == 0u64 { break }
-            x1 = v1
+            if v2 == 0u64 { break }
+            x1 = v2
         }
     }
 }
@@ -6161,7 +6453,7 @@ pub fn UVictoryCore.count_characters_resolving_ground_location_in_sphere(arg0: u
 /// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UVictoryCore.disable_gcm(arg0: u64, mut heard: Heard) {
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(arg0)})")
     }
 }
 
