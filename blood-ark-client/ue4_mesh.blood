@@ -702,7 +702,21 @@ pub struct DecodedStaticMesh {
     pub reduced_by_simplygon: bool
     pub max_streaming_texture_factor: f32
     pub screen_sizes: Vec<f32>
+    pub streaming_texture_factors: Vec<f32>
+    pub lighting_guid: Vec<u32>
+    /// Each socket's object in the package.
+    pub sockets: Vec<i32>
+    /// Where each level's distance field lies in the decoded bytes, from first to last; zeros where a level has none.
+    pub distance_fields: Vec<(u64, u64)>
+    /// Whether SpeedTree's wind follows, which moves the leaves.
+    pub has_wind: bool
+    /// How many bytes come after all this.
+    pub unread: u64
 }
+
+/// How many bytes SpeedTree's wind takes in a file.
+/// @derived operator<<(FArchive&, FSpeedTreeWind&) (ShooterGame.pdb)
+const SPEED_TREE_WIND: u64 = 0
 
 priv fn read_raw_index_buffer(mut r: Reader, data: [u8], ue4_ver: i32) -> (bool, Vec<u32>) fails { Ue4Error } {
     let is_32bit = if ue4_ver >= 277i32 {
@@ -996,13 +1010,12 @@ priv fn decode_static_mesh_native(
     let cooked = if pkg.ue4_version > 200i32 { r.i32(data)? != 0i32 } else { true }
     let body_setup_index = r.i32(data)?
     let nav_collision_index = if pkg.ue4_version > 215i32 { r.i32(data)? } else { 0i32 }
-    r.skip(16u64)? // LightingGuid
-    let socket_count = if pkg.ue4_version > 132i32 {
+    let lighting_guid: Vec<u32> = []
+    for _ in 0..4 { lighting_guid.push(r.u32(data)?) }
+    let sockets: Vec<i32> = []
+    if pkg.ue4_version > 132i32 {
         let sc = r.count(data, 4u64)?
-        r.skip(sc * 4u64)?
-        sc
-    } else {
-        0u64
+        for _ in 0..sc { sockets.push(r.i32(data)?) }
     }
     if !cooked {
         fail uerr("StaticMesh $object_name is uncooked (bCooked == 0)")
@@ -1018,8 +1031,12 @@ priv fn decode_static_mesh_native(
         lods.push(decode_static_mesh_lod(mut r, data, pkg.ue4_version)?)
     }
     // A cooked mesh says of each level whether its distance field follows.
+    let distance_fields: Vec<(u64, u64)> = []
     for _ in 0..num_lods {
-        if r.i32(data)? != 0i32 { skip_distance_field(mut r, data)? }
+        if r.i32(data)? == 0i32 { distance_fields.push((0u64, 0u64)); continue }
+        let from = r.pos
+        skip_distance_field(mut r, data)?
+        distance_fields.push((from, r.pos))
     }
 
     // FBoxSphereBounds (28 bytes)
@@ -1038,7 +1055,8 @@ priv fn decode_static_mesh_native(
 
     let lods_share_static_lighting = r.i32(data)? != 0i32
     let reduced_by_simplygon = r.i32(data)? != 0i32
-    r.skip(32u64)? // StreamingTextureFactors[8]
+    let streaming_texture_factors: Vec<f32> = []
+    for _ in 0..8 { streaming_texture_factors.push(r.f32(data)?) }
     let max_streaming_texture_factor = r.f32(data)?
 
     // ARK MAX_STATIC_MESH_LODS = 10 floats (`ScreenSize[10]`)
@@ -1046,6 +1064,8 @@ priv fn decode_static_mesh_native(
     for _ in 0..ARK_MAX_STATIC_MESH_LODS {
         screen_sizes.push(r.f32(data)?)
     }
+    let has_wind = pkg.ue4_version >= 235i32 && r.i32(data)? != 0i32
+    if has_wind { r.skip(SPEED_TREE_WIND)? }
 
     DecodedStaticMesh {
         object_name: object_name.clone(),
@@ -1053,13 +1073,19 @@ priv fn decode_static_mesh_native(
         package_id: pkg.package_id,
         body_setup_index,
         nav_collision_index,
-        socket_count,
+        socket_count: sockets.len(),
         lods: move lods,
         bounds,
         lods_share_static_lighting,
         reduced_by_simplygon,
         max_streaming_texture_factor,
         screen_sizes: move screen_sizes,
+        streaming_texture_factors: move streaming_texture_factors,
+        lighting_guid: move lighting_guid,
+        sockets: move sockets,
+        distance_fields: move distance_fields,
+        has_wind,
+        unread: end_pos - r.pos,
     }
 }
 
