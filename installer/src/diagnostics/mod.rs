@@ -16,7 +16,7 @@ pub mod collect;
 pub mod queue;
 
 use crate::game::Game;
-use crate::patcher::{inspect_status, PatcherConfig};
+use crate::patcher::{installed_win64, PatcherConfig};
 use ark_contracts::diag_report::{scrub::Scrubber, DiagEvent, DiagReport, SCHEMA};
 use queue::DiagState;
 use std::path::{Path, PathBuf};
@@ -93,13 +93,13 @@ pub struct Install {
 }
 
 pub fn installs(cfg: &PatcherConfig, game: Game) -> Vec<Install> {
-    let st = inspect_status(cfg, game);
+    let (tiny, full) = installed_win64(cfg, game);
     let mut out = Vec::new();
-    if let Some(w) = crate::api::paths::tiny_win64(&st) {
-        out.push(Install { win64: w, mode: "tiny" });
+    if let Some(win64) = tiny {
+        out.push(Install { win64, mode: "tiny" });
     }
-    if let Some(w) = crate::api::paths::full_win64(&st).filter(|w| out.iter().all(|i| &i.win64 != w)) {
-        out.push(Install { win64: w, mode: "full" });
+    if let Some(win64) = full.filter(|w| out.iter().all(|i: &Install| &i.win64 != w)) {
+        out.push(Install { win64, mode: "full" });
     }
     out
 }
@@ -357,23 +357,21 @@ pub fn post_to(_: &DiagReport, _: &str) -> Result<(), String> {
 
 /// One collect + send pass while opted in. Never blocks the game: the app calls this off the
 /// UI thread, and it gives up after [`SEND_TIMEOUT_SECS`] per report. Sends nothing when idle.
-pub fn run_once(cfg: &PatcherConfig, game: Game) -> Result<usize, String> {
+pub fn run_once(insts: &[Install], scrubber: &Scrubber) -> Result<usize, String> {
     let mut st = load();
     if !st.enabled {
         return Ok(0);
     }
     let now_sys = SystemTime::now();
     let now = collect::unix(now_sys);
-    let insts = installs(cfg, game);
-    let scrubber = local_scrubber(cfg);
-    let mut built = collect_into(&mut st, &insts, &scrubber, now_sys, true);
+    let mut built = collect_into(&mut st, insts, scrubber, now_sys, true);
     if let Some(log_path) = crate::app_crash::log_path() {
-        if let Some(r) = collect_app_log(&mut st, &log_path, &scrubber, now, true) {
+        if let Some(r) = collect_app_log(&mut st, &log_path, scrubber, now, true) {
             built.push(r);
         }
     }
     if let Some(c) = crate::app_crash::take_pending() {
-        built.push(app_crash_report(&st, &c, &scrubber));
+        built.push(app_crash_report(&st, &c, scrubber));
     }
     let collected = !built.is_empty();
     for r in built {
@@ -410,7 +408,7 @@ pub fn app_crash_report(st: &DiagState, c: &crate::app_crash::AppCrash, scrubber
 
 /// App background thread: polls every 5 s (or immediately on switch-on, errors, freezes) while
 /// the switch is on. Urgent reports go out at once; routine activity batches every 60 s; nothing
-/// is sent when idle.
+/// is sent when idle. Where ARK is gets looked up at the start and again on a wake, never per poll.
 pub fn spawn_background(cfg: PatcherConfig, game: Game) {
     let _ = std::thread::Builder::new().name("openark-diagnostics".into()).spawn(move || {
         let pending = crate::app_crash::crash_path().is_some_and(|p| p.exists());
@@ -424,8 +422,16 @@ pub fn spawn_background(cfg: PatcherConfig, game: Game) {
                 }
             }
         }
+        let mut looked_at = seq;
+        let mut insts = installs(&cfg, game);
+        let mut scrubber = local_scrubber(&cfg);
         loop {
-            let _ = run_once(&cfg, game);
+            if looked_at != seq {
+                looked_at = seq;
+                insts = installs(&cfg, game);
+                scrubber = local_scrubber(&cfg);
+            }
+            let _ = run_once(&insts, &scrubber);
             if let Ok(guard) = lock.lock() {
                 if *guard == seq {
                     let (g, _) = cv.wait_timeout(guard, POLL_EVERY).unwrap_or_else(|e| e.into_inner());

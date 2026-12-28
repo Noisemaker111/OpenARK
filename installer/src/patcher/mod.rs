@@ -31,7 +31,7 @@ mod steam;
 pub use install::{install_modules, uninstall_modules};
 pub(crate) use install::write_atomic;
 pub use integrity::{IntegrityIssue, IntegrityKind, IntegrityScope};
-pub use steam::inspect_status;
+pub use steam::{inspect_status, installed_win64};
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
 pub const STREAM_CONFIG_FILENAME: &str = "ark-stream.json";
