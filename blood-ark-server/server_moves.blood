@@ -45,6 +45,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     // A seated gunner stays on the turret.
     if srv.seat_of(pi) is .Some(_) { return }
+    // So does one behind a rider, wherever the creature goes.
+    if srv.passengers.seat_of(ai).is_some() { srv.peers[pi].last_move_ms = srv.last_now_ms; srv.peers[pi].view_pitch = mv.pitch(); return }
     let mount = if ai < srv.gameplay.is_dead.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
     let body = if mount >= 0i32 { mount.to_u64() } else { ai }
     let stood = srv.actors.mode[body] == MODE_WALKING

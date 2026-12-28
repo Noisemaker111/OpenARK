@@ -134,6 +134,13 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         return
     }
     if srv.handle_transfer_rpc(pi, rpc) { return }
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRemovePassenger_Implementation
+    if rpc.function_name == "ServerRemovePassenger" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        if srv.peers[pi].player_actor_idx is .Some(ai) { srv.leave_back_seat(ai, true) }
+        return
+    }
     if rpc.function_name == "ServerStartWeaponFire" || rpc.function_name == "ServerStartWeaponAltFire" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -265,6 +272,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 return
             }
             if srv.find_dino_actor_by_guid(pi, for_obj) is .Some(di) {
+                if srv.pick_seat(ai, di, use_idx) { srv.note_use(pi); return }
                 if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
                 if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
                     srv.note_use(pi)

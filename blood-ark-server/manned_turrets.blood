@@ -79,7 +79,7 @@ fn ArkServer.seat_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Networ
     let st = srv.structures.structures[si]
     if !is_manned_turret(st.kind) || st.destroyed { return false }
     if srv.seat_of(pi) is .Some(_) { srv.leave_seat(pi); return true }
-    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.is_carried(ai) { return true }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
     if !is_structure_friendly(st, srv.gameplay.targeting_team[ai], steam) { return true }
     // A survivor who came back on a new connection gives up the seat the old one still holds.

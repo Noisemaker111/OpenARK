@@ -80,7 +80,7 @@ pub fn ArkServer.request_drag(mut srv: ArkServer, pi: u64) {
         srv.weigh(me)
         return
     }
-    if srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || srv.gameplay.mounted_dino_idx[me] >= 0i32 { return }
+    if srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || srv.is_carried(me) { return }
     if srv.gameplay.drag_started_ms[me] != 0u64 && srv.last_now_ms < srv.gameplay.drag_started_ms[me] + DRAG_AGAIN_MS { return }
     let best: Option<u64> = .None
     let best_gap = SURVIVOR_DRAG_REACH_CM

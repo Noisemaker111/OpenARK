@@ -116,6 +116,10 @@ pub struct BodyRules {
     pub jump: f32
     /// How much of its rider's weight it bears, and the least its bag holds, whatever its age.
     pub rider_weight: f32
+    /// The same of those on its other seats.
+    pub passenger_weight: f32
+    /// How much of its own weight counts for who carries it.
+    pub carried_share: f32
     pub least_bag: f32
     /// False where no class was read.
     pub read: bool
@@ -269,7 +273,7 @@ fn BodyRules.of(s: ClassSettings) -> BodyRules {
         swims_unslowed: s.on("bIgnoreStatusSpeedModifierIfSwimming"), runs_unslowed: s.on("bRunningUseDefaultSpeed"), land_swim_learned: s.number("TamedLandDinoSwimSpeedLevelUpEffectiveness"), winded: s.number("WindedSpeedModifier"),
         winded_off_foot: s.number("WindedSpeedModifierSwimmingOrFlying"), hurt: s.number("InjuredSpeedModifier"), weight_power: s.number("WeightSpeedDecreasePower"), air_speed: s.number("ExtraOxygenSpeedStatMultiplier"), keeps_switches: s.on("bReplicateGlobalStatusValues"),
         cold_per_point: s.number("InsulationHypothermiaOffsetScaler"), cold_power: s.number("InsulationHypothermiaOffsetExponent"), hot_per_point: s.number("InsulationHyperthermiaOffsetScaler"), hot_power: s.number("InsulationHyperthermiaOffsetExponent"),
-        jump: s.number("JumpStaminaConsumption"), rider_weight: s.number("DinoRiderWeightMultiplier"), least_bag: s.number("MinInventoryWeight"), read: !s.native.is_empty(),
+        jump: s.number("JumpStaminaConsumption"), rider_weight: s.number("DinoRiderWeightMultiplier"), passenger_weight: s.number("WeightMultiplierForCarriedPassengers"), carried_share: s.number("WeightMultiplierWhenCarriedOrBased"), least_bag: s.number("MinInventoryWeight"), read: !s.native.is_empty(),
     }
 }
 

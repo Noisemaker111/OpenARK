@@ -76,7 +76,7 @@ fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     let .Some(si) = srv.structures.find_by_guid(target) else { return false }
     if !srv.is_ladder(si) { return false }
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
-    if srv.gameplay.dragging[ai] >= 0i32 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
+    if srv.gameplay.dragging[ai] >= 0i32 || srv.is_carried(ai) { return true }
     let weapon = srv.held_package(ai)
     if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return true }
     if srv.climbs.contains(ai) { srv.let_go_of_ladder(pi, ai); return true }
@@ -190,7 +190,7 @@ fn ArkServer.step_ladders(mut srv: ArkServer) needs { std.sys.Fs } {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         let .Some(climb) = srv.climbs.lookup(ai) else { continue }
-        let gone = srv.structures.find_by_id(climb.ladder_id).is_none() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32
+        let gone = srv.structures.find_by_id(climb.ladder_id).is_none() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.is_carried(ai)
         if gone { srv.let_go_of_ladder(pi, ai) }
     }
 }

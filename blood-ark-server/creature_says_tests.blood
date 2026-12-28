@@ -123,3 +123,32 @@ test "a class has a say in how far a bite sends it" {
         assert srv.ran(stego, "BPAdjustImpulseFromDamage")
     }
 }
+
+@tag("game-files")
+test "a survivor sits behind a rider, goes where the creature goes, and gets down again" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Behind")
+        let hopper = srv.stands_here("Procoptodon_Character_BP_C")
+        srv.actors.px[0] = srv.actors.px[hopper] + 60.0f32
+        srv.actors.py[0] = srv.actors.py[hopper]
+        srv.actors.pz[0] = srv.dino_replicated_pos(hopper).z
+        assert !srv.sit_behind(hopper, 0u64, 0u64)
+        srv.gameplay.is_tamed[hopper] = 1u8
+        srv.gameplay.targeting_team[0] = 60001i32
+        srv.gameplay.targeting_team[hopper] = 60001i32
+        assert srv.takes_passenger(hopper, 0u64, 0u64) && !srv.takes_passenger(hopper, 0u64, 1u64)
+        srv.gameplay.weight[0] = 100.0f32
+        let bare = srv.gameplay.weight[hopper]
+        assert srv.pick_seat(0u64, hopper, 7000i32) && srv.is_carried(0u64)
+        assert srv.ran(hopper, "BPNotifyAddPassenger") && srv.gameplay.weight[hopper] > bare
+        let vals = srv.layout_dino.default_values()
+        srv.set_passenger_props(mut vals, hopper)
+        let ahead = srv.actors.px[0] - srv.actors.px[hopper]
+        srv.actors.px[hopper] = srv.actors.px[hopper] + 400.0f32
+        srv.keep_seated(srv.passengers.sitting[0])
+        assert std.f32.abs(srv.actors.px[0] - srv.actors.px[hopper] - ahead) < 0.01f32
+        assert !srv.takes_passenger(hopper, 0u64, 0u64)
+        srv.leave_back_seat(0u64, true)
+        assert !srv.is_carried(0u64) && srv.ran(hopper, "BPNotifyClearPassenger") && std.f32.abs(srv.gameplay.weight[hopper] - bare) < 0.01f32
+    }
+}

@@ -12,7 +12,7 @@ fn half_height_in(posture: u8) -> f32 {
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::CanCrouchInCurrentState IsFalling, IsMovingOnGround; CanProneInCurrentState (0x024ba980) IsMovingOnGround; AShooterCharacter::CanCrouch, CanProne bIsRiding; APrimalCharacter::UpdateStatusComponent (0x004df170) bReadyToPoop
 fn ArkServer.set_stance_values(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: u64) {
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() { return }
-    let up = srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8 && srv.gameplay.mounted_dino_idx[ai] < 0i32
+    let up = srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8 && !srv.is_carried(ai)
     let grounded = srv.actors.mode[ai] == MODE_WALKING
     let stance = srv.gameplay.posture[ai]
     let _ = srv.layout_char.set_by_name(mut vals, "bIsCrouched", .Bool { v: up && stance == POSTURE_CROUCHED && (grounded || srv.actors.mode[ai] == MODE_FALLING) })
