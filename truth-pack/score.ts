@@ -19,26 +19,34 @@ const sha256 = (b: string | Uint8Array): string => new Bun.CryptoHasher("sha256"
 /** What nothing here judges yet. Said with every score, so that a full one is never taken for a finished client. */
 export const NOT_JUDGED = [
   "every screen and the HUD",
-  "the sun's full direction and colour, and any hour but noon and 20:00",
-  "the sky's ambient light, the clouds and the stars",
-  "the film curve, saturation and vignette of each place",
+  "any hour but noon, 20:00 and 23:30, and any place but the six recorded",
+  "the clouds, the stars and the fog",
+  "what the open inventory does to the picture behind it",
   "the land, water, plants, structures and creatures that are drawn, and their materials",
   "render targets and passes",
   "movement, sound and what the player does",
 ];
 
-type Scene = { name: string; time_of_day: number; cbuffers: { sun_radiance_rgb: number[]; sun_dir_ue: number[]; tonemap_bloom_rgb: number[] } };
-type Said = {
-  day_cycle?: Record<string, { sun_elev_sin?: number; dir_intensity?: number; bloom_intensity?: number }>;
-  biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> };
+type Scene = {
+  name: string;
+  time_of_day: number;
+  cbuffers: {
+    view_world_pos_ue: number[]; sun_dir_ue: number[]; sun_radiance_rgb: number[]; sky_sh_r: number[]; sky_sh_g: number[]; sky_sh_b: number[];
+    tonemap_sat: number; tonemap_vignette: number; tonemap_bloom_rgb: number[]; tonemap_exposure: number; tonemap_film_cm0_cd2_cm1_ch3: number[]; tonemap_film_cm2: number;
+  };
 };
+type Place = { sun_dir?: number[]; sun_rgb?: number[]; sky_light?: number[]; saturation?: number; vignette?: number; bloom?: number; exposure?: number; film?: number[]; film_slope?: number };
+type Said = { places?: Record<string, Place>; biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> } };
 export type Feature = { id: string; family: string; pass: boolean; ours: string; stock: string };
 
 const near = (a: unknown, b: number, by: number): boolean => typeof a === "number" && Number.isFinite(a) && Math.abs(a - b) <= by;
 const rad = (deg: number): number => (deg * Math.PI) / 180;
 
-/** The hours stock was recorded at that the client is asked about, and what it calls them. */
-const HOURS: [name: string, hour: number][] = [["noon_12", 12], ["dusk_20", 20]];
+/** Where and when stock was recorded in the open. The open inventory blurs and greys what is behind it, so its scene says nothing of the place. */
+const placesOf = (scenes: Scene[]): Scene[] => scenes.filter((s) => s.name !== "home-inventory");
+/** The same, as the client is asked: `<name> <hour> <x> <y> <z>`, a line each. */
+export const asked = (scenes: Scene[]): string => placesOf(scenes).map((s) => [s.name, s.time_of_day, ...s.cbuffers.view_world_pos_ue].join(" ")).join("\n");
+
 /** The looks the client is asked about: yaw and pitch, degrees. */
 const LOOKS: Record<string, [yaw: number, pitch: number]> = {
   footpaw_beach: [-35, 0], footpaw_ocean: [12, -4], redwood_forest: [90, -5], deep_cave: [180, -15], aerial_vista: [-45, -25], night_beach: [45, 10],
@@ -51,17 +59,28 @@ export function features(said: Said, scenes: Scene[]): Feature[] {
     const have = [ours].flat();
     all.push({ id: `${family}.${name}`, family, pass: have.length === want.length && want.every((w, i) => near(have[i], w, by)), ours: JSON.stringify(ours) ?? "nothing", stock: `${JSON.stringify(stock)} give or take ${by}` });
   };
-  for (const [name, hour] of HOURS) {
-    // The open inventory blurs what is behind it and takes the bloom away.
-    const scene = scenes.find((s) => s.time_of_day === hour && s.name !== "home-inventory");
-    if (!scene) throw new Error(`the recording has no scene at ${hour}:00`);
-    const { sun_dir_ue: sun, sun_radiance_rgb: [r, g, b], tonemap_bloom_rgb: bloom } = scene.cbuffers;
-    const ours = said.day_cycle?.[name];
-    const light = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-    // The game's clock ran on for a second or two between setting the hour and the recorded frame: about a minute of its day.
-    add("sky", `sun_height_at_${hour}`, ours?.sun_elev_sin, sun[2]!, 0.003);
-    add("sky", `sun_brightness_at_${hour}`, ours?.dir_intensity, light, light * 0.01);
-    add("sky", `bloom_at_${hour}`, ours?.bloom_intensity, bloom[0]!, 0.01);
+  // The recording keeps four decimals.
+  const same = 0.0002;
+  const hours = new Set<number>();
+  for (const { name, time_of_day: hour, cbuffers: c } of placesOf(scenes)) {
+    const ours = said.places?.[name];
+    // The sun and the sky's light are the same everywhere at one hour.
+    if (!hours.has(hour)) {
+      hours.add(hour);
+      // The game's clock ran on for a second or two between setting the hour and the recorded frame: about a minute of its day,
+      // in which the sun moves less than a degree and dims less than a hundredth at dusk. Ours is Y up.
+      const [x, y, z] = ours?.sun_dir ?? [];
+      const [sx, sy, sz] = c.sun_dir_ue as [number, number, number];
+      const off = (Math.acos(Math.min(1, (x! * sx + z! * sy + y! * sz) / (Math.hypot(x!, y!, z!) * Math.hypot(sx, sy, sz)))) * 180) / Math.PI;
+      all.push({ id: `sky.sun_direction_at_${hour}`, family: "sky", pass: off <= 1, ours: `${JSON.stringify(ours?.sun_dir) ?? "nothing"} (${off.toFixed(2)} degrees off)`, stock: `${JSON.stringify([sx, sz, sy])} give or take 1 degree` });
+      add("sky", `sun_colour_at_${hour}`, ours?.sun_rgb, c.sun_radiance_rgb, Math.max(...c.sun_radiance_rgb) * 0.01);
+      add("sky", `sky_light_at_${hour}`, ours?.sky_light, [...c.sky_sh_r, ...c.sky_sh_g, ...c.sky_sh_b], same);
+    }
+    add("film", `saturation_${name}`, ours?.saturation, c.tonemap_sat, same);
+    add("film", `vignette_${name}`, ours?.vignette, c.tonemap_vignette, same);
+    add("film", `bloom_${name}`, ours?.bloom, c.tonemap_bloom_rgb[0]!, same);
+    add("film", `exposure_${name}`, ours?.exposure, c.tonemap_exposure, same);
+    add("film", `curve_${name}`, ours?.film && [...ours.film, ours.film_slope!], [...c.tonemap_film_cm0_cd2_cm1_ch3, c.tonemap_film_cm2], same);
   }
   // FMinimalViewInfo keeps the horizontal angle: the vertical one follows from the screen's shape (stock at 112.5: 80.1841).
   for (const across of [70, 90, 100, 110]) {
@@ -126,9 +145,9 @@ function treeHere(): string {
   }
 }
 
-/** What the client of one tree says. The same client and files always say the same, so it is kept. */
-function ask(tree: string, ark: string): Said {
-  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}.json`);
+/** What the client of one tree says of these places. The same client and files always say the same, so it is kept. */
+function ask(tree: string, ark: string, places: string): Said {
+  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(places).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
     const work = mkdtempSync(join(STORE, "build-"));
@@ -137,7 +156,8 @@ function ask(tree: string, ark: string): Said {
       const src = join(work, "blood-ark-client");
       run(["blood", "pkg", "fetch"], src);
       run(["blood", "build", "-o", join(work, "client")], src);
-      run([join(work, "client"), "truth-probe", join(work, "said.json")], work, { ARK_DIR: ark });
+      writeFileSync(join(work, "places.txt"), places);
+      run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt")], work, { ARK_DIR: ark });
       JSON.parse(readFileSync(join(work, "said.json"), "utf8"));
       renameSync(join(work, "said.json"), kept);
     } finally {
@@ -153,7 +173,7 @@ async function main(args: string[]): Promise<number> {
   const { scenes } = JSON.parse(readFileSync(join(import.meta.dir, "recordings", "stock_ark_client.json"), "utf8")) as { scenes: Scene[] };
   mkdirSync(STORE, { recursive: true });
   const ark = await gameFiles();
-  const now = features(ask(treeHere(), ark), scenes);
+  const now = features(ask(treeHere(), ark, asked(scenes)), scenes);
   const matched = now.filter((f) => f.pass).length;
   if (args.includes("--json")) {
     console.log(JSON.stringify({ product: "OpenARK client", matched, total: now.length, features: now, not_judged: NOT_JUDGED }));
@@ -162,7 +182,7 @@ async function main(args: string[]): Promise<number> {
   const why = flag("--why");
   if (why !== undefined) for (const f of now.filter((x) => x.id.includes(why))) console.log(`${f.pass ? "match " : "DIFFER"} ${f.id}: ours ${f.ours}, stock ${f.stock}`);
   const base = flag("--base");
-  const was = base === undefined ? [] : features(ask(git("rev-parse", `${base}^{tree}`), ark), scenes).filter((f) => f.pass);
+  const was = base === undefined ? [] : features(ask(git("rev-parse", `${base}^{tree}`), ark, asked(scenes)), scenes).filter((f) => f.pass);
   const lost = now.filter((f) => !f.pass && was.some((w) => w.id === f.id));
   console.log(`OpenARK client: ${matched} of ${now.length} recorded features match${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : base === undefined ? "" : ` (trunk: ${was.length})`}`);
   for (const [family, of] of Object.entries(Object.groupBy(now, (f) => f.family))) console.log(`  ${family.padEnd(18)} ${of!.filter((f) => f.pass).length}/${of!.length}`);
