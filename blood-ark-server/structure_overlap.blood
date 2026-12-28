@@ -1,0 +1,79 @@
+/// A structure can be placed while a survivor is already touching it.
+/// @derived ShooterGameServer.pdb UMovementComponent::SafeMoveUpdatedComponent, GetPenetrationAdjustment
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.exe CVarPenetrationPullbackDistance initializer, UMovementComponent::GetPenetrationAdjustment +0x66
+priv const PENETRATION_PULLBACK: f32 = 0.125f32
+
+/// The first blocking overlap at the start of a move. Walking out is allowed.
+/// @derived ShooterGameServer.pdb ShouldIgnoreHitResult +0x2db, UPrimitiveComponent::MoveComponentImpl
+@budget(max_heap_allocs: 0)
+fn StructureWorld.overlap_push(sw: StructureWorld, at: Vec3, step: Vec3) -> Vec3 {
+    let radius = SURVIVOR_CAPSULE_RADIUS
+    let barrel = SURVIVOR_CAPSULE_HALF_HEIGHT - radius
+    let best = Vec3.zero()
+    let facing = 0.0f32
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || k >= sw.floors.len() || (s.is_door_open && structure_spec(s.kind).category == STRUCT_CAT_DOOR) { continue }
+        let .Some(floor) = sw.floors[k] else { continue }
+        let dx = at.x - s.x
+        let dy = at.y - s.y
+        let reach = floor.reach + radius
+        if dx * dx + dy * dy > reach * reach { continue }
+        let (x, y) = rotate_xy_yaw(dx, dy, -s.yaw)
+        let (vx, vy) = rotate_xy_yaw(step.x, step.y, -s.yaw)
+        let from = Vec3.new(x, y, at.z - (s.z - s.lift))
+        let delta = Vec3.new(vx, vy, step.z)
+        let .Some(h) = floor.faces.sweep_capsule(from, delta, radius, barrel, 1.0f32) else { continue }
+        let into = h.impact_normal.dot(delta)
+        if !h.start_penetrating || into > facing { continue }
+        let distance = if h.penetration_depth > 0.0f32 { h.penetration_depth } else { PENETRATION_PULLBACK }
+        let (nx, ny) = rotate_xy_yaw(h.normal.x, h.normal.y, s.yaw)
+        best = Vec3.new(nx, ny, h.normal.z).scale(distance + PENETRATION_PULLBACK)
+        facing = into
+    }
+    best
+}
+
+/// Resolve the initial overlap before retrying the intended step. The
+/// separation is neither player input nor part of walking velocity.
+/// @derived ShooterGameServer.pdb UMovementComponent::ResolvePenetrationImpl, UCharacterMovementComponent::PhysWalking
+@budget(max_heap_allocs: 0)
+fn ArkServer.clear_walk_start(srv: ArkServer, at: Vec3, step: Vec3) -> Vec3 {
+    if step.len_sq() <= SMALL_NUMBER { return at }
+    let push = srv.structures.overlap_push(at, step)
+    if push.len_sq() <= SMALL_NUMBER { return at }
+    let clear = at.add(push)
+    if srv.structures.overlap_push(clear, Vec3.zero()).len_sq() > SMALL_NUMBER { return at }
+    let radius = SURVIVOR_CAPSULE_RADIUS
+    let barrel = SURVIVOR_CAPSULE_HALF_HEIGHT - radius
+    if srv.collision.sweep_capsule(at, push, radius, barrel, 1.0f32).is_some() ||
+        srv.collision.survivor_contact(at, push).is_some() { return at }
+    clear
+}
+
+test "walking against a newly placed piece first clears the overlap and moving away needs no push" {
+    let sw = StructureWorld.new()
+    let cache = NetGuidCache.new()
+    let req = PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: Vec3.zero(), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: 1i32, owner_steam_id: 1u64,
+    }
+    assert sw.place_structure(req, "Ember", "", CollisionWorld.empty(), mut cache) is .Placed { .. }
+    let faces = Vec.new<WorldTri>()
+    faces.push(WorldTri.new(Vec3.new(0.0f32, -300.0f32, -300.0f32), Vec3.new(0.0f32, 0.0f32, 300.0f32),
+        Vec3.new(0.0f32, 300.0f32, -300.0f32), 0u32, 0u16))
+    while sw.floors.len() < STRUCT_STORAGE_BOX.to_u64() { sw.floors.push(.None) }
+    sw.floors.push(.Some(StructureFloor { faces: TriMeshBvh.build(move faces, 4u64, false), reach: 300.0f32 }))
+    let step = Vec3.new(1.0f32, 0.0f32, 0.0f32)
+    let start = Vec3.new(5.0f32 - SURVIVOR_CAPSULE_RADIUS, 0.0f32, sw.structures[0].z - sw.structures[0].lift)
+    let push = sw.overlap_push(start, step)
+    assert f32_abs(push.x + 5.125f32) < 0.001f32
+    assert sw.overlap_push(start, step.neg()) == Vec3.zero()
+    assert sw.overlap_push(start.add(push), step) == Vec3.zero()
+    sw.structures[0].destroyed = true
+    assert sw.overlap_push(start, step) == Vec3.zero()
+}
