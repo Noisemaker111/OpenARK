@@ -405,7 +405,10 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
 /// @derived ShooterGame/Content Maps/TheIslandSubMaps PersistentGameplaySublevel_DinoSpawns and cave NPCZoneManagers
 pub fn ArkServer.enable_wild_spawning(mut srv: ArkServer) needs { std.sys.Fs } {
     srv.load_spawn_zones()
-    for c in 0..srv.wild.containers.len() { srv.load_table_species(c) }
+    // A zone kept for a patch needs its own table only.
+    let used = Set.new<u64>()
+    for z in 0..srv.wild.zones.len() { let _ = used.insert(srv.wild.zones[z].container) }
+    for c in 0..srv.wild.containers.len() { if srv.patch.radius <= 0.0f32 || used.contains(c) { srv.load_table_species(c) } }
     srv.load_creature_swaps()
 }
 
@@ -438,6 +441,18 @@ pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
         "Cave_IceCaverns_B", "Cave_SwampCaverns_A", "Obelisks",
     ]
     for i in 0..8 { srv.read_zone_map(roots, "$maps/${names[i]}.umap", mut w) }
+    if srv.patch.radius > 0.0f32 {
+        let all = std.mem.take(mut w.zones)
+        for zone in all {
+            let near = for k in 0..zone.spawn_volumes.len() {
+                let v = zone.spawn_volumes[k].0
+                if srv.patch.touches(Aabb { min: w.volumes[v].lo, max: w.volumes[v].hi }) { break true }
+            } else {
+                false
+            }
+            if near { w.zones.push(zone.clone()) }
+        }
+    }
     w.enabled = !w.zones.is_empty()
     srv.wild = move w
     srv.not_1to1("wild-spawns-partial", "no spawn-point overrides, extent test or thinning of overfull zones")

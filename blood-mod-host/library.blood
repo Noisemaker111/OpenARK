@@ -61,7 +61,21 @@ priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls } 
     ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0 }
 }
 
-pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls } fails { ModLoadError } { load(path, [])? }
+/// Copies the build at `path` to its next name beside it. A library that is open must not be written over, and cannot be
+/// loaded again under its own name, so only copies are ever loaded.
+priv fn next_copy(path: str, copies: u64) -> str needs { std.sys.Fs } fails { ModLoadError } {
+    let named = "$path.$copies"
+    // One an earlier run left may still be open there: its file is let go of, never written over.
+    let _ = std.sys.Fs.remove_tree(named) catch { std.sys.IoError { .. } => {} }
+    let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
+    named
+}
+
+pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
+    let m = load(next_copy(path, 0)?, [])?
+    m.path = path.clone()
+    m
+}
 
 /// Tells the mod something happened. While it runs it asks `ask`, the host's own function, about `host`.
 pub fn ModLibrary.tell(m: ModLibrary, ask: u64, host: u64, words: [str]) needs { ModCalls } {
@@ -77,15 +91,17 @@ priv fn ModLibrary.state(m: ModLibrary) -> Vec<u8> needs { ModCalls } {
     kept
 }
 
-/// Goes on with the build at `path`, which holds what this one held. When that does not load, this one stays.
-/// A library a process has open cannot be loaded again under its own name, so the new build is loaded from a copy.
-pub fn ModLibrary.swap(mut m: ModLibrary, path: str, copy: str) needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
-    let named = "$copy.${m.copies + 1}"
-    let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
+/// Goes on with the build that is at its path now, which is handed what this one held. When that does not load, this one stays.
+pub fn ModLibrary.swap(mut m: ModLibrary) needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
+    let copies = m.copies + 1
+    let path = m.path.clone()
+    let named = next_copy(path, copies)?
     let kept = m.state()
     let next = load(named, kept.view_of())?
     ModCalls.close(m.close_at, m.mod_)
-    let copies = m.copies + 1
     m = move next
+    m.path = path
     m.copies = copies
+    // Windows keeps a file that is loaded; there it goes with the next run.
+    let _ = std.sys.Fs.remove_tree("${m.path}.${copies - 1}") catch { std.sys.IoError { .. } => {} }
 }

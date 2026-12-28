@@ -1,7 +1,172 @@
 /// What a living dino says about itself that its save does not: how it tames and at what cost, what knocks it out, how it
 /// breeds and how far its stats can go, at this server's rates. Read when the dino is learned and kept with what was
 /// learned.
+///
+/// Food and affinity follow `APrimalDinoCharacter::ConsumeInventoryFoodItem`: a bite restores the item's food times the
+/// entry's food multiplier, and gives the item's food times the entry's affinity multiplier (or its override) times the
+/// item's own taming multiplier. `ServerSleepingTick` scales that by `TamingSpeedMultiplier * 4`.
 namespace dino_books
 
+/// `EPrimalCharacterStatusValue`.
+priv const TORPOR: u64 = 2
+priv const HEALTH: u64 = 0
+priv const STAMINA: u64 = 1
+priv const WEIGHT: u64 = 7
+priv const MELEE: u64 = 8
+
+priv const STATUS: str = "MyCharacterStatusComponent"
+priv const GAME_DATA: str = "class:/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP_C"
+/// The tranquilliser arrow's damage type and everything it is a kind of.
+priv const TRANQ_ARROW_DAMAGE: [str; 5] = ["DmgType_ProjectileWithImpactFX_Tranq_C", "DmgType_ProjectileWithImpactFX_C", "DmgType_Projectile_C", "ShooterDamageType", "DamageType"]
+
+/// The part of a class path that names its file.
+priv fn file_of(path: str) -> str { path.split(".")[0].clone() }
+priv fn class_of(path: str) -> str {
+    let p = path.split(".")
+    p[p.len() - 1].clone()
+}
+/// One of the game mode's rates, 1 as the game has it when the server does not set it.
+priv fn rate(v: f64) -> f64 { if v > 0.0 { v } else { 1.0 } }
+
+/// One row of a species' food table.
+priv struct Food { file: str, food: f64, affinity: f64, fixed: f64 }
+priv fn food_table(f: blood_mod.Facts, name: str) -> Vec<Food> {
+    let out = Vec.new<Food>()
+    for row in f.rows(name) {
+        let path = row.text("FoodItemParent")
+        if path.is_empty() { continue }
+        out.push(Food { file: file_of(path), food: row.number("FoodEffectivenessMultiplier", 0.0), affinity: row.number("AffinityEffectivenessMultiplier", 0.0), fixed: row.number("AffinityOverride", 0.0) })
+    }
+    out
+}
+/// The row for the item's own class, else for the nearest class it comes from.
+priv fn row_for(rows: Vec<Food>, parents: Vec<str>) -> Option<u64> {
+    for p in 0..parents.len() { for i in 0..rows.len() { if rows[i].file == parents[p] { return .Some(i) } } }
+    .None
+}
+
+/// Every food in the species' tables, as one bite of it goes down.
+priv fn bites(g: blood_mod.Game, settings: str, speed: f64) -> Vec<Bite> needs { blood_mod.Door } fails { blood_mod.No } {
+    let f = g.read("class:$settings", ["FoodEffectivenessMultipliers", "ExtraFoodEffectivenessMultipliers"])?
+    let table = food_table(f, "FoodEffectivenessMultipliers")
+    let extra = food_table(f, "ExtraFoodEffectivenessMultipliers")
+    let out = Vec.new<Bite>()
+    let tried = Set.new<str>()
+    for i in 0..table.len() + extra.len() {
+        let file = if i < table.len() { table[i].file.clone() } else { extra[i - table.len()].file.clone() }
+        if !tried.insert(file.clone()) { continue }
+        let item = g.read("class:$file", ["@parents", "UseItemAddCharacterStatusValues", "GlobalTameAffinityMultiplier", "DescriptiveNameBase"])?
+        let name = item.text("DescriptiveNameBase")
+        if name.trim().is_empty() { continue }
+        let parents = item.texts("@parents")
+        let .Some(base) = row_for(table, parents) else { continue }
+        let value = 0.0
+        for row in item.rows("UseItemAddCharacterStatusValues") { if row.text("StatusValueType").ends_with("Food") || row.whole("StatusValueType") == 4 { value = row.number("BaseAmountToAdd", 0.0); break } }
+        let own = item.number("GlobalTameAffinityMultiplier", 1.0)
+        let food = value * table[base].food
+        let affinity = (if table[base].fixed != 0.0 { table[base].fixed } else { value * table[base].affinity }) * own
+        if row_for(extra, parents) is .Some(k) {
+            food *= extra[k].food
+            affinity = if extra[k].fixed != 0.0 { extra[k].fixed * own } else { affinity * extra[k].affinity * own }
+        }
+        out.push(Bite { name, food, affinity: affinity * speed * 4.0 })
+    }
+    out
+}
+
+priv fn breeding(g: blood_mod.Game, f: blood_mod.Facts) -> Option<str> needs { blood_mod.Door } fails { blood_mod.No } {
+    if !f.yes("bCanHaveBaby") { return .None }
+    if f.yes("bUseBabyGestation") { return .Some("Gives birth") }
+    let eggs = f.texts("FertilizedEggItemsToSpawn")
+    for i in 0..eggs.len() {
+        if eggs[i].is_empty() { continue }
+        let egg = g.read("class:${eggs[i]}", ["EggMinTemperature", "EggMaxTemperature"])?
+        if !egg.has("EggMinTemperature") || !egg.has("EggMaxTemperature") { return .None }
+        return .Some("Egg at ${fixed(egg.number("EggMinTemperature", 0.0), 0)} to ${fixed(egg.number("EggMaxTemperature", 0.0), 0)} C")
+    }
+    .None
+}
+
+/// Health, stamina, weight and melee with every level still to give put into that one, after the tame at `effectiveness`
+/// for a wild one.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat, IsAtMaxLevel
+priv fn stat_max(g: blood_mod.Game, d: DinoSnapshot, rules: blood_mod.Facts, ramp: u64, wild: bool, effectiveness: f64) -> Option<Vec<f64>> needs { blood_mod.Door } fails { blood_mod.No } {
+    let cap = g.read(GAME_DATA, ["LevelExperienceRamps[$ramp].ExperiencePointsForLevel#"])?.whole("LevelExperienceRamps[$ramp].ExperiencePointsForLevel#")
+    let left = (cap - d.extra_level.to_i64()).to_f64()
+    if left <= 0.0 { return .None }
+    let out = Vec.new<f64>()
+    for i in [HEALTH, STAMINA, WEIGHT, MELEE] {
+        let f = g.read("class:${d.species_path}", [
+            "$STATUS.TamingMaxStatAdditions[$i]", "$STATUS.TamingMaxStatMultipliers[$i]", "$STATUS.AmountMaxGainedPerLevelUpValueTamed[$i]", "$STATUS.MaxGainedPerLevelUpValueIsPercent[$i]",
+            "$STATUS.TamedBaseHealthMultiplier", "$STATUS.ExtraTamedHealthMultiplier",
+        ])?
+        // ARK keeps melee as what it adds to 100 %.
+        let one = if i == MELEE { 1.0 } else { 0.0 }
+        let most = nth(d.max_stats, i) + one
+        if wild {
+            if i == HEALTH { most *= f.number("$STATUS.TamedBaseHealthMultiplier", 1.0) }
+            let add = f.number("$STATUS.TamingMaxStatAdditions[$i]", 0.0)
+            most += add * (if add > 0.0 { rate(nth(rules.numbers("PerLevelStatsMultiplier_DinoTamed_Add"), i)) } else { 1.0 })
+            let by = f.number("$STATUS.TamingMaxStatMultipliers[$i]", 0.0)
+            if by > 0.0 { most *= 1.0 + by * effectiveness * rate(nth(rules.numbers("PerLevelStatsMultiplier_DinoTamed_Affinity"), i)) }
+        }
+        let gain = f.number("$STATUS.AmountMaxGainedPerLevelUpValueTamed[$i]", 0.0) * rate(nth(rules.numbers("PerLevelStatsMultiplier_DinoTamed"), i))
+            * (if i == HEALTH { f.number("$STATUS.ExtraTamedHealthMultiplier", 1.0) } else { 1.0 })
+        let spent = if i < d.tamed_points.len() { d.tamed_points[i].to_f64() } else { 0.0 }
+        let top = if f.whole("$STATUS.MaxGainedPerLevelUpValueIsPercent[$i]") != 0 { most + left * gain * (most / (1.0 + gain * spent)) } else { most + left * gain }
+        out.push(if i == MELEE { top * 100.0 } else { top })
+    }
+    .Some(out)
+}
+
 /// None when the game cannot tell, so the pages leave those lines out.
-pub fn study_of(g: blood_mod.Game, d: DinoSnapshot) -> Option<Study> needs { blood_mod.Door } fails { blood_mod.No } { .None }
+pub fn study_of(g: blood_mod.Game, d: DinoSnapshot) -> Option<Study> needs { blood_mod.Door } fails { blood_mod.No } {
+    if d.species_path.is_empty() { return .None }
+    let wild = d.tribe_id >= 0i32 && d.tribe_id.to_i64() < WILD_TEAMS_END
+    let f = g.read("class:${d.species_path}", [
+        "bCanBeTamed", "bPreventSleepingTame", "bForceDisableTaming", "RequiredTameAffinity", "RequiredTameAffinityPerBaseLevel", "TameIneffectivenessByAffinity", "TamingFoodConsumeInterval",
+        "DinoSettingsClass", "DamageTypeAdjusters", "bCanHaveBaby", "bUseBabyGestation", "FertilizedEggItemsToSpawn", "AIControllerClass",
+        "$STATUS.BaseFoodConsumptionRate", "$STATUS.ProneWaterFoodConsumptionMultiplier", "$STATUS.ExtraFoodConsumptionMultiplier", "$STATUS.FoodConsumptionMultiplier",
+        "$STATUS.RecoveryRateStatusValue[2]", "$STATUS.KnockedOutTorpidityRecoveryRateMultiplier", "$STATUS.MaxStatusValues[2]", "$STATUS.LevelExperienceRampType",
+    ])?
+    let rules = g.read("rules", [
+        "TamingSpeedMultiplier", "DinoCharacterFoodDrainMultiplier", "WildDinoCharacterFoodDrainMultiplier", "WildDinoTorporDrainMultiplier",
+        "PerLevelStatsMultiplier_DinoTamed", "PerLevelStatsMultiplier_DinoTamed_Add", "PerLevelStatsMultiplier_DinoTamed_Affinity",
+    ])?
+    let hunts = false
+    let mind = f.text("AIControllerClass")
+    if !mind.is_empty() {
+        let ai = g.read("class:$mind", ["bUseOverlapTargetCheck", "NaturalTargetingRange", "bNotAllowedToFindTargets", "bOnlyOverlapTargetCorpsesUnlessHasTarget"])?
+        hunts = ai.yes("bUseOverlapTargetCheck") && ai.number("NaturalTargetingRange", 0.0) > 0.0 && !ai.yes("bNotAllowedToFindTargets") && !ai.yes("bOnlyOverlapTargetCorpsesUnlessHasTarget")
+    }
+    let tameable = f.yes("bCanBeTamed") && !f.yes("bPreventSleepingTame") && !f.yes("bForceDisableTaming")
+    let torpor_max = nth(d.max_stats, TORPOR)
+    let level = d.base_level.to_f64()
+    let taming: Option<Taming> = .None
+    if tameable && f.has("DinoSettingsClass") {
+        let eater = Eater {
+            required: f.number("RequiredTameAffinity", 0.0) + f.number("RequiredTameAffinityPerBaseLevel", 0.0) * level,
+            ineffectiveness: f.number("TameIneffectivenessByAffinity", 0.0), eat_interval_s: f.number("TamingFoodConsumeInterval", 0.0),
+            food_drain: std.f64.abs(f.number("$STATUS.BaseFoodConsumptionRate", 0.0)) * f.number("$STATUS.ProneWaterFoodConsumptionMultiplier", 1.0) * f.number("$STATUS.ExtraFoodConsumptionMultiplier", 1.0)
+                * f.number("$STATUS.FoodConsumptionMultiplier", 1.0) * rate(rules.number("DinoCharacterFoodDrainMultiplier", 1.0)) * rate(rules.number("WildDinoCharacterFoodDrainMultiplier", 1.0)),
+            torpor_max,
+            // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate: a wild one sheds torpor faster the more it holds
+            torpor_drain: std.f64.abs(f.number("$STATUS.RecoveryRateStatusValue[2]", 0.0)) * f.number("$STATUS.KnockedOutTorpidityRecoveryRateMultiplier", 1.0)
+                * std.f64.pow(torpor_max / std.f64.max(f.number("$STATUS.MaxStatusValues[2]", 0.0), 1.0), 0.525) * rate(rules.number("WildDinoTorporDrainMultiplier", 1.0)),
+        }
+        taming = best_tame(eater, bites(g, f.text("DinoSettingsClass"), rate(rules.number("TamingSpeedMultiplier", 1.0)))?)
+    }
+    let share = 1.0
+    for row in f.rows("DamageTypeAdjusters") {
+        let class = class_of(row.text("DamageTypeClass"))
+        for k in 0..5u64 { if TRANQ_ARROW_DAMAGE[k] == class { share *= row.number("DamageMultiplier", 1.0); break } }
+    }
+    let kind = f.text("$STATUS.LevelExperienceRampType")
+    let ramp = if kind.is_empty() { f.whole("$STATUS.LevelExperienceRampType").to_u64() } else if kind.ends_with("DinoEasy") { 1 } else if kind.ends_with("DinoMedium") { 2 } else if kind.ends_with("DinoHard") { 3 } else { 0u64 }
+    let most = stat_max(g, d, rules, ramp, wild, if taming is .Some(t) { t.effectiveness } else { 1.0 })?
+    .Some(Study {
+        temper: if hunts { "Aggressive" } else { "Passive" },
+        knock: if tameable && torpor_max > 0.0 && share > 0.0 { Option.Some(torpor_max / share) } else { Option<f64>.None },
+        breeding: breeding(g, f)?, stat_max: most, taming,
+    })
+}

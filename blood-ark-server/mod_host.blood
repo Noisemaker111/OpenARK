@@ -63,9 +63,8 @@ pub fn RunningMods.step(mut r: RunningMods, mut srv: ArkServer) needs { blood_mo
             let built = built_at(m.path)
             if built == 0i64 || built == m.built { continue }
             m.built = built
-            let path = m.path.clone()
-            m.library.swap(path, path) catch { blood_mod_host.ModLoadError { why } => { std.sys.Stdio.eprintln("MOD-SWAP failed, the last build goes on: $why"); continue } }
-            std.sys.Stdio.eprintln("MOD-SWAP ok: ${m.path}")
+            m.library.swap() catch { blood_mod_host.ModLoadError { why } => { std.sys.Stdio.eprintln("MOD-SWAP failed, the last build goes on: $why"); continue } }
+            std.sys.Stdio.eprintln("MOD-SWAP ok: ${m.path} after ${std.sys.Clock.now() / 1_000_000u64 - now} ms")
         }
     }
     let events = Vec.new<Vec<str>>()

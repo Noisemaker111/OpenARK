@@ -72,6 +72,8 @@ export interface ModManifest {
   };
   /** The crate this mod's actions run in, from the repo root: a build is refused while the mod check finds something in it. */
   code?: string;
+  /** The mod's code in Blood, a package that our own server and client load (docs/blood-mods.md). */
+  library?: string;
   /** Editor-only source folder (meshes/textures/materials/graphs) cooked via `mod.ts cook` when ARK Dev Kit is installed. */
   devKitModDir?: string;
   /** Automated checks run by `bun tools/mod/mod.ts test <dir>`. */

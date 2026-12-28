@@ -6,6 +6,8 @@ pub const RPC_PC_CLIENT_NOTIFY_UNLOCKED_ENGRAM: u32 = 169u32
 pub const RPC_PC_SERVER_REQUEST_LEVEL_UP: u32 = 312u32
 /// @derived ShooterGame.pdb APlayerController::ClientMessage
 pub const RPC_PC_CLIENT_MESSAGE: u32 = 45u32
+/// @derived ShooterGame.pdb APlayerController::ClientRunLocalConsoleCommand
+pub const RPC_PC_CLIENT_RUN_LOCAL_CONSOLE_COMMAND: u32 = 195u32
 /// @derived ShooterGame.pdb APlayerController::ServerCheat
 pub const RPC_PC_SERVER_CHEAT: u32 = 116u32
 /// @derived ShooterGame.pdb AShooterPlayerController::CheckCheatsPassword
@@ -570,6 +572,10 @@ pub fn decode_server_client_rpc_block_with_cache(
         if ar.read_bit(abuf)? { events.console_lines.push(ar.read_fstring(abuf)?) }
         return 1u64
     }
+    if field_idx == RPC_PC_CLIENT_RUN_LOCAL_CONSOLE_COMMAND {
+        if ar.read_bit(abuf)? { events.local_commands.push(ar.read_fstring(abuf)?) }
+        return 1u64
+    }
     if field_idx == RPC_PC_CLIENT_CHAT_MESSAGE {
         let has_chat = ar.read_bit(abuf)?
         if has_chat {
@@ -625,6 +631,8 @@ pub struct LiveRpcEvents {
     pub chat_messages: Vec<ReceivedChatMessage>
     /// `ClientMessage` lines: what the server answers to a console command.
     pub console_lines: Vec<str>
+    /// What the server had this console run; a mod's own words come this way.
+    pub local_commands: Vec<str>
     /// Classes of actors the server opened that this client keeps no state of.
     pub unread_classes: Vec<str>
     /// `ClientNotifyUnlockedEngram` notices.
@@ -665,6 +673,7 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         remote_sync_count: 0u64,
         chat_messages: Vec.new<ReceivedChatMessage>(),
         console_lines: Vec.new<str>(),
+        local_commands: Vec.new<str>(),
         unread_classes: Vec.new<str>(),
         engrams_unlocked: 0u64,
         held_weapon_ch: 0u32,

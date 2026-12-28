@@ -1059,21 +1059,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
-            if srv.gameplay.is_tamed[i] != 0u8 && i < srv.metadata.len() && srv.metadata[i].tamer_string.is_empty() {
-                let owner_i = srv.gameplay.owner_actor_idx[i]
-                let tamer_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].player_name.is_empty() {
-                    srv.metadata[owner_i.to_u64()].player_name.clone()
-                } else {
-                    "Survivor"
-                }
-                let tribe_nm = if owner_i >= 0i32 && owner_i.to_u64() < srv.metadata.len() && !srv.metadata[owner_i.to_u64()].tribe_name.is_empty() {
-                    srv.metadata[owner_i.to_u64()].tribe_name.clone()
-                } else {
-                    "Tribe of $tamer_nm"
-                }
-                srv.metadata[i].tamer_string = move tamer_nm
-                srv.metadata[i].tribe_name = move tribe_nm
-            }
+            srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
                 srv.tell_tamed(i)
                 srv.gameplay.taming_team_id[i] = 0i32

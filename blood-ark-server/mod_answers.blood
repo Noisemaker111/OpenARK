@@ -3,7 +3,7 @@
 namespace blood_ark_server
 
 /// One thing in the game a mod can name.
-priv enum Thing { Creature { i: u64 }, Player { pi: u64, ai: u64 }, Item { owner: u64, slot: u64 }, Class { path: str }, Rules }
+priv enum Thing { Creature { i: u64 }, Player { pi: u64, ai: u64 }, Item { owner: u64, slot: u64 }, Class { path: str }, Bag { k: u64 }, Rules }
 
 priv struct Refused { why: str }
 
@@ -22,7 +22,7 @@ priv fn json_points(points: [u16; 7]) -> str {
     "[${std.text.join(out, ",")}]"
 }
 
-priv fn ArkServer.is_creature(srv: ArkServer, i: u64) -> bool { srv.actors.kind[i] != KIND_PLAYER && srv.actors.mode[i] != MODE_NONE && srv.dino_key(i) != 0u64 }
+fn ArkServer.is_creature(srv: ArkServer, i: u64) -> bool { srv.actors.kind[i] != KIND_PLAYER && srv.actors.mode[i] != MODE_NONE && srv.dino_key(i) != 0u64 }
 priv fn ArkServer.creature_of(srv: ArkServer, key: u64) -> Option<u64> {
     for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.dino_key(i) == key && srv.is_creature(i) { return .Some(i) } }
     .None
@@ -125,6 +125,7 @@ priv fn ArkServer.creature_value(mut srv: ArkServer, i: u64, sent: Vec<RepPropVa
     let class = srv.metadata[i].class_name.clone()
     if name == "@id" { return .Some("${srv.dino_key(i)}") }
     if name == "@class" { return .Some(json_text(class)) }
+    if name == "@inventory" { return .Some("${srv.inventories[i].inv_guid.val}") }
     if name == "@path" { return .Some(json_text(srv.class_path(class))) }
     if name == "@at" { return .Some(json_at(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))) }
     if name == "@yaw" { return .Some("${srv.actors.yaw[i]}") }
@@ -179,33 +180,166 @@ priv fn ArkServer.item_value(srv: ArkServer, owner: u64, slot: u64, name: str) -
     .None
 }
 
-/// The class's own default, read from its cooked file. `CapsuleComponent.` reaches into that part of it.
-priv fn ArkServer.class_value(srv: ArkServer, path: str, name: str) -> Option<str> needs { std.sys.Fs } {
-    let package = package_of_class_path(path)
-    if name == "CapsuleComponent.CapsuleRadius" || name == "CapsuleComponent.CapsuleHalfHeight" {
-        let .Some(size) = read_cooked_subobject_f32(srv.dino_registry.roots, package, "CollisionCylinder", name[17u64..name.len()].clone()) else { return .None }
+/// A class's defaults and those of all it comes from, and its status component's when one was asked for.
+priv struct ClassFiles { package: str, own: Vec<ChainLink>, status: Vec<ChainLink> }
+
+priv fn ArkServer.class_files(srv: ArkServer, path: str, names: [str]) -> ClassFiles needs { std.sys.Fs } {
+    let files = ClassFiles { package: package_of_class_path(path), own: Vec.new<ChainLink>(), status: Vec.new<ChainLink>() }
+    push_class_chain(srv.dino_registry.roots, files.package, mut files.own)
+    for i in 0..names.len() { if names[i].starts_with(STATUS) && files.status.is_empty() { files.status = status_chain(srv.dino_registry.roots, files.package) } }
+    files
+}
+
+/// A cooked value as JSON; a class or another asset is its path.
+priv fn cooked_json(pkg: blood_ark_core.UassetPackage, p: blood_ark_core.PropertyValue, tag: blood_ark_core.PropertyTagExtra) -> str {
+    if tag is .Bool { value } { return if value != 0u8 { "true" } else { "false" } }
+    match p {
+        .Bool => "null"
+        .BoolItem { v } => if v != 0u8 { "true" } else { "false" }
+        .Byte { v } => "$v"
+        .Enum { v } => json_text(pkg.name(v))
+        .I8 { v } => "$v"
+        .I16 { v } => "$v"
+        .I32 { v } => "$v"
+        .I64 { v } => "$v"
+        .U16 { v } => "$v"
+        .U32 { v } => "$v"
+        .U64 { v } => "$v"
+        .F32Bits { bits } => "${std.f32.from_bits(bits)}"
+        .F64Bits { bits } => "${std.f64.from_bits(bits)}"
+        .Name { v } => json_text(pkg.name(v))
+        .Str { v } => json_text(v.to_string_lossy())
+        .Asset { path } => json_text(path.to_string_lossy())
+        .Object { index } => {
+            let package = import_package_path(pkg, index)
+            if package.is_empty() { "null" } else { json_text("$package.${import_object_name(pkg, index)}") }
+        }
+        .Struct { props } => {
+            let all = Vec.new<str>()
+            for i in 0..props.props.len() { all.push("${json_text(pkg.name(props.props[i].name))}:${cooked_json(pkg, props.props[i].value, props.props[i].tag)}") }
+            "{${std.text.join(all, ",")}}"
+        }
+        .Array { items } => {
+            let all = Vec.with_capacity<str>(items.len())
+            for i in 0..items.len() { all.push(cooked_json(pkg, items[i], .None)) }
+            "[${std.text.join(all, ",")}]"
+        }
+        _ => "null"
+    }
+}
+
+/// What ARK's own constructors start these at, where no Blueprint says otherwise.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter, UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent, APrimalDinoAIController::APrimalDinoAIController, UPrimalItem::UPrimalItem
+priv const NATIVE: [(str, str); 33] = [
+    ("RequiredTameAffinity", "100"), ("RequiredTameAffinityPerBaseLevel", "5"), ("TamingFoodConsumeInterval", "1.4"), ("TameIneffectivenessByAffinity", "20"),
+    ("bCanBeTamed", "true"), ("bPreventSleepingTame", "false"), ("bForceDisableTaming", "false"), ("bCanHaveBaby", "false"), ("bUseBabyGestation", "false"), ("DamageTypeAdjusters", "[]"), ("FertilizedEggItemsToSpawn", "[]"),
+    ("bUseOverlapTargetCheck", "false"), ("NaturalTargetingRange", "3000"), ("bNotAllowedToFindTargets", "false"), ("bOnlyOverlapTargetCorpsesUnlessHasTarget", "false"),
+    ("BaseFoodConsumptionRate", "-0.025"), ("ProneWaterFoodConsumptionMultiplier", "1"), ("ExtraFoodConsumptionMultiplier", "1"), ("FoodConsumptionMultiplier", "1"), ("KnockedOutTorpidityRecoveryRateMultiplier", "3"),
+    ("TamedBaseHealthMultiplier", "1"), ("ExtraTamedHealthMultiplier", "1.35"), ("LevelExperienceRampType", "0"), ("GlobalTameAffinityMultiplier", "1"),
+    ("FoodEffectivenessMultipliers", "[]"), ("ExtraFoodEffectivenessMultipliers", "[]"), ("UseItemAddCharacterStatusValues", "[]"),
+    ("TamingMaxStatAdditions", "0"), ("TamingMaxStatMultipliers", "0"), ("MaxGainedPerLevelUpValueIsPercent", "0"), ("RecoveryRateStatusValue", "0"), ("AmountMaxGainedPerLevelUpValueTamed", "0"), ("MaxStatusValues", "0"),
+]
+
+/// A class's own default. `Name[3]` is one of a fixed list, `Name.Field` reaches into a struct, a `#` after it counts a list;
+/// `MyCharacterStatusComponent.` and `CapsuleComponent.` reach into those parts of a creature.
+priv fn ArkServer.class_value(srv: ArkServer, files: ClassFiles, asked: str) -> Option<str> needs { std.sys.Fs } {
+    if asked == "CapsuleComponent.CapsuleRadius" || asked == "CapsuleComponent.CapsuleHalfHeight" {
+        let .Some(size) = read_cooked_subobject_f32(srv.dino_registry.roots, files.package, "CollisionCylinder", asked[17u64..asked.len()].clone()) else { return .None }
         return .Some("$size")
     }
-    let .Some(v) = read_cooked_class_value(srv.dino_registry.roots, package, name) else { return .None }
-    if cooked_f32(v) is .Some(n) { return .Some("$n") }
-    if cooked_i32(v) is .Some(n) { return .Some("$n") }
+    if asked == "@parents" {
+        let all = [json_text(files.package)].to_vec()
+        for link in files.own {
+            let up = parent_blueprint_package(link.pkg)
+            if !up.is_empty() { all.push(json_text(up)) }
+        }
+        return .Some("[${std.text.join(all, ",")}]")
+    }
+    let of_status = asked.starts_with(STATUS)
+    let name = if of_status { asked[STATUS.len()..asked.len()].clone() } else { asked.clone() }
+    let counted = name.ends_with("#")
+    if counted { name = name[0u64..(name.len() - 1u64)].clone() }
+    let field = ""
+    let dot = name.find(".") catch { std.NotFound { .. } => 0u64 }
+    if dot > 0u64 {
+        field = name[(dot + 1u64)..name.len()].clone()
+        name = name[0u64..dot].clone()
+    }
+    let index = 0i32
+    let open = name.find("[") catch { std.NotFound { .. } => 0u64 }
+    if open > 0u64 && name.ends_with("]") {
+        index = number_of(name[(open + 1u64)..(name.len() - 1u64)]).to_i32()
+        name = name[0u64..open].clone()
+    }
+    let chain = if of_status { files.status } else { files.own }
+    for c in 0..chain.len() {
+        for i in 0..chain[c].props.props.len() {
+            let p = chain[c].props.props[i]
+            if p.array_index != index || !chain[c].pkg.name_is(p.name, name) { continue }
+            let value = p.value.clone()
+            let tag = p.tag
+            if !field.is_empty() {
+                let .Struct { props } = p.value else { return .None }
+                let found = for k in 0..props.props.len() {
+                    if chain[c].pkg.name_is(props.props[k].name, field) { break Option<u64>.Some(k) }
+                } else {
+                    Option<u64>.None
+                }
+                let .Some(k) = found else { return .None }
+                value = props.props[k].value.clone()
+                tag = props.props[k].tag
+            }
+            if counted { return if value is .Array { items } { .Some("${items.len()}") } else { .None } }
+            return .Some(cooked_json(chain[c].pkg, value, tag))
+        }
+    }
+    if chain.is_empty() || !field.is_empty() || counted { return .None }
+    for (known, starts) in NATIVE { if known == name { return .Some(starts.clone()) } }
+    .None
+}
+
+/// A rule of the whole server.
+priv fn ArkServer.mod_rule(srv: ArkServer, asked: str) -> Option<str> {
+    let m = srv.multipliers
+    // @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode UseCorpseLifeSpanMultiplier starts at 1; this server has no setting for it
+    if asked == "UseCorpseLifeSpanMultiplier" { return .Some("1") }
+    if asked == "TamingSpeedMultiplier" { return .Some("${m.taming_speed_mult}") }
+    if asked == "DinoCharacterFoodDrainMultiplier" { return .Some("${m.food_drain_mult}") }
+    if asked == "PerLevelStatsMultiplier_DinoTamed" { return .Some(json_stats(m.tamed_level)) }
+    if asked == "PerLevelStatsMultiplier_DinoTamed_Add" { return .Some(json_stats(m.tamed_add)) }
+    if asked == "PerLevelStatsMultiplier_DinoTamed_Affinity" { return .Some(json_stats(m.tamed_affinity)) }
+    for i in 0..srv.game_rules.len() { if srv.game_rules[i].key == asked { return .Some("${srv.game_rules[i].held}") } }
+    .None
+}
+
+/// A bag on the ground.
+priv fn ArkServer.bag_value(srv: ArkServer, k: u64, name: str) -> Option<str> {
+    let bag = srv.structures.death_bags[k]
+    if name == "@at" { return .Some(json_at(Vec3.new(bag.x, bag.y, bag.z))) }
+    if name == "@items" {
+        let all = Vec.new<str>()
+        for it in bag.inventory.items { all.push("{\"class\":${json_text(after_last_dot(srv.item_guids.class_path_of(it.kind)))},\"ItemQuantity\":${it.quantity}}") }
+        return .Some("[${std.text.join(all, ",")}]")
+    }
+    if name == "@lasts" { return .Some("${bag.remaining_lifetime}") }
     .None
 }
 
 /// `names` of one thing, each as JSON. What this server does not have is null, and named once.
 priv fn ArkServer.values_of(mut srv: ArkServer, it: Thing, names: [str]) -> Vec<str> needs { std.sys.Fs } {
     let sent = if it is .Creature { i } { srv.build_dino_props(i) } else { Vec.new<RepPropValue>() }
+    let files = if it is .Class { path } { srv.class_files(path, names) } else { ClassFiles { package: "", own: Vec.new<ChainLink>(), status: Vec.new<ChainLink>() } }
     let out = Vec.with_capacity<str>(names.len())
-    for k in 0..names.len() {
+    for n in 0..names.len() {
         let (kind, value) = match it {
-            .Creature { i } => ("creature", srv.creature_value(i, sent, names[k]))
-            .Player { pi, ai } => ("player", srv.player_value(pi, ai, names[k]))
-            .Item { owner, slot } => ("item", srv.item_value(owner, slot, names[k]))
-            .Class { path } => ("class", srv.class_value(path, names[k]))
-            // @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode UseCorpseLifeSpanMultiplier starts at 1; this server has no setting for it
-            .Rules => ("rules", if names[k] == "UseCorpseLifeSpanMultiplier" { Option.Some("1") } else { Option<str>.None })
+            .Creature { i } => ("creature", srv.creature_value(i, sent, names[n]))
+            .Player { pi, ai } => ("player", srv.player_value(pi, ai, names[n]))
+            .Item { owner, slot } => ("item", srv.item_value(owner, slot, names[n]))
+            .Class { .. } => ("class", srv.class_value(files, names[n]))
+            .Bag { k } => ("bag", srv.bag_value(k, names[n]))
+            .Rules => ("rules", srv.mod_rule(names[n]))
         }
-        if value is .None { srv.not_1to1("mod-asked:$kind.${names[k]}", "a mod asked for ${names[k]}, which this server does not have") }
+        if value is .None { srv.not_1to1("mod-asked:$kind.${names[n]}", "a mod asked for ${names[n]}, which this server does not have") }
         out.push(value ?? "null")
     }
     out
@@ -395,6 +529,7 @@ priv fn ArkServer.answered(mut srv: ArkServer, place: ModPlace, q: [str]) -> Vec
         let what = q[1].clone()
         let all = Vec.new<(str, Thing)>()
         if what == "creatures" { for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.is_creature(i) { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
+        else if what == "bags" { for k in 0..srv.structures.death_bags.len() { if !srv.structures.death_bags[k].consumed { all.push(("bag:${srv.structures.death_bags[k].bag_id}", Thing.Bag { k })) } } }
         else if what == "players" {
             for pi in 0..srv.peers.len() {
                 if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx is .Some(ai) { all.push(("player:${srv.player_id(pi)}", Thing.Player { pi, ai })) }
