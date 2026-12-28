@@ -343,14 +343,28 @@ pub fn run_blocking_with_engine(
 const WARM_LIMIT: Duration = Duration::from_secs(900);
 const LOCK_FILE: &str = "handover.lock";
 
+/// The handover's hold on its map. Dropping it unlocks by hand: closing the file is not enough while
+/// a process being spawned elsewhere in this one still holds a copy of it between fork and exec, and
+/// the next handover would be told this one is still running.
+#[derive(Debug)]
+pub struct SiteLock(std::fs::File);
+
+impl Drop for SiteLock {
+    fn drop(&mut self) {
+        if let Err(e) = self.0.unlock() {
+            eprintln!("handover lock: {e}");
+        }
+    }
+}
+
 /// One handover per map at a time: an exclusive lock on `hdir/handover.lock`, released when the
-/// returned file drops (or the process dies). Genesis, Dec 14 2026: a second handover started
-/// while the first one's standby still waited for `go`, and both hung.
-pub fn lock_site(hdir: &Path, label: &str) -> Result<std::fs::File, String> {
+/// returned [`SiteLock`] drops (or the process dies). Genesis, Dec 14 2026: a second handover
+/// started while the first one's standby still waited for `go`, and both hung.
+pub fn lock_site(hdir: &Path, label: &str) -> Result<SiteLock, String> {
     std::fs::create_dir_all(hdir).map_err(|e| e.to_string())?;
     let f = std::fs::File::create(hdir.join(LOCK_FILE)).map_err(|e| e.to_string())?;
     match f.try_lock() {
-        Ok(()) => Ok(f),
+        Ok(()) => Ok(SiteLock(f)),
         Err(std::fs::TryLockError::WouldBlock) => Err(format!("{label}: a handover is already running; try again when it ends")),
         Err(std::fs::TryLockError::Error(e)) => Err(format!("{label}: handover lock: {e}")),
     }
@@ -908,6 +922,12 @@ mod lock_tests {
         assert!(second.contains("already running"), "{second}");
         drop(first);
         assert!(lock_site(&dir, "Genesis").is_ok(), "the lock goes with its handover");
+        // What a process spawned at that moment holds: the same open file, one more descriptor.
+        let held = lock_site(&dir, "Genesis").unwrap();
+        let copy = held.0.try_clone().unwrap();
+        drop(held);
+        assert!(lock_site(&dir, "Genesis").is_ok(), "a copy of the file does not keep the map locked");
+        drop(copy);
         assert_eq!(parse_standby_pid(Some("")), StandbyPid::None);
         assert_eq!(parse_standby_pid(None), StandbyPid::None);
         assert_eq!(parse_standby_pid(Some("719874\n")), StandbyPid::Pid(719874));
