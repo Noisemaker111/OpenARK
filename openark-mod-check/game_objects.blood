@@ -1,0 +1,578 @@
+/// The game's objects in memory, laid out so code that finds its way by the game's own field lists finds everything.
+///
+/// Every class, struct and function comes from `game_fields.txt`, read out of the server's program. A field lies
+/// where it lies in the Linux server (`field_layout.blood`), so what a library reads by a fixed number is there too.
+namespace openark_mod_check
+
+/// One field as it lies in memory.
+@derive(Eq, Show)
+pub struct Slot {
+    pub name: str
+    pub kind: str
+    pub of: str
+    pub is_array: bool
+    pub dim: u64
+    pub flags: u64
+    pub at: u64
+    pub size: u64
+    /// The bit of a packed yes/no value, 0 for anything else.
+    pub mask: u8
+}
+
+pub struct Shape {
+    pub name: str
+    pub parent: str
+    pub size: u64
+    pub align: u64
+    pub slots: Vec<Slot>
+    priv by_name: Map<str, u64>
+    /// The engine's own record of it: a `UClass`, a `UScriptStruct` or a `UFunction`.
+    pub record: u64
+}
+
+/// Everything there is of the game while a mod's library runs.
+pub struct Game {
+    pub heap: Heap
+    pub code: CodeRoom
+    priv names: Map<str, u32>
+    priv spellings: Vec<str>
+    priv fields: Map<str, GameClass>
+    priv functions: Map<str, Vec<str>>
+    pub shapes: Vec<Shape>
+    priv shape_ids: Map<str, u64>
+    priv records: Map<u64, str>
+    /// Every object ever made, by its number; 0 once it is destroyed.
+    pub objects: Vec<u64>
+    pub paths: Map<str, str>
+    pub vtable: u64
+    pub world: u64
+    pub game_mode: u64
+    pub controller: u64
+    pub time: f64
+    /// The game's time and the time of day when the check began.
+    pub started: f64
+    pub clock: f64
+    /// The code of every function a library has not put itself in front of.
+    pub own_code: u64
+    /// What each native class's fields start as.
+    pub native: Map<str, Vec<SceneValue>>
+    pub next_item: u32
+    /// What the library sent to the player's game, newest last.
+    pub sent: Vec<str>
+    /// The game's functions the library has called.
+    pub called: Set<str>
+    pub addresses: Vec<ProgramFunction>
+    /// Calls and values this check cannot stand for. Any at all, and the answer is not to be trusted.
+    pub unknown: Vec<str>
+    pub log: Vec<str>
+}
+
+pub const OBJECT_FLAGS: u64 = 0x08
+pub const OBJECT_NUMBER: u64 = 0x0c
+pub const OBJECT_CLASS: u64 = 0x10
+pub const OBJECT_NAME: u64 = 0x18
+pub const OBJECT_OUTER: u64 = 0x20
+priv const FIELD_NEXT: u64 = 0x28
+priv const STRUCT_SUPER: u64 = 0x30
+priv const STRUCT_CHILDREN: u64 = 0x38
+priv const STRUCT_SIZE: u64 = 0x40
+priv const STRUCT_LINK: u64 = 0x60
+pub const CLASS_DEFAULT: u64 = 0xf8
+priv const RECORD_ROOM: u64 = 0x180
+priv const NAMES_AT: u64 = 0x595_6f30
+priv const DEFAULT_FLAG: u32 = 0x10
+pub const DEAD: u32 = 0x4000
+
+pub fn hex(s: str) -> u64 {
+    let v = 0u64
+    let from = if s.starts_with("0x") { 2u64 } else { 0u64 }
+    for i in from..s.len() {
+        let c = s.byte(i)
+        if c == '_' { continue }
+        let low = c | 32
+        if !((c >= '0' && c <= '9') || (low >= 'a' && low <= 'f')) || v >> 60 != 0 { break }
+        v = v * 16 + if c <= '9' { (c - '0').to_u64() } else { (low - 'a').to_u64() + 10 }
+    }
+    v
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+    }
+    out.to_str() ?? s.clone()
+}
+
+/// Reads `game_fields.txt`.
+pub fn read_fields(text: str) -> Vec<GameClass> {
+    let out: Vec<GameClass> = []
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        if line.starts_with(" ") {
+            let w = line.split(" ")
+            if w.len() < 3 || out.is_empty() { continue }
+            let kind = w[2].clone()
+            let is_array = kind.starts_with("*")
+            if is_array { kind = kind[1..kind.len()].clone() }
+            let of = ""
+            let at = kind.find("=") ?? 0
+            if at > 0 {
+                of = kind[at + 1..kind.len()].clone()
+                kind = kind[0..at].clone()
+            }
+            let dim: u32 = 1
+            let tail = if of.is_empty() { kind.clone() } else { of.clone() }
+            let x = last_x(tail)
+            if x > 0 {
+                dim = (std.num.parse_u64(tail[x + 1..tail.len()]) ?? 1).to_u32()
+                if of.is_empty() { kind = tail[0..x].clone() } else { of = tail[0..x].clone() }
+            }
+            let flags = 0u64
+            if w.len() > 3 { for i in 0..w[3].len() { flags |= match w[3].byte(i) { 'g' => 1u64 << 24, 'd' => 1u64 << 52, 'o' => 0x100u64, 'r' => 0x400u64, _ => 0u64 } } }
+            let last = out.len() - 1
+            out[last].fields.push(GameField { name: w[1].clone(), kind: move kind, of: move of, is_array, dim, flags, place: if w.len() > 4 { place_in(w[4]) } else { .None } })
+        } else if line.starts_with("struct ") {
+            let (name, size) = sized(line[7..line.len()])
+            out.push(GameClass { name: move name, parent: "", what: .Struct, fields: [], size })
+        } else if line.starts_with("fn ") {
+            out.push(GameClass { name: line[3..line.len()].clone(), parent: "", what: .Function, fields: [], size: 0 })
+        } else {
+            let at = line.find("<") ?? line.len()
+            let (parent, size) = sized(if at < line.len() { line[at + 1..line.len()].clone() } else { "" })
+            out.push(GameClass { name: line[0..at].clone(), parent: move parent, what: .Class, fields: [], size })
+        }
+    }
+    out
+}
+
+/// `PrimalItem b50`: a name and a size.
+priv fn sized(s: str) -> (str, u64) {
+    let at = s.find(" ") ?? s.len()
+    (s[0..at].clone(), if at < s.len() { hex(s[at + 1..s.len()]) } else { 0 })
+}
+
+/// `@54.18`: a byte and a bit.
+priv fn place_in(s: str) -> Option<FieldPlace> {
+    if !s.starts_with("@") { return .None }
+    let dot = s.find(".") ?? s.len()
+    .Some(FieldPlace { at: hex(s[1..dot]), bit: if dot < s.len() { .Some(std.num.parse_u64(s[dot + 1..s.len()]) ?? 0) } else { .None } })
+}
+
+/// Where `x12` starts at the end of a word, or 0.
+priv fn last_x(s: str) -> u64 {
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) >= '0' && s.byte(i - 1) <= '9' { i -= 1 }
+    if i < s.len() && i > 1 && s.byte(i - 1) == 'x' { i - 1 } else { 0 }
+}
+
+pub fn Game.new(fields: Vec<GameClass>) -> Game {
+    let known: Map<str, GameClass> = Map.new()
+    let functions: Map<str, Vec<str>> = Map.new()
+    for f in fields {
+        if f.what == .Function {
+            let dot = f.name.find(".") ?? 0
+            let owner = f.name[0..dot].clone()
+            let list = functions.lookup(owner) ?? []
+            list.push(f.name.clone())
+            functions.insert(move owner, move list)
+        }
+        known.insert(f.name.clone(), f.clone())
+    }
+    Game {
+        heap: Heap.new(), code: CodeRoom.new(), names: Map.new(), spellings: [], fields: move known, functions: move functions, shapes: [], shape_ids: Map.new(), records: Map.new()
+        objects: [], paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, sent: [], called: Set.new(), addresses: [], unknown: [], log: []
+    }
+}
+
+/// The records every other one is made of, once there is memory to put them in.
+pub fn Game.start_records(mut g: Game) needs { std.Unsafe } {
+    put64(NAMES_AT, g.heap.take(256 * 8))
+    let _ = g.name("None")
+    for s in ["Object", "Field", "Struct", "Class", "ScriptStruct", "Function", "BlueprintGeneratedClass", "Package"] { let _ = g.record_of(s) }
+}
+
+/// A name's number. As in the game, a name has one spelling, the first it was seen with.
+pub fn Game.name(mut g: Game, s: str) -> u32 needs { std.Unsafe } {
+    let key = lower(s)
+    if g.names.lookup(key) is .Some(n) { return n }
+    let n = g.spellings.len()
+    let table = get64(NAMES_AT)
+    if get64(table + (n >> 14) * 8) == 0 { put64(table + (n >> 14) * 8, g.heap.take(0x4000 * 8)) }
+    let wide = !plain_text(s)
+    let entry = g.heap.take(0x14 + s.len() * 4)
+    put32(entry, if wide { 1 } else { 0 })
+    if wide {
+        let i = 0u64
+        for c in s.chars() { put32(entry + 0x10 + i * 4, c); i += 1 }
+    } else {
+        for i in 0..s.len() { put8(entry + 0x10 + i, s.byte(i)) }
+    }
+    put64(get64(table + (n >> 14) * 8) + (n & 0x3fff) * 8, entry)
+    g.spellings.push(s.clone())
+    g.names.insert(move key, n.to_u32())
+    n.to_u32()
+}
+
+priv fn plain_text(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) >= 128 { return false } }
+    true
+}
+
+/// `Rex_Character_BP_C_4` is the name `Rex_Character_BP_C` with the number 5 beside it.
+pub fn Game.put_name(mut g: Game, at: u64, s: str) needs { std.Unsafe } {
+    let i = s.len()
+    while i > 0 && s.byte(i - 1) >= '0' && s.byte(i - 1) <= '9' { i -= 1 }
+    let numbered = i > 1 && i < s.len() && s.len() - i < 10 && s.byte(i - 1) == '_' && (s.byte(i) != '0' || i + 1 == s.len())
+    put32(at, g.name(if numbered { s[0..i - 1].clone() } else { s.clone() }))
+    put32(at + 4, if numbered { (std.num.parse_u64(s[i..s.len()]) ?? 0).to_u32() + 1 } else { 0 })
+}
+
+pub fn Game.name_at(g: Game, at: u64) -> str needs { std.Unsafe } {
+    let n = get32(at).to_u64()
+    if n >= g.spellings.len() { return "?" }
+    let number = get32(at + 4)
+    if number == 0 { g.spellings[n].clone() } else { "${g.spellings[n]}_${number - 1}" }
+}
+
+/// Bytes one value of a kind takes, and what its place must divide by.
+pub fn Game.size_of(mut g: Game, kind: str, of: str, is_array: bool) -> (u64, u64) needs { std.Unsafe } {
+    if is_array { return (16, 8) }
+    if kind == "Byte" || kind == "Bool" || kind == "Int8" { return (1, 1) }
+    if kind == "Int16" || kind == "UInt16" { return (2, 2) }
+    if kind == "Int" || kind == "UInt32" || kind == "Float" { return (4, 4) }
+    if kind == "Name" || kind == "WeakObject" { return (8, 4) }
+    if kind == "Str" || kind == "Delegate" || kind == "MulticastDelegate" || kind == "Interface" || kind == "Text" { return (16, 8) }
+    if kind == "Asset" || kind == "AssetObject" || kind == "AssetClass" || kind == "LazyObject" { return (0x20, 8) }
+    if kind == "Struct" {
+        let shape = g.shape_of(of)
+        return (g.shapes[shape].size, g.shapes[shape].align)
+    }
+    (8, 8)
+}
+
+/// The engine's structs whose fields its lists leave out.
+priv fn core_struct(name: str) -> Vec<GameField> {
+    let spec = match name {
+        "Vector" => "X Y Z"
+        "Vector_NetQuantize" => "X Y Z"
+        "Vector_NetQuantize10" => "X Y Z"
+        "Vector_NetQuantize100" => "X Y Z"
+        "Vector_NetQuantizeNormal" => "X Y Z"
+        "Rotator" => "Pitch Yaw Roll"
+        "LinearColor" => "R G B A"
+        "Vector2D" => "X Y"
+        "Quat" => "X Y Z W"
+        "Vector4" => "X Y Z W"
+        "Plane" => "X Y Z W"
+        "TwoVectors" => "X1 Y1 Z1 X2 Y2 Z2"
+        _ => ""
+    }
+    let kind = "Float"
+    if name == "Color" { return [plain_field("B", "Byte"), plain_field("G", "Byte"), plain_field("R", "Byte"), plain_field("A", "Byte")] }
+    if name == "Guid" { return [plain_field("A", "Int"), plain_field("B", "Int"), plain_field("C", "Int"), plain_field("D", "Int")] }
+    if name == "IntPoint" { return [plain_field("X", "Int"), plain_field("Y", "Int")] }
+    if name == "IntVector" { return [plain_field("X", "Int"), plain_field("Y", "Int"), plain_field("Z", "Int")] }
+    if name == "Transform" {
+        return [GameField { of: "Quat", ..plain_field("Rotation", "Struct") }, GameField { of: "Vector", ..plain_field("Translation", "Struct") }, plain_field("PadT", "Float"), GameField { of: "Vector", ..plain_field("Scale3D", "Struct") }, plain_field("PadS", "Float")]
+    }
+    if spec.is_empty() { return [] }
+    [plain_field(f, kind) for f in spec.split(" ")]
+}
+
+pub fn plain_field(name: str, kind: str) -> GameField {
+    GameField { name: name.clone(), kind: kind.clone(), of: "", is_array: false, dim: 1, flags: 0, place: .None }
+}
+
+/// The number of a class's or struct's shape, making it when it is first asked for.
+pub fn Game.shape_of(mut g: Game, name: str) -> u64 needs { std.Unsafe } {
+    if g.shape_ids.lookup(name) is .Some(i) { return i }
+    let known = g.fields.lookup(name) ?? GameClass { name: name.clone(), parent: "", what: .Struct, fields: [], size: 0 }
+    if known.fields.is_empty() && known.what == .Struct { known.fields = core_struct(name) }
+    let start = 0u64
+    let align = 4u64
+    if known.what == .Class {
+        start = 0x28
+        align = 8
+        if !known.parent.is_empty() {
+            let up = g.shape_of(known.parent)
+            start = g.shapes[up].size
+        }
+    }
+    if name == "Quat" || name == "Vector4" || name == "Plane" || name == "Transform" { align = 16 }
+    let slots: Vec<Slot> = []
+    let at = start
+    let bit = 0u32
+    for f in known.fields {
+        let (size, need) = g.size_of(f.kind, f.of, f.is_array)
+        if need > align { align = need }
+        let slot = Slot { name: f.name.clone(), kind: f.kind.clone(), of: f.of.clone(), is_array: f.is_array, dim: f.dim.to_u64(), flags: f.flags, at: 0, size, mask: 0 }
+        let known_place = false
+        if f.place is .Some(p) {
+            slot.at = p.at
+            if p.bit is .Some(b) { slot.mask = (1u32 << b.to_u32()).to_u8() }
+            known_place = true
+            at = std.num.max(at, slot.at + if p.bit.is_some() { 1 } else { size * f.dim.to_u64() })
+        }
+        if !known_place && f.kind == "Bool" && !f.is_array && f.dim == 1 && known.what != .Function {
+            if bit == 0 || bit > 7 {
+                bit = 0
+                at += 1
+            }
+            slot.at = at - 1
+            slot.mask = (1u32 << bit).to_u8()
+            bit += 1
+        } else if !known_place {
+            bit = 0
+            at = (at + need - 1) / need * need
+            slot.at = at
+            at += size * f.dim.to_u64()
+        }
+        if f.kind == "Bool" && slot.mask == 0 { slot.mask = 1 }
+        slots.push(move slot)
+    }
+    at = std.num.max(at, known.size)
+    let by_name: Map<str, u64> = Map.new()
+    for i in 0..slots.len() { by_name.insert(lower(slots[i].name), i) }
+    let size = (at + align - 1) / align * align
+    g.shape_ids.insert(name.clone(), g.shapes.len())
+    g.shapes.push(Shape { name: name.clone(), parent: known.parent.clone(), size: if size == 0 { 1 } else { size }, align, slots: move slots, by_name: move by_name, record: 0 })
+    g.shapes.len() - 1
+}
+
+priv fn Game.kind_record(mut g: Game, kind: str) -> u64 needs { std.Unsafe } { g.record_of("${kind}Property") }
+
+/// The engine's record of a class: its name, parent, fields and functions, and the object every new one starts as.
+pub fn Game.record_of(mut g: Game, name: str) -> u64 needs { std.Unsafe } {
+    let key = g.shape_of(name)
+    if g.shapes[key].record != 0 { return g.shapes[key].record }
+    let at = g.heap.take(RECORD_ROOM)
+    g.shapes[key].record = at
+    g.records.insert(at, name.clone())
+    let is_class = g.fields.lookup(name) is .Some(f) && f.what == .Class
+    let what = if name == "Class" { at } else { g.record_of(if is_class && name.ends_with("_C") { "BlueprintGeneratedClass" } else if is_class || !g.fields.contains(name) { "Class" } else { "ScriptStruct" }) }
+    g.put_head(at, what, name)
+    let parent = g.shapes[key].parent.clone()
+    let up = if parent.is_empty() { 0u64 } else { g.record_of(parent) }
+    put64(at + STRUCT_SUPER, up)
+    put32(at + STRUCT_SIZE, g.shapes[key].size.to_u32())
+    g.link_fields(at, key, if up == 0 { 0 } else { get64(up + STRUCT_LINK) }, 0)
+    let last = 0u64
+    for f in g.functions.lookup(name) ?? [] {
+        let made = g.function_record(f, at)
+        put64(made + FIELD_NEXT, get64(at + STRUCT_CHILDREN))
+        put64(at + STRUCT_CHILDREN, made)
+        last = made
+    }
+    at
+}
+
+priv fn Game.put_head(mut g: Game, at: u64, class_: u64, name: str) needs { std.Unsafe } {
+    put64(at, g.vtable)
+    put64(at + OBJECT_CLASS, class_)
+    put32(at + OBJECT_NUMBER, g.objects.len().to_u32())
+    g.objects.push(at)
+    g.put_name(at + OBJECT_NAME, name)
+}
+
+/// A `UProperty` for each field, linked in order, then the parent's.
+priv fn Game.link_fields(mut g: Game, owner: u64, key: u64, parents: u64, more_flags: u64) needs { std.Unsafe } {
+    let next = parents
+    let child = 0u64
+    let n = g.shapes[key].slots.len()
+    for k in 0..n {
+        let s = g.shapes[key].slots[n - 1 - k].clone()
+        let p = g.field_record(s, owner, more_flags)
+        put64(p + 0x50, next)
+        put64(p + FIELD_NEXT, child)
+        next = p
+        child = p
+    }
+    put64(owner + STRUCT_LINK, next)
+    put64(owner + STRUCT_CHILDREN, child)
+}
+
+priv fn Game.field_record(mut g: Game, s: Slot, owner: u64, more_flags: u64) -> u64 needs { std.Unsafe } {
+    let p = g.heap.take(0x90)
+    put64(p, g.vtable)
+    put64(p + OBJECT_CLASS, g.kind_record(if s.is_array { "Array" } else { s.kind.clone() }))
+    put32(p + OBJECT_NAME, g.name(s.name))
+    put64(p + OBJECT_OUTER, owner)
+    put32(p + 0x30, s.dim.to_u32())
+    put32(p + 0x34, s.size.to_u32())
+    put64(p + 0x38, s.flags | more_flags)
+    put32(p + 0x4c, s.at.to_u32())
+    if s.is_array {
+        let (size, _) = g.size_of(s.kind, s.of, false)
+        put64(p + 0x70, g.field_record(Slot { is_array: false, dim: 1, at: 0, size, mask: if s.kind == "Bool" { 1 } else { 0 }, ..s.clone() }, p, 0))
+    } else if s.kind == "Struct" {
+        put64(p + 0x70, g.record_of(s.of))
+    } else if s.kind == "Object" || s.kind == "Class" || s.kind == "WeakObject" {
+        // the class it points at is only named when it is one the game has
+        if g.shape_ids.lookup(s.of) is .Some(i) { put64(p + 0x70, g.shapes[i].record) }
+    } else if s.kind == "Bool" {
+        put8(p + 0x70, 1)
+        put8(p + 0x71, 0)
+        put8(p + 0x72, s.mask)
+        put8(p + 0x73, s.mask)
+    }
+    p
+}
+
+priv fn Game.function_record(mut g: Game, full: str, owner: u64) -> u64 needs { std.Unsafe } {
+    let key = g.shape_of(full)
+    let at = g.heap.take(RECORD_ROOM)
+    g.shapes[key].record = at
+    g.records.insert(at, full.clone())
+    let dot = full.find(".") ?? 0
+    g.put_head(at, g.record_of("Function"), full[dot + 1..full.len()].clone())
+    put64(at + OBJECT_OUTER, owner)
+    g.link_fields(at, key, 0, 0x80)
+    put8(at + 0x96, g.shapes[key].slots.len().to_u8())
+    let end = 0u64
+    let result = 0xffffu64
+    for s in g.shapes[key].slots {
+        if s.at + s.size * s.dim > end { end = s.at + s.size * s.dim }
+        if s.flags & 0x400 != 0 { result = s.at }
+    }
+    put16(at + 0x98, end.to_u16())
+    put16(at + 0x9a, result.to_u16())
+    put64(at + 0xa8, g.own_code)
+    at
+}
+
+/// A Blueprint class: its parent's fields and the ones its own file adds.
+pub fn Game.add_class(mut g: Game, name: str, parent: str, path: str, move own: Vec<GameField>) {
+    g.fields.insert(name.clone(), GameClass { name: name.clone(), parent: parent.clone(), what: .Class, fields: move own, size: 0 })
+    g.paths.insert(name.clone(), path.clone())
+}
+
+pub fn Game.class_fields(g: Game, name: str) -> Option<GameClass> { g.fields.lookup(name) }
+
+pub fn Game.knows(g: Game, name: str) -> bool { g.fields.contains(name) }
+
+pub fn Game.struct_size(g: Game, name: str) -> u64 { if g.shape_ids.lookup(name) is .Some(i) { g.shapes[i].size } else { 1 } }
+
+/// A record already made, 0 when there is none of that name.
+pub fn Game.record_known(g: Game, name: str) -> u64 { if g.shape_ids.lookup(name) is .Some(i) { g.shapes[i].record } else { 0 } }
+
+/// The class's name, for the address of its record.
+pub fn Game.class_named(g: Game, record: u64) -> str { g.records.lookup(record) ?? "" }
+
+pub fn Game.class_of(g: Game, object: u64) -> str needs { std.Unsafe } {
+    if object == 0 { "" } else { g.class_named(get64(object + OBJECT_CLASS)) }
+}
+
+pub fn Game.is_kind_of(g: Game, class_name: str, want: str) -> bool {
+    let c = class_name.clone()
+    for _ in 0..64 {
+        if c == want { return true }
+        let next = if g.fields.get_view(c) is .Some(f) { f.parent.clone() } else { "" }
+        if next.is_empty() { return false }
+        c = move next
+    }
+    false
+}
+
+/// The object a class's new ones start as.
+pub fn Game.default_of(mut g: Game, class_name: str) -> u64 needs { std.Unsafe } {
+    let record = g.record_of(class_name)
+    if get64(record + CLASS_DEFAULT) != 0 { return get64(record + CLASS_DEFAULT) }
+    let shape = g.shape_of(class_name)
+    let at = g.heap.take(g.shapes[shape].size + 16)
+    put64(record + CLASS_DEFAULT, at)
+    let parent = g.shapes[shape].parent.clone()
+    if !parent.is_empty() {
+        let from = g.default_of(parent)
+        g.copy_fields(at, from, parent)
+    }
+    if g.native.get_cloned(class_name) is .Some(values) { for v in values { g.put_scene_value(at, class_name, v, Map.new()) } }
+    g.put_head(at, record, "Default__$class_name")
+    put32(at + OBJECT_FLAGS, DEFAULT_FLAG)
+    g.put_package(record, class_name)
+    at
+}
+
+/// A class lives in the package its path begins with.
+priv fn Game.put_package(mut g: Game, record: u64, class_name: str) needs { std.Unsafe } {
+    if get64(record + OBJECT_OUTER) != 0 { return }
+    let path = g.paths.lookup(class_name) ?? "/Script/ShooterGame.$class_name"
+    let dot = path.find(".") ?? path.len()
+    let package = g.heap.take(0x60)
+    let class_ = g.record_of("Package")
+    g.put_head(package, class_, "")
+    put32(package + OBJECT_NAME, g.name(path[0..dot].clone()))
+    put32(package + OBJECT_NAME + 4, 0)
+    put64(record + OBJECT_OUTER, package)
+}
+
+pub fn Game.make(mut g: Game, class_name: str, name: str, outer: u64) -> u64 needs { std.Unsafe } {
+    let from = g.default_of(class_name)
+    let record = g.record_of(class_name)
+    let shape = g.shape_of(class_name)
+    let at = g.heap.take(g.shapes[shape].size + 16)
+    g.copy_fields(at, from, class_name)
+    g.put_head(at, record, name)
+    put64(at + OBJECT_OUTER, outer)
+    at
+}
+
+/// Where a field of an object lies, looking through the class's parents.
+pub fn Game.slot(g: Game, class_name: str, field: str) -> Option<Slot> {
+    let key = lower(field)
+    let c = class_name.clone()
+    for _ in 0..64 {
+        let .Some(k) = g.shape_ids.lookup(c) else { return .None }
+        if g.shapes[k].by_name.lookup(key) is .Some(i) { return .Some(g.shapes[k].slots[i].clone()) }
+        if g.shapes[k].parent.is_empty() { return .None }
+        c = g.shapes[k].parent.clone()
+    }
+    .None
+}
+
+/// Every field of a class, its parents' first.
+pub fn Game.all_slots(g: Game, class_name: str) -> Vec<Slot> {
+    let chain: Vec<u64> = []
+    let c = class_name.clone()
+    while g.shape_ids.lookup(c) is .Some(k) {
+        chain.push(k)
+        c = g.shapes[k].parent.clone()
+    }
+    let out: Vec<Slot> = []
+    for i in 0..chain.len() {
+        for s in g.shapes[chain[chain.len() - 1 - i]].slots { out.push(s.clone()) }
+    }
+    out
+}
+
+/// Copies every field, giving text and lists memory of their own.
+pub fn Game.copy_fields(mut g: Game, to: u64, from: u64, shape: str) needs { std.Unsafe } {
+    for s in g.all_slots(shape) { for i in 0..s.dim { g.copy_value(to + s.at + i * s.size, from + s.at + i * s.size, s) } }
+}
+
+pub fn Game.copy_value(mut g: Game, to: u64, from: u64, s: Slot) needs { std.Unsafe } {
+    if s.is_array || s.kind == "Str" {
+        let count = get32(from + 8).to_u64()
+        if count == 0 { put64(to, 0); put64(to + 8, 0); return }
+        let one = Slot { is_array: false, dim: 1, ..s.clone() }
+        let size = if s.is_array { g.size_of(s.kind, s.of, false).0 } else { 4 }
+        let data = g.heap.take(size * count)
+        for i in 0..count {
+            if s.is_array { g.copy_value(data + i * size, get64(from) + i * size, one) } else { put32(data + i * 4, get32(get64(from) + i * 4)) }
+        }
+        put64(to, data)
+        put32(to + 8, count.to_u32())
+        put32(to + 12, count.to_u32())
+    } else if s.kind == "Struct" {
+        let _ = g.shape_of(s.of)
+        g.copy_fields(to, from, s.of)
+    } else if s.kind == "Bool" {
+        put8(to, (get8(to) & (255 - s.mask)) | (get8(from) & s.mask))
+    } else {
+        for i in 0..s.size { put8(to + i, get8(from + i)) }
+    }
+}
+
+/// Notes once each thing this check has no answer for.
+pub fn Game.note_unknown(mut g: Game, what: str) { if !g.unknown.contains(what) { g.unknown.push(what.clone()) } }

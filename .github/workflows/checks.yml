@@ -56,7 +56,7 @@ jobs:
           path: |
             ~/.cache/blood
             .blood
-          key: blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'blood/cli/**') }}
+          key: blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'openark-mod-check/**', 'blood/cli/**') }}
           restore-keys: blood-for-
       - name: TypeScript and Blood tests
         env:

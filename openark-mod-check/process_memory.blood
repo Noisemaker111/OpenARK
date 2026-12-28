@@ -1,0 +1,226 @@
+/// The part of this process the game's program would fill: its fixed addresses, and the memory its objects live in.
+///
+/// The Linux server is loaded at a fixed address and a mod's library calls its functions there by number. The same
+/// addresses are mapped here, so the library runs unchanged.
+namespace openark_mod_check
+
+pub extern service Machine {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn dlerror() -> u64 = "dlerror"
+    fn mmap(at: u64, length: u64, protection: i32, flags: i32, file: i32, offset: i64) -> u64 = "mmap"
+    fn mprotect(at: u64, length: u64, protection: i32) -> i32 = "mprotect"
+    fn setenv(name: std.ffi.CStr, value: std.ffi.CStr, over: i32) -> i32 = "setenv"
+}
+
+/// A call to an address only known at run time.
+pub extern service Jump {
+    @indirect
+    fn tick(at: u64, dir: std.ffi.CStr, game_mode: u64)
+    @indirect
+    fn command(at: u64, controller: u64, text: u64) -> bool
+    @indirect
+    fn hook(at: u64, object: u64, frame: u64, result: u64)
+}
+
+pub const PROGRAM_START: u64 = 0x40_0000
+pub const PROGRAM_END: u64 = 0x600_0000
+/// Free room in the program's range for the pieces of code written here.
+priv const CODE_ROOM: u64 = 0x5e0_0000
+/// Where this check keeps its own state, inside the program's range so a callback can find it.
+pub const STAGE_AT: u64 = 0x5f0_0000
+priv const HEAP_START: u64 = 0x10_0000_0000
+priv const HEAP_SIZE: u64 = 0x1_0000_0000
+
+pub fn map_program() -> bool needs { Machine } {
+    // read, write, run; private, not backed by a file, at exactly this address, and not counted until it is used
+    let flags = 0x10_4022i32
+    Machine.mmap(PROGRAM_START, PROGRAM_END - PROGRAM_START, 7, flags, -1, 0) == PROGRAM_START
+        && Machine.mmap(HEAP_START, HEAP_SIZE, 3, flags, -1, 0) == HEAP_START
+}
+
+pub fn get8(at: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(at).read() }
+pub fn get16(at: u64) -> u16 needs { std.Unsafe } { get8(at).to_u16() | (get8(at + 1).to_u16() << 8) }
+pub fn get32(at: u64) -> u32 needs { std.Unsafe } { get16(at).to_u32() | (get16(at + 2).to_u32() << 16) }
+pub fn get64(at: u64) -> u64 needs { std.Unsafe } { if at % 8 == 0 { std.ffi.Ptr.from_raw<u64>(at).read() } else { get32(at).to_u64() | (get32(at + 4).to_u64() << 32) } }
+pub fn put8(at: u64, v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(at).write(v) }
+pub fn put16(at: u64, v: u16) needs { std.Unsafe } { put8(at, (v & 255).to_u8()); put8(at + 1, (v >> 8).to_u8()) }
+pub fn put32(at: u64, v: u32) needs { std.Unsafe } { put16(at, (v & 0xffff).to_u16()); put16(at + 2, (v >> 16).to_u16()) }
+pub fn put64(at: u64, v: u64) needs { std.Unsafe } { if at % 8 == 0 { std.ffi.MutPtr.from_raw<u64>(at).write(v) } else { put32(at, (v & 0xffff_ffff).to_u32()); put32(at + 4, (v >> 32).to_u32()) } }
+
+pub fn copy_bytes(to: u64, from: u64, count: u64) needs { std.Unsafe } { for i in 0..count { put8(to + i, get8(from + i)) } }
+
+/// Memory as the engine hands it out. Each piece remembers its size just before itself, for growing it.
+pub struct Heap { priv next: u64 }
+
+pub fn Heap.new() -> Heap { Heap { next: HEAP_START + 16 } }
+
+/// Zeroed, 16-byte aligned. Nothing is handed out twice, so a mod that keeps a pointer to something freed is
+/// seen reading what was there.
+pub fn Heap.take(mut h: Heap, size: u64) -> u64 needs { std.Unsafe } {
+    let at = h.next + 16
+    h.next = (at + size + 15) / 16 * 16
+    assert h.next <= HEAP_START + HEAP_SIZE
+    put64(at - 8, size)
+    at
+}
+
+pub fn Heap.grow(mut h: Heap, old: u64, size: u64) -> u64 needs { std.Unsafe } {
+    let at = h.take(size)
+    if old != 0 {
+        let had = get64(old - 8)
+        copy_bytes(at, old, if had < size { had } else { size })
+    }
+    at
+}
+
+/// Code written into the program's range.
+pub struct CodeRoom { priv next: u64 }
+
+pub fn CodeRoom.new() -> CodeRoom { CodeRoom { next: CODE_ROOM } }
+
+/// The start of a new piece of code.
+pub fn CodeRoom.here(mut r: CodeRoom) -> u64 {
+    r.next = (r.next + 15) / 16 * 16
+    r.next
+}
+
+pub fn CodeRoom.write(mut r: CodeRoom, bytes: [u8]) needs { std.Unsafe } {
+    for b in bytes {
+        put8(r.next, b)
+        r.next += 1
+    }
+}
+
+/// `mov <register>, number` for the registers a call's first arguments and its scratch go in.
+@derive(Copy, Eq)
+pub enum Register { Rdi, Rsi, Rax }
+
+priv fn load(mut out: std.bytes.Bytes, r: Register, number: u64) {
+    out.push_byte(0x48)
+    out.push_byte(match r { .Rdi => 0xbf, .Rsi => 0xbe, .Rax => 0xb8 })
+    out.push_u64_le(number)
+}
+
+/// A piece of code that goes on to `target` as if it had been called in its place.
+pub fn go_to(target: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    load(mut out, .Rax, target)
+    out.push_byte(0xff)
+    out.push_byte(0xe0)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The same with the first argument replaced by a number: how a function nobody answers says which one it is.
+pub fn go_to_with(target: u64, first: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    load(mut out, .Rdi, first)
+    out.push_bytes(go_to(target))
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The start of a function as the real program has it, then what undoes those instructions, so whatever is written
+/// after it is entered with every register and the stack as the caller left them. A mod's library looks at a function's
+/// first bytes before it calls it.
+pub fn start_and_undo(first_bytes: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(first_bytes)
+    let n = first_bytes.len()
+    let saved: Vec<u8> = []
+    let i = 0u64
+    let framed = n > 0 && first_bytes[0] == 0x55
+    if !framed { return std.bytes.Bytes.into_vec(move out) }
+    i = 1
+    while i < n {
+        let b = first_bytes[i]
+        if b == 0x41 && i + 1 == n {
+            // cut in the middle of a push: finish it with one that changes nothing kept
+            out.push_byte(0x50)
+            i += 1
+        } else if b == 0x41 && first_bytes[i + 1] >= 0x50 && first_bytes[i + 1] <= 0x57 {
+            saved.push(8 + first_bytes[i + 1] - 0x50)
+            i += 2
+        } else if b >= 0x50 && b <= 0x57 {
+            saved.push(b - 0x50)
+            i += 1
+        } else if b == 0x48 && i + 2 < n && first_bytes[i + 1] == 0x89 && first_bytes[i + 2] == 0xe5 {
+            i += 3
+        } else {
+            // sub rsp, 32 bits, cut short
+            if b == 0x48 && i + 2 < n && first_bytes[i + 1] == 0x81 && first_bytes[i + 2] == 0xec {
+                for _ in n..i + 7 { out.push_byte(0) }
+            }
+            i = n
+        }
+    }
+    // put back the registers it saved, then leave
+    for k in 0..saved.len() {
+        let r = saved[k]
+        if r == 0 { continue }
+        out.push_byte(if r >= 8 { 0x4c } else { 0x48 })
+        out.push_byte(0x8b)
+        out.push_byte(0x45 | ((r & 7) << 3))
+        out.push_byte((256 - 8 * (k + 1)).to_u8())
+    }
+    out.push_byte(0xc9)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Makes a loaded library's calls to the system function `name` go to `to` instead: rewrites the one place in the
+/// library that says where that function is. False when the library never calls it.
+pub fn redirect(base: u64, name: str, to: u64) -> bool needs { Machine, std.Unsafe } {
+    let headers = base + get64(base + 0x20)
+    let dynamic = 0u64
+    for i in 0..get16(base + 0x38).to_u64() {
+        let h = headers + i * get16(base + 0x36).to_u64()
+        if get32(h) == 2 { dynamic = base + get64(h + 0x10) }
+    }
+    if dynamic == 0 { return false }
+    let symbols = dynamic_value(dynamic, base, 6)
+    let names = dynamic_value(dynamic, base, 5)
+    let found = false
+    // the places for data, then the places for calls
+    for (list, size) in [(dynamic_value(dynamic, base, 7), dynamic_number(dynamic, 8)), (dynamic_value(dynamic, base, 23), dynamic_number(dynamic, 2))] {
+        for i in 0..size / 24 {
+            let entry = list + i * 24
+            let kind = get32(entry + 8)
+            if kind != 6 && kind != 7 { continue }
+            let symbol = symbols + get32(entry + 12).to_u64() * 24
+            if !is_text(names + get32(symbol).to_u64(), name) { continue }
+            let place = base + get64(entry)
+            if Machine.mprotect(place / 4096 * 4096, 8192, 3) != 0 { return false }
+            put64(place, to)
+            found = true
+        }
+    }
+    found
+}
+
+priv fn dynamic_number(dynamic: u64, tag: u64) -> u64 needs { std.Unsafe } {
+    let at = dynamic
+    while get64(at) != 0 {
+        if get64(at) == tag { return get64(at + 8) }
+        at += 16
+    }
+    0
+}
+
+/// An address in that table, which the loader may or may not have moved already.
+priv fn dynamic_value(dynamic: u64, base: u64, tag: u64) -> u64 needs { std.Unsafe } {
+    let v = dynamic_number(dynamic, tag)
+    if v != 0 && v < base { base + v } else { v }
+}
+
+priv fn is_text(at: u64, want: str) -> bool needs { std.Unsafe } {
+    for i in 0..want.len() { if get8(at + i) != want.byte(i) { return false } }
+    get8(at + want.len()) == 0
+}
+
+/// Where the library at `path` was loaded, from this process's own map of its memory.
+pub fn loaded_at(maps: str, path: str) -> u64 {
+    for line in maps.lines() {
+        if !line.ends_with(path) { continue }
+        return hex(line)
+    }
+    0
+}

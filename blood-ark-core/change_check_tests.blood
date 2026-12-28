@@ -13,7 +13,7 @@ priv fn saddle(id: str) -> Thing {
 }
 
 priv fn says(change: str, thing: str, whose: str, field: str) -> Said {
-    Said { change: change.clone(), thing: thing.clone(), whose: whose.clone(), field: field.clone(), most: 1, because: "It says so.", back_with: "" }
+    Said { change: change.clone(), thing: thing.clone(), whose: whose.clone(), fields: if field.is_empty() { [] } else { [field.clone()] }, most: 1, because: "It says so.", back_with: "" }
 }
 
 test "a saddle that does not come back is told in plain words" {
@@ -63,4 +63,19 @@ test "words too wide to mean anything are refused" {
     let out = faults_in([SaidAction { name: "Store", says: [says("changed", "creature", "", ""), Said { back_with: "Place", ..says("gone", "creature", "", "") }] }])
     assert out.len() == 2
     assert out[1] == "\"Store\" says something is gone until \"Place\", and the mod has no such action."
+}
+
+test "a promise about what is carried does not cover what is worn" {
+    let worn = Change { what: .Gone, kind: .Item, name: "Argentavis Saddle", class_name: "S_C", whose: "Argentavis", whose_kind: .Creature, field: "", before: "worn", after: "" }
+    let carried = Said { place: "carried", most: 0, ..says("gone", "item", "creature", "") }
+    assert judge([worn.clone()], SaidAction { name: "Store", says: [carried.clone()] }).unsaid.len() == 1
+    assert judge([Change { before: "carried", ..worn.clone() }], SaidAction { name: "Store", says: [carried.clone()] }).unsaid.is_empty()
+    assert faults_in([SaidAction { name: "Store", says: [Said { place: "", ..carried.clone() }] }]).len() == 1
+}
+
+test "a number that may move a little may not move a lot" {
+    let wait_ = Change { what: .Changed, kind: .Creature, name: "Rex", class_name: "Rex_C", whose: "", whose_kind: .Other, field: "NextAllowedMatingTime", before: "1000.0", after: "1001.5" }
+    let kept = Said { by: 2.0, ..says("changed", "creature", "", "NextAllowedMatingTime") }
+    assert judge([wait_.clone()], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.is_empty()
+    assert judge([Change { after: "65800.0", ..wait_.clone() }], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.len() == 1
 }

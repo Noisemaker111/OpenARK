@@ -124,12 +124,26 @@ priv fn by_id(view_: WorldView) -> Map<str, u64> {
     at
 }
 
+/// Each fact's place by its field. A class may have a field of the same name as its parent's: the second is its own.
+priv fn by_field(t: Thing) -> Map<str, u64> {
+    let at: Map<str, u64> = Map.new()
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..t.facts.len() { at.insert(next_key(mut seen, t.facts[i].field), i) }
+    at
+}
+
+priv fn next_key(mut seen: Map<str, u64>, field: str) -> str {
+    let n = seen.lookup(field) ?? 0
+    seen.insert(field.clone(), n + 1)
+    if n == 0 { field.clone() } else { "$field again $n" }
+}
+
 priv fn same_facts(a: Thing, b: Thing) -> u64 {
-    let theirs: Map<str, u64> = Map.new()
-    for i in 0..b.facts.len() { theirs.insert(b.facts[i].field.clone(), i) }
+    let theirs = by_field(b)
+    let seen: Map<str, u64> = Map.new()
     let same = 0u64
     for f in a.facts {
-        if theirs.lookup(f.field) is .Some(i) && b.facts[i].value == f.value { same += 1 }
+        if theirs.lookup(next_key(mut seen, f.field)) is .Some(i) && b.facts[i].value == f.value { same += 1 }
     }
     same
 }
@@ -168,15 +182,15 @@ priv fn compare(mut out: Vec<Change>, before: WorldView, i: u64, after: WorldVie
         moved.after = where_is(after, b)
         if moved.before != moved.after || a.holder != b.holder { out.push(move moved) }
     }
-    let theirs: Map<str, u64> = Map.new()
-    for k in 0..b.facts.len() { theirs.insert(b.facts[k].field.clone(), k) }
+    let theirs = by_field(b)
+    let seen: Map<str, u64> = Map.new()
     for f in a.facts {
-        let now = if theirs.remove(f.field) is .Some(k) { b.facts[k].value.clone() } else { "" }
+        let key = next_key(mut seen, f.field)
+        let now = if theirs.remove(key) is .Some(k) { b.facts[k].value.clone() } else { "" }
         if now != f.value { out.push(value_change(before, a, f.field, f.value, now)) }
     }
-    for f in b.facts {
-        if theirs.contains(f.field) { out.push(value_change(before, a, f.field, "", f.value)) }
-    }
+    let new_seen: Map<str, u64> = Map.new()
+    for f in b.facts { if theirs.contains(next_key(mut new_seen, f.field)) { out.push(value_change(before, a, f.field, "", f.value)) } }
 }
 
 priv fn value_change(world: WorldView, t: Thing, field: str, was: str, now: str) -> Change {
@@ -197,13 +211,18 @@ priv fn where_is(world: WorldView, t: Thing) -> str {
 }
 
 /// One thing a mod says an action does. It is as narrow as the mod can make it: which kind of change, to what, whose,
-/// and for a changed value which one. `most` is how many at the most, 0 for as many as there are.
+/// how it was held, and for a changed value which ones. `most` is how many at the most, 0 for as many as there are.
 @derive(Eq, Show, std.Json)
 pub struct Said {
     pub change: str
     pub thing: str
     pub whose: str = ""
-    pub field: str = ""
+    /// How it was held before: `worn` or `carried`. What is worn and what is carried are never the same promise.
+    pub place: str = ""
+    /// The values that change, by the game's names for them.
+    pub fields: Vec<str> = []
+    /// How far a number may move, 0 for any distance: a wait kept to the second is not a wait lost.
+    pub by: f64 = 0.0
     pub most: u64 = 1
     pub because: str
     /// The action that brings it back, when what is gone is only put away. That action is checked too.
@@ -244,7 +263,14 @@ priv fn covers(s: Said, c: Change) -> bool {
     if s.change != c.what.word() { return false }
     if s.thing != c.kind.word() && s.thing != c.class_name && s.thing != c.name { return false }
     if !s.whose.is_empty() && s.whose != c.whose_kind.word() && s.whose != c.whose { return false }
-    c.what != .Changed || s.field == c.field || s.field == head_of(c.field)
+    if !s.place.is_empty() && !c.before.starts_with(s.place) { return false }
+    if s.by > 0.0 && !is_within(c.before, c.after, s.by) { return false }
+    c.what != .Changed || s.fields.contains(c.field) || s.fields.contains(head_of(c.field))
+}
+
+priv fn is_within(before: str, after: str, by: f64) -> bool {
+    let (a, b) = (std.num.parse_f64(before) catch { std.Malformed { .. } => return false }, std.num.parse_f64(after) catch { std.Malformed { .. } => return false })
+    if a > b { a - b <= by } else { b - a <= by }
 }
 
 /// `CustomColors[2]` and `TribeData.TribeName` both answer to the field they are part of.
@@ -262,7 +288,8 @@ pub fn faults_in(actions: Vec<SaidAction>) -> Vec<str> {
             if !is_change_word(s.change) { out.push("$head, which is not one of gone, new, twice, moved or changed.") }
             if s.thing.is_empty() { out.push("$head but not what.") }
             if s.because.trim().is_empty() { out.push("$head but not why.") }
-            if s.change == "changed" && s.field.is_empty() { out.push("$head but not which value.") }
+            if (s.change == "gone" || s.change == "moved") && s.thing == "item" && s.most == 0 && s.place.is_empty() { out.push("$head but not whether that is what is worn or what is carried.") }
+            if s.change == "changed" && s.fields.is_empty() { out.push("$head but not which value.") }
             if !s.back_with.is_empty() && !has_action(actions, s.back_with) { out.push("$head until \"${s.back_with}\", and the mod has no such action.") }
         }
     }

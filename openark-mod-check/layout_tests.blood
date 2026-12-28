@@ -1,0 +1,53 @@
+/// The real field list: each field where the Linux server has it.
+namespace openark_mod_check
+
+priv fn real_fields() -> Vec<GameClass> needs { std.sys.Fs } {
+    // from this folder, or from the whole workspace
+    let at = if std.sys.Fs.exists("openark-mod-check/game_fields.txt") { "openark-mod-check/game_fields.txt" } else { "game_fields.txt" }
+    read_fields(std.sys.Fs.read_text(at) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
+}
+
+test "every field lies where the Linux server has it" {
+    provide { std.sys.Host } {
+        let places: Map<str, u64> = Map.new()
+        for c in real_fields() { for f in c.fields { if f.place is .Some(p) { places.insert("${c.name}.${f.name}", p.at) } } }
+        // read out of the Linux program by hand: ark-server-abi/src/offsets.rs, removal.rs, livemods/src/spawns/mod.rs, wild_levels.rs
+        let wrong: Vec<str> = []
+        for (field, at) in [("Actor.Owner", 0x90u64), ("Actor.TargetingTeam", 0x210), ("Actor.Instigator", 0x218), ("Actor.RootComponent", 0x248), ("Actor.LastEnterStasisTime", 0x188), ("Actor.OriginalCreationTime", 0x228), ("Character.CharacterMovement", 0x500), ("PrimalCharacter.MyInventoryComponent", 0xcf0), ("PrimalInventoryComponent.InventoryItems", 0x110), ("PrimalInventoryComponent.EquippedItems", 0x120), ("PrimalItem.ItemID", 0x254), ("Controller.PlayerState", 0x488), ("PrimalDinoCharacter.DinoBaseLevelWeightEntries", 0x1448), ("NPCZoneManager.bUsesManualSpawning", 0x515)] {
+            if places.lookup(field) != .Some(at) { wrong.push(field.clone()) }
+        }
+        for w in wrong { std.sys.Stdio.eprintln(w) }
+        assert wrong.is_empty()
+    }
+}
+
+priv fn bit_of(mask: u8) -> u64 {
+    for i in 0..8u64 { if mask.to_u64() == 1 << i { return i } }
+    0
+}
+
+test "no two fields share their room" {
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { Machine } {
+        assert map_program()
+        let g = Game.new(real_fields())
+        let wrong: Vec<str> = []
+        for c in real_fields() {
+            if c.what == .Function { continue }
+            let i = g.shape_of(c.name)
+            // in bits: many yes-or-nos share a byte
+            let end = 0u64
+            let last = ""
+            let slots = g.shapes[i].slots.clone()
+            slots.sort_by() { a, b => (a.at * 8 + bit_of(a.mask)).cmp(b.at * 8 + bit_of(b.mask)) }
+            for s in slots {
+                let from = s.at * 8 + bit_of(s.mask)
+                if from < end { wrong.push("${c.name}: ${s.name} at ${s.at} is inside $last") }
+                end = if s.mask == 0 { from + s.size * s.dim * 8 } else { from + 1 }
+                last = s.name.clone()
+            }
+            if end > g.shapes[i].size * 8 { wrong.push("${c.name}: $last ends at $end, past ${g.shapes[i].size}") }
+        }
+        for w in wrong { std.sys.Stdio.eprintln(w) }
+        assert wrong.is_empty()
+    } } }
+}
