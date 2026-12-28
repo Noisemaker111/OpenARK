@@ -241,11 +241,15 @@ priv fn Part.written(p: Part) -> str {
 /// What the function of that name answers to a frame, or `.None` where Blood does not have it.
 pub fn answer(function: str, frame: str) -> Option<str> {
     let parts = frame.split("|")
+    // `^2` picks the second of several functions of one name.
+    let picked = parts.len() > 1u64 && parts[1].starts_with("^")
+    let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
     let n = 0u64
     for i in 1..parts.len() {
         // The frame answers for the world outside the program: none of these functions asks it.
         if parts[i].starts_with("!") { return .None }
+        if i == 1u64 && picked { continue }
         let label = "arg$n="
         let path = "arg$n"
         let from = 0u64
@@ -262,7 +266,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         part.was = part.written()
         f.parts.push(move part)
     }
-    if f.odd || !tied(function, mut f) || f.odd { return .None }
+    if f.odd || !tied(name, mut f) || f.odd { return .None }
     let changed: Vec<str> = []
     for i in 0..f.parts.len() {
         let now = f.parts[i].written()

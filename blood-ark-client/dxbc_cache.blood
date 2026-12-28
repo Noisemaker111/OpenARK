@@ -65,15 +65,6 @@ priv fn dxbc_disk_cache_path(cache_path: str, shader_name: str) -> Option<str> n
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
-priv fn dxbc_bytes_eq_at(buf: [u8], off: u64, needle: [u8]) -> bool {
-    if off + needle.len() > buf.len() { return false }
-    for i in 0..needle.len() {
-        if buf[off + i] != needle[i] { return false }
-    }
-    true
-}
-
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
 priv fn dxbc_wgsl_cache_dir() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     if std.sys.Env.var("LOCALAPPDATA") is .Some(la) {
         if !la.is_empty() {
@@ -141,7 +132,7 @@ pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { s
     for i in 0u64..dxbc.len() { h = (h ^ dxbc[i].to_u64()).wrapping_mul(prime) }
 
     let cpath: Option<str> = if dxbc_wgsl_cache_dir() is .Some(dir) {
-        .Some("$dir/wgsl_v8_${h}_${dxbc.len()}.wgsl")
+        .Some("$dir/wgsl_v9_${h}_${dxbc.len()}.wgsl")
     } else {
         .None
     }
@@ -164,53 +155,16 @@ pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { s
     .Some(move wgsl)
 }
 
-/// Extracts a named shader's DXBC container from `Engine/GlobalShaderCache-PCD3D_SM5.bin`,
-/// using the per-shader disk cache (`gsc_<size>_<name>.dxbc`) for sub-millisecond warm loads.
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
-pub fn dxbc_find_in_global_cache(cache_path: str, shader_name: str) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
-    let dcache = dxbc_disk_cache_path(cache_path, shader_name)
-    if dcache is .Some(cp) {
-        let cached_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
-        if cached_opt is .Some(cbuf) {
-            if dxbc_container_len(cbuf.view_of()) is .Some(tot) {
-                if tot == cbuf.len() { return .Some(move cbuf) }
-            }
-        }
-    }
-    let buf = try { std.sys.Fs.read(cache_path)? } catch { std.sys.IoError { .. } => return .None }
-    let bv = buf.view_of()
-    let needle = std.bytes.of_str(shader_name)
-    let nv = needle.view_of()
-    let nlen = nv.len()
-    let fsz = bv.len()
-    if nlen == 0u64 || nlen >= fsz { return .None }
-    let n0 = nv[0u64]
-    let i = 0u64
-    while i + nlen < fsz {
-        if bv[i] == n0 && dxbc_bytes_eq_at(bv, i, nv) {
-            let next_b = bv[i + nlen]
-            let is_digit = next_b >= 48u8 && next_b <= 57u8
-            if !is_digit {
-                let search_end = if i + nlen + 512u64 < fsz { i + nlen + 512u64 } else { fsz }
-                let j = i + nlen
-                while j + 32u64 <= search_end {
-                    if bv[j] == 68u8 {
-                        if dxbc_container_len_at(bv, j) is .Some(total) {
-                            let out = buf.slice(j, j + total)
-                            if dcache is .Some(cp) {
-                                let _ = try { std.sys.Fs.write(cp, out.clone())? } catch { std.sys.IoError { .. } => () }
-                            }
-                            return .Some(move out)
-                        }
-                    }
-                    j += 1u64
-                }
-            }
-        }
-        i += 1u64
-    }
-    .None
+/// The program of one of ARK's shader types from `Engine/GlobalShaderCache-PCD3D_SM5.bin`,
+/// using the per-shader disk cache (`gsc_<size>_map_<name>.dxbc`) for sub-millisecond warm loads.
+/// @derived TShaderMap<FGlobalShaderType>::GetShader<FPostProcessVS> (ShooterGame.pdb)
+pub fn dxbc_find_in_global_cache(cache_path: str, shader_type: str) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
+    let once: Option<GlobalShaderFile> = .None
+    dxbc_find_gsc_cached(cache_path, shader_type, mut once)
 }
+
+/// The shader file held in memory, and its map.
+struct GlobalShaderFile { data: Vec<u8>, map: GlobalShaderMap }
 
 /// Extracts the Nth DXBC container matching stage/size/resource criteria from a cooked `.uasset`.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
@@ -352,56 +306,32 @@ priv fn dxbc_bm(entry: str, expl: bool, cg: u32, cb: u32, tg: u32, tb: u32, sg: 
     }
 }
 
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+/// The same for many shaders: the file is read once, and only when one is not kept on disk.
 priv fn dxbc_find_gsc_cached(
     cache_path: str,
-    shader_name: str,
-    mut gsc_mem: Option<Vec<u8>>,
+    shader_type: str,
+    mut held: Option<GlobalShaderFile>,
 ) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
-    let dcache = dxbc_disk_cache_path(cache_path, shader_name)
-    if dcache is .Some(cp) {
-        let cached_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
-        if cached_opt is .Some(cbuf) {
-            if dxbc_container_len(cbuf.view_of()) is .Some(tot) {
-                if tot == cbuf.len() { return .Some(move cbuf) }
+    let kept_at = dxbc_disk_cache_path(cache_path, "map_${shader_type_name(shader_type)}")
+    if kept_at is .Some(path) {
+        let kept: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
+        if kept is .Some(dx) {
+            if dxbc_container_len(dx.view_of()) is .Some(long) {
+                if long == dx.len() { return .Some(move dx) }
             }
         }
     }
-    if gsc_mem.is_none() {
-        gsc_mem = try { .Some(std.sys.Fs.read(cache_path)?) } catch { std.sys.IoError { .. } => .None }
+    if held.is_none() {
+        let data = try { std.sys.Fs.read(cache_path)? } catch { std.sys.IoError { .. } => return .None }
+        let map = GlobalShaderMap.read(data.view_of()) ?? return .None
+        held = .Some(GlobalShaderFile { data: move data, map: move map })
     }
-    let .Some(buf) = gsc_mem else { return .None }
-    let bv = buf.view_of()
-    let needle = std.bytes.of_str(shader_name)
-    let nv = needle.view_of()
-    let nlen = nv.len()
-    let fsz = bv.len()
-    if nlen == 0u64 || nlen >= fsz { return .None }
-    let n0 = nv[0u64]
-    let i = 0u64
-    while i + nlen < fsz {
-        if bv[i] == n0 && dxbc_bytes_eq_at(bv, i, nv) {
-            let next_b = bv[i + nlen]
-            if !(next_b >= 48u8 && next_b <= 57u8) {
-                let search_end = if i + nlen + 512u64 < fsz { i + nlen + 512u64 } else { fsz }
-                let j = i + nlen
-                while j + 32u64 <= search_end {
-                    if bv[j] == 68u8 {
-                        if dxbc_container_len_at(bv, j) is .Some(total) {
-                            let out = buf.slice(j, j + total)
-                            if dcache is .Some(cp) {
-                                let _ = try { std.sys.Fs.write(cp, out.clone())? } catch { std.sys.IoError { .. } => () }
-                            }
-                            return .Some(move out)
-                        }
-                    }
-                    j += 1u64
-                }
-            }
-        }
-        i += 1u64
+    let .Some(file) = held else { return .None }
+    let dx = file.map.program(file.data.view_of(), shader_type) ?? return .None
+    if kept_at is .Some(path) {
+        let _ = try { std.sys.Fs.write_atomic(path, dx.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
-    .None
+    .Some(move dx)
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
@@ -410,7 +340,7 @@ priv fn dxbc_reg_gsc(
     name: str,
     entry: str,
     bm: DxbcBindMap,
-    mut gsc_mem: Option<Vec<u8>>,
+    mut gsc_mem: Option<GlobalShaderFile>,
 ) needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
     if dxbc_find_gsc_cached(gsc_path, name, mut gsc_mem) is .Some(dx) {
         dxbc_register_one("GSC:$name|$entry", dx.view_of(), bm)
@@ -436,7 +366,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     let rb = std.bytes.of_str(root)
     let _ = ArkWgpuHost.dxbc_set_root(rb.view_of())
     let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
-    let gsc_mem: Option<Vec<u8>> = .None
+    let gsc_mem: Option<GlobalShaderFile> = .None
 
     // Deferred lighting, shadow projection, skylight, atmo fog, tonemap, FXAA, bloom, SSAO
     dxbc_reg_gsc(gsc, "FShadowProjectionPS5true", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)

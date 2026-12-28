@@ -21,7 +21,10 @@ fn ArkServer.load_survivor_items(mut srv: ArkServer, roots: ArkMapRoots) needs {
         if kind == ITEM_NONE { continue }
         srv.item_guids.note_holding(kind, roots, package)
         srv.item_guids.cooked_stats.insert(kind, (d.flags & 65536u32) != 0u32)
-        items.push(SurvivorItem { kind, flags: d.flags, durability: d.durability })
+        let wears = read_cooked_class_bool(roots, package, "bUseItemDurability") ?? false
+        let durability = if !wears { 0.0f32 } else if d.durability > 0.0f32 { d.durability }
+            else { srv.item_guids.full_durability(kind, ItemRoll.none()) }
+        items.push(SurvivorItem { kind, flags: d.flags, durability })
     }
     srv.survivor_items = .Some(move items)
 }
@@ -30,6 +33,7 @@ fn ArkServer.load_survivor_items(mut srv: ArkServer, roots: ArkMapRoots) needs {
 fn ArkServer.give_survivor_items(mut srv: ArkServer, ai: u64) {
     if srv.survivor_items is .Some(items) {
         srv.inventories[ai].give_defaults(items, srv.item_guids)
+        srv.name_survivor_implant(ai)
     } else {
         // Content-free protocol fixtures have no player class to read.
         if srv.inventories[ai].count_kind(ITEM_SPECIMEN_IMPLANT) == 0u32 {
@@ -51,7 +55,7 @@ priv fn ActorInventory.give_defaults(mut inv: ActorInventory, items: Vec<Survivo
         let kind = d.kind
         if (d.flags & 2u32) != 0u32 {
             if inv.ensure_engram_item(kind) is .Some(slot) {
-                inv.items[slot].durability = if d.durability > 0.0f32 { d.durability } else { reg.full_durability(kind, ItemRoll.none()) }
+                inv.items[slot].durability = d.durability
             }
         } else {
             let present = for j in 0..inv.items.len() {
@@ -67,4 +71,47 @@ priv fn ActorInventory.give_defaults(mut inv: ActorInventory, items: Vec<Survivo
         }
     }
     for i in 0..inv.unlocked_engrams.len() { let _ = inv.ensure_engram_item(inv.unlocked_engrams[i]) }
+}
+
+/// InitData belongs to the implant, even when a different client asks about the item.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems, FCustomItemData, PrimalItem_StartingNote_C
+priv fn ArkServer.name_survivor_implant(mut srv: ArkServer, ai: u64) {
+    if ai >= srv.metadata.len() { return }
+    let .Some(profile) = srv.profiles.get_view(srv.metadata[ai].steam_id) else { return }
+    let .Some(player) = profile.player_data_id() else { return }
+    let .Some(name) = profile.character_name() else { return }
+    for i in 0..srv.inventories[ai].items.len() {
+        let item = srv.inventories[ai].items[i]
+        if item.kind != ITEM_SPECIMEN_IMPLANT || item.is_engram { continue }
+        let extra = srv.item_guids.extras.lookup(item.id) ?? ItemExtras {
+            custom_id: 0i32, description: "", data: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0,
+        }
+        if !extra.data.is_empty() { continue }
+        let init = CustomRecord.empty()
+        init.name = "InitData"
+        init.strings.push(if profile.is_female() ?? false { "F" } else { "M" })
+        init.strings.push("$player")
+        init.strings.push(name.clone())
+        for _ in 0..12u64 { init.floats.push(0.0f32) }
+        extra.data.push(move init)
+        srv.item_guids.extras.insert(item.id, move extra)
+    }
+}
+
+test "a freshly issued implant keeps the body name and survivor number even for another viewer" {
+    let srv = ArkServer.new("Implant", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let sid = 76561198000000111u64
+    let profile = ArkProfile.new_minimal("$sid", 987654321u64, "Account", "Aster", .None, "TheIsland")
+    profile.set_creation(true, 0i32) catch { SaveError { .. } => { assert false; return } }
+    srv.profiles.insert(sid, move profile)
+    srv.metadata.push(ActorMetadata.player("Account", sid, ""))
+    srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), 100.0f32))
+    let (id, _, _) = srv.inventories[0].add_item(ITEM_SPECIMEN_IMPLANT, 1u32, -1i32)
+    srv.name_survivor_implant(0u64)
+    let .Some(saved) = srv.item_guids.extras.lookup(id) else { assert false; return }
+    assert saved.data.len() == 1u64 && saved.data[0].name == "InitData"
+    assert saved.data[0].strings == ["F", "987654321", "Aster"].to_vec()
+    assert saved.data[0].floats.len() == 12u64
+    srv.name_survivor_implant(0u64)
+    assert srv.item_guids.extras.lookup(id) == .Some(saved)
 }

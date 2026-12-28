@@ -271,7 +271,7 @@ class Function:
 
     def __init__(self, made, m):
         self.made, self.m = made, m
-        self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1]))
+        self.method = snake(re.sub(r"^~", "destroy_", m.name.rsplit("::", 1)[-1].replace("#", " ")))
         self.old, self.touched = {}, defaultdict(dict)
         self.text = self.write()
 
@@ -710,7 +710,9 @@ def main():
                  if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
         first = len(made.functions)
         for name in sorted(names):
-            made.add(name)
+            many = len(made.reader.p.variants(name))
+            for one in [name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)]:
+                made.add(one)
         families[family] = made.functions[first:]
         count += len(names)
         print(f"{family}: {len(families[family])} of {len(names)} read whole")

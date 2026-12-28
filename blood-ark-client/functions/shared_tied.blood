@@ -205,6 +205,16 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterCharacter.get_specifc_pawn_mesh(this, arg0)
             f.give(f.heard.thing(given))
         }
+        "AShooterGameSession::OnFindSessionsComplete#1" => {
+            let this = AShooterGameSession {  }
+            let given = AShooterGameSession.on_find_sessions_complete_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameSession::OnJoinSessionComplete#1" => {
+            let this = AShooterGameSession {  }
+            let given = AShooterGameSession.on_join_session_complete_1(this)
+            f.give(f.heard.thing(given))
+        }
         "AShooterGameState::GetNetworkTimeDelta" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.f64(["arg1"])
@@ -216,6 +226,11 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
         "AShooterGameState::IsClusterServer" => {
             let this = AShooterGameState { cluster_id_count: f.number(["this.ClusterId#num"]).to_i32() }
             let given = AShooterGameState.is_cluster_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterGameState::IsValidMassTeleportData" => {
+            let arg0 = FMassTeleportData { initiated_by_actor: f.thing(["arg0.InitiatedByActor"]), my_teleporting_actors_count: f.number(["arg0.MyTeleportingActors#num"]).to_i32(), my_teleportation_attempt_map_count: f.number(["arg0.MyTeleportationAttemptMap#num"]).to_i32() }
+            let given = AShooterGameState.is_valid_mass_teleport_data(arg0)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterPlayerCameraManager::EndSurfaceCamera" => {
@@ -320,6 +335,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = FArchiveAsync.total_size(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "FArrangedChildren::Num" => {
             let this = FArrangedChildren { array_count: f.number(["this.Array#num"]).to_i32() }
             let given = FArrangedChildren.num(this)
@@ -335,13 +357,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = FAttachedInstancedHarvestingElement.get_original_index_into_base(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FAttachedInstancedHarvestingElement::GetParent" => {
             let this = FAttachedInstancedHarvestingElement { parent_harvesting_component: f.thing(["this.ParentHarvestingComponent"]) }
             let given = FAttachedInstancedHarvestingElement.get_parent(this)
@@ -516,6 +531,11 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FGenericSaveGameSystem.get_saved_files(this, arg0, arg1)
             f.give("${f.empty(given.count, "[]")}")
         }
+        "FGeometry::GetAccumulatedRenderTransform" => {
+            let this = FGeometry {  }
+            let given = FGeometry.get_accumulated_render_transform(this)
+            f.give(f.heard.thing(given))
+        }
         "FGraphEvent::CheckDontCompleteUntilIsEmpty" => {
             let this = FGraphEvent {  }
             FGraphEvent.check_dont_complete_until_is_empty(this)
@@ -668,6 +688,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FOnlineVoiceImpl.get_num_local_talkers(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FOutputDevice::CanBeUsedOnAnyThread" => {
             let this = FOutputDevice {  }
             let given = FOutputDevice.can_be_used_on_any_thread(this)
@@ -689,13 +716,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FPointDamageEvent.is_of_type(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FPointerEvent::GetScreenSpacePosition" => {
             let this = FPointerEvent {  }
             let given = FPointerEvent.get_screen_space_position(this)
@@ -798,6 +818,11 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             FSlateBrush.set_resource_object(mut this, arg0)
             f.put(["this.ResourceObject"], f.heard.thing(this.resource_object))
             f.give("-")
+        }
+        "FSlateRect::GetSize" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
+            let given = FSlateRect.get_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "FSlideData::GetTime" => {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]) }
@@ -1005,6 +1030,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = SWidget.is_hovered(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UActorComponent::GetScene" => {
             let this = UActorComponent { world: f.thing(["this.World"]) }
             let this_world = UWorld { scene: f.thing(["this.World.Scene"]) }
@@ -1035,13 +1067,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = UClass.get_super_class(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UE4Function_Private::FFunctionStorage::GetBoundObject" => {
             let this = UE4Function_Private_FFunctionStorage { allocator_secondary_data_data: f.thing(["this.Allocator.SecondaryData.Data"]), allocated_size: f.number(["this.AllocatedSize"]).to_i32() }
             let given = UE4Function_Private_FFunctionStorage.get_bound_object(this, mut f.heard)
@@ -1056,6 +1081,11 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let this = UMovieScene { possessables_count: f.number(["this.Possessables#num"]).to_i32() }
             let given = UMovieScene.get_possessable_count(this)
             f.give("${given}")
+        }
+        "UNavigationSystem::GetMainNavData#1" => {
+            let this = UNavigationSystem { main_nav_data: f.thing(["this.MainNavData"]) }
+            let given = UNavigationSystem.get_main_nav_data_1(this)
+            f.give(f.heard.thing(given))
         }
         "UObjectBase::GetFName" => {
             let this = UObjectBase { name: f.name(["this.Name"]) }

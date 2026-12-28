@@ -189,6 +189,16 @@ pub fn AShooterCharacter.get_specifc_pawn_mesh(this: AShooterCharacter, arg0: bo
     (if arg0 { this.mesh1_p_object } else { this.mesh_object })
 }
 
+/// @derived ShooterGame.exe AShooterGameSession::OnFindSessionsComplete#1
+pub fn AShooterGameSession.on_find_sessions_complete_1(this: AShooterGameSession) -> u64 {
+    ark_place(1, 1552)
+}
+
+/// @derived ShooterGame.exe AShooterGameSession::OnJoinSessionComplete#1
+pub fn AShooterGameSession.on_join_session_complete_1(this: AShooterGameSession) -> u64 {
+    ark_place(1, 1520)
+}
+
 /// @derived ShooterGame.exe AShooterGameState::GetNetworkTimeDelta
 pub fn AShooterGameState.get_network_time_delta(arg0: u64, arg1: f64, arg2: bool, arg0_at: AShooterGameState) -> f64 {
     let v1 = (arg1 - arg0_at.network_time)
@@ -199,6 +209,11 @@ pub fn AShooterGameState.get_network_time_delta(arg0: u64, arg1: f64, arg2: bool
 /// @derived ShooterGame.exe AShooterGameState::IsClusterServer
 pub fn AShooterGameState.is_cluster_server(this: AShooterGameState) -> bool {
     (1i32 < this.cluster_id_count)
+}
+
+/// @derived ShooterGame.exe AShooterGameState::IsValidMassTeleportData
+pub fn AShooterGameState.is_valid_mass_teleport_data(arg0: FMassTeleportData) -> bool {
+    ((arg0.initiated_by_actor != 0u64) && (arg0.my_teleportation_attempt_map_count == arg0.my_teleporting_actors_count.wrapping_add(1i32)))
 }
 
 /// @derived ShooterGame.exe AShooterPlayerCameraManager::EndSurfaceCamera
@@ -477,6 +492,11 @@ pub fn FGenericPlatformString.is_valid_char_wchar_t(arg0: u16) -> bool {
 /// @derived ShooterGame.exe FGenericSaveGameSystem::GetSavedFiles
 pub fn FGenericSaveGameSystem.get_saved_files(this: FGenericSaveGameSystem, arg0: u64, arg1: i32) -> TArray_FString_TSizedDefaultAllocator_32 {
     TArray_FString_TSizedDefaultAllocator_32 { data: 0u64, count: 0i32, room: 0i32 }
+}
+
+/// @derived ShooterGame.exe FGeometry::GetAccumulatedRenderTransform
+pub fn FGeometry.get_accumulated_render_transform(this: FGeometry) -> u64 {
+    ark_place(1, 28)
 }
 
 /// @derived ShooterGame.exe FGraphEvent::CheckDontCompleteUntilIsEmpty
@@ -759,6 +779,11 @@ pub fn FSlateBrush.set_resource_object(mut this: FSlateBrush, arg0: u64) {
     this.resource_object = arg0
 }
 
+/// @derived ShooterGame.exe FSlateRect::GetSize
+pub fn FSlateRect.get_size(this: FSlateRect) -> FVector2D {
+    FVector2D { x: (this.right - this.left), y: (this.bottom - this.top) }
+}
+
 /// @derived ShooterGame.exe FSlideData::GetTime
 pub fn FSlideData.get_time(this: FSlideData) -> f32 {
     this.cur_time
@@ -1012,6 +1037,11 @@ pub fn UHUDPointOfInterestWidget.get_point_of_interest_data(this: UHUDPointOfInt
 /// @derived ShooterGame.exe UMovieScene::GetPossessableCount
 pub fn UMovieScene.get_possessable_count(this: UMovieScene) -> i32 {
     this.possessables_count
+}
+
+/// @derived ShooterGame.exe UNavigationSystem::GetMainNavData#1
+pub fn UNavigationSystem.get_main_nav_data_1(this: UNavigationSystem) -> u64 {
+    this.main_nav_data
 }
 
 /// @derived ShooterGame.exe UObjectBase::GetFName

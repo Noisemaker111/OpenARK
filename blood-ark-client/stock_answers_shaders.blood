@@ -1,0 +1,65 @@
+/// ARK's own answers about its shaders by type (`docs/client-answers/shaders.md`), asked of our map of the same file.
+namespace blood_ark_client
+
+const SHADER_LOOKUP: str = "TShaderMap<FGlobalShaderType>::GetShader<"
+
+/// The game's shader file, once it is asked about. A machine that may not have it (GitHub's) takes the names a machine with it
+/// found there, for as long as the code that found them is the same.
+struct AskedShaders {
+    tried: bool
+    map: Option<GlobalShaderMap>
+    kept: Set<str>
+    found: Vec<str>
+}
+
+fn AskedShaders.none() -> AskedShaders { AskedShaders { tried: false, map: .None, kept: Set.new(), found: [] } }
+
+/// The file of those names, and the mark of the code that finds them: `client-answers/setup/shaders.sh` gives both.
+priv fn AskedShaders.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("SHADER_MAP_KEPT") ?? "", std.sys.Env.var("SHADER_MAP_CODE") ?? "") }
+
+priv fn AskedShaders.start(mut a: AskedShaders) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if a.tried { return }
+    a.tried = true
+    let path = "${std.sys.Env.var("HOME") ?? ""}/.cache/openark/globalshadercache-pcd3d_sm5.bin"
+    if std.sys.Fs.exists(path)? {
+        a.map = GlobalShaderMap.read(std.sys.Fs.read(path)?.view_of())
+        return
+    }
+    let (file, code) = AskedShaders.file()
+    if code == "" || !std.sys.Fs.exists(file)? { return }
+    let lines = (std.sys.Fs.read_text(file) catch { std.Malformed { .. } => "", _ => ? }).lines()
+    if lines.len() == 0u64 || lines[0u64] != "# $code" { return }
+    for i in 1u64..lines.len() { let _ = a.kept.insert(lines[i].clone()) }
+}
+
+/// What `GetShader` of a type gives: the shader, after looking for the type in the map and seeing that what it found is sound.
+fn AskedShaders.answer(mut a: AskedShaders, function: str, n: [f32]) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if !function.starts_with(SHADER_LOOKUP) { return .None }
+    if (blood_ark_bpvm.native_text(n) ?? return .None) != "member|.Shaders=@asset globalshadercache-pcd3d_sm5.bin;" { return .None }
+    a.start()?
+    // The list writes the space between two closing brackets as `_`.
+    let kind = function[SHADER_LOOKUP.len()..function.len() - 1u64].clone()
+    if kind.ends_with(">_") { kind = kind[0u64..kind.len() - 1u64].clone() }
+    let name = shader_type_name(kind)
+    match a.map {
+        .Some(map) => {
+            let (found, _, _) = map.find(kind) ?? return .None
+            name = found
+            a.found.push(name.clone())
+        }
+        .None => { if !a.kept.contains(name) { return .None } }
+    }
+    let shader = "@shader ${blood_ark_bpvm.frame_quote(name)};"
+    let search = blood_ark_bpvm.frame_quote("TSet<TPair<FShaderType *,TRefCountPtr<FShader> >,TDefaultMapKeyFuncs<FShaderType *,TRefCountPtr<FShader>,0>,FDefaultSetAllocator>::FindId")
+    let sought = "@symbol ${blood_ark_bpvm.frame_quote(kind)}::StaticType;"
+    .Some(blood_ark_bpvm.native_words("$shader|>$search(@this;,@stack65528;,$sought)|>FShader::CheckShaderIsValid($shader)"))
+}
+
+/// Writes down which shaders the file has, of those asked for.
+fn AskedShaders.keep(a: AskedShaders) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let (file, code) = AskedShaders.file()
+    if a.found.is_empty() || code == "" { return }
+    let found = a.found.clone()
+    found.sort()
+    std.sys.write_text(file, "# $code\n${std.text.join(found, "\n")}\n")?
+}

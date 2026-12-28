@@ -504,7 +504,8 @@ class Reader:
         return [(BASE + rva, BASE + rva + size) for name, rva, size, *_ in self.a.sections if name in (".rdata", "_RDATA")]
 
     def meaning(self, name):
-        rva, size, sig = self.p.body(name)
+        name, _, variant = name.partition("#")
+        rva, size, sig = self.p.body(name, int(variant) if variant else None)
         kind = sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not self.a.layouts.known(kind):
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
@@ -565,7 +566,7 @@ class Reader:
                 writes[base, leaf] = v
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
-        return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), name)
+        return Meaning(sig, kind, building, gives, result if stored else None, writes, dict(self.reads), s.calls, dict(self.kinds), name + (variant and "#" + variant))
 
     def is_object(self, kind):
         return kind in self.a.class_flags or kind in self.a.class_pointers

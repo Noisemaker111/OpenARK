@@ -120,6 +120,9 @@ pub struct AShooterCharacter {
     pub b_prevent_all_weapons: bool = false
 }
 
+/// @derived ShooterGame.pdb AShooterGameSession
+pub struct AShooterGameSession {}
+
 /// @derived ShooterGame.pdb AShooterGameState
 pub struct AShooterGameState {
     pub network_time: f64 = 0.0
@@ -389,6 +392,13 @@ pub struct FLinearColor {
 /// @derived ShooterGame.pdb FLocalVertexFactory
 pub struct FLocalVertexFactory {}
 
+/// @derived ShooterGame.pdb FMassTeleportData
+pub struct FMassTeleportData {
+    pub initiated_by_actor: u64 = 0
+    pub my_teleporting_actors_count: i32 = 0
+    pub my_teleportation_attempt_map_count: i32 = 0
+}
+
 /// @derived ShooterGame.pdb FMath
 pub struct FMath {}
 
@@ -633,6 +643,14 @@ pub struct FSlateBrush {
 
 /// @derived ShooterGame.pdb FSlateFontKey
 pub struct FSlateFontKey {}
+
+/// @derived ShooterGame.pdb FSlateRect
+pub struct FSlateRect {
+    pub left: f32 = 0.0
+    pub top: f32 = 0.0
+    pub right: f32 = 0.0
+    pub bottom: f32 = 0.0
+}
 
 /// @derived ShooterGame.pdb FSlideData
 pub struct FSlideData {
@@ -905,6 +923,11 @@ pub struct ULevelStreamingKismet {
 /// @derived ShooterGame.pdb UMovieScene
 pub struct UMovieScene {
     pub possessables_count: i32 = 0
+}
+
+/// @derived ShooterGame.pdb UNavigationSystem
+pub struct UNavigationSystem {
+    pub main_nav_data: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UObjectBase
