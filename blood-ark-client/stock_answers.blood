@@ -294,6 +294,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let kinds = ParticleKinds.read()
     let card = EffectCard.none()
     let poses = PoseFiles.here()
+    let copies = MeshCopies.none()
+    let home = std.sys.Env.var("HOME") ?? ""
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -341,6 +343,12 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if asks_nodes(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.node_like_ark(function, c[1], n)
+                } else if function == "UStaticMesh::Serialize" {
+                    if !std.sys.Fs.exists("$home/$MESH_FILES")? { break }
+                    ours = mesh_like_ark(home, c[1])?
+                } else if function == "FStaticMeshLODResources::Serialize" {
+                    if !copies.any()? { break }
+                    ours = copies.like_ark(c[1])?
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own
@@ -370,6 +378,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
         }
     }
     card.keep()?
+    copies.keep()?
     if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done

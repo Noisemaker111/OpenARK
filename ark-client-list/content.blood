@@ -55,6 +55,13 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
         ]
     }
     if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: ["FParticleSystemSceneProxy::GetDynamicMeshElements", "FParticleSystemSceneProxy::GatherSimpleLights"] }] }
+    // A level's distance field is read as well; the numbers of a tree's wind are only passed over.
+    if key.contains("(StaticMesh") {
+        return [
+            ContentPart { name: "its size, levels, sections and links", by: ["UStaticMesh::Serialize"] },
+            ContentPart { name: "its points and triangles, which only a player's copy has", by: ["FStaticMeshLODResources::Serialize"] },
+        ]
+    }
     []
 }
 

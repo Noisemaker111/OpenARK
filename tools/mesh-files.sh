@@ -14,13 +14,15 @@ ARK_SERVER_DIR=$work/files ARK_FILES=$work/want ARK_MODS=" " bash tools/runner-c
 python3 -I - "$work/files" "$work/small" <<'PY'
 import os, sys
 start, to = sys.argv[1:]
+# As ARK compares names: only the Latin letters.
+lower = lambda t: "".join(c.lower() if c.isascii() else c for c in t)
 for folder, _, files in os.walk(start):
-    small = os.path.join(to, os.path.relpath(folder, start).lower())
+    small = os.path.join(to, lower(os.path.relpath(folder, start)))
     for name in files:
         if name.endswith(".uasset"):
             os.makedirs(small, exist_ok=True)
-            if not os.path.exists(os.path.join(small, name.lower())):
-                os.link(os.path.join(folder, name), os.path.join(small, name.lower()))
+            if not os.path.exists(os.path.join(small, lower(name))):
+                os.link(os.path.join(folder, name), os.path.join(small, lower(name)))
 PY
 mv "$work/small" "$to"
 rm -rf "$work"

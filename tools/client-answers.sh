@@ -33,6 +33,7 @@ if [ "${1:-}" = ask ]; then
   fi
   [[ ! " ${*:-effects} " =~ " "(effects|drawn)" " ]] || bash tools/effect-files.sh
   [[ ! " ${*:-poses} " =~ " "(poses|slots|spaces|graphs|graph_nodes)" " ]] || bash tools/pose-files.sh
+  [[ " ${*:-meshes} " != *" meshes "* ]] || { bash tools/mesh-files.sh && bash tools/world-files.sh --whole; }
   # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
   voices=$HOME/.cache/openark/vorbis
   if [[ " ${*:-recordings} " == *" recordings "* ]]; then
@@ -59,6 +60,13 @@ if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles F
   export CARD_CODE
 fi
 if [[ "UAnimSequence::GetAnimationPose UAnimInstance::SlotEvaluatePose FAnimationRuntime::GetPoseFromBlendSpace UAnimInstance::UpdateAnimation UAnimInstance::EvaluateAnimation" == *"${1:-}"* || "${1:-}" =~ ^(UBlendSpaceBase|UAnimInstance|FAnim|FA2CSPose|FPoseLink|FComponentSpacePoseLink) ]]; then bash tools/pose-files.sh; fi
+if [[ "UStaticMesh::Serialize FStaticMeshLODResources::Serialize" == *"${1:-}"* ]]; then
+  how=--release && bash tools/mesh-files.sh
+  # The players' copies may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box.
+  export SHAPES_KEPT=$PWD/client-answers/mesh-shapes.tsv
+  SHAPES_CODE=$(cat blood-ark-client/{ue4_mesh,stock_answers_meshes}.blood client-answers/answers/meshes.tsv | sha256sum | cut -c1-16)
+  export SHAPES_CODE
+fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
 blood build $how -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }

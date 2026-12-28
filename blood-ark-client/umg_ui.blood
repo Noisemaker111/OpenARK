@@ -66,7 +66,7 @@ pub fn UmgProps.empty() -> UmgProps {
     UmgProps { entries: [] }
 }
 
-/// Converts an ASCII string to lowercase for case-insensitive UE4 path and enum matching.
+/// A text with its Latin letters small, for UE4's names and paths, which do not mind capitals. Every other letter stays.
 /// @derived FName case-insensitive comparison (PrimalEarth/UI/CookingUI.uasset)
 pub fn umg_ascii_lower(s: str) -> str {
     let out = std.bytes.Bytes.with_capacity(s.len())
@@ -74,10 +74,8 @@ pub fn umg_ascii_lower(s: str) -> str {
         let b = s.byte(i)
         if b >= 65u8 && b <= 90u8 {
             out.push_byte(b + 32u8)
-        } else if b < 128u8 {
-            out.push_byte(b)
         } else {
-            out.push_byte(63u8)
+            out.push_byte(b)
         }
     }
     out.to_str() catch { std.Malformed { .. } => s.clone() }

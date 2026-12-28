@@ -716,7 +716,7 @@ pub struct DecodedStaticMesh {
 
 /// How many bytes SpeedTree's wind takes in a file.
 /// @derived operator<<(FArchive&, FSpeedTreeWind&) (ShooterGame.pdb)
-const SPEED_TREE_WIND: u64 = 0
+const SPEED_TREE_WIND: u64 = 1460
 
 priv fn read_raw_index_buffer(mut r: Reader, data: [u8], ue4_ver: i32) -> (bool, Vec<u32>) fails { Ue4Error } {
     let is_32bit = if ue4_ver >= 277i32 {

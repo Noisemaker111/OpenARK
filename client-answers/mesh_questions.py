@@ -29,8 +29,13 @@ SHAPE_SAYS = halved("vertices positions.all tangents.all uv_sets uvs.all coloure
 LONGER = {"BoolProperty": 1, "ByteProperty": 8, "StructProperty": 8, "ArrayProperty": 8}
 
 
+def small(name):
+    """As ARK compares names: only the Latin letters lose their capitals."""
+    return "".join(c.lower() if c.isascii() else c for c in name)
+
+
 def file_of(package):
-    return FILES / (re.sub("^/engine/", "engine/content/", re.sub("^/game/", "shootergame/content/", package.lower())) + ".uasset")
+    return FILES / (re.sub("^/engine/", "engine/content/", re.sub("^/game/", "shootergame/content/", small(package))) + ".uasset")
 
 
 class Package:
@@ -100,7 +105,7 @@ class Archive:
     """An archive of ARK's that reads a file: `Serialize` gives the next bytes, and a link to an object is its number there."""
 
     def __init__(self, a):
-        self.a, self.data, self.at, self.end = a, b"", 0, 0
+        self.a, self.data, self.at, self.start, self.end = a, b"", 0, 0, 0
         a.archive = self
         table = a.alloc(0x180, note="the archive's functions", zero=False, keep=True)
         for at in range(0, 0x180, 8):
@@ -116,9 +121,12 @@ class Archive:
         a.set(self.obj, "FArchive", "ArIsPersistent", 1)
 
     def open(self, package, at, end):
-        self.data, self.at, self.end = package.data, at, end
+        self.data, self.at, self.start, self.end = package.data, at, at, end
         self.a.set(self.obj, "FArchive", "ArUE4Ver", package.version)
         self.a.set(self.obj, "FArchive", "ArLicenseeUE4Ver", package.licensee)
+
+    def begin(self):
+        self.at = self.start
 
     def take(self, size):
         from ark_image import Unanswered
@@ -140,7 +148,8 @@ class Archive:
 
 def prepare(a):
     from engine_calls import construct
-    a.answer("UObject::Serialize", lambda a: None)
+    # The first thing a class's reader does. The emulator starts a call over when it meets a global that was not made yet: so does the file.
+    a.answer("UObject::Serialize", lambda a: a.archive.begin())
     # Half a million times the same call for one number each.
     a.answer_all(r"TArrayPrivateFriend::Serialize<FFloat16,TSizedDefaultAllocator<32>_?\s?>", lambda m: halves)
     for name in ("GIsSuperDetailMode", "GPreferMemory", "GIsServer", "GInteriorLightingMode"):
@@ -299,7 +308,8 @@ def meshes(a, sheet):
         raise SystemExit("bash tools/mesh-files.sh fetches the meshes first")
     if not MAPS.exists():
         raise SystemExit("bash tools/world-files.sh --whole fetches the maps first")
-    packages = sorted(m[1] for m in re.finditer(r"^mesh\t(/\S+) \((?:\S+ )*StaticMesh\b", LIST.read_text(), re.M))
+    # Not those the list leaves out, which nothing in the game leads to.
+    packages = sorted(m[1] for m in re.finditer(r"^mesh\t(/\S+) \(StaticMesh\b[^)]*\)\t\t", LIST.read_text(), re.M))
     asked = [(p, None) for p in packages] + sorted(packed(packages).items())
     sheet.function(STATIC, "copy", " ".join(STATIC_SAYS))
     sheet.function(SHAPE, "copy", " ".join(STATIC_SAYS + SHAPE_SAYS))
