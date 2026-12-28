@@ -121,7 +121,9 @@ A carried dino is one record per dino ID beside the engine's own save bytes (the
 and process that changed the world until that map's world file is saved; a later process settles it
 against the world it loaded.
 
-- Offline crash rules: `livemods/src/spell_book/sim.rs`.
+- Offline crash rules: `blood-mods/dino-books/vault_tests.blood`.
+- A book the Rust add-on wrote before this library took its place is read whole, and what the library writes that add-on
+  read back: `records_tests.blood`.
 - Real server capture & deploy proof: `tools/sim/scenarios/dino-books.ts` ran on isolated
   `testmap:dinobooks` (`TheIsland`, `-NoDinos`), discovering and storing a tamed Rex (`BIN=3331`
   bytes of `FARKDinoData`, `REC=OK`, `KNOWN=OK`), deploying it back after `DEPLOY_APPEAR_MS` with
@@ -135,7 +137,7 @@ not hold inventory items, so destroying a dino after it destroys the saddle and 
 The book did exactly that until this was fixed: **a dino stored before then came out of the world
 without its saddle and items, and its record names what it wore but cannot recreate it.** Anything
 else that takes a dino out of a world and puts it back needs the same calls
-(`ark_server_abi::dino_items`, order in `spell_book/pack.rs`):
+(`ark_server_abi::dino_items`, order in `blood-mods/dino-books/pack.blood`):
 
 | Step | ARK's function | Notes |
 |---|---|---|
@@ -147,14 +149,13 @@ else that takes a dino out of a world and puts it back needs the same calls
 | Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
 
 Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`; the book
-keeps both and puts them back (`apply_after_spawn`).
+keeps both and puts them back (`put_back` in `server.blood`).
 
 ### What the save bytes leave out
 
 `GetDinoData` writes only the fields marked for it (`UProperty::ShouldSerializeValue`, flag `CPF_SaveData`). A world
 save writes more (`CPF_SaveGame`): the pregnancy and its egg, the orders, the tribe's ranks, whom it follows, its
-paint, the kind of cuddle a baby asks for. `spell_book/kept.rs`, and `kept.blood` in the book our own server runs,
-reads every field either of them writes, off the dino's own class and its own parts, whatever the species or mod, and
+paint, the kind of cuddle a baby asks for. `kept.blood` reads every field either of them writes, off the dino's own class and its own parts, whatever the species or mod, and
 puts back what the game does not hold once it has made the dino again. What it leaves out is listed there by name with
 the reason.
 
@@ -191,10 +192,12 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 
 | Piece | Path |
 |---|---|
-| Rules, discovery clock | `ark-render/crates/livemods/src/spell_book/mod.rs` |
-| Files and crash rules | `.../spell_book/vault.rs`, `sim.rs` |
-| Saddle and inventory in and out | `.../spell_book/pack.rs`, `games/evolved/ark-server-abi/src/dino_items.rs` |
-| Game calls, timed shows, aim relay | `.../spell_book/live.rs`, `games/evolved/ark-server-abi/src/dino_data.rs` |
+| The server's half, on stock ARK and on ours | `blood-mods/dino-books/` (docs/blood-mods.md) |
+| Rules, discovery clock | `rules.blood` |
+| Files and crash rules | `vault.blood`, `records.blood`, `vault_tests.blood` |
+| Saddle and inventory in and out | `pack.blood` |
+| Timed shows, aim relay | `server.blood` |
+| Stock ARK's answers to what it asks | `ark-render/crates/livemods/src/blood_mods/`, `games/evolved/ark-server-abi/src/dino_items.rs`, `dino_data.rs` |
 | Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
 | The two pages, the runes | `ark-render/crates/ark-ui/src/spell_book/` (`pages.rs`, `rune.rs`) |
 | Waking, page turns, the hands, where the pages are | `ark-render/crates/dino-motion/src/spell_book/` |
@@ -284,7 +287,7 @@ renders the panel as each book fills it.
 
 ## Where the numbers come from
 
-`livemods` `spell_book/study.rs` reads them off the living dino when it is learned, with the server's own rates, and
+`study.blood` reads them off the living dino when it is learned, with the server's own rates, and
 keeps them in the vault's `study/` folder, so the pages can tell them when the dino is far away. Ping it again to
 read it afresh.
 

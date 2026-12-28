@@ -92,7 +92,7 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
         let i = 0u64
         let wild_team = 0i32
         let asked_here = Vec.new<AskedAttack>()
-        let (asked, same, no, spoiled) = (0u64, 0u64, 0u64, 0u64)
+        let (asked, same, no) = (0u64, 0u64, 0u64)
         for l in 0..lines.len() {
             let cells = lines[l].split("\t")
             if cells.len() != 4u64 || cells[0] != "APrimalDinoCharacter::GetWiegthedAttack" { continue }
@@ -148,16 +148,12 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             let ours = srv.script_attack_weight(mut rt, i, attack, j, answer_f32(q[27]), answer_f32(q[28])) > 0.0f32
             srv.creature_scripts.rt = .Some(move rt)
             let ark = answer_f32(cells[3]) != 0.0f32
-            // The sheet asks a creature one question after another without undoing what its scripts did: a Spino has started
-            // the attack it was asked about, an Amargasaurus still aims, and a Dodo stays in the tribe it was last put in.
-            let left_over = (!ark && (hunter.contains("Spino_Character_BP") || hunter.contains("/Amargasaurus_Character_BP"))) || (who == "Dodo" && answer_f32(q[32]) != 0.0f32 && answer_f32(q[34]) == 0.0f32)
-            if left_over && ours != ark { spoiled += 1u64; continue }
             asked += 1u64
             if !ark { no += 1u64 }
             if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[27])}, ${q[31]}: ARK $ark, ours $ours") }
         }
         // A box holds three in four of the creatures on the sheet; the whole game answers over 12,000.
-        assert asked > 8000u64 && no > 3000u64 && spoiled < 200u64
+        assert asked > 8000u64 && no > 3000u64
         assert same == asked
     }
 }
@@ -167,4 +163,75 @@ fn ArkServer.stand_in(mut srv: ArkServer, kind: u16) -> u64 {
     let i = srv.spawn_wild_dino(kind, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
     if srv.dino_ai[kind.to_u64()] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, i) }
     i
+}
+
+/// `hurt.tsv` holds what ARK's `AdjustDamage` left of 100 damage, with the creature's own `BPAdjustDamage` run inside it.
+@tag("game-files")
+test "a creature's damage script leaves in our interpreter what it leaves in ARK's" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("stock-answers/answers/hurt.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/hurt.tsv") catch { _ => { assert false; return } } }
+        let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let roots = srv.dino_registry.roots.clone()
+        srv.actors.kind[0] = KIND_PLAYER
+        srv.gameplay.species_id[0] = SPECIES_PLAYER
+        srv.gameplay.targeting_team[0] = 1000001i32
+        let .Some(rex_kind) = srv.ensure_dino_species("Rex_Character_BP_C") else { assert false; return }
+        let rex = srv.stand_in(rex_kind)
+        let wild_rex = srv.gameplay.targeting_team[rex]
+        let facts = Map.new<str, str>()
+        let lines = text.lines()
+        let (victim, i, wild_team, scripted) = ("", 0u64, 0i32, false)
+        let (asked, same, changed) = (0u64, 0u64, 0u64)
+        for l in 0..lines.len() {
+            let cells = lines[l].split("\t")
+            if lines[l].starts_with("@ ") && cells.len() == 2u64 { facts.insert(cells[0].replace("@ ", ""), cells[1].clone()); continue }
+            if cells.len() != 4u64 || cells[0] != "APrimalDinoCharacter::AdjustDamage" { continue }
+            if cells[1] != victim {
+                victim = cells[1].clone()
+                scripted = (facts.lookup("always $victim") ?? "").split(" ").contains("script")
+                if scripted {
+                    let own = roots.clone()
+                    own.add_class(victim)
+                    let .Some(kind) = srv.dino_species_from(own, class_name_of(victim)) else { scripted = false; continue }
+                    i = srv.stand_in(kind)
+                    wild_team = srv.gameplay.targeting_team[i]
+                }
+            }
+            if !scripted { continue }
+            let q = cells[2].split(" ")
+            let (theirs, its) = (q[2] == "1", q[3] == "1")
+            let by: Option<u64> = if q[1] == "Player" { .Some(0u64) } else if q[1] == "Rex" { .Some(rex) } else { .None }
+            srv.gameplay.is_tamed[i] = if its { 1u8 } else { 0u8 }
+            srv.gameplay.targeting_team[i] = if its { 1000001i32 } else { wild_team }
+            srv.gameplay.is_tamed[rex] = if theirs { 1u8 } else { 0u8 }
+            srv.gameplay.targeting_team[rex] = if theirs { if q[5] == "1" { srv.gameplay.targeting_team[i] } else { 1000002i32 } } else { wild_rex }
+            // The sheet's creatures have the health their class cooks, and none counted yet: ARK's constructor leaves this in its place.
+            srv.actors.max_health[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).max_health
+            srv.actors.health[i] = -1.0e6f32
+            srv.tick_count += 1u64
+            let (before, after) = srv.share_of_hit(i, if by is .Some(j) { j.to_i32() } else { -1i32 }, q[0])
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            rt.host.world_time = 1000.0
+            // Each question is put to one nothing has hit yet: some count what they took lately.
+            if srv.creature_scripts.by_key.remove(srv.script_key(i)) is .Some(old) { rt.host.destroy_actor(srv.creature_scripts.bodies[old].object); let _ = rt.host.flush_pending_kill() }
+            let failed: Option<str> = try { rt.load_with_needs(roots, q[0])?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+            assert failed.is_none()
+            let object = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].object
+            let causer: Option<blood_ark_bpvm.ObjectId> = if by is .Some(j) { .Some(srv.creature_scripts.bodies[srv.script_body(mut rt, j)].object) } else { .None }
+            let ours = rt.host.buffs_meet_blow(object, answer_f32(q[4]) * before, blood_ark_bpvm.Blow { kind: class_name_of(q[0]), causer, from: blood_ark_bpvm.Vec3.zero(), blast: false, point: false, after })
+            srv.tell_script_faults(mut rt)
+            srv.creature_scripts.rt = .Some(move rt)
+            let ark = answer_f32(cells[3])
+            // It has two status components of its own and its parent's. ARK goes by CharacterStatusComponentPriority, the sheet by the nearest.
+            if victim.ends_with("/TekWyvern_Character_BP") && q[0].ends_with("/DmgType_SunLight") { continue }
+            asked += 1u64
+            if answer_f32(q[4]) * before * after != ark { changed += 1u64 }
+            if std.f32.abs(ours - ark) <= std.f32.abs(ark) * 0.0001f32 { same += 1u64 } else { std.sys.Stdio.eprintln("$victim, ${q[0]} from ${q[1]} tamed ${q[2]}/${q[3]}: share $before then $after, ARK $ark, ours $ours") }
+        }
+        // Every one runs to its end but the skiff's, which strikes itself as it crashes.
+        for k in 0..srv.net_log.len() { if srv.net_log[k].contains("::BPAdjustDamage") { assert srv.net_log[k].contains("TekHoverSkiff_") } }
+        assert asked > 8000u64 && changed > 2000u64
+        assert same == asked
+    }
 }

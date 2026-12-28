@@ -20,7 +20,7 @@ And for all of it:
 
 ## Score
 
-A score is what a locked scorer prints after replaying recordings of the real game. Builders' own tests and notes are not a score.
+A score is how much of everything the real game has, listed by a program from its own code, gives the answer the game's own function gives. The replayed recordings are only an alarm that a merge broke something: they cover a small part of the game, so a full one never means finished. Builders' own tests and notes are not a score.
 
 - Trunk's newest scores, server and client: the [`score` branch](https://github.com/Noisemaker111/OpenARK/tree/score). The merge queue writes them; nobody types a number here.
 - What each score plays, what the lists of everything ARK does count, and how to ask either about one feature: [docs/scores.md](docs/scores.md).

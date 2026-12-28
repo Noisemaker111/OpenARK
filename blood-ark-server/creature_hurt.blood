@@ -53,6 +53,9 @@ priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<C
 pub struct Hide {
     pub rows: Vec<CreatureAdjuster>
     pub always: f32
+    /// Its class's own rows and `ExtraReceiveDamageMultiplier`, which count once the damage type's script has spoken.
+    pub own: Vec<CreatureAdjuster>
+    pub extra: f32
     pub line: Vec<str>
 }
 
@@ -63,13 +66,15 @@ fn load_hide(roots: ArkMapRoots, package: str) -> Hide needs { std.sys.Fs } {
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
     let rows = Vec.new<CreatureAdjuster>()
-    read_creature_adjusters(body, "DamageTypeAdjusters", mut rows)
+    let own = Vec.new<CreatureAdjuster>()
+    read_creature_adjusters(body, "DamageTypeAdjusters", mut own)
     read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
     read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
     let line = cooked_class_ancestry(roots, package)
     push_native_ancestry(body, mut line)
-    let always = chain_f32(body, "SinglePlayerIncomingDamageModifier", 0i32, 1.0f32) * chain_f32(body, "ExtraReceiveDamageMultiplier", 0i32, 1.0f32)
-    Hide { rows: move rows, always, line: move line }
+    let always = chain_f32(body, "SinglePlayerIncomingDamageModifier", 0i32, 1.0f32)
+    let extra = chain_f32(body, "ExtraReceiveDamageMultiplier", 0i32, 1.0f32)
+    Hide { rows: move rows, always, own: move own, extra, line: move line }
 }
 
 pub fn ArkServer.load_creature_hide(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
@@ -81,12 +86,20 @@ pub fn ArkServer.load_creature_hide(mut srv: ArkServer, roots: ArkMapRoots, spec
 /// creature is tamed; `friendly` says they are of one team, which some types spare.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), APrimalCharacter::AdjustDamage UShooterDamageType::TargetClassDamageScalers
 fn Hide.share(h: Hide, kind: WeaponDamage, by_dino: Option<bool>, victim_tamed: bool, friendly: bool) -> f32 {
-    if friendly && kind.no_friendly { return 0.0f32 }
-    let share = share_taken(h.rows, kind.type_ancestry, by_dino, victim_tamed) * h.always
+    let (before, after) = h.shares(kind, by_dino, victim_tamed, friendly)
+    before * after
+}
+
+/// The same in two parts: what counts before the damage type's own script hears of the hit, and what after. Sunlight's script
+/// puts a share of the creature's health in the damage's place, and only what comes after still counts then.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), APrimalCharacter::AdjustDamage (0x004b9f40) TargetClassDamageScalers, DamageTypeAdjusters, ExtraReceiveDamageMultiplier
+fn Hide.shares(h: Hide, kind: WeaponDamage, by_dino: Option<bool>, victim_tamed: bool, friendly: bool) -> (f32, f32) {
+    if friendly && kind.no_friendly { return (0.0f32, 0.0f32) }
+    let after = share_taken(h.own, kind.type_ancestry, by_dino, victim_tamed) * h.extra
     for i in 0..kind.target_scalers.len() {
-        if h.line.contains(kind.target_scalers[i].0.clone()) { share = share * kind.target_scalers[i].1 }
+        if h.line.contains(kind.target_scalers[i].0.clone()) { after = after * kind.target_scalers[i].1 }
     }
-    share
+    (share_taken(h.rows, kind.type_ancestry, by_dino, victim_tamed) * h.always, after)
 }
 
 /// What these rows leave of a hit. `by_dino` is none for a survivor's hit, else whether the attacking creature is tamed.
@@ -103,20 +116,20 @@ fn share_taken(rows: Vec<CreatureAdjuster>, types: Vec<str>, by_dino: Option<boo
     share
 }
 
-/// How much of a hit of the damage type `kind` reaches `victim`.
+/// How much of a hit of the damage type `kind` reaches `victim`: before the type's own script, and after it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage, APrimalCharacter::AdjustDamage
-fn ArkServer.share_of_hit(mut srv: ArkServer, victim: u64, attacker: i32, kind: str) -> f32 needs { std.sys.Fs } {
-    if victim >= srv.gameplay.len() { return 1.0f32 }
+fn ArkServer.share_of_hit(mut srv: ArkServer, victim: u64, attacker: i32, kind: str) -> (f32, f32) needs { std.sys.Fs } {
+    if victim >= srv.gameplay.len() { return (1.0f32, 1.0f32) }
     if !srv.damage_kinds.contains(kind) {
         let roots = srv.dino_registry.roots.clone()
         srv.damage_kinds.insert(kind.clone(), damage_of_type(roots, kind.clone(), 1.0f32))
     }
     let by = attacker.to_u64()
     let by_dino: Option<bool> = if attacker < 0i32 || by >= srv.gameplay.len() || srv.actors.kind[by] == KIND_PLAYER { .None } else { .Some(srv.gameplay.is_tamed[by] != 0u8) }
-    let .Some(of) = srv.damage_kinds.get_view(kind) else { return 1.0f32 }
-    let .Some(hide) = srv.creature_hides.get_view(if srv.actors.kind[victim] == KIND_PLAYER { SURVIVOR_HIDE } else { srv.gameplay.species_id[victim] }) else { return 1.0f32 }
+    let .Some(of) = srv.damage_kinds.get_view(kind) else { return (1.0f32, 1.0f32) }
+    let .Some(hide) = srv.creature_hides.get_view(if srv.actors.kind[victim] == KIND_PLAYER { SURVIVOR_HIDE } else { srv.gameplay.species_id[victim] }) else { return (1.0f32, 1.0f32) }
     let friendly = attacker >= 0i32 && by < srv.gameplay.len() && srv.gameplay.targeting_team[by] == srv.gameplay.targeting_team[victim]
-    hide.share(of, by_dino, srv.gameplay.is_tamed[victim] != 0u8, friendly)
+    hide.shares(of, by_dino, srv.gameplay.is_tamed[victim] != 0u8, friendly)
 }
 
 /// Where a survivor's own class stands among the species.

@@ -1,0 +1,16 @@
+/// Where long texts may break: ARK's own answers in this repository, and the game's own rule file.
+namespace blood_ark_client
+
+@tag("game-files")
+test "a long text may break where ARK's own rules let it" {
+    provide { std.sys.Host } {
+        let file = std.path.join(std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content", LINE_RULES_FILE)
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => [] }
+        let rules = LineRules.read(raw.view_of())
+        assert(rules.is_some())
+        let .Some(rules) = rules else { return }
+        let (asked, wrong) = wrap_breaks_wrong(rules)
+        assert(asked == 1848u64)
+        assert(wrong == 0u64)
+    }
+}
