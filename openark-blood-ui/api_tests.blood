@@ -126,11 +126,11 @@ test "offline game settings edit the named ini and keep the other keys" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let ini = "${tmp.path()}\\GameUserSettings.ini"
         assert api_put(ini, "[ScalabilityGroups]\nsg.ViewDistanceQuality=3\n[Other]\nKeep=1\n")
-        let a = ok_args("game settings", ["--ini", ini, "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"])
+        let a = ok_args("game settings", ["--ini", ini.clone(), "--set", "ScalabilityGroups.sg.ViewDistanceQuality=0"])
         assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Ok(j) && at(j, "source") == "ini"
         let after = fs_try_read_text(ini) ?? ""
         assert after.contains("sg.ViewDistanceQuality=0") && after.contains("Keep=1")
-        let a = ok_args("game settings", ["--ini", ini, "--set", "Nope=1"])
+        let a = ok_args("game settings", ["--ini", ini.clone(), "--set", "Nope=1"])
         assert api_run(temp_ctx(tmp.path()), "game settings", a) is .Err(e) && e.contains("No 'Nope'")
     }
 }
