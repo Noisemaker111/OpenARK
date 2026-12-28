@@ -154,6 +154,12 @@ priv fn game_field(reply: CmdReply, key: str) -> std.json.Value { vget(vget(repl
 
 priv fn first_entry_status(reply: CmdReply) -> str { vstr(vget(reply.body, "entry"), "status") ?? "" }
 
+/// The running map holds what it was asked to: what `livemods` writes after every apply.
+priv fn game_holds_everything(map: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/srv/ark/maps/$map")?
+    std.sys.write_text("/srv/ark/maps/$map/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"read\":380,\"differ\":[],\"overridden\":[],\"nowhere\":[]}\n")?
+}
+
 priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { StoreError, std.sys.IoError } {
     let now = now_unix_s()
     seed_defaults("TestCluster", "SecretJoinPW", "TestAdminPW", TEST_SALT)?
@@ -334,6 +340,8 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                     assert send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"session_name\":\"ShouldNotApply\",\"server_password\":\"HijackedPW\"}}").status == 403u16
                     assert send(server, .Put, "/api/settings", "friend-tok", "{\"game\":{\"server_password\":\"FriendHijackPW\"}}").status == 403u16
                     assert send(server, .Put, "/api/settings", "helper-tok", "{\"game\":{\"session_name\":\"HelperEdit\"}}").status == 403u16
+                    game_holds_everything("TheIsland")?
+                    game_holds_everything("Ragnarok")?
                     // A non-owner's admin password is left alone, as the old panel did.
                     assert send(server, .Put, "/api/settings", "kept-tok", "{\"game\":{\"admin_password\":\"HijackedAdmin\"}}").status == 200u16
 
@@ -1030,6 +1038,8 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
                     let cli_me = c.me(.None, bearer_hdr, .Some("openark-cli"))?
                     assert cli_me.owner && cli_me.own && cli_me.name == "openark-cli"
 
+                    game_holds_everything("TheIsland")?
+                    game_holds_everything("Ragnarok")?
                     assert send(server, .Put, "/api/settings", "bearer", "{\"game\":{\"session_name\":\"CliUpdatedCluster\"}}").status == 200u16
                     assert game_field(send(server, .Get, "/api/settings", "bearer", ""), "session_name").as_str() == .Some("CliUpdatedCluster")
 
@@ -1091,11 +1101,23 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     assert preview.status == 200u16 && vbool(preview.body, "dry_run") == .Some(true)
                     assert !std.sys.Fs.exists("/srv/ark/panel.json")?
 
+                    // A map that never says what the game holds is a failure, though the change is saved
+                    let silent = send(server, .Put, "/api/settings", "bearer", patch.clone())
+                    assert silent.status == 502u16
+                    assert (vstr(silent.body, "error") ?? "").contains("it did not report what the game holds")
+                    // Dec 28: ARK put its own 2x over the page's value; the save must say so, not "applied"
+                    std.sys.write_text("/srv/ark/maps/TheIsland/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"read\":380,\"differ\":[{\"setting\":\"xpmultiplier\",\"property\":\"XPMultiplier\",\"want\":\"3.5\",\"got\":\"2\"}],\"overridden\":[],\"nowhere\":[]}\n")?
+                    let wrong = send(server, .Post, "/api/v1/settings/set", "bearer", "{\"name\":\"XPMultiplier\",\"value\":\"3.5\"}")
+                    assert wrong.status == 502u16
+                    assert (vstr(wrong.body, "error") ?? "").contains("XPMultiplier is 2 in the game, not 3.5")
+                    game_holds_everything("TheIsland")?
+                    game_holds_everything("Ragnarok")?
+
                     // 2. Save writes panel.json and live-settings.kv; the INIs belong to `ark` at start
                     let put = send(server, .Put, "/api/settings", "bearer", patch.clone())
                     assert put.status == 200u16
                     assert !vstr_items(vget(put.body, "changes")).is_empty()
-                    assert vitems(vget(vget(put.body, "live"), "maps")).len() == 2u64
+                    assert (vstr(put.body, "note") ?? "").contains("Restart running maps") || (vstr(put.body, "note") ?? "").contains("the game holds every setting")
                     let saved = std.sys.Fs.read_text("/srv/ark/panel.json")?
                     assert saved.contains("TamingSpeedMultiplier") && saved.contains("15.0") && saved.contains("731604991")
                     let kv = std.sys.Fs.read_text("/srv/ark/maps/TheIsland/live-settings.kv")?
@@ -1111,7 +1133,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     let one = send(server, .Post, "/api/v1/settings/get", "helper-tok", "{\"name\":\"XPMultiplier\"}")
                     assert vstr(one.body, "cluster") == .Some("4")
                     let history = send(server, .Get, "/api/settings/history?limit=5", "helper-tok", "")
-                    assert history.status == 200u16 && vitems(vget(history.body, "entries")).len() == 2u64
+                    assert history.status == 200u16 && vitems(vget(history.body, "entries")).len() == 4u64
                     assert send(server, .Post, "/api/settings/undo", "friend-tok", "{}").status == 200u16
                     assert vstr(send(server, .Post, "/api/v1/settings/get", "helper-tok", "{\"name\":\"XPMultiplier\"}").body, "cluster") == .Some("3.0")
                     assert send(server, .Post, "/api/v1/settings/set", "helper-tok", "{\"name\":\"XPMultiplier\",\"value\":\"9\"}").status == 403u16
@@ -2142,6 +2164,8 @@ test "Dino Books cannot be turned on before the client is out, and its switch wr
             } {
                 provide { http.Call.Loopback } {
                     let server = http.TestServer.new()?
+                    game_holds_everything("TheIsland")?
+                    game_holds_everything("Ragnarok")?
                     let on = "{\"name\":\"DinoBooksEnabled\",\"value\":\"on\"}"
                     let add = "{\"id\":\"999000095\"}"
 
@@ -2170,4 +2194,17 @@ test "Dino Books cannot be turned on before the client is out, and its switch wr
             }
         }
     }
+}
+
+test "a read-back says which settings the running game does not hold" {
+    let set: std.Set<str> = Set.new()
+    let _ = set.insert("maxstructuresinrange")
+    let _ = set.insert("customlivetuningurl")
+    let report = jparse("{\"read\":3,\"differ\":[{\"setting\":\"egghatchspeedmultiplier\",\"property\":\"EggHatchSpeedMultiplier\",\"want\":\"40.0\",\"got\":\"2\"},{\"setting\":\"egghatchspeedmultiplier\",\"property\":\"EggHatchSpeedMultiplier\",\"want\":\"40.0\",\"got\":\"2\"}],\"overridden\":[{\"setting\":\"maxstructuresinrange\",\"want\":\"1300\",\"got\":\"6000\",\"by\":\"newmaxstructuresinrange\"},{\"setting\":\"preventdownloaddinos\",\"want\":\"False\",\"got\":\"True\",\"by\":\"notributedownloads\"}],\"nowhere\":[\"customlivetuningurl\",\"difficultyoffset\"]}")
+    let took = judge_read_back(report, set, ["CustomLiveTuningUrl", "XPMultiplier"])
+    assert took.read == 3u64
+    assert took.wrong.len() == 3u64
+    assert took.wrong[0u64] == "EggHatchSpeedMultiplier is 2 in the game, not 40.0"
+    assert took.wrong[1u64] == "MaxStructuresInRange is 6000 in the game, not 1300: NewMaxStructuresInRange decides it"
+    assert took.wrong[2u64].starts_with("CustomLiveTuningUrl can not change in a running game")
 }

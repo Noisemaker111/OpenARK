@@ -471,14 +471,6 @@ impl Config {
         self.map_dir(map).join(ark_contracts::paths::LIVE_SETTINGS_KV)
     }
 
-    pub fn live_applied_file(&self, map: &str) -> PathBuf {
-        self.map_dir(map).join(ark_contracts::paths::LIVE_APPLIED_JSON)
-    }
-
-    pub fn live_retro_file(&self, map: &str) -> PathBuf {
-        self.map_dir(map).join(ark_contracts::paths::LIVE_RETRO_JSON)
-    }
-
     pub fn live_mods_file(&self, map: &str) -> PathBuf {
         self.map_dir(map).join(ark_contracts::paths::LIVE_MODS_TXT)
     }
