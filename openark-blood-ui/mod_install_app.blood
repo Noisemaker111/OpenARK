@@ -3,6 +3,12 @@ namespace openark_ui
 // Mod installs in the app: the Mods tab's buttons, the check before a join, the worker that does
 // the work, and `OpenARK.exe mods status|install`.
 
+/// SteamCMD's folder and the version cache.
+pub struct ModToolDirs {
+    pub steamcmd: Option<str>
+    pub cache: Option<str>
+}
+
 /// One batch of mods for the worker.
 pub struct ModJob {
     pub ids: Vec<u64>
@@ -225,6 +231,14 @@ priv fn progress(events: std.sync.Sink<BackendEvent>, join_seq: u64, line: str) 
     let _ = events.try_send(.ModInstall(.Progress { join_seq, line: line.clone() }))
 }
 
+/// Read before the worker forks: the environment is not safe to read from it.
+pub fn mod_tool_dirs(local_app_data: Option<str>) -> ModToolDirs needs { std.sys.Env } {
+    ModToolDirs {
+        steamcmd: tool_dir("OPENARK_STEAMCMD_DIR", local_app_data, "steamcmd")
+        cache: tool_dir("OPENARK_MOD_CACHE_DIR", local_app_data, "mod-cache")
+    }
+}
+
 priv fn tool_dir(override_name: str, local_app_data: Option<str>, leaf: str) -> Option<str> needs { std.sys.Env } {
     if std.sys.Env.var(override_name) is .Some(dir) && !dir.is_empty() { return .Some(dir.clone()) }
     let .Some(base) = local_app_data else { return .None }
@@ -255,20 +269,19 @@ priv fn wanted_mods(ids: Vec<u64>, host: str, query_port: u16) -> Vec<Advertised
 priv fn run_mod_job(
     move job: ModJob,
     local_app_data: Option<str>,
+    dirs: ModToolDirs,
     events: std.sync.Sink<BackendEvent>,
     cancel: std.sync.Atomic<u64>,
 ) -> ModJobDone
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys }
 {
     let det = detect_steam_install_with_override(local_app_data, job.custom_ark_dir)
-    let steamcmd = tool_dir("OPENARK_STEAMCMD_DIR", local_app_data, "steamcmd")
-    let cache = tool_dir("OPENARK_MOD_CACHE_DIR", local_app_data, "mod-cache")
     let installed: Vec<u64> = []
     let failed: Vec<ModFailure> = []
     let ids: Vec<u64> = []
     for id in job.ids { ids.push(id) }
     if cancel.load(std.sync.Ordering.Relaxed) == job.generation {
-        if steamcmd is .Some(tool) && cache is .Some(kept) && !job.ark_dir.is_empty() {
+        if dirs.steamcmd is .Some(tool) && dirs.cache is .Some(kept) && !job.ark_dir.is_empty() {
             let folders = mod_folders(job.ark_dir, det.libraries, det.tiny_dir, tool, kept)
             let wanted = wanted_mods(job.ids, job.host, job.query_port)
             for m in wanted {
@@ -297,10 +310,11 @@ pub fn run_mod_install_worker(
     events: std.sync.Sink<BackendEvent>,
     cancel: std.sync.Atomic<u64>,
     local_app_data: Option<str>,
-) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys } {
+    dirs: ModToolDirs,
+) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
     loop {
         let job = try { jobs.recv()? } catch { std.sync.ChannelClosed { .. } => break }
-        let done = run_mod_job(move job, local_app_data, events, cancel)
+        let done = run_mod_job(move job, local_app_data, dirs, events, cancel)
         let _ = events.try_send(.ModInstall(.Done(move done)))
     }
 }
@@ -384,10 +398,9 @@ pub fn run_mods_cli(args: Vec<str>) -> u8
             if mod_path_exists("${full}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe") { ark_dir = full.clone() }
         }
     }
-    let steamcmd = tool_dir("OPENARK_STEAMCMD_DIR", local_app_data, "steamcmd")
-    let cache = tool_dir("OPENARK_MOD_CACHE_DIR", local_app_data, "mod-cache")
-    let .Some(tool) = steamcmd else { return 1u8 }
-    let .Some(kept) = cache else { return 1u8 }
+    let dirs = mod_tool_dirs(local_app_data)
+    let .Some(tool) = dirs.steamcmd else { return 1u8 }
+    let .Some(kept) = dirs.cache else { return 1u8 }
     if ark_dir.is_empty() {
         std.sys.Stdio.eprintln("No ARK folder. Run `OpenARK.exe --tiny-install` or pick one in Settings.")
         return 1u8

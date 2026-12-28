@@ -895,6 +895,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let install_sink = install_ch.sink()
     let install_events = ev_ch.sink()
     let install_cancel = std.sync.Atomic.new(0u64)
+    let install_dirs = mod_tool_dirs(local_app_data)
     defer {
         std.sync.Sink.release<ModJob>(move install_sink)
         std.sync.Channel.release<ModJob>(move install_ch)
@@ -909,7 +910,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
         let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()) }
         let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
-        let install_worker = fork { run_mod_install_worker(install_ch, install_events, install_cancel, local_app_data.clone()) }
+        let install_worker = fork { run_mod_install_worker(install_ch, install_events, install_cancel, local_app_data.clone(), install_dirs) }
         let worker = fork {
             loop {
                 let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }

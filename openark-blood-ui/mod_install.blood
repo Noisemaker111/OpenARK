@@ -228,7 +228,7 @@ pub fn extract_steamcmd(data: [u8], dir: str) -> Result<(), str> needs { std.sys
         let dest = "${dir}\\${rel}"
         let ok = try {
             if path_parent_dir(dest) is .Some(parent) { std.sys.Fs.make_dir_all(parent)? }
-            std.sys.Fs.write(dest, move plain)?
+            std.sys.Fs.write(dest, plain)?
             true
         } catch { std.sys.IoError { .. } => false }
         if !ok { return .Err("Could not unpack SteamCMD into ${dir}.") }
