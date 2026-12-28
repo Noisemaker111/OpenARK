@@ -80,6 +80,18 @@ fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
     if gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX { 0.0f32 } else { CHARACTER_FLOOR_DIST - gap }
 }
 
+/// Where a body of this capsule stands up whose feet lie at `feet`: a little over the ground below them.
+/// `bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot` compares it with ARK's own.
+/// ARK also tries places around it, picked by `_dice`, when the capsule does not fit there: ours does not yet.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) ground + 1, half height, SetActorLocation Z + 1
+fn CollisionWorld.good_spot(w: CollisionWorld, feet: Vec3, half_height: f32, _radius: f32, _dice: Vec<u32>) -> Vec3 {
+    let ground = match w.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) {
+        .Some(hit) => hit.impact_point.z
+        .None => feet.z
+    }
+    Vec3.new(feet.x, feet.y, ground + 1.0f32 + half_height + 1.0f32)
+}
+
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
 fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
@@ -106,15 +118,14 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.actors.pz[ai] += srv.collision.lift_from_ground(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
         return
     }
-    srv.actors.px[ai] = feet.x
-    srv.actors.py[ai] = feet.y
-    let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else {
-        srv.actors.pz[ai] = feet.z + 1.0f32 + PAWN_HALF_HEIGHT + 1.0f32
-        return
-    }
+    let spot = srv.collision.good_spot(feet, PAWN_HALF_HEIGHT, PAWN_RADIUS, Vec.new<u32>())
+    srv.actors.px[ai] = spot.x
+    srv.actors.py[ai] = spot.y
+    srv.actors.pz[ai] = spot.z
+    let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else { return }
     // The capsule's round end meets a slope before its lowest point would.
     let touching = hit.impact_point.z + PAWN_HALF_HEIGHT + PAWN_RADIUS * (1.0f32 / std.f32.max(hit.normal.z, 0.01f32) - 1.0f32)
-    let gap = hit.impact_point.z + 1.0f32 + PAWN_HALF_HEIGHT + 1.0f32 - touching
+    let gap = spot.z - touching
     srv.actors.pz[ai] = touching + (if gap < FLOOR_GAP_MIN || gap > FLOOR_GAP_MAX { CHARACTER_FLOOR_DIST } else { gap })
 }
 

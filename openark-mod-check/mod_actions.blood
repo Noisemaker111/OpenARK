@@ -9,6 +9,8 @@
 ///   build 'a class path' 300 1594   a building of the player's tribe, so far from that one, and working
 ///   stand 2821 300 1594        the first stands so far from the second
 ///   set 1594 Field value       a value the world starts with
+///   remap 'a class path' 'another'   a mod that puts the second kind of item in the place of the first
+///   room 2821 1                that one can hold one more thing and then is full
 ///   admin                      the player is one
 ///   join 3771                  another player, in the body of that survivor
 ///   say arkmods ...            the player's game sends this line
@@ -111,7 +113,7 @@ pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said
             if !came { doubts.push("The server never answered \"$a\".") }
         }
         if action.says.is_empty() && action.answers.is_empty() && action.silent.is_empty() { doubts.push("Nothing shows that it ran: write down what it does, or what the server answers.") }
-        out.push(ActionResult { name: action.name.clone(), surprises: [c.sentence() for c in v.unsaid], doubts: move doubts })
+        out.push(ActionResult { name: action.name.clone(), surprises: v.surprises(), doubts: move doubts })
         heard = sent.len()
     }
     out
@@ -142,6 +144,29 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
         if body == 0 { return .Some("There is no such survivor here: \"$line\".") }
         s.with { g => g.log_in(body) }
         s.wait(0.5)
+        return .None
+    }
+    if verb == "remap" && w.len() == 2 {
+        let fine = s.with { g =>
+            let (from, to) = (g.class_at(w[0].replace("'", ""), "PrimalItem"), g.class_at(w[1].replace("'", ""), "PrimalItem"))
+            let data = g.get_pointer(g.get_pointer(get64(ENGINE), "GameSingleton"), "PrimalGameData")
+            let .Some(s) = g.slot(g.class_of(data), "Remap_Items") else { return false }
+            let count = get32(data + s.at + 8).to_u64()
+            let room = g.heap.take((count + 1) * 16)
+            copy_bytes(room, get64(data + s.at), count * 16)
+            put64(room + count * 16, from)
+            put64(room + count * 16 + 8, to)
+            put64(data + s.at, room)
+            put32(data + s.at + 8, (count + 1).to_u32())
+            put32(data + s.at + 12, (count + 1).to_u32())
+            from != 0 && to != 0
+        }
+        return if fine { .None } else { .Some("There are no such items: \"$line\".") }
+    }
+    if verb == "room" && w.len() == 2 {
+        let inventory = s.with { g => g.get_pointer(s.object(w[0]), "MyInventoryComponent") }
+        if inventory == 0 { return .Some("There is no such thing here: \"$line\".") }
+        s.with { g => g.set(inventory, "AbsoluteMaxInventoryItems", "${g.list(inventory, "InventoryItems").len().to_i64() + (std.num.parse_i64(w[1]) ?? 0)}") }
         return .None
     }
     if verb == "admin" {
