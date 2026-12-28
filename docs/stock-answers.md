@@ -59,7 +59,8 @@ rows: `answer_like_ark` gets it by its name.
 ## To add a function
 
 `ask.py` loads the server program into an x64 emulator, builds the objects the function reads from the symbol file and
-the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
+the cooked values, and calls it. Add a `@family` in a `*_questions.py` file (a new one is found by itself, and what cooked
+files it needs goes in a `files/*.txt` of its own), run
 `bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
