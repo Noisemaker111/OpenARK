@@ -104,9 +104,15 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     let roof_item = structure_spec(farm_kind("Greenhouse_Roof_C")).item_kind
     let .Some(ri) = srv.recipes.index_of(roof_item) else { assert false; return }
     srv.gameplay.extra_level[ai] = 70u16
+    // The roof is made at a smithy and nowhere else, so that is where its ingredients go.
+    let smithy = farm_place(mut srv, ai, "StorageBox_AnvilBench_C", Vec3.new(srv.actors.px[ai] + 100.0f32, srv.actors.py[ai], srv.actors.pz[ai]))
+    let bench = srv.structures.structures[smithy].inv_guid
     for k in 0..srv.recipes.recipes[ri].ingredients.len() {
         let ing = srv.recipes.recipes[ri].ingredients[k]
-        let _ = srv.inventories[ai].add_item(ing.kind, ing.qty, -1i32)
+        if std.mem.take(mut srv.structures.structures[smithy].inventory) is .Some(inv) {
+            let _ = inv.add_item(ing.kind, ing.qty, -1i32)
+            srv.structures.structures[smithy].inventory = .Some(move inv)
+        }
     }
     // Learn the cooked prerequisite chain first, each engram over the stock call.
     let chain = Vec.new<u16>()
@@ -129,10 +135,22 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     assert srv.inventories[ai].unlocked_engrams.contains(roof_item)
     let ch = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout())
     let nc = build_player_controller_net_cache()
-    let craft = encode_server_craft_item_args(srv.peers[0].inv_comp_guid, ItemNetId { item_id1: roof_item.to_u32(), item_id2: 0u32 })
+    let by_hand = encode_server_craft_item_args(srv.peers[0].inv_comp_guid, ItemNetId { item_id1: roof_item.to_u32(), item_id2: 0u32 })
+    send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", by_hand, mut pm, cache)?
+    srv.poll_udp(qfd, gfd, 398u64)
+    assert srv.inventories[ai].craft_queue.is_empty()
+    let rows = srv.listed_recipes(.Structure { i: smithy })
+    let class = srv.item_guids.guid_for(roof_item)
+    let row: u64 = for k in 0..rows.len() { if rows[k].0 == class { break k } } else { 9999u64 }
+    let craft = encode_server_craft_item_args(bench, listed_recipe_id(bench, row))
     send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", craft, mut pm, cache)?
-    srv.poll_udp(qfd, gfd, 301u64)
+    srv.poll_udp(qfd, gfd, 399u64)
     srv.step_craft_queues(craft_seconds(srv.recipes, roof_item, 1.0f32))
+    let roof = if srv.structures.structures[smithy].inventory is .Some(inv) {
+        for k in 0..inv.items.len() { if inv.items[k].kind == roof_item && !inv.items[k].is_engram { break inv.items[k].id } } else { ItemNetId { item_id1: 0u32, item_id2: 0u32 } }
+    } else { ItemNetId { item_id1: 0u32, item_id2: 0u32 } }
+    send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferFromRemoteInventory", encode_server_transfer_from_remote_args(bench, roof, 0i32, -1i32, false), mut pm, cache)?
+    srv.poll_udp(qfd, gfd, 400u64)
     assert srv.inventories[ai].count_kind(roof_item) == 1u32
     let made = for k in 0..srv.inventories[ai].items.len() {
         if srv.inventories[ai].items[k].kind == roof_item && !srv.inventories[ai].items[k].is_engram { break k }
@@ -158,7 +176,7 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     }
     let before = srv.structures.structures.len()
     send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestPlaceStructure", place.to_rpc_args(), mut pm, cache)?
-    srv.poll_udp(qfd, gfd, 302u64)
+    srv.poll_udp(qfd, gfd, 402u64)
     assert srv.structures.structures.len() == before + 1u64 && srv.inventories[ai].count_kind(roof_item) == 0u32
     // Only pieces cooked with the greenhouse flag count: the flat wall and the roof.
     assert srv.is_indoors_at(middle) && srv.greenhouse_count(middle, 20u32) == 2u32

@@ -27,7 +27,7 @@ fn ArkServer.with_named_components(srv: ArkServer, pi: u64, rpc: DecodedRpc) -> 
 /// Starts or stops watching another inventory; false for any other call. What is due to spoil goes
 /// before the survivor is added, so they are only ever sent what is left.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorViewRemoteInventory_Implementation, ServerActorCloseRemoteInventory_Implementation
-fn ArkServer.handle_remote_view_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool {
+fn ArkServer.handle_remote_view_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
     let closing = rpc.function_name == "ServerActorCloseRemoteInventory"
     if !closing && rpc.function_name != "ServerActorViewRemoteInventory" { return false }
     srv.total_gameplay_rpcs += 1u64
@@ -39,8 +39,9 @@ fn ArkServer.handle_remote_view_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc
         return true
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if srv.inventory_access(ai, inventory) != .Some(true) { return true }
-    if srv.inventory_ref(inventory) is .Some(at) { srv.refresh_inventory(at, .None) }
+    let .Some(at) = srv.inventory_ref(inventory) else { return true }
+    if !srv.may_look_into(ai, at) { return true }
+    srv.refresh_inventory(at, .None)
     srv.peers[pi].viewing_container = inventory
     true
 }

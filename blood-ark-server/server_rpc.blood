@@ -12,9 +12,6 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
             if ai >= srv.inventories.len() { return true }
             let q = if req_qty <= 0i32 { 0u32 } else { req_qty.to_u32() }
             let .Some(to) = srv.inventory_ref(inv_guid) else { return true }
-            if to is .Bag { .. } || to is .Crate { .. } { return true }
-            if to is .Structure { i: si } && !srv.may_open_structure(si, ai) { return true }
-            if (to is .Actor { .. } || to is .Terminal { .. }) && srv.inventory_access(ai, inv_guid) != .Some(true) { return true }
             let .Some(moved) = srv.transfer_item(pi, .Actor { i: ai }, to, item_id, q, -1i32) else { return true }
             srv.finish_transfer(pi, .None)
             if to is .Actor { i: dst_ai } && dst_ai < srv.gameplay.len() {
@@ -42,12 +39,6 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
             if ai >= srv.inventories.len() { return true }
             let q = if req_qty <= 0i32 { 0u32 } else { req_qty.to_u32() }
             let .Some(from) = srv.inventory_ref(inv_guid) else { return true }
-            if from is .Structure { i: si } && !srv.may_open_structure(si, ai) { return true }
-            if from is .Actor { .. } && srv.inventory_access(ai, inv_guid) != .Some(true) { return true }
-            if from is .Crate { i: ci } {
-                let p_lvl = if ai < srv.gameplay.len() { srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32() } else { 1i32 }
-                if !srv.world_events.can_access_crate(ci, p_lvl) { return true }
-            }
             if srv.transfer_item(pi, from, .Actor { i: ai }, item_id, q, to_slot) is .Some(got) { srv.finish_transfer(pi, .Some(got.dst_id)) }
         }
         return true
