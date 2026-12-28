@@ -151,6 +151,39 @@ fn ArkServer.start_structure(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
     srv.creature_scripts.rt = .Some(move rt)
 }
 
+/// Whether a structure of `kind` has a script for `event`. The first question of a kind loads it.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+priv fn ArkServer.structure_has(mut srv: ArkServer, kind: u16, event: str) -> bool needs { std.sys.Fs } {
+    let asked = "$kind $event"
+    if srv.structure_scripts.has.lookup(asked) is .Some(known) { return known }
+    let package = srv.structure_package(kind)
+    if !package.is_empty() { srv.ready_structure_script(kind) }
+    let has = match srv.creature_scripts.rt { .Some(rt) => !package.is_empty() && rt.host.class_has_script(class_name_of(package), event), .None => false }
+    srv.structure_scripts.has.insert(asked, has)
+    has
+}
+
+/// Tells structure `si`'s own scripts that `event` happened to it, when its class sets `flag`.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+priv fn ArkServer.tell_structure(mut srv: ArkServer, si: u64, flag: str, event: str, move args: Vec<blood_ark_bpvm.Value>) needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    if !srv.structure_has(kind, event) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.tell_script_faults(mut rt)
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        let object = srv.structure_scripts.bodies[k].object
+        let _ = rt.host.raise_if(object, flag, event, move args)
+        if srv.settle_structure(mut rt, k, si) && !rt.host.with_more_to_do().contains(object.id) && !rt.host.hears_its_end(class_name_of(srv.structure_package(kind))) { srv.drop_structure_body(mut rt, k) }
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Tells a container's scripts it went on or off.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480) bUseBPActivated, bContainerActivated
+/// @runs APrimalStructureItemContainer::BPContainerActivated APrimalStructureItemContainer::BPContainerDeactivated
+fn ArkServer.tell_container_switched(mut srv: ArkServer, si: u64, on: bool) needs { std.sys.Fs } { srv.tell_structure(si, "bUseBPActivated", if on { "BPContainerActivated" } else { "BPContainerDeactivated" }, []) }
+
 /// What an inventory a script sees holds, by class.
 priv fn bag_counts(rt: ServerBpRuntime, bag: blood_ark_bpvm.ObjectId) -> Vec<(str, u32)> {
     let out = Vec.new<(str, u32)>()
