@@ -578,7 +578,7 @@ pub fn default_value_for_prop_class(prop_class: str) -> Value {
 pub enum LValue {
     Local { frame_depth: u64, slot: u64 }
     Instance { object: ObjectId, prop: str }
-    StructField { base: Box<LValue>, field: str }
+    StructField { base: Box<LValue>, field: str, of: str }
     ArrayElem { base: Box<LValue>, index: u64 }
 }
 
@@ -621,9 +621,10 @@ fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value f
         .Instance { object, prop } => {
             if host.thunks_enabled { host.get_property(object, prop)? } else { host.memory.get_property(object, prop)? }
         }
-        .StructField { base, field } => {
+        .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
-            parent.get_struct_field(field)
+            // One nobody ever set holds what the struct's own constructor put there.
+            if parent is .None { struct_start(ascii_lower(of), ascii_lower(field)) ?? .None } else { parent.get_struct_field(field) }
         }
         .ArrayElem { base, index } => {
             let arr = read_lvalue(frames, host, base.view())?
@@ -645,9 +646,10 @@ fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, m
         .Instance { object, prop } => {
             host.memory.set_property(object, prop, move val)?
         }
-        .StructField { base, field } => {
+        .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
-            let updated = parent.with_struct_field(field, move val)
+            let whole = if parent is .None { Value.Struct { type_name: of.clone(), fields: [] } } else { parent }
+            let updated = whole.with_struct_field(field, move val)
             write_lvalue(mut frames, mut host, base.view(), move updated)?
         }
         .ArrayElem { base, index } => {
@@ -1882,7 +1884,7 @@ fn eval_node(
             let base_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
             match base_opt {
                 .Some(base) => {
-                    let member_lv = LValue.StructField { base: Box.new(move base), field: member.name }
+                    let member_lv = LValue.StructField { base: Box.new(move base), field: member.name, of: member.owner ?? "" }
                     frames[depth].most_recent_lvalue = .Some(member_lv.clone())
                     read_lvalue(frames, host, member_lv)?
                 }

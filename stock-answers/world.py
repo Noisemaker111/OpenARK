@@ -32,7 +32,10 @@ class World:
         a.set(shared, "UPrimalGlobals", "PrimalGameDataOverride", 0)
         engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False)
         a.set(engine, "UEngine", "GameSingleton", shared)
-        # A dedicated server shows no game.
+        # A dedicated server shows no game and plays no sound.
+        a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
+        a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
@@ -205,6 +208,18 @@ class World:
                 a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
         return at
 
+    def new(self, cls):
+        """An object of any class, as ARK's own code makes one."""
+        name = self.ark.class_names[cls]
+        if name[0] != "/":
+            return self.made(name, {})
+        self.cooked.read([name])
+        return self.thing(self.blueprints.native_class(self.cooked.native(name)), name)
+
+    def is_actor(self, cls):
+        name = self.ark.class_names[cls]
+        return (name if name[0] != "/" else self.blueprints.native_class(self.cooked.native(name)))[0] == "A"
+
     def made(self, kind, props):
         """An object as its constructor and then its cooked values leave it."""
         obj = construct(self.ark, kind)
@@ -240,7 +255,7 @@ class World:
         capsule = self.made("UCapsuleComponent", self.cooked.part_defaults(package, "CapsuleComponent")[1])
         moves = a.get(who, kind, "CharacterMovement")
         moves_kind = a.class_names[a.u64(moves + 0x10)]
-        apply(a, moves, moves_kind, self.cooked.part_defaults(package, "Movement")[1])
+        apply(a, moves, moves_kind, self.cooked.part_defaults(package, "CharacterMovement")[1])
         for part in ("CapsuleComponent", "RootComponent"):
             a.set(who, kind, part, capsule)
         for field, value in (("UpdatedComponent", capsule), ("CharacterOwner", who), ("Outer", who)):
@@ -266,10 +281,11 @@ class World:
         a = self.ark
         part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
         first = self.made("UPrimalDinoStatusComponent", props)
-        kind = self.blueprint_class(part)
-        a.set(kind, "UClass", "ClassDefaultObject", first)
         status = self.copy(STATUS, first)
-        a.set(status, STATUS, "Class", kind)
+        if part:  # One no Blueprint makes keeps the class its constructor gave it.
+            kind = self.blueprint_class(part)
+            a.set(kind, "UClass", "ClassDefaultObject", first)
+            a.set(status, STATUS, "Class", kind)
         a.set(dino, DINO, "MyCharacterStatusComponent", status)
         for obj, k in ((status, STATUS),):
             a.set(obj, k, "CachedOwner", dino)

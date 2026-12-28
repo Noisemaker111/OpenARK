@@ -418,6 +418,8 @@ fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option
 /// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
 /// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0)
 pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    // Asked about one script, what a buff it gives does by itself is another's.
+    if host.lists_nobody { return }
     let _ = host.raise(buff, "UserConstructionScript", [])
     let _ = host.raise(buff, "ReceiveBeginPlay", [])
     if host.held_flag(buff, "bIsBuffPersistent") && host.held(buff, "MyBuffPersistentData").as_object().is_none() {
@@ -942,14 +944,15 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
     let was_under = host.held_flag(buff, "bIsSubmerged")
     host.keep(buff, "bIsSubmerged", .Bool(under))
     let wades = under && !host.held_flag(w, "bUnderwaterWalkingToggledOn")
-    let paced: [(str, str, str); 3] = [
-        ("bModifyMaxSpeed", "MaxSpeedModifier", "ExtraMaxSpeedModifier"), ("bModifyMaxAcceleration", "MaxAccelerationModifier", "ExtraMaxAccelerationModifier"),
-        ("bModifyRotationRate", "RotationRateModifier", "ExtraRotationRateModifier"),
+    let paced: [(str, str, str, str); 3] = [
+        ("bModifyMaxSpeed", "SubmergedMaxSpeedModifier", "UnsubmergedMaxSpeedModifier", "ExtraMaxSpeedModifier"),
+        ("bModifyMaxAcceleration", "SubmergedMaxAccelerationModifier", "UnsubmergedMaxAccelerationModifier", "ExtraMaxAccelerationModifier"),
+        ("bModifyRotationRate", "SubmergedRotationRateModifier", "UnsubmergedRotationRateModifier", "ExtraRotationRateModifier"),
     ]
     for i in 0..paced.len() {
         if !host.held_flag(buff, paced[i].0) { continue }
-        let by = host.held_num(buff, if wades { "Submerged${paced[i].1}" } else { "Unsubmerged${paced[i].1}" })
-        host.keep(w, paced[i].2, .Float(by))
+        let by = host.held_num(buff, if wades { paced[i].1 } else { paced[i].2 })
+        host.keep(w, paced[i].3, .Float(by))
     }
     if host.held_flag(buff, "bModifyFriction") { host.keep(w, "ExtraFrictionModifier", .Float(host.held_num(buff, "FrictionModifier"))) }
     host.scale_most(buff, w, false)
@@ -1021,12 +1024,67 @@ priv fn ArkNativeHost.tick_buff_script(mut host: ArkNativeHost, buff: ObjectId) 
     host.plan_buff_tick(buff)
 }
 
-/// Every buff on `who`, then the changes they started.
+/// Who moves a buff on: nobody, its wearer (so it stands still while they rest), or the buff itself.
+@derive(Copy, Eq, Show)
+pub enum BuffTicks { Never, WithWearer, Alone }
+
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0) bBuffTickByInstigator; APrimalBuff::SetupForInstigator (0x0042dc40) bOnlyTickIfPlayerCharacter
+pub fn ArkNativeHost.buff_ticks(host: ArkNativeHost, buff: ObjectId, who: Option<ObjectId>) -> BuffTicks {
+    if who is .Some(w) { if host.held_flag(buff, "bUsesInstigator") && host.held_flag(buff, "bOnlyTickIfPlayerCharacter") && !host.is_player(w) { return .Never } }
+    if host.held_flag(buff, "bBuffForceNoTick") || (host.is_dedicated_server && host.held_flag(buff, "bBuffForceNoTickDedicated")) { return .Never }
+    let tied = host.held_flag(buff, "bDestroyOnTargetStasis") || host.held_flag(buff, "bAllowBuffStasis") || host.held_flag(buff, "bRequireController")
+    if ((tied && who.is_some()) || host.held_flag(buff, "bForceInstigatorTick")) && !host.held_flag(buff, "bForceSelfTick") { .WithWearer } else { .Alone }
+}
+
+/// Every buff on `who`, then the changes they started. While they rest only the buffs that move themselves go on.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Tick bBuffTickByInstigator, UPrimalCharacterStatusComponent::TickStatus ApplyStatusValueModifiers
-pub fn ArkNativeHost.tick_buffs_of(mut host: ArkNativeHost, who: ObjectId, dt: f32) {
+pub fn ArkNativeHost.tick_buffs_of(mut host: ArkNativeHost, who: ObjectId, dt: f32, rests: bool) {
     let on = host.active_buff_actors(who)
-    for i in 0..on.len() { host.tick_buff(on[i], dt) }
-    host.apply_status_modifiers(who, dt)
+    for i in 0..on.len() {
+        let ticks = host.buff_ticks(on[i], .Some(who))
+        if ticks == .Never || (rests && ticks == .WithWearer) { continue }
+        let alone = ticks == .Alone && host.held_flag(on[i], "bOnlyTickWhenPossessed")
+        let driven = host.get_controller_of(who).is_some()
+        if alone && host.held_flag(on[i], "bTickFunctionDisabled") {
+            // @derived ShooterGameServer.pdb APrimalCharacter::PossessedBy, APrimalBuff::EnableTickFunction (0x00439790)
+            if !driven { continue }
+            host.keep(on[i], "bTickFunctionDisabled", .Bool(false))
+            if host.held_flag(on[i], "bUseBuffTickServer") { host.plan_buff_tick(on[i]) }
+        }
+        host.tick_buff(on[i], dt)
+        if alone && !driven && host.memory.has_object(on[i]) { host.keep(on[i], "bTickFunctionDisabled", .Bool(true)) }
+    }
+    if !rests { host.apply_status_modifiers(who, dt) }
+}
+
+/// What a buff does when its wearer comes to rest because nobody is near.
+@derive(Copy, Eq, Show)
+pub enum BuffRest { GoesOn, Rests, IsLost }
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis: bDestroyOnTargetStasis (0x545), then bAllowBuffStasis (0x744), then bRequireController (0x7e9)
+pub fn ArkNativeHost.buff_at_rest(host: ArkNativeHost, buff: ObjectId) -> BuffRest {
+    if host.held_flag(buff, "bDestroyOnTargetStasis") { return .IsLost }
+    if host.held_flag(buff, "bAllowBuffStasis") { return .Rests }
+    if host.held_flag(buff, "bRequireController") { .IsLost } else { .GoesOn }
+}
+
+/// The buffs of `who` as they come to rest, or wake: the last one first.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis, Unstasis; APrimalBuff::Stasis, Unstasis (0x0043dc20) bWasStasised
+/// @runs APrimalBuff::BPUnstasis
+pub fn ArkNativeHost.buffs_rest(mut host: ArkNativeHost, who: ObjectId, rests: bool) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        let buff = on[on.len() - 1u64 - i]
+        let what = host.buff_at_rest(buff)
+        if rests {
+            if what == .IsLost { host.lose_buff(buff) } else if what == .Rests { host.keep(buff, "bWasStasised", .Bool(true)) }
+        } else if what == .Rests {
+            let _ = host.raise_if(buff, "bTriggerBPUnstasis", "BPUnstasis", [])
+            if !host.held_flag(buff, "bWasStasised") { continue }
+            host.keep(buff, "bWasStasised", .Bool(false))
+            if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
+        }
+    }
 }
 
 // --- What scripts ask of a buff ---

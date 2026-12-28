@@ -23,15 +23,22 @@ const STATUS_NONE: u8 = 255u8
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470)
 priv const NEAR_MAX: f32 = 0.98f32
 
-/// One entry of an item's `UseItemAddCharacterStatusValues`.
-/// @derived cooked UPrimalItem UseItemAddCharacterStatusValues BaseAmountToAdd, AddOverTimeSpeed, StopAtValueNearMax
+/// What one entry of an item's `UseItemAddCharacterStatusValues` does to whoever uses it.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40), the arguments of UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
 @derive(Copy)
 pub struct UseValue {
     pub status: u8
     pub amount: f32
-    /// Amount per second; 0 applies it at once.
-    pub speed: f32
-    pub stop_near: u8
+    /// Amount per second.
+    pub speed: f32 = 0.0f32
+    pub at_once: bool = false
+    pub stop_near: u8 = STATUS_NONE
+    pub keeps_on: bool = false
+    pub label: i32 = 0i32
+    /// Not begun while changes of its label have more than this to go; 0 is no limit.
+    pub most: f32 = 0.0f32
+    /// Takes the place of the first change of its label.
+    pub replaces: bool = false
 }
 
 /// A change still under way in actor `actor`.
@@ -51,17 +58,16 @@ pub struct PendingUse {
     pub label: i32
 }
 
-/// Uses in progress, and each item kind's cooked values once it has been looked up.
+/// Changes in progress, and what each class of blow leaves behind once it has been looked up.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent StatusValueModifiers
 pub struct Consumption {
     pub pending: Vec<PendingUse>
-    pub cooked: Vec<(u16, Vec<UseValue>)>
     pub blows: Map<str, Vec<SlowChange>>
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeComponent
 pub fn Consumption.empty() -> Consumption {
-    Consumption { pending: Vec.new<PendingUse>(), cooked: Vec.new<(u16, Vec<UseValue>)>(), blows: Map.new<str, Vec<SlowChange>>() }
+    Consumption { pending: Vec.new<PendingUse>(), blows: Map.new<str, Vec<SlowChange>>() }
 }
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue names
@@ -73,50 +79,6 @@ fn status_named(name: str) -> u8 {
     else if name.ends_with("::Food") { STATUS_FOOD }
     else if name.ends_with("::Water") { STATUS_WATER }
     else { STATUS_NONE }
-}
-
-/// The cooked use values of the item class at `path`; none for items that only sit in a bag.
-/// @derived ShooterGameServer.pdb UPrimalItem::AddCharacterStatusValues; cooked bAddOverTime, bAddOverTimeSpeedInSeconds
-priv fn load_use_values(roots: ArkMapRoots, path: str) -> Vec<UseValue> needs { std.sys.Fs } {
-    let out = Vec.new<UseValue>()
-    if path.is_empty() { return out }
-    let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, path, mut chain)
-    let .Some((c, v)) = chain_value(chain, "UseItemAddCharacterStatusValues", 0i32) else { return out }
-    let .Array { items } = v else { return out }
-    for k in 0..items.len() {
-        let .Struct { props } = items[k] else { continue }
-        let value = UseValue { status: STATUS_NONE, amount: 0.0f32, speed: 0.0f32, stop_near: STATUS_NONE }
-        let over_time = false
-        let in_seconds = false
-        for j in 0..props.props.len() {
-            let p = props.props[j]
-            let name = chain[c].pkg.name(p.name)
-            if name == "BaseAmountToAdd" { value.amount = cooked_f32(p.value) ?? 0.0f32 }
-            else if name == "AddOverTimeSpeed" { value.speed = cooked_f32(p.value) ?? 0.0f32 }
-            else if name == "bAddOverTime" { if p.tag is .Bool { value: flag } { over_time = flag != 0u8 } }
-            else if name == "bAddOverTimeSpeedInSeconds" { if p.tag is .Bool { value: flag } { in_seconds = flag != 0u8 } }
-            else if name == "StatusValueType" { if p.value is .Enum { v: e } { value.status = status_named(chain[c].pkg.name(e)) } }
-            else if name == "StopAtValueNearMax" { if p.value is .Enum { v: e } { value.stop_near = status_named(chain[c].pkg.name(e)) } }
-        }
-        if value.status == STATUS_NONE || value.amount == 0.0f32 { continue }
-        if !over_time { value.speed = 0.0f32 }
-        else if in_seconds && value.speed > 0.0f32 { value.speed = std.f32.abs(value.amount) / value.speed }
-        out.push(value)
-    }
-    out
-}
-
-/// What one unit of `kind` does when used, read from its Blueprint the first time.
-/// @derived ShooterGameServer.pdb UPrimalItem::LocalUse
-pub fn ArkServer.use_values(mut srv: ArkServer, kind: u16) -> Vec<UseValue> needs { std.sys.Fs } {
-    for k in 0..srv.consumption.cooked.len() {
-        let (known, values) = srv.consumption.cooked[k]
-        if known == kind { return values.clone() }
-    }
-    let values = load_use_values(srv.dino_registry.roots.clone(), package_of_class_path(item_spec(kind).blueprint_path))
-    srv.consumption.cooked.push((kind, values.clone()))
-    values
 }
 
 /// Current and maximum of one status of actor `ai`.
@@ -152,16 +114,30 @@ fn ArkServer.add_status(mut srv: ArkServer, ai: u64, status: u8, amount: f32) {
     else { srv.gameplay.water[ai] = next }
 }
 
+/// Starts a change, unless those of its label already have more than `most` to go; one that `replaces` takes the place
+/// of the first of its label.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80), GetTotalStatusModifierDescriptionIndex (0x00560b20)
+fn ArkServer.begin_change(mut srv: ArkServer, new: PendingUse, most: f32, replaces: bool) {
+    if new.left == 0.0f32 { return }
+    let owed = 0.0f32
+    let first: Option<u64> = .None
+    for i in 0..srv.consumption.pending.len() {
+        let p = srv.consumption.pending[i]
+        if p.actor != new.actor || p.label != new.label { continue }
+        owed += p.left
+        if first.is_none() { first = .Some(i) }
+    }
+    if most > 0.0f32 && new.label >= 1i32 && owed > most { return }
+    if replaces && first is .Some(at) { srv.consumption.pending[at] = new } else { srv.consumption.pending.push(new) }
+}
+
 /// Starts absorbing one unit's values into actor `ai`.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80)
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40)
 pub fn ArkServer.absorb(mut srv: ArkServer, ai: u64, values: Vec<UseValue>) {
     for k in 0..values.len() {
         let v = values[k]
-        if v.speed > 0.0f32 {
-            srv.consumption.pending.push(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near, by: -1i32, keeps_on: false, label: 0i32 })
-        } else {
-            srv.add_status(ai, v.status, v.amount)
-        }
+        if v.at_once { srv.add_status(ai, v.status, v.amount); continue }
+        srv.begin_change(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near, by: -1i32, keeps_on: v.keeps_on, label: v.label }, v.most, v.replaces)
     }
 }
 
@@ -200,7 +176,7 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
         if told && srv.gameplay.unconscious[u.actor] == slept { note_left(srv.actors, mut srv.gameplay, u.actor) }
         let left = u.left - step
         let (now, most) = srv.status_of(u.actor, u.status)
-        let done = std.f32.abs(left) <= 0.0001f32 || (!u.keeps_on && ((step > 0.0f32 && now >= most) || (step < 0.0f32 && now <= 0.0f32)))
+        let done = u.speed == 0.0f32 || std.f32.abs(left) <= 0.0001f32 || (!u.keeps_on && ((step > 0.0f32 && now >= most) || (step < 0.0f32 && now <= 0.0f32)))
         if !done && u.stop_near != STATUS_NONE {
             let (held, full) = srv.status_of(u.actor, u.stop_near)
             done = held > full * NEAR_MAX

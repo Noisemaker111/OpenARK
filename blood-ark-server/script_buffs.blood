@@ -114,7 +114,13 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         srv.show_creature(mut rt, at)
         srv.tell_buffs_changes(mut rt, at)
         srv.steer_fall(mut rt, at, dt)
-        rt.host.tick_buffs_of(object, dt)
+        let rests = srv.gameplay.stasis[row] != 0u8
+        // One whose own scripts run has told its buffs already (`tell_creature_moments`).
+        if !srv.creature_scripts.bodies[at].started && rests != srv.creature_scripts.bodies[at].mood.rests {
+            srv.creature_scripts.bodies[at].mood.rests = rests
+            rt.host.buffs_rest(object, rests)
+        }
+        rt.host.tick_buffs_of(object, dt, rests)
         srv.take_body_changes(mut rt, at)
         srv.change_hunger(rt, at, dt)
         if !has { let _ = rt.host.status_extras.remove(object.id) }

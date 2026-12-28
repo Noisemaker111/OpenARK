@@ -455,6 +455,10 @@ pub struct ArkNativeHost {
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
     pub blackboards: Map<u64, BlackboardState>
+    /// The controller each behaviour tree node object runs for.
+    pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
+    /// The services a script asked to tick again at once.
+    pub bt_resets: Set<u64> = Set.new<u64>()
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
@@ -1006,6 +1010,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.status_extras.remove(id)
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
+        let _ = host.bt_nodes.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
         // Remove destroyed buff actor from any owner's buff_actors list
@@ -1590,6 +1595,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_structure_thunk(lower)
         || only_on_a_screen(lower)
         || is_plain_native(lower)
+        || has_engine_answer(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1659,8 +1665,8 @@ fn ArkNativeHost.call_native_in(
 }
 
 /// The families of engine functions a call is looked for in, in this order.
-const PLAIN: u8 = 17u8
-const ANSWERED_NOWHERE: u8 = 18u8
+const PLAIN: u8 = 18u8
+const ANSWERED_NOWHERE: u8 = 19u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1685,6 +1691,7 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         14u8 => call_octree_native(mut host, lower, args)
         15u8 => call_weapon_native(mut host, target, lower, mut args)
         16u8 => call_structure_thunk(mut host, target, lower, args)
+        17u8 => call_engine_answer(mut host, target, lower, mut args)
         10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }

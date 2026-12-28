@@ -282,6 +282,57 @@ pub fn leave_out_idle(mut entries: Vec<ContentEntry>) {
     }
 }
 
+/// An event the server's program raises only where it is told that it is no dedicated server, which it never is.
+struct PlayersEvent {
+    name: str
+    owner: str
+}
+
+/// @derived ShooterGameServer.exe: the one call of BPTimerNonDedicated (0x004ea2ea, in APrimalCharacter::Tick) is jumped over (0x004ea232) by what 0x004e3b13 asked; the one of BuffTickClient (in 0x004382d0, a lambda of APrimalBuff's tick) by what 0x0043831a asked. Both ask 0x001d15d0, which is `return 1`
+fn players_events() -> [PlayersEvent; 2] {
+    [PlayersEvent { name: "BPTimerNonDedicated", owner: "APrimalCharacter" }, PlayersEvent { name: "BuffTickClient", owner: "APrimalBuff" }]
+}
+
+const UNRAISED: str = "only the player's own game raises it: a dedicated server's code jumps over the call"
+
+/// Leaves out the events a server never raises. A script may still call one itself, and then its class and every class
+/// below it keep theirs; so does a class whose parents are not all known.
+fn leave_out_unraised(mut all: Vec<ContentEntry>, bases: Map<str, str>, parents: Map<str, str>) {
+    let events = players_events()
+    for v in 0..events.len() {
+        let ending = "::${events[v].name}"
+        let callers: Set<str> = Set.new()
+        for i in 0..all.len() { if all[i].kind == "script" && !all[i].key.ends_with(ending) && all[i].names.contains(events[v].name) { let _ = callers.insert(package_of(all[i].key)) } }
+        for i in 0..all.len() {
+            if all[i].kind != "script" || !all[i].left_out.is_empty() || !all[i].key.ends_with(ending) || !descends(bases, all[i].native, events[v].owner) { continue }
+            let at = package_of(all[i].key)
+            let unraised = for _ in 0..64u64 {
+                if callers.contains(at) { break false }
+                at = parents.lookup(at) ?? break false
+                if at.is_empty() { break true }
+            } else { false }
+            if unraised { all[i].left_out = UNRAISED.clone() }
+        }
+    }
+}
+
+fn package_of(key: str) -> str {
+    let at = key.find("::") catch { NotFound => return key.clone() }
+    key[0u64..at].clone()
+}
+
+/// The package each Blueprint class derives from, empty for one that derives from a C++ class. One whose parent was not read is not in it.
+fn parent_packages(classes: Vec<ClassFacts>, bases: Map<str, str>) -> Map<str, str> {
+    let holds: Map<str, str> = Map.new()
+    for i in 0..classes.len() { holds.insert(classes[i].name.clone(), classes[i].package.clone()) }
+    let out: Map<str, str> = Map.new()
+    for i in 0..classes.len() {
+        let c = classes[i]
+        if bases.contains("A${c.parent}") || bases.contains("U${c.parent}") { out.insert(c.package.clone(), "") } else if holds.lookup(c.parent) is .Some(p) { out.insert(c.package.clone(), move p) }
+    }
+    out
+}
+
 /// Fails when a stock function no longer shows what a rule rests on, or draws something no rule names.
 pub fn check_screen_rules(dir: str, functions: Vec<StockFunction>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     let all = screen_classes()
@@ -431,13 +482,14 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
             out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
     }
+    leave_out_unraised(mut out, c.bases, parent_packages(c.classes, c.bases))
     leave_out_idle(mut out)
     out
 }
 
 /// The kept list under the rules as they are now, for a machine without ARK's 17 GB of content. A rule can only take
 /// away here: what an older rule left out comes back when the list is made anew.
-pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>) -> Vec<ContentEntry> {
+pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>) -> Vec<ContentEntry> {
     let out = Vec.with_capacity<ContentEntry>(k.entries.len())
     for i in 0..k.entries.len() {
         let e = k.entries[i]
@@ -451,6 +503,7 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
         if why.is_empty() && e.kind != "script" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
+    leave_out_unraised(mut out, bases, parents)
     leave_out_idle(mut out)
     out
 }

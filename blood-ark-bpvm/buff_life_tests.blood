@@ -11,7 +11,7 @@ priv fn run_buffs(mut host: ArkNativeHost, who: ObjectId, seconds: f32) -> Vec<s
     let vm = Vm.new()
     for _ in 0..(seconds * 10.0f32).to_i32() {
         let _ = vm.tick_world_events(mut host, 0.1f32)?
-        host.tick_buffs_of(who, 0.1f32)
+        host.tick_buffs_of(who, 0.1f32, false)
     }
     let out: Vec<str> = []
     for i in 0..host.script_faults.len() { out.push("${host.script_faults[i].script}: ${host.script_faults[i].detail}") }
@@ -116,4 +116,26 @@ test "a buff that changes only its text keeps its parent's word on whether it is
     let .Some(buff) = host.add_buff("Buff_Bleed_C", who, .None, .None) else { assert false; return }
     assert host.buff_type(buff) == 2i32
     assert host.held(buff, "BuffDescription").get_struct_field("ModifierName") == .Str("Bleeding!")
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis, APrimalBuff::BeginPlay (0x0042c2d0) bBuffTickByInstigator, APrimalBuff::Tick (0x00431540) bOnlyTickWhenPossessed
+test "a creature at rest loses the buffs that ask for that, and only a buff of its own goes on" {
+    let host = ArkNativeHost.new()
+    let rex = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let mind = host.memory.spawn_object("Mind", "PrimalDinoAIController")
+    host.controllers.insert(rex.id, mind)
+    buff_class(mut host, "Buff_Gone_C", [("bDestroyOnTargetStasis", .Bool(true)), ("bAllowBuffStasis", .Bool(true))])
+    buff_class(mut host, "Buff_Rests_C", [("bAllowBuffStasis", .Bool(true)), ("bRequireController", .Bool(true))])
+    buff_class(mut host, "Buff_Stays_C", [])
+    buff_class(mut host, "Buff_Men_C", [("bOnlyTickIfPlayerCharacter", .Bool(true))])
+    let given: Vec<ObjectId> = []
+    for class in ["Buff_Gone_C", "Buff_Rests_C", "Buff_Stays_C", "Buff_Men_C"] { let .Some(b) = host.add_buff(class, rex, .None, .None) else { assert false; return }; given.push(b) }
+    let ticks: Vec<BuffTicks> = []
+    for i in 0..given.len() { ticks.push(host.buff_ticks(given[i], .Some(rex))) }
+    assert ticks == [.WithWearer, .WithWearer, .Alone, .Never]
+    host.creature_rests(rex, true)
+    assert host.active_buff_actors(rex) == [given[1], given[2], given[3]]
+    assert host.held_flag(given[1], "bWasStasised") && !host.held_flag(given[2], "bWasStasised")
+    host.creature_rests(rex, false)
+    assert !host.held_flag(given[1], "bWasStasised")
 }

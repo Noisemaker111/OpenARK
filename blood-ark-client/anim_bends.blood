@@ -44,6 +44,12 @@ pub fn AnimInBody.bone(mut b: AnimInBody, bones: [SkelBone], i: u64) -> SkelTran
     b.pose[i]
 }
 
+/// How many bones are where the body sees them.
+fn AnimInBody.many(b: AnimInBody) -> u64 { b.there.filter { x => x }.len() }
+
+/// Whether a bone is.
+fn AnimInBody.has(b: AnimInBody, i: u64) -> bool { b.there[i] }
+
 /// Puts a bone and all below it, or only those below, back on their parents.
 /// @derived ShooterGame.pdb FA2CSPose::ConvertBoneToLocalSpace
 priv fn AnimInBody.hang(mut b: AnimInBody, bones: [SkelBone], first: u64, itself: bool) {

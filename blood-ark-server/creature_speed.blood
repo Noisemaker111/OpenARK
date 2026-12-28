@@ -1,0 +1,207 @@
+/// How fast a creature goes: what its movement has for how it moves, times what its class makes of walking, running,
+/// swimming, flying, a rider, a charge, its sex, its age and whose it is.
+namespace blood_ark_server
+
+/// What a creature's class says of its speed.
+@derive(Copy, Eq, Show)
+pub struct CreatureSpeeds {
+    /// The movement's own speeds, in units a second.
+    pub walk: f32
+    pub crouch: f32
+    pub prone: f32
+    pub swim: f32
+    pub fly: f32
+    pub other: f32
+    /// `MaxSpeedMultiplier`, on every speed.
+    pub top: f32
+    /// `ExtraMaxSpeedModifier`, on every speed too.
+    pub extra: f32
+    /// `ExtraUnTamedSpeedMultiplier`, and the tamed one.
+    pub wild: f32
+    pub tamed: f32
+    pub male: f32
+    pub female: f32
+    /// `BabySpeedMultiplier`: a newborn's part of a grown one's speed.
+    pub newborn: f32
+    /// Only while it does not run.
+    pub walk_wild: f32
+    pub walk_tamed: f32
+    /// `RunningSpeedModifier`, and what is on top of it.
+    pub running: f32
+    pub run_wild: f32
+    pub run_tamed: f32
+    pub run_flying: f32
+    pub run_swimming: f32
+    pub run_swimming_ridden: f32
+    /// `RiderMaxSpeedModifier` x `RiderExtraMaxSpeedModifier`, and `RiderMaxRunSpeedModifier`.
+    pub ridden: f32
+    pub ridden_run: f32
+    pub charge: f32
+    /// A flyer with a bomb on it goes no faster than this, unless `flies_bombed`:
+    /// it may fly with one, is a boss, or nothing holds it fast (`bPreventImmobilization`).
+    pub bombed: f32
+    pub flies_bombed: bool
+    pub flyer: bool
+    /// Which ways of moving it can run in.
+    pub can_run: bool
+    pub runs_only_flying: bool
+    pub never_runs_walking: bool
+    pub runs_afloat: bool
+    /// `bIsRunningCheckIgnoreVelocity`: it runs standing still, too.
+    pub runs_standing: bool
+    /// It runs only the way it faces (its way over the ground is more than `run_cone`, a cosine, along its nose): `always`, or
+    /// `on_foot` too when it does not fly.
+    pub runs_ahead_always: bool
+    pub runs_ahead_on_foot: bool
+    pub run_cone: f32
+    /// `RunningMaxDesiredRotDelta`: with more degrees than this still to turn it walks. 0 for one that does not mind.
+    pub run_turn: f32
+    /// Its class's script has the last word (`bUseBP_CustomModifier_MaxSpeed`).
+    pub asks_script: bool
+}
+
+/// How a creature is moving, for its speed.
+@derive(Copy, Eq, Show)
+pub struct PaceScene {
+    pub mode: u8
+    pub tamed: bool
+    pub female: bool
+    pub ridden: bool
+    pub runs: bool
+    pub charges: bool
+    pub bombed: bool
+    /// 1 for a grown one.
+    pub age: f32
+    /// What its body and its buffs leave of its speed.
+    pub body: f32
+    /// `WildRandomScale`, 0 for one without.
+    pub size: f32
+}
+
+pub fn PaceScene.of(mode: u8, tamed: bool, female: bool) -> PaceScene {
+    PaceScene { mode, tamed, female, ridden: false, runs: false, charges: false, bombed: false, age: 1.0f32, body: 1.0f32, size: 0.0f32 }
+}
+
+/// One whose class was not read.
+pub fn CreatureSpeeds.plain() -> CreatureSpeeds {
+    CreatureSpeeds {
+        walk: 600.0f32, crouch: 300.0f32, prone: 100.0f32, swim: 300.0f32, fly: 600.0f32, other: 600.0f32, top: 1.0f32, extra: 1.0f32, wild: 1.0f32, tamed: 1.0f32, male: 1.0f32, female: 1.0f32,
+        newborn: 1.0f32, walk_wild: 1.0f32, walk_tamed: 1.0f32, running: SPRINT_SPEED_MULT, run_wild: 1.0f32, run_tamed: 1.0f32, run_flying: 1.0f32, run_swimming: 1.0f32, run_swimming_ridden: 1.0f32,
+        ridden: 1.0f32, ridden_run: 1.0f32, charge: 1.0f32, bombed: 1.0f32, flies_bombed: true, flyer: false, can_run: true, runs_only_flying: false,
+        never_runs_walking: false, runs_afloat: true, runs_standing: false, runs_ahead_always: false, runs_ahead_on_foot: true, run_cone: 0.0f32, run_turn: 0.0f32, asks_script: false,
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter, UShooterCharacterMovement::UShooterCharacterMovement and each Blueprint over them
+fn CreatureSpeeds.of(body: ClassSettings, movement: ClassSettings) -> CreatureSpeeds {
+    CreatureSpeeds {
+        walk: movement.number("MaxWalkSpeed"), crouch: movement.number("MaxWalkSpeedCrouched"), prone: movement.number("MaxWalkSpeedProne"),
+        swim: movement.number("MaxSwimSpeed"), fly: movement.number("MaxFlySpeed"), other: movement.number("MaxCustomMovementSpeed"),
+        top: movement.number("MaxSpeedMultiplier"), extra: body.number("ExtraMaxSpeedModifier"),
+        wild: body.number("ExtraUnTamedSpeedMultiplier"), tamed: body.number("ExtraTamedSpeedMultiplier"),
+        male: body.number("GenderSpeedMultipliers"), female: body.number("GenderSpeedMultipliers[1]"), newborn: body.number("BabySpeedMultiplier"),
+        walk_wild: body.number("UntamedWalkingSpeedModifier"), walk_tamed: body.number("TamedWalkingSpeedModifier"),
+        running: body.number("RunningSpeedModifier"), run_wild: body.number("UntamedRunningSpeedModifier"), run_tamed: body.number("TamedRunningSpeedModifier"),
+        run_flying: body.number("FlyingRunSpeedModifier"), run_swimming: body.number("SwimmingRunSpeedModifier"), run_swimming_ridden: body.number("RidingSwimmingRunSpeedModifier"),
+        ridden: body.number("RiderMaxSpeedModifier") * body.number("RiderExtraMaxSpeedModifier"), ridden_run: body.number("RiderMaxRunSpeedModifier"),
+        charge: body.number("ChargeSpeedMultiplier"),
+        bombed: body.number("FlyerAttachedExplosiveSpeedMultiplier"), flies_bombed: body.on("bFlyerAllowFlyingWithExplosive") || body.on("bIsBossDino") || body.on("bPreventImmobilization"), flyer: body.on("bIsFlyerDino"),
+        can_run: body.on("bCanRun"), runs_only_flying: body.on("bOnlyAllowRunningWhileFlying"), never_runs_walking: body.on("bPreventRunningWhileWalking"),
+        runs_afloat: body.on("bAllowRunningWhileSwimming"), runs_standing: body.on("bIsRunningCheckIgnoreVelocity"),
+        runs_ahead_always: body.on("bFlyingOrWaterDinoPreventBackwardsRun"), runs_ahead_on_foot: !body.on("bIsWaterDino"), run_cone: body.number("RunMinVelocityRotDot"), run_turn: body.number("RunningMaxDesiredRotDelta"),
+        asks_script: body.on("bUseBP_CustomModifier_MaxSpeed"),
+    }
+}
+
+/// Whether it can run at all the way it moves now.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.may_run(p: CreatureSpeeds, mode: u8) -> bool {
+    if !p.can_run || (p.runs_only_flying && mode != MODE_FLYING) { return false }
+    mode == MODE_FLYING || (mode == MODE_WALKING && !p.never_runs_walking) || (mode == MODE_SWIMMING && p.runs_afloat)
+}
+
+/// Whether one that wants to run does: `still` when it stands, `(x, y)` is its way over the ground, `yaw` how it faces and
+/// `to_turn` how many degrees it has yet to come round.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.runs(p: CreatureSpeeds, mode: u8, still: bool, x: f32, y: f32, yaw: f32, to_turn: f32) -> bool {
+    if !p.may_run(mode) || (p.run_turn > 0.0f32 && std.f32.abs(to_turn) > p.run_turn) { return false }
+    if p.runs_standing { return true }
+    if still { return false }
+    if !p.runs_ahead_always && !(p.runs_ahead_on_foot && mode != MODE_FLYING) { return true }
+    let turned = yaw * (std.f32.PI / 180.0f32)
+    let far = x * x + y * y
+    let along = if far < 1.0e-8f32 { 0.0f32 } else { (x * std.f32.cos(turned) + y * std.f32.sin(turned)) * ark_inverse_root(far) }
+    along > p.run_cone
+}
+
+/// The movement's own speed for how it moves; falling is as fast as walking.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::GetMaxSpeed (0x024bbdc0)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.own(p: CreatureSpeeds, mode: u8, posture: u8) -> f32 {
+    if mode == MODE_SWIMMING { return p.swim }
+    if mode == MODE_FLYING { return p.fly }
+    if mode == MODE_WALKING && posture == POSTURE_PRONE { return p.prone }
+    if mode == MODE_WALKING && posture == POSTURE_CROUCHED { return p.crouch }
+    if mode == MODE_WALKING || mode == MODE_FALLING { p.walk } else if mode == MODE_CLIMBING { p.other } else { 1.0f32 }
+}
+
+/// What running makes of its speed. `whoever` leaves out whose it is.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRunningSpeedModifier (0x00679890)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.running_part(p: CreatureSpeeds, s: PaceScene, whoever: bool) -> f32 {
+    let owner = if whoever { 1.0f32 } else if s.tamed { p.run_tamed } else { p.run_wild }
+    let air = if s.mode == MODE_FLYING { p.run_flying } else { 1.0f32 }
+    let water = if s.mode == MODE_SWIMMING { p.run_swimming * (if s.ridden { p.run_swimming_ridden } else { 1.0f32 }) } else { 1.0f32 }
+    p.running * owner * air * water
+}
+
+/// What a baby of `age` goes at, of a grown one's speed.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0) BabyAge, BabySpeedMultiplier
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.grown_part(p: CreatureSpeeds, age: f32) -> f32 { (1.0f32 - age) * p.newborn + age }
+
+/// What its class makes of its speed. The pace a ridden runner gathers (`bScaleExtraRunningSpeedModifier`) counts only in the
+/// game of a player who watches it (`Role` 1), never on a server.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0), APrimalCharacter::GetMaxSpeedModifier (0x004faa10)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.modifier(p: CreatureSpeeds, s: PaceScene) -> f32 {
+    let m = (if s.tamed { p.tamed } else { p.wild }) * (if s.female { p.female } else { p.male }) * p.grown_part(s.age) * s.body * p.extra
+    if s.ridden { m = m * p.ridden * (if s.runs { p.ridden_run } else { 1.0f32 }) }
+    m = m * (if s.runs { p.running_part(s, false) } else if s.tamed { p.walk_tamed } else { p.walk_wild })
+    if s.bombed && p.flyer && s.tamed && s.mode == MODE_FLYING && !p.flies_bombed { m = std.f32.min(m, p.bombed) }
+    if s.charges { m = m * p.charge * (if s.runs { 1.0f32 } else { p.running_part(s, false) }) }
+    if s.size == 0.0f32 { m } else { m * s.size }
+}
+
+/// The most it can go now over what it could with nothing but its age; not a number for one whose own speed is 0.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00) GetMaxSpeed / UShooterCharacterMovement::GetDefaultMaxSpeed (0x00bb8620)
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.pace(p: CreatureSpeeds, s: PaceScene) -> f32 {
+    let own = p.own(s.mode, POSTURE_STANDING)
+    own * p.modifier(s) * p.top / (own * p.grown_part(s.age))
+}
+
+/// How creature `i` is moving now.
+@budget(max_heap_allocs: 0)
+fn pace_scene(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> PaceScene {
+    let mode = actors.mode[i]
+    PaceScene {
+        mode, tamed: gp.is_tamed[i] != 0u8, female: gp.is_female[i] != 0u8, ridden: gp.rider_actor_idx[i] >= 0i32,
+        runs: (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
+            && gp.ai[i].speeds.runs(mode, !is_under_way(actors, i), actors.vx[i], actors.vy[i], actors.yaw[i], gp.to_turn[i]),
+        charges: gp.ride[i].charging, bombed: false, age: if gp.is_baby[i] != 0u8 { gp.baby_age[i] } else { 1.0f32 },
+        body: gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i], size: 0.0f32,
+    }
+}
+
+/// The most creature `i` can go now, in units a second.
+/// @derived ShooterGameServer.pdb UShooterCharacterMovement::GetMaxSpeed (0x00bb84e0)
+@budget(max_heap_allocs: 0)
+fn top_speed_now(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> f32 {
+    let p = gp.ai[i].speeds
+    let s = pace_scene(actors, gp, i)
+    let on_foot = s.mode == MODE_WALKING || s.mode == MODE_FALLING
+    (if on_foot { finite_or_zero(actors.max_walk_speed[i]) } else { p.own(s.mode, POSTURE_STANDING) }) * p.modifier(s) * p.top
+}
