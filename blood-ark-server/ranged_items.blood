@@ -39,7 +39,9 @@ pub struct InventoryItem {
     pub skin: u16
     pub accessory: u16
     /// Dyes loaded on it, five bits a region (`paint.blood`).
-    pub dyes: u32
+    pub colors: ItemColors
+    /// The colours it gets back when its skin comes off (`PreSkinItemColorID`).
+    pub own_colors: ItemColors
     /// Its quality and stat values; `ItemRoll.none()` on a plain item.
     pub roll: ItemRoll
     /// The egg record a carried fertilized egg stands for (`eggs.blood`); 0 for anything else.

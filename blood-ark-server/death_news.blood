@@ -6,7 +6,7 @@ namespace blood_ark_server
 /// named first and then its kind.
 /// @derived ShooterGameServer.pdb AShooterCharacter::GetDescriptiveName (0x00b54e00), APrimalDinoCharacter::GetDescriptiveName (0x00625ab0), GetCurrentDinoName (0x00626c20), GetDinoDescriptiveName (0x0068f260)
 fn ArkServer.name_in_logs(srv: ArkServer, i: u64) -> str {
-    if i >= srv.gameplay.len() || i >= srv.metadata.len() { return "" }
+    if i >= srv.gameplay.is_dead.len() || i >= srv.metadata.len() { return "" }
     let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_i32()
     if srv.actors.kind[i] == KIND_PLAYER { return "${srv.metadata[i].player_name} - Lvl $level" }
     let slot = srv.gameplay.species_id[i].to_u64()
@@ -55,7 +55,7 @@ fn ArkServer.tell_death(mut srv: ArkServer, i: u64) {
     let team = srv.gameplay.targeting_team[i]
     for q in 0..srv.peers.len() {
         let .Some(me) = srv.peers[q].player_actor_idx else { continue }
-        if srv.peers[q].blood_compat || me == i || me >= srv.gameplay.len() || srv.gameplay.targeting_team[me] != team { continue }
+        if srv.peers[q].blood_compat || me == i || me >= srv.gameplay.is_dead.len() || srv.gameplay.targeting_team[me] != team { continue }
         if survivor {
             let _ = srv.send_pc_rpc(q, "ClientNotifyRemotePlayerDeath", [RepPropValue.Str { v: name.clone() }, .Str { v: by.clone() }].to_vec())
         } else {
@@ -131,7 +131,7 @@ fn ArkServer.tell_left(mut srv: ArkServer, pi: u64) {
 priv fn ArkServer.same_side(srv: ArkServer, a: u64, b: u64) -> bool {
     let .Some(one) = srv.peers[a].player_actor_idx else { return false }
     let .Some(other) = srv.peers[b].player_actor_idx else { return false }
-    if one >= srv.gameplay.len() || other >= srv.gameplay.len() { return false }
+    if one >= srv.gameplay.is_dead.len() || other >= srv.gameplay.is_dead.len() { return false }
     srv.gameplay.targeting_team[one] != 0i32 && srv.gameplay.targeting_team[one] == srv.gameplay.targeting_team[other]
 }
 
@@ -142,7 +142,7 @@ priv const TORPOR_TOLD_MS: u64 = 400u64
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue Torpidity, AShooterPlayerController::ClientNotifyTorpidityIncrease
 fn ArkServer.notify_torpor(mut srv: ArkServer, pi: u64) {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if srv.peers[pi].blood_compat || ai >= srv.gameplay.len() { return }
+    if srv.peers[pi].blood_compat || ai >= srv.gameplay.is_dead.len() { return }
     let now = srv.gameplay.torpor[ai]
     let rose = now > srv.peers[pi].view.torpor_seen
     srv.peers[pi].view.torpor_seen = now

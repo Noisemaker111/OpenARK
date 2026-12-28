@@ -1,0 +1,337 @@
+/// A placed structure as its own class's scripts see it, and what they do to it. It gets a script object the first time its
+/// scripts are needed. A script works on that object; what it did crosses to the world afterwards, or, when it stopped or did
+/// something that cannot cross yet, not at all.
+namespace blood_ark_server
+
+/// A property of its own that a structure's class keeps.
+struct KeptProp {
+    name: str
+    ty: RepPropType
+    /// Whether the world save holds it.
+    saved: bool
+}
+
+/// What a script made of one of them.
+@derive(Eq, Show)
+pub struct ScriptedValue {
+    pub name: str
+    pub val: RepPropValue
+    pub saved: bool
+}
+
+/// @derived ShooterGameServer.pdb UObject::Serialize
+pub fn copy_scripted(from: Vec<ScriptedValue>) -> Vec<ScriptedValue> {
+    let out = Vec.with_capacity<ScriptedValue>(from.len())
+    for i in 0..from.len() { out.push(ScriptedValue { name: from[i].name.clone(), val: from[i].val.dup(), saved: from[i].saved }) }
+    out
+}
+
+/// Structures that have a script object, by their id.
+struct StructureBody {
+    id: u32
+    object: blood_ark_bpvm.ObjectId
+    bag: blood_ark_bpvm.ObjectId
+    /// Its own values, the values the server sends of it and what it holds, as the script was last shown them.
+    own: Vec<blood_ark_bpvm.Value>
+    native: Vec<(str, blood_ark_bpvm.Value)>
+    items: Vec<(str, u32)>
+}
+
+/// A sent value as a script holds it; none for what scripts are not shown.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem
+priv fn shown_value(v: RepPropValue) -> Option<blood_ark_bpvm.Value> {
+    match v {
+        .Bool { v } => .Some(.Bool(v))
+        .Byte { v } => .Some(.Byte(v))
+        .Int32 { v } => .Some(.Int(v))
+        .UInt32 { v } => .Some(.Int(v.to_i32()))
+        .Float { v } => .Some(.Float(v))
+        .Double { v } => .Some(.Double(v))
+        .Str { v } => .Some(.Str(v.clone()))
+        .Array { items } => {
+            let out = Vec.with_capacity<blood_ark_bpvm.Value>(items.len())
+            for i in 0..items.len() { if shown_value(items[i]) is .Some(x) { out.push(x) } else { return .None } }
+            .Some(.Array(out))
+        }
+        _ => .None
+    }
+}
+
+/// The bytes `AActor::MulticastProperty` sends of a value.
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490), UProperty::NetSerializeItem
+priv fn sent_bytes(v: RepPropValue) -> Option<Vec<u8>> {
+    match v {
+        .Bool { v } => .Some([if v { 1u8 } else { 0u8 }])
+        .Byte { v } => .Some([v])
+        .Int32 { v } => .Some(ws_bytes_i32(v))
+        .Float { v } => .Some(ws_bytes_f32(v))
+        .Double { v } => .Some(ws_bytes_u64(std.f64.to_bits(v)))
+        .Str { v } => .Some(ws_bytes_fstring(v))
+        _ => .None
+    }
+}
+
+/// What class `kind` keeps of its own, read the first time.
+/// @derived UE4.5 UProperty::Serialize PropertyFlags CPF_SaveGame, CPF_Net in cooked class packages
+fn ArkServer.kept_props(mut srv: ArkServer, kind: u16) needs { std.sys.Fs } {
+    if srv.structure_scripts.kept.contains(kind) { return }
+    let out = Vec.new<KeptProp>()
+    let roots = srv.dino_registry.roots.clone()
+    let line = blueprint_line(roots, srv.structure_package(kind))
+    for k in 0..line.len() {
+        let .Some((raw, pkg)) = open_cooked_package(roots, line[k]) else { continue }
+        let own = declared_kept_properties(pkg, raw.view_of())
+        for i in 0..own.len() { if wire_type(own[i].kind, own[i].inner) is .Some(ty) { out.push(KeptProp { name: own[i].name.clone(), ty, saved: own[i].saved }) } }
+    }
+    srv.structure_scripts.kept.insert(kind, move out)
+}
+
+/// Every value the server sends of structure `si`, by ARK's own names, before what its class adds.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetLifetimeReplicatedProps (0x009499b0)
+fn ArkServer.native_structure_values(srv: ArkServer, si: u64, layout: RepLayout) -> Vec<RepPropValue> {
+    let st = srv.structures.structures[si]
+    let kind = st.kind.to_u64()
+    let vals = build_stock_structure_values(layout, st, if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 })
+    srv.set_switch_values(layout, mut vals, si)
+    srv.set_turret_values(layout, mut vals, si)
+    srv.set_trap_values(layout, mut vals, si)
+    srv.set_option_values(layout, mut vals, si)
+    let owner = srv.bag_owner(st)
+    if owner != 0u32 {
+        let _ = layout.set_by_name(mut vals, "LinkedPlayerID", .UInt32 { v: owner })
+        let _ = layout.set_by_name(mut vals, "LinkedPlayerName", .Str { v: st.owner_name.clone() })
+    }
+    vals
+}
+
+/// Loads class `kind` with all its scripts name, so that its first use does not wait for it.
+/// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport
+fn ArkServer.ready_structure_script(mut srv: ArkServer, kind: u16) needs { std.sys.Fs } {
+    let (roots, package) = (srv.dino_registry.roots.clone(), srv.structure_package(kind))
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    srv.creature_scripts.rt = .Some(move rt)
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(package)}", detail) }
+}
+
+/// What an inventory a script sees holds, by class.
+priv fn bag_counts(rt: ServerBpRuntime, bag: blood_ark_bpvm.ObjectId) -> Vec<(str, u32)> {
+    let out = Vec.new<(str, u32)>()
+    let .Some(inv) = rt.host.inventories.get_view(bag.id) else { return out }
+    for i in 0..inv.items.len() {
+        let at: Option<u64> = for k in 0..out.len() { if out[k].0 == inv.items[i].class_name { break .Some(k) } } else { .None }
+        match at { .Some(k) => { out[k].1 += inv.items[i].quantity }, .None => out.push((inv.items[i].class_name.clone(), inv.items[i].quantity)) }
+    }
+    out
+}
+
+/// Shows the script object how its structure is now.
+/// @derived ShooterGameServer.pdb APrimalStructure, APrimalStructureItemContainer replicated properties; UPrimalInventoryComponent::InventoryItems
+priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) {
+    let (object, bag) = (srv.structure_scripts.bodies[k].object, srv.structure_scripts.bodies[k].bag)
+    let kind = srv.structures.structures[si].kind
+    let layout = stock_layout_for(kind)
+    srv.extend_turret_layout(kind, mut layout)
+    let vals = srv.native_structure_values(si, layout)
+    let native = Vec.new<(str, blood_ark_bpvm.Value)>()
+    for i in 0..vals.len() {
+        let name = layout.properties[i].name
+        if name == "Role" || name == "RemoteRole" { continue }
+        let .Some(v) = shown_value(vals[i]) else { continue }
+        let _ = rt.host.memory.try_set_property(object, name, v.clone())
+        native.push((name.clone(), v))
+    }
+    let _ = rt.host.memory.try_set_property(object, "StructureID", .Int(srv.structures.structures[si].structure_id.to_i32()))
+    let held = blood_ark_bpvm.InventoryState.new(if kind.to_u64() < srv.container_capacities.len() { std.num.max(srv.container_capacities[kind.to_u64()], 0i32).to_u64() } else { 0u64 }, 1.0e9f32)
+    if srv.structures.structures[si].inventory is .Some(inv) {
+        for i in 0..inv.items.len() {
+            if inv.items[i].is_engram { continue }
+            let entry = blood_ark_bpvm.PrimalItemEntry.resource(i + 1u64, class_name_of(package_of_class_path(item_spec(inv.items[i].kind).blueprint_path)), inv.items[i].quantity, item_spec(inv.items[i].kind).max_stack, item_spec(inv.items[i].kind).weight_each)
+            entry.is_blueprint = inv.items[i].is_blueprint
+            held.items.push(entry)
+        }
+        held.next_item_id = inv.items.len() + 1u64
+    }
+    rt.host.inventories.insert(bag.id, move held)
+    srv.structure_scripts.bodies[k].native = move native
+    srv.structure_scripts.bodies[k].items = bag_counts(rt, bag)
+}
+
+/// What the script object holds of its class's own values.
+priv fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, object: blood_ark_bpvm.ObjectId) -> Vec<blood_ark_bpvm.Value> {
+    let out = Vec.new<blood_ark_bpvm.Value>()
+    let .Some(props) = srv.structure_scripts.kept.get_view(kind) else { return out }
+    for i in 0..props.len() { out.push(rt.host.held(object, props[i].name)) }
+    out
+}
+
+/// The script object of structure `si`, made and started when it has none yet.
+/// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
+priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
+    let (id, kind) = (srv.structures.structures[si].structure_id, srv.structures.structures[si].kind)
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.show_structure(mut rt, k, si); return .Some(k) } }
+    let package = srv.structure_package(kind)
+    let class = class_name_of(package)
+    let roots = srv.dino_registry.roots.clone()
+    srv.kept_props(kind)
+    let loaded: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if loaded is .Some(detail) { srv.not_1to1("bp:$class", detail); return .None }
+    let st = srv.structures.structures[si]
+    let object = rt.spawn_bp_actor(class, Vec3.new(st.x, st.y, st.z - st.lift), .None)
+    let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
+    let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
+    let k = srv.structure_scripts.bodies.len()
+    srv.structure_scripts.bodies.push(StructureBody { id, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
+    srv.show_structure(mut rt, k, si)
+    if srv.structure_scripts.saved.get_view(id) is .Some(saved) {
+        for i in 0..saved.len() { if shown_value(saved[i].1) is .Some(v) { let _ = rt.host.memory.try_set_property(object, saved[i].0, v) } }
+    }
+    for i in 0..srv.structures.structures[si].scripted.len() {
+        if shown_value(srv.structures.structures[si].scripted[i].val) is .Some(v) { let _ = rt.host.memory.try_set_property(object, srv.structures.structures[si].scripted[i].name, v) }
+    }
+    srv.structure_scripts.bodies[k].own = srv.own_values(rt, kind, object)
+    let _ = rt.host.raise(object, "UserConstructionScript", [])
+    let _ = rt.host.raise_if(object, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+    let _ = rt.host.raise(object, "ReceiveBeginPlay", [])
+    .Some(k)
+}
+
+/// Forgets the script object of body `k`; the next use makes it anew from the world.
+priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64) {
+    rt.host.destroy_actor(srv.structure_scripts.bodies[k].object)
+    rt.host.destroy_actor(srv.structure_scripts.bodies[k].bag)
+    let _ = srv.structure_scripts.bodies.swap_remove(k) catch { std.NotFound { .. } => return }
+}
+
+/// What a script did to body `k` that cannot cross to the world; none when all of it can.
+priv fn ArkServer.stays_undone(srv: ArkServer, rt: ServerBpRuntime, k: u64) -> Option<str> {
+    let b = srv.structure_scripts.bodies[k]
+    if !rt.host.is_valid_object(b.object) { return .Some("its script takes it down") }
+    if bag_counts(rt, b.bag) != b.items { return .Some("its script moves items") }
+    for i in 0..b.native.len() {
+        let name = b.native[i].0
+        if name == "bIsLocked" || name == "bIsPinLocked" { continue }
+        if rt.host.held(b.object, name) != b.native[i].1 { return .Some("its script changes $name") }
+    }
+    .None
+}
+
+/// Brings what a script did to body `k` to the world: its own values to everyone who has it open and to the save, and its lock.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties, AActor::MulticastProperty (0x02476490)
+priv fn ArkServer.take_structure_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) {
+    let (object, kind) = (srv.structure_scripts.bodies[k].object, srv.structures.structures[si].kind)
+    let now = srv.own_values(rt, kind, object)
+    let was = std.mem.replace(mut srv.structure_scripts.bodies[k].own, now.clone())
+    let changed = Vec.new<ScriptedValue>()
+    if srv.structure_scripts.kept.get_view(kind) is .Some(props) {
+        for i in 0..props.len() {
+            if i < was.len() && was[i] == now[i] { continue }
+            if bpvm_to_rep_value(now[i], props[i].ty) is .Some(val) { changed.push(ScriptedValue { name: props[i].name.clone(), val, saved: props[i].saved }) }
+        }
+    }
+    for i in 0..changed.len() {
+        let at: Option<u64> = for n in 0..srv.structures.structures[si].scripted.len() { if srv.structures.structures[si].scripted[n].name == changed[i].name { break .Some(n) } } else { .None }
+        match at {
+            .Some(n) => { srv.structures.structures[si].scripted[n].val = changed[i].val.dup() }
+            .None => srv.structures.structures[si].scripted.push(ScriptedValue { name: changed[i].name.clone(), val: changed[i].val.dup(), saved: changed[i].saved })
+        }
+    }
+    if !changed.is_empty() { srv.structures.rep_revision += 1u64 }
+    let (locked, pinned) = (rt.host.held(object, "bIsLocked").as_bool(), rt.host.held(object, "bIsPinLocked").as_bool())
+    if srv.structures.structures[si].inventory.is_some() && locked != srv.structures.structures[si].locked { srv.structures.structures[si].locked = locked; srv.multicast_structure_flag(si, "bIsLocked") }
+    if srv.structures.structures[si].inventory.is_some() && pinned != srv.structures.structures[si].pin_locked { srv.structures.structures[si].pin_locked = pinned; srv.multicast_structure_flag(si, "bIsPinLocked") }
+    let mark = "multicast:${object.id}:"
+    let said = Vec.new<str>()
+    for i in 0..rt.host.replication_events.len() {
+        let e = rt.host.replication_events[i]
+        if e.starts_with(mark) { let name = e[mark.len()..e.len()].clone(); if !said.contains(name) { said.push(name) } }
+    }
+    for i in 0..said.len() {
+        let ty: Option<RepPropType> = match srv.structure_scripts.kept.get_view(kind) { .Some(props) => for n in 0..props.len() { if props[n].name == said[i] { break .Some(props[n].ty) } } else { .None }, .None => .None }
+        let .Some(t) = ty else { continue }
+        let .Some(val) = bpvm_to_rep_value(rt.host.held(object, said[i]), t) else { continue }
+        if sent_bytes(val) is .Some(bytes) { srv.multicast_structure_value(si, said[i], bytes) }
+    }
+    rt.host.replication_events.clear()
+}
+
+/// Settles what scripts did to body `k`, all of it or none. Whether it crossed.
+priv fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) -> bool {
+    let stopped = !rt.host.script_faults.is_empty()
+    srv.tell_script_faults(mut rt)
+    let undone = srv.stays_undone(rt, k)
+    if stopped || undone.is_some() {
+        if undone is .Some(why) { srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "$why, which does not reach the world yet, so nothing it did does") }
+        rt.host.replication_events.clear()
+        srv.drop_structure_body(mut rt, k)
+        return false
+    }
+    srv.take_structure_changes(mut rt, k, si)
+    true
+}
+
+/// What timers of structures' scripts did since; and lets go of those whose structure is gone.
+/// @derived ShooterGameServer.pdb FTimerManager::Tick (0x01f59d20)
+fn ArkServer.settle_structures(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    for back in 0..srv.structure_scripts.bodies.len() {
+        let k = srv.structure_scripts.bodies.len() - 1u64 - back
+        let at: Option<u64> = for i in 0..srv.structures.structures.len() { if srv.structures.structures[i].structure_id == srv.structure_scripts.bodies[k].id && !srv.structures.structures[i].destroyed { break .Some(i) } } else { .None }
+        match at { .Some(si) => { let _ = srv.settle_structure(mut rt, k, si) }, .None => srv.drop_structure_body(mut rt, k) }
+    }
+}
+
+/// Gives pick `index` on a structure to its class's scripts. False when they do not offer it.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), APrimalStructure::TryMultiUse (0x0094f790), AActor::TryMultiUse (0x02474cd0)
+/// @runs APrimalStructure::BPGetMultiUseEntries APrimalStructure::BPTryMultiUse APrimalStructure::BPOverrideAllowStructureAccess
+fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, index: i32) -> bool needs { std.sys.Fs } {
+    if !srv.structure_settings(srv.structures.structures[si].kind).on("bBlueprintMultiUseEntries") { return false }
+    let roots = srv.dino_registry.roots.clone()
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    rt.take_settings(srv.script_settings)
+    let ready: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if ready is .Some(detail) { srv.not_1to1("bp:survivor", detail); srv.creature_scripts.rt = .Some(move rt); return false }
+    srv.tell_script_faults(mut rt)
+    let me = srv.script_body(mut rt, ai)
+    let (body, player) = (srv.creature_scripts.bodies[me].object, srv.creature_scripts.bodies[me].controller)
+    // @derived ShooterGameServer.pdb AShooterPlayerController::OnPossess, AController TargetingTeam
+    let _ = rt.host.memory.try_set_property(player, "TargetingTeam", .Int(srv.gameplay.targeting_team[ai]))
+    if srv.my_tribe_as_admin(pi).is_some() { let _ = rt.host.tribe_admins.insert(player.id) } else { let _ = rt.host.tribe_admins.remove(player.id) }
+    let carried = bag_counts(rt, body)
+    let offered = false
+    let goes_on = false
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        let object = srv.structure_scripts.bodies[k].object
+        let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
+        rt.host.let_in.insert((object.id << 32u32) | player.id, is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) && srv.rank_allows_structure(pi, si, false))
+        rt.host.let_in.insert((srv.structure_scripts.bodies[k].bag.id << 32u32) | player.id, srv.may_open_structure(si, ai))
+        offered = blood_ark_bpvm.is_offered(rt.host.script_picks(object, player), index)
+        goes_on = offered && rt.host.take_pick(object, player, index)
+        if offered && bag_counts(rt, body) != carried {
+            srv.not_1to1("structure-script:${srv.structure_package(srv.structures.structures[si].kind)}", "its script moves the survivor's items, which does not reach the world yet, so nothing it did does")
+            rt.host.replication_events.clear()
+            srv.drop_structure_body(mut rt, k)
+            goes_on = false
+        } else if !srv.settle_structure(mut rt, k, si) { goes_on = false }
+        srv.take_body_changes(mut rt, me)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    if goes_on { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: srv.structures.structures[si].actor_guid }, .Int32 { v: index }]) }
+    offered
+}
+
+/// Writes down what scripts made of a structure.
+/// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame
+fn save_scripted(mut save: ArkSave, mut idx: SavePatchIndex, obj: u64, scripted: Vec<ScriptedValue>) {
+    for i in 0..scripted.len() {
+        if !scripted[i].saved { continue }
+        let name = scripted[i].name
+        match scripted[i].val {
+            .Bool { v } => ws_set_bool(mut save, mut idx, obj, name, 0i32, v)
+            .Int32 { v } => ws_set_i32(mut save, mut idx, obj, name, 0i32, v)
+            .Float { v } => ws_set_f32(mut save, mut idx, obj, name, 0i32, v)
+            .Double { v } => ws_set_f64(mut save, mut idx, obj, name, v)
+            .Str { v } => ws_set_str(mut save, mut idx, obj, name, 0i32, v.clone())
+            _ => {}
+        }
+    }
+}

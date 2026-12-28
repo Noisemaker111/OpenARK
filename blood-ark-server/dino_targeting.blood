@@ -195,7 +195,7 @@ fn tame_attacks(mut gp: ActorGameplay.SoA, i: u64, foe: i32) {
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
 pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, tick_num: u64, lists: TargetLists) -> u8 {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
     // Where the class's own script has the last word, `ArkServer.step_script_targets` asks it.
@@ -303,7 +303,7 @@ pub struct TargetLists {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBossDino (cooked boss Blueprints under PrimalEarth/Dinos)
 pub fn target_lists(actors: WorldActor.SoA, gp: ActorGameplay.SoA) -> TargetLists {
     let out = TargetLists { boss_at: [0u32; 1024], bosses: 0u64, awake_at: [0u32; 4096], awake: 0u64 }
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     for j in 0..n {
         if gp.stasis[j] == 0u8 {
             if out.awake < AWAKE_LIST { out.awake_at[out.awake] = j.to_u32() }

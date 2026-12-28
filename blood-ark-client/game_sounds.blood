@@ -1,0 +1,140 @@
+/// The sounds of the running game: what the game asks for is played from ARK's own files, every frame tells the sound card's
+/// voices what to do (`sound_mixer.blood`), and the recordings are read and unpacked beside the game.
+namespace blood_ark_client
+
+/// `MaxChannels` of the engine's settings (Engine/Config/BaseEngine.ini, `[Audio]`).
+pub const SOUND_VOICES: u64 = 32u64
+
+/// A recording to unpack, and its number at the mixer.
+pub struct SoundToRead {
+    pub wave: u64
+    pub path: str
+}
+
+pub struct GameSounds {
+    pub files: SoundFiles
+    pub player: SoundPlayer
+    pub ears: SoundEars = SoundEars {}
+    pub head: SoundHead = SoundHead {}
+    /// What was asked for and is not in the game's files.
+    pub missing: Vec<str> = []
+    priv time: f64 = 0.0f64
+    priv heard_before: bool = false
+    /// The number each recording has at the mixer.
+    priv recordings: Map<str, u64> = Map.new()
+    priv class_values: Map<str, str> = Map.new()
+}
+
+pub fn GameSounds.at(content_root: str) -> GameSounds needs { std.sys.Fs } {
+    GameSounds { files: SoundFiles.at(content_root), player: SoundPlayer.of(SOUND_VOICES) }
+}
+
+/// The number of the cue at `path`; `.None`, and it is written down, when the game's files have none.
+pub fn GameSounds.cue(mut g: GameSounds, path: str) -> Option<u64> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    match g.files.cue(path) {
+        .Ok(at) => .Some(at)
+        .Err(why) => {
+            if !g.missing.contains(why) { g.missing.push(why.clone()) }
+            .None
+        }
+    }
+}
+
+/// The sound a class names, by itself or by one of its parents (`FireSound` of a weapon). Empty: it has none.
+/// @derived ShooterGame.pdb UClass::GetDefaultObject
+pub fn GameSounds.of_class(mut g: GameSounds, class_path: str, name: str) -> str needs { std.sys.Fs } {
+    let key = "$class_path $name"
+    if g.class_values.lookup(key) is .Some(known) { return known }
+    let path = match drop_chain(g.files.content, drop_object_path(class_path)) {
+        .Ok(chain) => drop_object_path(drop_ref(drop_class_value(chain, name)))
+        .Err(why) => {
+            if !g.missing.contains(why) { g.missing.push(why.clone()) }
+            ""
+        }
+    }
+    g.class_values.insert(key, path.clone())
+    path
+}
+
+/// Plays a cue once where `at` is.
+/// @derived ShooterGame.pdb UGameplayStatics::PlaySoundAtLocation
+pub fn GameSounds.play_at(mut g: GameSounds, path: str, at: math.Vec3) needs { std.sys.Fs } {
+    if g.cue(path) is .Some(cue) { g.player.play_at(g.files.cues, cue, at, SoundShot {}, g.ears) }
+}
+
+/// Where the player's head is after the frame, for all that is heard from now on.
+/// @derived ShooterGame.pdb FAudioDevice::SetListener
+pub fn GameSounds.listen(mut g: GameSounds, head: SoundHead, dt: f32) {
+    let was = g.ears.at
+    g.ears.at = head.at
+    g.ears.moving = if g.heard_before && dt > 0.0f32 {
+        math.Vec3 { x: (head.at.x - was.x) / dt, y: (head.at.y - was.y) / dt, z: (head.at.z - was.z) / dt }
+    } else { math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 } }
+    g.heard_before = true
+    g.head = head
+}
+
+/// A frame: the player's voices are brought to what the game asked for since the last one, and the card follows them.
+/// @derived ShooterGame.pdb FAudioDevice::Update
+pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to_read: std.sync.Channel<SoundToRead>, dt: f32, paused: bool) {
+    g.time += dt.to_f64()
+    let (ended, card) = mixer.with { mut m => (std.mem.take(mut m.ended), m.card) }
+    g.player.step(mut g.files.cues, mut g.files.board, g.ears, dt, g.time, paused, ended)
+    let orders: Vec<SoundOrder> = []
+    for v in 0..g.player.voices.len() {
+        let .Some(u) = g.player.voices[v] else { continue }
+        let .Some(i) = g.player.place(u.sound) else { continue }
+        let s = g.player.sounds[i].play
+        let h = s.waves[u.wave].clone()
+        let w = g.files.cues[g.player.sounds[i].cue].waves[h.wave].clone()
+        let of = SoundChannels { count: w.channels, ogg: true }
+        orders.push(SoundOrder {
+            id: u.id, wave: g.recording(to_read, w.path), how: sound_voice(h, s.at, of, g.head, card, false, 1.0f32),
+            loops: h.loops, paused: u.paused, start: h.start,
+        })
+    }
+    mixer.with { mut m => m.follow(orders) }
+}
+
+/// The number of a recording; the first time it is asked for, it is sent to be read.
+priv fn GameSounds.recording(mut g: GameSounds, to_read: std.sync.Channel<SoundToRead>, path: str) -> u64 {
+    if g.recordings.lookup(path) is .Some(known) { return known }
+    let wave = g.recordings.len()
+    g.recordings.insert(path.clone(), wave)
+    let _ = to_read.try_send(SoundToRead { wave, path: path.clone() })
+    wave
+}
+
+/// Unpacks the recordings the game sends for, one after another, until the game is over. One that cannot be read is empty.
+/// @derived ShooterGame.pdb FAsyncAudioDecompressWorker::DoWork
+pub fn read_recordings(to_read: std.sync.Channel<SoundToRead>, mixer: std.sync.Mutex<SoundMixer>, content_root: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let content = drop_content(content_root)
+    loop {
+        let want = to_read.recv() catch { std.sync.ChannelClosed { .. } => return }
+        let samples = match sound_recording(content, want.path) {
+            .Ok(s) => s.clone()
+            .Err(why) => {
+                write_line("sound: $why")
+                SoundSamples {}
+            }
+        }
+        let wave = want.wave
+        mixer.with { mut m => m.put(wave, samples) }
+    }
+}
+
+priv fn sound_recording(content: DropContent, path: str) -> Result<SoundSamples, str> needs { std.sys.Fs } {
+    let raw = match drop_read(content, path) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    let read: Result<SoundSamples, str> = try { .Ok(read_sound_samples(raw.view_of())?) } catch { Ue4Error { detail } => .Err("$path: $detail") }
+    read
+}
+
+/// One of the sounds the weapon in the hand has (`FireSound`, `EquipSound`), at the player who holds it.
+/// @derived ShooterGame.pdb AShooterWeapon::PlayWeaponSound
+fn GameSounds.weapon_sound(mut g: GameSounds, bank: Option<MultiToolViewmodelBank>, name: str) needs { std.sys.Fs } {
+    let .Some(b) = bank else { return }
+    if b.active_weapon_name.is_empty() { return }
+    let class_path = find_weapon_catalog_entry(b.active_weapon_name).desc.bp_rel.replace(".uasset", "")
+    g.play_at(g.of_class("/Game/$class_path", name), g.ears.at)
+}

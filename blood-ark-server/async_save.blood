@@ -225,7 +225,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         tek_turret_shots_fired: s.tek_turret_shots_fired,
         bp_fuel_mult_override: s.bp_fuel_mult_override,
         bp_object_id: s.bp_object_id,
-        dyes: s.dyes,
+        colors: s.colors,
         save_object_index: s.save_object_index,
         inventory: move inv_c,
         turret: s.turret,
@@ -234,6 +234,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         processor: s.processor,
         carries: s.carries,
         sprung: s.sprung,
+        scripted: copy_scripted(s.scripted),
     }
 }
 
@@ -338,6 +339,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             food: src.food[i],
             max_food: src.max_food[i],
             food_drain_rate: src.food_drain_rate[i],
+            appetite: src.appetite[i],
             water: src.water[i],
             max_water: src.max_water[i],
             oxygen: src.oxygen[i],
@@ -398,12 +400,15 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             picked: src.picked[i],
             held_by_attack: src.held_by_attack[i],
             health_was: src.health_was[i],
+            stamina_was: src.stamina_was[i],
+            untired: src.untired[i],
             unhurt: src.unhurt[i],
             bite: src.bite[i],
             cast_left: src.cast_left[i],
             fly_cap: src.fly_cap[i],
             flight: src.flight[i],
             buff_speed: src.buff_speed[i],
+            body_speed: src.body_speed[i],
             held_back: src.held_back[i],
             gravity: src.gravity[i],
             eat_cooldown: src.eat_cooldown[i],
@@ -455,7 +460,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
 fn ArkServer.actors_as_saved(srv: ArkServer) -> WorldActor.SoA {
     let actors = clone_world_actor_soa(srv.actors)
     for i in 0..actors.len() {
-        if i >= srv.gameplay.len() || actors.kind[i] == KIND_PLAYER { continue }
+        if i >= srv.gameplay.is_dead.len() || actors.kind[i] == KIND_PLAYER { continue }
         if actors.mode[i] != MODE_WALKING && actors.mode[i] != MODE_FALLING { continue }
         actors.pz[i] += character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
         if actors.mode[i] == MODE_WALKING { actors.pz[i] += CHARACTER_FLOOR_DIST }
@@ -531,7 +536,7 @@ pub fn capture_world_snapshot(
         death_bags: move bags,
         depleted_nodes: srv.foliage.depleted_nodes(),
         stood_foliage: srv.respawns.stood.clone(),
-        loaded_items: srv.item_guids.loaded_class_names(),
+        loaded_items: srv.item_guids.loaded_class_paths(),
         crates: move crates,
         eggs: move eggs,
         pods: srv.pod_texts(),
@@ -646,7 +651,7 @@ pub fn run_async_save_worker_loop(
                     // Pre-fill any save_object_index values assigned during an earlier async save
                     // so rapid back-to-back saves never duplicate SaveObjects!
                     let gp = move snap.gameplay
-                    let n_act = if snap.actors.len() < gp.len() { snap.actors.len() } else { gp.len() }
+                    let n_act = if snap.actors.len() < gp.is_dead.len() { snap.actors.len() } else { gp.is_dead.len() }
                     let actor_had_idx = Vec.with_capacity<bool>(n_act)
                     for i in 0..n_act {
                         let had = gp.save_object_index[i] >= 0i64
@@ -864,7 +869,7 @@ priv fn apply_obj_idx_patches(mut srv: ArkServer, patches: AsyncSaveObjIdxPatch)
             let (aid, oi) = patches.actor_indices[i]
             map_a.insert(aid, oi)
         }
-        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
         for i in 0..n {
             if srv.gameplay.save_object_index[i] < 0i64 {
                 if map_a.lookup(srv.actors.actor_id[i]) is .Some(oi) {

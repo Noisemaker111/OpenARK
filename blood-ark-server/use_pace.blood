@@ -8,7 +8,7 @@ priv const USE_PAUSE_MS: u64 = 350u64
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), AShooterCharacter::IsGameInputAllowed (0x00bacf10) IsConscious
 fn ArkServer.may_use(srv: ArkServer, pi: u64, ai: u64) -> bool {
     if srv.peers[pi].view.used_ms is .Some(at) && srv.last_now_ms < at + USE_PAUSE_MS { return false }
-    ai >= srv.gameplay.len() || (srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8)
+    ai >= srv.gameplay.is_dead.len() || (srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8)
 }
 
 /// Starts the pause: only a use its target offered does, never a refused one.

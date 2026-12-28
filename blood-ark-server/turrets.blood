@@ -130,14 +130,14 @@ fn read_turret(roots: ArkMapRoots, package: str, chain: Vec<ChainLink>) -> Optio
 /// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget ridden dinos
 priv fn ArkServer.is_ridden(srv: ArkServer, j: u64) -> bool {
     for p in 0..srv.peers.len() {
-        if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] == j.to_i32() { return true }
+        if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == j.to_i32() { return true }
     }
     false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret::FindTarget AISetting 0 all, 1 players and tames, 2 players, 3 wild, 4 tames, 5 players and ridden
 priv fn ArkServer.turret_wants(srv: ArkServer, ai_setting: u8, team: i32, j: u64) -> bool {
-    if j >= srv.gameplay.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
+    if j >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[j] != 0u8 || srv.actors.mode[j] == MODE_NONE { return false }
     let other = srv.gameplay.targeting_team[j]
     if other == team { return false }
     let player = srv.actors.kind[j] == KIND_PLAYER

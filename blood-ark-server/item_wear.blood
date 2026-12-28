@@ -28,8 +28,8 @@ fn ArkServer.wear_item(mut srv: ArkServer, owner: u64, id: ItemNetId, change: f3
     let left = std.f32.max(it.durability + lost, s.number("MinItemDurability"))
     srv.inventories[owner].items[at].durability = left
     // Paint runs out with the brush it is on, and that has the item shown anew.
-    let faded = left < s.number("ClearColorDurabilityThreshold") && dye_at(it.dyes, 0i32) != 0u32
-    if faded { srv.inventories[owner].items[at].dyes = with_dye(it.dyes, 0i32, 0u32) }
+    let faded = left < s.number("ClearColorDurabilityThreshold") && it.colors.at(0i32) != 0i16
+    if faded { srv.inventories[owner].items[at].colors = it.colors.with(0i32, 0i16) }
     if left == it.durability { return true }
     if faded {
         if srv.peer_of(owner) is .Some(pi) { srv.worn_changed(pi, owner, id) }

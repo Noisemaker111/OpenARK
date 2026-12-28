@@ -240,7 +240,7 @@ fn ArkServer.handle_survivor_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return true }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return true }
     let (reach, talking) = srv.player_calls.voice.lookup(ai) ?? (0u32, false)
     if name == "PlayEmoteAnimation" {
         if rpc.args.len() == 1u64 && rpc.args[0] is .Byte { v } { srv.play_emote(pi, ai, v) }
@@ -427,7 +427,7 @@ fn ArkServer.handle_controller_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc
         if rpc.args[0] is .Bool { v: hidden } { if hidden { let _ = srv.player_calls.badge_shown.remove(me) } else { srv.player_calls.badge_shown.insert(me) } }
     } else if name == "ServerRequestStructuresPlacedOnFloor" {
         if rpc.args[0] is .Array { items } { srv.tell_structures_on_floors(pi, items) }
-    } else if name == "ServerGrindItemInRemoteInventory" && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
+    } else if name == "ServerGrindItemInRemoteInventory" && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.is_dead.len() {
         srv.grind_in_station(pi, ai, rpc.args)
     }
     true

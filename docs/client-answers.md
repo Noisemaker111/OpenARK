@@ -9,8 +9,8 @@ bash tools/client-answers.sh                                   # every function
 bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
 ```
 
-It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no game
-files. After the first build only what you changed is built.
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Only the particle effects
+need game files, which are fetched the first time. After the first build only what you changed is built.
 
 ## To close a function
 
@@ -34,6 +34,24 @@ in place. The clouds' calls of trueSKY's maths library run that library's own co
 third one is loaded the same way. The game's own sky sequences they are asked with are fetched the first time. Those files never go in git, and neither
 do bytes of the game's animations: `packed_keys` makes tracks up in each of ARK's formats. An input called `track...` is
 all the numbers that follow, the track's own 32-bit words.
+
+## Particle effects
+
+Family `effects` has ARK play every particle effect of the game for thirty ticks, from the effect's own cooked file
+(`bash tools/effect-files.sh`: 290 MB from the free server, seconds, once). The effect is moved, turned and stretched while it
+plays. After some of the ticks both sides say how many particles there are and a sum over every bit of all of them since the
+start, so an effect is the same to the last digit in every tick or it differs. A `%=` line names each effect its answer proves:
+how its particles are born, move, turn, grow, take their colours and die. How they are drawn is not in it. Ours reads the same
+files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
+`particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
+
+```
+bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
+bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores
+```
+
+`client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
+every particle class. Run it when a class of ARK's is newly read.
 
 ## Sounds
 

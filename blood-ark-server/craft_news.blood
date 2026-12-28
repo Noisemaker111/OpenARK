@@ -128,7 +128,7 @@ fn ArkServer.uses_craft_queue(mut srv: ArkServer, at: InventoryRef) -> bool need
 /// Whether a creature's own inventory component crafts through a queue, read once per species.
 /// @derived cooked DinoTamedInventoryComponent bUseCraftQueue
 fn ArkServer.creature_queues_crafts(mut srv: ArkServer, i: u64) -> bool needs { std.sys.Fs } {
-    if i >= srv.gameplay.len() { return false }
+    if i >= srv.gameplay.is_dead.len() { return false }
     let species = srv.gameplay.species_id[i]
     if srv.creature_queues.lookup(species) is .Some(known) { return known }
     let .Some(asset) = srv.dino_asset(species) else { return false }
@@ -379,6 +379,7 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
             .Made { job, result } => {
                 srv.total_items_crafted += 1u64
                 srv.log_net("[net-craft] made ${item_name(result.crafted_kind)} x${result.crafted_qty}")
+                if job.repair.is_none() && result.was_new_stack { srv.colour_made(at, result) }
                 srv.tell_made(at, job, result)
                 let (start, finish) = srv.craft_sounds_at(at, job.repair.is_some())
                 if job.repair.is_none() { srv.viewers_sound(viewers, start, false, true) }
@@ -388,6 +389,18 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
             .Ended { job } => srv.tell_recipe(at, job, false)
         }
     }
+}
+
+/// Gives a thing just made the colours its class picks for a new one.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) RandomColorSet
+priv fn ArkServer.colour_made(mut srv: ArkServer, at: InventoryRef, made: CraftResult) needs { std.sys.Fs } {
+    let dice = srv.dice_of(made.crafted_id)
+    let colors = srv.colours_when_new(made.crafted_kind, 0.0f32, mut dice)
+    if !colors.any() { return }
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(slot) = inv.find_by_id(made.crafted_id) else { return }
+    inv.items[slot].colors = colors
+    srv.commit_inventory(at, move inv, .None, false)
 }
 
 /// A made item is announced as it goes in and again once it is filled out. A survivor's returns to

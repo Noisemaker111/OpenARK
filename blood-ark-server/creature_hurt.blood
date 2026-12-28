@@ -79,7 +79,7 @@ fn share_taken(rows: Vec<CreatureAdjuster>, types: Vec<str>, by_dino: Option<boo
 /// How much of a hit of this damage type reaches `victim`; 1 for a survivor. `by_dino` as for `share_taken`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage
 fn ArkServer.creature_damage_factor(srv: ArkServer, victim: u64, type_ancestry: Vec<str>, by_dino: Option<bool>) -> f32 {
-    if victim >= srv.gameplay.len() || srv.actors.kind[victim] == KIND_PLAYER { return 1.0f32 }
+    if victim >= srv.gameplay.is_dead.len() || srv.actors.kind[victim] == KIND_PLAYER { return 1.0f32 }
     let slot = srv.gameplay.species_id[victim].to_u64()
     if slot >= srv.creature_adjusters.len() { return 1.0f32 }
     share_taken(srv.creature_adjusters[slot], type_ancestry, by_dino, srv.gameplay.is_tamed[victim] != 0u8)
