@@ -296,7 +296,7 @@ pub fn ArkServer.checkpoint_world_atomic(
     }
     let game_secs = srv.world_time_secs().to_f32()
     let patch_idx = SavePatchIndex.from_save(base_save)
-    patch_idx.loaded_items = srv.item_guids.loaded_class_names()
+    patch_idx.loaded_items = srv.item_guids.loaded_class_paths()
     let saved_actors = srv.actors_as_saved()
     let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
         mut base_save,
