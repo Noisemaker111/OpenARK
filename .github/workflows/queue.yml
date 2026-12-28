@@ -1,10 +1,11 @@
 name: queue
 # Merges a pull request once its own checks are green: the `merge` job, in seconds. The recordings are an alarm that a merge broke
-# something, so the newest main is judged by the clock and never per merge: every 20 minutes, by a `score` job for each part of the
+# something, so the newest main is judged at most every 20 minutes and never per merge, by a `score` job for each part of the
 # judgement that has moved: the server's score, the client's, the Rust tests, and the tests that read the game's files (door.json
 # `job`). Each publishes what it found by itself. A change of the recordings or a scorer is judged at that turn, before it merges.
-# Whose merge lost what is looked for once an hour, at another minute than the Minecraft repos: all share GitHub's 20 free
-# machines, and a pull request's checks go first. Draft ones are left alone. The game's files come from Steam each
+# Whose merge lost what is looked for at most once an hour, in another third of the hour than the Minecraft repos: all share GitHub's
+# 20 free machines, and a pull request's checks go first. Every turn of this queue starts what has rested long enough since it was
+# last started (the refs `clock/*`): GitHub's own clock fires hours late or never here, so it only catches a quiet hour. Draft ones are left alone. The game's files come from Steam each
 # time and must never be cached or uploaded.
 on:
   workflow_run:
@@ -15,13 +16,12 @@ on:
   workflow_dispatch:
   # A start can be missed as well: a run that died, a conflicting pull request leaving draft (GitHub starts nothing for it).
   schedule:
-    - cron: "3,23,43 * * * *" # judges
-    - cron: "13 * * * *" # searches
+    - cron: "13 * * * *"
 permissions:
   contents: write
   pull-requests: write
   statuses: write
-  actions: write # starts itself again, server-list.yml and scripts.yml
+  actions: write # starts itself again, server-list.yml, scripts.yml and warm.yml
   checks: read
 env: # a download that hangs is dropped after half a minute, and actions/checkout asks again; one hung for ten minutes with everything behind it
   GIT_HTTP_LOW_SPEED_LIMIT: 1000
@@ -49,6 +49,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       runs: ${{ steps.due.outputs.runs }}
+      searches: ${{ steps.due.outputs.searches }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -71,12 +72,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: What this turn judges, or searches
         id: due
-        if: github.event_name == 'schedule'
+        if: ${{ !cancelled() }}
         env:
+          GH_TOKEN: ${{ github.token }}
           RUNS: ${{ steps.merge.outputs.runs || '[]' }}
-          SEARCHES: ${{ github.event.schedule == '13 * * * *' }}
         run: |
-          if [ "$SEARCHES" = false ]; then echo "runs=$(jq -c 'map(select(.find | not))' <<<"$RUNS")" >>"$GITHUB_OUTPUT"; exit; fi
+          cat >"$RUNNER_TEMP/clock.sh" <<'EOF'
+          # rested <name> <seconds>: whether that long has passed since <name> was last started. One turn runs at a time, so none starts it twice.
+          rested() {
+            local at
+            at=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/clock/$1" --jq ".[] | select(.ref == \"refs/clock/$1\") | .object.sha") || return 1
+            [ -z "$at" ] || at=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$at" --jq '.committer.date | fromdate') || return 1
+            [ $(($(date +%s) - ${at:-0})) -ge "$2" ]
+          }
+          started() { # writes down that <name> starts now; the commit holds docs/ only, as this token may push no workflow file
+            local now
+            now=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f message="$1 started" -f tree="$(git rev-parse HEAD:docs)" --jq .sha) || return 1
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/clock/$1" -f sha="$now" -F force=true --silent 2>/dev/null ||
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/clock/$1" -f sha="$now" --silent
+          }
+          EOF
+          . "$RUNNER_TEMP/clock.sh"
+          plays=$(jq -c 'map(select(.find | not))' <<<"$RUNS")
+          if [ "$plays" != '[]' ] && rested judge 1200; then started judge && echo "runs=$plays" >>"$GITHUB_OUTPUT"; exit; fi
+          # This repo's third of the hour; mc-hyper has the next, mc-client-hyper the last.
+          [ $((10#$(date +%M) / 20)) = 0 ] && rested search 3000 || exit 0
           # One play may lose something by chance: only what the play before the newest one lost as well is looked for.
           git fetch -q origin score
           runs='[]'
@@ -89,21 +109,23 @@ jobs:
               break
             done
           done < <(jq -r '.[] | select(.find) | .job // ""' <<<"$RUNS")
-          echo "runs=$runs" >>"$GITHUB_OUTPUT"
-      - name: Mark the whole lists that read what merged
+          [ "$runs" != '[]' ] && started search || exit 0
+          { echo "runs=$runs"; echo searches=true; } >>"$GITHUB_OUTPUT"
+      - name: Mark the whole lists that read what merged, and keep what main compiled
         if: ${{ !cancelled() }}
         run: |
           git fetch -q origin main whole-list client-list script-verdicts || git fetch -q origin main whole-list client-list
           sides=
           # Whether main differs from what a list was last marked at, in what that list is made from.
           moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
-          # At most every ten minutes each; the turns above mark what a merge left.
-          rested() { [ $(($(date +%s) - $(git show -s --format=%ct "origin/$1" 2>/dev/null || echo 0))) -ge "$2" ]; }
-          if rested whole-list 600 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers; then sides='"server"'; fi
-          if rested client-list 600 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers; then sides=$sides${sides:+,}'"client"'; fi
+          . "$RUNNER_TEMP/clock.sh"
+          # At most every ten minutes each; a later turn marks what a merge left.
+          if rested whole-list 600 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
+          if rested client-list 600 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
           # Every script again in both interpreters, at most once an hour: its ten machines are half of the free ones, and checks wait
           # behind them. That marks the list too, once it is done.
-          if rested script-verdicts 3600 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh; then gh workflow run scripts.yml --ref main; fi
+          if rested script-verdicts 3600 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then gh workflow run scripts.yml --ref main; fi
+          if rested warm 3600 && started warm; then gh workflow run warm.yml --ref main; fi
           [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,7 +135,7 @@ jobs:
     if: ${{ !cancelled() && (needs.merge.outputs.runs || '[]') != '[]' }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event.schedule == '13 * * * *' && 1 || 4 }}
+      max-parallel: ${{ needs.merge.outputs.searches && 1 || 4 }}
       matrix:
         run: ${{ fromJSON(needs.merge.outputs.runs || '[{}]') }}
     name: ${{ matrix.run.find || 'score' }} ${{ matrix.run.job }}
