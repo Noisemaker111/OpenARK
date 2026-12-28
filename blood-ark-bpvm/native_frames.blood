@@ -14,7 +14,7 @@ pub fn native_text(n: [f32]) -> Option<str> {
     .Some(out.to_str() catch { std.Malformed { .. } => return .None })
 }
 
-fn native_words(text: str) -> Vec<f32> {
+pub fn native_words(text: str) -> Vec<f32> {
     let out: Vec<f32> = [text.len().to_f32()]
     let i = 0u64
     while i < text.len() {
@@ -39,7 +39,7 @@ priv fn frame_bits(bits: u64, count: u64) -> str {
 priv fn frame_float(v: f32) -> str { "f${frame_bits(std.f32.to_bits(v).to_u64(), 8u64)}" }
 
 /// Mirror the script asker's escaping for names, strings and call labels.
-fn frame_quote(s: str) -> str {
+pub fn frame_quote(s: str) -> str {
     let out = std.bytes.Bytes.new()
     for i in 0..s.len() {
         let b = s.byte(i)

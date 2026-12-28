@@ -29,3 +29,10 @@ ARK's file may not be on GitHub. So the command, on a T3 box, writes `client-ans
 counts there for as long as the code it was made with is unchanged (`tools/shader-answers.sh --code`). After a change to
 `dxbc_*.blood`, run it again, and `bash tools/client-answers.sh FFXSystem::SimulateGPUParticles` too, whose kept numbers hang on the
 same code.
+
+## Which shader a type is
+
+`TShaderMap<FGlobalShaderType>::GetShader<T>` looks a shader up by its type. The client reads the whole map of the file as ARK does
+(`shader_map.blood`) and knows by which name ARK's program registers each type (`shader_types.blood`, written by
+`python3 tools/shader-types.py` from ARK's own start-up code). `bash tools/client-answers.sh GetShader` asks it all of ARK's lookups. The names
+it found are kept in `client-answers/shader-map.tsv` for GitHub, on the same terms as above.

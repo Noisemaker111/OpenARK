@@ -127,6 +127,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
     let materials = WornFiles.none(game, true)
     let copies = MeshCopies.none()
+    let asked_shaders = AskedShaders.none()
     let recordings = RecordingCopies {}
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
@@ -158,7 +159,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let inputs = c[2].split(" ")
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let ours = if frame {
+                let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
+                    else if frame {
                         let .Some(own) = blood_ark_bpvm.native_answer(function, n) else { incomplete = true; break }
                         own
                     }
@@ -197,6 +199,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     }
     card.keep()?
     copies.keep()?
+    if SHADER_LOOKUP.starts_with(wanted) { asked_shaders.keep()? }
     // ARK's compiled shaders were run beside ours on a T3 box: that counts for as long as the code is what it was.
     let shaders = std.sys.Env.var("SHADERS_KEPT") ?? ""
     if !shaders.is_empty() {
