@@ -29,6 +29,17 @@ if [ "${1:-}" = ask ]; then
     cabextract -q -d "$placing/cabs" -F Feb2010_X3DAudio_x64.cab "$placing/package/redist.exe"
     cabextract -q -d "$placing/files" "$placing/cabs/Feb2010_X3DAudio_x64.cab" 2>/dev/null
   fi
+  # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
+  voices=$HOME/.cache/openark/vorbis
+  if [[ " ${*:-recordings} " == *" recordings "* ]]; then
+    command -v oggenc >/dev/null || sudo apt-get install -y -q vorbis-tools
+    if [ ! -e "$voices/files/Engine" ]; then
+      want=$(mktemp)
+      echo 'regex:^Engine/Binaries/ThirdParty/(Ogg|Vorbis)/Win64/.*\.dll$' >"$want"
+      ARK_OS=windows ARK_SERVER_DIR=$voices/files ARK_FILES=$want ARK_MODS=" " bash tools/runner-content.sh
+      rm -f "$want"
+    fi
+  fi
   exec "$venv/bin/python" client-answers/ask.py "$@"
 fi
 out=${TMPDIR:-/var/tmp}/client-answers-lists
