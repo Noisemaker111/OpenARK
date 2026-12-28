@@ -131,7 +131,7 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
             srv.actors.health[ai] = std.f32.min(srv.actors.health[ai] + by[blood_ark_bpvm.STAT_HEALTH], srv.actors.max_health[ai])
         }
         srv.actors.stamina[ai] += by[blood_ark_bpvm.STAT_STAMINA]
-        srv.gameplay.torpor[ai] += by[blood_ark_bpvm.STAT_TORPIDITY]
+        if srv.gameplay.tame[ai].body.can_be_torpid { srv.gameplay.torpor[ai] += by[blood_ark_bpvm.STAT_TORPIDITY] }
         srv.gameplay.oxygen[ai] += by[blood_ark_bpvm.STAT_OXYGEN]
         srv.gameplay.food[ai] += by[blood_ark_bpvm.STAT_FOOD]
         srv.gameplay.water[ai] += by[blood_ark_bpvm.STAT_WATER]
