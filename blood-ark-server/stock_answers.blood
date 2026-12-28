@@ -304,6 +304,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
 /// function the questions reached.
 priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
     let missed = 0u64
+    // How many questions about each subject had no answer. One attack of a creature may, and its others not.
+    let left_out = Map.new<str, u64>()
     let reasons = Vec.new<str>()
     let blocks = "\t"
     for i in 0..lines.len() {
@@ -311,7 +313,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
         if lines[i].starts_with("! ") && cells.len() == 2u64 {
             missed += 1u64
             if !reasons.contains(cells[1]) { reasons.push(cells[1].clone()) }
-            by_subject.push_str("${cells[0].replace("! ", "")}\t${s.function}\t0\t0\t1\n")
+            let subject = cells[0].replace("! ", "")
+            left_out.insert(subject.clone(), (left_out.lookup(subject) ?? 0u64) + 1u64)
         }
         if cells.len() == 3u64 && cells[0] == "% ${s.function}" { blocks = "${cells[1]}\t${cells[2]}" }
     }
@@ -319,7 +322,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
     for i in 0..s.outputs.len() {
         verdicts.push_str("${s.function}\t${s.outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$missed\t${std.text.join(reasons, "; ")}\t$blocks\n")
     }
-    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t0\n") }
+    left_out.for_each { subject, n => if !s.subjects.contains(subject) { by_subject.push_str("$subject\t${s.function}\t0\t0\t$n\n") } }
+    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {

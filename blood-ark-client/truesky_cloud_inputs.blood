@@ -269,18 +269,17 @@ pub fn ts_light_setup(grid: TsCloudGrid, key: TsCloudKey, toward: (f32, f32, f32
         origin[axis] = high[axis]
         extent[axis] = -extent[axis]
     }
-    // Where the slant is measured from: the near face, before the reach for wrapping.
-    let face = origin[axis]
-    // The island's clouds wrap, so the light volume reaches past the box it is cast from.
+    // The island's clouds wrap, so the light volume starts before the box it is cast from, back along the light.
     if axis != 2u64 {
         let more = TS_LIGHT_EXTEND * extent[axis]
-        origin[axis] = origin[axis] - std.f32.abs(more)
+        for i in 0u64..3u64 { origin[i] = origin[i] - std.f32.abs(more) * dir[i] }
         extent[axis] = extent[axis] + more
         extent[2u64] = extent[2u64] + std.f32.abs(dir[2u64] * extent[axis])
     }
     let sides = [(axis + 1u64) % 3u64, (axis + 2u64) % 3u64]
     for s in 0u64..2u64 {
         let i = sides[s]
+        // A side the light comes along starts at the far face, wherever it had been moved to.
         if dir[i] > 0.0f32 {
             origin[i] = high[i]
             extent[i] = -extent[i]
@@ -292,7 +291,7 @@ pub fn ts_light_setup(grid: TsCloudGrid, key: TsCloudKey, toward: (f32, f32, f32
         let i = sides[s]
         matrix[s * 4u64 + i] = extent[i] / size[i]
         matrix[8u64 + i] = dir[i] / dir[axis] * extent[axis] / size[i]
-        matrix[12u64 + i] = (origin[i] - low[i] + dir[i] / dir[axis] * (origin[axis] - face)) / size[i]
+        matrix[12u64 + i] = (origin[i] - low[i]) / size[i]
     }
     matrix[8u64 + axis] = extent[axis] / size[axis]
     matrix[12u64 + axis] = (origin[axis] - low[axis]) / size[axis]

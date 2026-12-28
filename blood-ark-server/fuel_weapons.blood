@@ -74,7 +74,8 @@ priv fn ArkServer.weapon_strike(mut srv: ArkServer, ai: u64, victim: u64, p: u64
     let raw = srv.ranged_damage(ai, p)
     let armored = if srv.actors.kind[victim] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, victim, raw) }
     let dealt = srv.armored_damage(victim, armored, srv.ranged.profiles[p].stats.armor, "", false)
-    srv.ranged_hit(ai, victim, p, dealt)
+    let eye = srv.eye_of(ai)
+    srv.ranged_hit(ai, victim, p, dealt, eye, srv.meets_body(eye, victim), "")
 }
 
 /// One burst: everything inside the sweep in front of the survivor, out to the flame's reach, burns

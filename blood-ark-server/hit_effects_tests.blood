@@ -1,0 +1,78 @@
+/// A blow and a death as the client of whoever took it reads them.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a bitten survivor is shown where, by whom and with what, a blast from where it went off, and then falls" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let fd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(fd, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Blows", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let me = join_as(fd, mut srv, qfd, gfd, game, "Ember", "76561198000000791")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let raptor = srv.spawn_wild_dino(SPECIES_RAPTOR, Vec3.new(srv.actors.px[ai] + 300.0f32, srv.actors.py[ai], srv.actors.pz[ai]), -200.0f32, 5i32, 0.0f32)
+        let polls = 1u64
+        for _ in 0..4 { polls += 40u64; srv.poll_udp(qfd, gfd, polls) }
+        srv.update_dino_relevancy(0u64)
+        let _ = srv.flush_peer(0u64, gfd)
+        me.listen(fd)
+        let shown = srv.shown_guid(0u64, raptor)
+        assert shown.is_valid()
+
+        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, raptor.to_i32(), 7.0f32, 0.0f32)
+        srv.strike(srv.creature_blow(raptor, 0u64, ai, 9.0f32, hit.damage_dealt))
+        srv.show_blows()
+        srv.settle_kills()
+        srv.blows.clear()
+        polls += 100u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        me.listen(fd)
+        let bitten = me.last("PlayHitEffectPoint") ?? Vec.new<RepPropValue>()
+        assert bitten.len() == 4u64 && bitten[0] is .Float { v: lost } && lost == hit.damage_dealt && bitten[2] is .Object { v: biter } && biter == shown
+        // The teeth come from its side, and meet the near side of the body.
+        assert bitten[1] is .Struct { fields } && fields[1] is .Float { v: asked } && asked == 9.0f32 && fields[3] is .Object { v: kind } && (srv.guid_cache.full_path(kind) ?? "").ends_with("_C") && fields[4] is .Vector { v: way } && way.x < -0.9f32 && fields[5] is .Struct { fields: met } && met[3] is .Vector { v: off } && off.x > 5.0f32 && off.x < 60.0f32
+        assert me.last("PlayDyingPoint").is_none()
+
+        // One nobody described is still seen, once.
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, raptor.to_i32(), 2.0f32, 0.0f32)
+        srv.show_blows()
+        srv.blows.clear()
+        srv.show_blows()
+        polls += 100u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        me.listen(fd)
+        let again = 0u64
+        for k in 0..me.heard.len() { if me.heard[k].0.starts_with("PlayHitEffect") { again += 1u64 } }
+        assert again == 1u64
+
+        let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai] + 200.0f32, srv.actors.pz[ai])
+        let last = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, raptor.to_i32(), 100000.0f32, 0.0f32)
+        assert last.killed
+        srv.strike(Blow { victim: ai, by: raptor.to_i32(), asked: 100000.0f32, dealt: last.damage_dealt, kind: "", impulse: 0.0f32, way: .Blast { reach: 500.0f32 }, from: at, at: srv.meets_body(at, ai), bone: "" })
+        srv.show_blows()
+        srv.settle_kills()
+        srv.blows.clear()
+        polls += 100u64; srv.poll_udp(qfd, gfd, polls)
+        let _ = srv.flush_peer(0u64, gfd)
+        me.listen(fd)
+        assert me.last("PlayHitEffectRadial").is_some()
+        let fell = me.last("PlayDyingRadial") ?? Vec.new<RepPropValue>()
+        assert fell.len() == 4u64 && fell[1] is .Struct { fields: blast } && blast[5] is .Vector { v: center } && center.sub(at).len_sq() < 1.0f32 && blast[6] is .Array { items } && items.len() == 1u64
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

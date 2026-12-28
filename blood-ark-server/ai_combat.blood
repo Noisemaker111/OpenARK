@@ -308,6 +308,9 @@ pub struct ActorGameplay {
     pub bp_attacker: i32
     /// Who struck the blow that killed it, -1 when nobody did, and whether that was settled (`settle_kills`).
     pub killed_by: i32
+    /// Health lost this tick to `hurt_by`, until everyone has been shown the blow.
+    pub hurt: f32
+    pub hurt_by: i32
     pub kill_settled: u8
     pub saddle_item_id1: u32
     pub saddle_item_id2: u32
@@ -452,6 +455,8 @@ pub fn make_actor_gameplay_row(
         bp_pending: 0.0f32,
         bp_attacker: -1i32,
         killed_by: -1i32,
+        hurt: 0.0f32,
+        hurt_by: -1i32,
         kill_settled: 0u8,
         saddle_item_id1: 0u32,
         saddle_item_id2: 0u32,
@@ -598,6 +603,10 @@ pub fn imprint_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) DinoImprintingQuality
 pub fn imprint_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint_ride[i] * (IMPRINT_RIDE_TAKEN - 1.0f32) }
 
+/// `killed_by` of a death nobody caused; -1 is one that has not happened.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) Killer null
+pub const KILLED_BY_NOBODY: i32 = -2i32
+
 /// Takes `dmg` health and adds `torp` torpor, with knock-out, death and taming penalties.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage
 @budget(max_heap_allocs: 0)
@@ -616,6 +625,10 @@ pub fn apply_final_damage(
         gp.bp_attacker[victim_idx] = attacker_idx
     }
     let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) }
+    if dmg > 0.0f32 {
+        gp.hurt[victim_idx] += dmg
+        gp.hurt_by[victim_idx] = attacker_idx
+    }
     defend_survivor(actors, mut gp, victim_idx, attacker_idx, dmg)
     let hp = actors.health[victim_idx] - dmg
     let killed = hp <= 0.0f32
@@ -628,7 +641,7 @@ pub fn apply_final_damage(
         actors.ay[victim_idx] = 0.0f32
         actors.az[victim_idx] = 0.0f32
         gp.is_dead[victim_idx] = 1u8
-        gp.killed_by[victim_idx] = attacker_idx
+        gp.killed_by[victim_idx] = if attacker_idx < 0i32 { KILLED_BY_NOBODY } else { attacker_idx }
         gp.kill_settled[victim_idx] = 0u8
         gp.unconscious[victim_idx] = 0u8
         gp.ai_state[victim_idx] = AI_STATE_DEAD
@@ -651,6 +664,8 @@ pub fn apply_final_damage(
             gp.tame_ineffectiveness[victim_idx] = gp.tame_ineffectiveness[victim_idx] + dmg / actors.max_health[victim_idx] * p.damage_ineffectiveness
             gp.taming_effectiveness[victim_idx] = p.effectiveness(gp.tame_ineffectiveness[victim_idx])
         }
+    } else if dmg > 0.0f32 && is_waking_tame(gp, victim_idx) && !gp.tame[victim_idx].waking_keeps_when_hurt {
+        end_waking_tame(mut gp, victim_idx)
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
@@ -1019,6 +1034,8 @@ pub fn step_ai_and_status_tick(
             step_sleeping_tame(mut actors, mut gp, i, mults, mut counters)
             continue
         }
+
+        step_waking_tame(mut gp, i, dt)
 
         // 1d. Conscious Dino AI state machine!
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
