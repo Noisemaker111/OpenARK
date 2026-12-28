@@ -33,6 +33,8 @@ pub struct ScriptedSpecies {
     pub hurt: bool
     /// The buffs one of its kind carries from the start (`DefaultBuffs`), by package.
     pub born_with: Vec<str>
+    /// And those it gets once tame (`DefaultTamedBuffs`).
+    pub tamed_with: Vec<str>
 }
 
 pub struct CreatureScripts {
@@ -113,7 +115,8 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let moments = rt.host.creature_has_moments(class)
     let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
     let born_with = chain_packages(body, "DefaultBuffs")
-    let starts = moments || sends || !born_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller)
+    let tamed_with = chain_packages(body, "DefaultTamedBuffs")
+    let starts = moments || sends || !born_with.is_empty() || !tamed_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller)
     let _ = rt.host.ready_start(class)
     let _ = rt.host.ready_start(controller)
     let ticks = sends && rt.has_script(class, TICKS)
@@ -129,7 +132,9 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
     }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, moments, rings, sends, hurt, attacks: move attacks, born_with: move born_with })
+    // Read now, so that a taming finds them known.
+    for k in 0..tamed_with.len() { let _ = srv.buff_of_class(tamed_with[k].clone()) }
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, moments, rings, sends, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -189,7 +194,11 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
     let born_with = Vec.new<str>()
     if !srv.creature_scripts.bodies[at].started {
         srv.creature_scripts.bodies[at].started = true
-        if srv.creature_scripts.species.get_view(slot) is .Some(kind) { for k in 0..kind.born_with.len() { born_with.push(kind.born_with[k].clone()) } }
+        if srv.creature_scripts.species.get_view(slot) is .Some(kind) {
+            for k in 0..kind.born_with.len() { born_with.push(kind.born_with[k].clone()) }
+            // One that starts tame gets those too, as ARK's gives them again when it comes out of stasis.
+            if srv.gameplay.is_tamed[ai] != 0u8 { for k in 0..kind.tamed_with.len() { born_with.push(kind.tamed_with[k].clone()) } }
+        }
         let object = srv.creature_scripts.bodies[at].object
         let mind = srv.creature_scripts.bodies[at].controller
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDefaultController (0x006981e0): its controller comes after it

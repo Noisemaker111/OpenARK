@@ -19,7 +19,7 @@ fn ArkServer.mood_of(srv: ArkServer, i: u64) -> CreatureMood {
 }
 
 /// Tells the scripts of body `at` what became of it since they last knew.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, ClearRider, SetupTamed; APrimalCharacter::SetDeath, SetSleeping, OnMovementModeChanged, Stasis; APrimalDinoCharacter::HandleUnstasised
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, ClearRider, SetupTamed (DefaultTamedBuffs); APrimalCharacter::SetDeath, SetSleeping, OnMovementModeChanged, Stasis; APrimalDinoCharacter::HandleUnstasised
 fn ArkServer.tell_creature_moments(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object, was) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].mood)
     let now = srv.mood_of(ai)
@@ -31,7 +31,13 @@ fn ArkServer.tell_creature_moments(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         if was.rider >= 0i32 && was.rider.to_u64() < srv.actors.len() { let k = srv.script_body(mut rt, was.rider.to_u64()); rt.host.creature_ridden(object, srv.creature_scripts.bodies[k].object, false) }
         if now.rider >= 0i32 && now.rider.to_u64() < srv.actors.len() { let k = srv.script_body(mut rt, now.rider.to_u64()); rt.host.creature_ridden(object, srv.creature_scripts.bodies[k].object, true) }
     }
-    if now.tamed && !was.tamed { rt.host.creature_tamed(object, true) }
+    if now.tamed && !was.tamed {
+        rt.host.creature_tamed(object, true)
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupTamed DefaultTamedBuffs
+        if srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64()) is .Some(kind) {
+            for k in 0..kind.tamed_with.len() { let _ = rt.host.add_buff(class_name_of(kind.tamed_with[k]), object, .None, .None) }
+        }
+    }
     if now.dead && !was.dead { rt.host.creature_dies(object); return }
     if now.asleep != was.asleep { rt.host.creature_sleeps(object, now.asleep) }
     if now.mode != was.mode { rt.host.creature_moves_anew(object, was.mode, now.mode) }
