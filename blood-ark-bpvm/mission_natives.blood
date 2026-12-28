@@ -7,7 +7,7 @@ fn has_mission_native(lower: str) -> bool {
         | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
-        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissionitem" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
         | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
         | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
         | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
@@ -252,6 +252,8 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
                 .Err(why) => { give_back(mut args, 4u64, .Str(why)); .None }
             }))
         }
+        "spawnmissionitem" => { if host.lists_nobody { return .None }; .Some(.Object(host.mission_drop(id, args))) }
+        "isallowedtopickupitem" => { if !host.is_a(id, "DroppedItemMission") { return .None }; .Some(.Bool(host.may_take_drop(id, who))) }
         "startmission" => {
             if host.lists_nobody || !host.is_a(id, "MissionDispatcher") { return .None }
             .Some(.Object(match host.dispatch_mission(id, class_arg_name(first), arg_at(args, 1).as_object()) { .Ok(m) => .Some(m), .Err(why) => { give_back(mut args, 2u64, .Str(why)); .None } }))

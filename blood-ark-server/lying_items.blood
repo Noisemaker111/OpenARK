@@ -96,18 +96,22 @@ fn lying_seconds(item: ClassSettings, as_actor: ClassSettings, scale: f32) -> f3
 fn ArkServer.lying_as(mut srv: ArkServer, kind: u16) -> (str, LyingRules) needs { std.sys.Fs } {
     let of = srv.item_class(kind)
     let package = lies_as(srv.class_book.classes[of])
+    (package, srv.lying_rules(of, package))
+}
+
+fn ArkServer.lying_rules(mut srv: ArkServer, of: u64, package: str) -> LyingRules needs { std.sys.Fs } {
     let at = srv.class_book.find(srv.dino_registry.roots, package)
     let scale = srv.rule_value("GlobalItemDecompositionTimeMultiplier")
     let s = srv.class_book.classes[at]
     let life = lying_seconds(srv.class_book.classes[of], s, scale)
-    (package, LyingRules {
+    LyingRules {
         life: if life > 0.0f32 { life } else { LIES_FOREVER },
         seen_sq: s.number("NetCullDistanceSquared"),
         reach: s.number_or("MaxPickUpDistance", DROPPED_ITEM_REACH),
         gathers: s.number("PickupAllRange"),
         stuck: s.on("bPreventPickup"),
         is_egg: s.is_a("DroppedItemEgg"),
-    })
+    }
 }
 
 /// Whether nothing of the world stands between two lying items, looking from just over the first.
