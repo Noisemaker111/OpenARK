@@ -411,6 +411,8 @@ fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option
 /// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
 /// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0)
 pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
+    // Asked about one script, what a buff it gives does by itself is another's.
+    if host.lists_nobody { return }
     let _ = host.raise(buff, "UserConstructionScript", [])
     let _ = host.raise(buff, "ReceiveBeginPlay", [])
     if host.held_flag(buff, "bIsBuffPersistent") && host.held(buff, "MyBuffPersistentData").as_object().is_none() {

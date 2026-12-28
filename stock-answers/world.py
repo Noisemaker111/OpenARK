@@ -3,7 +3,7 @@ by its own C++ constructor and given its cooked values."""
 import re
 import struct
 
-from ark_image import Ark, Unanswered
+from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
 from cooked import CONTENT, Cooked, apply, class_package, put
 from engine_calls import class_of, construct, has_interfaces, register
@@ -32,7 +32,10 @@ class World:
         a.set(shared, "UPrimalGlobals", "PrimalGameDataOverride", 0)
         engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False)
         a.set(engine, "UEngine", "GameSingleton", shared)
-        # A dedicated server shows no game.
+        # A dedicated server shows no game and plays no sound.
+        a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
+        a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
@@ -196,6 +199,18 @@ class World:
             if letter:
                 a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
         return at
+
+    def new(self, cls):
+        """An object of any class, as ARK's own code makes one."""
+        name = self.ark.class_names[cls]
+        if name[0] != "/":
+            return self.made(name, {})
+        self.cooked.read([name])
+        return self.thing(self.blueprints.native_class(self.cooked.native(name)), name)
+
+    def is_actor(self, cls):
+        name = self.ark.class_names[cls]
+        return (name if name[0] != "/" else self.blueprints.native_class(self.cooked.native(name)))[0] == "A"
 
     def made(self, kind, props):
         """An object as its constructor and then its cooked values leave it."""

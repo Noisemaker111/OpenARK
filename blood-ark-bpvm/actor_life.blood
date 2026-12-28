@@ -26,6 +26,8 @@ pub fn ArkNativeHost.ready_start(mut host: ArkNativeHost, class: str) -> bool {
 /// @runs AActor::UserConstructionScript except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool {
     if !host.is_valid_object(who) { return false }
+    // Asked about one script, what a thing it made does by itself is another's.
+    if host.lists_nobody { return true }
     if !host.begun.insert(who.id) { return true }
     let _ = host.raise(who, "UserConstructionScript", [])
     let _ = host.raise_if(who, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
