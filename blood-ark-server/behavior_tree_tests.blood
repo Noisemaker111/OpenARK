@@ -1,0 +1,113 @@
+namespace blood_ark_server
+
+/// A host that answers from tables and writes down what it is asked to do.
+struct Told {
+    keys: Map<str, u64> = Map.new<str, u64>()
+    /// What each task answers when it starts, by name; one not here keeps running.
+    ends: Map<str, u8> = Map.new<str, u8>()
+    log: Vec<str> = []
+}
+
+impl BtHost for Told {
+    fn condition(mut h: Told, tree: BehaviorTree, node: u64) -> bool { h.keys.contains(tree.nodes[node].name) }
+    fn execute(mut h: Told, tree: BehaviorTree, node: u64) -> u8 {
+        h.log.push(tree.nodes[node].name.clone())
+        h.ends.lookup(tree.nodes[node].name) ?? BT_RUNNING
+    }
+    fn tick_task(mut h: Told, tree: BehaviorTree, node: u64, dt: f32) -> u8 { BT_RUNNING }
+    fn abort_task(mut h: Told, tree: BehaviorTree, node: u64) { h.log.push("abort ${tree.nodes[node].name}") }
+    fn tell(mut h: Told, tree: BehaviorTree, node: u64, phase: u8, dt: f32) { if phase == BT_TICKS { h.log.push("tick ${tree.nodes[node].name}") } }
+    fn roll(mut h: Told) -> f32 { 0.5f32 }
+    fn key_set(mut h: Told, key: str) -> bool { h.keys.contains(key) }
+    fn key_float(mut h: Told, key: str) -> f32 { (h.keys.lookup(key) ?? 0u64).to_u32().to_f32() }
+    fn key_stamp(mut h: Told, key: str) -> u64 { h.keys.lookup(key) ?? std.u64.MAX }
+    fn take_resets(mut h: Told, tree: BehaviorTree) -> Vec<u64> { [] }
+}
+
+fn node(kind: BtKind, name: str) -> BtNode { BtNode { kind, name: name.clone(), class: "", package: "" } }
+
+fn child(at: u64, decorators: Vec<u64>) -> BtChild { BtChild { node: at, decorators: decorators.clone() } }
+
+fn steps(mut run: BtRun, tree: BehaviorTree, mut host: Told, ticks: u32, dt: f32) {
+    for _ in 0..ticks { run.tick(tree, mut host, dt) }
+}
+
+test "a sequence stops at a failure and a selector takes the first that succeeds" {
+    let root = node(.Selector, "root")
+    root.children = [child(1u64, []), child(4u64, [])]
+    let seq = node(.Sequence, "seq")
+    seq.children = [child(2u64, []), child(3u64, [])]
+    let tree = BehaviorTree { nodes: [move root, move seq, node(.Task, "a"), node(.Task, "b"), node(.Task, "c")], root: 0u64, unrun: [] }
+    let host = Told {}
+    host.ends.insert("a", BT_SUCCEEDED)
+    host.ends.insert("b", BT_FAILED)
+    host.ends.insert("c", BT_SUCCEEDED)
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 4u32, 0.1f32)
+    assert(host.log == ["a", "b", "c", "a"])
+}
+
+test "a blackboard decorator with both aborts takes over and lets go" {
+    let root = node(.Selector, "root")
+    root.children = [child(1u64, [3u64]), child(2u64, [])]
+    let has = node(.Blackboard, "has")
+    has.keys = ["Target"]
+    has.abort = BT_ABORT_SELF | BT_ABORT_LOWER
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "attack"), node(.Task, "wander"), move has], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 3u32, 0.1f32)
+    assert(host.log == ["wander"])
+    host.keys.insert("Target", 1u64)
+    steps(mut run, tree, mut host, 3u32, 0.1f32)
+    assert(host.log == ["wander", "abort wander", "attack"])
+    let _ = host.keys.remove("Target")
+    steps(mut run, tree, mut host, 2u32, 0.1f32)
+    assert(host.log == ["wander", "abort wander", "attack", "abort attack", "wander"])
+}
+
+test "a time limit fails its branch, a loop repeats and force success turns the result" {
+    let root = node(.Sequence, "root")
+    root.children = [child(1u64, [3u64, 4u64]), child(2u64, [])]
+    let limit = node(.TimeLimit, "limit")
+    limit.value = 1.0f32
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "move"), node(.Task, "next"), move limit, node(.ForceSuccess, "force")], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 14u32, 0.1f32)
+    assert(host.log == ["move", "abort move", "next"])
+
+    let looped = node(.Sequence, "root")
+    looped.children = [child(1u64, [2u64]), child(3u64, [])]
+    let three = node(.Loop, "loop")
+    three.value = 3.0f32
+    let twice = BehaviorTree { nodes: [move looped, node(.Task, "a"), move three, node(.Task, "b")], root: 0u64, unrun: [] }
+    let other = Told {}
+    other.ends.insert("a", BT_SUCCEEDED)
+    let again = BtRun.fresh()
+    steps(mut again, twice, mut other, 4u32, 0.1f32)
+    assert(other.log == ["a", "a", "a", "b"])
+}
+
+test "a wait takes its time, a cooldown keeps a child out and a service ticks at its interval" {
+    let root = node(.Selector, "root")
+    root.children = [child(1u64, [3u64]), child(2u64, [])]
+    root.services = [4u64]
+    let cool = node(.Cooldown, "cool")
+    cool.value = 10.0f32
+    let look = node(.Service, "look")
+    look.value = 1.0f32
+    let wait = node(.Wait, "wait")
+    wait.value = 0.5f32
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "once"), move wait, move cool, move look], root: 0u64, unrun: [] }
+    let host = Told {}
+    host.ends.insert("once", BT_SUCCEEDED)
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 1u32, 0.25f32)
+    // The root is over, so the next search starts again, and the cooldown sends it on to the wait.
+    steps(mut run, tree, mut host, 2u32, 0.25f32)
+    assert(host.log == ["once", "tick look"])
+    assert(run.task(tree) == .Some(2u64))
+    steps(mut run, tree, mut host, 8u32, 0.25f32)
+    assert(host.log == ["once", "tick look", "tick look", "tick look"])
+}
