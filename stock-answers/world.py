@@ -20,6 +20,7 @@ STAT_NAMES = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temp
 class World:
     def __init__(self):
         a = self.ark = Ark()
+        self.map_name = "TheIsland"
         self.cooked, self.linked = Cooked(), set()
         a.blueprint_class = self.blueprint_class
         self.blueprints = Blueprints(self)
@@ -71,7 +72,7 @@ class World:
         """`GetName(Answer)`: the map's for the world, which some items look different on; a thing's begins with its class's."""
         obj = a.arg(0)
         cls = a.class_names.get(a.u64(obj + 0x10), "") if obj != self.world else ""
-        text = "TheIsland" if obj == self.world else cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
+        text = self.map_name if obj == self.world else cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
         chars = a.alloc(2 * len(text) + 2, note="text")
         a.write(chars, text.encode("utf-16-le") + b"\0\0")
         a.write(a.arg(1), struct.pack("<Qii", chars, len(text) + 1, len(text) + 1))

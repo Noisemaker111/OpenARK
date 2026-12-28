@@ -110,11 +110,12 @@ pub fn ArkServer.load_save_structures(mut srv: ArkServer, save: ArkSave) needs {
 /// What an item builds: the built-in kind, else the one its class names, read the first time it is placed.
 /// @derived ShooterGameServer.pdb UPrimalItem_Structure::StructureToBuild
 fn ArkServer.structure_of_item(mut srv: ArkServer, item: u16) -> u16 needs { std.sys.Fs } {
-    let known = structure_kind_from_item_kind(item)
-    if known != STRUCT_NONE { return known }
     let path = srv.item_guids.class_path_of(item)
+    // A map may have a look of its own for the item, which then builds something else.
+    let built = srv.item_as_worn(item, ITEM_NONE, ITEM_NONE).structure
+    let known = structure_kind_from_item_kind(item)
+    if known != STRUCT_NONE && (built.is_empty() || built == srv.item_settings(item).text("StructureToBuild")) { return known }
     if path.is_empty() { return STRUCT_NONE }
-    let built = read_cooked_class_reference(srv.dino_registry.roots.clone(), package_of_class_path(path), "StructureToBuild")
     if built.is_empty() { return STRUCT_NONE }
     let class_name = class_name_of(built)
     let stock = structure_kind_from_class_name(class_name)
