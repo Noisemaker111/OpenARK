@@ -17,6 +17,9 @@ test "destructible meshes use the intact partitions and the cooked section slots
             if path == plant {
                 assert(mesh.vertices.len() == 268 && mesh.indices.len() == 801)
                 assert(mesh.sections.len() == 2 && mesh.sections[1].first_index == 24)
+                // As ARK's own reader has it in the player's copy: neither in a mirror nor upside down.
+                let v = mesh.vertices[0]
+                assert(v.px == -33.864426f32 && v.py == 3.3994796f32 && v.pz == 56.606297f32 && v.tangent_sign == 1.0f32)
                 for i in 0..24 { assert(mesh.indices[i] < 13) }
                 for i in 24..801 { assert(mesh.indices[i] >= 13 && mesh.indices[i] < 268) }
             } else if path == cube {

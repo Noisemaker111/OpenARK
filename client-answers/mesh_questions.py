@@ -10,6 +10,7 @@ import struct
 import zlib
 from array import array
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from ask import family
@@ -89,8 +90,9 @@ class Package:
             name, link = (self.exports[link - 1][2], self.exports[link - 1][1]) if link > 0 else self.imports[-link - 1]
         return name.lower()
 
-    def native(self, export):
-        """Where what the class itself writes begins, behind the object's tagged values: `UObject::Serialize` ends there."""
+    def native(self, export, tags=None):
+        """Where what the class itself writes begins, behind the object's tagged values: `UObject::Serialize` ends there. `tags` gets
+        where each value lies; a yes or no is the byte before that place."""
         _, _, _, flags, at, _ = export
         while True:
             name = self.name(*struct.unpack_from("<ii", self.data, at))
@@ -98,7 +100,10 @@ class Package:
             if name == "None":
                 break
             kind = self.name(*struct.unpack_from("<ii", self.data, at))
-            at += 16 + struct.unpack_from("<i", self.data, at + 8)[0] + LONGER.get(kind, 0)
+            size = struct.unpack_from("<i", self.data, at + 8)[0]
+            if tags is not None:
+                tags[name] = at + 16 + LONGER.get(kind, 0)
+            at += 16 + size + LONGER.get(kind, 0)
         if not flags & 0x10:
             at += 20 if struct.unpack_from("<I", self.data, at)[0] else 4
         return at
@@ -110,7 +115,7 @@ def prepare(a):
     a.answer("UObject::Serialize", lambda a: a.archive.begin())
     # Half a million times the same call for one number each.
     a.answer_all(r"TArrayPrivateFriend::Serialize<FFloat16,TSizedDefaultAllocator<32>_?\s?>", lambda m: halves)
-    for name in ("GIsSuperDetailMode", "GPreferMemory", "GIsServer", "GInteriorLightingMode"):
+    for name in ("GIsSuperDetailMode", "GPreferMemory", "GIsServer", "GInteriorLightingMode", "GLowMemoryMode"):
         try:
             a.set_global(name, b"\0")
         except KeyError:
@@ -212,16 +217,20 @@ def static_shape(a, mesh):
     return flat([counts[0], crc(*positions), crc(*tangents), counts[1], crc(*uvs), counts[2], crc(*colours), counts[3], crc(*corners)])
 
 
-def read_static(a, archive, construct, package, export, shape):
+def read_shape(a, archive, construct, package, export):
+    return read_static(a, archive, construct, package, export, True)
+
+
+def read_static(a, archive, construct, package, export, shape=False):
     mesh = construct(a, "UStaticMesh")
     archive.open(package, package.native(export), export[4] + export[5])
     a.call(STATIC, mesh, archive.obj)
     return static_says(a, mesh) + (static_shape(a, mesh) if shape else [])
 
 
-def listed():
+def listed(kind="StaticMesh"):
     """The meshes of the list, but not those it leaves out, which nothing in the game leads to."""
-    return sorted(m[1] for m in re.finditer(r"^mesh\t(/\S+) \(StaticMesh\b[^)]*\)\t\t", LIST.read_text(), re.M))
+    return sorted(m[1] for m in re.finditer(rf"^mesh\t(/\S+) \({kind}\b[^)]*\)\t\t", LIST.read_text(), re.M))
 
 
 def opened(place):
@@ -231,7 +240,7 @@ def opened(place):
         return Package(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
 
 
-def packed(packages, places):
+def packed(packages, places, kinds=("StaticMesh",)):
     """Of each mesh a player's copy of which is in one of these files: which file, and which of its objects."""
     wanted, found = {p.lower(): p for p in packages}, {}
     for place in places:
@@ -243,17 +252,17 @@ def packed(packages, places):
         own = re.sub("(?i)^player:shootergame/content/", "/game/", re.sub("(?i)^player:engine/content/", "/engine/", place)).rsplit(".", 1)[0].lower()
         for k, (kind, outer, *_) in enumerate(package.exports):
             top = package.top(outer) or own
-            if kind == "StaticMesh" and top in wanted:
+            if kind in kinds and top in wanted:
                 found.setdefault(wanted[top], (place, k))
     return found
 
 
-def share(asked, part):
+def share(asked, read_copy, watched, part):
     """One processor's part of what is asked: a mesh from its own file, or as `(map, object)`."""
     from ark_image import Ark, Unanswered
     a = Ark()
     archive, construct = prepare(a)
-    reached = {f: a.watch(f) for f in (STATIC, SHAPE)}
+    reached = {f: a.watch(f) for f in watched}
     out, maps = [], {}
     for package, place in asked[part::WORKERS]:
         mark = a.mark()
@@ -266,21 +275,21 @@ def share(asked, part):
             else:
                 read = Package(file_of(package).read_bytes())
                 export = next(e for e in read.exports if e[0] == "StaticMesh")
-            out.append((package, place, read_static(a, archive, construct, read, export, bool(place)), ""))
+            out.append((package, place, (read_copy if place else read_static)(a, archive, construct, read, export), ""))
         except Unanswered as e:
             out.append((package, place, [], str(e).split(" < ")[0]))
         a.release(mark)
     return out, {f: sorted(r[0]) for f, r in reached.items()}
 
 
-def ask_all(sheet, asked):
+def ask_all(sheet, asked, shape=SHAPE, read_copy=read_shape, watched=(STATIC, SHAPE)):
     with ProcessPoolExecutor(WORKERS, multiprocessing.get_context("fork")) as pool:
-        for out, reached in pool.map(share, [asked] * WORKERS, range(WORKERS)):
+        for out, reached in pool.map(partial(share, asked, read_copy, watched), range(WORKERS)):
             for f, places in reached.items():
                 if f in sheet.heads:
                     sheet.heads[f][2][0].update(places)
             for package, place, numbers, why in out:
-                name, subject = (SHAPE, f"{package}@{place[0]}#{place[1]}") if place else (STATIC, package)
+                name, subject = (shape, f"{package}@{place[0]}#{place[1]}") if place else (STATIC, package)
                 if why:
                     sheet.missed.append(f"%! {subject}\t{why}")
                 else:

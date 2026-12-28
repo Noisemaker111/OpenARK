@@ -54,7 +54,7 @@ fn MeshCopies.keep(c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fails { std.
 }
 
 /// A sum over many bytes in two halves, which a float holds whole.
-priv fn mesh_sum(mut out: Vec<f32>, b: std.bytes.Bytes) {
+fn mesh_sum(mut out: Vec<f32>, b: std.bytes.Bytes) {
     let total = std.hash.crc32(b.view_of())
     out.push((total >> 16u32).to_f32())
     out.push((total & 0xffffu32).to_f32())
@@ -63,7 +63,7 @@ priv fn mesh_sum(mut out: Vec<f32>, b: std.bytes.Bytes) {
 priv fn mesh_flag(x: bool) -> f32 { if x { 1.0f32 } else { 0.0f32 } }
 
 /// The byte a unit number was unpacked from.
-priv fn mesh_byte(x: f32, from: f32, by: f32) -> u8 { ((x + from) * by + 0.5f32).to_u8() }
+fn mesh_byte(x: f32, from: f32, by: f32) -> u8 { ((x + from) * by + 0.5f32).to_u8() }
 
 /// What a mesh says besides its shape, in the order ARK is asked.
 priv fn static_mesh_says(m: DecodedStaticMesh, data: [u8]) -> Vec<f32> {
@@ -193,6 +193,11 @@ priv fn packed_mesh_says(map: str, at: u64) -> Vec<f32> needs { std.sys.Fs } fai
     let ex = pkg.exports[at]
     let read = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch { std.sys.IoError { .. } => [] }
     std.sys.Fs.close_quiet(move fd)
+    if pkg.class_of(ex) != "StaticMesh" {
+        // The object alone was read, so it begins at nothing.
+        let own = ExportItem { class_index: ex.class_index, super_index: ex.super_index, outer: ex.outer, object_name: ex.object_name.clone(), object_flags: ex.object_flags, serial_size: read.len(), serial_offset: 0u64 }
+        return read_skel_file(pkg, own, read.view_of())?.says(read.view_of(), read.len())?
+    }
     let m = decode_static_mesh_export_slice(pkg, ex, read.view_of())?
     let out = static_mesh_says(m, read.view_of())
     static_mesh_shape(m, read.view_of(), mut out)
@@ -218,6 +223,6 @@ fn MeshCopies.answer(mut c: MeshCopies, function: str, about: str) -> Option<Vec
         let home = std.sys.Env.var("HOME") ?? ""
         return if std.sys.Fs.exists("$home/$MESH_FILES")? { .Some(mesh_like_ark(home, about)?) } else { .None }
     }
-    if function == "FStaticMeshLODResources::Serialize" { return c.like_ark(about)? }
+    if function == "FStaticMeshLODResources::Serialize" || function == "USkeletalMesh::Serialize" { return c.like_ark(about)? }
     .None
 }
