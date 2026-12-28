@@ -18,7 +18,7 @@ priv struct DropContent {
 priv struct DropNode {
     priv name: str
     priv class_name: str
-    priv props: Vec<blood_ark_core.DumpProp>
+    priv props: Vec<DropProp>
     priv parent: str
     priv socket: str
 }
@@ -120,7 +120,7 @@ priv fn drop_content(content_root: str) -> DropContent needs { std.sys.Fs } {
             let dir = entries[i].name.clone()
             let raw: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("$mods_dir/$dir/mod.info")?) } catch { std.sys.IoError { .. } => .None }
             let .Some(bytes) = raw else { continue }
-            let folder = try { blood_ark_core.parse_mod_info(bytes.view_of())?.folder_name.clone() } catch { blood_ark_core.UassetError { .. } => "" }
+            let folder = drop_mod_folder(bytes.view_of())
             if !folder.is_empty() { mods.insert(folder.lower(), dir) }
         }
     }
@@ -165,27 +165,27 @@ priv fn drop_read(c: DropContent, pkg: str) -> Result<Vec<u8>, str> needs { std.
     try { .Ok(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .Err("cannot read $path") }
 }
 
-priv fn drop_dump(c: DropContent, pkg: str) -> Result<blood_ark_core.AssetDump, str> needs { std.sys.Fs } {
+priv fn drop_dump(c: DropContent, pkg: str) -> Result<DropDump, str> needs { std.sys.Fs } {
     match drop_read(c, pkg) {
         .Err(e) => .Err(e.clone())
-        .Ok(raw) => try { .Ok(blood_ark_core.dump_asset(raw.view_of())?) } catch {
-            blood_ark_core.UassetError { detail } => .Err("$pkg is not a cooked package: $detail")
+        .Ok(raw) => try { .Ok(drop_dump_package(raw.view_of())?) } catch {
+            Ue4Error { detail } => .Err("$pkg is not a cooked package: $detail")
         }
     }
 }
 
 // ---- Cooked values ----------------------------------------------------------
 
-priv fn drop_prop(props: Vec<blood_ark_core.DumpProp>, name: str) -> Option<blood_ark_core.DumpValue> {
+priv fn drop_prop(props: Vec<DropProp>, name: str) -> Option<DropValue> {
     for i in 0..props.len() {
         if props[i].name == name { return .Some(props[i].value.clone()) }
     }
     .None
 }
 
-priv fn drop_field(v: blood_ark_core.DumpValue, name: str) -> Option<blood_ark_core.DumpValue> {
+priv fn drop_field(v: DropValue, name: str) -> Option<DropValue> {
     match v {
-        .Struct { fields, .. } => {
+        .Struct { fields } => {
             for i in 0..fields.len() {
                 if fields[i].name == name { return .Some(fields[i].value.clone()) }
             }
@@ -195,7 +195,7 @@ priv fn drop_field(v: blood_ark_core.DumpValue, name: str) -> Option<blood_ark_c
     }
 }
 
-priv fn drop_text(v: Option<blood_ark_core.DumpValue>) -> str {
+priv fn drop_text(v: Option<DropValue>) -> str {
     let .Some(x) = v else { return "" }
     match x {
         .Text { v: s } => s.clone()
@@ -204,7 +204,7 @@ priv fn drop_text(v: Option<blood_ark_core.DumpValue>) -> str {
     }
 }
 
-priv fn drop_ref(v: Option<blood_ark_core.DumpValue>) -> str {
+priv fn drop_ref(v: Option<DropValue>) -> str {
     let .Some(x) = v else { return "" }
     match x {
         .Ref { v: s } => s.clone()
@@ -212,14 +212,14 @@ priv fn drop_ref(v: Option<blood_ark_core.DumpValue>) -> str {
     }
 }
 
-priv fn drop_num(v: Option<blood_ark_core.DumpValue>, fallback: f32) -> f32 {
+priv fn drop_num(v: Option<DropValue>, fallback: f32) -> f32 {
     let s = drop_text(v)
     if s.is_empty() { return fallback }
     try { std.num.parse_f64(s)?.to_f32() } catch { std.Malformed { .. } => fallback }
 }
 
-priv fn drop_items(v: Option<blood_ark_core.DumpValue>) -> Vec<blood_ark_core.DumpValue> {
-    let out = Vec.new<blood_ark_core.DumpValue>()
+priv fn drop_items(v: Option<DropValue>) -> Vec<DropValue> {
+    let out = Vec.new<DropValue>()
     let .Some(x) = v else { return out }
     match x {
         .Array { items } => {
@@ -250,22 +250,21 @@ priv fn drop_ref_name(r: str) -> str {
 // ---- Blueprint components ---------------------------------------------------
 
 /// The Blueprint and its Blueprint parents, nearest first.
-priv fn drop_chain(c: DropContent, pkg: str) -> Result<Vec<blood_ark_core.AssetDump>, str> needs { std.sys.Fs } {
-    let chain = Vec.new<blood_ark_core.AssetDump>()
+priv fn drop_chain(c: DropContent, pkg: str) -> Result<Vec<DropDump>, str> needs { std.sys.Fs } {
+    let chain = Vec.new<DropDump>()
     let next = pkg.clone()
     for _ in 0..24 {
         match drop_dump(c, next) {
             .Err(e) => return .Err(if chain.is_empty() { e.clone() } else { "parent blueprint of $pkg: $e" })
             .Ok(d) => chain.push(d.clone())
         }
-        let parent = chain[chain.len() - 1u64].parent_package()
-        let .Some(p) = parent else { return .Ok(chain) }
-        next = p.clone()
+        next = drop_parent_package(chain[chain.len() - 1u64])
+        if next.is_empty() { return .Ok(chain) }
     }
     .Err("blueprint parents of $pkg do not end")
 }
 
-priv fn drop_class_value(chain: Vec<blood_ark_core.AssetDump>, name: str) -> Option<blood_ark_core.DumpValue> {
+priv fn drop_class_value(chain: Vec<DropDump>, name: str) -> Option<DropValue> {
     for level in 0..chain.len() {
         for i in 0..chain[level].exports.len() {
             if !chain[level].exports[i].is_default { continue }
@@ -275,7 +274,7 @@ priv fn drop_class_value(chain: Vec<blood_ark_core.AssetDump>, name: str) -> Opt
     .None
 }
 
-priv fn drop_export_named(d: blood_ark_core.AssetDump, name: str) -> Option<u64> {
+priv fn drop_export_named(d: DropDump, name: str) -> Option<u64> {
     for i in 0..d.exports.len() {
         if d.exports[i].name == name { return .Some(i) }
     }
@@ -283,7 +282,7 @@ priv fn drop_export_named(d: blood_ark_core.AssetDump, name: str) -> Option<u64>
 }
 
 /// Native default subobjects (child values win) followed by construction-script components.
-priv fn drop_nodes(chain: Vec<blood_ark_core.AssetDump>) -> Vec<DropNode> {
+priv fn drop_nodes(chain: Vec<DropDump>) -> Vec<DropNode> {
     let nodes = Vec.new<DropNode>()
     let index = Map.new<str, u64>()
     for level in 0..chain.len() {
@@ -346,12 +345,12 @@ priv fn drop_nodes(chain: Vec<blood_ark_core.AssetDump>) -> Vec<DropNode> {
     nodes
 }
 
-priv fn drop_vec3(props: Vec<blood_ark_core.DumpProp>, name: str, x: str, y: str, z: str, fallback: f32) -> (f32, f32, f32) {
+priv fn drop_vec3(props: Vec<DropProp>, name: str, x: str, y: str, z: str, fallback: f32) -> (f32, f32, f32) {
     let .Some(v) = drop_prop(props, name) else { return (fallback, fallback, fallback) }
     (drop_num(drop_field(v, x), fallback), drop_num(drop_field(v, y), fallback), drop_num(drop_field(v, z), fallback))
 }
 
-priv fn drop_local(props: Vec<blood_ark_core.DumpProp>) -> UeAffineTransform {
+priv fn drop_local(props: Vec<DropProp>) -> UeAffineTransform {
     let (tx, ty, tz) = drop_vec3(props, "RelativeLocation", "X", "Y", "Z", 0.0f32)
     let (pitch, yaw, roll) = drop_vec3(props, "RelativeRotation", "Pitch", "Yaw", "Roll", 0.0f32)
     let (sx, sy, sz) = drop_vec3(props, "RelativeScale3D", "X", "Y", "Z", 1.0f32)
@@ -368,14 +367,14 @@ priv fn drop_compose(child: UeAffineTransform, parent: UeAffineTransform) -> UeA
 }
 
 /// `FQuatRotationTranslationMatrix` with the bone's scale.
-priv fn drop_quat_affine(pos: Vec<f32>, q: Vec<f32>, scale: Vec<f32>) -> UeAffineTransform {
-    let x = q[0]; let y = q[1]; let z = q[2]; let w = q[3]
-    let sx = scale[0]; let sy = scale[1]; let sz = scale[2]
+priv fn drop_bone_affine(t: SkelTransform) -> UeAffineTransform {
+    let x = t.rot_x; let y = t.rot_y; let z = t.rot_z; let w = t.rot_w
+    let sx = t.scale_x; let sy = t.scale_y; let sz = t.scale_z
     UeAffineTransform {
         xx: (1.0f32 - 2.0f32 * (y * y + z * z)) * sx, xy: 2.0f32 * (x * y + w * z) * sx, xz: 2.0f32 * (x * z - w * y) * sx,
         yx: 2.0f32 * (x * y - w * z) * sy, yy: (1.0f32 - 2.0f32 * (x * x + z * z)) * sy, yz: 2.0f32 * (y * z + w * x) * sy,
         zx: 2.0f32 * (x * z + w * y) * sz, zy: 2.0f32 * (y * z - w * x) * sz, zz: (1.0f32 - 2.0f32 * (x * x + y * y)) * sz,
-        tx: pos[0], ty: pos[1], tz: pos[2],
+        tx: t.pos_x, ty: t.pos_y, tz: t.pos_z,
     }
 }
 
@@ -383,7 +382,7 @@ priv fn drop_quat_affine(pos: Vec<f32>, q: Vec<f32>, scale: Vec<f32>) -> UeAffin
 priv fn drop_socket(c: DropContent, parent: DropNode, socket: str) -> Option<UeAffineTransform> needs { std.sys.Fs } {
     let mesh = drop_ref_package(drop_node_mesh(parent))
     if mesh.is_empty() { return .None }
-    let dumps = Vec.new<blood_ark_core.AssetDump>()
+    let dumps = Vec.new<DropDump>()
     if drop_dump(c, mesh) is .Ok(d) { dumps.push(d.clone()) }
     if dumps.is_empty() { return .None }
     for i in 0..dumps[0].exports.len() {
@@ -406,20 +405,21 @@ priv fn drop_socket(c: DropContent, parent: DropNode, socket: str) -> Option<UeA
             has_socket = true
         }
     }
-    for i in 0..dumps[0].exports.len() {
-        let bones = dumps[0].exports[i].bones.clone()
-        for b in 0..bones.len() {
-            if bones[b].name != bone { continue }
-            let tf = local
-            let cur = b.to_i64()
-            for _ in 0..256 {
-                if cur < 0i64 || cur.to_u64() >= bones.len() { break }
-                let k = cur.to_u64()
-                tf = drop_compose(tf, drop_quat_affine(bones[k].pos, bones[k].quat, bones[k].scale))
-                cur = bones[k].parent
-            }
-            return .Some(tf)
+    let bones = Vec.new<SkelBone>()
+    if drop_read(c, mesh) is .Ok(raw) {
+        if (try decode_skeletal_mesh(raw.view_of())) is .Ok(sk) { bones = sk.bones.clone() }
+    }
+    for b in 0..bones.len() {
+        if bones[b].name != bone { continue }
+        let tf = local
+        let cur = b
+        for _ in 0..256 {
+            tf = drop_compose(tf, drop_bone_affine(bones[cur].local))
+            let .Some(up) = bones[cur].parent else { break }
+            if up >= bones.len() { break }
+            cur = up
         }
+        return .Some(tf)
     }
     if has_socket { .Some(local) } else { .None }
 }
@@ -486,10 +486,23 @@ priv fn drop_collect(
     // A weapon's first-person rig is only ever seen by its owner.
     let first_person = drop_ref_name(drop_ref(drop_class_value(chain, "Mesh1P")))
     let before = out.len()
+    let hidden = 0u64
+    let names = Set.new<str>()
+    for i in 0..nodes.len() { let _ = names.insert(nodes[i].name.clone()) }
     for i in 0..nodes.len() {
         if !first_person.is_empty() && nodes[i].name == first_person { continue }
-        if drop_text(drop_prop(nodes[i].props, "bVisible")) == "false"
-            || drop_text(drop_prop(nodes[i].props, "bHiddenInGame")) == "true" {
+        if drop_text(drop_prop(nodes[i].props, "bOnlyOwnerSee")) == "true" { continue }
+        // `X1P` beside an `X3P` is the owner's view of the same thing (C++ attaches it, so no flag is cooked).
+        let name = nodes[i].name.clone()
+        if name.ends_with("1P") {
+            let twin = name[0u64..(name.len() - 2u64)].clone()
+            twin.push("3P")
+            if names.contains(twin) { continue }
+        }
+        let invisible = drop_text(drop_prop(nodes[i].props, "bVisible")) == "false"
+            || drop_text(drop_prop(nodes[i].props, "bHiddenInGame")) == "true"
+        if invisible {
+            if !drop_node_mesh(nodes[i]).is_empty() { hidden += 1u64 }
             continue
         }
         let child = drop_ref_package(drop_ref(drop_prop(nodes[i].props, "ChildActorClass")))
@@ -538,6 +551,9 @@ priv fn drop_collect(
         out.push(DropPlacement { component: key.clone(), mesh, tf, overrides })
         return .Ok(())
     }
+    if hidden > 0u64 {
+        return .Err("$pkg hides all $hidden of its meshes until its Blueprint script shows one, which this preview does not run")
+    }
     .Ok(())
 }
 
@@ -560,12 +576,12 @@ priv fn drop_texture_kind(c: DropContent, pkg: str) -> u8 needs { std.sys.Fs } {
     }
 }
 
-priv fn drop_expression_refs(v: blood_ark_core.DumpValue, mut out: Vec<str>) {
+priv fn drop_expression_refs(v: DropValue, mut out: Vec<str>) {
     match v {
         .Ref { v: s } => {
             if s.contains("(MaterialExpression") { out.push(drop_ref_name(s)) }
         }
-        .Struct { fields, .. } => {
+        .Struct { fields } => {
             for i in 0..fields.len() { drop_expression_refs(fields[i].value, mut out) }
         }
         .Array { items } => {
@@ -576,7 +592,7 @@ priv fn drop_expression_refs(v: blood_ark_core.DumpValue, mut out: Vec<str>) {
 }
 
 /// `(parameter name, texture package)` of every sample feeding the material input `input`, nearest first.
-priv fn drop_graph_textures(d: blood_ark_core.AssetDump, mat: u64, input: str) -> Vec<(str, str)> {
+priv fn drop_graph_textures(d: DropDump, mat: u64, input: str) -> Vec<(str, str)> {
     let whole = drop_text(drop_prop(d.exports[mat].props, "bUseMaterialAttributes")) == "true"
     let queue = Vec.new<str>()
     if drop_prop(d.exports[mat].props, if whole { "MaterialAttributes" } else { input }) is .Some(v) {
@@ -752,18 +768,18 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
         .Ok(v) => v.clone()
         .Err(e) => return .Err(e.clone())
     }
-    let pkg = match try parse_package(raw.view_of()) {
+    let pkg = match (try parse_package(raw.view_of())) {
         .Ok(v) => v.clone()
         .Err(e) => return .Err("${p.mesh}: ${e.detail}")
     }
     let slots = Vec.new<str>()
     let lod = if pkg.find_export_of_class("StaticMesh").is_some() {
-        let sm = match try decode_static_mesh(raw.view_of()) {
+        let sm = match (try decode_static_mesh(raw.view_of())) {
             .Ok(v) => v.clone()
             .Err(e) => return .Err("static mesh ${p.mesh}: ${e.detail}")
         }
         if sm.lods.is_empty() { return .Err("static mesh ${p.mesh} has no LOD") }
-        let d = match try { blood_ark_core.dump_asset(raw.view_of())? } {
+        let d = match (try drop_dump_package(raw.view_of())) {
             .Ok(v) => v.clone()
             .Err(e) => return .Err("static mesh ${p.mesh}: ${e.detail}")
         }
@@ -774,7 +790,7 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
         }
         sm.lods[0].clone()
     } else if pkg.find_export_of_class("SkeletalMesh").is_some() {
-        let sk = match try decode_skeletal_mesh(raw.view_of()) {
+        let sk = match (try decode_skeletal_mesh(raw.view_of())) {
             .Ok(v) => v.clone()
             .Err(e) => return .Err("skeletal mesh ${p.mesh}: ${e.detail}")
         }
@@ -829,7 +845,7 @@ priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str>
     let label = ""
     if is_blueprint {
         let names = pkg.split("/")
-        label = "Blueprint:${names[names.len() - 1u64]}"
+        label = "Blueprint:${names[names.len() - 1u64].replace(".uasset", "")}"
         if drop_collect(c, pkg, identity, 0u32, mut placements, mut warnings) is .Err(e) { return .Err(e.clone()) }
         if placements.is_empty() { return .Err("$asset has no visible mesh to draw") }
     } else if !kind.is_empty() {
@@ -920,7 +936,7 @@ priv fn drop_upload_texture(
         .Ok(v) => v.clone()
         .Err(e) => return .Err(e.clone())
     }
-    let tex = match try decode_texture2d_raw(raw.view_of(), max_tex) {
+    let tex = match (try decode_texture2d_raw(raw.view_of(), max_tex)) {
         .Ok(v) => v.clone()
         .Err(e) => return .Err("texture $pkg: ${e.detail}")
     }

@@ -82,7 +82,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         drop_diff: "",
         drop_norm: "",
         drop_dist_m: 6.0f32,
-        drop_scale: 0.01f32,
+        drop_scale: 1.0f32,
         drop_yaw_deg: 0.0f32,
         connect_str: "",
         place_campfire: false,
@@ -154,7 +154,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if a == "--drop-dist" && i + 1u64 < args.len() {
             cfg.drop_dist_m = parse_f32_or(args[i + 1u64], 6.0f32); i += 2u64
         } else if a == "--drop-scale" && i + 1u64 < args.len() {
-            cfg.drop_scale = parse_f32_or(args[i + 1u64], 0.01f32); i += 2u64
+            cfg.drop_scale = parse_f32_or(args[i + 1u64], 1.0f32); i += 2u64
         } else if a == "--drop-yaw" && i + 1u64 < args.len() {
             cfg.drop_yaw_deg = parse_f32_or(args[i + 1u64], 0.0f32); i += 2u64
         } else if a == "--connect" && i + 1u64 < args.len() {
@@ -309,13 +309,15 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
         let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
         // `--drop-dist` is the clear ground between the camera and the model, however large it is.
-        let dist = cfg.drop_dist_m + drop_radius(model) * cfg.drop_scale
+        // Cooked sizes are Unreal units; `--drop-scale` only multiplies them.
+        let scale = slice.world_scale * cfg.drop_scale
+        let dist = cfg.drop_dist_m + drop_radius(model) * scale
         let px = cam.position.x + dx * dist
         let pz = cam.position.z + dz * dist
         let py = slice.sample_y_m(px, pz)
         let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
         if upload_drop_model(
-            model, dirs.content_root, px, py, pz, cfg.drop_scale, yaw_rad, cfg.max_tex,
+            model, dirs.content_root, px, py, pz, scale, yaw_rad, cfg.max_tex,
             drop_object_path(cfg.drop_diff), drop_object_path(cfg.drop_norm), mut slot,
         ) is .Err(e) {
             write_line("error: --drop-asset ${cfg.drop_asset}: $e")

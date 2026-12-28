@@ -1,25 +1,22 @@
 namespace blood_ark_client
 
-fn drop_t_prop(name: str, value: blood_ark_core.DumpValue) -> blood_ark_core.DumpProp {
-    blood_ark_core.DumpProp { name: name.clone(), array_index: 0i32, ty: "", value }
+fn drop_t_prop(name: str, value: DropValue) -> DropProp {
+    DropProp { name: name.clone(), value: value.clone() }
 }
 
-fn drop_t_ref(r: str) -> blood_ark_core.DumpValue {
-    blood_ark_core.DumpValue.Ref { v: r.clone() }
+fn drop_t_ref(r: str) -> DropValue {
+    DropValue.Ref { v: r.clone() }
 }
 
-fn drop_t_export(name: str, class_name: str, outer: str, props: Vec<blood_ark_core.DumpProp>) -> blood_ark_core.DumpExport {
-    blood_ark_core.DumpExport {
-        index: 1u64, name: name.clone(), class_name: class_name.clone(), super_name: "", outer: outer.clone(),
-        is_default: false, props: props.clone(), bones: [], native_bytes: 0u64, dxbc_count: 0u64, dxbc_bytes: 0u64,
-        error: "", from: "",
+fn drop_t_export(name: str, class_name: str, outer: str, props: Vec<DropProp>) -> DropExport {
+    DropExport {
+        name: name.clone(), class_name: class_name.clone(), outer: outer.clone(), is_default: false,
+        props: props.clone(), super_package: "",
     }
 }
 
-fn drop_t_dump(exports: Vec<blood_ark_core.DumpExport>) -> blood_ark_core.AssetDump {
-    blood_ark_core.AssetDump {
-        ue4: 405i32, licensee: 10i32, bytes: 0u64, parent_class: "", exports: exports.clone(), refs: [], colors: [],
-    }
+fn drop_t_dump(exports: Vec<DropExport>) -> DropDump {
+    DropDump { exports: exports.clone() }
 }
 
 test "drop asset paths accept game, class-reference, mod and Windows forms" {
@@ -92,12 +89,17 @@ test "real cooked mesh, blueprint, mod structure and mod item resolve their own 
             for asset in [
                 "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP",
                 "/Game/PrimalEarth/Dinos/Dodo/Dodo.Dodo",
-                "/Game/PrimalEarth/Structures/Campfire",
+                "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP",
+                "/Game/Mods/WirelessPowerGenerator/WirelessGenerator/BP_WirelessPowerGenerator",
+                "/Game/Mods/Shiny/Items/AdminGun/PrimalItemShinyColorGun",
                 "/Game/Mods/StructuresPlusMod/Misc/AutoTurret/PrimalItemStructure_AutoTurret",
                 "Content/Mods/2016338122/Items/ShinyProd/PrimalItem_WeaponShinyProd.uasset",
             ] {
                 match load_drop_model(root, asset) {
-                    .Err(e) => assert false, "$asset: $e"
+                    .Err(e) => {
+                        dbg("$asset: $e")
+                        assert false
+                    }
                     .Ok(m) => {
                         for p in 0..m.parts.len() {
                             for s in 0..m.parts[p].materials.len() {
@@ -110,13 +112,18 @@ test "real cooked mesh, blueprint, mod structure and mod item resolve their own 
                 }
             }
             match load_drop_model(root, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP") {
-                .Err(e) => assert false, "$e"
+                .Err(e) => {
+                    dbg("$e")
+                    assert false
+                }
                 .Ok(m) => {
                     assert m.parts.len() == 1u64 && m.parts[0].materials.len() == 2u64
-                    assert m.parts[0].materials[0].diffuse.lower().ends_with("dodo_colorize_d")
-                    assert m.parts[0].materials[1].diffuse.lower().ends_with("dodo_feather_atlas_d")
+                    // Material 0 is the feathers (the smaller section), material 1 the body.
+                    assert m.parts[0].materials[0].diffuse.lower().ends_with("dodo_feather_atlas_d")
+                    assert m.parts[0].materials[1].diffuse.lower().ends_with("dodo_colorize_d")
                 }
             }
+            assert load_drop_model(root, "/Game/Mods/StructuresPlusMod/Structures/Walls/Adobe/BP_Wall_Adobe") is .Err(_)
             assert load_drop_model(root, "/Game/PrimalEarth/Dinos/Dodo/Dodo_N") is .Err(_)
             assert load_drop_model(root, "/Game/No/Such/Asset") is .Err(_)
         }
