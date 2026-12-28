@@ -1,14 +1,26 @@
 name: scripts
-# Runs every script of ARK's list in ARK's own interpreter and in ours (tools/script-answers.sh, docs/script-answers.md), in
-# twenty parts beside each other, and keeps what came of each on the branch `script-verdicts`, which the whole list reads
-# (server-list.yml). ARK's files come from its free server on Steam each time; only the verdicts leave a runner.
+# Runs every script of ARK's server and client lists in ARK's own interpreter and in ours (tools/script-answers.sh,
+# docs/script-answers.md), caching ARK's half in sixteen shelves keyed by file hashes so ARK's emulator is asked again
+# only for new, changed, or non-exact scripts. Our half runs over what changed since the last run, and over all of it
+# once a night. Verdicts go to `script-verdicts` (`verdicts.tsv` and `client-verdicts.tsv`), which `server-list.yml` reads.
 on:
   workflow_dispatch: # queue.yml starts it at most every forty minutes, when a merge touched either interpreter or what is asked
+    inputs:
+      all:
+        description: run our interpreter over every script (not only what changed)
+        type: boolean
+        default: false
+      reask:
+        description: re-ask ARK's own interpreter for every script
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 5 * * *" # once a night: run our interpreter over every script
   push:
     branches: ["scripts/**"] # tries a change of the comparer out before it merges; publishes nothing
 permissions:
   contents: write
-  actions: write # has the list marked anew
+  actions: write # has the lists marked anew
 # Main's run is one at a time. A branch waits in a line of its own: a line keeps only the newest who waits, so a push to a
 # branch would throw out main's run, and nothing would be published.
 concurrency:
@@ -16,7 +28,57 @@ concurrency:
   cancel-in-progress: false
 env:
   CACHE: /home/runner/stock-answers
+  KEPT: /home/runner/kept-answers
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+      since: ${{ steps.plan.outputs.since }}
+      all: ${{ steps.plan.outputs.all }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.KEPT }}
+          key: script-answers-${{ github.sha }}
+          restore-keys: script-answers-
+      - id: plan
+        run: |
+          mkdir -p "$KEPT"
+          since=""
+          if git fetch -q origin script-verdicts; then
+            git show FETCH_HEAD:verdicts.tsv >"$KEPT/last.tsv" || : >"$KEPT/last.tsv"
+            if git cat-file -e FETCH_HEAD:client-verdicts.tsv 2>/dev/null; then
+              git show FETCH_HEAD:client-verdicts.tsv >"$KEPT/client-last.tsv"
+            else
+              : >"$KEPT/client-last.tsv"
+            fi
+            since=$(git show FETCH_HEAD:score.json 2>/dev/null | jq -r '.commit // ""' || true)
+          else
+            : >"$KEPT/last.tsv"
+            : >"$KEPT/client-last.tsv"
+          fi
+          export STOCK_ANSWERS_CACHE=$CACHE
+          bash tools/script-answers.sh --plan "$KEPT" ${{ inputs.reask && 'all' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
+          all=""
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.all }}" = true ]; then all=all; fi
+          echo "parts=$(cat "$KEPT/parts")" >>"$GITHUB_OUTPUT"
+          echo "since=$since" >>"$GITHUB_OUTPUT"
+          echo "all=$all" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: |
+            ${{ env.KEPT }}/ask.tsv
+            ${{ env.KEPT }}/list.tsv
+            ${{ env.KEPT }}/client-list.tsv
+            ${{ env.KEPT }}/manifest.txt
+            ${{ env.KEPT }}/mods.txt
+            ${{ env.KEPT }}/last.tsv
+            ${{ env.KEPT }}/client-last.tsv
+          retention-days: 1
   programs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -40,14 +102,15 @@ jobs:
           path: programs
           retention-days: 1
   ask:
-    needs: programs
+    needs: [plan, programs]
+    if: ${{ needs.plan.outputs.parts != '[]' }}
     strategy:
       fail-fast: false
       max-parallel: ${{ github.ref_name == 'main' && 5 || 2 }} # of the 20 free machines every repo shares
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20 # a part takes 4 to 7; one that is cut off costs the whole run
+    timeout-minutes: 20 # a part takes 4 to 7; one that is cut off costs only its own part
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods
@@ -55,52 +118,83 @@ jobs:
         with:
           name: programs
           path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
       - run: |
-          set -o pipefail # what fails before `tee` fails here too, so a part that lost scripts is no part
+          set -o pipefail
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
-          bash tools/script-answers.sh --share ${{ matrix.part }} 20 | tee "$RUNNER_TEMP/said.txt"
-          { echo '```'; head -40 "$RUNNER_TEMP/said.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
-          cp stock-answers/script-verdicts.tsv "part-${{ matrix.part }}.tsv"
+          bash tools/script-answers.sh --part ${{ matrix.part }} "$RUNNER_TEMP/plan"
       - uses: actions/upload-artifact@v4
         with:
           name: part-${{ matrix.part }}
-          path: part-${{ matrix.part }}.tsv
-          retention-days: 7
+          path: ${{ runner.temp }}/plan/part-${{ matrix.part }}-*.gz
+          retention-days: 1
   # One script that never ends stops its part at the time limit; the other parts are still worth all they found.
   keep:
-    needs: ask
-    if: ${{ !cancelled() && needs.ask.result != 'skipped' }}
+    needs: [plan, programs, ask]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.programs.result == 'success' && needs.ask.result != 'cancelled' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # `git diff <since> HEAD` decides which classes our interpreter must run on
+      - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods when needed
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.KEPT }}
+          key: script-answers-${{ github.sha }}
+          restore-keys: script-answers-
       - uses: actions/download-artifact@v4
         with:
-          path: parts
+          name: programs
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ env.KEPT }}
+      - if: needs.plan.outputs.parts != '[]'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: ${{ env.KEPT }}
           merge-multiple: true
       - run: |
-          chmod +x parts/bpvm
-          cat parts/part-*.tsv | sort >"$RUNNER_TEMP/verdicts.tsv"
-          # Scripts of a part that did not end keep what the last run found, and the line below says how many those are.
-          git fetch -q origin script-verdicts && git show FETCH_HEAD:verdicts.tsv >"$RUNNER_TEMP/last.tsv" || : >"$RUNNER_TEMP/last.tsv"
-          kept=0
-          if [ "$(ls parts/part-*.tsv | wc -l)" -lt 20 ]; then
-            awk -F'\t' 'NR == FNR { has[$1 FS $2]; next } !(($1 FS $2) in has)' "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/last.tsv" >"$RUNNER_TEMP/kept.tsv"
-            kept=$(wc -l <"$RUNNER_TEMP/kept.tsv")
-            sort -o "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/kept.tsv"
-          fi
-          parts/bpvm script-verdicts "$RUNNER_TEMP/verdicts.tsv" >"$RUNNER_TEMP/sum.txt"
-          [ $kept = 0 ] || sed -i "1s/\$/, $kept of them as the last run found them: their part did not end/" "$RUNNER_TEMP/sum.txt"
+          chmod +x programs/*
+          export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
+          bash tools/script-answers.sh --kept "$KEPT" "${{ needs.plan.outputs.since }}" "${{ needs.plan.outputs.all }}"
+          programs/bpvm script-verdicts stock-answers/script-verdicts.tsv >"$RUNNER_TEMP/sum.txt"
           { echo '```'; cat "$RUNNER_TEMP/sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           head -1 "$RUNNER_TEMP/sum.txt"
-          [ "$GITHUB_REF" = refs/heads/main ] || exit 0
+          if [ -s client-answers/script-verdicts.tsv ]; then
+            programs/bpvm script-verdicts client-answers/script-verdicts.tsv >"$RUNNER_TEMP/client-sum.txt"
+            { echo '### Client-only scripts'; echo '```'; head -30 "$RUNNER_TEMP/client-sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+            head -1 "$RUNNER_TEMP/client-sum.txt"
+          fi
+      - if: github.ref == 'refs/heads/main' && needs.plan.outputs.parts != '[]'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ env.KEPT }}/*.xz
+            ${{ env.KEPT }}/index.tsv
+          key: script-answers-${{ github.run_id }}
+      - if: github.ref == 'refs/heads/main'
+        run: |
           commit=$(git rev-parse HEAD)
+          cp stock-answers/script-verdicts.tsv "$RUNNER_TEMP/verdicts.tsv"
           jq -n --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" --arg said "$(head -1 "$RUNNER_TEMP/sum.txt")" '{commit: $commit, at: $at, said: $said}' >"$RUNNER_TEMP/score.json"
-          tree=$(for name in score.json sum.txt verdicts.tsv; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "$RUNNER_TEMP/$name")" "$name"; done | git mktree)
+          files=(score.json sum.txt verdicts.tsv)
+          if [ -s client-answers/script-verdicts.tsv ]; then
+            cp client-answers/script-verdicts.tsv "$RUNNER_TEMP/client-verdicts.tsv"
+            files+=(client-verdicts.tsv client-sum.txt)
+          fi
+          tree=$(for name in "${files[@]}"; do printf '100644 blob %s\t%s\n' "$(git hash-object -w "$RUNNER_TEMP/$name")" "$name"; done | git mktree)
           git fetch -q origin script-verdicts && parent=$(git rev-parse FETCH_HEAD) || parent=
           new=$(git -c user.name=scripts -c user.email=scripts@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "$(head -1 "$RUNNER_TEMP/sum.txt") at ${commit:0:9}")
           git push -q origin "$new:refs/heads/script-verdicts"
-          gh workflow run server-list.yml --ref main -f sides='["server"]'
+          gh workflow run server-list.yml --ref main -f sides='["server","client"]'
