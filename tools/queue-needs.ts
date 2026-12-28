@@ -87,6 +87,7 @@ function newest(): void {
     const tip = run("git", "rev-parse", "FETCH_HEAD").trim();
     if (i > 0 && run("git", "rev-parse", "HEAD").trim() === tip) return;
     run("git", "checkout", "-q", "--detach", tip);
+    // Main may have come to need a package the machine was set up without.
     const made = Bun.spawnSync(["bash", "-c", `blood pkg fetch && bun -e 'import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()'`], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
     console.log(`main at ${tip.slice(0, 9)}: its server and scorer ${made.exitCode === 0 ? "are built" : "do not build"}`);
     if (made.exitCode !== 0) return;

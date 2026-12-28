@@ -41,6 +41,8 @@ pub const ATTACK_NOT_MALE: u32 = 8192
 /// A high quality attack ARK keeps for players and tamed creatures.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 pub const ATTACK_SPARES_WILD: u32 = 16384
+/// `bAttackStopsRotation`.
+pub const ATTACK_HOLDS_FACING: u32 = 65536
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -158,11 +160,17 @@ pub struct AttackSpec {
     pub weighted: bool
     /// `bUseSecondaryAnimationInAir`.
     pub air_second: bool
+    /// Before it begins, the creature comes round to within `turn_within` degrees of its target, at `turn_rate` degrees
+    /// a second (0 keeps its own) and `turn_speed` of its ground speed.
+    /// @derived ShooterGameServer.pdb FDinoAttackInfo AttackRotationRangeDegrees, AttackRotationRate, AttackRotationGroundSpeedMultiplier
+    pub turn_within: f32
+    pub turn_rate: f32
+    pub turn_speed: f32
 }
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u32, facing_min: 0.0f32, facing_max: 0.0f32, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u32, facing_min: 0.0f32, facing_max: 0.0f32, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false, turn_within: 0.0f32, turn_rate: 0.0f32, turn_speed: 0.0f32 }
 }
 
 /// Which of an attack's animations plays: the second one in the air when the attack says so, a
@@ -258,6 +266,10 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
                 weights_listed = listed.len()
             }
             else if name == "bUseSecondaryAnimationInAir" { a.air_second = on }
+            else if name == "AttackRotationRangeDegrees" { a.turn_within = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AttackRotationRate" { a.turn_rate = cooked_yaw(p.value) ?? 0.0f32 }
+            else if name == "AttackRotationGroundSpeedMultiplier" { a.turn_speed = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "bAttackStopsRotation" && on { a.flags = a.flags | ATTACK_HOLDS_FACING }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackStateTypeClass" && p.value is .Object { index } {
@@ -518,6 +530,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         return false
     }
     let k = gp.picked[i].to_u64() - 1u64
+    if !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
     gp.picked[i] = 0u8
     if gp.ai[i].attacks[k].special != SPECIAL_NONE {
         start_special(mut gp, i, k, actors.mode[i], tick_num)

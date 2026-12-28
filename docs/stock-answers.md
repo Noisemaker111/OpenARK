@@ -8,8 +8,8 @@ bash tools/stock-answers.sh                                     # every function
 bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its name or a part of it
 ```
 
-It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no
-game files. The first run builds it (about 20 s); after that only what you changed is built.
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
+needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
 
 Without a name it also writes two tables for other programs, next to `answers/` and not in git:
 
@@ -18,6 +18,20 @@ Without a name it also writes two tables for other programs, next to `answers/` 
   `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
   difference means exact on what was asked, and not that the function is right.
 - `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+- `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
+  a thing that ARK's function read while it answered.
+
+## What makes a thing of the content count
+
+`ark-server-list` counts a creature, item, engram and so on as exact when each value it sets that decides something was
+read by an ARK function whose every answer about that thing is ours too. A setting (`Class::Value`) is exact when it is
+for everything that sets it. A question notes what was read with `rows.reading` (`content_questions.py`), which also
+takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
+length was: what is in it is only as proven as the questions are varied.
+
+Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
+the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (a few MB, from the free server on
+Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
 ## To close a function
 
