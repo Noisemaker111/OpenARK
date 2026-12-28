@@ -966,3 +966,48 @@ test "FindService looks only in the active tree and takes its first matching ser
     assert host.tree_node_named(.Some(controller), [.Str("seek_C")]) == .Some(nested)
     assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
 }
+
+test "a reload fills the clip from what is left, and a bow shows its arrow only where there is a screen" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let item = host.memory.spawn_object("GunItem", "PrimalItem")
+    host.keep(gun, "Role", .Byte(3u8))
+    host.keep(gun, "AssociatedPrimalItem", .Object(.Some(item)))
+    for (single, left, clip, now, rest) in [(false, 20i32, 4i32, 10i32, 14i32), (false, 3i32, 4i32, 7i32, 0i32), (true, 3i32, 4i32, 10i32, 2i32), (true, 3i32, 10i32, 10i32, 3i32)] {
+        host.keep(gun, "WeaponConfig", .Struct { type_name: "WeaponData", fields: [StructFieldEntry { name: "AmmoPerClip", val: .Int(10i32) }, StructFieldEntry { name: "bFullReloadFromSingleItem", val: .Bool(single) }] })
+        host.keep(gun, "CurrentAmmo", .Int(left))
+        host.keep(gun, "CurrentAmmoInClip", .Int(clip))
+        let _ = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "ReloadWeapon", [])?
+        assert host.held(gun, "CurrentAmmoInClip").as_i32() == now && host.held(gun, "CurrentAmmo").as_i32() == rest
+        assert host.held(item, "WeaponClipAmmo").as_i32() == now
+    }
+    let bow = host.memory.spawn_object("Bow", "PrimalWeaponBow")
+    for (server, hidden) in [(true, false), (false, true)] {
+        host.is_dedicated_server = server
+        let _ = call_thunk(mut host, .Some(bow), .Some("PrimalWeaponBow"), "HideArrow", [])?
+        assert host.held_flag(bow, "bHiddenArrowTPV") == hidden
+    }
+    let _ = call_thunk(mut host, .Some(bow), .Some("PrimalWeaponBow"), "UnHideArrow", [])?
+    assert !host.held_flag(bow, "bHiddenArrowTPV")
+}
+
+test "one turn after another is not their sum, and a wheel nobody opened has nothing picked" {
+    let host = ArkNativeHost.new()
+    let (turned, _) = call_thunk(mut host, .None, .Some("VictoryCore"), "BPRTransform", [.Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), .Rotator(Rotator.new(90.0f32, 0.0f32, 0.0f32))])?
+    let r = (turned ?? .None).as_rotator()
+    assert std.f32.abs(r.pitch) < 0.01f32 && std.f32.abs(r.yaw - 90.0f32) < 0.01f32 && std.f32.abs(std.f32.abs(r.roll) - 90.0f32) < 0.01f32
+    let hud = host.memory.spawn_object("Hud", "ShooterHUD")
+    let (picked, _) = call_thunk(mut host, .Some(hud), .Some("ShooterHUD"), "GetSelectedCustomWheelEntry", [.None])?
+    assert picked == .Some(.Bool(false))
+}
+
+test "a spent shot put out lives on for its last seconds" {
+    let host = ArkNativeHost.new()
+    let shot = host.memory.spawn_object("Shot", "ShooterProjectile")
+    for left in [5.0f32, -1.0f32] {
+        host.keep(shot, "TornOffLifeSpan", .Float(left))
+        let _ = call_thunk(mut host, .Some(shot), .Some("ShooterProjectile"), "DisableAndDestroy", [.Bool(false)])?
+        assert host.held_flag(shot, "bTornOff")
+        assert host.held(shot, "InitialLifeSpan").as_f32() == 5.0f32
+    }
+}

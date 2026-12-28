@@ -46,7 +46,8 @@ pub fn has_ark_ext4_thunk(lower_name: str) -> bool {
         | "setpadding" | "setshadowcolorandopacity" | "setrenderangle"
         | "getselectedcustomwheelentry" | "showspawnui"
         | "startcustomwheelradialselector" | "getbrush"
-        | "sethudelementimage" => true
+        | "sethudelementimage" | "bpistemplate" | "sethudelementlocation" | "bpremovehudrichtextoverlaysbyinstigator"
+        | "islogicpaused" | "serverforceupdatedaimedactors" => true
         _ => false
     }
 }
@@ -447,6 +448,41 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(move res)
         }
+        // @derived ShooterGame.pdb UVictoryCore::BPIsTemplate RF_ClassDefaultObject
+        "bpistemplate" => {
+            let named: Option<str> = match arg_at(args, 0).as_object() { .Some(id) => host.memory.get_object_name(id), .None => .None }
+            .Some(.Bool(match named { .Some(n) => n.starts_with("Default__"), .None => false }))
+        }
+        // @derived ShooterGame.pdb UHUDCustomStatusWidget::SetHUDElementLocation
+        "sethudelementlocation" => {
+            if args.len() > 1u64 { args[0] = args[0].with_struct_field("Location", args[1].clone()) }
+            .None
+        }
+        // @derived ShooterGame.pdb UPlayerHUDUI::RemoveHUDRichTextOverlaysByInstigator RichTextOverlayData
+        "bpremovehudrichtextoverlaysbyinstigator" => {
+            let by = arg_at(args, 0).as_object()
+            if target is .Some(id) && by.is_some() && host.held(id, "MyPlayerHUD").as_object() is .Some(screen) && host.held(screen, "RichTextOverlayData") is .Array(l) {
+                let left = Vec.new<Value>()
+                for i in 0..l.len() { if l[i].get_struct_field("Instigator").as_object() != by { left.push(l[i].clone()) } }
+                host.keep(screen, "RichTextOverlayData", .Array(move left))
+            }
+            .None
+        }
+        // @derived ShooterGame.pdb APrimalDinoAIController::IsLogicPaused BrainComponent, UBehaviorTreeComponent::IsPaused bIsPaused
+        "islogicpaused" => {
+            let brain: Option<ObjectId> = match target { .Some(id) => host.held(id, "BrainComponent").as_object(), .None => .None }
+            .Some(.Bool(match brain { .Some(b) => host.held_flag(b, "bIsPaused"), .None => false }))
+        }
+        // ARK also moves the bodies in its sights to where they stand now, for the shot to be judged by; that is not done here, only
+        // that its own body goes on being moved, and when it was last asked.
+        // @derived ShooterGame.pdb AShooterCharacter::ServerForceUpdatedAimedActors LastUpdatedAimActorsTime, APrimalCharacter::StartForceSkelUpdate
+        "serverforceupdatedaimedactors" => {
+            if target is .Some(id) {
+                host.keep(id, "LastUpdatedAimActorsTime", .Double(host.world_time_seconds()))
+                let _ = host.try_native(id, "StartForceSkelUpdate", [.Float(3.0f32), .Bool(true), .Bool(true)])
+            }
+            .None
+        }
         // One that has to be held a while is not picked by letting go.
         // @derived ShooterGame.pdb AShooterHUD::GetSelectedCustomWheelEntry, URadialSelectorHUD_Custom::GetSelectedEntry CurrentSelection, WheelEntries, ActivationTime
         "getselectedcustomwheelentry" => {
@@ -455,7 +491,7 @@ priv fn call_ark_ext4_world_math_ui(
                 let at = host.held(wheel, "CurrentSelection").as_i32()
                 if at >= 0i32 && at < l.len().to_i32() && l[at.to_u64()].get_struct_field("ActivationTime").as_f32() <= 0.0f32 { picked = .Some(l[at.to_u64()].clone()) }
             }
-            if args.len() > 0u64 { args[0] = picked ?? .Struct { type_name: "CustomWheelEntry", fields: [] } }
+            if args.len() > 0u64 { args[0] = picked.clone() ?? .Struct { type_name: "CustomWheelEntry", fields: [] } }
             .Some(.Bool(picked.is_some()))
         }
         "getbrush" => .Some(.Struct { type_name: "SlateBrush", fields: [] })
