@@ -3,7 +3,7 @@ import struct
 
 import ark_image as image
 from ark_image import BASE
-from engine_calls import class_of, construct, register
+from engine_calls import COUNTER_SAMPLE, class_of, construct, register
 from stock_archive import clear_allocations
 from world import first_actor, make_level, make_timers, set_world_time
 
@@ -30,8 +30,11 @@ class Level:
             a.set(world, "UWorld", field, value)
         a.set(world, "UWorld", "StreamingLevels", bytes(a.layouts.field("UWorld", "StreamingLevels")[1]))
         set_world_time(a, world)
-        # As in the script world, the level has never paused.
-        a.set(world, "UWorld", "RealTimeSeconds", a.get(world, "UWorld", "TimeSeconds"))
+        # The offline counter and unpaused world measure the same interval.
+        ticks = int.from_bytes(COUNTER_SAMPLE, "little")
+        seconds = a.get(world, "UWorld", "TimeSeconds")
+        a.set(world, "UWorld", "RealTimeSeconds", seconds)
+        a.set_global("FGenericPlatformTime::SecondsPerCycle", struct.pack("<d", seconds / ticks))
 
         def place(at):
             a.set(at, "AActor", "Outer", level)

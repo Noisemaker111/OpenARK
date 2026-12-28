@@ -123,7 +123,11 @@ own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one r
 Whom a creature goes for (`GetTargetingDesire`, families `targets`, `angry_targets` and `hunted`) and which attack it may use
 (`GetWiegthedAttack`, family `attacks`) say only who stands where and what scripts said; what the class says of either, our side
 reads with `load_dino_ai`. `hunted` asks each creature as the one looked at (`by_Raptor`, `by_Rex`). Not asked: swimmers as the
-hunter, as no water is laid. A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
+hunter, as no water is laid. Whether the attack it settled on may start from where it stands
+(`IsWithinAttackRangeAndCalculateBestAttack`) is asked of each attack (`in_reach`) and of each creature as the one gone for
+(`reached`); one ARK aims at by a socket of its body (the Quetz) is not answered. Whether a flyer may set down (`CanLand`, `lands`)
+is asked over dry ground only, and whether a buff keeps its wearer down (`HasBuffPreventingFlight`, `kept_down`) of every buff.
+A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
 the server does not run that script.
 
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of

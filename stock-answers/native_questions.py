@@ -616,6 +616,8 @@ class Ask:
         self.active = True
         try:
             raw = a._call(self.start, given, "int", require_return=True)
+            if any(self.outside.held.values()):
+                raise Unanswered("critical section still held after return")
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result

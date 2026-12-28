@@ -4,6 +4,8 @@ After spending a point the same survivor can use the first loose stone on a smal
 
 The client announces the sublevel and names the foliage actor by its full outer chain in ServerMultiUse. ARK's hand action has no ForComponent. Its controller accepts the owner and rejects a request naming just the mesh. Blood resolves that name against the map's existing IDs. The same call can name an inventory on a known actor. In that case the actor ID must reach the inventory lookup, which checks access before opening it. A harvest needs a live node. An empty world gives no resources or experience.
 
+When a resource empties, its next draw sets the return interval between the class limits, scaled by the game mode's resource respawn period. A second node harvested on the same turn draws after that interval. A nearby survivor or structure can still prevent the return. Checking the interval alone cannot prove the resource reappears for the client.
+
 The client learns the foliage actor's channel from the opening bunch. It reads the instance visibility words and hide or show calls there. Item additions, stack updates, the held weapon's use animation and experience come from the player's channels. A successful hand harvest starts the controller's use delay and the separate 0.8 second wait for another hand harvest.
 
 One pickup alone leaves harvesting open. The step needs the hits, yields, inventory changes, depletion and regrowth across common resources, twice in a row. No game data or messages go on the score branch.
@@ -11,3 +13,5 @@ One pickup alone leaves harvesting open. The step needs the hits, yields, invent
 [The stock gathering driver](../../playable/stock_gather.py) continues on the controller, inventory and held weapon from level-up. The stock bit reader checks the visible level, the full owner name, package ID and action in the client request. The driver looks up the component and its initial visibility array in the map. It calls the controller's own ServerMultiUse and follows the new item ID through the quantity update. The comparison includes the weapon that plays the animation, the next experience update, and every word of the component's visibility array.
 
 The first case exercises one hand action. The [step](../../playable/step_06.py) reports just the comparisons it has, so the tally stops at harvesting even when those agree. The use of the small world here does not exercise selecting a target from several plants.
+
+A hand pick can have an effect before the plant is empty. The selected damage rule supplies its own effect class. The server names the component and instance to the picking player before sending the item updates. This is separate from the map effect for breaking a tree or rock.
