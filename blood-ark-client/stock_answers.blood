@@ -111,6 +111,7 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     // A subject of its own has a file of its own: `.None` from one asks the next.
     if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
     if clouds_like_ark(function, n) is .Some(v) { return .Some(v) }
+    if sounds_like_ark(function, n) is .Some(v) { return .Some(v) }
     sky_like_ark(function, tables, n)
 }
 
@@ -233,15 +234,21 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     let words = names[names.len() - 1u64].ends_with("...")
     let sizes = if words { names.len() - 1u64 } else { asked.len() }
     for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
-    for i in 0..s.outputs.len() {
-        let ark = answer_number(answers[i])
-        let mine = ours[i]
+    // A last output `heard...` stands for all the answers that follow: as many as ARK gave, or it differs.
+    if answers.len() != ours.len() {
+        s.differ[s.outputs.len() - 1u64] += 1u64
+        line.push_str("\tARK gives ${answers.len()} numbers, ours ${ours.len()}")
+    }
+    for k in 0..std.num.min(answers.len(), ours.len()) {
+        let i = std.num.min(k, s.outputs.len() - 1u64)
+        let ark = answer_number(answers[k])
+        let mine = ours[k]
         // Both "not a number" is the same answer too.
         if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
         // A yes or no, and a whole number, are the same or they are not.
-        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        if answers[k].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
-        line.push_str("\t${s.outputs[i]}: ARK $ark, ours $mine")
+        if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: ARK $ark, ours $mine") }
     }
     if line.is_empty() { return }
     let q = Vec.new<str>()

@@ -1,0 +1,759 @@
+/// Sounds as ARK plays them: a cue is a tree of nodes that says which waves sound now, how loud and how high. It is played
+/// from ARK's own cue files, one step a frame, and gives the waves that are heard with everything the mixer has to know.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb USoundNode and its children
+@derive(Copy, Eq, Show)
+pub enum SoundNodeKind { WavePlayer, Modulator, Random, Mixer, Delay, Looping, Concatenator, Enveloper, Attenuation, ModulatorContinuous, ParamCrossFade, DistanceCrossFade, Doppler, LocalPlayer, Branch, VehicleEngine, Oscillator }
+
+/// The least and the most something is drawn between, or two moments in seconds.
+@derive(Copy, Eq, Show)
+pub struct SoundRange {
+    pub least: f32 = 0.0f32
+    pub most: f32 = 0.0f32
+}
+
+/// Which way a sound points: a quaternion.
+@derive(Copy, Eq, Show)
+pub struct SoundTurn {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub w: f32 = 1.0f32
+}
+
+/// How a sound gets quieter and duller with distance.
+/// @derived ShooterGame.pdb FAttenuationSettings
+@derive(Copy, Eq)
+pub struct SoundFalloff {
+    pub attenuate: bool = true
+    pub spatialize: bool = true
+    pub lowpass: bool = false
+    /// `ESoundDistanceModel`: linear, logarithmic, inverse, reverse logarithmic, natural.
+    pub model: u8 = 0u8
+    /// `EAttenuationShape`: sphere, capsule, box, cone.
+    pub shape: u8 = 0u8
+    pub db_at_max: f32 = -60.0f32
+    pub omni_radius: f32 = 0.0f32
+    pub extents: math.Vec3 = math.Vec3 { x: 400.0f32, y: 0.0f32, z: 0.0f32 }
+    pub cone_offset: f32 = 0.0f32
+    pub falloff: f32 = 3600.0f32
+    pub lowpass_min: f32 = 3000.0f32
+    pub lowpass_max: f32 = 6000.0f32
+}
+
+/// What a sound class says of all its sounds.
+/// @derived ShooterGame.pdb FSoundClassProperties
+@derive(Copy, Eq, Show)
+pub struct SoundGroup {
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    pub stereo_bleed: f32 = 0.25f32
+    pub bass_bleed: f32 = 0.5f32
+    pub centre_volume: f32 = 0.0f32
+    pub radio_volume: f32 = 0.0f32
+    pub radio_threshold: f32 = 0.0f32
+    pub always_play: bool = false
+    pub ui: bool = false
+    pub music: bool = false
+    pub reverb: bool = true
+    pub centre_only: bool = false
+    pub effects: bool = false
+    /// `EAudioOutputTarget`: the speakers, the controller, the controller or else the speakers.
+    pub target: u8 = 0u8
+}
+
+/// A part of a cue that comes in between two distances and goes out between two others (or engine speeds, with `volume` the
+/// highest pitch).
+/// @derived ShooterGame.pdb FDistanceDatum, FVehicleEngineDatum
+@derive(Copy, Eq, Show)
+pub struct SoundFade {
+    pub in_start: f32
+    pub in_end: f32
+    pub out_start: f32
+    pub out_end: f32
+    pub volume: f32
+}
+
+/// A volume or pitch that follows a number the game sets on a playing sound.
+/// @derived ShooterGame.pdb FModulatorContinuousParams
+@derive(Eq, Show)
+pub struct SoundDial {
+    pub name: str = ""
+    pub fallback: f32 = 1.0f32
+    pub min_in: f32 = 0.0f32
+    pub max_in: f32 = 0.0f32
+    pub min_out: f32 = 0.0f32
+    pub max_out: f32 = 0.0f32
+    /// `ModulationParamMode`: between the ends, the same without its sign, the number itself.
+    pub mode: u8 = 0u8
+}
+
+/// One node: the fields its kind does not name in the file keep these values and are not read.
+pub struct SoundNode {
+    pub kind: SoundNodeKind
+    /// Nodes of the cue; -1 is an empty slot.
+    pub kids: Vec<i64> = []
+    pub wave: i64 = -1i64
+    /// The wave is repeated; an envelope starts again; a random node takes each once before it repeats one.
+    pub again: bool = false
+    pub forever: bool = false
+    pub volume: SoundRange = SoundRange { least: 1.0f32, most: 1.0f32 }
+    pub pitch: SoundRange = SoundRange { least: 1.0f32, most: 1.0f32 }
+    /// Seconds: of a delay the least and the most, of an envelope the ends of its loop.
+    pub span: SoundRange = SoundRange {}
+    pub after_loop: f32 = 0.0f32
+    pub loops: i64 = 0i64
+    /// Weights to choose by, or the volume of each child.
+    pub shares: Vec<f32> = []
+    pub fades: Vec<SoundFade> = []
+    pub falloff: Option<SoundFalloff> = .None
+    pub volume_curve: Vec<RichKey> = []
+    pub pitch_curve: Vec<RichKey> = []
+    pub volume_dial: SoundDial = SoundDial {}
+    pub pitch_dial: SoundDial = SoundDial {}
+    /// The name of the number or the yes-or-no that decides.
+    pub param: str = ""
+    pub doppler: f32 = 1.0f32
+    pub sways_volume: bool = false
+    pub sways_pitch: bool = false
+    /// A sway's height, speed, start and middle, least and most of each.
+    pub sway: Vec<SoundRange> = []
+    pub engine: f32 = 0.0f32
+    pub engine_max: f32 = 0.0f32
+    pub engine_at: f32 = 0.0f32
+    /// What a random node has played already, kept between plays as ARK keeps it on the asset.
+    pub used: Vec<bool> = []
+    pub used_count: u64 = 0u64
+}
+
+/// @derived ShooterGame.pdb USoundWave
+@derive(Eq, Show)
+pub struct SoundCueWave {
+    pub path: str = ""
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    pub looping: bool = false
+    pub radio: bool = false
+}
+
+/// @derived ShooterGame.pdb USoundCue
+pub struct SoundCue {
+    pub nodes: Vec<SoundNode> = []
+    pub first: i64 = -1i64
+    pub waves: Vec<SoundCueWave> = []
+    pub volume: f32 = 0.75f32
+    pub pitch: f32 = 1.0f32
+    pub falloff: Option<SoundFalloff> = .None
+    pub group: Option<SoundGroup> = .None
+}
+
+/// The two streams of random numbers a sound draws from.
+@derive(Copy, Eq, Show)
+pub struct SoundDice {
+    pub stream: u32
+    pub crt: u32
+}
+
+/// The next of `FMath::SRand`: 0 up to 1.
+/// @derived ShooterGame.pdb FGenericPlatformMath::SRand
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn SoundDice.fraction(mut d: SoundDice) -> f32 {
+    d.stream = d.stream * 0xbb38435u32 + 0x3619636bu32
+    std.f32.from_bits((d.stream & 0x7fffffu32) | 0x3f800000u32) - 1.0f32
+}
+
+/// The next of the C library's `rand`: 0 to 1.
+/// @derived msvcr120.dll rand
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+fn SoundDice.share(mut d: SoundDice) -> f32 {
+    d.crt = d.crt * 214013u32 + 2531011u32
+    ((d.crt >> 16u32) & 0x7fffu32).to_f32() * 0.00003051851f32
+}
+
+@budget(max_heap_allocs: 0)
+fn SoundDice.between(mut d: SoundDice, of: SoundRange) -> f32 { d.fraction() * (of.least - of.most) + of.most }
+
+/// Who listens.
+@derive(Copy, Eq)
+pub struct SoundEars {
+    pub at: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    pub moving: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    /// The volume of everything, which a loading screen turns down.
+    pub master: f32 = 1.0f32
+}
+
+/// A number or a yes-or-no the game sets on a playing sound by name.
+/// @derived ShooterGame.pdb FAudioComponentParam
+@derive(Eq, Show)
+pub struct SoundParam {
+    pub name: str
+    pub number: f32 = 0.0f32
+    pub yes: bool = false
+}
+
+/// A wave that is heard, with what the mixer needs of it.
+/// @derived ShooterGame.pdb FWaveInstance
+pub struct HeardWave {
+    /// Which place of the tree plays it: the same place is the same wave from step to step.
+    pub place: u64
+    pub wave: u64
+    pub volume: f32 = 0.0f32
+    pub multiplier: f32 = 1.0f32
+    pub pitch: f32 = 0.0f32
+    /// How much of its high sounds is left.
+    pub high: f32 = 1.0f32
+    pub start: f32 = -1.0f32
+    pub omni_radius: f32 = 0.0f32
+    /// The mixer has a limited number of voices: the highest go first.
+    pub priority: f32 = 0.0f32
+    pub loops: bool = false
+    pub spatial: bool = false
+    pub radio: bool = false
+    pub effects: bool = false
+    pub ui: bool = false
+    pub music: bool = false
+    pub reverb: bool = true
+    pub centre_only: bool = false
+    pub target: u8 = 0u8
+    pub centre_volume: f32 = 0.0f32
+    pub radio_volume: f32 = 0.0f32
+    pub radio_threshold: f32 = 0.0f32
+    pub stereo_bleed: f32 = 0.0f32
+    pub bass_bleed: f32 = 0.0f32
+    pub finished: bool = false
+    pub told: bool = false
+    /// The nodes to tell when it has ended, the last first.
+    pub tell: Vec<(u64, u64)> = []
+}
+
+/// What a node remembers while its sound plays.
+@derive(Copy)
+priv struct SoundMemo {
+    fresh: bool = true
+    index: i64 = 0i64
+    a: f32 = 0.0f32
+    b: f32 = 0.0f32
+    c: f32 = 0.0f32
+    d: f32 = 0.0f32
+}
+
+/// What the nodes above say to the ones below.
+/// @derived ShooterGame.pdb FSoundParseParameters
+@derive(Copy)
+priv struct SoundSay {
+    volume: f32 = 1.0f32
+    multiplier: f32 = 1.0f32
+    pitch: f32 = 1.0f32
+    high: f32 = 1.0f32
+    start: f32 = 0.0f32
+    omni_radius: f32 = 0.0f32
+    spatial: bool = false
+    looping: bool = false
+}
+
+/// One sound that plays.
+/// @derived ShooterGame.pdb FActiveSound
+pub struct PlayingSound {
+    pub at: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    /// Shapes that are no ball turn with it.
+    pub turn: SoundTurn = SoundTurn {}
+    /// It has a place in the world; without one it is heard the same everywhere.
+    pub placed: bool = true
+    pub spatial: bool = true
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    pub high: f32 = 1.0f32
+    /// Seconds into it to start at.
+    pub start: f32 = 0.0f32
+    pub fade: f32 = 1.0f32
+    pub fade_to: f32 = 1.0f32
+    /// The fade is over at this time of the sound.
+    pub fade_until: f32 = -1.0f32
+    /// It stops when its fade is over.
+    pub ending: bool = false
+    pub occluded: bool = false
+    /// It may echo, when its class lets it.
+    pub reverb: bool = false
+    pub group: Option<SoundGroup> = .None
+    pub params: Vec<SoundParam> = []
+    /// It comes from the player at this computer.
+    pub own: bool = false
+    /// The speed of the engine it comes from, and the world's time in seconds.
+    pub engine: f32 = 0.0f32
+    pub now: f32 = 0.0f32
+    pub time: f32 = 0.0f32
+    pub over: bool = false
+    pub waves: Vec<HeardWave> = []
+    /// The waves heard after the last step, of `waves`.
+    pub heard: Vec<u64> = []
+    priv last_at: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    priv moving: math.Vec3 = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    priv memos: Map<u64, SoundMemo> = Map.new()
+    priv tell: Vec<(u64, u64)> = []
+    /// Whether it goes through a radio is decided once, at its first wave.
+    priv radio: Option<bool> = .None
+    priv silent: bool = true
+}
+
+/// How loud a sound is `distance` from where it is full, when it ends at `falloff`.
+/// @derived ShooterGame.pdb AttenuationEval
+@budget(max_heap_allocs: 0)
+pub fn sound_loudness(model: u8, distance: f32, falloff: f32, db_at_max: f32) -> f32 {
+    if falloff < distance { return 0.0f32 }
+    if distance <= 0.0f32 { return 1.0f32 }
+    let part = distance / falloff
+    if model == 0u8 { return 1.0f32 - part }
+    if model == 1u8 { return std.f32.min(std.f32.ln(part) * -0.5f32, 1.0f32) }
+    if model == 2u8 { return std.f32.min(0.02f32 / part, 1.0f32) }
+    if model == 3u8 { return std.f32.max(std.f32.ln(1.0f32 / (1.0f32 - part)) * 0.5f32, 0.0f32) }
+    if model == 4u8 { return std.f32.pow(10.0f32, part * db_at_max * 0.05f32) }
+    1.0f32
+}
+
+/// `v` turned by the quaternion `q`.
+@budget(max_heap_allocs: 0)
+priv fn sound_turned(q: SoundTurn, v: math.Vec3) -> math.Vec3 {
+    let (x, y, z, w) = (q.x, q.y, q.z, q.w)
+    let tx = 2.0f32 * (y * v.z - z * v.y)
+    let ty = 2.0f32 * (z * v.x - x * v.z)
+    let tz = 2.0f32 * (x * v.y - y * v.x)
+    math.Vec3 { x: v.x + w * tx + (y * tz - z * ty), y: v.y + w * ty + (z * tx - x * tz), z: v.z + w * tz + (x * ty - y * tx) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn sound_apart(a: math.Vec3, b: math.Vec3) -> f32 {
+    let (x, y, z) = (a.x - b.x, a.y - b.y, a.z - b.z)
+    std.f32.sqrt(x * x + y * y + z * z)
+}
+
+/// How loud a sound at `at` is for who listens at `ear`.
+/// @derived ShooterGame.pdb FAttenuationSettings::ApplyAttenuation, AttenuationEvalCapsule, AttenuationEvalBox, AttenuationEvalCone
+@budget(max_heap_allocs: 0)
+pub fn SoundFalloff.loudness(f: SoundFalloff, at: math.Vec3, turn: SoundTurn, ear: math.Vec3) -> f32 {
+    let e = f.extents
+    if f.shape == 1u8 {
+        if e.x <= e.y { return sound_loudness(f.model, std.f32.max(sound_apart(ear, at) - e.y, 0.0f32), f.falloff, f.db_at_max) }
+        // A capsule: the distance to the line through its middle.
+        let up = sound_turned(turn, math.Vec3 { x: 0.0f32, y: 0.0f32, z: 1.0f32 })
+        let half = e.x - e.y
+        let top = math.Vec3 { x: at.x + up.x * half, y: at.y + up.y * half, z: at.z + up.z * half }
+        let line = math.Vec3 { x: -2.0f32 * up.x * half, y: -2.0f32 * up.y * half, z: -2.0f32 * up.z * half }
+        let along = (ear.x - top.x) * line.x + (ear.y - top.y) * line.y + (ear.z - top.z) * line.z
+        let whole = line.x * line.x + line.y * line.y + line.z * line.z
+        let part = std.f32.clamp(along / whole, 0.0f32, 1.0f32)
+        let near = math.Vec3 { x: top.x + line.x * part, y: top.y + line.y * part, z: top.z + line.z * part }
+        return sound_loudness(f.model, sound_apart(ear, near) - e.y, f.falloff, f.db_at_max)
+    }
+    if f.shape == 2u8 {
+        let back = SoundTurn { x: -turn.x, y: -turn.y, z: -turn.z, w: turn.w }
+        let p = sound_turned(back, math.Vec3 { x: ear.x - at.x, y: ear.y - at.y, z: ear.z - at.z })
+        let x = std.f32.max(std.f32.abs(p.x) - e.x, 0.0f32)
+        let y = std.f32.max(std.f32.abs(p.y) - e.y, 0.0f32)
+        let z = std.f32.max(std.f32.abs(p.z) - e.z, 0.0f32)
+        let squared = x * x + y * y + z * z
+        if f.falloff * f.falloff <= squared { return 0.0f32 }
+        return sound_loudness(f.model, std.f32.sqrt(squared), f.falloff, f.db_at_max)
+    }
+    if f.shape == 3u8 {
+        let ahead = sound_turned(turn, math.Vec3 { x: 1.0f32, y: 0.0f32, z: 0.0f32 })
+        let tip = math.Vec3 { x: at.x - ahead.x * f.cone_offset, y: at.y - ahead.y * f.cone_offset, z: at.z - ahead.z * f.cone_offset }
+        let far = sound_apart(ear, tip)
+        let near = sound_loudness(f.model, std.f32.max(far - e.x, 0.0f32), f.falloff, f.db_at_max)
+        if near <= 0.0f32 || far < 0.0001f32 { return near }
+        let facing = ((ear.x - tip.x) * ahead.x + (ear.y - tip.y) * ahead.y + (ear.z - tip.z) * ahead.z) / far
+        let off = std.f32.acos(std.f32.clamp(facing, -1.0f32, 1.0f32)) * 57.295776f32
+        return near * sound_loudness(f.model, off - e.y, e.z, f.db_at_max)
+    }
+    sound_loudness(f.model, std.f32.max(sound_apart(ear, at) - e.x, 0.0f32), f.falloff, f.db_at_max)
+}
+
+/// How much of the high sounds is left.
+/// @derived ShooterGame.pdb FAttenuationSettings::ApplyAttenuation
+@budget(max_heap_allocs: 0)
+pub fn SoundFalloff.high_left(f: SoundFalloff, at: math.Vec3, ear: math.Vec3) -> f32 {
+    let far = std.f32.max(sound_apart(ear, at) - f.extents.x, 0.0f32)
+    if far >= f.lowpass_max { return 0.0f32 }
+    if far <= f.lowpass_min { return 1.0f32 }
+    1.0f32 - (far - f.lowpass_min) / (f.lowpass_max - f.lowpass_min)
+}
+
+/// @derived ShooterGame.pdb FActiveSound::GetFloatParameter, GetBoolParameter
+priv fn PlayingSound.param(p: PlayingSound, name: str) -> Option<(f32, bool)> {
+    for i in 0..p.params.len() { if p.params[i].name == name { return .Some((p.params[i].number, p.params[i].yes)) } }
+    .None
+}
+
+/// @derived ShooterGame.pdb FModulatorContinuousParams::GetValue
+priv fn PlayingSound.dial(p: PlayingSound, d: SoundDial) -> f32 {
+    let v = if p.param(d.name) is .Some((number, _)) { number } else { d.fallback }
+    if d.mode == 2u8 { return v }
+    if d.mode == 1u8 { v = std.f32.abs(v) }
+    let slope = if d.min_in < d.max_in { (d.max_out - d.min_out) / (d.max_in - d.min_in) } else { 0.0f32 }
+    let held = if v < d.min_in { d.min_in } else if v >= d.max_in { d.max_in } else { v }
+    (held - d.min_in) * slope + d.min_out
+}
+
+/// The volume of a part of a cross fade at `d`.
+/// @derived ShooterGame.pdb USoundNodeDistanceCrossFade::ParseNodes
+@budget(max_heap_allocs: 0)
+priv fn SoundFade.volume_at(f: SoundFade, d: f32) -> f32 {
+    if d >= f.in_start && d <= f.in_end {
+        return if f.in_end <= 0.0f32 { 1.0f32 } else { (d - f.in_start) / (f.in_end - f.in_start) * f.volume }
+    }
+    if d >= f.out_start && d <= f.out_end {
+        return if f.out_end > 0.0f32 { (1.0f32 - (d - f.out_start) / (f.out_end - f.out_start)) * f.volume } else { 0.0f32 }
+    }
+    if d >= f.in_end && d <= f.out_start { f.volume } else { 0.0f32 }
+}
+
+/// Where a node's child is in the tree. Under a first node with the same child twice both are one place, as in ARK.
+/// @derived ShooterGame.pdb USoundNode::GetNodeWaveInstanceHash
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn sound_place(parent: u64, child: u64, index: u64) -> u64 {
+    // A number of its own for each node, where ARK has the node's address.
+    (parent << (index & 63u64)) ^ ((child + 1u64) * 0x9e3779b97f4a7c15u64)
+}
+
+/// The memory of the node at `place`, a new one the first time.
+priv fn PlayingSound.memo(p: PlayingSound, place: u64) -> SoundMemo { p.memos.lookup(place) ?? SoundMemo {} }
+
+/// Goes down the tree from `node` and collects the waves that are heard.
+/// @derived ShooterGame.pdb USoundNode::ParseNodes and that of each kind
+priv fn PlayingSound.walk(mut p: PlayingSound, mut cue: SoundCue, mut dice: SoundDice, ears: SoundEars, node: u64, place: u64, said: SoundSay) {
+    let say = said
+    let m = p.memo(place)
+    match cue.nodes[node].kind {
+        .WavePlayer => {
+            say.looping = say.looping || cue.nodes[node].again
+            if cue.nodes[node].wave >= 0i64 { p.hear(cue, cue.nodes[node].wave.to_u64(), place, say) }
+            return
+        }
+        .Modulator => {
+            if m.fresh {
+                m = SoundMemo { fresh: false, a: dice.between(cue.nodes[node].volume), b: dice.between(cue.nodes[node].pitch) }
+                p.memos.insert(place, m)
+            }
+            say.volume *= m.a
+            say.pitch *= m.b
+        }
+        .Random => {
+            let pick = p.choose(mut cue, mut dice, node, place)
+            p.child(mut cue, mut dice, ears, node, place, pick, say)
+            return
+        }
+        .Mixer => {
+            for k in 0..cue.nodes[node].kids.len() {
+                let one = say
+                one.volume = cue.nodes[node].shares[k] * say.volume
+                p.child(mut cue, mut dice, ears, node, place, k, one)
+            }
+            return
+        }
+        .Concatenator => {
+            if m.fresh { p.memos.insert(place, SoundMemo { fresh: false }) }
+            let k = if m.fresh { 0u64 } else { m.index.to_u64() }
+            if k >= cue.nodes[node].kids.len() { return }
+            p.tell.push((node, place))
+            say.multiplier *= cue.nodes[node].shares[k]
+            p.child(mut cue, mut dice, ears, node, place, k, say)
+            let _ = p.tell.pop() catch { NotFound { .. } => (0u64, 0u64) }
+            return
+        }
+        .Looping => {
+            p.tell.push((node, place))
+            p.only_child(mut cue, mut dice, ears, node, place, say)
+            let _ = p.tell.pop() catch { NotFound { .. } => (0u64, 0u64) }
+            return
+        }
+        .Delay => {
+            if m.fresh {
+                let wait = std.f32.max(dice.between(cue.nodes[node].span), 0.0f32)
+                m.fresh = false
+                if wait < say.start {
+                    say.start -= wait
+                    m.a = -1.0f32
+                } else {
+                    m.a = wait + p.time - say.start
+                }
+                p.memos.insert(place, m)
+                if m.a == -1.0f32 {
+                    p.only_child(mut cue, mut dice, ears, node, place, say)
+                    return
+                }
+            }
+            if m.a > p.time {
+                p.silent = false
+                return
+            }
+        }
+        .Enveloper => {
+            let n = cue.nodes[node]
+            if m.fresh {
+                m = SoundMemo { fresh: false, index: -1i64, a: p.time - say.start, b: dice.between(n.volume), c: dice.between(n.pitch) }
+                p.memos.insert(place, m)
+            }
+            let t = p.time - m.a
+            if n.again && n.span.most < t {
+                let size = n.span.most - n.span.least
+                let whole = if n.forever { 10000.0f32 } else { size * n.loops.to_f32() + n.span.least + n.after_loop }
+                if whole < t { return }
+                let round = (std.f32.trunc(t - n.span.least) / size).to_i64()
+                t -= round.to_f32() * size
+                if round == n.loops && !n.forever && n.loops != 0i64 {
+                    t += size
+                } else if round != m.index {
+                    m.index = round
+                    m.b = dice.between(n.volume)
+                    m.c = dice.between(n.pitch)
+                    p.memos.insert(place, m)
+                }
+            }
+            say.volume = say.volume * (eval_rich_curve(n.volume_curve.view_of(), t) ?? 0.0f32) * m.b
+            say.pitch = say.pitch * (eval_rich_curve(n.pitch_curve.view_of(), t) ?? 0.0f32) * m.c
+        }
+        .Attenuation => {
+            say.spatial = false
+            if p.spatial && cue.nodes[node].falloff is .Some(f) {
+                say.spatial = said.spatial || f.spatialize
+                say.omni_radius = f.omni_radius
+                if f.attenuate { say.volume *= f.loudness(p.at, p.turn, ears.at) }
+                if f.lowpass { say.high = f.high_left(p.at, ears.at) }
+            }
+        }
+        .ModulatorContinuous => {
+            say.volume *= p.dial(cue.nodes[node].volume_dial)
+            say.pitch *= p.dial(cue.nodes[node].pitch_dial)
+        }
+        .ParamCrossFade | .DistanceCrossFade => {
+            let by_number = cue.nodes[node].kind == .ParamCrossFade
+            let d = if by_number { (p.param(cue.nodes[node].param) ?? (0.0f32, false)).0 } else if p.placed { sound_apart(ears.at, p.at) } else { 0.0f32 }
+            for k in 0..cue.nodes[node].kids.len() {
+                let f = cue.nodes[node].fades[k]
+                let one = say
+                one.volume = (if by_number || p.placed { f.volume_at(d) } else { f.volume }) * say.volume
+                p.child(mut cue, mut dice, ears, node, place, k, one)
+            }
+            return
+        }
+        .Doppler => { say.pitch *= sound_doppler(cue.nodes[node].doppler, p.at, p.moving, ears) }
+        .LocalPlayer => {
+            p.child(mut cue, mut dice, ears, node, place, if p.own { 0u64 } else { 1u64 }, say)
+            return
+        }
+        .Branch => {
+            let k = if p.param(cue.nodes[node].param) is .Some((_, yes)) { if yes { 0u64 } else { 1u64 } } else { 2u64 }
+            p.child(mut cue, mut dice, ears, node, place, k, say)
+            return
+        }
+        .VehicleEngine => {
+            cue.nodes[node].follow_engine(p.engine, p.now)
+            for k in 0..cue.nodes[node].kids.len() {
+                let f = cue.nodes[node].fades[k]
+                cue.nodes[node].engine_max = std.f32.max(cue.nodes[node].engine_max, f.out_end)
+                let (volume, pitch) = f.engine_at(cue.nodes[node].engine)
+                let one = say
+                one.volume = say.volume * volume
+                one.pitch = say.pitch * pitch
+                p.child(mut cue, mut dice, ears, node, place, k, one)
+            }
+            return
+        }
+        .Oscillator => {
+            if m.fresh {
+                let s = cue.nodes[node].sway.clone()
+                m = SoundMemo { fresh: false, a: dice.between(s[0]), b: dice.between(s[1]), c: dice.between(s[2]), d: dice.between(s[3]) }
+                p.memos.insert(place, m)
+            }
+            let v = std.f32.sin(p.time * m.b * 3.1415927f32 + m.c) * m.a + m.d
+            if cue.nodes[node].sways_volume { say.volume *= v }
+            if cue.nodes[node].sways_pitch { say.pitch *= v }
+        }
+    }
+    p.only_child(mut cue, mut dice, ears, node, place, say)
+}
+
+/// A node that changes what is said has one child.
+priv fn PlayingSound.only_child(mut p: PlayingSound, mut cue: SoundCue, mut dice: SoundDice, ears: SoundEars, node: u64, place: u64, say: SoundSay) {
+    p.child(mut cue, mut dice, ears, node, place, 0u64, say)
+}
+
+priv fn PlayingSound.child(mut p: PlayingSound, mut cue: SoundCue, mut dice: SoundDice, ears: SoundEars, node: u64, place: u64, k: u64, say: SoundSay) {
+    if k >= cue.nodes[node].kids.len() { return }
+    let kid = cue.nodes[node].kids[k]
+    if kid < 0i64 { return }
+    p.walk(mut cue, mut dice, ears, kid.to_u64(), sound_place(place, kid.to_u64(), k), say)
+}
+
+/// The child a random node plays this time.
+/// @derived ShooterGame.pdb USoundNodeRandom::ParseNodes
+priv fn PlayingSound.choose(mut p: PlayingSound, mut cue: SoundCue, mut dice: SoundDice, node: u64, place: u64) -> u64 {
+    let m = p.memo(place)
+    let once = cue.nodes[node].again
+    let count = cue.nodes[node].kids.len()
+    if once && cue.nodes[node].used.len() != count { cue.nodes[node].used = Vec.filled(count, false) }
+    if m.fresh {
+        m = SoundMemo { fresh: false }
+        let all = 0.0f32
+        for i in 0..cue.nodes[node].shares.len() { if !once || !cue.nodes[node].used[i] { all += cue.nodes[node].shares[i] } }
+        let left = dice.share() * all
+        for i in 0..std.num.min(count, cue.nodes[node].shares.len()) {
+            let share = cue.nodes[node].shares[i]
+            if left <= share && !(once && cue.nodes[node].used[i]) {
+                if once {
+                    cue.nodes[node].used[i] = true
+                    cue.nodes[node].used_count += 1u64
+                }
+                m.index = i.to_i64()
+                break
+            }
+            left -= share
+        }
+        p.memos.insert(place, m)
+    }
+    if once && count > 0u64 && cue.nodes[node].used_count >= count {
+        cue.nodes[node].used = Vec.filled(count, false)
+        cue.nodes[node].used[m.index.to_u64()] = true
+        cue.nodes[node].used_count = 1u64
+    }
+    m.index.to_u64()
+}
+
+/// How much higher a sound is that comes nearer.
+/// @derived ShooterGame.pdb USoundNodeDoppler::GetDopplerPitchMultiplier
+@budget(max_heap_allocs: 0)
+priv fn sound_doppler(strength: f32, at: math.Vec3, moving: math.Vec3, ears: SoundEars) -> f32 {
+    let far = sound_apart(ears.at, at)
+    let one = if far < 0.0001f32 { 0.0f32 } else { 1.0f32 / far }
+    let (x, y, z) = ((ears.at.x - at.x) * one, (ears.at.y - at.y) * one, (ears.at.z - at.z) * one)
+    let nearer = (x * moving.x + y * moving.y + z * moving.z) - (x * ears.moving.x + y * ears.moving.y + z * ears.moving.z)
+    (1.0f32 / (1.0f32 - nearer * 0.00003030303f32) - 1.0f32) * strength + 1.0f32
+}
+
+/// The engine speed a node plays goes to the real one over a tenth of a second.
+/// @derived ShooterGame.pdb USoundNodeVehicleEngine::StoreCurrentRPM
+@budget(max_heap_allocs: 0)
+priv fn SoundNode.follow_engine(mut n: SoundNode, engine: f32, now: f32) {
+    let gone = now - n.engine_at
+    n.engine_at = now
+    let to = std.f32.min(engine, n.engine_max)
+    let far = to - n.engine
+    n.engine = if far * far < 0.00000001f32 { to } else { n.engine + far * std.f32.clamp(gone * 10.0f32, 0.0f32, 1.0f32) }
+}
+
+/// The volume and pitch of one sample of an engine at `speed`.
+/// @derived ShooterGame.pdb USoundNodeVehicleEngine::ParseNodes
+@budget(max_heap_allocs: 0)
+priv fn SoundFade.engine_at(f: SoundFade, speed: f32) -> (f32, f32) {
+    let pitch = (speed - f.in_start) / (f.out_end - f.in_start) * (f.volume - 1.0f32) + 1.0f32
+    if speed >= f.in_start && speed <= f.in_end && f.in_start != f.in_end { return ((speed - f.in_start) / (f.in_end - f.in_start), pitch) }
+    if speed >= f.out_start && speed <= f.out_end && f.out_start != f.out_end { return (1.0f32 - (speed - f.out_start) / (f.out_end - f.out_start), pitch) }
+    if speed >= f.in_end && speed <= f.out_end { (1.0f32, pitch) } else { (0.0f32, 1.0f32) }
+}
+
+/// A wave of the tree is reached: it is heard unless it has ended.
+/// @derived ShooterGame.pdb USoundWave::Parse
+priv fn PlayingSound.hear(mut p: PlayingSound, cue: SoundCue, wave: u64, place: u64, say: SoundSay) {
+    let i = 0u64
+    while i < p.waves.len() && p.waves[i].place != place { i += 1u64 }
+    let g = p.group ?? SoundGroup { stereo_bleed: 0.0f32, bass_bleed: 0.0f32 }
+    let w = cue.waves[wave]
+    if i == p.waves.len() {
+        if p.radio is .None { p.radio = .Some(g.radio_threshold * say.multiplier > 0.0001f32 && say.volume < g.radio_threshold * say.multiplier) }
+        p.waves.push(HeardWave { place: place, wave: wave })
+    }
+    if say.looping { p.waves[i].finished = false }
+    if p.waves[i].finished { return }
+    // A wave that always sounds through a radio does so at full strength, when it has a class at all.
+    let full = w.radio && p.group is .Some(_)
+    let h = HeardWave {
+        place: place, wave: wave,
+        volume: w.volume * say.volume, multiplier: say.multiplier * g.volume, pitch: w.pitch * say.pitch * g.pitch,
+        high: say.high, start: say.start, omni_radius: say.omni_radius, loops: say.looping, spatial: say.spatial,
+        radio: full || (p.radio ?? false),
+        radio_volume: if full { say.multiplier } else { g.radio_volume * say.multiplier },
+        radio_threshold: if full { say.multiplier } else { g.radio_threshold * say.multiplier },
+        centre_volume: g.centre_volume, stereo_bleed: g.stereo_bleed, bass_bleed: g.bass_bleed, target: g.target,
+        effects: g.effects, ui: g.ui, music: g.music, reverb: p.reverb && g.reverb, centre_only: g.centre_only,
+        tell: p.tell.clone(),
+    }
+    h.priority = (if g.always_play { 100000.0f32 } else { 0.0f32 }) + h.volume + h.radio_volume
+    if h.priority > 0.0001f32 { p.heard.push(i) }
+    p.waves[i] = h
+    p.silent = false
+}
+
+/// `dt` seconds later: which waves of the cue are heard now. When none is left and nothing waits, the sound is over.
+/// @derived ShooterGame.pdb FActiveSound::UpdateWaveInstances
+pub fn PlayingSound.step(mut p: PlayingSound, mut cue: SoundCue, mut dice: SoundDice, ears: SoundEars, dt: f32) {
+    p.heard.clear()
+    // A cue without a tree cannot be played: it never sounds and never ends.
+    if cue.first < 0i64 { return }
+    p.time += dt
+    let say = SoundSay { start: p.start }
+    if dt > 0.0f32 { p.start = 0.0f32 }
+    p.fade = if p.fade_until <= p.time { p.fade_to } else { (p.fade_to - p.fade) * dt / (p.fade_until - p.time) + p.fade }
+    say.multiplier = cue.volume * p.volume * p.fade * ears.master * (if p.occluded { 0.5f32 } else { 1.0f32 })
+    say.pitch = cue.pitch * p.pitch
+    say.high = p.high
+    if p.group is .None { p.group = cue.group }
+    p.moving = math.Vec3 { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    if dt > 0.0f32 {
+        let per_s = 1.0f32 / dt
+        p.moving = math.Vec3 { x: (p.at.x - p.last_at.x) * per_s, y: (p.at.y - p.last_at.y) * per_s, z: (p.at.z - p.last_at.z) * per_s }
+        p.last_at = p.at
+    }
+    p.silent = true
+    if !p.ending || p.time <= p.fade_until {
+        if cue.falloff is .Some(f) {
+            if f.attenuate { say.volume *= f.loudness(p.at, p.turn, ears.at) }
+            if f.lowpass { say.high = f.high_left(p.at, ears.at) }
+            say.omni_radius = f.omni_radius
+            say.spatial = f.spatialize
+        }
+        p.walk(mut cue, mut dice, ears, cue.first.to_u64(), 0u64, say)
+    }
+    p.over = p.silent
+}
+
+/// The mixer has played wave `i` to its end: the nodes that asked are told, the last first, until one goes on.
+/// @derived ShooterGame.pdb FXAudio2SoundSource::IsFinished, USoundNodeLooping::NotifyWaveInstanceFinished, USoundNodeConcatenator::NotifyWaveInstanceFinished
+pub fn PlayingSound.wave_ended(mut p: PlayingSound, cue: SoundCue, i: u64) {
+    if p.waves[i].told { return }
+    p.waves[i].finished = true
+    p.waves[i].told = true
+    let tell = p.waves[i].tell.clone()
+    let k = tell.len()
+    while k > 0u64 {
+        k -= 1u64
+        let (node, place) = tell[k]
+        p.waves[i].finished = false
+        if cue.nodes[node].kind == .Looping {
+            p.start_again(cue, node, place)
+            return
+        }
+        let m = p.memo(place)
+        m.index += 1i64
+        p.memos.insert(place, m)
+        if m.index.to_u64() < cue.nodes[node].kids.len() { return }
+    }
+}
+
+/// Everything under a node forgets what it chose.
+priv fn PlayingSound.start_again(mut p: PlayingSound, cue: SoundCue, node: u64, place: u64) {
+    for k in 0..cue.nodes[node].kids.len() {
+        let kid = cue.nodes[node].kids[k]
+        if kid < 0i64 { continue }
+        let under = sound_place(place, kid.to_u64(), k)
+        if p.memos.lookup(under) is .Some(m) {
+            m.fresh = true
+            p.memos.insert(under, m)
+        }
+        // A wave that plays beside the one that ended is not asked again.
+        for i in 0..p.waves.len() { if p.waves[i].place == under { p.waves[i].told = true } }
+        p.start_again(cue, kid.to_u64(), under)
+    }
+}
