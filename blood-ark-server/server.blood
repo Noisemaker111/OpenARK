@@ -40,6 +40,8 @@ pub const CH_IDX_PLAYER_WEAPON_POOL_BASE: u32 = 48u32
 pub struct PeerSession {
     pub addr: std.sys.SocketAddr
     pub preconnect_ok: bool
+    /// The player closed the connection, and nobody has called from this address since.
+    left: bool
     /// Set only for `blood-ark-client`'s zero-HMAC raw-UDP preconnect. Every peer gets the stock
     /// wire stream; this flag selects the three `[NOT-1:1]` shims the client still needs (preconnect
     /// ack, compact `FItemNetInfo`, compact structure `FRepLayout`).
@@ -715,6 +717,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
     srv.peers.push(PeerSession {
         addr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
@@ -863,6 +866,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
     srv.peers[pi] = PeerSession {
         addr: paddr,
         preconnect_ok: false,
+        left: false,
         silent_ms: 0u64,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
