@@ -43,12 +43,14 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function == "UBTNode::GetNodeName" { return if c.available() { .Some(c.tree_classes.answer_node_name(c.roots, q)) } else { .None } }
     if function.starts_with("APrimalBuff::") || function == KEPT_DOWN { return if c.available() { .Some(c.buffs.answer(c.roots, q)) } else { .None } }
     if c.of_kinds { return if c.available() { .Some(c.hit.answer(c.roots, function, q)) } else { .None } }
+    if asks_a_rule(function) { return if c.available() { .Some(c.answer_rules(function, q)) } else { .None } }
     if asks_who_is_told(function) { return if c.available() { .Some(c.answer_told(function, q)) } else { .None } }
     if function.starts_with("USceneComponent::") { return if c.available() { .Some(c.answer_parts(q)) } else { .None } }
     if function == "UPrimalColorSet::GetRandomColorDefinitionIndex" { return if c.available() { .Some(c.answer_colours(q)) } else { .None } }
     if function == "UPrimalGameData::GetDinoEntry" { return if c.available() { .Some(c.creature_entry(q)) } else { .None } }
     if function == "UPrimalEngramEntry::MeetsEngramRequirements" || function == ENGRAM_ASKED_FOR || function == ENGRAM_GIVEN { return if c.available() { .Some(c.answer_engrams(function, q)) } else { .None } }
     if function == "APrimalCharacter::TakeDamage" { return if c.available() { .Some(c.answer_blow(q)) } else { .None } }
+    if function == AT_THE_BODY || function == FROM_THE_BODY { return if c.available() { .Some(c.answer_collects(function, q)) } else { .None } }
     if asks_a_bag_rule(function) { return if c.available() { .Some(c.answer_bag_rules(function, q)) } else { .None } }
     if asks_an_item_rule(function) { return if c.available() { .Some(c.answer_item_rules(function, q)) } else { .None } }
     if asks_a_drop(function) { return if c.available() { .Some(c.answer_item_dropped(function, q)) } else { .None } }
@@ -58,6 +60,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function == DEATH_BAG { return if c.available() { .Some(c.left_behind(q)) } else { .None } }
     if function == "UPrimalInventoryComponent::GenerateCrateItems" { return if c.available() { .Some(c.given(q)) } else { .None } }
     if of_mission || asks_mission(function) { return if c.available() { .Some(c.answer_missions(function, q)) } else { .None } }
+    if function == LEFT_BY_DEAD { return if c.available() { .Some(remains_of(c.roots, q)) } else { .None } }
     if function == HARVEST_HIT { return if c.available() { .Some(c.harvest.answer(c.roots, q)) } else { .None } }
     if asks_of_node(function) { return if c.available() { .Some(c.node.answer(c.roots, function, q)) } else { .None } }
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }

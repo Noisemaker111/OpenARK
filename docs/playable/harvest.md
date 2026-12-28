@@ -16,4 +16,6 @@ One pickup alone leaves harvesting open. The step needs the hits, yields, invent
 
 The [step](../../playable/step_06.py) reports just the comparisons it has. Even when all four hand actions agree, tool strikes, the other common resources and their return remain open.
 
+A player can hold off a bush's return. ARK checks the bounds of the survivor's StasisComponent against the plant's search box. The game mode's ResourceNoReplenishRadiusPlayers scales the search distance. With the survivor facing forward, the Island bush still waits at 100.16 metres and can return at 100.17 metres. At half the configured distance the boundary falls between 50.16 and 50.17 metres.
+
 A hand pick can have an effect before the plant is empty. The selected damage rule supplies its own effect class. The server names the component and instance to the picking player before sending the item updates. This is separate from the map effect for breaking a tree or rock.

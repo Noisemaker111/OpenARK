@@ -3,11 +3,12 @@ namespace blood_ark_bpvm
 
 fn has_mission_native(lower: str) -> bool {
     match lower {
-        "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
-        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getphasedisplaytext" | "bpgetphasedisplaytext" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
+        "onplayerspawned" | "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
+        | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
         | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
+        | "getphasedisplaytext" | "bpgetphasedisplaytext"
         | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
         | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
         | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
@@ -115,6 +116,11 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
         return .Some(.Some(.Bool(true)))
     }
     let answer: Option<Value> = match lower {
+        "onplayerspawned" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            if who is .Some(player) { host.mission_player_spawned(id, player) }
+            .None
+        }
         "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" => {
             host.trigger_overlap(id, lower == "onmissiontriggerbeginoverlap", args)
             .None

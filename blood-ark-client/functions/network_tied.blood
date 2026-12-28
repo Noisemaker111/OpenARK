@@ -4,6 +4,31 @@ namespace blood_ark_functions
 
 priv fn network_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "APlayerState::RecalculateAvgPing" => {
+            let this = APlayerState { ping: f.number(["this.Ping"]).to_u8(), exact_ping: f.f32(["this.ExactPing"]), ping_bucket_0_ping_sum: f.number(["this.PingBucket.0.PingSum"]).to_u16(), ping_bucket_0_ping_count: f.number(["this.PingBucket.0.PingCount"]).to_u8(), ping_bucket_1_ping_sum: f.number(["this.PingBucket.1.PingSum"]).to_u16(), ping_bucket_1_ping_count: f.number(["this.PingBucket.1.PingCount"]).to_u8(), ping_bucket_2_ping_sum: f.number(["this.PingBucket.2.PingSum"]).to_u16(), ping_bucket_2_ping_count: f.number(["this.PingBucket.2.PingCount"]).to_u8(), ping_bucket_3_ping_sum: f.number(["this.PingBucket.3.PingSum"]).to_u16(), ping_bucket_3_ping_count: f.number(["this.PingBucket.3.PingCount"]).to_u8() }
+            APlayerState.recalculate_avg_ping(mut this)
+            f.put(["this.Ping"], "${this.ping}")
+            f.put(["this.ExactPing"], f.heard.f32(this.exact_ping))
+            f.give("-")
+        }
+        "FCraftingResourceRequirement::NetSerialize" => {
+            let this = FCraftingResourceRequirement { base_resource_requirement: f.f32(["this.BaseResourceRequirement"]), resource_item_type_class: f.thing(["this.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["this.bCraftingRequireExactResourceType"]) }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let given = FCraftingResourceRequirement.net_serialize(mut this, arg0, arg1, mut arg2, every_u_class, mut f.heard)
+            f.put(["this.BaseResourceRequirement"], f.heard.f32(this.base_resource_requirement))
+            f.put(["this.ResourceItemType.Class"], f.heard.thing(this.resource_item_type_class))
+            f.put(["this.bCraftingRequireExactResourceType"], if this.b_crafting_require_exact_resource_type { "T" } else { "F" })
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "FDinoSetup::NetSerialize" => {
             let this = FDinoSetup { b_net_info_from_client: f.bool(["this.bNetInfoFromClient"]) }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
@@ -14,16 +39,207 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "FNetGUIDCache::IsNetGUIDAuthority" => {
+            let this = FNetGUIDCache { driver: f.thing(["this.Driver"]) }
+            let this_driver = UNetDriver { server_connection: f.thing(["this.Driver.ServerConnection"]) }
+            let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FQuat::NetSerialize" => {
+            let this = FQuat { x: f.f32(["this.X"]), y: f.f32(["this.Y"]), z: f.f32(["this.Z"]), w: f.f32(["this.W"]) }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_is_saving: f.bool(["arg0.ArIsSaving"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FQuat.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.X"], f.heard.f32(this.x))
+            f.put(["this.Y"], f.heard.f32(this.y))
+            f.put(["this.Z"], f.heard.f32(this.z))
+            f.put(["this.W"], f.heard.f32(this.w))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRepLayout::PostReceivedNak_Range" => {
+            let this = FRepLayout {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg0_at = FRepState { change_history_0_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.0.OutPacketIdRange.First"]).to_i32(), change_history_0_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.0.OutPacketIdRange.Last"]).to_i32(), change_history_0_resend: f.bool(["arg0*.ChangeHistory.0.Resend"]), change_history_1_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.1.OutPacketIdRange.First"]).to_i32(), change_history_1_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.1.OutPacketIdRange.Last"]).to_i32(), change_history_1_resend: f.bool(["arg0*.ChangeHistory.1.Resend"]), change_history_2_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.2.OutPacketIdRange.First"]).to_i32(), change_history_2_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.2.OutPacketIdRange.Last"]).to_i32(), change_history_2_resend: f.bool(["arg0*.ChangeHistory.2.Resend"]), change_history_3_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.3.OutPacketIdRange.First"]).to_i32(), change_history_3_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.3.OutPacketIdRange.Last"]).to_i32(), change_history_3_resend: f.bool(["arg0*.ChangeHistory.3.Resend"]), change_history_4_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.4.OutPacketIdRange.First"]).to_i32(), change_history_4_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.4.OutPacketIdRange.Last"]).to_i32(), change_history_4_resend: f.bool(["arg0*.ChangeHistory.4.Resend"]), change_history_5_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.5.OutPacketIdRange.First"]).to_i32(), change_history_5_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.5.OutPacketIdRange.Last"]).to_i32(), change_history_5_resend: f.bool(["arg0*.ChangeHistory.5.Resend"]), change_history_6_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.6.OutPacketIdRange.First"]).to_i32(), change_history_6_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.6.OutPacketIdRange.Last"]).to_i32(), change_history_6_resend: f.bool(["arg0*.ChangeHistory.6.Resend"]), change_history_7_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.7.OutPacketIdRange.First"]).to_i32(), change_history_7_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.7.OutPacketIdRange.Last"]).to_i32(), change_history_7_resend: f.bool(["arg0*.ChangeHistory.7.Resend"]), change_history_8_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.8.OutPacketIdRange.First"]).to_i32(), change_history_8_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.8.OutPacketIdRange.Last"]).to_i32(), change_history_8_resend: f.bool(["arg0*.ChangeHistory.8.Resend"]), change_history_9_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.9.OutPacketIdRange.First"]).to_i32(), change_history_9_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.9.OutPacketIdRange.Last"]).to_i32(), change_history_9_resend: f.bool(["arg0*.ChangeHistory.9.Resend"]), change_history_10_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.10.OutPacketIdRange.First"]).to_i32(), change_history_10_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.10.OutPacketIdRange.Last"]).to_i32(), change_history_10_resend: f.bool(["arg0*.ChangeHistory.10.Resend"]), change_history_11_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.11.OutPacketIdRange.First"]).to_i32(), change_history_11_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.11.OutPacketIdRange.Last"]).to_i32(), change_history_11_resend: f.bool(["arg0*.ChangeHistory.11.Resend"]), change_history_12_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.12.OutPacketIdRange.First"]).to_i32(), change_history_12_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.12.OutPacketIdRange.Last"]).to_i32(), change_history_12_resend: f.bool(["arg0*.ChangeHistory.12.Resend"]), change_history_13_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.13.OutPacketIdRange.First"]).to_i32(), change_history_13_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.13.OutPacketIdRange.Last"]).to_i32(), change_history_13_resend: f.bool(["arg0*.ChangeHistory.13.Resend"]), change_history_14_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.14.OutPacketIdRange.First"]).to_i32(), change_history_14_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.14.OutPacketIdRange.Last"]).to_i32(), change_history_14_resend: f.bool(["arg0*.ChangeHistory.14.Resend"]), change_history_15_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.15.OutPacketIdRange.First"]).to_i32(), change_history_15_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.15.OutPacketIdRange.Last"]).to_i32(), change_history_15_resend: f.bool(["arg0*.ChangeHistory.15.Resend"]), change_history_16_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.16.OutPacketIdRange.First"]).to_i32(), change_history_16_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.16.OutPacketIdRange.Last"]).to_i32(), change_history_16_resend: f.bool(["arg0*.ChangeHistory.16.Resend"]), change_history_17_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.17.OutPacketIdRange.First"]).to_i32(), change_history_17_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.17.OutPacketIdRange.Last"]).to_i32(), change_history_17_resend: f.bool(["arg0*.ChangeHistory.17.Resend"]), change_history_18_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.18.OutPacketIdRange.First"]).to_i32(), change_history_18_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.18.OutPacketIdRange.Last"]).to_i32(), change_history_18_resend: f.bool(["arg0*.ChangeHistory.18.Resend"]), change_history_19_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.19.OutPacketIdRange.First"]).to_i32(), change_history_19_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.19.OutPacketIdRange.Last"]).to_i32(), change_history_19_resend: f.bool(["arg0*.ChangeHistory.19.Resend"]), change_history_20_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.20.OutPacketIdRange.First"]).to_i32(), change_history_20_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.20.OutPacketIdRange.Last"]).to_i32(), change_history_20_resend: f.bool(["arg0*.ChangeHistory.20.Resend"]), change_history_21_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.21.OutPacketIdRange.First"]).to_i32(), change_history_21_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.21.OutPacketIdRange.Last"]).to_i32(), change_history_21_resend: f.bool(["arg0*.ChangeHistory.21.Resend"]), change_history_22_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.22.OutPacketIdRange.First"]).to_i32(), change_history_22_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.22.OutPacketIdRange.Last"]).to_i32(), change_history_22_resend: f.bool(["arg0*.ChangeHistory.22.Resend"]), change_history_23_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.23.OutPacketIdRange.First"]).to_i32(), change_history_23_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.23.OutPacketIdRange.Last"]).to_i32(), change_history_23_resend: f.bool(["arg0*.ChangeHistory.23.Resend"]), change_history_24_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.24.OutPacketIdRange.First"]).to_i32(), change_history_24_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.24.OutPacketIdRange.Last"]).to_i32(), change_history_24_resend: f.bool(["arg0*.ChangeHistory.24.Resend"]), change_history_25_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.25.OutPacketIdRange.First"]).to_i32(), change_history_25_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.25.OutPacketIdRange.Last"]).to_i32(), change_history_25_resend: f.bool(["arg0*.ChangeHistory.25.Resend"]), change_history_26_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.26.OutPacketIdRange.First"]).to_i32(), change_history_26_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.26.OutPacketIdRange.Last"]).to_i32(), change_history_26_resend: f.bool(["arg0*.ChangeHistory.26.Resend"]), change_history_27_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.27.OutPacketIdRange.First"]).to_i32(), change_history_27_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.27.OutPacketIdRange.Last"]).to_i32(), change_history_27_resend: f.bool(["arg0*.ChangeHistory.27.Resend"]), change_history_28_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.28.OutPacketIdRange.First"]).to_i32(), change_history_28_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.28.OutPacketIdRange.Last"]).to_i32(), change_history_28_resend: f.bool(["arg0*.ChangeHistory.28.Resend"]), change_history_29_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.29.OutPacketIdRange.First"]).to_i32(), change_history_29_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.29.OutPacketIdRange.Last"]).to_i32(), change_history_29_resend: f.bool(["arg0*.ChangeHistory.29.Resend"]), change_history_30_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.30.OutPacketIdRange.First"]).to_i32(), change_history_30_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.30.OutPacketIdRange.Last"]).to_i32(), change_history_30_resend: f.bool(["arg0*.ChangeHistory.30.Resend"]), change_history_31_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.31.OutPacketIdRange.First"]).to_i32(), change_history_31_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.31.OutPacketIdRange.Last"]).to_i32(), change_history_31_resend: f.bool(["arg0*.ChangeHistory.31.Resend"]), history_start: f.number(["arg0*.HistoryStart"]).to_i32(), history_end: f.number(["arg0*.HistoryEnd"]).to_i32(), num_naks: f.number(["arg0*.NumNaks"]).to_i32() }
+            FRepLayout.post_received_nak_range(this, arg0, arg1, arg2, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ChangeHistory.0.Resend"], if arg0_at.change_history_0_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.1.Resend"], if arg0_at.change_history_1_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.2.Resend"], if arg0_at.change_history_2_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.3.Resend"], if arg0_at.change_history_3_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.4.Resend"], if arg0_at.change_history_4_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.5.Resend"], if arg0_at.change_history_5_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.6.Resend"], if arg0_at.change_history_6_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.7.Resend"], if arg0_at.change_history_7_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.8.Resend"], if arg0_at.change_history_8_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.9.Resend"], if arg0_at.change_history_9_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.10.Resend"], if arg0_at.change_history_10_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.11.Resend"], if arg0_at.change_history_11_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.12.Resend"], if arg0_at.change_history_12_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.13.Resend"], if arg0_at.change_history_13_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.14.Resend"], if arg0_at.change_history_14_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.15.Resend"], if arg0_at.change_history_15_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.16.Resend"], if arg0_at.change_history_16_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.17.Resend"], if arg0_at.change_history_17_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.18.Resend"], if arg0_at.change_history_18_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.19.Resend"], if arg0_at.change_history_19_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.20.Resend"], if arg0_at.change_history_20_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.21.Resend"], if arg0_at.change_history_21_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.22.Resend"], if arg0_at.change_history_22_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.23.Resend"], if arg0_at.change_history_23_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.24.Resend"], if arg0_at.change_history_24_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.25.Resend"], if arg0_at.change_history_25_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.26.Resend"], if arg0_at.change_history_26_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.27.Resend"], if arg0_at.change_history_27_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.28.Resend"], if arg0_at.change_history_28_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.29.Resend"], if arg0_at.change_history_29_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.30.Resend"], if arg0_at.change_history_30_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.31.Resend"], if arg0_at.change_history_31_resend { "T" } else { "F" })
+            f.put(["arg0*.NumNaks"], "${arg0_at.num_naks}")
+            f.give("-")
+        }
+        "FRepLayout::ReceivedNak" => {
+            let this = FRepLayout {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg0_at = FRepState { change_history_0_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.0.OutPacketIdRange.First"]).to_i32(), change_history_0_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.0.OutPacketIdRange.Last"]).to_i32(), change_history_0_resend: f.bool(["arg0*.ChangeHistory.0.Resend"]), change_history_1_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.1.OutPacketIdRange.First"]).to_i32(), change_history_1_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.1.OutPacketIdRange.Last"]).to_i32(), change_history_1_resend: f.bool(["arg0*.ChangeHistory.1.Resend"]), change_history_2_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.2.OutPacketIdRange.First"]).to_i32(), change_history_2_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.2.OutPacketIdRange.Last"]).to_i32(), change_history_2_resend: f.bool(["arg0*.ChangeHistory.2.Resend"]), change_history_3_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.3.OutPacketIdRange.First"]).to_i32(), change_history_3_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.3.OutPacketIdRange.Last"]).to_i32(), change_history_3_resend: f.bool(["arg0*.ChangeHistory.3.Resend"]), change_history_4_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.4.OutPacketIdRange.First"]).to_i32(), change_history_4_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.4.OutPacketIdRange.Last"]).to_i32(), change_history_4_resend: f.bool(["arg0*.ChangeHistory.4.Resend"]), change_history_5_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.5.OutPacketIdRange.First"]).to_i32(), change_history_5_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.5.OutPacketIdRange.Last"]).to_i32(), change_history_5_resend: f.bool(["arg0*.ChangeHistory.5.Resend"]), change_history_6_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.6.OutPacketIdRange.First"]).to_i32(), change_history_6_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.6.OutPacketIdRange.Last"]).to_i32(), change_history_6_resend: f.bool(["arg0*.ChangeHistory.6.Resend"]), change_history_7_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.7.OutPacketIdRange.First"]).to_i32(), change_history_7_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.7.OutPacketIdRange.Last"]).to_i32(), change_history_7_resend: f.bool(["arg0*.ChangeHistory.7.Resend"]), change_history_8_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.8.OutPacketIdRange.First"]).to_i32(), change_history_8_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.8.OutPacketIdRange.Last"]).to_i32(), change_history_8_resend: f.bool(["arg0*.ChangeHistory.8.Resend"]), change_history_9_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.9.OutPacketIdRange.First"]).to_i32(), change_history_9_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.9.OutPacketIdRange.Last"]).to_i32(), change_history_9_resend: f.bool(["arg0*.ChangeHistory.9.Resend"]), change_history_10_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.10.OutPacketIdRange.First"]).to_i32(), change_history_10_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.10.OutPacketIdRange.Last"]).to_i32(), change_history_10_resend: f.bool(["arg0*.ChangeHistory.10.Resend"]), change_history_11_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.11.OutPacketIdRange.First"]).to_i32(), change_history_11_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.11.OutPacketIdRange.Last"]).to_i32(), change_history_11_resend: f.bool(["arg0*.ChangeHistory.11.Resend"]), change_history_12_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.12.OutPacketIdRange.First"]).to_i32(), change_history_12_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.12.OutPacketIdRange.Last"]).to_i32(), change_history_12_resend: f.bool(["arg0*.ChangeHistory.12.Resend"]), change_history_13_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.13.OutPacketIdRange.First"]).to_i32(), change_history_13_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.13.OutPacketIdRange.Last"]).to_i32(), change_history_13_resend: f.bool(["arg0*.ChangeHistory.13.Resend"]), change_history_14_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.14.OutPacketIdRange.First"]).to_i32(), change_history_14_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.14.OutPacketIdRange.Last"]).to_i32(), change_history_14_resend: f.bool(["arg0*.ChangeHistory.14.Resend"]), change_history_15_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.15.OutPacketIdRange.First"]).to_i32(), change_history_15_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.15.OutPacketIdRange.Last"]).to_i32(), change_history_15_resend: f.bool(["arg0*.ChangeHistory.15.Resend"]), change_history_16_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.16.OutPacketIdRange.First"]).to_i32(), change_history_16_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.16.OutPacketIdRange.Last"]).to_i32(), change_history_16_resend: f.bool(["arg0*.ChangeHistory.16.Resend"]), change_history_17_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.17.OutPacketIdRange.First"]).to_i32(), change_history_17_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.17.OutPacketIdRange.Last"]).to_i32(), change_history_17_resend: f.bool(["arg0*.ChangeHistory.17.Resend"]), change_history_18_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.18.OutPacketIdRange.First"]).to_i32(), change_history_18_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.18.OutPacketIdRange.Last"]).to_i32(), change_history_18_resend: f.bool(["arg0*.ChangeHistory.18.Resend"]), change_history_19_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.19.OutPacketIdRange.First"]).to_i32(), change_history_19_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.19.OutPacketIdRange.Last"]).to_i32(), change_history_19_resend: f.bool(["arg0*.ChangeHistory.19.Resend"]), change_history_20_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.20.OutPacketIdRange.First"]).to_i32(), change_history_20_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.20.OutPacketIdRange.Last"]).to_i32(), change_history_20_resend: f.bool(["arg0*.ChangeHistory.20.Resend"]), change_history_21_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.21.OutPacketIdRange.First"]).to_i32(), change_history_21_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.21.OutPacketIdRange.Last"]).to_i32(), change_history_21_resend: f.bool(["arg0*.ChangeHistory.21.Resend"]), change_history_22_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.22.OutPacketIdRange.First"]).to_i32(), change_history_22_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.22.OutPacketIdRange.Last"]).to_i32(), change_history_22_resend: f.bool(["arg0*.ChangeHistory.22.Resend"]), change_history_23_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.23.OutPacketIdRange.First"]).to_i32(), change_history_23_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.23.OutPacketIdRange.Last"]).to_i32(), change_history_23_resend: f.bool(["arg0*.ChangeHistory.23.Resend"]), change_history_24_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.24.OutPacketIdRange.First"]).to_i32(), change_history_24_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.24.OutPacketIdRange.Last"]).to_i32(), change_history_24_resend: f.bool(["arg0*.ChangeHistory.24.Resend"]), change_history_25_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.25.OutPacketIdRange.First"]).to_i32(), change_history_25_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.25.OutPacketIdRange.Last"]).to_i32(), change_history_25_resend: f.bool(["arg0*.ChangeHistory.25.Resend"]), change_history_26_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.26.OutPacketIdRange.First"]).to_i32(), change_history_26_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.26.OutPacketIdRange.Last"]).to_i32(), change_history_26_resend: f.bool(["arg0*.ChangeHistory.26.Resend"]), change_history_27_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.27.OutPacketIdRange.First"]).to_i32(), change_history_27_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.27.OutPacketIdRange.Last"]).to_i32(), change_history_27_resend: f.bool(["arg0*.ChangeHistory.27.Resend"]), change_history_28_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.28.OutPacketIdRange.First"]).to_i32(), change_history_28_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.28.OutPacketIdRange.Last"]).to_i32(), change_history_28_resend: f.bool(["arg0*.ChangeHistory.28.Resend"]), change_history_29_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.29.OutPacketIdRange.First"]).to_i32(), change_history_29_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.29.OutPacketIdRange.Last"]).to_i32(), change_history_29_resend: f.bool(["arg0*.ChangeHistory.29.Resend"]), change_history_30_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.30.OutPacketIdRange.First"]).to_i32(), change_history_30_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.30.OutPacketIdRange.Last"]).to_i32(), change_history_30_resend: f.bool(["arg0*.ChangeHistory.30.Resend"]), change_history_31_out_packet_id_range_first: f.number(["arg0*.ChangeHistory.31.OutPacketIdRange.First"]).to_i32(), change_history_31_out_packet_id_range_last: f.number(["arg0*.ChangeHistory.31.OutPacketIdRange.Last"]).to_i32(), change_history_31_resend: f.bool(["arg0*.ChangeHistory.31.Resend"]), history_start: f.number(["arg0*.HistoryStart"]).to_i32(), history_end: f.number(["arg0*.HistoryEnd"]).to_i32(), num_naks: f.number(["arg0*.NumNaks"]).to_i32() }
+            FRepLayout.received_nak(this, arg0, arg1, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ChangeHistory.0.Resend"], if arg0_at.change_history_0_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.1.Resend"], if arg0_at.change_history_1_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.2.Resend"], if arg0_at.change_history_2_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.3.Resend"], if arg0_at.change_history_3_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.4.Resend"], if arg0_at.change_history_4_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.5.Resend"], if arg0_at.change_history_5_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.6.Resend"], if arg0_at.change_history_6_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.7.Resend"], if arg0_at.change_history_7_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.8.Resend"], if arg0_at.change_history_8_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.9.Resend"], if arg0_at.change_history_9_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.10.Resend"], if arg0_at.change_history_10_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.11.Resend"], if arg0_at.change_history_11_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.12.Resend"], if arg0_at.change_history_12_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.13.Resend"], if arg0_at.change_history_13_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.14.Resend"], if arg0_at.change_history_14_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.15.Resend"], if arg0_at.change_history_15_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.16.Resend"], if arg0_at.change_history_16_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.17.Resend"], if arg0_at.change_history_17_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.18.Resend"], if arg0_at.change_history_18_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.19.Resend"], if arg0_at.change_history_19_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.20.Resend"], if arg0_at.change_history_20_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.21.Resend"], if arg0_at.change_history_21_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.22.Resend"], if arg0_at.change_history_22_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.23.Resend"], if arg0_at.change_history_23_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.24.Resend"], if arg0_at.change_history_24_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.25.Resend"], if arg0_at.change_history_25_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.26.Resend"], if arg0_at.change_history_26_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.27.Resend"], if arg0_at.change_history_27_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.28.Resend"], if arg0_at.change_history_28_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.29.Resend"], if arg0_at.change_history_29_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.30.Resend"], if arg0_at.change_history_30_resend { "T" } else { "F" })
+            f.put(["arg0*.ChangeHistory.31.Resend"], if arg0_at.change_history_31_resend { "T" } else { "F" })
+            f.put(["arg0*.NumNaks"], "${arg0_at.num_naks}")
+            f.give("-")
+        }
+        "FRotator::SerializeCompressedShort" => {
+            let this = FRotator { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FRotator.serialize_compressed_short(mut this, arg0, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.give("-")
+        }
+        "FVector2D::NetSerialize" => {
+            let this = FVector2D { x: f.f32(["this.X"]), y: f.f32(["this.Y"]) }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FVector2D.net_serialize(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.X"], f.heard.f32(this.x))
+            f.put(["this.Y"], f.heard.f32(this.y))
+            f.give(if given { "T" } else { "F" })
+        }
+        "FVector::NetSerialize" => {
+            let this = FVector { x: f.f32(["this.X"]), y: f.f32(["this.Y"]), z: f.f32(["this.Z"]) }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FVector.net_serialize(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.X"], f.heard.f32(this.x))
+            f.put(["this.Y"], f.heard.f32(this.y))
+            f.put(["this.Z"], f.heard.f32(this.z))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UActorChannel::ReadyForDormancy" => {
+            let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
+            let arg0 = f.bool(["arg0"])
+            let this_connection_driver = UNetDriver { time: f.f64(["this.Connection.Driver.Time"]) }
+            let given = UActorChannel.ready_for_dormancy(this, arg0, this_connection_driver)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UActorChannel::StartBecomingDormant" => {
+            let this = UActorChannel { connection: f.thing(["this.Connection"]), b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { time: f.f64(["this.Connection.Driver.Time"]) }
+            UActorChannel.start_becoming_dormant(mut this, this_connection, this_connection_driver)
+            f.put(["this.bPendingDormancy"], if this.b_pending_dormancy { "T" } else { "F" })
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.give("-")
+        }
+        "UChannel::Init" => {
+            let this = UChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.give("-")
+        }
         "UChannel::SetClosingFlag" => {
             let this = UChannel { closing: f.bool(["this.Closing"]) }
             UChannel.set_closing_flag(mut this)
             f.put(["this.Closing"], if this.closing { "T" } else { "F" })
             f.give("-")
         }
+        "UChannel::Tick" => {
+            let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
+            UChannel.tick(this, mut f.heard)
+            f.give("-")
+        }
+        "UControlChannel::Init" => {
+            let this = UControlChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32(), b_needs_endian_inspection: f.bool(["this.bNeedsEndianInspection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UControlChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.put(["this.bNeedsEndianInspection"], if this.b_needs_endian_inspection { "T" } else { "F" })
+            f.give("-")
+        }
         "UIpNetDriver::IsNetResourceValid" => {
             let this = UIpNetDriver { socket: f.thing(["this.Socket"]) }
             let given = UIpNetDriver.is_net_resource_valid(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UNetConnection::BattlEye_GetAddrAsInt" => {
+            let this = UNetConnection {  }
+            let given = UNetConnection.battl_eye_get_addr_as_int(this, mut f.heard)
+            f.give("${given}")
         }
         "UNetConnection::GetDriver" => {
             let this = UNetConnection { driver: f.thing(["this.Driver"]) }
@@ -37,9 +253,154 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.QueuedBytes"], "${this.queued_bytes}")
             f.give("${given}")
         }
+        "UNetConnection::ValidateSendBuffer" => {
+            let this = UNetConnection {  }
+            UNetConnection.validate_send_buffer(this)
+            f.give("-")
+        }
         "UNetDriver::IsServer" => {
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
             let given = UNetDriver.is_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UNetDriver::UpdateStandbyCheatStatus" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ClientConnections") {
+                row1.push(f.thing(["this.ClientConnections.$i"]))
+            }
+            let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]), client_connections: row1, client_connections_count: f.number(["this.ClientConnections#num"]).to_i32(), time: f.f64(["this.Time"]), b_is_standby_checking_enabled: f.bool(["this.bIsStandbyCheckingEnabled"]), b_has_standby_cheat_triggered: f.bool(["this.bHasStandbyCheatTriggered"]), standby_rx_cheat_time: f.f32(["this.StandbyRxCheatTime"]), standby_tx_cheat_time: f.f32(["this.StandbyTxCheatTime"]), bad_ping_threshold: f.number(["this.BadPingThreshold"]).to_i32(), percent_missing_for_rx_standby: f.f32(["this.PercentMissingForRxStandby"]), percent_missing_for_tx_standby: f.f32(["this.PercentMissingForTxStandby"]), percent_for_bad_ping: f.f32(["this.PercentForBadPing"]), join_in_progress_standby_wait_time: f.f32(["this.JoinInProgressStandbyWaitTime"]) }
+            let every_a_game_mode: Map<u64, AGameMode> = Map.new()
+            every_a_game_mode.insert(ark_place(1u64, 0i64), AGameMode { match_state: f.name(["this.MatchState"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_game_mode.insert(f.thing(["$who"]), AGameMode { match_state: f.name(["this.$who.MatchState"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { network_manager: f.thing(["this.NetworkManager"]), authority_game_mode: f.thing(["this.AuthorityGameMode"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { network_manager: f.thing(["this.$who.NetworkManager"]), authority_game_mode: f.thing(["this.$who.AuthorityGameMode"]) })
+            }
+            let this_client_connections_each_at: Vec<UNetConnection> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at.push(UNetConnection { player_controller: f.thing(["this.ClientConnections.$i*.PlayerController"]), last_receive_time: f.f64(["this.ClientConnections.$i*.LastReceiveTime"]), last_recv_ack_time: f.f32(["this.ClientConnections.$i*.LastRecvAckTime"]) })
+            }
+            let this_client_connections_each_at_player_controller_at: Vec<APlayerController> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at.push(APlayerController { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.ClientConnections.$i*.PlayerController*.bPendingKillPending"]), creation_time: f.f64(["this.ClientConnections.$i*.PlayerController*.CreationTime"]), player_state: f.thing(["this.ClientConnections.$i*.PlayerController*.PlayerState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at.push(ULevel { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.push(UWorld { network_manager: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.NetworkManager"]), authority_game_mode: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode"]), time_seconds: f.f64(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.TimeSeconds"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at: Vec<AGameMode> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.push(AGameMode { match_state: f.name(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode*.MatchState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_player_state_at: Vec<APlayerState> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_player_state_at.push(APlayerState { ping: f.number(["this.ClientConnections.$i*.PlayerController*.PlayerState*.Ping"]).to_u8() })
+            }
+            UNetDriver.update_standby_cheat_status(mut this, every_a_game_mode, every_u_world, this_client_connections_each_at, this_client_connections_each_at_player_controller_at, this_client_connections_each_at_player_controller_at_outer_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at, this_client_connections_each_at_player_controller_at_player_state_at, mut f.heard)
+            f.put(["this.bHasStandbyCheatTriggered"], if this.b_has_standby_cheat_triggered { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPackageMapClient::InternalLoadObject" => {
+            let this = UPackageMapClient {  }
+            let arg0 = FArchive { ar_is_error: f.bool(["arg0.ArIsError"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let given = UPackageMapClient.internal_load_object(this, mut arg0, mut arg1, arg2, mut f.heard)
+            f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
+            f.put(["arg1"], f.heard.thing(arg1))
+            f.give("(NetworkGUID Value=${given.value})")
+        }
+        "UPackageMapClient::ObjectLevelHasFinishedLoading" => {
+            let this = UPackageMapClient { connection: f.thing(["this.Connection"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            every_u_level.insert(ark_place(1u64, 0i64), ULevel { b_is_visible: f.bool(["this.bIsVisible"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_level.insert(f.thing(["$who"]), ULevel { b_is_visible: f.bool(["this.$who.bIsVisible"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { world: f.thing(["this.Connection.Driver.World"]) }
+            let this_connection_driver_world = UWorld { persistent_level: f.thing(["this.Connection.Driver.World.PersistentLevel"]) }
+            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_class, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FCraftingResourceRequirement {  }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg3_at = FCraftingResourceRequirement { base_resource_requirement: f.f32(["arg3*.BaseResourceRequirement"]), resource_item_type_class: f.thing(["arg3*.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["arg3*.bCraftingRequireExactResourceType"]) }
+            let given = UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(this, arg0, arg1, mut arg2, arg3, every_u_class, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.BaseResourceRequirement"], f.heard.f32(arg3_at.base_resource_requirement))
+            f.put(["arg3*.ResourceItemType.Class"], f.heard.thing(arg3_at.resource_item_type_class))
+            f.put(["arg3*.bCraftingRequireExactResourceType"], if arg3_at.b_crafting_require_exact_resource_type { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FDinoSetup {  }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FDinoSetup { b_net_info_from_client: f.bool(["arg3*.bNetInfoFromClient"]) }
+            let given = UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.bNetInfoFromClient"], if arg3_at.b_net_info_from_client { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FNetworkGUID>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FNetworkGUID {  }
+            let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FNetworkGUID { value: f.number(["arg3*.Value"]).to_u32() }
+            let given = UScriptStruct_TCppStructOps_FNetworkGUID.net_serialize(this, arg0, arg1, arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg3*.Value"], "${arg3_at.value}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator {  }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
         }
         _ => return false

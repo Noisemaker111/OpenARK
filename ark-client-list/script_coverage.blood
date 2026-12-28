@@ -1,0 +1,118 @@
+/// A script the server drops must still be on the client, or carry a reason that applies to both.
+/// Server counts include the scripts it dropped. Compare each mod separately, even on a checkout without the game.
+namespace ark_client_list
+
+const OMITTED: str = "ark-client-list/script-omissions.tsv"
+const UNSENT: str = "no reachable script sends this server call"
+const ONLY_SERVER: str = "only reached on the server"
+
+fn count_script(mut totals: Map<str, u64>, origin: str, count: u64) {
+    totals.insert(origin.clone(), (totals.lookup(origin) ?? 0u64) + count)
+}
+
+fn totals_of(k: ark_server_list.Kept) -> Map<str, u64> {
+    let out: Map<str, u64> = Map.new()
+    for i in 0..k.entries.len() { count_script(mut out, k.entries[i].from, 1u64) }
+    for i in 0..k.left_out.len() { count_script(mut out, k.left_out[i].from, k.left_out[i].count) }
+    out
+}
+
+fn same_totals(expected: Map<str, u64>, got: Map<str, u64>) fails { ark_server_list.ReadFault } {
+    let origins = expected.keys_view()
+    for i in 0..origins.len() {
+        let n = expected.lookup(origins[i]) ?? 0u64
+        let m = got.lookup(origins[i]) ?? 0u64
+        if m != n { fail ark_server_list.ReadFault { what: "${origins[i]} has $n cooked scripts on the server but $m here, including omissions" } }
+    }
+    if got.len() != expected.len() || got.is_empty() { fail ark_server_list.ReadFault { what: "different sets of cooked script sources" } }
+}
+
+fn script_keys(k: ark_server_list.Kept) -> Map<str, str> fails { ark_server_list.ReadFault } {
+    let keys: Map<str, str> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if keys.contains(e.key) { fail ark_server_list.ReadFault { what: "duplicate script ${e.key}" } }
+        keys.insert(e.key.clone(), e.from.clone())
+    }
+    keys
+}
+
+/// Keep a name for every omission, even for the thousands of empty bodies. No bytecode or property contents.
+fn save_scripts(move entries: Vec<ark_server_list.ContentEntry>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
+    let server = ark_server_list.read_script_list(SERVER_LIST)?
+    let listed = script_keys(server)?
+    let raw: Map<str, str> = Map.new()
+    let totals: Map<str, u64> = Map.new()
+    let called: Set<str> = Set.new()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if raw.contains(e.key) { fail ark_server_list.ReadFault { what: "two cooked functions have key ${e.key}" } }
+        raw.insert(e.key.clone(), e.from.clone())
+        count_script(mut totals, e.from, 1u64)
+        if e.left_out.is_empty() { for j in 0..e.names.len() { let _ = called.insert(e.names[j].clone()) } }
+    }
+    same_totals(totals_of(server), totals)?
+    for i in 0..server.entries.len() {
+        let e = server.entries[i]
+        if raw.lookup(e.key) != .Some(e.from) { fail ark_server_list.ReadFault { what: "missing cooked script ${e.key}" } }
+    }
+    let omitted = Vec.new<str>()
+    for e in mut entries {
+        if e.left_out.is_empty() { continue }
+        if e.left_out == NOT_CALLED && listed.contains(e.key) { e.left_out = ONLY_SERVER }
+        if e.left_out == SERVER_RPC && !listed.contains(e.key) {
+            if called.contains(e.key.split("::")[1]) { fail ark_server_list.ReadFault { what: "server lacks a receiver for ${e.key}" } }
+            e.left_out = UNSENT
+        }
+        omitted.push("${e.from}\t${e.key}\t${e.left_out}")
+    }
+    omitted.sort()
+    let text = "# from\tpackage::function\twhy the client leaves it out\n${std.text.join(omitted, "\n")}\n"
+    std.sys.Fs.write(OMITTED, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write $OMITTED" } }
+    ark_server_list.write_scripts(CLIENT_LIST, move entries)?
+    let client = ark_server_list.read_script_list(CLIENT_LIST)?
+    ark_server_list.say(check_scripts(server, client, script_text(OMITTED)?)?)
+    for i in 0..client.entries.len() {
+        if !raw.contains(client.entries[i].key) { fail ark_server_list.ReadFault { what: "unknown script ${client.entries[i].key}" } }
+    }
+}
+
+pub fn check_scripts(server: ark_server_list.Kept, client: ark_server_list.Kept, omitted: str) -> str fails { ark_server_list.ReadFault } {
+    same_totals(totals_of(server), totals_of(client))?
+    let keys = script_keys(client)?
+    let listed = script_keys(server)?
+    let both = 0u64
+    for i in 0..client.entries.len() {
+        if listed.contains(client.entries[i].key) { both += 1u64 }
+    }
+    let reasons: Map<str, u64> = Map.new()
+    let expected: Map<str, u64> = Map.new()
+    for i in 0..client.left_out.len() {
+        let r = client.left_out[i]
+        count_script(mut expected, "${r.from}\t${r.reason}", r.count)
+    }
+    let called: Set<str> = Set.new()
+    for n in client.names { let _ = called.insert(n.clone()) }
+    for n in server.names { let _ = called.insert(n.clone()) }
+    let neither = 0u64
+    let lines = omitted.lines()
+    for i in 0..lines.len() {
+        if lines[i].starts_with("#") { continue }
+        let c = lines[i].split("\t")
+        if c.len() != 3u64 || !c[1].contains("::") || keys.contains(c[1]) { fail ark_server_list.ReadFault { what: "bad or repeated omission ${lines[i]}" } }
+        keys.insert(c[1].clone(), c[0].clone())
+        count_script(mut reasons, "${c[0]}\t${c[2]}", 1u64)
+        if listed.contains(c[1]) { continue }
+        neither += 1u64
+        let reason = c[2]
+        if reason == NO_PACKAGE || reason == NO_BODY || reason == SHARED_BODY || reason == PARENT_BODY { continue }
+        if (reason == UNSENT || reason == NOT_CALLED) && !called.contains(c[1].split("::")[1]) { continue }
+        fail ark_server_list.ReadFault { what: "neither list accounts for ${c[1]} ($reason)" }
+    }
+    same_totals(expected, reasons)?
+    for i in 0..server.entries.len() {
+        let e = server.entries[i]
+        if keys.lookup(e.key) != .Some(e.from) { fail ark_server_list.ReadFault { what: "unaccounted server script ${e.key}" } }
+    }
+    "${keys.len()} cooked scripts, ${client.entries.len() - both} client only, ${server.entries.len() - both} server only, $both both, $neither excluded on both with reasons"
+}

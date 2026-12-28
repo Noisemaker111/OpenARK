@@ -12,6 +12,27 @@ const NATIVE_MIN_BETWEEN_MATING: f32 = 64800.0f32
 const NATIVE_MAX_BETWEEN_MATING: f32 = 172800.0f32
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::CalcInsulation next calculation within 3 s
 const EGG_SHELTER_TICKS: u64 = 90u64
+/// How long a female rests between matings: anything from `least` to `most` seconds.
+@derive(Copy, Eq, Show)
+struct MatingRest {
+    least: f32
+    most: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter NewFemaleMinTimeBetweenMating, NewFemaleMaxTimeBetweenMating
+fn MatingRest.of(dino: Vec<ChainLink>) -> MatingRest {
+    MatingRest { least: chain_f32(dino, "NewFemaleMinTimeBetweenMating", 0i32, NATIVE_MIN_BETWEEN_MATING), most: chain_f32(dino, "NewFemaleMaxTimeBetweenMating", 0i32, NATIVE_MAX_BETWEEN_MATING) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateNextAllowedMatingTime (0x006ba210)
+fn MatingRest.rolled(r: MatingRest, share: f32) -> f32 { r.least + share * (r.most - r.least) }
+
+/// The part of a pregnancy one second is.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateGestation (0x006c8ef0) BabyGestationSpeed, ExtraBabyGestationSpeedMultiplier
+fn gestation_speed(dino: Vec<ChainLink>) -> f32 {
+    chain_f32(dino, "BabyGestationSpeed", 0i32, NATIVE_GESTATION_SPEED) * chain_f32(dino, "ExtraBabyGestationSpeedMultiplier", 0i32, 1.0f32)
+}
+
 /// What a dino class's cooked Blueprint and egg say about breeding it.
 @derive(Copy, Eq, Show)
 pub struct BreedingFacts {
@@ -28,9 +49,7 @@ pub struct BreedingFacts {
     pub egg_loss_per_sec: f32
     pub mating_secs: f32
     pub mature_secs: f32
-    /// Seconds a female rests between matings.
-    pub rest_min: f32
-    pub rest_max: f32
+    rest: MatingRest
     /// Chances of two and of three young at once.
     pub twins: f32
     pub triplets: f32
@@ -53,14 +72,13 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
         egg_min_temp: 0.0f32, egg_max_temp: 0.0f32, incubation_secs: 0.0f32, egg_loss_per_sec: 0.0f32,
         mating_secs: chain_f32(dino, "FemaleMatingTime", 0i32, 0.0f32),
         mature_secs: 1.0f32 / mature,
-        rest_min: chain_f32(dino, "NewFemaleMinTimeBetweenMating", 0i32, NATIVE_MIN_BETWEEN_MATING),
-        rest_max: chain_f32(dino, "NewFemaleMaxTimeBetweenMating", 0i32, NATIVE_MAX_BETWEEN_MATING),
+        rest: MatingRest.of(dino),
         twins: chain_f32(dino, "BabyChanceOfTwins", 0i32, 0.1f32),
         triplets: chain_f32(dino, "BabyChanceOfTriplets", 0i32, 0.02f32),
         in_water: chain_flag(dino, "bUnderwaterMating"),
     }
     if facts.gestates {
-        let speed = chain_f32(dino, "BabyGestationSpeed", 0i32, NATIVE_GESTATION_SPEED) * chain_f32(dino, "ExtraBabyGestationSpeedMultiplier", 0i32, 1.0f32)
+        let speed = gestation_speed(dino)
         if !(speed > 0.0f32) { return .None }
         facts.incubation_secs = 1.0f32 / speed
         return .Some(facts)
@@ -103,7 +121,7 @@ fn ArkServer.neuter(mut srv: ArkServer, di: u64) {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateNextAllowedMatingTime (0x006ba210)
 priv fn ArkServer.mating_rest(mut srv: ArkServer, facts: BreedingFacts) -> f32 {
     let share = (we_next_rand(mut srv.world_events.rng_state) % 32768u64).to_f32() / 32767.0f32
-    srv.world_events.mating_cooldown_secs ?? ((facts.rest_min + share * (facts.rest_max - facts.rest_min)) * srv.mode_number("MatingIntervalMultiplier", 1.0f32))
+    srv.world_events.mating_cooldown_secs ?? (facts.rest.rolled(share) * srv.mode_number("MatingIntervalMultiplier", 1.0f32))
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::IsAllowedToMate (0x006ea3d0) bNeutered; UpdateMating eligibility
@@ -127,7 +145,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) needs { std
         let wait = srv.gameplay.next_allowed_mating_time[f] - now
         if wait > 0.0f32 {
             // A wait longer than the server's settings now allow is set anew.
-            if srv.world_events.mating_cooldown_secs is .None && wait > facts.rest_max * srv.mode_number("MatingIntervalMultiplier", 1.0f32) {
+            if srv.world_events.mating_cooldown_secs is .None && wait > facts.rest.most * srv.mode_number("MatingIntervalMultiplier", 1.0f32) {
                 srv.gameplay.next_allowed_mating_time[f] = now + srv.mating_rest(facts)
             }
             continue
@@ -406,9 +424,11 @@ priv fn ArkServer.feed_tame(mut srv: ArkServer, i: u64, troughs: Vec<u64>) needs
                 for k in 0..inv.items.len() { if inv.items[k].kind == food.kind { srv.tell_item_used(at, s, inv.items[k].id); break } }
             }
         }
+        let eaten: Option<InventoryItem> = match srv.copy_inventory(at) { .Some(inv) => for k in 0..inv.items.len() { if inv.items[k].kind == food.kind { break .Some(inv.items[k]) } } else { .None }, .None => .None }
         if !srv.eat_one(at, food.kind) { return }
         srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i] + food.food, most)
         if food.health != 0.0f32 { srv.actors.health[i] = std.f32.max(std.f32.min(srv.actors.health[i] + food.health, srv.actors.max_health[i]), 1.0f32) }
+        if eaten is .Some(it) { srv.class_hears_meal(i, it) }
     }
 }
 
@@ -436,7 +456,7 @@ fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<Ea
             if !food.by_itself || own && food.left_alone { continue }
             if !food.no_wait {
                 let s = srv.item_settings(food.kind)
-                if !srv.cooldown_over(eater_key(at), s) { continue }
+                if !srv.cooldown_over(eater_key(at), s, s.number("MinimumUseInterval")) { continue }
             }
             lies.push((at, food))
         }

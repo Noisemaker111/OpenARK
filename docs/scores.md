@@ -66,11 +66,18 @@ It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free d
 
 ## Everything the real client does
 
-Everything the real client does, and which of it the Blood client has: `blood run ark-client-list -- match [--missing [family]]`, from this checkout's source in under a second.
+Run `blood run ark-client-list -- match [--missing [family]]` to see what the Blood client has on the whole list.
 `bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program, code and content; the first run reads all of ARK's content (16 GB, free with its server) and takes about a quarter of an hour, in steps it carries on from when stopped.
 A family (`families.blood`) is what the functions the engine starts every frame lead to in the machine code: camera, sky, clouds (trueSKY's own library), animation, particles, sound, HUD, widgets, screens, movement, player, network, reading files, drawing, and the shaders they ask for; calls and values on the wire come from their registrations.
 The content families (`ark-client-list/kinds/`, their parts in `ark-client-list/parts/`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
+
+The `script` family includes both shared events and scripts specific to a player. Run `bash tools/ark-client-list.sh scripts` to rebuild just that family, optionally followed by the cooked Content directories. The server and client share the cooked reader, package inventory and compact names and calls format. The client runs ShooterGame.exe's registrations and checks its own code and symbols for event senders. It follows bindings, animation, replication, input, timelines, the view and calls from reachable scripts. For virtual calls resolved only by name it keeps all possible targets. Calls in a shared event body count for each event that runs the body.
+
+`blood run ark-client-list -- audit-scripts` checks both lists and the individual reasons in `ark-client-list/script-omissions.tsv`. Every mark runs this check too. The totals include empty graphs and shared bodies and must agree separately for ARK and each mod. A server-only script that vanishes from the server list fails the check.
+
+`blood run ark-client-list -- match --missing script` prints package and function together. A client script stays missing until the shipped client starts that exact function. The start log in `client-answers/script-starts.tsv` has one package and function per line separated by a tab. Proof also requires an exact client interpreter comparison for that pair in `client-answers/script-verdicts.tsv`, fetched as `client-verdicts.tsv` from the script-verdicts branch. The older animation package checks remain separate. Without either file no script is proven.
+
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
 `bash tools/client-list.sh` does both and names only the entries your change moved against trunk: newly there, newly exact or lost.

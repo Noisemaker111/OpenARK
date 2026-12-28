@@ -1,0 +1,51 @@
+/// The interpreter comparison may ask an event that the player never gets. Its answer alone cannot prove a start.
+namespace ark_client_list
+
+const CLIENT_SCRIPT_VERDICTS: str = "client-answers/script-verdicts.tsv"
+const CLIENT_STARTS: str = "client-answers/script-starts.tsv"
+
+fn optional_script_file(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+}
+
+/// A production dispatch records the actual package and function that entered the VM. Include nested starts
+/// individually. Neither an ARK caller in the inventory nor a start on a server counts as one of these.
+pub fn client_starts(text: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() == 2u64 && c[0].starts_with("/Game/") && !c[1].is_empty() { let _ = out.insert("${c[0]}::${c[1]}") }
+    }
+    out
+}
+
+pub fn script_mark(key: str, starts: Set<str>, exact: Set<str>) -> str {
+    if !starts.contains(key) { return "missing" }
+    if exact.contains(key) { "exact" } else { "there" }
+}
+
+fn script_list() -> ark_server_list.Kept needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let client = ark_server_list.read_script_list(CLIENT_LIST)?
+    let _ = check_scripts(ark_server_list.read_script_list(SERVER_LIST)?, client, script_text(OMITTED)?)?
+    client
+}
+
+fn mark_scripts(missing: bool, mut lines: std.bytes.Bytes, mut marks: Map<str, str>) -> Tally needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let client = script_list()?
+    let starts = client_starts(optional_script_file(CLIENT_STARTS))
+    let exact = ark_server_list.exact_scripts(optional_script_file(CLIENT_SCRIPT_VERDICTS))
+    let t = Tally { family: "script", total: client.entries.len(), present: 0u64, partly: 0u64, exact: 0u64, left_out: 0u64 }
+    for i in 0..client.left_out.len() { t.left_out += client.left_out[i].count }
+    for i in 0..client.entries.len() {
+        let key = client.entries[i].key
+        let mark = script_mark(key, starts, exact)
+        if mark == "missing" {
+            if missing { lines.push_str("script\t$key\n") }
+            continue
+        }
+        if mark == "exact" { t.exact += 1u64 } else { t.present += 1u64 }
+        marks.insert("script\t$key", move mark)
+    }
+    t
+}

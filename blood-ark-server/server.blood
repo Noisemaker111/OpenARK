@@ -156,6 +156,7 @@ pub struct ArkServer {
     pub worn_at: Map<ItemNetId, f64>
     pub script_buffs: ScriptBuffs
     pub bag_news: BagNews = BagNews {}
+    pub bag_scripts: BagScripts = BagScripts {}
     pub script_tells: ScriptTells = ScriptTells {}
     touches: Touches
     /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
@@ -1035,7 +1036,9 @@ priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, 
 pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
+    let aggro_time = srv.world_time_secs()
     for i in 0..n {
+        srv.gameplay.aggro[i].now = aggro_time
         if (srv.gameplay.facts_read[i] & READ_TAME) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_rules.len() {
@@ -1080,6 +1083,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     srv.step_script_targets()
+    srv.step_class_paces()
     srv.step_script_attacks()
     let woke = srv.step_bodies(dt)
     srv.step_creature_trees(dt)
@@ -1137,6 +1141,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_day_clock(dt)
     srv.step_touches()
     srv.step_bag_news()
+    srv.step_bag_scripts()
+    srv.step_creature_bags()
     srv.run_creature_scripts(dt)
     srv.step_animations(dt)
     srv.step_supply_drops(dt)
@@ -1161,8 +1167,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 for k in 0..srv.inventories[i].items.len() {
                     before_ids.push(srv.inventories[i].items[k].id)
                 }
+                let was = srv.inventories[i].items.clone()
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
+                for k in 0..was.len() { if srv.inventories[i].find_by_id(was[k].id) is .Some(at) && srv.inventories[i].items[at].quantity == was[k].quantity { continue }; srv.class_hears_meal(i, was[k]) }
             }
             if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)
@@ -1176,6 +1184,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.step_bp_damage()
     srv.show_blows()
+    srv.tames_collect()
     srv.settle_kills()
     srv.blows.clear()
     cnt

@@ -3,7 +3,7 @@ from functools import lru_cache
 import re
 
 from capstone import CS_AC_WRITE, CS_GRP_CALL, CS_GRP_JUMP, CS_GRP_RET, x86
-from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, RegisterExt
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, Mnemonic, OpAccess, OpKind, Register, RegisterExt
 
 
 @lru_cache(maxsize=4096)
@@ -128,18 +128,27 @@ def same_register(reg, name):
 
 
 def forwarding_slots(program, frame, address, length):
-    """An entry block that adjusts only the stack and this cannot have supplied any extra registers."""
+    """Which argument slots could the caller supply before its first direct call?
+    Include all incoming slots and every slot it writes, even partially. A wrapper
+    may spill its own arguments or load a function name before forwarding this.
+    """
     from ark_image import BASE, Unanswered
     if address-BASE not in program.names or length > 64:
         return 4
-    ops = list(program.md.disasm(program.a.read(address, length), address))
-    if not ops or not ops[-1].group(CS_GRP_CALL) or ops[-1].operands[0].type != x86.X86_OP_IMM:
+    ops = list(Decoder(64, program.a.read(address, length), ip=address))
+    if not ops or ops[-1].flow_control != FlowControl.CALL or ops[-1].op0_kind != OpKind.NEAR_BRANCH64:
         return 4
+    high = 1
+    info = InstructionInfoFactory()
+    registers = {Register.RDX: 2, Register.R8: 3, Register.R9: 4,
+                 Register.ZMM1: 2, Register.ZMM2: 3, Register.ZMM3: 4}
     for op in ops[:-1]:
-        if op.mnemonic == "sub" and op.operands[0].reg == x86.X86_REG_RSP:
-            continue
-        if op.mnemonic in ("lea", "mov") and op.operands[0].type == x86.X86_OP_REG and op.operands[0].reg == x86.X86_REG_RCX:
-            continue
+        if op.is_invalid or op.flow_control != FlowControl.NEXT:
+            return 4
+        for used in info.info(op).used_registers():
+            if used.access not in (OpAccess.READ, OpAccess.COND_READ):
+                high = max(high, registers.get(RegisterExt.full_register(used.register), 0))
+    if high == 4:
         return 4
     r = address-BASE
     try:
@@ -150,4 +159,4 @@ def forwarding_slots(program, frame, address, length):
         sig = program.prototype(r, name, m)
     except Unanswered:
         return 4
-    return max(1, int(sig.member) + int(frame.storage(sig)) + len(sig.params))
+    return max(high, int(sig.member) + int(frame.storage(sig)) + len(sig.params))

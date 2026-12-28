@@ -239,7 +239,8 @@ priv fn ArkServer.finish_capture(mut srv: ArkServer, pi: u64, ai: u64, item: Ite
     let mating_ready = srv.gameplay.next_allowed_mating_time[target].to_f64()
     let pod = srv.hold_creature(move record, move care, srv.world_time_secs(), mating_ready, species, class_guid)
     let label: str = for k in 0..srv.cryo.held.len() { if srv.cryo.held[k].id == pod { break srv.cryo.held[k].label.clone() } } else { "" }
-    // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo (0x005fe9e0) Multi_OnCryo
+    // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo (0x005fe9e0) BP_OnCryo, Multi_OnCryo
+    srv.class_hears_cryo(target, ai)
     for q in 0..srv.peers.len() { let _ = srv.send_dino_rpc(q, target, "Multi_OnCryo", [RepPropValue.Object { v: srv.peers[pi].pc_guid }].to_vec()) }
     srv.despawn_creature(target)
     srv.inventories[ai].items[slot].pod = pod

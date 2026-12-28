@@ -98,6 +98,8 @@ pub struct TurnScene {
     pub charges: bool
     /// Its attack keeps it from running.
     pub held: bool
+    /// What its own class makes of it.
+    pub said: f32
     /// The most it can go now over its class's own speed.
     pub pace: f32
 }
@@ -116,7 +118,7 @@ pub fn TurnRules.modifier(r: TurnRules, s: TurnScene) -> f32 {
     if r.walking > 0.0f32 && s.mode == MODE_WALKING { m = m * r.walking }
     if s.mode == MODE_FLYING { m = m * air }
     if s.runs { m = m * (if s.tamed { r.running_tamed } else { r.running_wild }) }
-    m = m * fighting * r.extra
+    m = m * fighting * r.extra * s.said
     if s.held { m * r.held } else { m }
 }
 
@@ -184,7 +186,7 @@ fn turn_toward(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, di
     let fights = enemy >= 0i32 && enemy.to_u64() < gp.targeting_team.len() && gp.targeting_team[enemy.to_u64()] != gp.targeting_team[i]
     let modifier = r.modifier(TurnScene {
         mode: scene.mode, tamed: scene.tamed, runs: scene.runs, fights, ridden: scene.ridden, charges: scene.charges,
-        held: (gp.held_back[i] & HOLDS_RUN) != 0u8, pace: p.pace(scene),
+        held: (gp.held_back[i] & HOLDS_RUN) != 0u8, said: gp.class_pace[i].turns, pace: p.pace(scene),
     })
     let rate = r.rate
     let builds_up = r.builds_up && !(r.at_once_in_water && actors.mode[i] == MODE_SWIMMING)
