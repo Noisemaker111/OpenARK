@@ -101,11 +101,13 @@ class Registry:
 
         def failed(a):
             raise Unanswered(f"ARK's own check: {a.text(a.arg(0)).decode()} at line {a.arg(2)} of {a.text(a.arg(1)).decode()} by {a.where()}")
-        a.answer("FDebug::AssertFailed", failed)
+        if "FDebug::AssertFailed" in a.by_name:
+            a.answer("FDebug::AssertFailed", failed)
 
         def fatal(a):
             raise Unanswered(f"ARK stops the game: {a.wide(a.arg(2))} by {a.where()}")
-        a.answer("FError::LowLevelFatal", fatal)
+        if "FError::LowLevelFatal" in a.by_name:
+            a.answer("FError::LowLevelFatal", fatal)
         # Copying a class's defaults into what registration makes: these are the first of their kind and have none.
         a.answer("FPostConstructInitializeProperties::~FPostConstructInitializeProperties", lambda a: None)
         a.answer("StaticAllocateObject", self._allocate)

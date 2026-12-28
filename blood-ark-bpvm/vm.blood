@@ -731,6 +731,10 @@ pub struct MemoryHost {
     starts: Map<str, Vec<PropertyEntry>>
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
+    /// Where the cooked file is that an object stands for.
+    pub asset_paths: Map<u64, str>
+    /// The montages named so far whose files nobody has read yet.
+    pub unread_montages: Vec<str>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
     /// Whether packages loaded from now on leave their functions uncompiled until one is called.
@@ -742,6 +746,8 @@ pub struct MemoryHost {
     /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
     class_homes: Map<str, str>
     uncompiled: Map<u64, (u64, i32)>
+    /// The parts the construction script of each class makes, by the class's small name, for those that were asked for.
+    parts: Map<str, Vec<MadePart>>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
@@ -756,6 +762,8 @@ priv fn memory_host_empty() -> MemoryHost {
         starts: Map.new(),
         objects: Map.new(),
         named_objects: Map.new(),
+        asset_paths: Map.new(),
+        unread_montages: [],
         structs: Map.new(),
         functions: [],
         compiles_when_called: false,
@@ -763,6 +771,7 @@ priv fn memory_host_empty() -> MemoryHost {
         source_packages: [],
         class_homes: Map.new(),
         uncompiled: Map.new(),
+        parts: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],

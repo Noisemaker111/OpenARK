@@ -38,6 +38,10 @@ fn ArkServer.script_key(srv: ArkServer, i: u64) -> u64 {
 /// Loads a Blueprint and everything its scripts name, once each.
 /// @derived ULinkerLoad::CreateImport, UObject::StaticLoadObject
 fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    if !rt.asked_packages.contains("") {
+        let _ = rt.asked_packages.insert("")
+        rt.take_game_data(roots)?
+    }
     let todo: Vec<str> = [package.clone()]
     let at = 0u64
     while at < todo.len() {
@@ -52,6 +56,7 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
     }
+    if rt.read_animations(roots) is .Some(detail) { fail bperr(detail) }
     // What a script makes of any of them starts with what the game's own constructors say.
     for i in 0..todo.len() { rt.know_native_base(rt.host.memory.class_of_package(todo[i])) }
 }
@@ -86,6 +91,8 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     rt.host.controllers.insert(object.id, controller)
     rt.host.pawns.insert(controller.id, object)
     let _ = rt.host.memory.try_set_property(object, "MyCharacterStatusComponent", .Object(.Some(object)))
+    let looks = if srv.actors.kind[i] == KIND_PLAYER { srv.creature_scripts.survivor_looks.again() } else { match srv.creature_scripts.species.get_view(slot) { .Some(kind) => kind.looks.again(), .None => BodyLooks.none() } }
+    rt.host.give_animated_body(object, looks.animated_by, looks.mesh)
     if srv.creature_scripts.saved.remove(key) is .Some(saved) {
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
@@ -243,6 +250,7 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
                 for slot in 0u64..256u64 {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
+                rt.host.drop_animated_body(b.object)
                 rt.host.leave_world(b.object)
                 rt.host.leave_world(b.controller)
             }

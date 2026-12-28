@@ -45,7 +45,7 @@ priv fn ArkServer.class_of_speaker(srv: ArkServer, rt: ServerBpRuntime, by: Spea
 
 /// The package a class scripts know by name is in.
 /// @derived ShooterGameServer.pdb UObject::GetPathName
-priv fn ArkServer.script_package(srv: ArkServer, rt: ServerBpRuntime, class: str) -> str {
+fn ArkServer.script_package(srv: ArkServer, rt: ServerBpRuntime, class: str) -> str {
     let key = ascii_lower_str(class)
     rt.class_packages.lookup(key) ?? srv.creature_scripts.package_named(key) ?? srv.script_buffs.packages.lookup(key) ?? ""
 }

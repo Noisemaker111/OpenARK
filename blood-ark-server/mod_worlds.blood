@@ -73,6 +73,14 @@ fn ServerBpRuntime.take_item_swaps(mut rt: ServerBpRuntime, swaps: ItemSwaps, mu
     let _ = rt.host.memory.try_set_property(rt.host.singleton_game_data, "Remap_Items", .Array(move list))
 }
 
+/// Gives scripts the game's own data object as it is cooked: its lists of items, dyes and buffs.
+/// @derived ShooterGame/Content PrimalGameData_BP and the three it comes from; ShooterGameServer.pdb UPrimalGameData::BPGetGameData (0x0073b480)
+fn ServerBpRuntime.take_game_data(mut rt: ServerBpRuntime, roots: ArkMapRoots) needs { std.sys.Fs } fails { BpRuntimeError } {
+    let package = "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP"
+    rt.load_class_chain(roots, package)?
+    if resolve_game_uasset_path(roots, package) is .Some(_) { rt.host.singleton_game_data = rt.host.default_object(class_name_of(package)) }
+}
+
 /// Loads every class a buff's script names, and what the function libraries among them name in turn.
 /// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
 fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {

@@ -8,7 +8,7 @@ fn has_measure_answer(lower: str) -> bool {
         | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
         | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
         | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
-        | "setturretmode" | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
+        | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
         | "getnumavailablepassengerseats" | "gettargetinglocation" | "getworldlocationatsplinepoint" | "getdinoids" | "isdeadordying"
         | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
@@ -274,9 +274,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             host.keep(id, "ServerCachedWorldIndicators", move marks)
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetTurretMode
-        // @runs APrimalDinoCharacter::SetTurretMode
-        "setturretmode" => if host.is_a(id, "PrimalDinoCharacter") { .Some(host.raise(id, "SetTurretMode", [.Bool(first.as_bool())]) ?? .Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalStructureTurretBallista::GetCurrentAmmoType CurrentAmmoItemTemplate, AmmoItemTemplate
         "getcurrentammotype" => {
             let now = host.held(id, "CurrentAmmoItemTemplate")
@@ -337,7 +334,7 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsImprintPlayer LinkedPlayerDataID, ImprinterPlayerDataID
         "isimprintplayer" => .Some(.Bool(match first.as_object() { .Some(who) => host.held_time(who, "LinkedPlayerDataID") == host.held_time(id, "ImprinterPlayerDataID"), .None => false }))
         // @derived ShooterGameServer.pdb AShooterCharacter::IsGameInputAllowed, ABasePlayerController::IsGameInputAllowed
-        "isgameinputallowed" => if host.is_a(id, "ShooterCharacter") { .Some(.Bool(!host.buffs_stop_input(id, 9u8))) } else { .Some(.Bool(true)) }
+        "isgameinputallowed" => .Some(.Bool(host.keys_count(id)))
         "getscaledsphereradius" => .Some(.Float(host.shape_scale(id) * host.held_or(id, "SphereRadius", 32.0f32)))
         // @derived ShooterGameServer.pdb AMissionType::GetMissionTag CachedMissionTag
         "getmissiontag" => {

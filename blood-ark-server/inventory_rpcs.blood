@@ -214,6 +214,7 @@ priv fn ArkServer.bulk_stacks(mut srv: ArkServer, inv: ActorInventory, folder: s
 priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, outward: bool, folder: str, name_filter: str) needs { std.sys.Fs } {
     let .Some(other) = srv.inventory_ref(comp) else { return }
     if !srv.may_look_into(ai, other) { return }
+    if !outward && !(other is .Actor { .. }) && srv.hidden_by_the_world(ai, other) { return }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let pawn_owned = other is .Structure { .. } || other is .Actor { .. }
     if pawn_owned {
