@@ -1,0 +1,10 @@
+/// `ark-server-list`: the list of everything ARK's own dedicated server does, made from its program, its
+/// decompiled code and its cooked content, and for each entry whether the Blood server has it.
+Package {
+    name: "ark_server_list"
+    entry: "ark_server_list.main"
+    deps: [
+        Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
+        Dep { name: "blood_ark_bpvm", source: .Path { path: "../blood-ark-bpvm" } }
+    ]
+}

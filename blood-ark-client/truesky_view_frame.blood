@@ -1,12 +1,15 @@
 /// The camera-dependent half of the stock TrueSKY frame, in stock's draw order, with its own
 /// render targets at any screen size: illumination buffer, cloud shadow, quarter-resolution
-/// depth, moon and sun, near/far shadow, inscatter volume, cloud raytrace, composite.
+/// depth, stars, moon and sun, near/far shadow, inscatter volume, cloud raytrace, composite.
 /// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 namespace blood_ark_client
 
 /// `WGPUPrimitiveTopology` triangle strip, as the stock quads are drawn.
 /// @derived ID3D11DeviceContext::IASetPrimitiveTopology (stock TrueSKY frame)
 priv const TS_STRIP: u32 = 5u32
+/// Below this the star field is left out (`minimumStarBrightness`).
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BaseSkyRenderer
+priv const TS_FAINTEST_STARS: f32 = 0.05f32
 /// `WGPUTextureFormat` RGBA32Float.
 /// @derived ID3D11Device::CreateTexture2D (stock TrueSKY near/far target)
 priv const TS_RGBA32F: u32 = 0x29u32
@@ -28,6 +31,8 @@ pub struct TsViewTextures {
     pub skyl_2d: u64
     /// The plugin's `Moon` texture; zero leaves the moon out.
     pub moon: u64
+    /// The star catalogue's mesh; no vertices leaves the stars out.
+    pub stars: TsStarField
     /// Full-resolution device depth of the camera's projection, as a float texture.
     pub scene_depth: u64
     /// The HDR scene the sun, moon and composite draw over.
@@ -103,6 +108,7 @@ pub fn ts_view_pass_names(reverse_depth: bool) -> Vec<str> {
         "atmospherics/inscatter_volume/without_godrays/$d",
         "clouds/raytrace/no_rain/$ray",
         "hdr/composite_atmospherics/main/$d",
+        "sky/stars/$d",
     ]
 }
 
@@ -110,7 +116,7 @@ pub fn ts_view_pass_names(reverse_depth: bool) -> Vec<str> {
 priv fn ts_view_formats(index: u64, colour_format: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     if index == 3 { out.push(WGPU_FMT_RGBA8_UNORM) }
-    else if index == 4 || index == 5 || index == 9 { out.push(colour_format) }
+    else if index == 4 || index == 5 || index == 9 || index == 10 { out.push(colour_format) }
     else if index == 7 {
         for _i in 0u32..TS_VOLUME_SLICES { out.push(WGPU_FMT_RGBA16_FLOAT) }
     } else if index == 8 {
@@ -140,7 +146,12 @@ pub fn ts_view_new(
         let formats = ts_view_formats(n, colour_format)
         for i in 0..fx.passes.len() {
             if fx.passes[i].name != names[n] { continue }
-            if ts_raster_new(fx.passes[i], fx.states.view_of(), formats.view_of(), TS_STRIP) is .Some(r) {
+            // The stars are a mesh of triangles, drawn opaque: stock sets that over the pass's own
+            // blend (`RenderPointStars`, `STANDARD_OPAQUE_BLENDING`). Everything else is one quad.
+            let topology = if n == 10 { WGPU_TOPO_TRI_LIST } else { TS_STRIP }
+            let pass = fx.passes[i].clone()
+            if n == 10 { pass.blend = "" }
+            if ts_raster_new(pass, fx.states.view_of(), formats.view_of(), topology) is .Some(r) {
                 passes.push(r)
             }
             break
@@ -241,6 +252,7 @@ pub fn ts_view_record(
     ts_set_buffer(mut f.passes[8].program, 9u32, cloud_constants)
     ts_apply(mut f.passes[8].program, ts_cloud_view_constants(cam, sky, mixed).view_of())
     ts_apply(mut f.passes[9].program, ts_hdr_constants(cam, sky, mixed).view_of())
+    ts_apply(mut f.passes[10].program, ts_star_constants(cam, sky).view_of())
 
     // Illumination buffer (sky renderer's fades).
     let none: Vec<TsView> = []
@@ -263,8 +275,13 @@ pub fn ts_view_record(
     let t3: Vec<u64> = [f.targets[3].view]
     ok = ts_quad(f, 1, enc, second.view_of(), t3.view_of()) && ok
 
-    // Celestial background: moon, then sun, over the scene where it is sky.
+    // Celestial background: stars, moon, then sun, over the scene where it is sky.
     let scene: Vec<u64> = [textures.scene_colour]
+    if textures.stars.vertices != 0u32 && sky.star_brightness >= TS_FAINTEST_STARS {
+        let behind: Vec<TsView> = []
+        ts_named(mut behind, "depthTexture", textures.scene_depth)
+        ok = ts_draw_mesh(f.passes[10], enc, behind.view_of(), scene.view_of(), textures.stars.buffer, textures.stars.vertices) && ok
+    }
     let disc: Vec<TsView> = []
     ts_named(mut disc, "depthTexture", textures.scene_depth)
     ts_named(mut disc, "flareTexture", textures.moon)

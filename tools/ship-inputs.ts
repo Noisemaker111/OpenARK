@@ -7,6 +7,9 @@ import { join, posix } from "node:path";
 import { builtinModDirs, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { PAYLOAD_MODS } from "./payload-mods.ts";
 
+/** Baked map pictures the website serves to the in-game map (docs/map.md). */
+export const MAP_PICTURES = "ark-render/maps-art";
+
 /** The desktop app, and the native client it downloads and knows by hash. */
 const APP_INPUTS = ["openark-blood-ui", "blood-ark-client"];
 
@@ -95,7 +98,7 @@ export function lanePaths(root: string): Record<Lane, string[]> {
     mods: modInputs(root),
     server: crateInputs(root, SERVER_CRATES),
     panel: [...PANEL_BLOOD_INPUTS, ...RESTORE_BLOOD_INPUTS, ...panelRustInputs(root)],
-    client: payloadInputs(root),
+    client: [...payloadInputs(root), MAP_PICTURES],
     app: APP_INPUTS,
   };
 }

@@ -18,7 +18,7 @@ import { appFilesFor, appVersion } from "./app-files.ts";
 import { sha256File } from "./kit/fs.ts";
 import { packMods, PAYLOAD_MODS, requireMods, withMods } from "./payload-mods.ts";
 import { versionCode, versionLabel } from "./release-version.ts";
-import { lanePaths, payloadCode } from "./ship-inputs.ts";
+import { MAP_PICTURES, lanePaths, payloadCode } from "./ship-inputs.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 export const REPO = "Noisemaker111/OpenARK";
@@ -61,7 +61,7 @@ export function changesOf(files: string[], root: string, fileChanged: boolean): 
   const lanes = lanePaths(root);
   const code = payloadCode(root);
   const [server, panel, client] = [lanes.server, lanes.panel, code].map((paths) => files.some((f) => under(f, paths)));
-  const rest = files.some((f) => under(f, [...lanes.mods, ...lanes.app, PAYLOAD_MODS]));
+  const rest = files.some((f) => under(f, [...lanes.mods, ...lanes.app, PAYLOAD_MODS, MAP_PICTURES]));
   return { any: server! || panel! || client! || rest || fileChanged, server: server!, panel: panel!, client: client! };
 }
 
@@ -133,6 +133,7 @@ export function layOut(compiled: string, previous: string | null, out: string, v
   writeFileSync(dll, swapped);
   requireMods(dll, root);
   cpSync(join(root, SITE), join(out, "site"), { recursive: true });
+  cpSync(join(root, MAP_PICTURES), join(out, "maps-art"), { recursive: true });
   for (const file of lanePaths(root).mods) {
     const to = join(out, "mods", file.slice(file.indexOf("/dist/") + 6));
     mkdirSync(dirname(to), { recursive: true });
