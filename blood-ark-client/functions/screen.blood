@@ -946,13 +946,13 @@ pub fn UUI_DyeItem.get_target_dino_character(this: UUI_DyeItem, every_a_actor: M
         if !v13 {
             heard.call(">APrimalDinoCharacter::StaticClass()")
             heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 17))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v16)},${heard.thing(ark_place(5, 12))})")
             if v14 != 0u64 {
                 x1 = v14
                 loop {
-                    let v17 = x1 == ark_place(5, 17)
+                    let v17 = x1 == ark_place(5, 12)
                     let v18 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v17 { 1u8 } else if (x1 != ark_place(5, 17)) && (v18 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v17 { 1u8 } else if (x1 != ark_place(5, 12)) && (v18 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v18
                 }
@@ -1036,13 +1036,13 @@ pub fn UUI_DyeItem.is_target_dino_character(this: UUI_DyeItem, every_a_actor: Ma
     if !v10 {
         heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1500))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v11 }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 17))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing((if (v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v11 }) } else { 0u64 }) }))},${heard.thing(ark_place(5, 12))})")
         if v12 != 0u64 {
             x1 = v12
             loop {
-                let v14 = x1 == ark_place(5, 17)
+                let v14 = x1 == ark_place(5, 12)
                 let v15 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v14 { 1u8 } else if (x1 != ark_place(5, 17)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v14 { 1u8 } else if (x1 != ark_place(5, 12)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v15
             }

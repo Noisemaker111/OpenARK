@@ -2499,6 +2499,182 @@ pub fn AShooterPlayerController.should_hide_gameplay_ui(this: AShooterPlayerCont
     ((this.controlling_dir_track_inst != 0u64) || this.b_force_hide_gameplay_ui)
 }
 
+/// @derived ShooterGame.exe AShooterPlayerState::IsDinoClassInOrderGroup
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn AShooterPlayerState.is_dino_class_in_order_group(this: AShooterPlayerState, arg0: i32, arg1: TSubclassOf_APrimalDinoCharacter, every_u_class: Map<u64, UClass>, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let x3: u64 = 0
+    let way2: u8 = 0
+    let x4: u64 = 0
+    let way3: u8 = 0
+    let x5: u64 = 0
+    let way4: u8 = 0
+    let x6: u64 = 0
+    let way5: u8 = 0
+    let way6: u8 = 0
+    let v1 = arg0.to_i64().to_u64() < 10u64
+    let v2 = arg1.class == 0u64
+    let v3 = arg0.to_i64().to_u64() == 0u64
+    let v4 = arg0.to_i64().to_u64() == 1u64
+    let v5 = arg0.to_i64().to_u64() == 2u64
+    let v6 = arg0.to_i64().to_u64() == 3u64
+    let v7 = arg0.to_i64().to_u64() == 4u64
+    let v8 = arg0.to_i64().to_u64() == 5u64
+    let v9 = arg0.to_i64().to_u64() == 6u64
+    let v10 = arg0.to_i64().to_u64() == 7u64
+    let v11 = arg0.to_i64().to_u64() == 8u64
+    if !(arg0 < 0i32) {
+        if v1 {
+            if arg1.class != 0u64 {
+                heard.call(">APrimalDinoCharacter::StaticClass()")
+                heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(arg1.class)},${heard.thing(ark_place(5, 12))})")
+                if arg1.class != 0u64 {
+                    x1 = arg1.class
+                    loop {
+                        let v12 = x1 == ark_place(5, 12)
+                        let v13 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                        way1 = if v12 { 1u8 } else if (x1 != ark_place(5, 12)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x1 = v13
+                    }
+                }
+            }
+            if !(v2 || ((v2 || (way1 != 1u8)) || v2)) {
+                x2 = 0u32
+                loop {
+                    let v14 = x2.to_i32() < (if v3 { this.dino_order_groups_0_dino_order_classes_count } else { (if v4 { this.dino_order_groups_1_dino_order_classes_count } else { (if v5 { this.dino_order_groups_2_dino_order_classes_count } else { (if v6 { this.dino_order_groups_3_dino_order_classes_count } else { (if v7 { this.dino_order_groups_4_dino_order_classes_count } else { (if v8 { this.dino_order_groups_5_dino_order_classes_count } else { (if v9 { this.dino_order_groups_6_dino_order_classes_count } else { (if v10 { this.dino_order_groups_7_dino_order_classes_count } else { (if v11 { this.dino_order_groups_8_dino_order_classes_count } else { this.dino_order_groups_9_dino_order_classes_count }) }) }) }) }) }) }) }) })
+                    let v15 = if v3 { (this.dino_order_groups_0_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v4 { (this.dino_order_groups_1_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v5 { (this.dino_order_groups_2_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v6 { (this.dino_order_groups_3_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v7 { (this.dino_order_groups_4_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v8 { (this.dino_order_groups_5_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v9 { (this.dino_order_groups_6_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v10 { (this.dino_order_groups_7_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (if v11 { (this.dino_order_groups_8_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class } else { (this.dino_order_groups_9_dino_order_classes.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSubclassOf_APrimalDinoCharacter {}).class }) }) }) }) }) }) }) }) }
+                    let v16 = v15 == 0u64
+                    if v14 {
+                        if v15 != 0u64 {
+                            heard.call(">APrimalDinoCharacter::StaticClass()")
+                            heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                            heard.call(">UStruct::IsChildOf(${heard.thing(v15)},${heard.thing(ark_place(5, 12))})")
+                            if v15 != 0u64 {
+                                x3 = v15
+                                loop {
+                                    let v17 = x3 == ark_place(5, 12)
+                                    let v18 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+                                    way2 = if v17 { 1u8 } else if (x3 != ark_place(5, 12)) && (v18 == 0u64) { 2u8 } else { 0u8 }
+                                    if way2 != 0u8 { break }
+                                    x3 = v18
+                                }
+                            }
+                        }
+                        let v19 = v16 || ((v16 || (way2 != 1u8)) || v16)
+                        if v14 && (!v19 && (!(v2 || ((v2 || (way4 != 1u8)) || v2)) && (way5 == 1u8))) {
+                            if v15 != 0u64 {
+                                heard.call(">APrimalDinoCharacter::StaticClass()")
+                                heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">UStruct::IsChildOf(${heard.thing(v15)},${heard.thing(ark_place(5, 12))})")
+                                if v15 != 0u64 {
+                                    x4 = v15
+                                    loop {
+                                        let v20 = x4 == ark_place(5, 12)
+                                        let v21 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                                        way3 = if v20 { 1u8 } else if (x4 != ark_place(5, 12)) && (v21 == 0u64) { 2u8 } else { 0u8 }
+                                        if way3 != 0u8 { break }
+                                        x4 = v21
+                                    }
+                                }
+                            }
+                            let v22 = if v16 { 0u64 } else { (if ((v15 != 0u64) && (way3 == 1u8)) { v15 } else { 0u64 }) }
+                            if arg1.class != 0u64 {
+                                heard.call(">APrimalDinoCharacter::StaticClass()")
+                                heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                heard.call(">UStruct::IsChildOf(${heard.thing(arg1.class)},${heard.thing(ark_place(5, 12))})")
+                                if arg1.class != 0u64 {
+                                    x5 = arg1.class
+                                    loop {
+                                        let v23 = x5 == ark_place(5, 12)
+                                        let v24 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
+                                        way4 = if v23 { 1u8 } else if (x5 != ark_place(5, 12)) && (v24 == 0u64) { 2u8 } else { 0u8 }
+                                        if way4 != 0u8 { break }
+                                        x5 = v24
+                                    }
+                                }
+                            }
+                            let v25 = way4 == 1u8
+                            let v26 = v2 || ((v2 || (way4 != 1u8)) || v2)
+                            let v27 = if v2 { 0u64 } else { (if ((arg1.class != 0u64) && v25) { arg1.class } else { 0u64 }) }
+                            heard.call(">UStruct::IsChildOf(${heard.thing(v27)},${heard.thing(v22)})")
+                            if !v26 {
+                                x6 = v27
+                                loop {
+                                    let v28 = x6 == v22
+                                    let v29 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
+                                    way5 = if v28 { 1u8 } else if (x6 != v22) && (v29 == 0u64) { 2u8 } else { 0u8 }
+                                    if way5 != 0u8 { break }
+                                    x6 = v29
+                                }
+                            }
+                        } else {
+                            if !v19 {
+                                if v15 != 0u64 {
+                                    heard.call(">APrimalDinoCharacter::StaticClass()")
+                                    heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(v15)},${heard.thing(ark_place(5, 12))})")
+                                    if v15 != 0u64 {
+                                        x4 = v15
+                                        loop {
+                                            let v30 = x4 == ark_place(5, 12)
+                                            let v31 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                                            way3 = if v30 { 1u8 } else if (x4 != ark_place(5, 12)) && (v31 == 0u64) { 2u8 } else { 0u8 }
+                                            if way3 != 0u8 { break }
+                                            x4 = v31
+                                        }
+                                    }
+                                }
+                                let v32 = if v16 { 0u64 } else { (if ((v15 != 0u64) && (way3 == 1u8)) { v15 } else { 0u64 }) }
+                                if arg1.class != 0u64 {
+                                    heard.call(">APrimalDinoCharacter::StaticClass()")
+                                    heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                                    heard.call(">UStruct::IsChildOf(${heard.thing(arg1.class)},${heard.thing(ark_place(5, 12))})")
+                                    if arg1.class != 0u64 {
+                                        x5 = arg1.class
+                                        loop {
+                                            let v33 = x5 == ark_place(5, 12)
+                                            let v34 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
+                                            way4 = if v33 { 1u8 } else if (x5 != ark_place(5, 12)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                                            if way4 != 0u8 { break }
+                                            x5 = v34
+                                        }
+                                    }
+                                }
+                                let v35 = way4 == 1u8
+                                let v36 = v2 || ((v2 || (way4 != 1u8)) || v2)
+                                let v37 = if v2 { 0u64 } else { (if ((arg1.class != 0u64) && v35) { arg1.class } else { 0u64 }) }
+                                heard.call(">UStruct::IsChildOf(${heard.thing(v37)},${heard.thing(v32)})")
+                                if !v36 {
+                                    x6 = v37
+                                    loop {
+                                        let v38 = x6 == v32
+                                        let v39 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
+                                        way5 = if v38 { 1u8 } else if (x6 != v32) && (v39 == 0u64) { 2u8 } else { 0u8 }
+                                        if way5 != 0u8 { break }
+                                        x6 = v39
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let v40 = v16 || ((v16 || (way2 != 1u8)) || v16)
+                    let v41 = way4 == 1u8
+                    let v42 = v2 || ((v2 || (way4 != 1u8)) || v2)
+                    let v43 = v14 && (!v40 && (!v42 && (way5 == 1u8)))
+                    way6 = if !v14 { 1u8 } else if v43 { 2u8 } else { 0u8 }
+                    if way6 != 0u8 { break }
+                    x2 = x2.wrapping_add(1u32)
+                }
+            }
+        }
+    }
+    (!(arg0 < 0i32) && (v1 && (!(v2 || ((v2 || (way1 != 1u8)) || v2)) && (way6 != 1u8))))
+}
+
 /// @derived ShooterGame.exe FArchive::AtEnd
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FArchive.at_end(this: FArchive, mut heard: Heard) -> bool {
@@ -2540,6 +2716,14 @@ pub fn FArchive.is_save_data(this: FArchive) -> bool {
 /// @derived ShooterGame.exe FArchive::IsSaveGame
 pub fn FArchive.is_save_game(this: FArchive) -> bool {
     this.ar_is_save_game
+}
+
+/// @derived ShooterGame.exe FArchive::SerializeInt
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FArchive.serialize_int(this: FArchive, mut arg0: u32, arg1: u32, mut heard: Heard) {
+    let was_arg0 = arg0
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 0))},${"${4i64}"})")
+    arg0 = ((if this.ar_force_byte_swapping { (was_arg0 >> 24u32).to_u8() } else { was_arg0.to_u8() }).to_u32() | ((if this.ar_force_byte_swapping { (was_arg0 >> 16u32).to_u8() } else { (was_arg0 >> 8u32).to_u8() }).to_u32() << 8u32) | ((if this.ar_force_byte_swapping { (was_arg0 >> 8u32).to_u8() } else { (was_arg0 >> 16u32).to_u8() }).to_u32() << 16u32) | ((if this.ar_force_byte_swapping { was_arg0.to_u8() } else { (was_arg0 >> 24u32).to_u8() }).to_u32() << 24u32))
 }
 
 /// @derived ShooterGame.exe FArchive::TotalSize
@@ -2696,6 +2880,12 @@ pub fn FCollisionObjectQueryParams.add_object_types_to_query(mut this: FCollisio
     this.object_types_to_query = ((1u32 << (arg0 & 0x1fu32)) | was_object_types_to_query.to_u32()).to_i32()
 }
 
+/// @derived ShooterGame.exe FCollisionResponse::GetResponse
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FCollisionResponse.get_response(this: FCollisionResponse, arg0: u32) -> u32 {
+    (if (arg0.to_i32().to_i64().to_u64() == 0u64) { this.response_to_channels_world_static } else { (if (arg0.to_i32().to_i64().to_u64() == 1u64) { this.response_to_channels_world_dynamic } else { (if (arg0.to_i32().to_i64().to_u64() == 2u64) { this.response_to_channels_visibility } else { (if (arg0.to_i32().to_i64().to_u64() == 3u64) { this.response_to_channels_physics_body } else { (if (arg0.to_i32().to_i64().to_u64() == 4u64) { this.response_to_channels_destructible } else { (if (arg0.to_i32().to_i64().to_u64() == 5u64) { this.response_to_channels_game_trace_channel1 } else { (if (arg0.to_i32().to_i64().to_u64() == 6u64) { this.response_to_channels_game_trace_channel2 } else { (if (arg0.to_i32().to_i64().to_u64() == 7u64) { this.response_to_channels_game_trace_channel3 } else { (if (arg0.to_i32().to_i64().to_u64() == 8u64) { this.response_to_channels_game_trace_channel4 } else { (if (arg0.to_i32().to_i64().to_u64() == 9u64) { this.response_to_channels_game_trace_channel5 } else { (if (arg0.to_i32().to_i64().to_u64() == 10u64) { this.response_to_channels_game_trace_channel6 } else { (if (arg0.to_i32().to_i64().to_u64() == 11u64) { this.response_to_channels_game_trace_channel7 } else { (if (arg0.to_i32().to_i64().to_u64() == 12u64) { this.response_to_channels_game_trace_channel8 } else { (if (arg0.to_i32().to_i64().to_u64() == 13u64) { this.response_to_channels_game_trace_channel9 } else { (if (arg0.to_i32().to_i64().to_u64() == 14u64) { this.response_to_channels_game_trace_channel10 } else { (if (arg0.to_i32().to_i64().to_u64() == 15u64) { this.response_to_channels_game_trace_channel11 } else { (if (arg0.to_i32().to_i64().to_u64() == 16u64) { this.response_to_channels_game_trace_channel12 } else { (if (arg0.to_i32().to_i64().to_u64() == 17u64) { this.response_to_channels_game_trace_channel13 } else { (if (arg0.to_i32().to_i64().to_u64() == 18u64) { this.response_to_channels_game_trace_channel14 } else { (if (arg0.to_i32().to_i64().to_u64() == 19u64) { this.response_to_channels_game_trace_channel15 } else { (if (arg0.to_i32().to_i64().to_u64() == 20u64) { this.response_to_channels_game_trace_channel16 } else { (if (arg0.to_i32().to_i64().to_u64() == 21u64) { this.response_to_channels_game_trace_channel17 } else { (if (arg0.to_i32().to_i64().to_u64() == 22u64) { this.response_to_channels_game_trace_channel18 } else { (if (arg0.to_i32().to_i64().to_u64() == 23u64) { this.response_to_channels_game_trace_channel19 } else { (if (arg0.to_i32().to_i64().to_u64() == 24u64) { this.response_to_channels_game_trace_channel20 } else { (if (arg0.to_i32().to_i64().to_u64() == 25u64) { this.response_to_channels_game_trace_channel21 } else { (if (arg0.to_i32().to_i64().to_u64() == 26u64) { this.response_to_channels_game_trace_channel22 } else { (if (arg0.to_i32().to_i64().to_u64() == 27u64) { this.response_to_channels_game_trace_channel23 } else { (if (arg0.to_i32().to_i64().to_u64() == 28u64) { this.response_to_channels_game_trace_channel24 } else { (if (arg0.to_i32().to_i64().to_u64() == 29u64) { this.response_to_channels_game_trace_channel25 } else { (if (arg0.to_i32().to_i64().to_u64() == 30u64) { this.response_to_channels_game_trace_channel26 } else { this.response_to_channels_game_trace_channel27 }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }).to_u32()
+}
+
 /// @derived ShooterGame.exe FCollisionResponseContainer::SetAllChannels
 pub fn FCollisionResponseContainer.set_all_channels(mut this: FCollisionResponseContainer, arg0: u32) {
     this.world_static = arg0.to_u8()
@@ -2730,6 +2920,110 @@ pub fn FCollisionResponseContainer.set_all_channels(mut this: FCollisionResponse
     this.game_trace_channel25 = arg0.to_u8()
     this.game_trace_channel26 = arg0.to_u8()
     this.game_trace_channel27 = arg0.to_u8()
+}
+
+/// @derived ShooterGame.exe FCollisionResponseContainer::SetResponse
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FCollisionResponseContainer.set_response(mut this: FCollisionResponseContainer, arg0: u32, arg1: u32) {
+    let v1 = arg0.to_i32().to_i64().to_u64() < 32u64
+    if v1 {
+        if arg0.to_i32().to_i64().to_u64() == 0u64 {
+            this.world_static = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 1u64 {
+            this.world_dynamic = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 2u64 {
+            this.visibility = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 3u64 {
+            this.physics_body = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 4u64 {
+            this.destructible = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 5u64 {
+            this.game_trace_channel1 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 6u64 {
+            this.game_trace_channel2 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 7u64 {
+            this.game_trace_channel3 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 8u64 {
+            this.game_trace_channel4 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 9u64 {
+            this.game_trace_channel5 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 10u64 {
+            this.game_trace_channel6 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 11u64 {
+            this.game_trace_channel7 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 12u64 {
+            this.game_trace_channel8 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 13u64 {
+            this.game_trace_channel9 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 14u64 {
+            this.game_trace_channel10 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 15u64 {
+            this.game_trace_channel11 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 16u64 {
+            this.game_trace_channel12 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 17u64 {
+            this.game_trace_channel13 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 18u64 {
+            this.game_trace_channel14 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 19u64 {
+            this.game_trace_channel15 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 20u64 {
+            this.game_trace_channel16 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 21u64 {
+            this.game_trace_channel17 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 22u64 {
+            this.game_trace_channel18 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 23u64 {
+            this.game_trace_channel19 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 24u64 {
+            this.game_trace_channel20 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 25u64 {
+            this.game_trace_channel21 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 26u64 {
+            this.game_trace_channel22 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 27u64 {
+            this.game_trace_channel23 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 28u64 {
+            this.game_trace_channel24 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 29u64 {
+            this.game_trace_channel25 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 30u64 {
+            this.game_trace_channel26 = arg1.to_u8()
+        }
+        if arg0.to_i32().to_i64().to_u64() == 31u64 {
+            this.game_trace_channel27 = arg1.to_u8()
+        }
+    }
 }
 
 /// @derived ShooterGame.exe FCollisionShape::MakeBox
@@ -4554,13 +4848,13 @@ pub fn FMissionWorldIndicator.get_hash(this: FMissionWorldIndicator, every_u_cla
     if this.custom_data_class != 0u64 {
         heard.call(">UPrimalStaticData::StaticClass()")
         heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 12))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
         if this.custom_data_class != 0u64 {
             x1 = this.custom_data_class
             loop {
-                let v21 = x1 == ark_place(5, 12)
+                let v21 = x1 == ark_place(5, 13)
                 let v22 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v21 { 1u8 } else if (x1 != ark_place(5, 12)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v21 { 1u8 } else if (x1 != ark_place(5, 13)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v22
             }
@@ -4571,13 +4865,13 @@ pub fn FMissionWorldIndicator.get_hash(this: FMissionWorldIndicator, every_u_cla
         if this.custom_data_class != 0u64 {
             heard.call(">UPrimalStaticData::StaticClass()")
             heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 12))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
         }
         if this_custom_data_class.class != 0u64 {
             if this.custom_data_class != 0u64 {
                 heard.call(">UPrimalStaticData::StaticClass()")
                 heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 12))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
             }
             heard.call("><lambda_f12111f4fa1f6f6d53a850bf142aa19e%3e::operator%28%29(${"@stack65723;"},${"${this_custom_data_class_class.internal_index}"})")
             heard.call(">TNumericLimits<unsigned char%3e::Max()")
@@ -6070,6 +6364,21 @@ pub fn UInputComponent.get_axis_value(this: UInputComponent, arg0: u64, mut hear
     (if (way1 == 1u8) { 0.0f32 } else { (this.axis_bindings_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FInputAxisBinding {}).axis_value })
 }
 
+/// @derived ShooterGame.exe UMissionMetaTagInfo::GetMetaTagTypeFromID
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UMissionMetaTagInfo.get_meta_tag_type_from_id(this: UMissionMetaTagInfo, arg0: i32, mut heard: Heard) -> u32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < 11i32
+        way1 = if !v1 { 1u8 } else if v1 && ((if (x1.to_i32().to_i64().to_u64() == 0u64) { this.meta_tag_info_0_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 1u64) { this.meta_tag_info_1_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 2u64) { this.meta_tag_info_2_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 3u64) { this.meta_tag_info_3_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 4u64) { this.meta_tag_info_4_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 5u64) { this.meta_tag_info_5_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 6u64) { this.meta_tag_info_6_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 7u64) { this.meta_tag_info_7_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 8u64) { this.meta_tag_info_8_meta_tag_enum_index } else { (if (x1.to_i32().to_i64().to_u64() == 9u64) { this.meta_tag_info_9_meta_tag_enum_index } else { this.meta_tag_info_10_meta_tag_enum_index }) }) }) }) }) }) }) }) }) }) == arg0) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { 0u32 } else { x1 })
+}
+
 /// @derived ShooterGame.exe UMovementComponent::TwoWallAdjust
 /// Holds where its statics are taken as set up, as they are from the second call on.
 pub fn UMovementComponent.two_wall_adjust(this: UMovementComponent, mut arg0: FVector, arg1: FHitResult, arg2: FVector) {
@@ -6195,9 +6504,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
                 if v2 != 0u64 {
                     x3 = v2
                     loop {
-                        let v4 = x3 == ark_place(5, 13)
+                        let v4 = x3 == ark_place(5, 14)
                         let v5 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 13)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 14)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x3 = v5
                     }
@@ -6207,9 +6516,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
             if v2 != 0u64 {
                 x3 = v2
                 loop {
-                    let v6 = x3 == ark_place(5, 13)
+                    let v6 = x3 == ark_place(5, 14)
                     let v7 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 13)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 14)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x3 = v7
                 }
@@ -6958,9 +7267,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
             } else {
                 x1 = this_outer.class
                 loop {
-                    let v9 = x1 == ark_place(5, 14)
+                    let v9 = x1 == ark_place(5, 15)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 14)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 15)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -7164,9 +7473,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
         } else {
             x2 = this_outer.class
             loop {
-                let v12 = x2 == ark_place(5, 14)
+                let v12 = x2 == ark_place(5, 15)
                 let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 14)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 15)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v13
             }
@@ -7709,9 +8018,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v12 = x2 == ark_place(5, 15)
+                        let v12 = x2 == ark_place(5, 16)
                         let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 15)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 16)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v13
                     }
@@ -7724,9 +8033,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v14 = x3 == ark_place(5, 15)
+                            let v14 = x3 == ark_place(5, 16)
                             let v15 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 15)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 16)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v15
                         }
@@ -7740,9 +8049,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v16 = x4 == ark_place(5, 15)
+                                let v16 = x4 == ark_place(5, 16)
                                 let v17 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 15)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 16)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v17
                             }
@@ -7843,13 +8152,13 @@ pub fn UVictoryCore.get_shooter_character_from_controller(arg0: u64, every_a_sho
             if arg0_at.pawn != 0u64 {
                 heard.call(">AShooterCharacter::StaticClass()")
                 heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 16))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 17))})")
                 if arg0_at_pawn.class != 0u64 {
                     x2 = arg0_at_pawn.class
                     loop {
-                        let v20 = x2 == ark_place(5, 16)
+                        let v20 = x2 == ark_place(5, 17)
                         let v21 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 16)) && (v21 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 17)) && (v21 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v21
                     }
@@ -7862,13 +8171,13 @@ pub fn UVictoryCore.get_shooter_character_from_controller(arg0: u64, every_a_sho
                 if arg0_at.pawn != 0u64 {
                     heard.call(">APrimalDinoCharacter::StaticClass()")
                     heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 17))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 12))})")
                     if arg0_at_pawn.class != 0u64 {
                         x3 = arg0_at_pawn.class
                         loop {
-                            let v24 = x3 == ark_place(5, 17)
+                            let v24 = x3 == ark_place(5, 12)
                             let v25 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way3 = if v24 { 1u8 } else if (x3 != ark_place(5, 17)) && (v25 == 0u64) { 2u8 } else { 0u8 }
+                            way3 = if v24 { 1u8 } else if (x3 != ark_place(5, 12)) && (v25 == 0u64) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
                             x3 = v25
                         }
@@ -7918,13 +8227,13 @@ pub fn UVictoryCore.get_shooter_character_from_pawn(arg0: u64, every_a_shooter_c
         if arg0 != 0u64 {
             heard.call(">AShooterCharacter::StaticClass()")
             heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 16))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 17))})")
             if arg0_at.class != 0u64 {
                 x1 = arg0_at.class
                 loop {
-                    let v15 = x1 == ark_place(5, 16)
+                    let v15 = x1 == ark_place(5, 17)
                     let v16 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 16)) && (v16 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 17)) && (v16 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v16
                 }
@@ -7937,13 +8246,13 @@ pub fn UVictoryCore.get_shooter_character_from_pawn(arg0: u64, every_a_shooter_c
             if arg0 != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 17))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 12))})")
                 if arg0_at.class != 0u64 {
                     x2 = arg0_at.class
                     loop {
-                        let v19 = x2 == ark_place(5, 17)
+                        let v19 = x2 == ark_place(5, 12)
                         let v20 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v19 { 1u8 } else if (x2 != ark_place(5, 17)) && (v20 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v19 { 1u8 } else if (x2 != ark_place(5, 12)) && (v20 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v20
                     }

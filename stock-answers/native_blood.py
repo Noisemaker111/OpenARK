@@ -1,4 +1,4 @@
-"""Writes Blood for the functions of ARK's client whose machine code `native_meaning.py` can read whole.
+"""Writes Blood for the functions of ARK whose machine code `native_meaning.py` can read whole.
 
     python stock-answers/native_blood.py <family>... [--only TEXT] [--why]
 
@@ -630,7 +630,7 @@ class Function:
         if owner:
             self.made.types.setdefault(owner, m.kind if m.sig.member else m.name.rsplit("::", 1)[0])
         told = "".join(f"/// Holds where {x}.\n" for x in sorted(self.made.reader.assumed))
-        head = f"/// @derived ShooterGame.exe {m.name}\n{told}pub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
+        head = f"/// @derived {image.PROGRAM.name} {m.name}\n{told}pub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
         return head + (" {\n" + body + "\n}" if body else " {}")
 
     def one(self, kind):
@@ -993,7 +993,7 @@ class Made:
         return "(" + t.removeprefix("F") + " " + ",".join(parts) + ")"
 
 
-HEAD = """/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: {what}.
+HEAD = """/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own {side}: {what}.
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 """
@@ -1001,30 +1001,34 @@ namespace blood_ark_functions
 
 def package(made, families):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
+    side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
+    def header(what):
+        return HEAD.format(side=side, what=what)
+
+    pdb = image.PROGRAM.with_suffix(".pdb").name
     out = {}
     blocks = []
     for name in sorted(made.types):
         fields = made.fields.get(name, {})
         body = "\n".join(f"    pub {n}: {blood_kind(x)} = {made.at_start(x) if name == 'ArkProgram' else nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
-        blocks.append(f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
-                      f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{}}")
-    out["classes.blood"] = HEAD.format(what="the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
-    if made.symbols:
-        out["symbols.blood"] = HEAD.format(what="the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
-    out["things.blood"] = HEAD.format(what="the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
+        blocks.append(f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
+                      f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{}}")
+    out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
+    out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
+    out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
     ties = []
     for family, functions in families.items():
         if not functions:
             continue
-        out[f"{family}.blood"] = HEAD.format(what=f"the functions of the part \"{family}\"") + "\n" + "\n\n".join(f.text for f in functions) + "\n"
+        out[f"{family}.blood"] = header(f"the functions of the part \"{family}\"") + "\n" + "\n\n".join(f.text for f in functions) + "\n"
         parts = [functions[i:i + 60] for i in range(0, len(functions), 60)]
         text = []
         for i, some in enumerate(parts):
             arms = "\n".join(f'        "{f.m.name}" => {{\n' + "\n".join("            " + x for x in f.binding) + "\n        }" for f in some)
             text.append(f"priv fn {family}_tied_{i + 1}(function: str, mut f: Frame) -> bool {{\n    match function {{\n{arms}\n        _ => return false\n    }}\n    true\n}}")
             ties.append(f"{family}_tied_{i + 1}")
-        out[f"{family}_tied.blood"] = HEAD.format(what=f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
-    out["tied.blood"] = HEAD.format(what="which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+        out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
+    out["tied.blood"] = header("which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
     return out
 
 
