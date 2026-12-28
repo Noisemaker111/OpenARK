@@ -1,7 +1,7 @@
 //! The ground seals under a cast or an aim (which decals `seals.rs` should show this frame) and the
 //! `dino_motion::fx_timeline` emitter and sound cues that go with a cast.
 
-use super::seals::{SIGILS, Seal};
+use super::seals::{IMPACT, POOL, SIGILS, Seal};
 use ::ark_ui::color::Color;
 use ::ark_ui::spell_book::motes::{LANDING_S, MoteStage, Motes};
 use ::ark_ui::spell_book::{DinoGlyphSpec, glyph_spec_for};
@@ -268,6 +268,37 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
             light: strength,
             cut: env,
         });
+        // The cast lights the ground round it, hard at the instant of a landing.
+        let since = cast.elapsed_s(now_ms) - LANDING_S;
+        let flash = if ev.action == CastAction::Deploy && since >= 0.0 { 2.2 * (-since * 4.0).exp() } else { 0.0 };
+        seals.push(Seal {
+            key: (4, ev.show_id),
+            ring: POOL,
+            sigil: None,
+            pos: ev.target_pos,
+            normal: ev.target_normal,
+            yaw_deg: 0.0,
+            radius_uu: ev.radius_uu * mult * 2.6,
+            color,
+            light: env * (0.3 * strength.min(1.2) + flash),
+            cut: env,
+        });
+        let since = cast.elapsed_s(now_ms) - LANDING_S;
+        if ev.action == CastAction::Deploy && since >= 0.0 {
+            // The weight breaks the ground: cracks burning out from under the feet, then settling shut.
+            seals.push(Seal {
+                key: (3, ev.show_id),
+                ring: IMPACT,
+                sigil: None,
+                pos: ev.target_pos,
+                normal: ev.target_normal,
+                yaw_deg: ev.caster_yaw_deg,
+                radius_uu: ev.radius_uu * mult * 1.7,
+                color,
+                light: 3.0 * (-since * 2.6).exp(),
+                cut: ((1.7 - since) / 0.5).clamp(0.0, 1.0),
+            });
+        }
     }
     cues
 }
@@ -413,6 +444,9 @@ mod tests {
         let cues = cast_seals(&mut casts, 1200, 1.0, &mut seals);
         assert!(cues.iter().any(|c| matches!(c, TriggeredCue::Emitter { path, .. } if *path == FX_LANDING_DUST)), "a landing raises dust");
         assert_eq!(cast_motes(&casts, 1200, 1.0, None).len(), 2);
+        assert_eq!(seals.iter().filter(|s| s.ring == IMPACT).count(), 2, "a landing cracks the ground");
+        assert_eq!(seals.iter().filter(|s| s.ring == POOL).count(), 2, "each cast lights its ground");
+        seals.retain(|s| s.ring != IMPACT && s.ring != POOL);
         assert_eq!(seals.len(), 2);
         assert!(seals.iter().all(|s| s.ring >= 1 && s.sigil.is_some() && s.light > 0.5 && s.cut > 0.9));
         assert_ne!(seals[0].key, seals[1].key);

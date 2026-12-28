@@ -956,16 +956,38 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
     st.local_aim_rune = next_rune;
 }
 
-/// About where the held book is in the world: ahead of and below the holder's eye, a little right.
-fn book_point(pc: *mut c_void) -> Option<[f32; 3]> {
+/// The holder's eye and camera (forward, right, up).
+fn eye_basis(pc: *mut c_void) -> Option<([f32; 3], [[f32; 3]; 3])> {
     let at = player_location(pc)?;
     let rotation: [f32; 3] = unsafe { read(pc, AController_ControlRotation) };
     let [pitch, yaw] = [rotation[0], rotation[1]].map(|v| if v.is_finite() { v.to_radians() } else { 0.0 });
     let (sp, cp) = pitch.sin_cos();
     let (sy, cy) = yaw.sin_cos();
-    let (fwd, right, up) = ([cp * cy, cp * sy, sp], [-sy, cy, 0.0], [-sp * cy, -sp * sy, cp]);
-    let eye = [at[0], at[1], at[2] + EYE_ABOVE_CENTRE_UU];
-    Some(core::array::from_fn(|i| eye[i] + fwd[i] * 34.0 + right[i] * 11.0 - up[i] * 9.0))
+    let basis = [[cp * cy, cp * sy, sp], [-sy, cy, 0.0], [-sp * cy, -sp * sy, cp]];
+    Some(([at[0], at[1], at[2] + EYE_ABOVE_CENTRE_UU], basis))
+}
+
+/// A camera-centimetre point (forward, right, up) in the world.
+fn world_of(eye: [f32; 3], basis: [[f32; 3]; 3], view: [f32; 3]) -> [f32; 3] {
+    core::array::from_fn(|i| eye[i] + basis[0][i] * view[0] + basis[1][i] * view[1] + basis[2][i] * view[2])
+}
+
+/// The light of the holder's running act: off the open pages, in the casting palm, out of the snap.
+fn hand_motes(pc: *mut c_void, color: [f32; 3], reading: Option<[f32; 3]>, time_s: f32) -> Option<Motes> {
+    let light = ::dino_motion::spell_book::book_light(held_mesh::current_act()?);
+    let (eye, basis) = eye_basis(pc)?;
+    let [_, right, up] = basis;
+    let stage = MoteStage::Hands {
+        right,
+        up,
+        palm: world_of(eye, basis, light.palm),
+        ahead: basis[0],
+        open: light.open,
+        cast: light.cast,
+        snap: light.snap,
+        reading,
+    };
+    Some(Motes { stage, pos: world_of(eye, basis, light.pages), radius_uu: 10.0, color, seed: 3, time_s })
 }
 
 /// Called every `AShooterHUD::DrawHUD`.
@@ -1069,16 +1091,26 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             st.seals.sync(pc, &wanted);
         }
         if let Some(vp) = ctx.view_projection_matrix() {
-            let book = if has_pc { book_point(pc) } else { None };
+            // Light in the world is hidden by what stands in front of it; the holder's own hands are not.
+            let sight = if has_pc { crate::pings::sight(pc) } else { None };
+            let seen = |p: [f32; 3]| sight.as_ref().is_none_or(|sees| sees(p));
+            // About where the held book is: ahead of and below the eye, a little right.
+            let book = if has_pc { eye_basis(pc).map(|(eye, basis)| world_of(eye, basis, [34.0, 11.0, -9.0])) } else { None };
             if let (Some(aim), Some(from)) = (&st.local_aim_rune, book) {
                 let seal = aim_seal((1, 0), aim, time_s, 1.0);
                 let color = if aim.unknown { [0.6, 0.5, 1.0] } else { seal.color.map(|v| v.powf(1.0 / 2.2)) };
                 let stage = MoteStage::Aim { from };
-                draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp);
+                draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp, &seen);
             }
             let scale = st.local_override.as_ref().unwrap_or(&st.cfg).glyph.scale;
             for motes in cast_motes(&st.active_casts, now, scale, book) {
-                draw_motes(&mut list, &motes, vp);
+                draw_motes(&mut list, &motes, vp, &seen);
+            }
+            // The holder's own learn draws what it reads from the dino into the pages.
+            let reading = st.active_casts.iter().find(|c| c.show.is_local_player && c.show.action == CastAction::DiscoverStart);
+            let reading = reading.map(|c| [c.show.target_pos[0], c.show.target_pos[1], c.show.target_pos[2] + 120.0]);
+            if has_pc && let Some(motes) = hand_motes(pc, [0.35, 0.8, 1.0], reading, time_s) {
+                draw_motes(&mut list, &motes, vp, &|_| true);
             }
         }
 

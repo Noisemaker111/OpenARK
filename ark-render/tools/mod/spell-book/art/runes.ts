@@ -162,6 +162,34 @@ export function sigilStrokes(index: number): Stroke[] {
   return out;
 }
 
+/** The ground broken by a landing: jagged cracks running out from under the dino, forking, and slabs lifted round them. */
+export function impactStrokes(): Stroke[] {
+  const rand = random(4421);
+  const out: Stroke[] = [];
+  const crack = (from: Pt, turn: number, reach: number, w: number) => {
+    let at = from;
+    let heading = turn;
+    const steps = 11;
+    for (let i = 0; i < steps; i++) {
+      // Rock breaks in short runs that kink hard and then find their way out again.
+      heading = turn + (heading - turn) * 0.3 + (rand() - 0.5) * 0.24;
+      const a = heading * 2 * Math.PI;
+      const run = (reach / steps) * (0.5 + rand());
+      const to: Pt = [at[0] + Math.sin(a) * run, at[1] - Math.cos(a) * run];
+      if (Math.hypot(to[0], to[1]) > 0.97) return;
+      // Widest where the weight came down, a hair at the end.
+      line(out, at, to, w * (1 - (0.85 * i) / steps));
+      if (i % 3 === 2 && w > 0.009) crack(to, heading + (rand() < 0.5 ? -0.12 : 0.12), reach * 0.3, w * 0.45);
+      at = to;
+    }
+  };
+  for (let i = 0; i < 13; i++) {
+    const turn = (i + rand() * 0.8) / 13;
+    crack(polar(0.5, turn), turn, 0.25 + rand() * 0.25, 0.012 + rand() * 0.01);
+  }
+  return out;
+}
+
 // --------------------------------------------------------------------------- textures
 
 /** Smooth value noise in [0, 1], `cells` across the texture. */
@@ -272,6 +300,25 @@ export function carve(strokes: Stroke[], size: number, seed: number): Carving {
   return { albedo, normal, glow };
 }
 
+/** Light thrown over the ground round a cast: no cut, only a glow that is strongest under it and dies away. */
+export function pool(size: number): Carving {
+  const image = (): Image => ({ rgba: new Uint8Array(size * size * 4), width: size, height: size });
+  const [albedo, normal, glow] = [image(), image(), image()];
+  const ground = noise(911, 24);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const d = Math.hypot(((x + 0.5) / size) * 2 - 1, ((y + 0.5) / size) * 2 - 1);
+      // Uneven, as light on rough ground is, and gone before the edge of the decal.
+      const light = Math.max(0, 1 - d) ** 2 * (0.75 + 0.5 * ground(x / size, y / size));
+      const v = Math.round(Math.min(1, light) * 255);
+      normal.rgba.set([128, 128, 255, 255], i);
+      glow.rgba.set([Math.round(v * 0.15), v, 0, 255], i);
+    }
+  }
+  return { albedo, normal, glow };
+}
+
 // --------------------------------------------------------------------------- cooking
 
 export type RuneSpec = { name: string; strokes: Stroke[]; size: number; seed: number };
@@ -279,6 +326,9 @@ export type RuneSpec = { name: string; strokes: Stroke[]; size: number; seed: nu
 export function runeSpecs(): RuneSpec[] {
   return [
     ...RINGS.map((name, i) => ({ name, strokes: ringStrokes(i), size: 512, seed: 100 + i * 3 })),
+    { name: "Impact", strokes: impactStrokes(), size: 512, seed: 300 },
+    // No strokes: see `pool`.
+    { name: "Pool", strokes: [], size: 256, seed: 0 },
     ...Array.from({ length: SIGILS }, (_, i) => ({ name: `Sigil${String(i).padStart(2, "0")}`, strokes: sigilStrokes(i), size: 256, seed: 500 + i * 3 })),
   ];
 }
@@ -335,7 +385,7 @@ if (import.meta.main) {
   const dist = join(import.meta.dir, "..", "dist/999000095");
   let total = 0;
   for (const spec of runeSpecs()) {
-    const carving = carve(spec.strokes, spec.size, spec.seed);
+    const carving = spec.strokes.length ? carve(spec.strokes, spec.size, spec.seed) : pool(spec.size);
     for (const [name, bytes] of cookRune(spec, carving)) {
       writeFileSync(join(dist, `${name}.uasset`), bytes);
       total += bytes.length;

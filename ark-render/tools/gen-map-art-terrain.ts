@@ -2,7 +2,7 @@
 // Bakes a map's `<Map>_relief.png` and `_relief_detail.png` from the game's own cooked level files: landscape heights and
 // ground layers, the sea and water volumes, biome volumes and every placed tree and rock.
 /**
- *   bun tools/gen-map-art-terrain.ts extract --content <.../ShooterGame/Content> --grid TheIsland.grid.gz [--size 4096]
+ *   bun tools/gen-map-art-terrain.ts extract --content <.../ShooterGame/Content> --map Ragnarok --grid Ragnarok.grid.gz [--size 4096]
  *   bun tools/gen-map-art-terrain.ts shade --grid TheIsland.grid.gz --out <dir>
  *
  * `extract` needs the client's files (the dedicated server's carry no ground-layer pixels);
@@ -10,7 +10,7 @@
  * The picture covers GPS 0..100, north up, like every map tile (`map/tiles.rs`).
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import {
   parsePackage,
@@ -24,9 +24,22 @@ import {
 import { encodePngRgb } from "./gen-map-art.ts";
 import { cooked, layerColours, paintAt, topMip, type TextureMip } from "./landscape-layer-colours.ts";
 
-/** GPS 0..100 on The Island: `LongitudeOrigin` -400000, `LongitudeScale` 800, both axes. */
-const ORIGIN = -400_000;
-const SPAN = 800_000;
+/** The square GPS 0..100 covers, from the map's `PrimalWorldSettings`. */
+export interface Frame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A GPS degree is `Scale * 10` units from `Origin`, so the picture spans `Scale * 1000`. */
+export function frameOf(p: PropMap): Frame {
+  // Without the override the game, and the client (`GpsConfig::default`), use The Island's frame.
+  if (p.bOverrideLongitudeAndLatitude !== true) return { x: -400_000, y: -400_000, width: 800_000, height: 800_000 };
+  const [x, y, lon, lat] = [p.LongitudeOrigin, p.LatitudeOrigin, p.LongitudeScale, p.LatitudeScale].map(Number);
+  if (![x, y, lon, lat].every(Number.isFinite) || lon! <= 0 || lat! <= 0) throw new Error("the world settings give no GPS frame");
+  return { x: x!, y: y!, width: lon! * 1000, height: lat! * 1000 };
+}
 
 export const TREE_KINDS = ["broadleaf", "pine", "palm", "redwood", "swamp", "rock"] as const;
 
@@ -50,7 +63,11 @@ export function quadTexel(q: number, subQuads: number, subsections: number): num
 }
 
 export interface Grid {
+  /** The map's name, as the client asks for its pictures. */
+  map: string;
   size: number;
+  /** World units per pixel, across. */
+  cell: number;
   seaZ: number;
   /** World height per pixel; NaN where the map has no landscape. */
   height: Float32Array;
@@ -66,7 +83,7 @@ export interface Grid {
 }
 
 export function encodeGrid(g: Grid): Buffer {
-  const head = Buffer.from(JSON.stringify({ size: g.size, seaZ: g.seaZ, biomes: g.biomes, trees: g.trees.length }));
+  const head = Buffer.from(JSON.stringify({ map: g.map, size: g.size, cell: g.cell, seaZ: g.seaZ, biomes: g.biomes, trees: g.trees.length }));
   const len = Buffer.alloc(4);
   len.writeUInt32LE(head.length);
   const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
@@ -76,7 +93,7 @@ export function encodeGrid(g: Grid): Buffer {
 export function decodeGrid(file: Buffer): Grid {
   const raw = gunzipSync(file);
   const n = raw.readUInt32LE(0);
-  const head = JSON.parse(raw.subarray(4, 4 + n).toString()) as { size: number; seaZ: number; biomes: string[]; trees: number };
+  const head = JSON.parse(raw.subarray(4, 4 + n).toString()) as { map: string; size: number; cell: number; seaZ: number | null; biomes: string[]; trees: number };
   const px = head.size * head.size;
   let at = 4 + n;
   const take = (bytes: number) => {
@@ -90,7 +107,7 @@ export function decodeGrid(file: Buffer): Grid {
   const trees = new Float32Array(take(head.trees * 4));
   const albedo = new Uint8Array(take(px * 3));
   const biome = new Uint8Array(take(px));
-  return { size: head.size, seaZ: head.seaZ, biomes: head.biomes, height, water, trees, albedo, biome };
+  return { map: head.map, size: head.size, cell: head.cell, seaZ: head.seaZ ?? -Infinity, biomes: head.biomes, height, water, trees, albedo, biome };
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -175,7 +192,7 @@ export function fillPolygon(size: number, poly: [number, number][], at: (i: numb
 }
 
 /** A brush volume's footprint in pixels and its top. */
-function volume(pkg: ParsedPackage, actor: PropMap, size: number): { poly: [number, number][]; top: number }[] {
+function volume(pkg: ParsedPackage, actor: PropMap, frame: Frame, size: number): { poly: [number, number][]; top: number }[] {
   const comp = target(pkg, actor.BrushComponent);
   if (!comp) return [];
   const cp = parseExportProperties(pkg, comp);
@@ -184,19 +201,19 @@ function volume(pkg: ParsedPackage, actor: PropMap, size: number): { poly: [numb
   const x = transformOf(cp);
   return list(obj(parseExportProperties(pkg, body).AggGeom)?.ConvexElems).map((elem) => {
     const verts = list(obj(elem)?.VertexData).map((v) => place(vec(v, [0, 0, 0]), x));
-    const px = verts.map((v) => [((v[0] - ORIGIN) / SPAN) * size, ((v[1] - ORIGIN) / SPAN) * size] as [number, number]);
+    const px = verts.map((v) => [((v[0] - frame.x) / frame.width) * size, ((v[1] - frame.y) / frame.height) * size] as [number, number]);
     return { poly: hull(px), top: Math.max(...verts.map((v) => v[2])) };
   });
 }
 
-function readLandscape(content: string, file: string, g: Grid) {
-  const pkg = parsePackage(readFileSync(file), file);
+/** `plain` is the level's file under `Content`, which keeps the texture pixels. */
+function readLandscape(content: string, pkg: ParsedPackage, plain: string, frame: Frame, g: Grid): number {
   // Bulk payloads follow the last export.
   const bulkStart = pkg.exports.reduce((m, e) => Math.max(m, e.serialOffset + e.serialSize), 0);
   const size = g.size;
-  const cell = SPAN / size;
+  const [cellX, cellY] = [frame.width / size, frame.height / size];
   let pixels: Buffer | undefined;
-  const separate = () => (pixels ??= readFileSync(join(content, "Maps", "TheIslandSubMaps", basename(file))));
+  const separate = () => (pixels ??= readFileSync(plain));
   const textures = new Map<number, TextureMip>();
   const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, topMip(pkg, e, bulkStart, separate)), textures.get(e.index)!);
   const colourOf = layerColours(content, pkg, mip);
@@ -231,14 +248,14 @@ function readLandscape(content: string, file: string, g: Grid) {
     });
     const [x0, y0] = [x.t[0], x.t[1]];
     const [wide, tall] = [quads * x.s[0], quads * x.s[1]];
-    const first = (w: number) => Math.max(0, Math.ceil((w - ORIGIN) / cell - 0.5));
-    for (let py = first(y0); py < size && ORIGIN + (py + 0.5) * cell < y0 + tall; py++) {
-      const qy = (ORIGIN + (py + 0.5) * cell - y0) / x.s[1];
+    const first = (w: number, origin: number, cell: number) => Math.max(0, Math.ceil((w - origin) / cell - 0.5));
+    for (let py = first(y0, frame.y, cellY); py < size && frame.y + (py + 0.5) * cellY < y0 + tall; py++) {
+      const qy = (frame.y + (py + 0.5) * cellY - y0) / x.s[1];
       const iy = Math.floor(qy);
       const fy = qy - iy;
       const ty = [quadTexel(iy, subQuads, subs), quadTexel(iy + 1, subQuads, subs)] as const;
-      for (let px = first(x0); px < size && ORIGIN + (px + 0.5) * cell < x0 + wide; px++) {
-        const qx = (ORIGIN + (px + 0.5) * cell - x0) / x.s[0];
+      for (let px = first(x0, frame.x, cellX); px < size && frame.x + (px + 0.5) * cellX < x0 + wide; px++) {
+        const qx = (frame.x + (px + 0.5) * cellX - x0) / x.s[0];
         const ix = Math.floor(qx);
         const fx = qx - ix;
         const tx = [quadTexel(ix, subQuads, subs), quadTexel(ix + 1, subQuads, subs)] as const;
@@ -248,7 +265,9 @@ function readLandscape(content: string, file: string, g: Grid) {
         };
         const h = (z(0, 0) * (1 - fx) + z(1, 0) * fx) * (1 - fy) + (z(0, 1) * (1 - fx) + z(1, 1) * fx) * fy;
         const i = py * size + px;
-        g.height[i] = x.t[2] + ((h - 32768) / 128) * x.s[2];
+        const z0 = x.t[2] + ((h - 32768) / 128) * x.s[2];
+        if (z0 < g.height[i]!) continue;
+        g.height[i] = z0;
         const sum = [0, 0, 0];
         let total = 0;
         for (const a of allocations) {
@@ -264,12 +283,11 @@ function readLandscape(content: string, file: string, g: Grid) {
     }
     components++;
   }
-  if (!components) throw new Error(`${file} has no landscape`);
-  console.log(`[terrain] ${components} landscape components`);
+  return components;
 }
 
 /** Every foliage instance that reads from above as a tree or a rock. */
-function readFoliage(pkg: ParsedPackage, size: number, out: number[]) {
+function readFoliage(pkg: ParsedPackage, frame: Frame, g: Grid, out: number[]) {
   for (const e of pkg.exports) {
     if (!/InstancedStaticMeshComponent$/.test(classOf(pkg, e))) continue;
     const p = parseExportProperties(pkg, e);
@@ -289,20 +307,60 @@ function readFoliage(pkg: ParsedPackage, size: number, out: number[]) {
       for (let i = 0; i < count; i++) {
         const m = at + 8 + i * 80;
         const w = place([b.readFloatLE(m + 48), b.readFloatLE(m + 52), b.readFloatLE(m + 56)], x);
-        out.push(((w[0] - ORIGIN) / SPAN) * size, ((w[1] - ORIGIN) / SPAN) * size, (radius / SPAN) * size, TREE_KINDS.indexOf(kind));
+        const [px, py] = [((w[0] - frame.x) / frame.width) * g.size, ((w[1] - frame.y) / frame.height) * g.size];
+        const ground = g.height[Math.floor(py) * g.size + Math.floor(px)]!;
+        // Outside the picture, off the landscape, or growing in a cave under the ground.
+        if (px < 0 || py < 0 || px >= g.size || py >= g.size || !(w[2] >= ground - CAVE_DEPTH)) continue;
+        out.push(px, py, (radius / frame.width) * g.size, TREE_KINDS.indexOf(kind));
       }
       break;
     }
   }
 }
 
-export function extract(content: string, size: number): Grid {
-  const maps = "Maps/TheIslandSubMaps";
-  const file = (name: string) => cooked(content, `${maps}/${name}`);
-  const read = (name: string) => parsePackage(readFileSync(file(name)), file(name));
+/** Foliage this far under the landscape is in a cave. */
+const CAVE_DEPTH = 1500;
+
+/** The folder of `<map>.umap`, under `Maps/` or `Mods/`, in either cooked root. */
+function mapFolder(content: string, map: string): string {
+  for (const root of ["Content", "SeekFreeContent"]) {
+    for (const top of ["Maps", "Mods"]) {
+      const dir = join(content, "..", root, top);
+      if (!existsSync(dir)) continue;
+      for (const folder of readdirSync(dir)) {
+        if (existsSync(join(dir, folder, `${map}.umap`))) return `${top}/${folder}`;
+      }
+    }
+  }
+  throw new Error(`no ${map}.umap under ${content}`);
+}
+
+export function extract(content: string, map: string, size: number): Grid {
+  const folder = mapFolder(content, map);
+  const names = new Set(
+    ["Content", "SeekFreeContent"]
+      .map((root) => join(content, "..", root, folder))
+      .flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : []))
+      .filter((n) => n.endsWith(".umap")),
+  );
+  const read = (name: string) => {
+    const file = cooked(content, `${folder}/${name}`);
+    return parsePackage(readFileSync(file), file);
+  };
+  // The persistent level places the GPS frame and, where the map has one, the ocean.
+  const main = read(`${map}.umap`);
+  const settings = main.exports.find((e) => classOf(main, e) === "PrimalWorldSettings");
+  if (!settings) throw new Error(`${map}.umap has no PrimalWorldSettings`);
+  const frame = frameOf(parseExportProperties(main, settings));
+  const plane = main.exports.find((e) => /WaterPlane_C$/.test(classOf(main, e)));
+  const dry = plane && parseExportProperties(main, plane).NoWaterPlane === true;
+  const sea = dry ? undefined : main.exports.find((e) => e.objectName === "RenderMeshSurface");
+  if (plane && !dry && !sea) throw new Error(`${map}.umap has an ocean plane with no surface`);
   const g: Grid = {
+    map,
     size,
-    seaZ: NaN,
+    cell: frame.width / size,
+    seaZ: sea ? transformOf(parseExportProperties(main, sea)).t[2] : -Infinity,
     height: new Float32Array(size * size).fill(NaN),
     albedo: new Uint8Array(size * size * 3),
     water: new Float32Array(size * size).fill(NaN),
@@ -310,44 +368,47 @@ export function extract(content: string, size: number): Grid {
     biomes: [""],
     trees: new Float32Array(0),
   };
-  // The persistent level places the sea; its surface mesh's height is sea level.
-  const island = read("TheIsland.umap");
-  const sea = island.exports.find((e) => e.objectName === "RenderMeshSurface");
-  if (!sea) throw new Error("TheIsland.umap places no sea surface");
-  g.seaZ = transformOf(parseExportProperties(island, sea)).t[2];
-  readLandscape(content, file("LandscapeSublevel.umap"), g);
+  let components = 0;
+  for (const name of names) {
+    const pkg = read(name);
+    if (pkg.names.includes("LandscapeComponent")) components += readLandscape(content, pkg, join(content, folder, name), frame, g);
+  }
+  if (!components) throw new Error(`${map} has no landscape`);
 
-  const water = read("RiversAndLakesPhysics.umap");
-  for (const e of water.exports) {
-    const p = parseExportProperties(water, e);
-    if (classOf(water, e) !== "PhysicsVolume" || p.bWaterVolume !== true) continue;
-    for (const v of volume(water, p, size)) {
+  // Water and trees are placed against the ground, so they come after all of it.
+  const zones: { name: string; priority: number; volumes: ReturnType<typeof volume> }[] = [];
+  const trees: number[] = [];
+  for (const name of names) {
+    const pkg = read(name);
+    for (const e of pkg.exports) {
+      const cls = classOf(pkg, e);
+      if (cls !== "PhysicsVolume" && cls !== "BiomeZoneVolume") continue;
+      const p = parseExportProperties(pkg, e);
+      if (cls === "PhysicsVolume") {
+        if (p.bWaterVolume !== true) continue;
+        for (const v of volume(pkg, p, frame, size)) {
+          fillPolygon(size, v.poly, (i) => {
+            if (v.top > g.height[i]! && !(g.water[i]! > v.top)) g.water[i] = v.top;
+          });
+        }
+      } else {
+        const zone = String(p.BiomeZoneName ?? "");
+        if (zone && !/underwater/i.test(zone)) zones.push({ name: zone, priority: num(p.BiomeZonePriority), volumes: volume(pkg, p, frame, size) });
+      }
+    }
+    readFoliage(pkg, frame, g, trees);
+  }
+  for (const z of zones.sort((a, b) => a.priority - b.priority)) {
+    if (!g.biomes.includes(z.name)) g.biomes.push(z.name);
+    // A zone that ends under the ground is a cave's, and colours nothing seen from above.
+    for (const v of z.volumes) {
       fillPolygon(size, v.poly, (i) => {
-        if (v.top > g.height[i]! && !(g.water[i]! > v.top)) g.water[i] = v.top;
+        if (v.top > g.height[i]!) g.biome[i] = g.biomes.indexOf(z.name);
       });
     }
   }
-
-  const biomes = read("PersistentGameplaySublevel_Biomes.umap");
-  const zones = biomes.exports
-    .filter((e) => classOf(biomes, e) === "BiomeZoneVolume")
-    .map((e) => parseExportProperties(biomes, e))
-    .sort((a, b) => num(a.BiomeZonePriority) - num(b.BiomeZonePriority));
-  for (const p of zones) {
-    const name = String(p.BiomeZoneName ?? "");
-    if (!name || /underwater/i.test(name)) continue;
-    if (!g.biomes.includes(name)) g.biomes.push(name);
-    for (const v of volume(biomes, p, size)) fillPolygon(size, v.poly, (i) => (g.biome[i] = g.biomes.indexOf(name)));
-  }
-
-  const trees: number[] = [];
-  const levels = ["Content", "SeekFreeContent"]
-    .map((root) => join(content, "..", root, maps))
-    .flatMap((dir) => (existsSync(dir) ? readdirSync(dir) : []))
-    .map((name) => name.toLowerCase());
-  for (const name of [...new Set(levels)].filter((n) => /^[a-e][1-5]_(near|far).*\.umap$/.test(n)).sort()) readFoliage(read(name), size, trees);
   g.trees = new Float32Array(trees);
-  console.log(`[terrain] sea ${g.seaZ.toFixed(0)}, ${g.biomes.length - 1} biomes (${g.biomes.slice(1).join(", ")}), ${trees.length / 4} trees and rocks`);
+  console.log(`[terrain] ${map}: ${components} landscape components, sea ${sea ? g.seaZ.toFixed(0) : "none"}, ${g.biomes.length - 1} biomes, ${trees.length / 4} trees and rocks`);
   return g;
 }
 
@@ -389,9 +450,11 @@ function blur(src: Float32Array, size: number, r: number): Float32Array {
 
 export function shade(g: Grid): Uint8Array {
   const n = g.size;
-  const cell = SPAN / n;
+  const cell = g.cell;
   // Off the landscape the sea floor keeps falling away.
-  const floor = g.height.map((h) => (Number.isNaN(h) ? g.seaZ - 12_000 : h));
+  const lowest = g.height.reduce((m, h) => (h < m ? h : m), Infinity);
+  const bed = Number.isFinite(g.seaZ) ? g.seaZ - 12_000 : lowest;
+  const floor = g.height.map((h) => (Number.isNaN(h) ? bed : h));
   const around = blur(floor, n, Math.max(1, Math.round(6000 / cell)));
   const rgba = new Uint8Array(n * n * 4);
   for (let y = 0; y < n; y++) {
@@ -426,6 +489,7 @@ export function shade(g: Grid): Uint8Array {
         c = mix(sea.map((v) => v * (0.9 + 0.14 * sun)) as RGB, c, 0.55 * Math.exp(-depth / 600));
         if (depth < 90) c = mix(c, [205, 228, 224], 0.55 * (1 - depth / 90));
       }
+      if (!landscape && !(depth > 0)) c = [6, 16, 22];
       rgba[i * 4] = Math.min(255, c[0]);
       rgba[i * 4 + 1] = Math.min(255, c[1]);
       rgba[i * 4 + 2] = Math.min(255, c[2]);
@@ -484,18 +548,19 @@ if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const grid = arg("--grid");
+  const map = arg("--map") ?? "TheIsland";
   const content = arg("--content");
   const out = arg("--out");
   const t0 = performance.now();
   if (verb === "extract" && content && grid) {
-    writeFileSync(grid, encodeGrid(extract(content, Number(arg("--size") ?? 4096))));
+    writeFileSync(grid, encodeGrid(extract(content, map, Number(arg("--size") ?? 4096))));
   } else if (verb === "shade" && grid && out) {
     const g = decodeGrid(readFileSync(grid));
     const detail = shade(g);
-    writeFileSync(join(out, "TheIsland_relief_detail.png"), encodePngRgb(detail, g.size, g.size));
-    writeFileSync(join(out, "TheIsland_relief.png"), encodePngRgb(halve(detail, g.size), g.size >> 1, g.size >> 1));
+    writeFileSync(join(out, `${g.map}_relief_detail.png`), encodePngRgb(detail, g.size, g.size));
+    writeFileSync(join(out, `${g.map}_relief.png`), encodePngRgb(halve(detail, g.size), g.size >> 1, g.size >> 1));
   } else {
-    console.error("usage: gen-map-art-terrain.ts extract --content <Content> --grid <file> [--size 4096] | shade --grid <file> --out <dir>");
+    console.error("usage: gen-map-art-terrain.ts extract --content <Content> --grid <file> [--map TheIsland] [--size 4096] | shade --grid <file> --out <dir>");
     process.exit(2);
   }
   console.log(`[terrain] ${verb} done in ${((performance.now() - t0) / 1000).toFixed(1)}s`);

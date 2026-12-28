@@ -100,7 +100,8 @@ carries stock's arm bones with the book under the right wrist, so stock's animat
 
 While the holder learns, stores or places a dino, `dino-motion/src/spell_book/` takes over both arms and the
 book: it opens and its pages turn while learning, claps shut when done, is offered to a dino being taken
-back, and is drawn in and thrown open with the free hand casting when one is placed.
+back, and is drawn in and thrown open with the free hand casting when one is placed. The hands stay behind
+the open pages; a test holds every finger joint and tip off them.
 
 ```bash
 python art/books.py /tmp/books      # from ark-render/tools/mod/spell-book; needs bpy 4.5 and numpy
@@ -114,9 +115,13 @@ book's angle. Others see a holder's book because the server says once a second w
 
 `ark-ui/src/spell_book/motes.rs` draws the wisps, embers and sparks in stages: a path of motes from the
 book to the aimed seal; embers and wisps winding into a dino being learned; wisps gathering over a placing
-seal; sparks and stock's large ground-impact dust as the dino lands (820 ms), with a flare from
-the seal and a jolt of the camera; and sparks streaming into the book when one is taken back. They are drawn on
-the HUD, so they show over walls and creatures rather than behind them.
+seal; as the dino lands (820 ms), a shock front racing along the ground, sparks and stock's large
+ground-impact dust, a flare from the seal, cracks broken into the terrain (the `Impact` decal) and a jolt of
+the camera; on the holder's own book, script rising off the pages, what is being read drawn in from the dino,
+light gathering in the casting hand and a burst as the covers clap shut; and sparks streaming into the book when one is taken back. They are drawn on
+the HUD after the game's own bloom, so each light carries a halo of its own; a trace from the eye hides what
+a wall, the ground or a creature stands in front of (the holder's own hands are not traced). Each cast also
+throws its colour over the ground (the `Pool` decal), hardest at the instant of landing.
 
 ## The ground seals
 
