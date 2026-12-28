@@ -29,6 +29,7 @@ pub struct TsFrame {
     passes: TsCloudPasses
     noise: TsNoiseTexture
     moon: u64
+    stars: TsStarField
     /// The raytrace's reflection of `CloudConstants`.
     cloud_layout: Vec<TsConst>
     fade: TsRaster
@@ -149,8 +150,10 @@ pub fn ts_frame_load() -> Option<TsFrame> needs { std.sys.Env, std.sys.Fs, WgpuF
     let mixed = ts_cloud_volume((grid.width, grid.length, grid.height))
     let moon = ts_moon_texture(seekfree)
     if moon == 0u64 { dbg("TrueSKY: the Moon texture could not be read") }
+    let stars = ts_star_field(root, weather.sky)
+    if stars.vertices == 0u32 { dbg("TrueSKY: the star catalogue (SimulSky_MD.dll) could not be read") }
     .Some(TsFrame {
-        weather, fx, tables, grid, shared, passes, noise, moon, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
+        weather, fx, tables, grid, shared, passes, noise, moon, stars, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
         sky: [], first_row: 0u32, clouds: [], view: [],
     })
 }
@@ -301,7 +304,7 @@ pub fn ts_frame_record(
     let interp = ts_sky_interp(f.weather.sky, day)
     let .Some(cloud) = ts_cloud_key(f.weather.clouds, day) else { return false }
     let constants = ts_cloud_constants(f.grid, cloud, seconds)
-    let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure)
+    let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure, day)
     let eye = ts_eye(cam)
     let altitude = ts_altitude_coord(eye.2 / 1000.0f32, a.max_altitude_km, a.altitudes)
     if !ts_cloud_blend(mut f, day, sky.sun_dir, enc) || !ts_fade(mut f, interp, altitude, enc) { return false }
@@ -319,6 +322,7 @@ pub fn ts_frame_record(
         insc_2d: f.faded[1u64].view,
         skyl_2d: f.faded[2u64].view,
         moon: f.moon,
+        stars: TsStarField { buffer: f.stars.buffer, vertices: f.stars.vertices },
         scene_depth,
         scene_colour,
     }
