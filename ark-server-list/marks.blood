@@ -95,6 +95,8 @@ fn Kept.lacks_nothing(k: Kept, s: u64, runs: Vec<bool>, own: Set<str>) -> bool {
 ///  - A creature, item and so on is present when our code reads every value it sets that the server's code reads; one
 ///    left unread and something about it is missing. It is exact when each of those values was read by a function of ARK's
 ///    whose every answer about the thing is ours too. A thing that sets none has nothing to prove.
+///  - A behaviour (a tree node or an AI state) does what its scripts do, so it also needs each of those present: reading
+///    the name another script looks it up by is not running it.
 ///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
 ///    function it calls.
 pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, proven: Proven) -> Vec<State> {
@@ -132,6 +134,22 @@ pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, proven: Proven) -> Ve
             out.push(if !whole { .Missing } else if exact.contains(key) { .Exact } else { .Present })
         }
         i = end
+    }
+    for b in 0..k.entries.len() {
+        if out[b] != .Missing && !k.unrun_scripts(b, out).is_empty() { out[b] = .Missing }
+    }
+    out
+}
+
+/// The scripts of behaviour `b` that `marks` has missing, as entry numbers; none for anything but a behaviour.
+pub fn Kept.unrun_scripts(k: Kept, b: u64, marks: Vec<State>) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let e = k.entries[b]
+    if e.kind != "creature behaviour" { return out }
+    let s = b + 1u64
+    while s < k.entries.len() && k.entries[s].kind == "script" && k.entries[s].package() == e.key {
+        if k.entries[s].left_out.is_empty() && marks[s] == .Missing { out.push(s) }
+        s += 1u64
     }
     out
 }
