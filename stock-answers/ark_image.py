@@ -76,6 +76,8 @@ STARTS_ZERO = {
     "GInExecuteMove": "raised only while a player's stored moves are carried out",
     "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
     "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
+    "GIsGameInStereoScopic": "raised only by `UGameEngine::Tick` while a headset or stereo screen is on",
+    "FSlateApplication::CurrentApplication": "none runs yet while ARK builds its class defaults",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
