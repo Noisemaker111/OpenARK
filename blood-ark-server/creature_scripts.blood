@@ -54,6 +54,10 @@ pub struct CreatureScripts {
     saved: Map<u64, Vec<(str, blood_ark_bpvm.Value)>>
     /// What scripts asked of the world this tick.
     asked: Vec<blood_ark_bpvm.AskedOfServer> = []
+    /// The actors the map's files put in the world.
+    placed_actors: Vec<blood_ark_bpvm.ObjectId> = []
+    /// The script object of everything the world keeps in lists of its own, by its network id.
+    things: Map<u32, blood_ark_bpvm.ObjectId> = Map.new<u32, blood_ark_bpvm.ObjectId>()
 }
 
 /// @derived ShooterGameServer.pdb UWorld::UWorld: no actor has begun play

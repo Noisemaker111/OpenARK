@@ -33,6 +33,14 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
+lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
+with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
+
+A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
+where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
+is the table that swaps creatures on every map.
+
 ## To close a function
 
 1. Run the command with its name.

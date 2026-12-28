@@ -415,7 +415,7 @@ priv fn particle_find(props: UmgProps, field: str, slot: u32) -> Option<UmgPropV
 }
 
 /// A setting as a number: a switch is 0 or 1, a choice its number.
-priv fn ParticleKinds.number(k: ParticleKinds, class: str, props: UmgProps, field: str) -> f32 {
+fn ParticleKinds.number(k: ParticleKinds, class: str, props: UmgProps, field: str) -> f32 {
     match particle_find(props, field, 0u32) {
         .Some(.Float { v }) => v
         .Some(.Int { v }) => v.to_f32()
@@ -428,7 +428,7 @@ priv fn ParticleKinds.number(k: ParticleKinds, class: str, props: UmgProps, fiel
 priv fn ParticleKinds.is(k: ParticleKinds, class: str, props: UmgProps, field: str) -> bool { k.number(class, props, field) != 0.0f32 }
 
 /// Three numbers, whether the file calls them a place or a turn.
-priv fn ParticleKinds.vector(k: ParticleKinds, class: str, props: UmgProps, field: str) -> ParticleVec {
+fn ParticleKinds.vector(k: ParticleKinds, class: str, props: UmgProps, field: str) -> ParticleVec {
     match particle_find(props, field, 0u32) {
         .Some(.Vec { x, y, z }) => ParticleVec { x, y, z }
         _ => ParticleVec { x: k.default_of(class, "$field.X"), y: k.default_of(class, "$field.Y"), z: k.default_of(class, "$field.Z") }

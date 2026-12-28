@@ -116,10 +116,17 @@ pub fn OurCode.reads(ours: OurCode, name: str) -> Option<str> {
     ours.sends.lookup(name)
 }
 
-priv fn note_runs(line: str, mut ours: OurCode) {
+fn note_runs(line: str, mut ours: OurCode) {
     let words = line.split(" ")
     let mods = words.contains("mods")
-    for i in 0..words.len() { if words[i].contains("::") { let _ = ours.runs.insert(if mods { "mods ${words[i]}" } else { words[i].clone() }) } }
+    let events = Vec.new<str>()
+    let left_out = false
+    for i in 0..words.len() {
+        if words[i] == "except" { left_out = true; continue }
+        if words[i].contains("::") { let _ = ours.runs.insert(if mods { "mods ${words[i]}" } else { words[i].clone() }); events.push(words[i].clone()) } else if left_out {
+            for k in 0..events.len() { let parts = events[k].split("::"); let _ = ours.runs.insert("not ${words[i]}::${parts[1]}") }
+        }
+    }
 }
 
 priv fn cite(line: str, at: str, mut ours: OurCode) {

@@ -138,6 +138,11 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
         let at = n.find("::") catch { NotFound => n.len() }
         read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
     }
+    // A behaviour's scripts that do not run are needed too, named apart from the values.
+    let marks = k.marks(ours, exact_in(""), proven_in(""))
+    let unrun_by = k.unrun_scripts(marks)
+    let scripts = Vec.new<str>()
+    let script_ids: Map<str, u64> = Map.new()
     let need = Vec.new<u64>()
     let left = Vec.new<u64>()
     let users: Map<u64, Vec<u64>> = Map.new()
@@ -152,6 +157,19 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
             let list = users.remove(v) ?? Vec.new<u64>()
             list.push(left.len())
             users.insert(v, move list)
+        }
+        if unrun_by.get_view(i) is .Some(unrun) {
+            for r in 0..unrun.len() {
+                let script = "script ${k.entries[unrun[r]].native}::${k.entries[unrun[r]].name()}"
+                let id = script_ids.lookup(script) ?? k.names.len() + scripts.len()
+                if id == k.names.len() + scripts.len() { script_ids.insert(script.clone(), id); scripts.push(move script) }
+                let list = users.remove(id) ?? Vec.new<u64>()
+                // Two scripts of one name are one need.
+                if !list.is_empty() && list[list.len() - 1u64] == left.len() { users.insert(id, move list); continue }
+                unread += 1u64
+                list.push(left.len())
+                users.insert(id, move list)
+            }
         }
         if unread > 0u64 { need.push(e.names.len()); left.push(unread) }
     }
@@ -190,7 +208,8 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
             needed = list.len()
             for u in 0..list.len() { left[list[u]] -= 1u64 }
         }
-        out.push("$done\t$best_done\t$needed\t${k.names[values[best]]}")
+        let named = if values[best] < k.names.len() { k.names[values[best]].clone() } else { scripts[values[best] - k.names.len()].clone() }
+        out.push("$done\t$best_done\t$needed\t$named")
     }
     out
 }

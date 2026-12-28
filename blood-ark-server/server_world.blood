@@ -20,18 +20,20 @@ pub struct PreparedMap {
     pub map: Result<MapBootResult, str>
     pub ids: NetGuidCache
     pub level_scripts: Vec<str>
+    pub levels: Vec<MapLevel>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
 pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, patch: MapPatch) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
     let ids = NetGuidCache.new()
-    if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>() } }
+    if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>(), levels: Vec.new<MapLevel>() } }
     let map: Result<MapBootResult, str> = try {
         .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, patch, mut ids)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
-    PreparedMap { map: move map, ids: move ids, level_scripts: server_only_level_scripts(resolve_ark_map_roots_for_map(map_dir, map_name)) }
+    let roots = resolve_ark_map_roots_for_map(map_dir, map_name)
+    PreparedMap { map: move map, ids: move ids, level_scripts: server_only_level_scripts(roots), levels: read_map_actors(roots) }
 }
 
 /// Loads the cooked items, creatures and rules while another core reads the map.
@@ -64,6 +66,7 @@ pub fn ArkServer.boot_from_map_dir_named(
 pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_dir: str) -> MapBootSummary needs { std.sys.Fs } fails { UmapError } {
     let ours = srv.guid_cache.adopt(prepared.ids)
     srv.name_level_scripts(prepared.level_scripts)
+    let levels = move prepared.levels
     let booted = match move prepared.map {
         .Ok(m) => move m
         .Err(detail) => fail UmapError { detail }
@@ -124,6 +127,8 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
             }
         }
     }
+    let roots = srv.dino_registry.roots.clone()
+    srv.start_map_actors(roots, levels)
     summary
 }
 
