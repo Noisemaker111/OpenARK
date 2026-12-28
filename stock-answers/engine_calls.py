@@ -119,11 +119,16 @@ def _name(wide):
     return make
 
 
+def name_said(a, at):
+    """The text of the `FName` at `at`."""
+    index, number = struct.unpack("<ii", a.read(at, 8))
+    return a.name_of_index[index] + (f"_{number - 1}" if number else "")
+
+
 def _name_text(add):
     """`FName::ToString(FString&)`, or added to what the string holds."""
     def make(a):
-        index, number = struct.unpack("<ii", a.read(a.arg(0), 8))
-        text = a.name_of_index[index] + (f"_{number - 1}" if number else "")
+        text = name_said(a, a.arg(0))
         if add and a.i32(a.arg(1) + 8):
             text = a.wide(a.u64(a.arg(1))) + text
         raw = text.encode("utf-16-le") + b"\0\0"
@@ -267,6 +272,7 @@ def _subobject(m):
         kind = a.subobject_classes.get(a.arg(2) & 0xFFFFFFFF, m[2])
         obj = a.alloc(a.layouts.size(kind), kind)
         a.set(obj, kind, "Outer", a.arg(1))
+        a.set(obj, kind, "Name", struct.pack("<Q", a.arg(2)))
         a.set(obj, kind, "Class", class_of(a, kind))
         register(a, obj)
         if not a.built_parts.fullmatch(kind):

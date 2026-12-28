@@ -64,6 +64,12 @@ of one kind near each other, sounds, and what waits for a hit on the wearer's ca
 second one does; `buff_ends` (`APrimalBuff::Deactivate`) what it takes back, hands on and how long it still lies there. Not asked
 there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value.
 
+Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
+every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
+or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
+part does through them. A part on a socket is asked as if on the mesh itself, and which socket is compared. Where the bones are
+is not asked.
+
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
 sets, puts in itself. What a new item then rolls for itself is another function's answer. Every inventory of the list that has
 sets of its own is asked the same (family `bags`), with 0 for how many sets: as many, how and from which its class says. Which

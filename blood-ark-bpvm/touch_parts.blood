@@ -78,6 +78,10 @@ priv struct FoundPart {
     set: Vec<PropertyEntry>
     class: str
     parent: str
+    /// The socket of that it is put on, or nothing.
+    socket: str
+    /// Whether a Blueprint adds it; C++ makes the others.
+    added: bool
 }
 
 /// Finds a part of a class, with what the map sets on it when `placed` has that.
@@ -88,7 +92,7 @@ priv fn part_with(line: Vec<OpenClass>, placed: Vec<PlacedPart>, name: str) -> O
         let set: Vec<PropertyEntry> = []
         for k in 0..placed[i].set.len() { let own = placed[i].set[k]; set.push(PropertyEntry { name: own.name.clone(), val: laid_over(value_of(found.set, own.name), own.val) }) }
         for k in 0..found.set.len() { if value_of(placed[i].set, found.set[k].name) is .None { set.push(found.set[k].clone()) } }
-        return .Some(FoundPart { set: move set, class: found.class.clone(), parent: found.parent.clone() })
+        return .Some(FoundPart { set: move set, class: found.class.clone(), parent: found.parent.clone(), socket: found.socket.clone(), added: found.added })
     }
     .Some(move found)
 }
@@ -104,6 +108,8 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
             let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { return .None }
             let parent = value_of(node, "ParentComponentOrVariableName").as_str_value()
             if parent == "None" { parent = "" }
+            let socket = value_of(node, "AttachToName").as_str_value()
+            if socket == "None" { socket = "" }
             for p in 0..line[l].pkg.exports.len() {
                 if pkg_class_of(line[l].pkg, line[l].pkg.exports[p]) != "SCS_Node" { continue }
                 let over = line[l].props(p)?
@@ -111,7 +117,7 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
                     for u in 0..under.len() { if object_at(under[u]) == .Some(i) { parent = value_of(over, "VariableName").as_str_value() } }
                 }
             }
-            return .Some(FoundPart { set: line[l].props(made)?, class: pkg_class_of(line[l].pkg, line[l].pkg.exports[made]), parent: move parent })
+            return .Some(FoundPart { set: line[l].props(made)?, class: pkg_class_of(line[l].pkg, line[l].pkg.exports[made]), parent: move parent, socket: move socket, added: true })
         }
     }
     // A native part: the class defaults name it, and every class of the line may set more on it.
@@ -132,7 +138,7 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
             let above = match object_at(value_of(own, "AttachParent")) { .Some(p) => pkg_name(line[l].pkg, line[l].pkg.exports[p].object_name), .None => "" }
             match found {
                 .Some(f) => { let all = f; for k in 0..own.len() { if value_of(all.set, own[k].name) is .None { all.set.push(own[k].clone()) } }; if all.parent.is_empty() { all.parent = move above }; found = .Some(move all) }
-                .None => found = .Some(FoundPart { set: move own, class: pkg_class_of(line[l].pkg, e), parent: move above })
+                .None => found = .Some(FoundPart { set: move own, class: pkg_class_of(line[l].pkg, e), parent: move above, socket: "", added: false })
             }
         }
     }
@@ -195,6 +201,60 @@ priv fn root_place(own: Transform, in_map: bool) -> Transform {
     Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: if in_map { Vec3.new(1.0f32, 1.0f32, 1.0f32) } else { own.scale3d } }
 }
 
+/// Where a part of an actor standing at `owner` is: its own place on what it hangs on, and so on up to the root. What a Blueprint
+/// adds hangs on the root when it names nothing it finds; what C++ made and hung on nothing is left where it is, as a weapon's
+/// meshes are until somebody holds it. A part may keep its place, turn or size whatever that one does.
+/// @derived ShooterGameServer.pdb USceneComponent::CalcNewComponentToWorld (0x02497f30) bAbsoluteLocation, bAbsoluteRotation, bAbsoluteScale; USimpleConstructionScript::ExecuteScriptOnActor (0x02693330) ParentComponentOrVariableName
+priv fn place_on_actor(line: Vec<OpenClass>, placed: Vec<PlacedPart>, root: str, in_map: bool, name: str, found: FoundPart, owner: Transform) -> Transform fails { LoaderError } {
+    // From the part up to the root, then down again.
+    let own: Vec<(Transform, bool, bool, bool)> = []
+    let (now, at_root) = (name.clone(), name == root)
+    let part = FoundPart { set: found.set.clone(), class: found.class.clone(), parent: found.parent.clone(), socket: "", added: found.added }
+    for _ in 0..16u64 {
+        if now == root { at_root = true; own.push((root_place(own_place(part.set), in_map), false, false, false)); break }
+        own.push((own_place(part.set), value_of(part.set, "bAbsoluteLocation").as_bool(), value_of(part.set, "bAbsoluteRotation").as_bool(), value_of(part.set, "bAbsoluteScale").as_bool()))
+        now = if part.parent.is_empty() && part.added { root.clone() } else { part.parent.clone() }
+        if now.is_empty() { break }
+        let above = part_with(line, placed, now)?
+        if above is .None && part.added { now = root.clone(); above = part_with(line, placed, now)? }
+        let .Some(over) = above else { break }
+        part = move over
+    }
+    let at = if at_root { owner } else { Transform.identity() }
+    for back in 0..own.len() {
+        let (its, place, turn, size) = own[own.len() - 1u64 - back]
+        let on = compose_transforms(its, at)
+        at = Transform { translation: if place { its.translation } else { on.translation }, rotation: if turn { its.rotation } else { on.rotation }, scale3d: if size { its.scale3d } else { on.scale3d } }
+    }
+    at
+}
+
+/// The parts of a class, to ask where each is.
+pub struct ClassParts {
+    line: Vec<OpenClass>
+    root: str
+}
+
+/// Opens a class's cooked files, the most derived first.
+pub fn ClassParts.of(files: Vec<Vec<u8>>) -> ClassParts fails { LoaderError } {
+    let line: Vec<OpenClass> = []
+    for f in 0..files.len() {
+        let pkg = parse_pkg_header(files[f].view_of())?
+        pkg.keeps_places = true
+        line.push(OpenClass { pkg: move pkg, data: files[f].clone() })
+    }
+    let native_root = root_of(line)?
+    let root = if native_root.is_empty() { made_root_of(line)? } else { native_root }
+    ClassParts { line: move line, root: move root }
+}
+
+/// Where the part called `name` of an actor of the class standing at `owner` is, and the socket it is put on; nothing when the class has no such part.
+pub fn ClassParts.place(c: ClassParts, name: str, owner: Transform) -> Option<(Transform, str)> fails { LoaderError } {
+    let none: Vec<PlacedPart> = []
+    let .Some(found) = part_with(c.line, none, name)? else { return .None }
+    .Some((place_on_actor(c.line, none, c.root, false, name, found, owner)?, found.socket.clone()))
+}
+
 /// Every part a class listens on. `files` are its cooked files, the most derived first; `placed` is what a map sets on the parts
 /// of one actor it holds, none for an actor made while the game runs.
 /// @derived UE4.5 UComponentDelegateBinding ComponentDelegateBindings: ComponentPropertyName, DelegatePropertyName, FunctionNameToBind
@@ -233,19 +293,7 @@ pub fn touch_parts(files: Vec<Vec<u8>>, placed: Option<Vec<PlacedPart>>) -> Touc
         if out.unread.contains(name) { continue }
         let .Some(found) = part_with(line, set_there, name)? else { out.unread.push(name); continue }
         let .Some((form, size)) = form_of(found.class, found.set) else { out.unread.push(name); continue }
-        let at = own_place(found.set)
-        if name == root { at = root_place(at, in_map) }
-        let (above, seen) = (found.parent.clone(), 0u64)
-        if above.is_empty() && name != root { above = root.clone() }
-        while !above.is_empty() && name != root && seen < 16u64 {
-            seen += 1u64
-            let .Some(over) = part_with(line, set_there, above)? else { break }
-            let on = own_place(over.set)
-            if above == root { on = root_place(on, in_map) }
-            at = compose_transforms(at, on)
-            if above == root { break }
-            above = if over.parent.is_empty() { root.clone() } else { over.parent.clone() }
-        }
+        let at = place_on_actor(line, set_there, root, in_map, name, found, Transform.identity())?
         out.parts.push(TouchPart {
             name, form, at, size, survivors: minds(found.set, "PlayerPawn"), creatures: minds(found.set, "DinoPawn"),
             begins: if begins { [script.clone()] } else { [] }, ends: if begins { [] } else { [script] },
