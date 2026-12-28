@@ -847,6 +847,24 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.use_fast_turret_targeting(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "APrimalDinoCharacter::AllowWakingTame" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_water_dino: f.bool(["this.bIsWaterDino"]), target_object_index: f.number(["this.Target.ObjectIndex"]).to_i32(), target_object_serial_number: f.number(["this.Target.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            for who in f.holders() {
+                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalDinoCharacter.allow_waking_tame(this, arg0, every_a_actor, every_fu_object_item, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalDinoCharacter::BPAllowClaiming" => {
             let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1167,6 +1185,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.should_deal_damage(this, arg0, arg0_at, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureUnderwaterBase::ChangedCompartmentFloodState" => {
             let this = APrimalStructureUnderwaterBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1176,13 +1201,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStructureUnderwaterBase.changed_compartment_flood_state(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalTargetableActor::BPHitEffect" => {
             let this = APrimalTargetableActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.f32(["arg0"])
@@ -1462,7 +1480,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("arg0*.EquippedItems") {
                 row2.push(f.thing(["arg0*.EquippedItems.$i"]))
             }
-            let arg0_at = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items__: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
             let arg0_at_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("arg0*.EquippedItems") {
                 arg0_at_equipped_items_each_at.push(UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
@@ -1608,6 +1626,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Activated.client_handle_activation_implementation(this, arg0, program, this_my_pawn, this_my_pawn_controller, this_my_pawn_controller_outer, this_my_pawn_controller_outer_owning_world, this_my_pawn_controller_outer_owning_world_net_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterWeapon_MeleeLock::BeginPlay" => {
+            let this = AShooterWeapon_MeleeLock { min_pull_distance: f.f32(["this.MinPullDistance"]), max_pull_distance: f.f32(["this.MaxPullDistance"]), target_angle: f.f32(["this.TargetAngle"]), max_lock_angle_cos: f.f32(["this.MaxLockAngleCos"]), get_pull_range: f.f32(["this.GetPullRange"]) }
+            AShooterWeapon_MeleeLock.begin_play(mut this, mut f.heard)
+            f.put(["this.MaxLockAngleCos"], f.heard.f32(this.max_lock_angle_cos))
+            f.put(["this.GetPullRange"], f.heard.f32(this.get_pull_range))
+            f.give("-")
+        }
         "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
             let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
             AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
@@ -1743,7 +1768,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("program.GEngine.WorldList.Array") {
                 row3.push(f.thing(["program.GEngine.WorldList.Array.$i"]))
             }
-            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array_: row3, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
+            let program_g_engine = UEngine { game_viewport: f.thing(["program.GEngine.GameViewport"]), world_list_array: row3, world_list_array_count: f.number(["program.GEngine.WorldList.Array#num"]).to_i32() }
             let program_g_engine_game_viewport = UGameViewportClient { world: f.thing(["program.GEngine.GameViewport.World"]) }
             let program_g_engine_game_viewport_world = UWorld { net_driver: f.thing(["program.GEngine.GameViewport.World.NetDriver"]), authority_game_mode: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode"]), world_type: f.number(["program.GEngine.GameViewport.World.WorldType"]).to_u8() }
             let program_g_engine_game_viewport_world_authority_game_mode = AGameMode { class: f.thing(["program.GEngine.GameViewport.World.AuthorityGameMode.Class"]) }
@@ -1784,6 +1809,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = FSlideData.get_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FSlideData::GetLocationAndTangent" => {
             let this = FSlideData { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), tangent_x: f.f32(["this.Tangent.X"]), tangent_y: f.f32(["this.Tangent.Y"]), tangent_z: f.f32(["this.Tangent.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -1802,13 +1834,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = FSlideData.is_active(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FSlideData::IsComplete" => {
             let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
             let given = FSlideData.is_complete(this)
@@ -2188,6 +2213,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.InitWithTickGroup"], "${this.init_with_tick_group}")
             f.give("-")
         }
+        "UVictoryCore::AreRotatorsNearlyEqual" => {
+            let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let given = UVictoryCore.are_rotators_nearly_equal(arg0, arg1, arg2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UVictoryCore::CalculateInterceptPosition" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
@@ -2200,6 +2232,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg5.Y"], f.heard.f32(arg5.y))
             f.put(["arg5.Z"], f.heard.f32(arg5.z))
             f.give(if given { "T" } else { "F" })
+        }
+        "UVictoryCore::GetProjectileArcPeakTime" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FProjectileArc { start_direction_x: f.f32(["arg1.StartDirection.X"]), start_direction_y: f.f32(["arg1.StartDirection.Y"]), start_direction_z: f.f32(["arg1.StartDirection.Z"]), launch_speed: f.f32(["arg1.LaunchSpeed"]), override_gravity_z: f.f32(["arg1.OverrideGravityZ"]) }
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let given = UVictoryCore.get_projectile_arc_peak_time(arg0, arg1, mut program, mut f.heard)
+            f.give(f.heard.f32(given))
         }
         "UVictoryCore::IsConsoleServerBuild" => {
             let program = ArkProgram {}

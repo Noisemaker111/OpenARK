@@ -226,7 +226,7 @@ fn Frame.count(f: Frame, path: str) -> u64 {
 
 /// The place an argument points at: `arg1`, or `arg1+8` inside it.
 fn Frame.argument(mut f: Frame, text: str) -> u64 {
-    let parts = text[3u64..text.len()].split("+")
+    let parts = text[3u64..text.len()].clone().split("+")
     let which = std.num.parse_u64(parts[0]) catch { _ => { f.odd = true; 0u64 } }
     let off = if parts.len() > 1u64 { std.num.parse_i64(parts[1]) catch { _ => { f.odd = true; 0i64 } } } else { 0i64 }
     ark_place(16u64 + which, off)
@@ -253,6 +253,8 @@ fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
         return 0u64
     }
     if text == "@;" { return 0u64 }
+    // What an argument points at is told in its place where that is a plain value.
+    if !text.starts_with("@") && paths[0].starts_with("arg") && !paths[0].contains(".") { return f.argument(paths[0]) }
     if text.starts_with("@this;") { return ark_place(1u64, 0i64) }
     if text.starts_with("@this+") {
         return ark_place(1u64, std.num.parse_i64(text[6u64..text.len() - 1u64].clone()) catch { _ => { f.odd = true; 0i64 } })
@@ -354,6 +356,12 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         if !parts[i].starts_with(".") { continue }
         let who = parts[i].split("=")[0].split(".")
         if who.len() < 3u64 || f.named.contains(who[1]) { continue }
+        // The engine and the world are at hand whether or not anything in the frame points at them.
+        if who[1] == "engine" || who[1] == "world" {
+            f.values.insert(who[1].clone(), "@${who[1]};")
+            f.named.push(who[1].clone())
+            continue
+        }
         for k in 0..f.parts.len() {
             if f.parts[k].was.ends_with("=@${who[1]};") {
                 f.values.insert(who[1].clone(), "@${who[1]};")

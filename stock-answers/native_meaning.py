@@ -1337,7 +1337,8 @@ class Reader:
         chain = node("property", 64, of, at, first) if first else const(0, 64)
         void = lambda v: ("void *", v)
         on.calls += ((">FFrame::FFrame", (void(ptr(frame)), ("this *", this), ("UFunction *", what), void(ptr(local)), nothing, ("UField *", chain))),)
-        flow = stack(frame + self.a.layouts.field("FFrame", "FlowStack")[0])
+        # Where its list of places to come back to would lie once it no longer fits in the eight kept in the frame itself.
+        flow = stack(frame + self.a.layouts.field("FFrame", "FlowStack")[0] + 32)
         heap = "TSizedHeapAllocator<32,FMemory>::"
         on.calls = say(quoted(heap + "ForElementType<unsigned int>::ForElementType<unsigned int>") + f"({flow})")
         on.calls = say(quoted(heap + "ForAnyElementType::ForAnyElementType") + f"({flow})")

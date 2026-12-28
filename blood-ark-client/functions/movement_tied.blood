@@ -9,6 +9,13 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = FBodyInstance.is_instance_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FMath::FixedTurn" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let given = FMath.fixed_turn(arg0, arg1, arg2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "FNetworkPredictionData_Client_Character::GetSavedMoveIndex" => {
             let this = FNetworkPredictionData_Client_Character { saved_moves_count: f.number(["this.SavedMoves#num"]).to_i32(), last_acked_move_object: f.thing(["this.LastAckedMove.Object"]) }
             let arg0 = f.f32(["arg0"])
@@ -303,6 +310,14 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.scale_input_acceleration(this, arg0, this_character_owner, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::SetWalkableFloorZ" => {
+            let this = UCharacterMovementComponent { walkable_floor_angle: f.f32(["this.WalkableFloorAngle"]), walkable_floor_z: f.f32(["this.WalkableFloorZ"]) }
+            let arg0 = f.f32(["arg0"])
+            UCharacterMovementComponent.set_walkable_floor_z(mut this, arg0, mut f.heard)
+            f.put(["this.WalkableFloorAngle"], f.heard.f32(this.walkable_floor_angle))
+            f.put(["this.WalkableFloorZ"], f.heard.f32(this.walkable_floor_z))
+            f.give("-")
         }
         "UCharacterMovementComponent::ShouldComputePerchResult" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }

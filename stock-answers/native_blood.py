@@ -819,7 +819,7 @@ class Function:
             return '"~"'
         if v.op == "unk":
             raise NotPlain("hands on something undefined")
-        if t.endswith(("*", "&")):
+        if t.endswith(("*", "&")) or t == "std::nullptr_t":
             if v.op == "ptr" and v.a[0] == "stack":
                 return f'"@stack{0x10000 - v.a[1]};"'
             return f"heard.thing({w.u(v)})"

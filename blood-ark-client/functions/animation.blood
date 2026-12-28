@@ -368,7 +368,7 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
         heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
         heard.call(">UAnimNotify::Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
         heard.call(">UAnimNotify::Received_Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000089u64)},${"${0u32}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000012u64)},${"${0u32}"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65688;,nReceived_Notify;)")
         heard.call(">folded-low32(nReceived_Notify;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -377,6 +377,55 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     program.b_get_world_overriden = (v1 && was_b_get_world_overriden)
+}
+
+/// @derived ShooterGame.exe UAnimInstance::CalculateDirection
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UAnimInstance.calculate_direction(this: UAnimInstance, arg0: FVector, arg1: FRotator, mut heard: Heard) -> f32 {
+    let v1 = arg1.roll * 0.017453292f32
+    let v2 = v1 * 0.15915494f32
+    let v3 = v1 - (ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v4 = 1.5707964f32 < v3
+    let v5 = (-1.5707964f32) <= v3
+    let v6 = if v4 { (3.1415927f32 - v3) } else { (if v5 { v3 } else { ((-3.1415927f32) - v3) }) }
+    let v7 = v6 * v6
+    let v8 = arg1.pitch * 0.017453292f32
+    let v9 = v8 * 0.15915494f32
+    let v10 = v8 - (ark_whole_32_32((if (0.0f32 <= v8) { (v9 + 0.5f32) } else { (v9 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v11 = 1.5707964f32 < v10
+    let v12 = (-1.5707964f32) <= v10
+    let v13 = if v11 { (3.1415927f32 - v10) } else { (if v12 { v10 } else { ((-3.1415927f32) - v10) }) }
+    let v14 = v13 * v13
+    let v15 = ((((((((((0.0000027525562f32 - (v7 * 0.000000023889859f32)) * v7) - 0.00019840874f32) * v7) + 0.008333331f32) * v7) - 0.16666667f32) * v7) + 1.0f32) * v6) * ((((((((((0.0000027525562f32 - (v14 * 0.000000023889859f32)) * v14) - 0.00019840874f32) * v14) + 0.008333331f32) * v14) - 0.16666667f32) * v14) + 1.0f32) * v13)
+    let v16 = arg1.yaw * 0.017453292f32
+    let v17 = v16 * 0.15915494f32
+    let v18 = v16 - (ark_whole_32_32((if (0.0f32 <= v16) { (v17 + 0.5f32) } else { (v17 - 0.5f32) })).to_f32() * 6.2831855f32)
+    let v19 = 1.5707964f32 < v18
+    let v20 = (-1.5707964f32) <= v18
+    let v21 = if v19 { (3.1415927f32 - v18) } else { (if v20 { v18 } else { ((-3.1415927f32) - v18) }) }
+    let v22 = v21 * v21
+    let v23 = (((((((((0.000024760495f32 - (v22 * 0.00000026051615f32)) * v22) - 0.0013888378f32) * v22) + 0.041666638f32) * v22) - 0.5f32) * v22) + 1.0f32) * (if v19 { (-1.0f32) } else { (if v20 { 1.0f32 } else { (-1.0f32) }) })
+    let v24 = (((((((((0.000024760495f32 - (v7 * 0.00000026051615f32)) * v7) - 0.0013888378f32) * v7) + 0.041666638f32) * v7) - 0.5f32) * v7) + 1.0f32) * (if v4 { (-1.0f32) } else { (if v5 { 1.0f32 } else { (-1.0f32) }) })
+    let v25 = (((((((((0.0000027525562f32 - (v22 * 0.000000023889859f32)) * v22) - 0.00019840874f32) * v22) + 0.008333331f32) * v22) - 0.16666667f32) * v22) + 1.0f32) * v21
+    let v26 = ((arg0.x * arg0.x) + (arg0.y * arg0.y)) + (arg0.z * arg0.z)
+    let v27 = (v26 == 1.0f32) || std.f32.is_nan(v26)
+    let v28 = 0.00000001f32 <= v26
+    let v29 = 1.0f32 / std.f32.sqrt(v26)
+    let v30 = 0.5f32 * (v29 * (3.0f32 - ((v26 * v29) * v29)))
+    let v31 = if v27 { arg0.x } else { (if v28 { (arg0.x * v30) } else { 0.0f32 }) }
+    let v32 = if v27 { arg0.y } else { (if v28 { (arg0.y * v30) } else { 0.0f32 }) }
+    let v33 = (((((((((0.000024760495f32 - (v14 * 0.00000026051615f32)) * v14) - 0.0013888378f32) * v14) + 0.041666638f32) * v14) - 0.5f32) * v14) + 1.0f32) * (if v11 { (-1.0f32) } else { (if v12 { 1.0f32 } else { (-1.0f32) }) })
+    let v34 = ((v23 * v33) * v31) + ((v25 * v33) * v32)
+    let v35 = (-1.0f32) <= v34
+    let v36 = 1.0f32 <= v34
+    let v37 = !v36 && ((std.f32.to_bits(v34) & 0x40000000u32) != 0u32)
+    let v38 = v35 && v37
+    let v39 = !v36 && ((std.f32.to_bits(v34) & 0x80000000u32) != 0u32)
+    let v40 = !v35 || v39
+    let v41 = std.f32.acos(std.f32.from_bits(((if v35 { (if v36 { 0x3f800000u32 } else { (std.f32.to_bits(v34) & 0x3fffffffu32) }) } else { 0x3f800000u32 }) | ((if v38 { 1u8 } else { 0u8 }).to_u32() << 30u32) | ((if v40 { 1u8 } else { 0u8 }).to_u32() << 31u32)))) * 57.295776f32
+    heard.call(">FRotationMatrix::FRotationMatrix(${"@stack65640;"},${heard.thing(ark_place(17, 0))})")
+    heard.call(">MSVCR120%21acosf(${heard.f32(std.f32.from_bits(((if v35 { (if v36 { 0x3f800000u32 } else { (std.f32.to_bits(v34) & 0x3fffffffu32) }) } else { 0x3f800000u32 }) | ((if v38 { 1u8 } else { 0u8 }).to_u32() << 30u32) | ((if v40 { 1u8 } else { 0u8 }).to_u32() << 31u32))))})")
+    (if (0.0f32 <= ((((v15 * v23) - (v24 * v25)) * v31) + (((v15 * v25) + (v24 * v23)) * v32))) { v41 } else { (v41 * (-1.0f32)) })
 }
 
 /// @derived ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion
@@ -895,7 +944,7 @@ pub fn UAnimMontage.is_within_pos(this: UAnimMontage, arg0: i32, arg1: i32, arg2
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotify::Received_Notify(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 36))},${heard.name(0x80000089u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000012u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65640;,nReceived_Notify;)")
     heard.call(">folded-low32(nReceived_Notify;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -909,7 +958,7 @@ pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: He
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyBegin(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008au64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000013u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyBegin;)")
     heard.call(">folded-low32(nReceived_NotifyBegin;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -923,7 +972,7 @@ pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u6
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyEnd(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008bu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000014u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyEnd;)")
     heard.call(">folded-low32(nReceived_NotifyEnd;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -937,7 +986,7 @@ pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64,
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_tick(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyTick(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 37))},${heard.name(0x8000008cu64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000015u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyTick;)")
     heard.call(">folded-low32(nReceived_NotifyTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1069,7 +1118,7 @@ pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
-        arg0_at.group_name = 0x8000008du64
+        arg0_at.group_name = 0x80000016u64
         arg0_at.slot_names_data = 0u64
         arg0_at.slot_names_count = 0i32
         arg0_at.slot_names_room = 0i32
@@ -1386,7 +1435,7 @@ pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScript
 pub fn UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this: UScriptStruct_TCppStructOps_FSlotAnimationTrack, arg0: u64, mut arg0_at: FSlotAnimationTrack) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        arg0_at.slot_name = 0x8000008eu64
+        arg0_at.slot_name = 0x80000017u64
         arg0_at.anim_track_anim_segments_data = 0u64
         arg0_at.anim_track_anim_segments_count = 0i32
         arg0_at.anim_track_anim_segments_room = 0i32
@@ -1493,7 +1542,7 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64, mut heard: Hear
         }
     }
     let v9 = this.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x8000008du64 } else { (if v3 { 0x8000008du64 } else { (if (way1 == 1u8) { 0x8000008du64 } else { (if (x1 == 0xffffffffu32) { 0x8000008du64 } else { (if (v9 == 0u64) { 0x8000008du64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x8000008du64 } else { (this.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
+    (if v1 { 0x80000016u64 } else { (if v3 { 0x80000016u64 } else { (if (way1 == 1u8) { 0x80000016u64 } else { (if (x1 == 0xffffffffu32) { 0x80000016u64 } else { (if (v9 == 0u64) { 0x80000016u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000016u64 } else { (this.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

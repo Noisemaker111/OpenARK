@@ -679,6 +679,156 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStructureItemContainer.server_open_remote_inventory(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalStructurePlacer::CanStartPlacingItem" => {
+            let this = APrimalStructurePlacer { owner: f.thing(["this.Owner"]) }
+            let every_a_controller: Map<u64, AController> = Map.new()
+            for who in f.holders() {
+                every_a_controller.insert(f.holder(who), AController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.AnimationsPreventInput") {
+                    row1.push(f.thing(["$who.AnimationsPreventInput.$i"]))
+                }
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), controller: f.thing(["$who.Controller"]), mesh_object: f.thing(["$who.Mesh.Object"]), b_is_sleeping: f.bool(["$who.bIsSleeping"]), b_is_dead: f.bool(["$who.bIsDead"]), b_current_frame_anim_prevent_input: f.bool(["$who.bCurrentFrameAnimPreventInput"]), current_frame_anim_prevent_input: f.number(["$who.CurrentFrameAnimPreventInput"]).to_i32(), b_is_playing_low_health_anim: f.bool(["$who.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["$who.bPreventTargetingAndMovement"]), b_force_prevent_all_input: f.bool(["$who.bForcePreventAllInput"]), animations_prevent_input: row1, animations_prevent_input_count: f.number(["$who.AnimationsPreventInput#num"]).to_i32(), b_is_riding: f.bool(["$who.bIsRiding"]), default_weapon_class: f.thing(["$who.DefaultWeapon.Class"]), current_weapon: f.thing(["$who.CurrentWeapon"]) })
+            }
+            let every_a_shooter_weapon: Map<u64, AShooterWeapon> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_weapon.insert(f.holder(who), AShooterWeapon { class: f.thing(["$who.Class"]), b_allow_use_while_riding_dino: f.bool(["$who.bAllowUseWhileRidingDino"]), b_force_allow_mounted_weaponry: f.bool(["$who.bForceAllowMountedWeaponry"]) })
+            }
+            let every_f_anim_montage_instance: Map<u64, FAnimMontageInstance> = Map.new()
+            for who in f.holders() {
+                every_f_anim_montage_instance.insert(f.holder(who), FAnimMontageInstance { montage: f.thing(["$who.Montage"]), desired_weight: f.f32(["$who.DesiredWeight"]), b_playing: f.bool(["$who.bPlaying"]), position: f.f32(["$who.Position"]), play_rate: f.f32(["$who.PlayRate"]) })
+            }
+            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
+            for who in f.holders() {
+                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_anim_instance: Map<u64, UAnimInstance> = Map.new()
+            for who in f.holders() {
+                let row2: Vec<u64> = []
+                for i in 0..f.count("$who.MontageInstances") {
+                    row2.push(f.thing(["$who.MontageInstances.$i"]))
+                }
+                let row3: Vec<TSetElement_TPair_UAnimMontage_FAnimMontageInstance> = []
+                for i in 0..f.count("$who.ActiveMontagesMap.Pairs.Elements.Data") {
+                    row3.push(TSetElement_TPair_UAnimMontage_FAnimMontageInstance { value_key: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                }
+                every_u_anim_instance.insert(f.holder(who), UAnimInstance { montage_instances__: row2, montage_instances_count: f.number(["$who.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data_: row3, active_montages_map_pairs_elements_data_data: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["$who.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data: f.thing(["$who.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["$who.ActiveMontagesMap.Pairs.HashSize"]).to_i32() })
+            }
+            let every_u_anim_montage: Map<u64, UAnimMontage> = Map.new()
+            for who in f.holders() {
+                every_u_anim_montage.insert(f.holder(who), UAnimMontage { sequence_length: f.f32(["$who.SequenceLength"]), rate_scale: f.f32(["$who.RateScale"]), blend_out_time: f.f32(["$who.BlendOutTime"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { owning_world: f.thing(["$who.OwningWorld"]) })
+            }
+            let every_u_skeletal_mesh_component: Map<u64, USkeletalMeshComponent> = Map.new()
+            for who in f.holders() {
+                every_u_skeletal_mesh_component.insert(f.holder(who), USkeletalMeshComponent { b_force_tick_pose: f.bool(["$who.bForceTickPose"]), anim_script_instance: f.thing(["$who.AnimScriptInstance"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { frame_counter: f.number(["$who.FrameCounter"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_owner = AShooterPlayerController { class: f.thing(["this.Owner.Class"]), pawn: f.thing(["this.Owner.Pawn"]), last_controlled_player_character_object_index: f.number(["this.Owner.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.Owner.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let this_owner_pawn = APrimalDinoCharacter { class: f.thing(["this.Owner.Pawn.Class"]), controller: f.thing(["this.Owner.Pawn.Controller"]), b_is_sleeping: f.bool(["this.Owner.Pawn.bIsSleeping"]), b_is_dead: f.bool(["this.Owner.Pawn.bIsDead"]), b_is_playing_low_health_anim: f.bool(["this.Owner.Pawn.bIsPlayingLowHealthAnim"]), rider_object_index: f.number(["this.Owner.Pawn.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["this.Owner.Pawn.Rider.ObjectSerialNumber"]).to_i32(), b_is_charging: f.bool(["this.Owner.Pawn.bIsCharging"]), b_has_rider: f.bool(["this.Owner.Pawn.bHasRider"]), play_anim_below_health: f.thing(["this.Owner.Pawn.PlayAnimBelowHealth"]), b_is_latched: f.bool(["this.Owner.Pawn.bIsLatched"]), b_allow_mounted_weaponry: f.bool(["this.Owner.Pawn.bAllowMountedWeaponry"]) }
+            let this_owner_pawn_controller = AController { class: f.thing(["this.Owner.Pawn.Controller.Class"]) }
+            let given = APrimalStructurePlacer.can_start_placing_item(this, every_a_controller, mut every_a_shooter_character, every_a_shooter_weapon, every_f_anim_montage_instance, every_f_set_element_id, every_fu_object_item, every_u_anim_instance, every_u_anim_montage, every_u_level, every_u_skeletal_mesh_component, every_u_world, program, this_owner, this_owner_pawn, this_owner_pawn_controller, mut f.heard)
+            for who in f.holders() {
+                if every_a_shooter_character.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bCurrentFrameAnimPreventInput"], if left.b_current_frame_anim_prevent_input { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_a_shooter_character.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.CurrentFrameAnimPreventInput"], "${left.current_frame_anim_prevent_input}")
+                }
+            }
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructurePlacer::CanStartPlacingStructure" => {
+            let this = APrimalStructurePlacer { owner: f.thing(["this.Owner"]) }
+            let every_a_controller: Map<u64, AController> = Map.new()
+            for who in f.holders() {
+                every_a_controller.insert(f.holder(who), AController { class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            for who in f.holders() {
+                let row1: Vec<u64> = []
+                for i in 0..f.count("$who.AnimationsPreventInput") {
+                    row1.push(f.thing(["$who.AnimationsPreventInput.$i"]))
+                }
+                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), controller: f.thing(["$who.Controller"]), mesh_object: f.thing(["$who.Mesh.Object"]), b_is_sleeping: f.bool(["$who.bIsSleeping"]), b_is_dead: f.bool(["$who.bIsDead"]), b_current_frame_anim_prevent_input: f.bool(["$who.bCurrentFrameAnimPreventInput"]), current_frame_anim_prevent_input: f.number(["$who.CurrentFrameAnimPreventInput"]).to_i32(), b_is_playing_low_health_anim: f.bool(["$who.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["$who.bPreventTargetingAndMovement"]), b_force_prevent_all_input: f.bool(["$who.bForcePreventAllInput"]), animations_prevent_input: row1, animations_prevent_input_count: f.number(["$who.AnimationsPreventInput#num"]).to_i32(), b_is_riding: f.bool(["$who.bIsRiding"]), default_weapon_class: f.thing(["$who.DefaultWeapon.Class"]), current_weapon: f.thing(["$who.CurrentWeapon"]) })
+            }
+            let every_a_shooter_weapon: Map<u64, AShooterWeapon> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_weapon.insert(f.holder(who), AShooterWeapon { class: f.thing(["$who.Class"]), b_allow_use_while_riding_dino: f.bool(["$who.bAllowUseWhileRidingDino"]), b_force_allow_mounted_weaponry: f.bool(["$who.bForceAllowMountedWeaponry"]) })
+            }
+            let every_f_anim_montage_instance: Map<u64, FAnimMontageInstance> = Map.new()
+            for who in f.holders() {
+                every_f_anim_montage_instance.insert(f.holder(who), FAnimMontageInstance { montage: f.thing(["$who.Montage"]), desired_weight: f.f32(["$who.DesiredWeight"]), b_playing: f.bool(["$who.bPlaying"]), position: f.f32(["$who.Position"]), play_rate: f.f32(["$who.PlayRate"]) })
+            }
+            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
+            for who in f.holders() {
+                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_anim_instance: Map<u64, UAnimInstance> = Map.new()
+            for who in f.holders() {
+                let row2: Vec<u64> = []
+                for i in 0..f.count("$who.MontageInstances") {
+                    row2.push(f.thing(["$who.MontageInstances.$i"]))
+                }
+                let row3: Vec<TSetElement_TPair_UAnimMontage_FAnimMontageInstance> = []
+                for i in 0..f.count("$who.ActiveMontagesMap.Pairs.Elements.Data") {
+                    row3.push(TSetElement_TPair_UAnimMontage_FAnimMontageInstance { value_key: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["$who.ActiveMontagesMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+                }
+                every_u_anim_instance.insert(f.holder(who), UAnimInstance { montage_instances__: row2, montage_instances_count: f.number(["$who.MontageInstances#num"]).to_i32(), active_montages_map_pairs_elements_data_: row3, active_montages_map_pairs_elements_data_data: f.thing(["$who.ActiveMontagesMap.Pairs.Elements.Data#data"]), active_montages_map_pairs_hash_inline_data_0: f.number(["$who.ActiveMontagesMap.Pairs.Hash.InlineData.0"]).to_i32(), active_montages_map_pairs_hash_secondary_data_data: f.thing(["$who.ActiveMontagesMap.Pairs.Hash.SecondaryData.Data"]), active_montages_map_pairs_hash_size: f.number(["$who.ActiveMontagesMap.Pairs.HashSize"]).to_i32() })
+            }
+            let every_u_anim_montage: Map<u64, UAnimMontage> = Map.new()
+            for who in f.holders() {
+                every_u_anim_montage.insert(f.holder(who), UAnimMontage { sequence_length: f.f32(["$who.SequenceLength"]), rate_scale: f.f32(["$who.RateScale"]), blend_out_time: f.f32(["$who.BlendOutTime"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { owning_world: f.thing(["$who.OwningWorld"]) })
+            }
+            let every_u_skeletal_mesh_component: Map<u64, USkeletalMeshComponent> = Map.new()
+            for who in f.holders() {
+                every_u_skeletal_mesh_component.insert(f.holder(who), USkeletalMeshComponent { b_force_tick_pose: f.bool(["$who.bForceTickPose"]), anim_script_instance: f.thing(["$who.AnimScriptInstance"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { frame_counter: f.number(["$who.FrameCounter"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let this_owner = AShooterPlayerController { class: f.thing(["this.Owner.Class"]), pawn: f.thing(["this.Owner.Pawn"]), last_controlled_player_character_object_index: f.number(["this.Owner.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.Owner.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let this_owner_pawn = APrimalDinoCharacter { class: f.thing(["this.Owner.Pawn.Class"]), controller: f.thing(["this.Owner.Pawn.Controller"]), b_is_sleeping: f.bool(["this.Owner.Pawn.bIsSleeping"]), b_is_dead: f.bool(["this.Owner.Pawn.bIsDead"]), b_is_playing_low_health_anim: f.bool(["this.Owner.Pawn.bIsPlayingLowHealthAnim"]), rider_object_index: f.number(["this.Owner.Pawn.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["this.Owner.Pawn.Rider.ObjectSerialNumber"]).to_i32(), b_is_charging: f.bool(["this.Owner.Pawn.bIsCharging"]), b_has_rider: f.bool(["this.Owner.Pawn.bHasRider"]), play_anim_below_health: f.thing(["this.Owner.Pawn.PlayAnimBelowHealth"]), b_is_latched: f.bool(["this.Owner.Pawn.bIsLatched"]), b_allow_mounted_weaponry: f.bool(["this.Owner.Pawn.bAllowMountedWeaponry"]) }
+            let this_owner_pawn_controller = AController { class: f.thing(["this.Owner.Pawn.Controller.Class"]) }
+            let given = APrimalStructurePlacer.can_start_placing_structure(this, every_a_controller, mut every_a_shooter_character, every_a_shooter_weapon, every_f_anim_montage_instance, every_f_set_element_id, every_fu_object_item, every_u_anim_instance, every_u_anim_montage, every_u_level, every_u_skeletal_mesh_component, every_u_world, program, this_owner, this_owner_pawn, this_owner_pawn_controller, mut f.heard)
+            for who in f.holders() {
+                if every_a_shooter_character.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bCurrentFrameAnimPreventInput"], if left.b_current_frame_anim_prevent_input { "T" } else { "F" })
+                }
+            }
+            for who in f.holders() {
+                if every_a_shooter_character.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.CurrentFrameAnimPreventInput"], "${left.current_frame_anim_prevent_input}")
+                }
+            }
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalStructurePlacer::GetLastPlacementProperties" => {
             let this = APrimalStructurePlacer { last_set_view_rotation_pitch: f.f32(["this.LastSetViewRotation.Pitch"]), last_set_view_rotation_yaw: f.f32(["this.LastSetViewRotation.Yaw"]), last_set_view_rotation_roll: f.f32(["this.LastSetViewRotation.Roll"]), last_hit_rotation_pitch: f.f32(["this.LastHitRotation.Pitch"]), last_hit_rotation_yaw: f.f32(["this.LastHitRotation.Yaw"]), last_hit_rotation_roll: f.f32(["this.LastHitRotation.Roll"]), last_hit_loc_x: f.f32(["this.LastHitLoc.X"]), last_hit_loc_y: f.f32(["this.LastHitLoc.Y"]), last_hit_loc_z: f.f32(["this.LastHitLoc.Z"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -751,6 +901,33 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this_my_pawn = AShooterCharacter { last_fired_boomerang: f.thing(["this.MyPawn.LastFiredBoomerang"]) }
             let given = APrimalWeaponBoomerang.is_valid_boomerang_airborn(this, this_my_pawn)
             f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponBow::ApplyWeaponConfig" => {
+            let this = APrimalWeaponBow { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), pulling_time_for_maximum_speed: f.f32(["this.PullingTimeForMaximumSpeed"]), damage_factor_for_slow_arrows: f.f32(["this.DamageFactorForSlowArrows"]), damage_factor_for_fast_arrows: f.f32(["this.DamageFactorForFastArrows"]), pulling_time: f.f32(["this.PullingTime"]) }
+            let arg0 = FProjectileWeaponData { explosion_damage: f.number(["arg0.ExplosionDamage"]).to_i32(), direct_damage: f.number(["arg0.DirectDamage"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let this_associated_primal_item = UPrimalItem { owner_inventory_object_index: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectSerialNumber"]).to_i32(), item_stat_infos_3_b_calculate_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bCalculateAsPercent"]), item_stat_infos_3_b_display_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bDisplayAsPercent"]), item_stat_infos_3_b_requires_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bRequiresSubmerged"]), item_stat_infos_3_b_prevent_if_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bPreventIfSubmerged"]), item_stat_infos_3_randomizer_range_multiplier: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.RandomizerRangeMultiplier"]), item_stat_infos_3_state_modifier_scale: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.StateModifierScale"]), item_stat_infos_3_initial_value_constant: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.InitialValueConstant"]), item_stat_infos_3_absolute_max_value: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.AbsoluteMaxValue"]), item_stat_values_3: f.number(["this.AssociatedPrimalItem.ItemStatValues.3"]).to_u16() }
+            APrimalWeaponBow.apply_weapon_config(this, mut arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, program, this_associated_primal_item, mut f.heard)
+            f.put(["arg0.ExplosionDamage"], "${arg0.explosion_damage}")
+            f.put(["arg0.DirectDamage"], "${arg0.direct_damage}")
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
         }
         "APrimalWeaponBow::BPCanStartFire" => {
             let this = APrimalWeaponBow { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
@@ -938,7 +1115,7 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Buffs") {
                 row1.push(f.thing(["this.Buffs.$i"]))
             }
-            let this = AShooterCharacter { buffs_: row1, buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let this = AShooterCharacter { buffs: row1, buffs_count: f.number(["this.Buffs#num"]).to_i32() }
             let program = ArkProgram {}
             let this_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.Buffs") {
@@ -1317,6 +1494,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.on_server_refresh_steam_inventory_finished(this, arg0, arg1, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_player_state, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterPlayerController::SendUseItemSlotToStructure" => {
             let this = AShooterPlayerController { last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
             let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
@@ -1347,13 +1531,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.use_tribe_group_ranks(this, this_player_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterPlayerController::UseWasPressedFromGamepad" => {
             let this = AShooterPlayerController { b_use_pressed_from_gamepad: f.bool(["this.bUsePressedFromGamepad"]) }
             let given = AShooterPlayerController.use_was_pressed_from_gamepad(this)
@@ -1889,6 +2066,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.get_current_state(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::GetPawnOwner" => {
             let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]) }
             let given = AShooterWeapon.get_pawn_owner(this)
@@ -1910,13 +2094,30 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.get_standing_animation(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
+        "AShooterWeapon::GetWeaponDamageMultiplier" => {
+            let this = AShooterWeapon { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let this_associated_primal_item = UPrimalItem { owner_inventory_object_index: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectSerialNumber"]).to_i32(), item_stat_infos_3_b_calculate_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bCalculateAsPercent"]), item_stat_infos_3_b_display_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bDisplayAsPercent"]), item_stat_infos_3_b_requires_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bRequiresSubmerged"]), item_stat_infos_3_b_prevent_if_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bPreventIfSubmerged"]), item_stat_infos_3_randomizer_range_multiplier: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.RandomizerRangeMultiplier"]), item_stat_infos_3_state_modifier_scale: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.StateModifierScale"]), item_stat_infos_3_initial_value_constant: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.InitialValueConstant"]), item_stat_infos_3_absolute_max_value: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.AbsoluteMaxValue"]), item_stat_values_3: f.number(["this.AssociatedPrimalItem.ItemStatValues.3"]).to_u16() }
+            let given = AShooterWeapon.get_weapon_damage_multiplier(this, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, program, this_associated_primal_item, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give(f.heard.f32(given))
+        }
         "AShooterWeapon::HasInfiniteAmmo" => {
             let this = AShooterWeapon { weapon_config_b_infinite_ammo: f.bool(["this.WeaponConfig.bInfiniteAmmo"]), my_pawn: f.thing(["this.MyPawn"]) }
             let this_my_pawn = AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
@@ -2355,6 +2556,15 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Instant.bp_post_spawn_trail_effect(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterWeapon_Instant::ClampTrailEndLocation" => {
+            let this = AShooterWeapon_Instant {  }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = f.f32(["arg3"])
+            let given = AShooterWeapon_Instant.clamp_trail_end_location(this, arg0, arg1, arg2, arg3, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "AShooterWeapon_Instant::ComputeAmountOfHitsToProcess" => {
             let this = AShooterWeapon_Instant { num_traces_per_shot: f.number(["this.NumTracesPerShot"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -2442,6 +2652,13 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Placer.bp_secondary_action(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
             let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
             AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
@@ -2497,13 +2714,33 @@ priv fn player_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.AssociatedPrimalItem.WeaponFrequency"], f.heard.f32(this_associated_primal_item.weapon_frequency))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
+        "AShooterWeapon_Projectile::ApplyWeaponConfig" => {
+            let this = AShooterWeapon_Projectile { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]) }
+            let arg0 = FProjectileWeaponData { explosion_damage: f.number(["arg0.ExplosionDamage"]).to_i32(), direct_damage: f.number(["arg0.DirectDamage"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let this_associated_primal_item = UPrimalItem { owner_inventory_object_index: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.AssociatedPrimalItem.OwnerInventory.ObjectSerialNumber"]).to_i32(), item_stat_infos_3_b_calculate_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bCalculateAsPercent"]), item_stat_infos_3_b_display_as_percent: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bDisplayAsPercent"]), item_stat_infos_3_b_requires_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bRequiresSubmerged"]), item_stat_infos_3_b_prevent_if_submerged: f.bool(["this.AssociatedPrimalItem.ItemStatInfos.3.bPreventIfSubmerged"]), item_stat_infos_3_randomizer_range_multiplier: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.RandomizerRangeMultiplier"]), item_stat_infos_3_state_modifier_scale: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.StateModifierScale"]), item_stat_infos_3_initial_value_constant: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.InitialValueConstant"]), item_stat_infos_3_absolute_max_value: f.f32(["this.AssociatedPrimalItem.ItemStatInfos.3.AbsoluteMaxValue"]), item_stat_values_3: f.number(["this.AssociatedPrimalItem.ItemStatValues.3"]).to_u16() }
+            AShooterWeapon_Projectile.apply_weapon_config(this, mut arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, program, this_associated_primal_item, mut f.heard)
+            f.put(["arg0.ExplosionDamage"], "${arg0.explosion_damage}")
+            f.put(["arg0.DirectDamage"], "${arg0.direct_damage}")
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give("-")
+        }
         "AShooterWeapon_Projectile::BPOnSpawnedProjectile" => {
             let this = AShooterWeapon_Projectile { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -2639,6 +2876,14 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             let this = FItemNetID { item_id1: f.number(["this.ItemID1"]).to_u32(), item_id2: f.number(["this.ItemID2"]).to_u32() }
             let given = FItemNetID.combined_number(this)
             f.give("${given}")
+        }
+        "FMath::VInterpNormalRotationTo" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.v_interp_normal_rotation_to(arg0, arg1, arg2, arg3, mut f.heard)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FRotationMatrix::Make#1" => {
             let arg0 = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
@@ -2988,7 +3233,7 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.number(["arg1"]).to_i32()
             let program = ArkProgram {}
@@ -3019,6 +3264,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.bp_is_crafting_allowed(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::BPIsValidCraftingResource" => {
             let this = UPrimalInventoryComponent {  }
             let arg0 = f.thing(["arg0"])
@@ -3064,13 +3316,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             UPrimalInventoryComponent.bp_override_spawn_actor_transform(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::BPPostInitDefaultInventory" => {
             let this = UPrimalInventoryComponent {  }
             UPrimalInventoryComponent.bp_post_init_default_inventory(this, mut f.heard)
@@ -3232,7 +3477,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.bool(["arg1"])
             let arg2 = f.bool(["arg2"])
@@ -3422,7 +3667,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -3444,7 +3689,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EquippedItems") {
                 row2.push(f.thing(["this.EquippedItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), equipped_items_: row2, equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             for who in f.holders() {
@@ -3584,7 +3829,7 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.InventoryItems") {
                 row1.push(f.thing(["this.InventoryItems.$i"]))
             }
-            let this = UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
+            let this = UPrimalInventoryComponent { inventory_items_: row1, inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32() }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
             let arg1 = f.name(["arg1"])
             let arg2 = f.thing(["arg2"])
@@ -3666,6 +3911,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             UPrimalItem.anim_notify_custom_state_begin(this, arg0, arg1, arg2, arg3, arg4, arg4_at, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::AnimNotifyCustomState_End" => {
             let this = UPrimalItem { b_use_blueprint_anim_notifications: f.bool(["this.bUseBlueprintAnimNotifications"]) }
             let arg0 = f.name(["arg0"])
@@ -3719,13 +3971,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], "${arg2}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPCanAddToInventory" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -4171,6 +4416,49 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             }
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalItem::CanRepair" => {
+            let row1: Vec<TSubclassOf_UPrimalInventoryComponent> = []
+            for i in 0..f.count("this.CraftingRequiresInventoryComponent") {
+                row1.push(TSubclassOf_UPrimalInventoryComponent { class: f.thing(["this.CraftingRequiresInventoryComponent.$i.Class"]) })
+            }
+            let this = UPrimalItem { b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_allow_repair: f.bool(["this.bAllowRepair"]), b_is_egg: f.bool(["this.bIsEgg"]), b_override_repairing_requirements: f.bool(["this.bOverrideRepairingRequirements"]), b_use_bp_get_item_durability_percentage: f.bool(["this.bUseBPGetItemDurabilityPercentage"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), override_repairing_requirements_count: f.number(["this.OverrideRepairingRequirements#num"]).to_i32(), item_stat_infos_2_b_calculate_as_percent: f.bool(["this.ItemStatInfos.2.bCalculateAsPercent"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), item_stat_infos_2_b_requires_submerged: f.bool(["this.ItemStatInfos.2.bRequiresSubmerged"]), item_stat_infos_2_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.2.bPreventIfSubmerged"]), item_stat_infos_2_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.2.RandomizerRangeMultiplier"]), item_stat_infos_2_state_modifier_scale: f.f32(["this.ItemStatInfos.2.StateModifierScale"]), item_stat_infos_2_initial_value_constant: f.f32(["this.ItemStatInfos.2.InitialValueConstant"]), item_stat_infos_2_absolute_max_value: f.f32(["this.ItemStatInfos.2.AbsoluteMaxValue"]), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_durability: f.f32(["this.ItemDurability"]), crafting_requires_inventory_component: row1, crafting_requires_inventory_component_count: f.number(["this.CraftingRequiresInventoryComponent#num"]).to_i32(), crafting_resource_requirements_count: f.number(["this.CraftingResourceRequirements#num"]).to_i32(), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]), max_durabiltiy_override: f.f32(["this.MaxDurabiltiyOverride"]) }
+            let arg0 = f.bool(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            for who in f.holders() {
+                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                let row2: Vec<TSubclassOf_UPrimalInventoryComponent> = []
+                for i in 0..f.count("$who.ForceAllowCraftingForInventoryComponents") {
+                    row2.push(TSubclassOf_UPrimalInventoryComponent { class: f.thing(["$who.ForceAllowCraftingForInventoryComponents.$i.Class"]) })
+                }
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]), b_repairing_enabled: f.bool(["$who.bRepairingEnabled"]), b_use_extended_character_crafting_functionality: f.bool(["$who.bUseExtendedCharacterCraftingFunctionality"]), force_allow_crafting_for_inventory_components: row2, force_allow_crafting_for_inventory_components_data: f.thing(["$who.ForceAllowCraftingForInventoryComponents#data"]), force_allow_crafting_for_inventory_components_count: f.number(["$who.ForceAllowCraftingForInventoryComponents#num"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalItem.can_repair(this, arg0, every_fu_object_item, every_u_class, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::CanRepairInInventory" => {
             let row1: Vec<TSubclassOf_UPrimalInventoryComponent> = []
             for i in 0..f.count("this.CraftingRequiresInventoryComponent") {
@@ -4254,13 +4542,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             UPrimalItem.equipped_weapon(this, program, mut f.heard)
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::GetActualEquipmentType" => {
             let this = UPrimalItem { my_equipment_type: f.number(["this.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.WeaponTemplate.Class"]) }
             let arg0 = f.bool(["arg0"])
@@ -4411,6 +4692,60 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_structure_to_build(this, this_my_map_override_item_skin, mut f.heard)
             f.give("(TSubclassOf<APrimalStructure> Class=${f.heard.thing(given.class)})")
         }
+        "UPrimalItem::GetTimeUntilUploadAllowed" => {
+            let this = UPrimalItem { b_allow_removal_from_inventory: f.bool(["this.bAllowRemovalFromInventory"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), creation_time: f.f64(["this.CreationTime"]), upload_earliest_valid_time: f.f64(["this.UploadEarliestValidTime"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { network_time: f.f64(["arg0*.GameState.NetworkTime"]), b_is_official_server: f.bool(["arg0*.GameState.bIsOfficialServer"]), last_server_save_time: f.f64(["arg0*.GameState.LastServerSaveTime"]), server_save_interval: f.f32(["arg0*.GameState.ServerSaveInterval"]) }
+            let program = ArkProgram {}
+            let given = UPrimalItem.get_time_until_upload_allowed(this, arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, arg0_at, arg0_at_game_state, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalItem::GetUseItemAddCharacterStatusValue" => {
+            let row1: Vec<FUseItemAddCharacterStatusValue> = []
+            for i in 0..f.count("this.UseItemAddCharacterStatusValues") {
+                row1.push(FUseItemAddCharacterStatusValue { base_amount_to_add: f.f32(["this.UseItemAddCharacterStatusValues.$i.BaseAmountToAdd"]), b_use_item_quality: f.bool(["this.UseItemAddCharacterStatusValues.$i.bUseItemQuality"]), item_quality_add_value_multiplier: f.f32(["this.UseItemAddCharacterStatusValues.$i.ItemQualityAddValueMultiplier"]), status_value_type: f.number(["this.UseItemAddCharacterStatusValues.$i.StatusValueType"]).to_u8() })
+            }
+            let this = UPrimalItem { owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), use_item_add_character_status_values: row1, use_item_add_character_status_values_count: f.number(["this.UseItemAddCharacterStatusValues#num"]).to_i32(), item_stat_infos_0_b_calculate_as_percent: f.bool(["this.ItemStatInfos.0.bCalculateAsPercent"]), item_stat_infos_0_b_display_as_percent: f.bool(["this.ItemStatInfos.0.bDisplayAsPercent"]), item_stat_infos_0_b_requires_submerged: f.bool(["this.ItemStatInfos.0.bRequiresSubmerged"]), item_stat_infos_0_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.0.bPreventIfSubmerged"]), item_stat_infos_0_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.0.RandomizerRangeMultiplier"]), item_stat_infos_0_state_modifier_scale: f.f32(["this.ItemStatInfos.0.StateModifierScale"]), item_stat_infos_0_initial_value_constant: f.f32(["this.ItemStatInfos.0.InitialValueConstant"]), item_stat_infos_0_absolute_max_value: f.f32(["this.ItemStatInfos.0.AbsoluteMaxValue"]), item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let program = ArkProgram {}
+            let given = UPrimalItem.get_use_item_add_character_status_value(this, arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
+            f.give(f.heard.f32(given))
+        }
         "UPrimalItem::GetWeaponClipAmmo" => {
             let this = UPrimalItem { weapon_clip_ammo: f.number(["this.WeaponClipAmmo"]).to_u32() }
             let given = UPrimalItem.get_weapon_clip_ammo(this)
@@ -4455,6 +4790,32 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.name(["arg0"])
             let given = UPrimalItem.is_custom_context_menu_item_enabled(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::IsReadyToUpload" => {
+            let this = UPrimalItem { b_allow_removal_from_inventory: f.bool(["this.bAllowRemovalFromInventory"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), creation_time: f.f64(["this.CreationTime"]), upload_earliest_valid_time: f.f64(["this.UploadEarliestValidTime"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent> = Map.new()
+            for who in f.holders() {
+                every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), outer: f.thing(["$who.Outer"]), b_has_cached_owner: f.bool(["$who.bHasCachedOwner"]), cached_owner: f.thing(["$who.CachedOwner"]) })
+            }
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { b_is_official_server: f.bool(["arg0*.GameState.bIsOfficialServer"]), last_server_save_time: f.f64(["arg0*.GameState.LastServerSaveTime"]), server_save_interval: f.f32(["arg0*.GameState.ServerSaveInterval"]) }
+            let program = ArkProgram {}
+            let given = UPrimalItem.is_ready_to_upload(this, arg0, every_fu_object_item, every_u_object, mut every_u_primal_inventory_component, arg0_at, arg0_at_game_state, program, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_inventory_component.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.bHasCachedOwner"], if left.b_has_cached_owner { "T" } else { "F" })
+                }
+            }
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::OverrideCrouchingSound" => {
@@ -4637,6 +4998,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
             let given = UVictoryCore.bpf_lerp_fast(arg0, arg1, arg2)
+            f.give(f.heard.f32(given))
+        }
+        "UVictoryCore::ClampRotAxis" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let given = UVictoryCore.clamp_rot_axis(arg0, arg1, arg2, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "UVictoryCore::ComponentBoundsEncompassesPoint" => {

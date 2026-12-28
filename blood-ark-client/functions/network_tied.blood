@@ -88,6 +88,54 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Roll"], f.heard.f32(this.roll))
             f.give("-")
         }
+        "FRotator_NetQuantize::NetSerialize" => {
+            let this = FRotator_NetQuantize { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantize.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeNoRoll::NetSerialize" => {
+            let this = FRotator_NetQuantizeNoRoll { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeNoRoll.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeSmartPitch::NetSerialize" => {
+            let this = FRotator_NetQuantizeSmartPitch { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeSmartPitch.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeYawOnly::NetSerialize" => {
+            let this = FRotator_NetQuantizeYawOnly { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeYawOnly.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
         "UActorChannel::ReadyForDormancy" => {
             let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
             let arg0 = f.bool(["arg0"])
@@ -153,7 +201,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.WorldList.Array") {
                 row1.push(f.thing(["this.WorldList.Array.$i"]))
             }
-            let this = UEngine { world_list_array: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
+            let this = UEngine { world_list_array_: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let this_world_list_array_each_at: Vec<FWorldContext> = []
             for i in 0..f.count("this.WorldList.Array") {
@@ -266,6 +314,62 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let arg3 = f.thing(["arg3"])
             let arg3_at = FRotator { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
             let given = UScriptStruct_TCppStructOps_FRotator.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantize {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantize { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantize.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeNoRoll>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeNoRoll { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeSmartPitch { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeYawOnly { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
             f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))

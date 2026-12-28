@@ -331,7 +331,7 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.has_extra_bone_influences(this, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -349,7 +349,7 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("this.LODModels.Array.$i*.Chunks") {
                     row2.push(FSkelMeshChunk { bone_map_count: f.number(["this.LODModels.Array.$i*.Chunks.$i.BoneMap#num"]).to_i32(), max_bone_influences: f.number(["this.LODModels.Array.$i*.Chunks.$i.MaxBoneInfluences"]).to_i32() })
                 }
-                this_lod_models_array_each_at.push(FStaticLODModel { chunks_: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
+                this_lod_models_array_each_at.push(FStaticLODModel { chunks: row2, chunks_count: f.number(["this.LODModels.Array.$i*.Chunks#num"]).to_i32() })
             }
             let given = FSkeletalMeshResource.requires_cpu_skinning(this, arg0, this_lod_models_array_each_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -375,7 +375,7 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Chunks") {
                 row1.push(FSkelMeshChunk { max_bone_influences: f.number(["this.Chunks.$i.MaxBoneInfluences"]).to_i32() })
             }
-            let this = FStaticLODModel { chunks: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
+            let this = FStaticLODModel { chunks_: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
             let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -452,7 +452,7 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.CharRemap.Pairs.Hash.SecondaryData.Data") {
                 row5.push(FSetElementId { index: f.number(["this.CharRemap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
+            let this = UFont { font_cache_type: f.number(["this.FontCacheType"]).to_u8(), characters: row1, characters_count: f.number(["this.Characters#num"]).to_i32(), textures_: row2, textures_count: f.number(["this.Textures#num"]).to_i32(), is_remapped: f.number(["this.IsRemapped"]).to_i32(), num_characters: f.number(["this.NumCharacters"]).to_i32(), max_char_height: row3, char_remap_pairs_elements_data: row4, char_remap_pairs_elements_data_data: f.thing(["this.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["this.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data_: row5, char_remap_pairs_hash_secondary_data_data: f.thing(["this.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["this.CharRemap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u16()
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])

@@ -183,6 +183,103 @@ pub fn FRotator.serialize_compressed_short(mut this: FRotator, arg0: FArchive, m
     }
 }
 
+/// @derived ShooterGame.exe FRotator_NetQuantize::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRotator_NetQuantize.net_serialize(mut this: FRotator_NetQuantize, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
+    let was_pitch = this.pitch
+    let was_yaw = this.yaw
+    let was_roll = this.roll
+    let v1 = was_pitch % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = was_yaw % 360.0f32
+    let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
+    let v5 = was_roll % 360.0f32
+    let v6 = if (0.0f32 <= v5) { v5 } else { (v5 + 360.0f32) }
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_roll)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    this.pitch = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.yaw = ((ark_whole_32_32((((if (180.0f32 < v4) { (v4 - 360.0f32) } else { v4 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.roll = ((ark_whole_32_32((((if (180.0f32 < v6) { (v6 - 360.0f32) } else { v6 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    true
+}
+
+/// @derived ShooterGame.exe FRotator_NetQuantizeNoRoll::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRotator_NetQuantizeNoRoll.net_serialize(mut this: FRotator_NetQuantizeNoRoll, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
+    let was_pitch = this.pitch
+    let was_yaw = this.yaw
+    let v1 = was_pitch % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = was_yaw % 360.0f32
+    let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    this.pitch = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.yaw = ((ark_whole_32_32((((if (180.0f32 < v4) { (v4 - 360.0f32) } else { v4 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.roll = 0.0f32
+    true
+}
+
+/// @derived ShooterGame.exe FRotator_NetQuantizeSmartPitch::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRotator_NetQuantizeSmartPitch.net_serialize(mut this: FRotator_NetQuantizeSmartPitch, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
+    let was_pitch = this.pitch
+    let was_yaw = this.yaw
+    let v1 = was_yaw % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = (0.0f32 == was_pitch) || std.f32.is_nan(was_pitch)
+    let v4 = was_pitch % 360.0f32
+    let v5 = if (0.0f32 <= v4) { v4 } else { (v4 + 360.0f32) }
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    if !v3 {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+        heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    }
+    arg2 = true
+    this.yaw = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.roll = 0.0f32
+    if v3 {
+        this.pitch = 0.0f32
+    } else {
+        this.pitch = ((ark_whole_32_32((((if (180.0f32 < v5) { (v5 - 360.0f32) } else { v5 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    }
+    true
+}
+
+/// @derived ShooterGame.exe FRotator_NetQuantizeYawOnly::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FRotator_NetQuantizeYawOnly.net_serialize(mut this: FRotator_NetQuantizeYawOnly, arg0: FArchive, arg1: u64, mut arg2: bool, mut heard: Heard) -> bool {
+    let was_yaw = this.yaw
+    let v1 = was_yaw % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    this.pitch = 0.0f32
+    this.yaw = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    this.roll = 0.0f32
+    true
+}
+
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
 pub fn UActorChannel.ready_for_dormancy(this: UActorChannel, arg0: bool, this_connection_driver: UNetDriver) -> bool {
     (this.b_pending_dormancy && (2.0f64 < (this_connection_driver.time - this.start_becoming_dormant_time)))
@@ -251,7 +348,7 @@ pub fn UEngine.get_world_context_from_pending_net_game(this: UEngine, arg0: u64,
         if way1 != 0u8 { break }
         round1 = round1.wrapping_add(1u64)
     }
-    (if (way1 == 1u8) { 0u64 } else { (this.world_list_array.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) })
+    (if (way1 == 1u8) { 0u64 } else { (this.world_list_array_.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64) })
 }
 
 /// @derived ShooterGame.exe UIpNetDriver::IsNetResourceValid
@@ -397,7 +494,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                             let v50 = v49 == 0u64
                             let v51 = (every_a_game_mode.lookup(v48) ?? AGameMode {}).match_state
                             let v52 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x80000180u64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x80000180u64 >> 32u64).to_u32())
+                            let v53 = ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) != 0x8000001fu64.to_u32()) || ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) != (0x8000001fu64 >> 32u64).to_u32())
                             let v54 = if v25 { x4 } else { (if v27 { x4 } else { (if v32 { x4 } else { (if v33 { (if v34 { x4 } else { (if ((v28 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
                             let v55 = this.percent_missing_for_tx_standby < ((if v25 { x4.to_i32() } else { (if v27 { x4.to_i32() } else { (if v32 { x4.to_i32() } else { (if v33 { (if v34 { x4.to_i32() } else { (if ((v28 & 0x4000u32) != 0u32) { x4.to_i32() } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.to_i32().wrapping_add(1i32) } else { x4.to_i32() }) }) }) } else { x4.to_i32() }) }) }) }).to_f32() / v5)
                             if v36 != 0u64 {
@@ -406,7 +503,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
                                         if !v47 {
                                             if v49 != 0u64 {
                                                 heard.call(">AGameMode::IsMatchInProgress(${heard.thing(v49)})")
-                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x80000180u64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x80000180u64 >> 32u64).to_u32()) {
+                                                if ((if v25 { v51.to_u32() } else { (if v27 { v51.to_u32() } else { (if v32 { v51.to_u32() } else { (if v33 { (if v34 { v51.to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { v51.to_u32() } else { (if v35 { v52.to_u32() } else { v51.to_u32() }) }) }) } else { v51.to_u32() }) }) }) }) == 0x8000001fu64.to_u32()) && ((if v25 { (v51 >> 32u64).to_u32() } else { (if v27 { (v51 >> 32u64).to_u32() } else { (if v32 { (v51 >> 32u64).to_u32() } else { (if v33 { (if v34 { (v51 >> 32u64).to_u32() } else { (if ((v28 & 0x4000u32) != 0u32) { (v51 >> 32u64).to_u32() } else { (if v35 { (v52 >> 32u64).to_u32() } else { (v51 >> 32u64).to_u32() }) }) }) } else { (v51 >> 32u64).to_u32() }) }) }) }) == (0x8000001fu64 >> 32u64).to_u32()) {
                                                     if v55 {
                                                         heard.call(">AGameNetworkManager::StandbyCheatDetected(${heard.thing(v39)},${"${1u32}"})")
                                                     }
@@ -454,7 +551,7 @@ pub fn UNetDriver.update_standby_cheat_status(mut this: UNetDriver, every_a_game
     let v81 = v80 == 0u64
     let v82 = (every_a_game_mode.lookup(v79) ?? AGameMode {}).match_state
     let v83 = (this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.get_cloned(round1) ?? AGameMode {}).match_state
-    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x80000180u64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x80000180u64 >> 32u64).to_u32())
+    let v84 = ((if v56 { v82.to_u32() } else { (if v58 { v82.to_u32() } else { (if v63 { v82.to_u32() } else { (if v64 { (if v65 { v82.to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { v82.to_u32() } else { (if v66 { v83.to_u32() } else { v82.to_u32() }) }) }) } else { v82.to_u32() }) }) }) }) != 0x8000001fu64.to_u32()) || ((if v56 { (v82 >> 32u64).to_u32() } else { (if v58 { (v82 >> 32u64).to_u32() } else { (if v63 { (v82 >> 32u64).to_u32() } else { (if v64 { (if v65 { (v82 >> 32u64).to_u32() } else { (if ((v59 & 0x4000u32) != 0u32) { (v82 >> 32u64).to_u32() } else { (if v66 { (v83 >> 32u64).to_u32() } else { (v82 >> 32u64).to_u32() }) }) }) } else { (v82 >> 32u64).to_u32() }) }) }) }) != (0x8000001fu64 >> 32u64).to_u32())
     let v85 = if v56 { x4 } else { (if v58 { x4 } else { (if v63 { x4 } else { (if v64 { (if v65 { x4 } else { (if ((v59 & 0x4000u32) != 0u32) { x4 } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.wrapping_add(1u32) } else { x4 }) }) }) } else { x4 }) }) }) }
     let v86 = this.percent_missing_for_tx_standby < ((if v56 { x4.to_i32() } else { (if v58 { x4.to_i32() } else { (if v63 { x4.to_i32() } else { (if v64 { (if v65 { x4.to_i32() } else { (if ((v59 & 0x4000u32) != 0u32) { x4.to_i32() } else { (if (this.standby_tx_cheat_time.to_f64() < (this.time - (this_client_connections_each_at.get_cloned(round1) ?? UNetConnection {}).last_recv_ack_time.to_f64())) { x4.to_i32().wrapping_add(1i32) } else { x4.to_i32() }) }) }) } else { x4.to_i32() }) }) }) }).to_f32() / v5)
     let v87 = if was_b_has_standby_cheat_triggered { was_b_has_standby_cheat_triggered } else { (if v3 { (if v4 { was_b_has_standby_cheat_triggered } else { (if v68 { was_b_has_standby_cheat_triggered } else { (if v71 { was_b_has_standby_cheat_triggered } else { (v76 || (v78 || (if v81 { was_b_has_standby_cheat_triggered } else { (if v84 { was_b_has_standby_cheat_triggered } else { (v86 || was_b_has_standby_cheat_triggered) }) }))) }) }) }) } else { was_b_has_standby_cheat_triggered }) }
@@ -533,5 +630,106 @@ pub fn UScriptStruct_TCppStructOps_FRotator.net_serialize(this: UScriptStruct_TC
         arg3_at.yaw = ((((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 9u32).to_u8() } else { (v3.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v4 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v3.to_u32() >> 1u32).to_u8() } else { (v3.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
         arg3_at.roll = ((((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 9u32).to_u8() } else { (v5.to_u32() >> 1u32).to_u8() }) }).to_u32() | ((if v6 { 0u8 } else { (if arg0.ar_force_byte_swapping { (v5.to_u32() >> 1u32).to_u8() } else { (v5.to_u32() >> 9u32).to_u8() }) }).to_u32() << 8u32)).to_i32().to_f32() * 360.0f32) * 0.000015258789f32)
     }
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantize.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantize, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantize, mut heard: Heard) -> bool {
+    let was_pitch = arg3_at.pitch
+    let was_yaw = arg3_at.yaw
+    let was_roll = arg3_at.roll
+    let v1 = was_pitch % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = was_yaw % 360.0f32
+    let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
+    let v5 = was_roll % 360.0f32
+    let v6 = if (0.0f32 <= v5) { v5 } else { (v5 + 360.0f32) }
+    heard.call(">FRotator_NetQuantize::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_roll)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    arg3_at.pitch = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.yaw = ((ark_whole_32_32((((if (180.0f32 < v4) { (v4 - 360.0f32) } else { v4 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.roll = ((ark_whole_32_32((((if (180.0f32 < v6) { (v6 - 360.0f32) } else { v6 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeNoRoll>::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeNoRoll, mut heard: Heard) -> bool {
+    let was_pitch = arg3_at.pitch
+    let was_yaw = arg3_at.yaw
+    let v1 = was_pitch % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = was_yaw % 360.0f32
+    let v4 = if (0.0f32 <= v3) { v3 } else { (v3 + 360.0f32) }
+    heard.call(">FRotator_NetQuantizeNoRoll::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    arg3_at.pitch = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.yaw = ((ark_whole_32_32((((if (180.0f32 < v4) { (v4 - 360.0f32) } else { v4 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.roll = 0.0f32
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeSmartPitch, mut heard: Heard) -> bool {
+    let was_pitch = arg3_at.pitch
+    let was_yaw = arg3_at.yaw
+    let v1 = was_yaw % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    let v3 = (0.0f32 == was_pitch) || std.f32.is_nan(was_pitch)
+    let v4 = was_pitch % 360.0f32
+    let v5 = if (0.0f32 <= v4) { v4 } else { (v4 + 360.0f32) }
+    heard.call(">FRotator_NetQuantizeSmartPitch::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65528;"},${"${1i64}"})")
+    if !v3 {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(was_pitch)},${heard.f32(360.0f32)})")
+        heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+        heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    }
+    arg2 = true
+    arg3_at.yaw = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.roll = 0.0f32
+    if v3 {
+        arg3_at.pitch = 0.0f32
+    } else {
+        arg3_at.pitch = ((ark_whole_32_32((((if (180.0f32 < v5) { (v5 - 360.0f32) } else { v5 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    }
+    true
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly.net_serialize(this: UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly, arg0: FArchive, arg1: u64, mut arg2: bool, arg3: u64, mut arg3_at: FRotator_NetQuantizeYawOnly, mut heard: Heard) -> bool {
+    let was_yaw = arg3_at.yaw
+    let v1 = was_yaw % 360.0f32
+    let v2 = if (0.0f32 <= v1) { v1 } else { (v1 + 360.0f32) }
+    heard.call(">FRotator_NetQuantizeYawOnly::NetSerialize(${heard.thing(arg3)},${heard.thing(ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(ark_place(18, 0))})")
+    heard.call(">MSVCR120%21fmodf(${heard.f32(was_yaw)},${heard.f32(360.0f32)})")
+    heard.call(">FArchive::SerializeBits(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${8i64}"})")
+    heard.call(">FArchive::Serialize(${heard.thing(ark_place(16, 0))},${"@stack65512;"},${"${1i64}"})")
+    arg2 = true
+    arg3_at.pitch = 0.0f32
+    arg3_at.yaw = ((ark_whole_32_32((((if (180.0f32 < v2) { (v2 - 360.0f32) } else { v2 }) * 0.0055555557f32) * 127.0f32)).to_u32().to_u8().to_i8().to_i32().to_f32() * 0.007874016f32) * 180.0f32)
+    arg3_at.roll = 0.0f32
     true
 }

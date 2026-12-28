@@ -172,6 +172,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimInstance.anim_notify_sound(this, arg0, mut program, mut f.heard)
             f.give("-")
         }
+        "UAnimInstance::CalculateDirection" => {
+            let this = UAnimInstance {  }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let given = UAnimInstance.calculate_direction(this, arg0, arg1, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UAnimInstance::ConsumeExtractedRootMotion" => {
             let this = UAnimInstance { extracted_root_motion_b_has_root_motion: f.bool(["this.ExtractedRootMotion.bHasRootMotion"]), extracted_root_motion_root_motion_transform_rotation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.X"]), extracted_root_motion_root_motion_transform_rotation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Y"]), extracted_root_motion_root_motion_transform_rotation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.Z"]), extracted_root_motion_root_motion_transform_rotation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Rotation.W"]), extracted_root_motion_root_motion_transform_translation_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.X"]), extracted_root_motion_root_motion_transform_translation_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Y"]), extracted_root_motion_root_motion_transform_translation_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.Z"]), extracted_root_motion_root_motion_transform_translation_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Translation.W"]), extracted_root_motion_root_motion_transform_scale3_d_x: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.X"]), extracted_root_motion_root_motion_transform_scale3_d_y: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Y"]), extracted_root_motion_root_motion_transform_scale3_d_z: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.Z"]), extracted_root_motion_root_motion_transform_scale3_d_w: f.f32(["this.ExtractedRootMotion.RootMotionTransform.Scale3D.W"]) }
             let given = UAnimInstance.consume_extracted_root_motion(mut this)
@@ -864,6 +871,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.BoneTreeIndex"], "${arg0_at.bone_tree_index}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "USkeleton::FindAnimSlotGroup" => {
             let row1: Vec<FAnimSlotGroup> = []
             for i in 0..f.count("this.SlotGroups") {
@@ -874,13 +888,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = USkeleton.find_anim_slot_group(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "USkeleton::GetRefLocalPoses" => {
             let row1: Vec<TSetElement_TPair_FName_FReferencePose> = []
             for i in 0..f.count("this.AnimRetargetSources.Pairs.Elements.Data") {
