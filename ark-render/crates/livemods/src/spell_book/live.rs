@@ -16,9 +16,9 @@ use super::{
 use crate::players::{self, Player};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
-    BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
+    BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
     FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
-    encode_aim, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
+    encode_aim, encode_held, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
     encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
 };
 use ark_server_abi::dino_data::{self, DinoData, SpawnError};
@@ -36,6 +36,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+const HELD_INTERVAL: Duration = Duration::from_secs(1);
 const ENGRAM_INTERVAL: Duration = Duration::from_secs(5);
 const FX_BROADCAST_RADIUS_UU: f32 = 25_000.0;
 
@@ -174,6 +175,7 @@ struct Live {
     last_cast: HashMap<Player, Instant>,
     last_aim: HashMap<Player, Instant>,
     engram_at: Option<Instant>,
+    held_at: Option<Instant>,
     discovering: HashMap<Player, Finding>,
     pending_casts: HashMap<Player, PendingCast>,
     reserved_deploy: HashSet<u64>,
@@ -494,6 +496,42 @@ fn has_saddle_buildings(_world: usize, dino: usize) -> bool {
 }
 
 /// The tier (1=Metal, 2=Fab, 3=Tek) and slots of the best dino book the survivor has on them.
+/// The tier of the book in the survivor's hand, 0 when it is something else.
+fn held_tier(body: usize) -> u8 {
+    reflect::get::<usize>(body, "CurrentWeapon")
+        .filter(|&w| unsafe { is_valid_uobj(w) })
+        .and_then(|w| reflect::get::<usize>(w, "AssociatedPrimalItem"))
+        .filter(|&i| unsafe { is_valid_uobj(i) })
+        .and_then(|item| {
+            let class = reflect::class_name(item);
+            BOOK_ITEM_CLASSES.iter().position(|&c| c == class)
+        })
+        .map_or(0, |i| i as u8 + 1)
+}
+
+/// Tells everyone nearby who holds which book, so their client can show it in that survivor's hand.
+fn relay_held(capable: &HashSet<Player>) {
+    let survivors: Vec<(Player, u64, u8, Option<[f32; 3]>)> = capable
+        .iter()
+        .map(|&p| {
+            let (body, _) = ark_server_abi::survivor::resolve_survivor(p.pc);
+            let id = u64::try_from(players::player_data_id(p)).unwrap_or(0);
+            let (tier, at) = if body == 0 { (0, None) } else { (held_tier(body), actor_location_yaw(body).map(|(at, _)| at)) };
+            (p, id, tier, at)
+        })
+        .collect();
+    for &(holder, id, tier, at) in &survivors {
+        let (Some(at), true) = (at, id != 0) else { continue };
+        let msg = encode_held(id, tier);
+        for &(viewer, _, _, from) in &survivors {
+            let near = from.is_some_and(|from| (0..3).map(|i| (from[i] - at[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU);
+            if viewer != holder && near {
+                players::send(viewer, &msg);
+            }
+        }
+    }
+}
+
 fn book_tier_and_slots(body: usize, cfg: &SpellBookSettings) -> Option<(u8, usize)> {
     let inventory = reflect::get::<usize>(body, "MyInventoryComponent").filter(|&i| unsafe { is_valid_uobj(i) })?;
     let tier = read_tarray_ptrs(inventory, "EquippedItems")
@@ -621,6 +659,10 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
         if l.books.is_some() {
             step_discoveries(&mut l, gm, capable);
             step_pending_casts(&mut l, gm, capable);
+        }
+        if l.held_at.is_none_or(|t| now.duration_since(t) >= HELD_INTERVAL) {
+            l.held_at = Some(now);
+            relay_held(capable);
         }
         if l.engram_at.is_none_or(|t| now.duration_since(t) >= ENGRAM_INTERVAL) {
             l.engram_at = Some(now);
@@ -1086,7 +1128,7 @@ fn cast(l: &mut Live, _gm: usize, who: &Sender, capable: &HashSet<Player>, rest:
     };
     authorize_release(&l.cfg, who.alive, &check).map_err(|e| e.message())?;
     let level = stored.dino.total_level();
-    let radius_uu = 380.0 * l.cfg.glyph.scale.clamp(0.4, 3.0);
+    let radius_uu = DEPLOY_SEAL_RADIUS_UU * l.cfg.glyph.scale.clamp(0.4, 3.0);
     l.next_cast_id += 1;
     let show_id = l.next_cast_id;
     let seed = cast_seed(show_id, spell_id);

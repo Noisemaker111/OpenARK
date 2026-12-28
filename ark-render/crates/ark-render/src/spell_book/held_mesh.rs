@@ -7,19 +7,26 @@
 use super::world_fx::find_or_load_object;
 use crate::game::field::{
     APrimalWeaponGPS_CompassMesh1P, APrimalWeaponGPS_CompassMesh3P, APrimalWeaponGPS_MapMesh3P, AShooterCharacter_CurrentWeapon,
-    AShooterCharacter_Mesh1P, AShooterWeapon_AssociatedPrimalItem, AShooterWeapon_Mesh1P, AShooterWeapon_Mesh3P,
+    AShooterCharacter_LinkedPlayerDataID, AShooterCharacter_Mesh1P, AShooterWeapon_AssociatedPrimalItem, AShooterWeapon_Mesh1P, AShooterWeapon_Mesh3P,
     USkinnedMeshComponent_SkeletalMesh,
 };
-use crate::ue::{player_character, sym};
+use crate::ue::{TArray, player_character, sym};
 use ark_contracts::spell_book::BOOK_ITEM_CLASSES;
 use core::ffi::c_void;
 use game_toolkit::call::GameFn;
 use dino_motion::spell_book::BookAct;
 use game_toolkit::ptr::GamePtr;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+const SYM_CHARACTER_CLASS: &str = "?StaticClass@AShooterCharacter@@SAPEAVUClass@@XZ";
+const SYM_ALL_ACTORS: &str =
+    "?GetAllActorsOfClass@UGameplayStatics@@SAXPEAVUObject@@V?$TSubclassOf@VAActor@@@@AEAV?$TArray@PEAVAActor@@V?$TSizedDefaultAllocator@$0CA@@@@@@Z";
+const SYM_FREE: &str = "?Free@FMemory@@SAXPEAX@Z";
+/// How often other survivors' hands are looked at while one of them holds a book.
+const OTHERS_EVERY: Duration = Duration::from_millis(250);
 const SYM_SET_SKELETAL_MESH: &str = "?SetSkeletalMesh@USkeletalMeshComponent@@UEAAXPEAVUSkeletalMesh@@@Z";
 const SYM_SET_MATERIAL: &str = "?SetMaterial@UMeshComponent@@UEAAXHPEAVUMaterialInterface@@@Z";
 const SYM_SET_HIDDEN_IN_GAME: &str = "?SetHiddenInGame@USceneComponent@@UEAAX_N0@Z";
@@ -180,5 +187,60 @@ pub fn apply(pc: *mut c_void, worn: &mut Worn) {
     // Stock's GPS logic shows these again as it pleases, so they are hidden every frame.
     for offset in [APrimalWeaponGPS_CompassMesh1P, APrimalWeaponGPS_CompassMesh3P, APrimalWeaponGPS_MapMesh3P] {
         hide(object_at(weapon, offset));
+    }
+}
+
+/// Other survivors' third-person books.
+#[derive(Default)]
+pub struct Others {
+    looked: Option<Instant>,
+    /// Worn mesh by weapon, so a weapon already showing its book is left alone.
+    worn: HashMap<usize, usize>,
+}
+
+impl Others {
+    /// Puts the book in the hand of every survivor the server says holds one (`holding`, by player id).
+    pub fn apply(&mut self, pc: *mut c_void, holding: &HashMap<u64, u8>) {
+        if holding.is_empty() || self.looked.is_some_and(|t| t.elapsed() < OTHERS_EVERY) {
+            return;
+        }
+        self.looked = Some(Instant::now());
+        type Class = unsafe extern "system" fn() -> *mut c_void;
+        type AllActors = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut TArray<*mut c_void>);
+        type Free = unsafe extern "system" fn(*mut c_void);
+        let (Some(class), Some(all), Some(free)) = (
+            sym(SYM_CHARACTER_CLASS).and_then(GameFn::<Class>::from_addr),
+            sym(SYM_ALL_ACTORS).and_then(GameFn::<AllActors>::from_addr),
+            sym(SYM_FREE).and_then(GameFn::<Free>::from_addr),
+        ) else {
+            return;
+        };
+        let mut actors = TArray::<*mut c_void>::empty();
+        unsafe { (all.as_fn())(pc, (class.as_fn())(), &mut actors) };
+        let count = usize::try_from(actors.num).unwrap_or(0).min(256);
+        let mut seen = HashMap::new();
+        for i in 0..count {
+            let actor = unsafe { *actors.data.add(i) };
+            let Some(id) = GamePtr::<u8>::from_ptr(actor.cast()).and_then(|a| a.read_at::<u64>(AShooterCharacter_LinkedPlayerDataID)) else { continue };
+            let Some(&tier) = holding.get(&id) else { continue };
+            // Their item is not replicated to us; the server's word says the compass in that hand is a book.
+            let Some(weapon) = object_at(actor, AShooterCharacter_CurrentWeapon) else { continue };
+            if !crate::agent::ui::class_name(weapon as usize).starts_with("WeapCompass") {
+                continue;
+            }
+            let [_, third, material] = ASSETS[usize::from(tier.clamp(1, 3)) - 1];
+            let mut worn = self.worn.get(&(weapon as usize)).copied().unwrap_or(0);
+            if let Some(mesh) = object_at(weapon, AShooterWeapon_Mesh3P) {
+                wear(mesh, third, material, &mut worn);
+            }
+            for offset in [APrimalWeaponGPS_CompassMesh3P, APrimalWeaponGPS_MapMesh3P] {
+                hide(object_at(weapon, offset));
+            }
+            seen.insert(weapon as usize, worn);
+        }
+        self.worn = seen;
+        if !actors.data.is_null() {
+            unsafe { (free.as_fn())(actors.data.cast()) };
+        }
     }
 }

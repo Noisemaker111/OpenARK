@@ -21,7 +21,7 @@ use ::ark_ui::spell_book::wheel::{draw_hud_notice, draw_slot_wheel, slot_wheel_h
 use ::ark_ui::spell_book::{BookModel, BookTab, DinoStats, GlyphDirection, PageLayout, SpellEntry, Swatch};
 use ark_contracts::dino_motion::{CastAction, DinoMotionSettings};
 use ark_contracts::spell_book::{
-    BOOK_ITEM_CLASSES, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, SETTINGS_FILE,
+    BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, SETTINGS_FILE,
     SpellBookMsg, SpellBookSettings, VisualDirection, WireAimRune, WireSpellSummary, decode_server_msg,
     encode_client_aim, encode_client_aim_clear, encode_client_cast, encode_client_take, stage_for_level,
 };
@@ -205,6 +205,8 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
 struct State {
     worn_book: held_mesh::Worn,
     seals: seals::Seals,
+    others: held_mesh::Others,
+    others_holding: HashMap<u64, u8>,
     enabled: bool,
     open: bool,
     cfg: SpellBookSettings,
@@ -238,6 +240,8 @@ impl Default for State {
             enabled: false,
             worn_book: held_mesh::Worn::default(),
             seals: seals::Seals::default(),
+            others: held_mesh::Others::default(),
+            others_holding: HashMap::new(),
             open: false,
             cfg: SpellBookSettings::default(),
             local_override: None,
@@ -395,6 +399,7 @@ pub fn on_message(arg: &str) {
                     st.rmb_down_at = None;
                     st.local_aim_rune = None;
                     st.remote_aims.clear();
+                    st.others_holding.clear();
                 }
                 if changed {
                     toggle_motion = Some(enabled);
@@ -490,6 +495,13 @@ pub fn on_message(arg: &str) {
                     }
                 }
                 show_for_motion = Some(ev);
+            }
+            SpellBookMsg::Held { player_id, tier } => {
+                if tier == 0 {
+                    st.others_holding.remove(&player_id);
+                } else {
+                    st.others_holding.insert(player_id, tier);
+                }
             }
             SpellBookMsg::Aim(aim) => {
                 if aim.caster_id != 0 {
@@ -922,7 +934,7 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
                 pos: *pos,
                 normal: *normal,
                 yaw_deg: *yaw_deg,
-                radius_uu: 260.0 * st.cfg.glyph.scale.clamp(0.4, 3.0),
+                radius_uu: DEPLOY_SEAL_RADIUS_UU * st.cfg.glyph.scale.clamp(0.4, 3.0),
             })
         }
         _ => None,
@@ -981,6 +993,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         HELD_TIER.store(held_tier, Ordering::Release);
         if held_tier > 0 {
             held_mesh::apply(pc, &mut st.worn_book);
+        }
+        if has_pc && in_world {
+            st.others.apply(pc, &st.others_holding);
         }
 
         if st.enabled {

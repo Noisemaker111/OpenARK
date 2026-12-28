@@ -108,13 +108,13 @@ bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
 ```
 
 Not yet seen in the real game: the engine loading these meshes, their place on screen, and the third-person
-book's angle. Other players still see the stock GPS in a holder's hand.
+book's angle. Others see a holder's book because the server says once a second who holds which tier.
 
 ## Motes, landing and weight
 
-`ark-ui/src/spell_book/motes.rs` draws the wisps, embers, sparks and dust in stages: a path of motes from the
+`ark-ui/src/spell_book/motes.rs` draws the wisps, embers and sparks in stages: a path of motes from the
 book to the aimed seal; embers and wisps winding into a dino being learned; wisps gathering over a placing
-seal; sparks, a ring of dust and stock's large ground-impact dust as the dino lands (820 ms), with a flare from
+seal; sparks and stock's large ground-impact dust as the dino lands (820 ms), with a flare from
 the seal and a jolt of the camera; and sparks streaming into the book when one is taken back. They are drawn on
 the HUD, so they show over walls and creatures rather than behind them.
 
