@@ -151,7 +151,9 @@ priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, 
 priv fn ArkServer.pick_wander_place(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> u8 {
     let i = srv.creature_trees.row
     let key = match srv.tree_value(node, "BlackboardKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
-    if srv.gameplay.ai[i].dont_wander || srv.gameplay.dont_wander[i] != 0u8 { return BT_FAILED }
+    // One told not to wander is given nowhere; a tame is given a place around itself whomever it follows, which
+    // its tree then does not walk to (asked of ARK's own function with a follow target).
+    if srv.gameplay.is_tamed[i] == 0u8 && (srv.gameplay.ai[i].dont_wander || srv.gameplay.dont_wander[i] != 0u8) { return BT_FAILED }
     let rolls = [0.0f32; 12]
     for k in 0..12u64 { rolls[k] = srv.tree_roll() }
     let half = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
