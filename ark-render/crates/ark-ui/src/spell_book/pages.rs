@@ -288,9 +288,19 @@ impl Page<'_> {
         let grown = if e.is_baby { format!("  -  {:.0}% grown", e.baby_age * 100.0) } else { String::new() };
         self.text(300.0, 116.0, &format!("{}  -  {sex}  -  Level {}{grown}", e.species_name, e.level), TextStyle::UiSemiBold, 26.0, INK_SOFT, TextAlign::Center);
         self.fill([60.0, 142.0, 480.0, 2.0], Color::hex(0x2A1B10, 0.5));
-        match m.icons.get(&e.spell_id) {
-            Some(&tex) => self.inked([120.0, 180.0, 360.0, 360.0], tex, 0.92),
-            None => self.text(300.0, 362.0, &e.species_name, TextStyle::HeaderGoBold, 44.0, INK_SOFT, TextAlign::Center),
+        let icon = m.icons.get(&e.spell_id).copied();
+        match m.stand.filter(|_| at == m.selected) {
+            // The dino stands up off the page, its symbol on the paper beneath it.
+            Some(model) => {
+                self.list.draw_textured_rect(100.0, 120.0, 400.0, 400.0, 0.5, 0.5, 0.5, 0.5, 0.0, Color::hex(0xFFFFFF, 1.0), model);
+                if let Some(tex) = icon {
+                    self.inked([258.0, 492.0, 84.0, 84.0], tex, 0.9);
+                }
+            }
+            None => match icon {
+                Some(tex) => self.inked([120.0, 180.0, 360.0, 360.0], tex, 0.92),
+                None => self.text(300.0, 362.0, &e.species_name, TextStyle::HeaderGoBold, 44.0, INK_SOFT, TextAlign::Center),
+            },
         }
         self.swatches(584.0, e);
         let carried = if e.in_book { "Carried in this book" } else { "Learned" };
@@ -493,6 +503,18 @@ mod tests {
                 assert!(at(need) > 960.0, "{need}");
             }
         }
+    }
+
+    #[test]
+    fn a_pictured_dino_stands_over_its_symbol() {
+        let mut m = sample_book();
+        let id = m.entries[0].spell_id;
+        m.icons.insert(id, TextureRef::InspectRenderTarget { native_res: 7 });
+        m.stand = Some(TextureRef::InspectRenderTarget { native_res: 9 });
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_pages(&mut list, &m, QUADS);
+        let drawn = |res| crate::lower::lower(&list, |_| true).iter().any(|l| matches!(l, crate::lower::Lowered::Tris { tex: TextureRef::InspectRenderTarget { native_res }, .. } if *native_res == res));
+        assert!(drawn(9) && drawn(7));
     }
 
     #[test]
