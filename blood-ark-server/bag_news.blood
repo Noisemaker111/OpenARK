@@ -22,7 +22,7 @@ struct BagChange {
 
 /// What to say to one who knew `was` and now has `now`, in ARK's words.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded (0x009bd750), NotifyItemRemoved (0x009bddd0), NotifyItemQuantityUpdated (0x009bd610), NotifyInventoryItemsSwapped (0x009bd6c0)
-priv fn bag_changes(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> Vec<BagChange> {
+fn bag_changes(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> Vec<BagChange> {
     let out = Vec.new<BagChange>()
     for i in 0..was.len() {
         let stays = for k in 0..now.len() { if now[k].id == was[i].id { break true } } else { false }
@@ -38,6 +38,12 @@ priv fn bag_changes(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> Vec<Bag
         if now[k].slot_index != was[i].slot_index && !swapped { swapped = true; out.push(BagChange { flag: "bServerBPNotifyInventoryItemChangesUseSwapped", came: true, worn: false, item: now[k].clone() }) }
     }
     out
+}
+
+/// Whether nothing came, went or moved between the two.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems
+fn same_things(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> bool {
+    was.len() == now.len() && (for i in 0..was.len() { if was[i].id != now[i].id || was[i].quantity != now[i].quantity || was[i].slot_index != now[i].slot_index { break false } } else { true })
 }
 
 /// Whether structures of `kind` want to know.
@@ -67,7 +73,7 @@ fn ArkServer.step_bag_news(mut srv: ArkServer) needs { std.sys.Fs } {
         let .Some(inv) = srv.structures.structures[si].inventory else { continue }
         let id = srv.structures.structures[si].structure_id
         let same = match srv.bag_news.known.get_view(id) {
-            .Some(was) => was.len() == inv.items.len() && (for i in 0..was.len() { if was[i].id != inv.items[i].id || was[i].quantity != inv.items[i].quantity || was[i].slot_index != inv.items[i].slot_index { break false } } else { true })
+            .Some(was) => same_things(was, inv.items)
             .None => false
         }
         if same { continue }

@@ -44,6 +44,30 @@ pub fn ArkNativeHost.take_bag_back(mut host: ArkNativeHost, item: ObjectId, owne
     left
 }
 
+/// Fills an inventory's own object with what it holds, and makes it the one its owner carries. What the owner carried before.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems; AActor::MyInventoryComponent
+pub fn ArkNativeHost.wear_bag(mut host: ArkNativeHost, bag: ObjectId, owner: ObjectId, move items: Vec<PrimalItemEntry>, move worn: Vec<PrimalItemEntry>) -> Value {
+    let inv = InventoryState.new(300, 1_000.0f32)
+    inv.next_item_id = FIRST_NEW_ITEM
+    inv.items = move items
+    inv.equipped = move worn
+    host.inventories.insert(bag.id, move inv)
+    let before = host.held(owner, "MyInventoryComponent")
+    host.keep(owner, "MyInventoryComponent", .Object(.Some(bag)))
+    before
+}
+
+/// What is in it once the scripts are done, loose and worn together. The owner carries again what they did `before`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems; AActor::MyInventoryComponent
+pub fn ArkNativeHost.shed_bag(mut host: ArkNativeHost, bag: ObjectId, owner: ObjectId, move before: Value) -> Vec<PrimalItemEntry> {
+    host.keep(owner, "MyInventoryComponent", if before.as_object().is_some() { before } else { .Object(.None) })
+    let .Some(inv) = host.inventories.remove(bag.id) else { return [] }
+    let left = move inv.items
+    for i in 0..inv.equipped.len() { left.push(inv.equipped[i].clone()) }
+    host.forget_items_of(bag, .None)
+    left
+}
+
 /// Lets go of the objects of what is in `bag`, but for `kept`.
 /// @derived ShooterGameServer.pdb UObject::ConditionalBeginDestroy
 pub fn ArkNativeHost.forget_items_of(mut host: ArkNativeHost, bag: ObjectId, kept: Option<ObjectId>) {
