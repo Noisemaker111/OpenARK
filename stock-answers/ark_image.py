@@ -47,6 +47,10 @@ STARTS_ZERO = {
     "USkeletalMeshComponent::NextStaggeredUID": "the number of the first of its kind",
     "APrimalStructureTurret::bIntializedStaticLocalization": "raised by the first turret",
     "GUndo": "the editor's",
+    "GObjTransientPkg": "where things nobody saves are put; compared with, never looked into",
+    "GIsConsoleServer": "raised on a games console",
+    "DefaultCollisionChannel": "the first channel",
+    "FURL::UrlConfig": "read from the server's settings files, of which there are none",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 

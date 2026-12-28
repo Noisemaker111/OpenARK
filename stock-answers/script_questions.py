@@ -104,7 +104,7 @@ class Teller:
             return "T" if raw[0] else "F"
         if decl.startswith("TEnumAsByte") or decl.startswith("enum "):
             return f"{raw[0]}"
-        if "*" in decl or decl.startswith(("TSubclassOf<", "TSubobjectPtr<")):
+        if "*" in decl and not decl.startswith("TArray<") or decl.startswith(("TSubclassOf<", "TSubobjectPtr<")):
             return self.thing(struct.unpack("<Q", raw[:8])[0])
         if decl.startswith("TWeakObjectPtr<"):
             index, serial = struct.unpack("<ii", raw[:8])
@@ -283,15 +283,24 @@ class Follower:
 
     def _settle(self, frame):
         n, frame.waiting = frame.waiting, None
-        if n is not None and n.op in S.CHANGES:
-            place = self.place(frame, n.subs[0], frame.thing)
+        left = n.subs[0] if n is not None and n.op in S.CHANGES else self.answer_of(n) if n is not None else None
+        if left is not None:
+            place = self.place(frame, left, frame.thing)
             text = "-" if place == NOWHERE else QUIET if place is None else self.t.value(*place)
             at = next(k for k in range(len(self.steps) - 1, -1, -1) if self.steps[k].split("!")[0] == str(n.at))
             head, mark, calls = self.steps[at].partition("!")
             self.steps[at] = f"{head}={text}{mark}{calls}"
             gift = self.gifts.get((frame.function.rsplit(".", 1)[1].lower(), n.at))
-            if gift and text == "@;":
+            if gift and text == "@;" and place:
                 self.a.write(place[1], struct.pack("<Q", gift))
+
+    def answer_of(self, n):
+        """Where a statement that is only a call leaves its answer, if it is known to."""
+        while n.op in (S.CONTEXT, S.CONTEXT_SILENT):
+            n = n.subs[1]
+        if n.op in (S.FINAL, S.VIRTUAL):
+            args = [x for x in n.subs if not self._about_a_list(x)]
+            return next((x for k, x in enumerate(args) if (S.called(n), k) in ANSWERS), None)
 
     # ---- what an expression means, without running it ----
 
@@ -623,11 +632,12 @@ class Asker:
         """An object for every call and cast of a script that can find none."""
         out, code = set(), self.f.code(path)
         for at, n in code.statements.items():
-            if (path, at) not in need or n.op not in S.LETS or n.subs[0].op not in (S.LOCAL, S.INSTANCE) or not re.match("CallFunc_|K2Node_", n.subs[0].text.rsplit(".", 1)[1]):
+            left = n.subs[0] if n.op in S.LETS else self.f.answer_of(n)
+            if (path, at) not in need or left is None or left.op not in (S.LOCAL, S.INSTANCE) or not re.match("CallFunc_|K2Node_", left.text.rsplit(".", 1)[1]):
                 continue
             try:
-                p = self.t.prop(self.b.named(n.subs[0].text))
-                if p["kind"] == "ObjectProperty" and any(c.op in (S.CAST, S.FINAL, S.VIRTUAL) for c in code.inside(n.subs[1])) and p["class"] in self.a.class_names:
+                p = self.t.prop(self.b.named(left.text))
+                if p["kind"] == "ObjectProperty" and any(c.op in (S.CAST, S.FINAL, S.VIRTUAL) for c in code.inside(n)) and p["class"] in self.a.class_names:
                     if thing := self.another(p["class"]):
                         out.add(("g", path.rsplit(".", 1)[1].lower(), at, thing))
             except FAULTS:

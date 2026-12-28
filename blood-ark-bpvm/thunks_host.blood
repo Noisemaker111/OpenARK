@@ -462,6 +462,8 @@ pub struct ArkNativeHost {
     dice: Vec<u32>
     /// What scripts do from now on, step by step, when somebody compares it.
     pub watched: Watched
+    /// A world whose lists nobody is in, whatever objects there are (script_answers.blood).
+    lists_nobody: bool
     pub xp_multiplier: f32
 
     // Object linkage & metadata
@@ -579,6 +581,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
+        lists_nobody: false,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -646,6 +649,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         rng: DeterministicRng.new(0xA4F1_5EED_2026_1215u64),
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
+        lists_nobody: false,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -1382,6 +1386,7 @@ pub fn ArkNativeHost.find_actors_with_tag(host: ArkNativeHost, tag: str) -> Vec<
 
 pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) -> Vec<ObjectId> {
     let out: Vec<ObjectId> = []
+    if host.lists_nobody { return out }
     let keys = host.memory.objects.keys_view()
     for i in 0..keys.len() {
         let cid = ObjectId { id: keys[i] }
@@ -1398,6 +1403,7 @@ pub fn ArkNativeHost.find_actors_by_class(host: ArkNativeHost, class_name: str) 
 pub fn ArkNativeHost.query_actors_in_radius(host: ArkNativeHost, center: Vec3, radius: f32) -> Vec<ObjectId> {
     let r2 = radius * radius
     let out: Vec<ObjectId> = []
+    if host.lists_nobody { return out }
     let keys = host.transforms.keys_view()
     for i in 0..keys.len() {
         let cid = ObjectId { id: keys[i] }

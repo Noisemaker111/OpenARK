@@ -286,7 +286,7 @@ fn Cast.same_thing(c: Cast, host: ArkNativeHost, s: str, v: Value) -> Same {
             .None => yes_if(s.is_empty())
         }
         .None => .None
-        _ => return .No
+        _ => return yes_if(s.is_empty() && is_nothing(v))
     }
     let .Some(o) = id else { return yes_if(s.is_empty()) }
     if s.is_empty() { return .No }
@@ -298,6 +298,29 @@ fn Cast.same_thing(c: Cast, host: ArkNativeHost, s: str, v: Value) -> Same {
     if s.starts_with("default ") { return yes_if(last_part(name) == "default__${last_part(class_text(s[8u64..s.len()].clone()))}") }
     if s.starts_with("asset ") { return yes_if(last_part(name) == last_part(s[6u64..s.len()].clone())) }
     .No
+}
+
+/// Where a struct or a list first differs, or nothing when it is no such thing.
+fn Cast.where_differs(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> str {
+    match t {
+        .Fields { names, values, .. } => {
+            for i in 0..names.len() {
+                let ours = field_of(v, names[i], i)
+                if c.same(host, values[i], ours) == Same.No {
+                    let inside = c.where_differs(host, values[i], ours)
+                    return if inside.is_empty() { "at ${names[i]} ours is ${c.shown(host, ours)}; " } else { "${names[i]}.$inside" }
+                }
+            }
+            ""
+        }
+        .Items(list) => {
+            let ours = match v { .Array(items) => items.clone(), _ => return "" }
+            if ours.len() != list.len() { return "" }
+            for i in 0..list.len() { if c.same(host, list[i], ours[i]) == Same.No { return "[$i] ${c.where_differs(host, list[i], ours[i])}" } }
+            ""
+        }
+        _ => ""
+    }
 }
 
 /// One of our values as a person reads it: an object by its name and class.
@@ -367,6 +390,9 @@ fn AskedClass.fresh(mut k: AskedClass) {
     k.host.is_server = true
     k.host.is_dedicated_server = true
     k.host.world_time = 1000.0f64
+    // The made-up world: nobody is in its lists, nothing solid is in it, and its day has not begun.
+    k.host.lists_nobody = true
+    k.host.singleton_day_cycle = ObjectId { id: 0u64 }
     for i in 0..k.start.len() {
         let o = k.start[i].clone()
         if k.host.memory.next_id <= o.id.id { k.host.memory.next_id = o.id.id + 1u64 }
@@ -495,6 +521,7 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
             while next < o.calls.len() && !eq_ignore_ascii_case(o.calls[next].name, name) { next += 1u64 }
             // Our quick path for sums writes no call down: what the sum gives is compared right below.
             if next >= o.calls.len() && !on_a_library(parts[p]) && !never_called(parts[p]) { return .Some(("differs", name.clone(), "$where:${o.at}: ours does not call it on ${called_on(parts[p])}")) }
+            if next >= o.calls.len() && (called_on(parts[p]) == "@;" || called_on(parts[p]) == "-") { next = 0u64; continue }
             if next >= o.calls.len() { next = 0u64; if !seen { unseen += 1u64; k.hide("$where:${o.at} $name") }; continue }
             let bar = parts[p].find("|") catch { NotFound => { next += 1u64; continue } }
             let inner: str = parts[p][bar + 1u64..parts[p].len() - 1u64].clone()
@@ -503,7 +530,7 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
                 // `!`: where the call leaves an answer, whatever was there before.
                 if a >= o.calls[next].args.len() || told[a] == "!" { continue }
                 match k.cast.same(k.host, told_in(told[a]), o.calls[next].args[a]) {
-                    .No => return .Some(("differs", "handed to $name", "$where:${o.at} argument ${a + 1u64}: ARK ${told[a]}, ours ${k.cast.shown(k.host, o.calls[next].args[a])}"))
+                    .No => return .Some(("differs", "handed to $name", "$where:${o.at} argument ${a + 1u64}: ${k.cast.where_differs(k.host, told_in(told[a]), o.calls[next].args[a])}ARK ${told[a]}, ours ${k.cast.shown(k.host, o.calls[next].args[a])}"))
                     .Unseen => { if !seen { unseen += 1u64; k.hide("$where:${o.at} $name argument ${a + 1u64}: ${told[a]}") } }
                     .Yes => {}
                 }
@@ -513,7 +540,7 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
         if seen {
             let text = parts[0][eq + 1u64..parts[0].len()].clone()
             match k.cast.same(k.host, told_in(text), o.left ?? .None) {
-                .No => return .Some(("differs", last, "$where:${o.at}: ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
+                .No => return .Some(("differs", last, "$where:${o.at}: ${k.cast.where_differs(k.host, told_in(text), o.left ?? .None)}ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
                 .Unseen => { unseen += 1u64; k.hide("$where:${o.at} $last: $text") }
                 .Yes => {}
             }

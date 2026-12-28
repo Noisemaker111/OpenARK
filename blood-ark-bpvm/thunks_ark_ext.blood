@@ -245,7 +245,7 @@ priv fn call_ark_ext_char_thunk(
             let max_hp = match target {
                 .Some(id) => match host.statuses.get_view(id.id) {
                     .Some(st) => st.max_values[STAT_HEALTH]
-                    .None => 100.0f32
+                    .None => if host.has_no_status(id) { 0.0f32 } else { 100.0f32 }
                 }
                 .None => 0.0f32
             }
@@ -261,7 +261,7 @@ priv fn call_ark_ext_char_thunk(
                         let mx = st.max_values[STAT_HEALTH]
                         if mx > 0.0f32 { st.current_values[STAT_HEALTH] / mx } else { 0.0f32 }
                     }
-                    .None => 1.0f32
+                    .None => if host.has_no_status(id) { 0.0f32 } else { 1.0f32 }
                 }
                 .None => 0.0f32
             }
@@ -629,3 +629,6 @@ priv fn call_ark_ext_world_thunk(
     }
     .Some(move v)
 }
+
+/// Whether a creature is known to be without the part its health is kept in.
+fn ArkNativeHost.has_no_status(host: ArkNativeHost, id: ObjectId) -> bool { host_get_prop_opt(host, id, "MyCharacterStatusComponent") is .Some(.Object(.None)) }
