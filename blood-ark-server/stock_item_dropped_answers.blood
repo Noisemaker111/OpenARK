@@ -1,0 +1,26 @@
+namespace blood_ark_server
+
+/// @derived stock-answers/item_dropped_questions.py
+fn asks_a_drop(function: str) -> bool {
+    function == "UPrimalInventoryComponent::RemoveItem" || function == "UPrimalInventoryComponent::StaticDropItem"
+        || function == "ADroppedItem::SetupDroppedItemLifeSpan" || function == "ADroppedItem::SetupVisuals"
+}
+
+/// What the server answers about an item its owner lets go of.
+fn AskedContent.answer_item_dropped(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let class = c.book.find(c.roots, q.subject)
+    let item = c.book.classes[class].clone()
+    if function == "UPrimalInventoryComponent::RemoveItem" { return [one_if(!item.gone_when_dropped())] }
+    if function == "ADroppedItem::SetupVisuals" {
+        let falls = FallsWith.of(item)
+        return [text_number(ascii_lower_str(falls.mesh)), falls.size.x, falls.size.y, falls.size.z]
+    }
+    let package = lies_as(item)
+    if function == "UPrimalInventoryComponent::StaticDropItem" {
+        let shown = ShownAs.of(item)
+        return [text_number(ascii_lower_str(package)), text_number(ascii_lower_str(shown.mesh)), text_number(ascii_lower_str(shown.material)), shown.size.x, shown.size.y, shown.size.z]
+    }
+    let at = c.book.find(c.roots, package)
+    let as_actor = c.book.classes[at]
+    [lying_seconds(item, as_actor, 1.0f32), lying_seconds(item, as_actor, 2.0f32)]
+}

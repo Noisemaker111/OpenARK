@@ -19,6 +19,12 @@ PROFILES_READY = 0x498E96D
 OBJECT_SLOTS = 32768
 
 
+def use_client():
+    """Client addresses of the startup flags read by FName::Init and UCollisionProfile::Get."""
+    global NAMES_READY, PROFILES_READY
+    NAMES_READY, PROFILES_READY = 0x4BF2DB9, 0x4BF76C6
+
+
 def _float(name, n=1):
     f = getattr(M, name)
     f.restype = ctypes.c_float

@@ -3,7 +3,7 @@ name: scripts
 # ten parts beside each other, and keeps what came of each on the branch `script-verdicts`, which the whole list reads
 # (server-list.yml). ARK's files come from its free server on Steam each time; only the verdicts leave a runner.
 on:
-  workflow_dispatch: # queue.yml starts it at most once an hour, when a merge touched either interpreter or what is asked
+  workflow_dispatch: # queue.yml starts it at most every forty minutes, when a merge touched either interpreter or what is asked
   push:
     branches: ["scripts/**"] # tries a change of the comparer out before it merges; publishes nothing
 permissions:
@@ -43,7 +43,7 @@ jobs:
     needs: programs
     strategy:
       fail-fast: false
-      max-parallel: 4 # of the 20 free machines every repo shares
+      max-parallel: ${{ github.ref_name == 'main' && 8 || 2 }} # of the 20 free machines every repo shares
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ubuntu-24.04

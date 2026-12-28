@@ -25,7 +25,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "linetracesingle_new" | "linetracemulti_new" | "linetracesingleforobjects"
         | "linetracemultiforobjects" | "spheretracesingle_new" | "spheretracemulti_new"
         | "spheretracesingleforobjects" | "spheretracemultiforobjects"
-        | "boxtracesingle" | "boxtracemultiforobjects"
+        | "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects"
         | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
         | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
         | "getgroundlocation"
@@ -46,7 +46,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "formatastime" | "bpformatastimelong"
         | "bpgetweightedrandomindex" | "getweightedrandomindexfromarray"
         | "vectordistance" | "isdistancelessthan" | "getanglebetweenvectorspure"
-        | "getanglebetweenvectors" | "sortactorsbydistance" | "changesaturation"
+        | "getanglebetweenvectors" | "sortactorsbydistance"
         | "multicastdrawdebugline" | "multicastdrawdebugsphere" | "callgloballevelevent"
         | "bpprojectworldtoscreenposition" | "getcurrentcameraexposure" | "steamoverlayopenurl"
         // Literals
@@ -256,7 +256,7 @@ pub fn call_world_ops_thunk(
 
         // --- World & Network Time ---
         "getgametimeinseconds" => .Some(.Double(host.world_time_seconds()))
-        // @derived ShooterGame.pdb UVictoryCore::TimeSeconds: a `double`, and nought without a world
+        // @derived ShooterGameServer.pdb UVictoryCore::TimeSeconds: no time in no world
         "timeseconds" => .Some(.Double(if has_valid_world_arg(args) { host.world_time_seconds() } else { 0.0 }))
         "getworldsettings" => .Some(.Object(.Some(host.singleton_world_settings)))
         "getnetworktimeinseconds" => {
@@ -505,7 +505,7 @@ pub fn call_world_ops_thunk(
             }
             .Some(.Bool(hit_any))
         }
-        "boxtracesingle" | "boxtracemultiforobjects" => {
+        "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" => {
             let start = arg_at(args, 1).as_vector()
             let end = arg_at(args, 2).as_vector()
             let half_len = arg_at(args, 3).as_vector().len()
@@ -913,7 +913,7 @@ pub fn call_world_ops_thunk(
                     let rest = hours % 24i32
                     "$days${if zeros { at_least_two(rest) } else { "$rest" }}:"
                 }
-            let middle = if front.is_empty() && !zeros { "$minutes" } else { at_least_two(minutes) }
+            let middle = if front.is_empty() { "$minutes" } else { at_least_two(minutes) }
             .Some(.Str(if seconds_too { "$front$middle:${at_least_two(seconds)}" } else { "$front$middle" }))
         }
         "bpformatastimelong" => {
@@ -981,13 +981,6 @@ pub fn call_world_ops_thunk(
             for i in 0..pairs.len() { sorted.push(pairs[i].1.clone()) }
             if args.len() > 1 { args[1] = .Array(sorted.clone()) }
             .Some(.Array(move sorted))
-        }
-        "changesaturation" => {
-            let (r, g, b, alpha) = as_linear_color(arg_at(args, 0))
-            let sat = arg_at(args, 1).as_f32()
-            let l2 = r * r * 0.299f32 + g * g * 0.587f32 + b * b * 0.114f32
-            let lum = std.f32.sqrt(if l2 < 0.0f32 { 0.0f32 } else { l2 })
-            .Some(make_linear_color(lum + (r - lum) * sat, lum + (g - lum) * sat, lum + (b - lum) * sat, alpha))
         }
         "multicastdrawdebugline" | "multicastdrawdebugsphere" => {
             host.debug_draws += 1

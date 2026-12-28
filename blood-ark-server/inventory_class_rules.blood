@@ -1,0 +1,85 @@
+/// What the class of an inventory decides of who may look into it, how orders to make things are taken, what is given back and
+/// what it starts with; what goes in and out is in `bag_rules.blood`.
+namespace blood_ark_server
+
+/// Whether one of class `c`, that may be taken out itself, goes from one inventory to another: what is not shown stays.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanDrop (0x0081dd70) bHideFromInventoryDisplay, bHideFromRemoteInventoryDisplay
+fn shows_and_leaves(c: ClassSettings, removable: bool) -> bool { removable && !c.on("bHideFromInventoryDisplay") && !c.on("bHideFromRemoteInventoryDisplay") }
+
+/// Whether it opens to somebody `away` from it. `farther` is how much more than its own reach they have.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) bAllowRemoteInventory, bCanInventoryItems, bCanEquipItems, bRemoteInventoryOnlyAllowTribe, MaxInventoryAccessDistance
+fn opens_to(s: ClassSettings, of_tribe: bool, away: f32, farther: f32) -> bool {
+    if !s.on("bAllowRemoteInventory") || !(s.on("bCanInventoryItems") || s.on("bCanEquipItems")) { return false }
+    if !of_tribe && s.on("bRemoteInventoryOnlyAllowTribe") { return false }
+    away <= s.number("MaxInventoryAccessDistance") + farther
+}
+
+/// Whether a stranger who may look into it is shown what is inside, with something of the world between or without.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) bPreventInventoryViewTrace
+fn shows_past(s: ClassSettings, wall: bool) -> bool { !wall || s.on("bPreventInventoryViewTrace") }
+
+/// What becomes of something asked to be made.
+@derive(Copy, Eq, Show)
+enum Order { Refused, Queued, AtOnce }
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bOnlyOneCraftQueueItem, bUseCraftQueue, AddToCraftQueue (0x00779cc0) MaxItemCraftQueueEntries
+fn takes_order(s: ClassSettings, waiting: u64) -> Order {
+    if s.on("bOnlyOneCraftQueueItem") && waiting > 0u64 { return .Refused }
+    if !s.on("bUseCraftQueue") { return .AtOnce }
+    if waiting.to_i32() < s.whole("MaxItemCraftQueueEntries") { .Queued } else { .Refused }
+}
+
+/// What it gives back each time one of item `c` is used up in making: a full waterskin leaves the empty one.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyCraftingItemConsumption (0x00780960) ItemCraftingConsumptionReplenishments
+fn gives_back(s: ClassSettings, c: ClassSettings) -> str {
+    let backs = s.list("ItemCraftingConsumptionReplenishments")
+    for n in 0..backs.len() { if c.is_listed(backs[n].field("ItemResourceClasses").as_list()) { return backs[n].field("ToReplaceWithClass").as_text() } }
+    ""
+}
+
+/// One thing an inventory has from the start.
+@derive(Eq, Show)
+struct FirstThing {
+    /// `<package>.<class>`.
+    class: str
+    engram: bool
+}
+
+/// What it starts with, in order.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::OnComponentCreated (0x00796d50) DefaultInventoryItems2 to 4 and DefaultEngrams2 to 4, InitDefaultInventory (0x00762010) DefaultInventoryItemsClasses, GiveInitialItems (0x00761a10) bAllDefaultInventoryIsEngrams
+fn starts_with(s: ClassSettings) -> Vec<FirstThing> {
+    let things = s.list("DefaultInventoryItems")
+    let engrams = s.list("DefaultEngrams")
+    // The further lists come on only when the second has something.
+    if !s.list("DefaultInventoryItems2").is_empty() {
+        for n in 2u32..=4u32 {
+            let more = s.list("DefaultInventoryItems$n")
+            for i in 0..more.len() { things.push(more[i].clone()) }
+            let marks = s.list("DefaultEngrams$n")
+            for i in 0..marks.len() { engrams.push(marks[i].clone()) }
+        }
+    }
+    let named = s.list("DefaultInventoryItemsClasses")
+    for i in 0..named.len() {
+        // The path names the Blueprint; its class is what is given.
+        let blueprint = named[i].as_text()
+        things.push(.Text { v: if blueprint.is_empty() || blueprint.ends_with("_C") { blueprint } else { "${blueprint}_C" } })
+    }
+    let all = s.on("bAllDefaultInventoryIsEngrams")
+    let out = Vec.new<FirstThing>()
+    for i in 0..things.len() {
+        let class = things[i].as_text()
+        if class.is_empty() || class == "None" { continue }
+        out.push(FirstThing { class, engram: all || i < engrams.len() && (engrams[i].as_flag() || engrams[i].as_whole() == 1i32) })
+    }
+    out
+}
+
+/// How it lies in the inventory: what is learned there is a blueprint that stays.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10) bForceInventoryBlueprints, bForceInventoryNonRemovable, bHideDefaultInventoryItemsFromDisplay, UPrimalItem::SetEngramBlueprint
+fn FirstThing.lies(f: FirstThing, c: ClassSettings, bag: ClassSettings) -> StartsInBag {
+    let how = starts_in_bag(c, bag.on("bForceInventoryBlueprints"), bag.on("bHideDefaultInventoryItemsFromDisplay"))
+    how.blueprint = how.blueprint || f.engram
+    how.fixed = f.engram || bag.on("bForceInventoryNonRemovable") || !c.on("bAllowRemovalFromInventory")
+    how
+}
