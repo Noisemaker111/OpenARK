@@ -156,6 +156,7 @@ pub struct ArkServer {
     pub worn_at: Map<ItemNetId, f64>
     pub script_buffs: ScriptBuffs
     pub bag_news: BagNews = BagNews {}
+    pub bag_scripts: BagScripts = BagScripts {}
     pub script_tells: ScriptTells = ScriptTells {}
     touches: Touches
     /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
@@ -1137,6 +1138,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_day_clock(dt)
     srv.step_touches()
     srv.step_bag_news()
+    srv.step_bag_scripts()
     srv.run_creature_scripts(dt)
     srv.step_animations(dt)
     srv.step_supply_drops(dt)
