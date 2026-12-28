@@ -1,7 +1,7 @@
 // 4thwall check: this PC
 // check.ts - every test in the repo. Pull requests run it in parts (.github/workflows/checks.yml).
 //
-//   bun tools/check.ts [--list] [--no-rust | --rust-only [--changed]]
+//   bun tools/check.ts [--list] [--no-rust | --rust-only [--changed=<commit>]]
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;
@@ -12,7 +12,7 @@
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
 //     a workspace marked `paused` in its Cargo.toml (replaced by Blood) is left out, and named;
 //   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
-//     `--changed` tests only the crates built from what this branch changes (what a pull request runs);
+//     `--changed=<commit>` tests only the crates built from what changed since then (what the queue runs on main);
 //   - on Linux, a non-test build of each Linux-only server crate the change reaches, so code only tests use
 //     fails here and not when the server library is built. Nothing is built or tested on the game host.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSince, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -254,7 +254,8 @@ if (import.meta.main) {
   const rust = !process.argv.includes("--no-rust");
   const rustOnly = process.argv.includes("--rust-only");
   const all = rust ? cargoWorkspaces(cwd, os) : [];
-  const workspaces = process.argv.includes("--changed") ? onlyReached(cwd, all, changedSinceMain(cwd)) : all;
+  const changed = process.argv.find((a) => a.startsWith("--changed="))?.slice("--changed=".length);
+  const workspaces = changed ? onlyReached(cwd, all, changedSince(cwd, changed)) : all;
   const reachesRust = workspaces.some((ws) => !ws.skip);
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
