@@ -15,13 +15,14 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 }
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    if args.len() == 3u64 && args[0] == "tree-inputs" { tree_inputs(args[1], args[2])?; return 0u8 }
     if args.len() == 7u64 && args[0] == "build" {
         build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone() })?
         return 0u8
     }
     if (args.len() == 3u64 || args.len() == 4u64) && args[0] == "relist" { relist(args[1], args[2], if args.len() == 4u64 { args[3].clone() } else { "" })?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--rank <kind>] [--json <file>]")
+    say("usage: ark-server-list tree-inputs <Content folder> <output> | build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--trees] [--rank <kind>] [--json <file>]")
     2u8
 }
 
@@ -165,8 +166,10 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")
-    let marks = kept.marks(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)), proven)
+    let scripts = exact_scripts(text_or_empty(SCRIPT_VERDICTS))
+    let marks = kept.marks(ours, scripts, proven)
     kept.mark_nodes(ours, exact, mut marks)
+    if args.contains("--trees") { kept.show_trees(ours, marks, exact, scripts, proven, text_of("$FOLDER/tree-nodes.tsv")?); return }
     if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
@@ -174,7 +177,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
     }
     if args.contains("--starts") {
-        let f = kept.starts(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)))
+        let f = kept.starts(ours, scripts)
         say("proven\tbrings\tclasses\tevent")
         for i in 0..f.len() { say("${f[i].exact}\t${f[i].brings}\t${f[i].classes}\t${f[i].event}") }
         return

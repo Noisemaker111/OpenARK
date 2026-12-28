@@ -112,6 +112,13 @@ test "a behaviour whose script does not run is missing however many of its value
     assert(k.marks(ours, exact_in(""), proven_in("", [])) == [State.Missing, State.Present, State.Missing])
     let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
     assert(k.marks(ours, exact_in(""), proven_in("", [])) == [State.Present, State.Present, State.Present])
+    let proven = proven_in("/Game/Deco\tNodeName\tF\t1\t0\t0\n", [])
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    let scripts = exact_scripts("/Game/Deco\tPerformConditionCheck\texact\n")
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
+    k.entries[0].kind = "creature mind"
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
 }
 
 test "a script is exact by its own class and name, not by another's of the same C++ class" {
@@ -207,6 +214,13 @@ test "a structure need not have what only players' games make of it: its pieces 
     // What a hit looks and sounds like; what a hit does to it stays.
     assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
     assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
+}
+
+test "a value only a screen, a saved world or nobody looks at is no part of the server, and one a script may ask about stays" {
+    let all = looked_at_only_by()
+    for i in 0..all.len() { assert(!passed_reason(all[i].0).is_empty()) }
+    assert(passed_reason("USceneComponent::bHiddenInGame").is_empty() && passed_reason("UPrimalItem::bUseBPGetItemIcon").is_empty())
+    assert(own_name("AActor::UniqueGuidId") == "UniqueGuidId")
 }
 
 test "which part is which decides nothing, alone or in a list" {
@@ -337,4 +351,23 @@ test "a volume's change of the picture starts nothing on a server, and a script 
     calls.insert("/Game/A::Runs", move run)
     let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
     assert(out[0].names == ["Native"].to_vec())
+}
+
+test "tree inputs keep the placed asset, resolve inherited controller choices and stop at cycles" {
+    let classes: Vec<ClassFacts> = [
+        ClassFacts { package: "/Game/Mind", name: "Mind_C", parent: "Base_C", sets: [], scripts: [] },
+        ClassFacts { package: "/Game/Base", name: "Base_C", parent: "Controller", sets: [], scripts: [],
+        objects: [("BehaviourTree", "/Game/Root"), ("Choice", "/Game/Back")] }]
+    let trees = Map.new<str, Vec<TreeNode>>()
+    let task = TreeNode { number: 5u64, home: "/Script/AIModule", class: "BTTask_RunBehavior", property: "choice", asset: "" }
+    trees.insert("/Game/Root", [task.clone(), TreeNode { number: 8u64, asset: "/Game/Direct", ..task.clone() }])
+    trees.insert("/Game/Back", [TreeNode { asset: "/Game/Root", ..task.clone() }])
+    trees.insert("/Game/Direct", [TreeNode { home: "/Game/Task", property: "", ..task.clone() }])
+    let out = TreeInputs {}
+    out.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(out.pairs == 3u64 && out.classes.len() == 2u64 && out.missing.is_empty())
+    assert(out.classes.contains("/Game/Task"))
+    let text = out.lines.to_str() catch { std.Malformed { .. } => "" }
+    assert(text.contains("/Game/Root\t5\t/Script/AIModule.BTTask_RunBehavior\t/Game/Back\n"))
+    assert(text.contains("/Game/Root\t8\t/Script/AIModule.BTTask_RunBehavior\t/Game/Direct\n"))
 }

@@ -373,7 +373,7 @@ class Places:
     """The named numbers a type is made of: where each lies, how wide it is and what kind of value it holds."""
 
     def __init__(self, layouts):
-        self.layouts, self.made = layouts, {}
+        self.layouts, self.made, self.faces = layouts, {}, {}
 
     def size(self, t):
         if t.endswith(("*", "&")):
@@ -395,7 +395,10 @@ class Places:
     def of(self, t):
         if t not in self.made:
             self.made[t] = None
-            self.made[t] = self.merge(list(self.parts(t, 0, "", 0)))
+            parts = list(self.parts(t, 0, "", 0))
+            # The other faces of a union say again what its first one holds.
+            self.faces[t] = [p._replace(kind=p.kind[5:]) for p in parts if p.kind.startswith("face:")]
+            self.made[t] = self.merge([p for p in parts if not p.kind.startswith("face:")])
         if self.made[t] is None:
             raise NotPlain("a type inside itself: " + t)
         return self.made[t]
@@ -420,7 +423,8 @@ class Places:
             each, count = array[1], 1
             for n in re.findall(r"\d+", array[2]):
                 count *= int(n)
-            if count > 64 or array[2].count("[") > 1:
+            # A frame writes a table of rows as one list.
+            if count > 64:
                 yield Leaf(at, 8 * self.size(each) * count, "clash", (path,), "")
                 return
             for i in range(count):
@@ -454,16 +458,22 @@ class Places:
                 return
             if depth > 12:
                 raise NotPlain("too deep: " + t)
+            taken = []
             for name, (off, n, bit, bits, decl) in fields.items():
                 where = f"{path}.{name}"
+                lo = 8 * off + bit
+                hi = lo + (bits or 8 * n)
+                again = any(lo < b and a < hi for a, b in taken)
+                taken.append((lo, hi))
                 if bits:
-                    yield Leaf(at + 8 * off + bit, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")
-                    continue
-                kind = decl.removesuffix(name).strip()
-                try:
-                    yield from self.parts(kind, at + 8 * off, where, depth + 1)
-                except NotPlain:
-                    yield Leaf(at + 8 * off, 8 * n, "clash", (where,), "")
+                    found = [Leaf(at + lo, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")]
+                else:
+                    try:
+                        found = list(self.parts(decl.removesuffix(name).strip(), at + lo, where, depth + 1))
+                    except NotPlain:
+                        found = [Leaf(at + lo, 8 * n, "clash", (where,), "")]
+                for x in found:
+                    yield x._replace(kind="face:" + x.kind) if again and not x.kind.startswith("face:") else x
 
 
 # ---- running the code --------------------------------------------------------------------------------------------------------
@@ -663,7 +673,7 @@ class Reader:
             return str(e)
 
     def ways(self, start, size):
-        blocks, todo = {}, [start]
+        blocks, todo, tables = {}, [start], {}
         code = self.a.read(start, size)
         while todo:
             at = todo.pop()
@@ -678,7 +688,9 @@ class Reader:
                     break
                 if name.startswith("j"):
                     if insn.operands[0].type != x86.X86_OP_IMM:
-                        raise NotPlain("a jump through a table")
+                        tables[here_at] = self.table(here, here_at, blocks)
+                        blocks[here_at] = (here, tuple(dict.fromkeys(tables[here_at][2])))
+                        break
                     to = insn.operands[0].imm
                     if not start <= to < start + size:
                         blocks[to] = ((), ())
@@ -705,14 +717,53 @@ class Reader:
             sets = [after[t] for t in blocks[b][1]]
             after[b] = {b} | (set.intersection(*sets) if sets else set())
         rank = {b: i for i, b in enumerate(order)}
-        return blocks, {b: max(after[b] - {b}, key=rank.get, default=None) for b in order}
+        return blocks, {b: max(after[b] - {b}, key=rank.get, default=None) for b in order}, tables
+
+    def table(self, here, at, blocks):
+        """A `switch`: the register that picks, the instructions that only look the place up, and where each number from 0 leads."""
+        lost = NotPlain("a jump through a table")
+        jump, looks, place, bytes_at = here[-1], set(), None, None
+        if jump.operands[0].type != x86.X86_OP_REG:
+            raise lost
+        want = FULL[jump.reg_name(jump.operands[0].reg)][0]
+        for insn in reversed(here[:-1]):
+            ops = insn.operands
+            if len(ops) != 2 or ops[0].type != x86.X86_OP_REG or FULL.get(insn.reg_name(ops[0].reg), ("",))[0] != want:
+                continue
+            if insn.mnemonic == "add" and place is None:
+                looks.add(insn.address)
+                continue
+            m = ops[1].mem if ops[1].type == x86.X86_OP_MEM else None
+            if insn.mnemonic == "mov" and m and m.index and m.scale == 4 and place is None:
+                place = m.disp
+            elif insn.mnemonic == "movzx" and m and m.index and m.scale == 1 and ops[1].size == 1 and place is not None:
+                bytes_at = m.disp
+            else:
+                break
+            looks.add(insn.address)
+            want = FULL[insn.reg_name(m.index)][0]
+            if bytes_at is not None:
+                break
+        before = [b for b, (code, after) in blocks.items() if len(after) == 2 and after[1] == at and code[-1].mnemonic == "ja"]
+        bound = next((i.operands[1].imm for i in reversed(blocks[before[0]][0]) if i.mnemonic == "cmp" and i.operands[1].type == x86.X86_OP_IMM), None) if len(before) == 1 else None
+        if place is None or bound is None or not 0 <= bound < 1024:
+            raise lost
+        many = range(bound + 1)
+        if bytes_at is not None:
+            many = self.a.read(BASE + bytes_at, bound + 1)
+        return want, looks, [BASE + self.a.u32(BASE + place + 4 * k) for k in many]
 
     def run(self, fn, at, s, stop):
         while at != stop:
             insns, after = fn[0][at]
             if not insns:
                 return self.call(at, s)
+            picks, looks, leads = fn[2].get(at, (None, (), ()))
+            picked = None
             for insn in insns:
+                if insn.address in looks:
+                    picked = picked or ext(self.reg(s, picks), 0, 32)
+                    continue
                 self.steps += 1
                 if self.steps > 6000:
                     raise NotPlain("too many ways through")
@@ -732,6 +783,22 @@ class Reader:
                 return s
             if insn.mnemonic == "int3":
                 return None
+            if picks:
+                meet, joined = fn[1][at], None
+                for to in reversed(after):
+                    way = self.run(fn, to, s.copy(), meet)
+                    if way is None:
+                        continue
+                    here = ZERO
+                    for k, lead in enumerate(leads):
+                        if lead == to:
+                            here = either(here, same(picked, const(k, 32)))
+                    joined = way if joined is None else self.join(here, way, joined)
+                s = joined
+                if meet is None or s is None:
+                    return s
+                at = meet
+                continue
             if len(after) == 1:
                 at = after[0]
                 continue

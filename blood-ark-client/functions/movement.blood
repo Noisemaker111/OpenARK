@@ -1,0 +1,115 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "movement".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics
+pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool {
+    (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
+}
+
+/// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
+pub fn FSavedMove_Character.get_compressed_flags(this: FSavedMove_Character) -> u8 {
+    ((if this.b_pressed_jump { 1u8 } else { 0u8 }) | ((if this.b_wants_to_crouch { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_wants_to_prone { 1u8 } else { 0u8 }) << 5u8))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::AdjustUpperHemisphereImpact
+pub fn UCharacterMovementComponent.adjust_upper_hemisphere_impact(this: UCharacterMovementComponent, arg0: FVector, arg1: FHitResult) -> FVector {
+    let v1 = (1.0f32 - (std.f32.from_bits(std.f32.to_bits(arg1.normal_z) & 0x7fffffffu32) * this.upper_impact_normal_scale))
+    FVector { x: arg0.x, y: arg0.y, z: (if (0.0f32 <= v1) { (if (1.0f32 <= v1) { (1.0f32 * arg0.z) } else { (v1 * arg0.z) }) } else { (0.0f32 * arg0.z) }) }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::BoostAirControl
+pub fn UCharacterMovementComponent.boost_air_control(this: UCharacterMovementComponent, arg0: f32, arg1: f32, arg2: FVector) -> f32 {
+    let v1 = (0.0f32 < this.air_control_boost_multiplier)
+    let v2 = ((this.air_control_boost_velocity_threshold * this.air_control_boost_velocity_threshold) <= ((this.velocity_x * this.velocity_x) + (this.velocity_y * this.velocity_y)))
+    let v3 = (this.air_control_boost_multiplier * arg1)
+    let v4 = (1.0f32 <= v3)
+    std.f32.from_bits(((if v1 { (if v2 { (std.f32.to_bits(arg1) & 0x7fffffu32) } else { (if v4 { 0u32 } else { (std.f32.to_bits(v3) & 0x7fffffu32) }) }) } else { (std.f32.to_bits(arg1) & 0x7fffffu32) }) | ((if v1 { (if v2 { ((std.f32.to_bits(arg1) >> 23u32).to_u8() & 0x7fu8) } else { (if v4 { 127u8 } else { ((std.f32.to_bits(v3) >> 23u32).to_u8() & 0x7fu8) }) }) } else { ((std.f32.to_bits(arg1) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { (if v2 { (std.f32.to_bits(arg1) >> 30u32).to_u8() } else { (if v4 { 0u8 } else { (std.f32.to_bits(v3) >> 30u32).to_u8() }) }) } else { (std.f32.to_bits(arg1) >> 30u32).to_u8() }).to_u32() << 30u32)))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ContextMoveReset
+pub fn UCharacterMovementComponent.context_move_reset(mut this: UCharacterMovementComponent) {
+    this.last_time_stamp = (-1.0f32)
+    this.last_move_at_time = (-1.0f64)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetJumpZVelocity
+pub fn UCharacterMovementComponent.get_jump_z_velocity(this: UCharacterMovementComponent) -> f32 {
+    this.jump_z_velocity
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxAcceleration
+pub fn UCharacterMovementComponent.get_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> f32 {
+    (if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
+pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> u64 {
+    (if (this.character_owner == 0u64) { this.character_owner } else { this_character_owner.based_movement_movement_base })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
+pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMovementComponent) -> f32 {
+    (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
+pub fn UCharacterMovementComponent.has_prediction_data_client(this: UCharacterMovementComponent) -> bool {
+    !((this.current_floor_hit_result_phys_material_object_index == 0i32) && (this.current_floor_hit_result_phys_material_object_serial_number == 0i32))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Server
+pub fn UCharacterMovementComponent.has_prediction_data_server(this: UCharacterMovementComponent) -> bool {
+    !((this.current_floor_hit_result_actor_object_index == 0i32) && (this.current_floor_hit_result_actor_object_serial_number == 0i32))
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::HasRootMotion
+pub fn UCharacterMovementComponent.has_root_motion(this: UCharacterMovementComponent) -> bool {
+    this.root_motion_params_b_has_root_motion
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsCrouching
+pub fn UCharacterMovementComponent.is_crouching(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> bool {
+    ((this.character_owner != 0u64) && this_character_owner.b_is_crouched)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsOnWalkableFloor
+pub fn UCharacterMovementComponent.is_on_walkable_floor(this: UCharacterMovementComponent) -> bool {
+    (this.current_floor_b_blocking_hit && this.current_floor_b_walkable_floor)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsProne
+pub fn UCharacterMovementComponent.is_prone(this: UCharacterMovementComponent, this_character_owner: ACharacter) -> bool {
+    ((this.character_owner != 0u64) && this_character_owner.b_is_prone)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsWithinEdgeTolerance
+pub fn UCharacterMovementComponent.is_within_edge_tolerance(this: UCharacterMovementComponent, arg0: FVector, arg1: FVector, arg2: f32) -> bool {
+    let v1 = (arg2 - 0.15f32)
+    let v2 = (arg1.x - arg0.x)
+    let v3 = (arg1.y - arg0.y)
+    let v4 = ((v2 * v2) + (v3 * v3))
+    (if (0.0001f32 < v1) { (v4 < (v1 * v1)) } else { (v4 < (0.0001f32 * 0.0001f32)) })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::Launch
+pub fn UCharacterMovementComponent.launch(mut this: UCharacterMovementComponent, arg0: FVector, arg1: bool) {
+    this.b_pending_launch_no_lower_velocity = arg1
+    this.pending_launch_velocity_x = arg0.x
+    this.pending_launch_velocity_y = arg0.y
+    this.pending_launch_velocity_z = arg0.z
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::VerifyClientTimeStamp
+pub fn UCharacterMovementComponent.verify_client_time_stamp(this: UCharacterMovementComponent, arg0: f32, mut arg1: FNetworkPredictionData_Server_Character) -> bool {
+    let was_current_client_time_stamp = arg1.current_client_time_stamp
+    let v1 = (arg0 - was_current_client_time_stamp)
+    let v2 = ((this.min_time_between_time_stamp_resets * 0.5f32) < std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32))
+    let v3 = (0.0f32 <= v1)
+    if v2 {
+        if !v3 {
+            arg1.current_client_time_stamp = 0.0f32
+        }
+    }
+    (if v2 { !v3 } else { !(arg0 <= was_current_client_time_stamp) })
+}

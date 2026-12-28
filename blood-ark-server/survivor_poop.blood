@@ -101,10 +101,16 @@ fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
             let row = srv.creature_scripts.bodies[at].row
             if asked[i].what == "Mutagen" { srv.apply_mutagen(row) }
             if asked[i].what == "EndCharge" { let _ = srv.stop_charge(row) }
+            if asked[i].what == "ToggleCharge" { srv.toggle_charging(row) }
             if asked[i].what == "StopAttack" { srv.break_off_attack(row) }
             let player: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break .Some(pi) } } else { .None }
             if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } else if asked[i].what == "Wield" && asked[i].item is .Some(item) { srv.wield_item(pi, row, item) } }
             let rider = srv.gameplay.rider_actor_idx[row]
+            if asked[i].what == "Attack" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) {
+                if asked[i].amount == 0i32 { srv.mounted_attack(pi, rider.to_u64(), MOUNT_ATTACK_PRIMARY) }
+                else if asked[i].amount == 1i32 { srv.mounted_attack(pi, rider.to_u64(), MOUNT_ATTACK_SECONDARY) }
+                else { srv.not_1to1("ridden-attack", "a script asked for attack ${asked[i].amount} of a ridden creature; only the first two are carried out") }
+            }
             if asked[i].what == "InterruptLanding" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.interrupt_landing(pi, row) }
             if asked[i].what == "ToggleFlight" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.toggle_flight(pi, rider.to_u64()) }
         }

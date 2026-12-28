@@ -14,6 +14,8 @@ The evening counts a step only when a headless client sends the real protocol th
 
 Run `bash tools/playable.sh` from a checkout. The [published score](https://github.com/Noisemaker111/OpenARK/blob/playable/score.json) comes from `bash tools/playable.sh --publish` on clean main. Only step names, statuses, counts and the source revision go there.
 
+Start the publisher at the current tip of main and leave the checkout clean through both sessions. If other work merges meanwhile, the result names the exact revision that was tested. That revision must still be on main and must be at least as recent as the last published result.
+
 [The ordered list](../../playable/evening.py) names the observations needed for each action. Two fresh sessions must agree with stock. When either run stops, later steps cannot pass. The first step that has no live comparison is unasked. A step whose driver returns only some of the requested observations cannot pass. A result for spawning must cover all twelve regions. The driver must get its expected cases from ARK and its observed results from the headless client in the same session. Unit tests of the tally never feed the published result.
 
 ## Joining

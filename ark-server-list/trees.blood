@@ -5,6 +5,8 @@ namespace ark_server_list
 /// One node of a cooked tree.
 @derive(Eq, Show)
 pub struct TreeNode {
+    /// One-based export index, local to the package.
+    pub number: u64
     pub class: str
     /// Where its class comes from: `/Script/AIModule`, or a Blueprint's `/Game` package.
     pub home: str
@@ -60,7 +62,7 @@ fn read_tree(pkg: blood_ark_core.UassetPackage, data: [u8]) -> Vec<TreeNode> {
         let i = todo.pop() catch { NotFound => break }
         if i >= pkg.exports.len() || !seen.insert(i) { continue }
         let index = pkg.exports[i].class_index
-        let node = TreeNode { class: pkg.class_of(pkg.exports[i]), home: if index < 0i32 { outer_package(pkg, index) } else { "" }, property: "", asset: "" }
+        let node = TreeNode { number: i + 1u64, class: pkg.class_of(pkg.exports[i]), home: if index < 0i32 { outer_package(pkg, index) } else { "" }, property: "", asset: "" }
         let values = node_values(pkg, data, i)
         for k in 0..values.len() {
             let name = pkg.name(values[k].name)
@@ -103,7 +105,7 @@ fn class_line(classes: Vec<ClassFacts>, by_name: Map<str, u64>, by_package: Map<
 fn inherited(classes: Vec<ClassFacts>, line: Vec<u64>, name: str) -> str {
     for i in 0..line.len() {
         let objects = classes[line[i]].objects
-        for k in 0..objects.len() { if objects[k].0 == name { return objects[k].1.clone() } }
+        for k in 0..objects.len() { if objects[k].0 == name || lower_text(objects[k].0) == lower_text(name) { return objects[k].1.clone() } }
     }
     ""
 }
@@ -122,20 +124,9 @@ pub fn node_classes(classes: Vec<ClassFacts>, trees: Map<str, Vec<TreeNode>>, cr
     for c in 0..creatures.len() {
         let body = class_line(classes, by_name, by_package, creatures[c])
         let controller = class_line(classes, by_name, by_package, inherited(classes, body, "AIControllerClass"))
-        let todo: Vec<str> = [inherited(classes, controller, "BehaviourTree")]
-        let seen: Set<str> = Set.new()
-        let used: Set<str> = Set.new()
-        while !todo.is_empty() {
-            let package = todo.pop() catch { NotFound => break }
-            if !seen.insert(package.clone()) { continue }
-            let .Some(tree) = trees.get_view(package) else { continue }
-            for n in 0..tree.len() {
-                let node = tree[n]
-                let _ = used.insert(if node.home.starts_with("/Game/") { node.home.clone() } else { "${node.home}.${node.class}" })
-                if !node.asset.is_empty() { todo.push(node.asset.clone()) }
-                if !node.property.is_empty() { todo.push(inherited(classes, controller, node.property)) }
-            }
-        }
+        let uses = TreeInputs {}
+        uses.walk("", controller, classes, trees)
+        let used = uses.classes
         if !used.is_empty() { with_tree += 1u64 }
         let items = used.items_view()
         for i in 0..items.len() { count.insert(items[i].clone(), (count.lookup(items[i]) ?? 0u64) + 1u64) }
@@ -178,8 +169,7 @@ pub fn Kept.mark_nodes(k: Kept, ours: OurCode, exact: Set<str>, mut marks: Vec<S
             marks[i] = if !ours.nodes.contains("Blueprint") { .Missing } else if behaviours.lookup(key) is .Some(b) { marks[b] } else { .Missing }
             continue
         }
-        let dot = key.find(".") catch { NotFound => 0u64 }
-        marks[i] = match ours.nodes.get_view(key[std.num.min(dot + 1u64, key.len())..key.len()]) {
+        marks[i] = match ours.nodes.get_view(k.entries[i].node_name()) {
             .Some(functions) => {
                 let all = !functions.is_empty() && for f in 0..functions.len() { if !exact.contains(functions[f]) { break false } } else { true }
                 if all { .Exact } else { .Present }
@@ -187,4 +177,9 @@ pub fn Kept.mark_nodes(k: Kept, ours: OurCode, exact: Set<str>, mut marks: Vec<S
             .None => .Missing
         }
     }
+}
+
+fn KeptEntry.node_name(e: KeptEntry) -> str {
+    let dot = e.key.find(".") catch { NotFound => return e.key.clone() }
+    e.key[dot + 1u64..e.key.len()].clone()
 }

@@ -51,16 +51,20 @@ priv fn ArkServer.bag_place(srv: ArkServer, at: InventoryRef) -> (Vec3, f32) {
 
 /// Whether survivor `ai` may look into the inventory at `at`: it can be opened at all, by them, and they stand near it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) bAllowRemoteInventory, bCanInventoryItems, bCanEquipItems, bPreventInventoryAccess, bForcePreventInventoryAccess, bPreventOpeningInventory, MaxInventoryAccessDistance, ControlledInventoryAccessDistanceOffset
-fn ArkServer.may_look_into(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
+fn ArkServer.may_look_into(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } { srv.may_look_from(ai, at, 0.0f32) }
+
+/// The same for one who may stand `more` farther off than its class says.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650)
+priv fn ArkServer.may_look_from(mut srv: ArkServer, ai: u64, at: InventoryRef, more: f32) -> bool needs { std.sys.Fs } {
     if at == own_bag(ai) { return true }
     let s = srv.bag_settings(at)
     if srv.inventory_access(ai, srv.inventory_guid(at)) != .Some(true) { return false }
     if ai >= srv.actors.len() || ai >= srv.inventories.len() { return false }
-    let farther = 0.0f32
+    let farther = more
     if at is .Actor { i } && srv.actors.kind[i] != KIND_PLAYER {
         let creature = srv.settings_of(srv.character_package(i))
         if creature.on("bPreventInventoryAccess") || creature.on("bForcePreventInventoryAccess") { return false }
-        if srv.gameplay.targeting_team[i] == srv.gameplay.targeting_team[ai] { farther = srv.settings_of(SURVIVOR_PACKAGE).number("ControlledInventoryAccessDistanceOffset") }
+        if srv.gameplay.targeting_team[i] == srv.gameplay.targeting_team[ai] { farther += srv.settings_of(SURVIVOR_PACKAGE).number("ControlledInventoryAccessDistanceOffset") }
     }
     let weapon = srv.held_package(ai)
     if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return false }
@@ -74,19 +78,37 @@ fn ArkServer.may_look_into(mut srv: ArkServer, ai: u64, at: InventoryRef) -> boo
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) 55
 priv const LOOKED_INTO_OVER: f32 = 55.0f32
 
-/// Whether the ground or a wall of the map stands between survivor `ai` and the inventory at `at` of somebody else.
+/// How much farther off one may stand who asks what is in it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) RemoteInventoryAllowViewing 600
+priv const ASKED_FROM: f32 = 600.0f32
+
+/// Whether survivor `ai` is told what is in the inventory at `at`: whatever their own team has, and of others only what they
+/// may look into from near enough and see.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070)
+fn ArkServer.is_told_of(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
+    if at == own_bag(ai) || srv.is_of_their_team(ai, at) { return true }
+    srv.may_look_from(ai, at, ASKED_FROM) && !srv.hidden_by_the_world(ai, at)
+}
+
+/// @derived ShooterGameServer.pdb AActor::TargetingTeam
+priv fn ArkServer.is_of_their_team(srv: ArkServer, ai: u64, at: InventoryRef) -> bool {
+    if ai >= srv.gameplay.is_dead.len() { return false }
+    let team = srv.gameplay.targeting_team[ai]
+    match at {
+        .Actor { i } => i < srv.gameplay.is_dead.len() && srv.gameplay.targeting_team[i] == team
+        .Structure { i } => is_structure_friendly(srv.structures.structures[i], team, if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 })
+        _ => false
+    }
+}
+
+/// Whether the ground, a wall of the map or one somebody built stands between survivor `ai` and the inventory at `at` of somebody else.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070), AShooterPlayerController::ServerTransferAllFromRemoteInventory_Implementation (0x00e59000) LineTraceSingle ECC_GameTraceChannel11
 fn ArkServer.hidden_by_the_world(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
     if at == own_bag(ai) || ai >= srv.gameplay.is_dead.len() { return false }
-    let team = match at {
-        .Actor { i } => if i < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[i] } else { 0i32 }
-        .Structure { i } => srv.structures.structures[i].owner_tribe_id
-        _ => 0i32
-    }
-    if team == srv.gameplay.targeting_team[ai] { return false }
+    if srv.is_of_their_team(ai, at) { return false }
     let (place, _) = srv.bag_place(at)
     let from = srv.eye_of(ai)
-    let wall = srv.collision.raycast(from, Vec3.new(place.x, place.y, place.z + LOOKED_INTO_OVER).sub(from), 1.0f32).is_some()
+    let wall = srv.shelter_blocked(from, Vec3.new(place.x, place.y, place.z + LOOKED_INTO_OVER).sub(from), 0.0f32, false)
     !shows_past(srv.bag_settings(at), wall)
 }
 

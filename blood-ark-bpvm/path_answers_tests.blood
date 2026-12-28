@@ -1,0 +1,20 @@
+/// The marks ARK itself lays along the path every spline starts as.
+namespace blood_ark_bpvm
+
+test "a new path is a hundred long and marked where ARK marks it" {
+    let on = Vec3.new(100.0f32, 0.0f32, 0.0f32)
+    let points: Vec<PathPoint> = [
+        PathPoint { key: 0.0f32, at: Vec3.zero(), comes: Vec3.zero(), leaves: Vec3.zero(), bend: 1u8 },
+        PathPoint { key: 1.0f32, at: on, comes: Vec3.zero(), leaves: Vec3.zero(), bend: 1u8 },
+    ]
+    bend_points(mut points, false)
+    assert points[0].leaves == on
+    let marks = marks_along(points, 10i32)
+    assert marks.len() == 11u64
+    // As read from ARK's own component: 0x41f00001, 0x42700001 and 0x42c80000.
+    assert marks[3].far.to_bits() == 0x41f00001u32
+    assert marks[6].far.to_bits() == 0x42700001u32
+    assert marks[10].far == 100.0f32
+    assert place_at(points, key_at(marks, 100.0f32)) == on
+    assert nearest_key(points, Vec3.new(500.0f32, 0.0f32, 0.0f32)) == 1.0f32
+}

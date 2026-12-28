@@ -1683,6 +1683,11 @@ pub fn process_character_channel_bunch(
                 }
             }
         } else {
+            // A status update has a different field table from an inventory or movement RPC.
+            if !from_client && !hdr.is_actor && cache.get_cloned(hdr.target_guid) is .Some(entry) && entry.path_name == "PlayerCharacterStatus" {
+                read_rpc_block(build_status_component_net_cache(), mut pr, payload_bytes.view_of(), pm, hdr.target_guid, mut blocks, mut skipped)
+                continue
+            }
             let nc = if hdr.is_actor {
                 char_net_cache
             } else if inv_comp_guid.is_valid() && hdr.target_guid == inv_comp_guid {

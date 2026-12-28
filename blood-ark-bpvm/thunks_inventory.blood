@@ -275,6 +275,16 @@ pub fn call_inventory_thunk(
                     }
                 }
             }
+            // @derived ShooterGame.pdb UPrimalInventoryComponent::HasItemsEquipped
+            let has_any = match target {
+                .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
+                    .Some(inv) => for j in 0..inv.equipped.len() {
+                        if classes.any({ c => eq_ignore_ascii_case(inv.equipped[j].class_name, c) || host.class_is_child_of(inv.equipped[j].class_name, c) }) { break true }
+                    } else { false }
+                    .None => false
+                }
+                .None => false
+            }
             let has_all = !classes.is_empty() && match target {
                 .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
                     .Some(inv) => {
@@ -293,7 +303,8 @@ pub fn call_inventory_thunk(
                 }
                 .None => false
             }
-            .Some(.Bool(has_all))
+            // Asked for all of none, it has them; asked for one of them, it does.
+            .Some(.Bool(if args.len() > 3u64 && args[3].as_bool() { classes.is_empty() || has_all } else { has_any }))
         }
         "finditemoftemplate" | "bpgetitemoftemplate" => {
             let cls = class_arg_name(arg_at(args, 0))

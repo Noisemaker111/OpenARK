@@ -1269,7 +1269,7 @@ pub fn call_primal_thunk(
         "getaimoffsets" => .Some(match target { .Some(id) => host.aims(id, mut args), .None => .Rotator(Rotator.zero()) })
         "linkedplayeridstring" => {
             let s = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => "" }
+                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => if host.is_a(id, "ShooterCharacter") { "${host.held_time(id, "LinkedPlayerDataID").to_i64()}" } else { "" } }
                 .None => ""
             }
             .Some(.Str(move s))

@@ -122,8 +122,7 @@ fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: 
             let now = had - use
             let out = now
             if had < use {
-                let can = call_weapon_native(mut host, .Some(gun), "canreload", mut args)
-                let may = match can { .Some(.Some(v)) => v.as_bool(), _ => false }
+                let may = (host.try_native(gun, "CanReload", []) ?? .Bool(false)).as_bool()
                 if may {
                     let _ = call_weapon_native(mut host, .Some(gun), "reloadweapon", mut args)
                     now = host.held(gun, "CurrentAmmoInClip").as_i32() + had - use

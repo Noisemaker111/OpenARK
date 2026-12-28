@@ -474,6 +474,8 @@ pub struct ArkNativeHost {
     pub watched: Watched
     /// A world whose lists nobody is in, whatever objects there are (script_answers.blood).
     lists_nobody: bool
+    /// The second it is on the wall's clock, in UTC. A made-up world's stands at the start of 2026.
+    pub utc_secs: u32
     pub xp_multiplier: f32
 
     // Object linkage & metadata
@@ -605,6 +607,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
         lists_nobody: false,
+        utc_secs: 1767225600u32,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -673,6 +676,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         dice: Vec.new<u32>(),
         watched: Watched.new(false),
         lists_nobody: false,
+        utc_secs: 1767225600u32,
         xp_multiplier: 1.0f32,
         owners: Map.new(),
         controllers: Map.new(),
@@ -1633,6 +1637,8 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || is_plain_native(lower)
         || has_engine_answer(lower)
         || has_thing_answer(lower)
+        || has_player_answer(lower)
+        || has_gear_answer(lower)
         || has_movement_answer(lower)
         || has_gadget_answer(lower)
         || has_math_ext_thunk(lower)
@@ -1680,6 +1686,9 @@ fn ArkNativeHost.call_native_in(
             return (rv, family)
         }
         fail .FunctionNotFound { target, name: func_name.clone() }
+    }
+    if has_gear_answer(lower) {
+        if call_gear_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
     }
     if has_player_answer(lower) {
         if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
