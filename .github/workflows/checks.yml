@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           files=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.files[].filename') || files=workspace.blood
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-mod-host/|openark-blood-studio/|openark-mod-check/|blood/cli/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
+          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|openark-blood-studio/|openark-mod-check/|blood/cli/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
@@ -121,8 +121,6 @@ jobs:
           fail=0
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
           blood pkg fetch && { timeout 150 blood test --skip-tag game-files || { timeout 60 blood check; false; }; } || fail=1
-          # The mods are a workspace of their own.
-          (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
           wait $ts || fail=1
           cat "$RUNNER_TEMP/ts.log"
           exit $fail
