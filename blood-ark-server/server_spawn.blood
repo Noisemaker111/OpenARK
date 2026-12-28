@@ -218,7 +218,7 @@ fn ArkServer.spawn_initial_channels(
     // 6. ShooterCharacter (ch 7)
     if !srv.has_no_body(actor_idx) {
         if returning { srv.wake_survivor(actor_idx) }
-        srv.spawn_own_pawn(pi, actor_idx, ps_char_name)
+        srv.spawn_own_pawn(pi, actor_idx, ps_char_name, false)
         srv.name_possessed_pawn(pi)
         if returning { srv.reopen_held_weapon(pi, actor_idx) }
     }
@@ -257,7 +257,7 @@ fn ArkServer.name_possessed_pawn(mut srv: ArkServer, pi: u64) {
 
 /// Spawns peer `pi`'s own survivor pawn on its pawn channel.
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0)
-fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_name: str) {
+fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_name: str, first: bool) {
     let cid = srv.peers[pi].handshake.client_id
     let pc_guid = srv.peers[pi].pc_guid
     let ps_guid = srv.peers[pi].ps_guid
@@ -281,9 +281,11 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlayerState", .Object { v: ps_guid })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsSleeping", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsDead", .Bool { v: false })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: true })
+    let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: !first })
     let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let sid = srv.peers[pi].handshake.steam_id
+    // @derived ShooterGameServer.pdb AShooterPlayerController::MulticastCharacterVivoxUsername
+    if first { let _ = srv.layout_char.set_by_name(mut char_vals, "VivoxUsername", .Str { v: "$sid" }) }
     // @derived ShooterGameServer.pdb AShooterCharacter::PossessedBy (PlatformProfileName = PlayerState->PlayerName)
     let platform_name = if !srv.peers[pi].handshake.player_name.is_empty() {
         srv.peers[pi].handshake.player_name.clone()
