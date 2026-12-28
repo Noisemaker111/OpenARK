@@ -891,13 +891,16 @@ struct Told<'a> {
     uncounted: bool,
     /// The machine's own timing: a replay's clock never comes late, so ours only has to stay where stock's is.
     timed: bool,
+    /// The floor of a creature that stock itself sends off one and back again: which one it is on at the end is when the
+    /// recording stopped.
+    paces: bool,
 }
 
 impl<'a> Told<'a> {
     fn of(stock: Vec<&'a Vec<WireValue>>, ends: Vec<&'a WireValue>, uncounted: bool) -> Self {
         let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
         let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter()).chain(ends.iter().copied())) };
-        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, stock, ends };
+        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, paces: false, stock, ends };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -910,6 +913,11 @@ impl<'a> Told<'a> {
         told.own = (0..told.stock.len()).map(own).collect();
         told.allowed = told.own.iter().copied().max().unwrap_or(0);
         told
+    }
+
+    /// Whether one of stock's recordings leaves a value and comes back to it.
+    fn comes_back(&self) -> bool {
+        self.stock.iter().any(|s| s.iter().enumerate().any(|(k, v)| s[..k].iter().rposition(|w| same(v, w)).is_some_and(|i| s[i..k].iter().any(|w| !same(v, w)))))
     }
 
     /// Two takes of a scene do not show the most stock ever says, no more than they show how far a decimal goes: a build may say as
@@ -953,7 +961,9 @@ impl<'a> Told<'a> {
             // Each of stock's is as right as the first: two that are only just the same leave ours the room between them.
             if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !stock.iter().filter_map(|s| of(s)).any(|v| same(got, v))
                 // Where a recording ends is no mistake if a stock one ends there too.
-                && !(when == "ends" && self.ends.iter().any(|v| same(ended, v))) {
+                && !(when == "ends" && self.ends.iter().any(|v| same(ended, v)))
+                // Nor on another floor that stock stands a pacing creature on. In the air is no floor.
+                && !(when == "ends" && self.paces && !matches!(got, WireValue::Str(s) if s == "none") && stock.iter().any(|s| s.iter().any(|v| same(got, v)))) {
                 return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
             }
         }
@@ -1032,6 +1042,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                 stock.vary(&world.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(run, _)| scene(&run.name)).collect::<Vec<_>>());
             }
             stock.timed = prop == "ServerFramerate";
+            stock.paces = is_creature(class) && id != UNNAMED && prop == "ReplicatedBasedMovement.MovementBase" && stock.comes_back();
             // A thing's parts are called `<its class>/<part>`.
             let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
             let bad = takes.iter().zip(excused).filter(|((_, (s, _)), _)| get(s, key, id).is_some()).filter_map(|((run, (_, o)), excused)| {
@@ -1458,4 +1469,22 @@ fn quiet(sessions: &[&Session], views: &[Pair], extra: Vec<String>, sheet: &mut 
     };
     sheet.not("makes no call stock never makes".into(), &all, calls(false).difference(&calls(true)).cloned().collect());
     sheet.not("makes no answer to what stock leaves unanswered".into(), &all, extra);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pacing_creature_may_end_on_any_floor_stock_stands_it_on() {
+        let said = |floors: &[&str]| floors.iter().map(|f| WireValue::Str(f.to_string())).collect::<Vec<_>>();
+        let (one, two) = (said(&["a", "b", "a"]), said(&["a", "none", "a", "c", "a"]));
+        let mut stock = Told::of(vec![&one, &two], vec![&one[2], &two[4]], false);
+        stock.paces = stock.comes_back();
+        let ends = |floors: &[&str]| { let ours = said(floors); stock.wrong(&ours, ours.last().unwrap()) };
+        assert_eq!(ends(&["a", "b"]), None);
+        assert!(ends(&["a", "none"]).is_some(), "left in the air");
+        assert!(ends(&["a", "d"]).is_some(), "a floor stock never names");
+        assert!(ends(&["b", "a"]).is_some(), "the start is still held");
+    }
 }
