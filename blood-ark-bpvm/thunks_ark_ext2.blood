@@ -539,30 +539,17 @@ priv fn call_ark_ext2_game_ai_ui(
         }
         "finishabort" | "pausebraincomponent" | "resumebraincomponent"
         | "montage_jumptosection" | "stopanimmontage" | "montage_setplayrate" => .None
-        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesCount (0x5cb240)
-        "getaggroentriescount" => {
-            let cnt = match target {
-                .Some(id) => match host.ai_controllers.get_view(id.id) {
-                    .Some(ai) => if ai.target is .Some(_) { 1i32 } else { 0i32 }
-                    .None => 0i32
-                }
-                .None => 0i32
-            }
-            .Some(.Int(cnt))
-        }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesAttackerAtIndex (0x5cb260)
         "getaggroentriesattackeratindex" => {
-            let idx = arg_at(args, 0).as_i32()
-            let att: Option<ObjectId> = if idx == 0i32 {
-                match target {
-                    .Some(id) => match host.ai_controllers.get_view(id.id) {
-                        .Some(ai) => ai.target
-                        .None => .None
-                    }
+            let k = arg_at(args, 0).as_i32()
+            let who: Option<ObjectId> = match target {
+                .Some(id) => match host.ai_controllers.get_view(id.id) {
+                    .Some(ai) => if k >= 0i32 && k.to_u64() < ai.aggro.len() { .Some(ObjectId { id: ai.aggro[k.to_u64()].0 }) } else { .None }
                     .None => .None
                 }
-            } else { .None }
-            .Some(.Object(att))
+                .None => .None
+            }
+            .Some(.Object(who))
         }
         "getanimassetplayertimefromendfraction" => .Some(.Float(0.0f32))
 
