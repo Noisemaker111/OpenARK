@@ -421,6 +421,8 @@ class Function:
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         if base in self.m.lists:
             holder, held = self.m.lists[base]
+            if holder not in self.m.kinds:
+                raise NotPlain("a row handed over by where it begins")
             field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]",), base)
             self.touched[holder][field] = True
             whose = self.base_name(holder)

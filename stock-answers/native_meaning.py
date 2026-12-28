@@ -10,6 +10,7 @@ import re
 import struct
 import sys
 from collections import namedtuple
+from dataclasses import replace
 from functools import cached_property
 from types import SimpleNamespace
 
@@ -32,6 +33,37 @@ NUMBERS = {"char": "i8", "signed char": "i8", "unsigned char": "u8", "short": "i
 # Where on the stack, far below all of it, stands whether an event was run.
 RAN = -(1 << 40)
 Leaf = namedtuple("Leaf", "at width kind paths to")
+
+
+WIDE_SPEC = re.compile(r"%[-+ #0]*(\*|\d*)(?:\.(\*|\d*))?(I64|ll|I32|[hlw])?([dicuxXsofgGeE])")
+
+
+def wide_arguments(text):
+    """Each '*' consumes one int. A float or small integer has already been promoted."""
+    pos = 0
+    while (at := text.find("%", pos)) != -1:
+        if text.startswith("%%", at):
+            pos = at + 2
+            continue
+        match = WIDE_SPEC.match(text, at)
+        if not match:
+            raise Unanswered("unrecognized wide format")
+        width, precision, length, kind = match.groups()
+        pos = match.end()
+        for size in (width, precision):
+            if size == "*":
+                yield "int"
+        if kind == "s" and length in (None, "l", "h", "w"):
+            yield "char *" if length == "h" else "wchar_t *"
+        elif kind in "fgeEG" and length in (None, "l"):
+            yield "double"
+        elif kind == "c" and length in (None, "l", "h", "w"):
+            yield "int"
+        elif kind in "diuxXo" and length != "w":
+            unsigned = kind in "uxXo" and length != "h"
+            yield ("unsigned " if unsigned else "") + ("__int64" if length in ("I64", "ll") else "int")
+        else:
+            raise Unanswered("unrecognized wide format")
 
 
 class NotPlain(Exception):
@@ -1160,7 +1192,7 @@ class Reader:
                 if not (found := slot and self.p.virtual_target(*slot, rva)):
                     raise
                 name, symbol = found
-            sig = self.p.prototype(rva, name, symbol)
+            sig = self.call_signature(rva, name, symbol, s)
         except NotPlain:
             # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
             ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
@@ -1558,6 +1590,43 @@ class Reader:
             return common
         raise NotPlain("a body of several names: " + self.p.names[r][0])
 
+    def call_signature(self, rva, name, symbol, s):
+        """Resolve a wide printf's actual slots at the call site. A variadic entry on its own has no such evidence."""
+        try:
+            return self.p.prototype(rva, name, symbol)
+        except Unanswered as error:
+            if str(error) != "variadic procedure" or name.rsplit("::", 1)[-1] not in (
+                    "Printf__VA", "Sprintf__VA", "Snprintf__VA", "Logf__VA", "EnsureNotFalseFormatted"):
+                raise
+            text = self.p.signatures.get(symbol, "")
+            if not text.endswith(", ...)"):
+                raise
+            sig = signature(text.removesuffix(", ...)") + ")")
+            if not sig.params or sig.params[-1] != "wchar_t *":
+                raise
+            slot = int(sig.member) + int(self.stored(sig)) + len(sig.params) - 1
+            fmt = self.argument(s, slot, "wchar_t *")
+            if fmt.op != "const":
+                raise Unanswered("a format supplied at runtime") from None
+            at = fmt.a[0]
+            end = next((hi for lo, hi in self.sections if lo <= at < hi), None)
+            if end is None or at % 2:
+                raise Unanswered("a format outside constant storage") from None
+            raw = bytearray()
+            while at + 2 <= end:
+                unit = self.a.read(at, 2)
+                if unit == bytes(2):
+                    types = tuple(wide_arguments(raw.decode("utf-16-le", "surrogatepass")))
+                    return replace(sig, params=sig.params + types)
+                raw += unit
+                at += 2
+            raise Unanswered("unterminated wide format") from None
+
+    def argument(self, s, slot, t):
+        if slot < 4:
+            return s.regs[f"xmm{slot}"] if t in ("float", "double") else s.regs[("rcx", "rdx", "r8", "r9")[slot]]
+        return self.load(s, "stack", s.regs["rsp"].a[1] + 8 + 8 * slot, 8)
+
     def handed(self, sig, s, seen=4):
         """The arguments of a call as `(type, value)`."""
         kinds = ["this *"] if sig.member else []
@@ -1569,10 +1638,7 @@ class Reader:
             if seen <= i < 4:
                 out.append((t, node("unseen", 64)))
                 continue
-            if i < 4:
-                v = s.regs[f"xmm{i}"] if t in ("float", "double") else s.regs[("rcx", "rdx", "r8", "r9")[i]]
-            else:
-                v = self.load(s, "stack", s.regs["rsp"].a[1] + 8 + 8 * i, 8)
+            v = self.argument(s, i, t)
             n = self.places.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8

@@ -3350,6 +3350,45 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.TangentZ.Vector.Packed"], "${(this.tangent_z_vector_x.to_u32() | (this.tangent_z_vector_y.to_u32() << 8u32) | (this.tangent_z_vector_z.to_u32() << 16u32) | (this.tangent_z_vector_w.to_u32() << 24u32))}")
             f.give("-")
         }
+        "FStreamingManagerCollection::IsTextureStreamingEnabled" => {
+            let this = FStreamingManagerCollection { texture_streaming_manager: f.thing(["this.TextureStreamingManager"]) }
+            let given = FStreamingManagerCollection.is_texture_streaming_enabled(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveAttached" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_attached(this, arg0, arg1, arg0_at, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveDetached" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_detached(this, arg0, arg0_at, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveUpdated" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_updated(this, arg0, arg0_at, mut f.heard)
+            f.give("-")
+        }
         "FStreamingTexture::CalcPriority" => {
             let this = FStreamingTexture { resident_mips: f.number(["this.ResidentMips"]).to_i32(), wanted_mips: f.number(["this.WantedMips"]).to_i32(), lod_group: f.number(["this.LODGroup"]).to_u32(), last_render_time: f.f64(["this.LastRenderTime"]), b_force_fully_load: f.bool(["this.bForceFullyLoad"]), b_uses_dynamic_heuristics: f.bool(["this.bUsesDynamicHeuristics"]) }
             let given = FStreamingTexture.calc_priority(this)
@@ -3754,6 +3793,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], f.heard.f32(arg2))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)
@@ -3783,13 +3829,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.ScalingFactor"], f.heard.f32(this.scaling_factor))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "ULevelStreaming::GetLODPackageNameToLoad" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.LODPackageNamesToLoad") {

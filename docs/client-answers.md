@@ -39,6 +39,12 @@ it cannot read whole is left out, never guessed. A check that ends ARK when it f
 A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
 addresses is still read as a choice. A function with no returning path is left out.
 
+For wide formatting calls with a variable number of arguments, the reader uses the caller's argument slots and
+a literal format in read-only memory. It accounts for the receiver, hidden return pointer, widths and precisions
+passed as arguments, and C integer and floating-point promotions. A dynamic format, unsupported conversion or
+missing terminator leaves the call open. Resolving a signature still requires reading the called code and its
+runtime library calls before the reader can emit Blood.
+
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
 
@@ -202,6 +208,24 @@ image twice, filling startup allocations first with zero and then with 0xa5. It 
 only if both complete files agree, including calls, writes, branch coverage and failure reasons.
 The rate printed for each pass excludes the other pass. No application window or renderer is created.
 
+Use `--null-rhi` to ask drawing commands with ARK's built-in headless graphics module.
+
+```
+bash tools/native-answers.sh client /var/tmp/graphics.tsv --null-rhi --family drawing
+```
+
+The client initializes the two immediate command lists. Its own module factory creates NullDrv.
+During InitNullRHI the loader supplies that module by name, with an empty list of render resources.
+The module lookup is restored before asking any question. The driver supplies the device context
+shown as `@graphics;`. An answer checks the command, its changed fields and the calls it makes.
+It makes no claim about pixels or what a physical graphics card would do.
+
+For a command passed by base pointer, the template argument and the PDB base offsets must agree
+on the concrete payload. Numeric fields include indices as well as floating-point values.
+A secondary virtual table identifies its base interface by the decorated table symbol. If the
+linker kept a different overload at the same address, the trace can use the interface declaration
+when the live table, destination, method name and unique slot agree.
+
 The client and server also share a standalone world with one persistent level and the server asker's clock.
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
@@ -214,7 +238,7 @@ standalone case with no streaming levels, network driver, active save load or pa
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
-the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+the fields on each object separately. The world alone supplies no renderer, graphics card or operating-system replies.
 
 The offline world has only the game thread. There is no separate rendering or RHI thread.
 ARK's own thread tests decide how a caller proceeds. When every attempted input stops at the same

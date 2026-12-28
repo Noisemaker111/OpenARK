@@ -43,6 +43,20 @@ pub struct ABiomeZoneVolume {
     pub egg_interval_unstasis_chance_to_spawn_override: f32 = 0.0
     pub override_egg_limits_dino_classes: Vec<TSubclassOf_APrimalDinoCharacter> = []
     pub override_egg_limits_dino_classes_count: i32 = 0
+    pub max_multiplier: f32 = 0.0
+    pub absolute_wind_override: f32 = 0.0
+    pub pre_offset_wind_multiplier: f32 = 0.0
+    pub pre_offset_wind_exponent: f32 = 0.0
+    pub pre_offset_wind_addition: f32 = 0.0
+    pub above_wind_offset_threshold: f32 = 0.0
+    pub above_wind_offset_multiplier: f32 = 0.0
+    pub above_wind_offset_exponent: f32 = 0.0
+    pub below_wind_offset_threshold: f32 = 0.0
+    pub below_wind_offset_multiplier: f32 = 0.0
+    pub below_wind_offset_exponent: f32 = 0.0
+    pub final_wind_multiplier: f32 = 0.0
+    pub final_wind_exponent: f32 = 0.0
+    pub final_wind_addition: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb ACharacter
@@ -9094,6 +9108,13 @@ pub struct FStaticTerrainLayerWeightParameter {
     pub expression_guid_c: u32 = 0
     pub expression_guid_d: u32 = 0
     pub weightmap_index: i32 = 0
+}
+
+/// @derived ShooterGame.pdb FStreamingManagerCollection
+pub struct FStreamingManagerCollection {
+    pub streaming_managers: Vec<u64> = []
+    pub streaming_managers_count: i32 = 0
+    pub texture_streaming_manager: u64 = 0
 }
 
 /// @derived ShooterGame.pdb FStreamingTexture

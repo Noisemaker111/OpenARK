@@ -78,6 +78,29 @@ pub fn ABiomeZoneVolume.egg_override_chance_to_spawn(this: ABiomeZoneVolume, arg
     (if (way2 == 1u8) { arg0_at.egg_chance_to_spawn_unstasis } else { this.egg_chance_to_spawn_override })
 }
 
+/// @derived ShooterGame.exe ABiomeZoneVolume::GetBiomeWind
+pub fn ABiomeZoneVolume.get_biome_wind(this: ABiomeZoneVolume, arg0: f32, mut heard: Heard) -> f32 {
+    let v1 = ((-1000000.0f32) == this.absolute_wind_override) || std.f32.is_nan(this.absolute_wind_override)
+    let v2 = ((if (this.max_multiplier < this.pre_offset_wind_multiplier) { this.max_multiplier } else { this.pre_offset_wind_multiplier }) * std.f32.pow(arg0, this.pre_offset_wind_exponent)) + this.pre_offset_wind_addition
+    let v3 = this.above_wind_offset_threshold < v2
+    let v4 = v2 - this.above_wind_offset_threshold
+    let v5 = this.below_wind_offset_threshold <= v2
+    let v6 = this.below_wind_offset_threshold - v2
+    let v7 = if v3 { (this.above_wind_offset_threshold + ((if (this.max_multiplier < this.above_wind_offset_multiplier) { this.max_multiplier } else { this.above_wind_offset_multiplier }) * std.f32.pow(v4, this.above_wind_offset_exponent))) } else { (if v5 { v2 } else { (this.below_wind_offset_threshold - ((if (this.max_multiplier < this.below_wind_offset_multiplier) { this.max_multiplier } else { this.below_wind_offset_multiplier }) * std.f32.pow(v6, this.below_wind_offset_exponent))) }) }
+    if v1 {
+        heard.call(">MSVCR120%21powf(${heard.f32(arg0)},${heard.f32(this.pre_offset_wind_exponent)})")
+        if !v3 {
+            if !v5 {
+                heard.call(">MSVCR120%21powf(${heard.f32(v6)},${heard.f32(this.below_wind_offset_exponent)})")
+            }
+        } else {
+            heard.call(">MSVCR120%21powf(${heard.f32(v4)},${heard.f32(this.above_wind_offset_exponent)})")
+        }
+        heard.call(">MSVCR120%21powf(${heard.f32(v7)},${heard.f32(this.final_wind_exponent)})")
+    }
+    (if v1 { (((if (this.max_multiplier < this.final_wind_multiplier) { this.max_multiplier } else { this.final_wind_multiplier }) * std.f32.pow(v7, this.final_wind_exponent)) + this.final_wind_addition) } else { this.absolute_wind_override })
+}
+
 /// @derived ShooterGame.exe APlayerController::SetControllingDirector
 pub fn APlayerController.set_controlling_director(mut this: APlayerController, arg0: u64, arg1: bool, mut this_player_camera_manager: APlayerCameraManager) {
     this.controlling_dir_track_inst = arg0
