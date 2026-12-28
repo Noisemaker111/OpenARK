@@ -164,13 +164,12 @@ def on_canvas(ark, placed, canvas, names):
 
 def name_text(ark, name):
     """What a name says, by ARK's own table of names."""
-    entry = ark.u64(ark.u64(ark.name_table + 8 * (name // 16384)) + 8 * (name % 16384))
+    entry = ark.u64(ark.u64(ark.names_at + 8 * (name // 16384)) + 8 * (name % 16384))
     return ark.wide(entry + 0x10) if ark.read(entry, 1)[0] & 1 else ark.text(entry + 0x10).decode()
 
 
 def font_files(placed, ark, reader):
     """ARK's own FreeType opens each font file ARK ships; which one is asked for is then a look at its name."""
-    ark.name_table = ark.call("FName::GetNames")
     library = ark.u64(reader + ark.layouts.field("FFreeTypeInterface", "FTLibrary")[0])
     faces = {}
     for file in sorted((FILES / "files/Engine/Content/Slate/Fonts").glob("*.ttf")):
@@ -201,6 +200,20 @@ def prepare(placed, screens):
         answered(ark)
     placed.engine.install = install
     ark = placed.image.Ark()
+    ark.names_at = ark.call("FName::GetNames")
+
+    def add_name(a):
+        """A name is in ARK's own table when ARK made it, and in the emulator's when that did."""
+        index, number = struct.unpack("<ii", a.read(a.arg(0), 8))
+        text = a.name_of_index[index] if index in getattr(a, "name_of_index", ()) and index >= 100000 else name_text(a, index)
+        text += f"_{number - 1}" if number else ""
+        if a.i32(a.arg(1) + 8):
+            text = a.wide(a.u64(a.arg(1))) + text
+        raw = text.encode("utf-16-le") + b"\0\0"
+        letters = a.alloc(len(raw), note="text")
+        a.write(letters, raw)
+        a.write(a.arg(1), struct.pack("<Qii", letters, len(text) + 1, len(text) + 1))
+    ark.answer("?AppendString@FName@@QEBAXAEAVFString@@@Z", add_name)
     ark.call("FCoreStyle::ResetToDefault")
     let_run(ark, code[0], r"(STextBlock|SEditableText|SMultiLineEditableText|SRichTextBlock)::ComputeDesiredSize|FSlateTextRun::(GetMaxHeight|GetBaseLine|Measure)|FICU.*BreakIterator::.*|FSlateApplication::Get")
     ark.answer("UObjectBaseUtility::GetInterfaceAddress", placed.engine._interface)
