@@ -84,7 +84,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
    does not enforce the flippers' slower walk, and other players do not see the buffs),
-   what a buff's script does to movement (falling, pushes), creatures' buffs shown on clients, and what a buff's script calls on them (its clock starting over included). Falling follows the client's movement mode.
+   other buffs (`APrimalBuff`) than these and the food ones below. Falling follows the client's movement mode.
    Pressing use while standing in water fills the survivor up and plays the cooked drinking montage
    (`environment_temperature.blood`); unchecked on a stock client.
    Eating, drinking and medicine (`consumables.blood`): any item with cooked
@@ -95,10 +95,9 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    inventory lists and what those recipes ask for, so the Industrial Cooking Pot makes the kibbles
    and soups, and a requirement not marked exact takes any subclass (any small egg). The small
    Cooking Pot's cooked list has no kibble. Missing: the Industrial Cooking Pot's water-pipe supply.
-   Any buff class runs on survivors and creatures by its own script and settings, on ARK's own order of
-   events (`blood-ark-bpvm/buff_life.blood`, wired by `script_buffs.blood`): who may have it, stacking,
-   time, changes to health, stamina, food, water, breath, torpor, melee and speed, areas that spread it,
-   and what follows when it ends. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
+   Soups and other foods give their cooked buff (`food_buffs.blood`): health and stamina over time,
+   melee damage, insulation, food and water drain, breath and XP, and the buff actor goes to the
+   eater's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
    the server side, special effects (water walking, shields, shock immunity, repelling creatures),
    buffs through a restart, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
@@ -481,9 +480,10 @@ entries for kills, tames and demolishes.
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
 real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
-cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
-save and restart (`player_remains.blood`). Missing: harvesting a survivor's corpse and ragdoll, a corpse or cache
-for a survivor killed while logged out, and weapons or armour shown on the corpse.
+cooked lifespan, then it goes with all it holds. Cut to pieces before that, it gives raw meat and drops
+the items as `DeathItemCache_PlayerDeath`, which lasts as long as the body had left and which only its
+owner's game marks with a beam; both survive a save and restart (`player_remains.blood`). Missing: a
+creature's bite on a survivor's corpse, its ragdoll, and weapons or armour shown on it.
 Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
 interval after PvP deaths, bed renaming and ownership transfer.

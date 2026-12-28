@@ -44,7 +44,7 @@ fn dice_of(seed: i64, count: u64) -> Vec<u32> {
 }
 
 /// The number of a column that is a float in ARK, written as its 32 bits.
-priv fn answer_f32(cell: str) -> f32 {
+fn answer_f32(cell: str) -> f32 {
     let bits = 0u32
     for i in 0..cell.len() {
         let c = cell.byte(i).to_u32()

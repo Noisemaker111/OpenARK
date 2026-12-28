@@ -54,7 +54,7 @@ pub fn Game.view(g: Game) -> blood_ark_core.WorldView needs { std.Unsafe } {
 }
 
 /// The engine's records of classes and fields, and the object each class starts as, are not things in the world.
-priv fn Game.is_record(g: Game, o: u64) -> bool needs { std.Unsafe } {
+pub fn Game.is_record(g: Game, o: u64) -> bool needs { std.Unsafe } {
     let c = g.class_of(o)
     c.is_empty() || c == "Class" || c == "ScriptStruct" || c == "Function" || c == "BlueprintGeneratedClass" || c == "Package"
 }
@@ -79,7 +79,7 @@ priv fn Game.kind_of(g: Game, class_name: str) -> blood_ark_core.ThingKind {
 }
 
 /// What the game itself tells a thing apart by, or its name in the world.
-priv fn Game.identity(g: Game, o: u64) -> str needs { std.Unsafe } {
+pub fn Game.identity(g: Game, o: u64) -> str needs { std.Unsafe } {
     let class_name = g.class_of(o)
     if g.is_kind_of(class_name, "PrimalDinoCharacter") && g.slot(class_name, "DinoID1") is .Some(a) && g.slot(class_name, "DinoID2") is .Some(b) {
         return "dino ${get32(o + a.at)} ${get32(o + b.at)}"
@@ -99,8 +99,12 @@ priv fn Game.called(g: Game, o: u64, class_name: str) -> str needs { std.Unsafe 
     blood_ark_core.words_of(class_name.replace("PrimalItem", "").replace("_C", "").replace("_BP", ""))
 }
 
-priv fn Game.facts(g: Game, at: u64, shape: str, prefix: str, ids: Map<u64, str>, mut out: Vec<blood_ark_core.Fact>) needs { std.Unsafe } {
+priv fn Game.facts(g: Game, at: u64, shape: str, prefix: str, ids: Map<u64, str>, mut out: Vec<blood_ark_core.Fact>) needs { std.Unsafe } { g.facts_with(at, shape, prefix, 0, ids, mut out) }
+
+/// Only the fields with any of `flags`, or all of them for 0.
+pub fn Game.facts_with(g: Game, at: u64, shape: str, prefix: str, flags: u64, ids: Map<u64, str>, mut out: Vec<blood_ark_core.Fact>) needs { std.Unsafe } {
     for s in g.all_slots(shape) {
+        if flags != 0 && s.flags & flags == 0 { continue }
         // which items an inventory holds is told by each item's own place
         if !prefix.is_empty() && (s.name == "InventoryItems" || s.name == "EquippedItems") { continue }
         if s.name == "OwnerInventory" { continue }

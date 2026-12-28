@@ -241,7 +241,7 @@ priv fn call_ark_ext4_dino_status_item(
                     match p {
                         .Ok(.Bool(b)) => b
                         _ => match host.movement.get_view(id.id) {
-                            .Some(m) => m.movement_mode == 5u8
+                            .Some(m) => m.movement_mode == MOVE_FLYING
                             .None => false
                         }
                     }

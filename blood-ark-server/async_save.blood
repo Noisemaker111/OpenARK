@@ -247,6 +247,8 @@ priv fn clone_death_bag(b: DeathBag) -> DeathBag {
         consumed: b.consumed,
         save_object_index: b.save_object_index,
         inventory: clone_actor_inventory(b.inventory),
+        survivor: b.survivor,
+        died_at: b.died_at,
     }
 }
 
