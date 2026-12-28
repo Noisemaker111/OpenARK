@@ -79,6 +79,7 @@ fn read_swings(roots: ArkMapRoots, links: Vec<ChainLink>, list: str, single: str
 /// @derived ShooterGameServer.pdb AShooterWeapon::StartFire, AShooterWeapon::StartAltFire (0x00f46920), AShooterWeapon::CheckForMeleeAttack (0x00f4a460)
 fn ArkServer.press_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || ai >= srv.actors.len() { return }
+    if srv.player_calls.map_held.contains(ai) { return }
     let spec = srv.inventories[ai].equipped_weapon_spec()
     // Bows, spears and guns fire through their own weapon-actor RPCs.
     if spec.is_ranged { return }
