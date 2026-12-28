@@ -1421,12 +1421,7 @@ pub fn step_world_tick_grounded_ai(
 
         let mode = actors.mode[i]
         let flags = actors.flags[i]
-        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i]
-        if max_walk < 50.0f32 && gp.body_speed[i] > 0.0f32 { max_walk = 50.0f32 }
-        let wants_sprint = (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
-        let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
-        let (walk, run) = gp.ai[i].speeds.walk_and_run(running, gp.is_tamed[i] != 0u8, gp.is_female[i] != 0u8, mode == MODE_SWIMMING)
-        let max_spd = max_walk * (if wants_sprint { run } else { walk })
+        let max_spd = top_speed_now(actors, gp, i)
         // @derived ShooterGameServer.pdb APrimalDinoAIController::SetAttackGroundSpeed (0x005c91d0)
         if mode == MODE_WALKING && takes_aim(gp, i) is .Some(a) { max_spd = max_spd * a.turn_speed }
 
@@ -1489,7 +1484,7 @@ pub fn step_world_tick_grounded_ai(
             vy = vy + ay * dt
             vz = vz + az * dt
             let sp_sq = vx * vx + vy * vy + vz * vz
-            let fly_top = std.f32.max(gp.ai[i].flight.top_speed, gp.fly_cap[i])
+            let fly_top = std.f32.max(max_spd, gp.fly_cap[i])
             if sp_sq > fly_top * fly_top {
                 let sc = fly_top / std.f32.sqrt(sp_sq)
                 vx = vx * sc
@@ -1504,13 +1499,12 @@ pub fn step_world_tick_grounded_ai(
                 if vz < 0.0f32 { vz = 0.0f32 }
             }
         } else if mode == MODE_SWIMMING {
-            let swim_cap = if max_spd > MAX_SWIM_SPEED { max_spd } else { MAX_SWIM_SPEED }
             vx = vx * 0.96f32 + ax * dt
             vy = vy * 0.96f32 + ay * dt
             vz = vz * 0.96f32 + az * dt
             let sp_sq = vx * vx + vy * vy + vz * vz
-            if sp_sq > swim_cap * swim_cap {
-                let sc = swim_cap / std.f32.sqrt(sp_sq)
+            if sp_sq > max_spd * max_spd {
+                let sc = max_spd / std.f32.sqrt(sp_sq)
                 vx = vx * sc
                 vy = vy * sc
                 vz = vz * sc

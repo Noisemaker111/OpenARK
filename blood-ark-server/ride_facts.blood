@@ -54,9 +54,8 @@ pub struct MountProfile {
     pub can_jump: bool
     pub walk_speed: f32
     pub sprint_speed: f32
-    /// What the class does to those speeds while somebody rides it: walking (and swimming at a walk), and running.
-    pub walk_part: f32
-    pub run_part: f32
+    /// What the class does to those speeds.
+    pub speeds: CreatureSpeeds
     pub swim_speed: f32
     /// A water creature: its client swims in the flying movement mode.
     pub water_dino: bool
@@ -88,8 +87,8 @@ pub struct MountProfile {
     /// The leap from the water's surface (forward, right, up), zero for creatures without one.
     pub surface_jump: Vec3
     pub surface_jump_stamina: f32
-    /// Ground speed of the charge now running, or zero.
-    pub charge_speed: f32
+    /// It is in a charge now.
+    pub charging: bool
 }
 
 /// A dino nobody has saddled or ridden yet.
@@ -97,14 +96,14 @@ pub struct MountProfile {
 pub fn MountProfile.unread() -> MountProfile {
     MountProfile {
         species_id: SPECIES_PLAYER, rideable: false, can_fly: false, can_jump: false,
-        walk_speed: 0.0f32, sprint_speed: 0.0f32, walk_part: 1.0f32, run_part: 1.0f32, swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
+        walk_speed: 0.0f32, sprint_speed: 0.0f32, speeds: CreatureSpeeds.plain(), swim_speed: 0.0f32, water_dino: false, stays_in_water: false, fly_speed: 0.0f32, jump_z: 0.0f32,
         jump_stamina_cost: 0.0f32,
         rider_ahead: 0.0f32, rider_right: 0.0f32, rider_up: 0.0f32, capsule_radius: 34.0f32, capsule_half_height: 88.0f32,
         primary_anims: 0u8, secondary_anims: 0u8,
         water_exit_z: 0.0f32, surface_jump: Vec3.zero(), surface_jump_stamina: 0.0f32,
         primary_damage: 0.0f32, primary_range_cm: 0.0f32, primary_cooldown: 0.0f32, primary_stamina_cost: 0.0f32,
         secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 0.0f32, secondary_stamina_cost: 0.0f32,
-        secondary_is_roar: false, charge_speed: 0.0f32,
+        secondary_is_roar: false, charging: false,
     }
 }
 
@@ -205,8 +204,6 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     if chain_value(chain, "RiderSocketName", 0i32) is .Some((c, v)) && v is .Name { v: n } { socket = chain[c].pkg.name(n) }
     let .Some(seat) = rig.socket(socket) else { return .None }
 
-    let walk = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxWalkSpeed") ?? 600.0f32
-    let run = chain_f32(chain, "RunningSpeedModifier", 0i32, SPRINT_SPEED_MULT)
     let fly = read_cooked_class_bool(roots, pkg, "bIsFlyerDino") ?? false
     let jump_z = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "JumpZVelocity") ?? 0.0f32
     let status = status_chain(roots, pkg)
@@ -221,16 +218,10 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     prof.rideable = true
     prof.can_fly = fly
     prof.can_jump = jump_z > 0.0f32
-    prof.walk_speed = walk
-    prof.sprint_speed = walk * run
-    // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0) RiderMaxSpeedModifier, RiderExtraMaxSpeedModifier, RiderMaxRunSpeedModifier, ExtraTamedSpeedMultiplier, TamedWalkingSpeedModifier
-    let ridden = chain_f32(chain, "RiderMaxSpeedModifier", 0i32, 1.0f32) * chain_f32(chain, "RiderExtraMaxSpeedModifier", 0i32, 1.0f32)
-        * chain_f32(chain, "ExtraTamedSpeedMultiplier", 0i32, 1.0f32)
-    prof.walk_part = ridden * chain_f32(chain, "TamedWalkingSpeedModifier", 0i32, 1.0f32)
-    // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRunningSpeedModifier (0x00679890) TamedRunningSpeedModifier
-    prof.run_part = ridden * chain_f32(chain, "RiderMaxRunSpeedModifier", 0i32, 1.0f32) * chain_f32(chain, "TamedRunningSpeedModifier", 0i32, 1.0f32)
-    // `UCharacterMovementComponent` starts at 300 when a Blueprint sets no swim speed.
-    prof.swim_speed = read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxSwimSpeed") ?? 300.0f32
+    prof.speeds = CreatureSpeeds.of(read_class_settings(roots, pkg), read_movement_settings(roots, pkg))
+    prof.walk_speed = prof.speeds.walk
+    prof.sprint_speed = prof.speeds.walk * prof.speeds.running
+    prof.swim_speed = prof.speeds.swim
     prof.water_dino = read_cooked_class_bool(roots, pkg, "bIsWaterDino") ?? false
     prof.stays_in_water = match read_cooked_subobject_property(roots, pkg, "CharMoveComp", "bPreventExitingWater") {
         .Some(p) => if p.tag is .Bool { value } { value != 0u8 } else { false }
@@ -242,7 +233,7 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
         if prof.surface_jump.len_sq() == 0.0f32 { prof.surface_jump = Vec3.new(0.0f32, 0.0f32, 800.0f32) }
         prof.surface_jump_stamina = chain_f32(chain, "AllowWaterSurfaceExtraJumpStaminaCost", 0i32, 0.0f32)
     }
-    prof.fly_speed = if fly { read_cooked_subobject_f32(roots, pkg, "CharMoveComp", "MaxFlySpeed") ?? 600.0f32 } else { 0.0f32 }
+    prof.fly_speed = if fly { prof.speeds.fly } else { 0.0f32 }
     prof.jump_z = jump_z
     prof.jump_stamina_cost = -chain_f32(status, "JumpStaminaConsumption", 0i32, -7.0f32)
     prof.rider_ahead = seat.x
