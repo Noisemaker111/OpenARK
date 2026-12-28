@@ -6,6 +6,57 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
 (`enabled` in `spell-book.json`); turning it on for a live server is Jon's call. Code still says
 `spell_book` in names and wire verbs.
 
+## The design
+
+Jon's words, Dec 28:
+
+> its a box in my hotbar and such but when im selected on it the book should open and be opened in my hands facing
+> me at a slight angle, and i press r to cycle through the dinos on the book, left page is dino right page is stats
+> and other stuff blah blah. all look like ark stuff no weird different ui, so its a animation of waking up, and make
+> sure hte animatiosn and sounds are good from the dino books. i want it to be that pattern or almost rune or glpyh
+> or whatever like going around it as its researching rather then a lame small progres abar on the ground, the
+> intensivy of the learning the dino. and honestly i want to pivote the slightest, i want the dino book to be out
+> ping thing, almost. the only part i want is when you ping a dino with nothing it will just highlight it for other
+> tribemates. but when you have the dino book in your hand and you ping the dino, a smaller different animation
+> learns that dino and shows them in the book on that page, and it can be in a page of learned dinos, this way we can
+> gate more and more stats off to the later stuff. because i like the super spy glass but i only want one thing, so
+> the lesser book will show some basic stuff and some basic stats and some roundabout taming,breeding, and knockout
+> things, and somewhat what you need to food and maybe a might need narcotic for the tame, and then with the better
+> version it shows alot more info, like how many crossbar (not your crossbar a general 100% one) deeper taming and
+> such info and actual stats of like weight and all that, and then the only stuff the tek dino book will have thats
+> different, (outside of 2 more tames) it will show the max each stat can be adn show your weapoon damage buff,
+> learn alot quicker, and some other things like his ping will go farther. and oh yeh if a tribe mate learned that
+> dino you should be able to (or you) then ping it and have a thing like we have now (but it changed per what book
+> you have and so we can still gate featres and such and the ui will look different per person)
+
+What that means:
+
+1. **In the hand.** A closed book in the hotbar. Selecting it plays a wake-up: it opens and stays open in both
+   hands, facing the reader at a slight angle. The pages are drawn on the book itself, never a floating window.
+   Left page the dino, right page its stats. R turns to the next dino with a page turn. Carried and learned dinos
+   are both in it.
+2. **Learning.** Glyphs circle the dino itself and grow in number, speed and light as learning goes on, ending in a
+   clear finish. No progress bar, nothing small on the ground.
+3. **Ping.** With no book in hand a ping only highlights the dino for tribemates. With a book in hand, pinging a
+   dino learns it with a smaller, different animation; then it has its own page and is among the learned.
+4. A dino learned by you or a tribemate shows an information panel when pinged. Each viewer sees what their own book
+   allows, so two people see different panels for one dino.
+5. **Three levels**, one table in one data file so a feature can move between books:
+   - First book: basic facts and stats, rough taming, breeding and knockout guidance, about which food, and "might
+     need narcotics".
+   - Second: real stat numbers (health, weight and the rest), exact taming, and how many arrows from an ordinary
+     100% crossbow knock it out.
+   - Tek: also the highest each stat can be, the count with your own weapon's damage, much faster learning, a longer
+     ping, and two more dinos carried (7 against 5).
+
+   What a book does not show is never sent to that player's client.
+6. **One thing instead of several.** The ping's old information and any spyglass view of ours are folded into this
+   and deleted. Another mod's spyglass is left alone.
+7. **All ARK.** Its own fonts, frames, icons and sounds, from its files. Numbers for taming, food, torpor and stats
+   come from ARK's functions and data for that exact creature at this server's rates, never from a written list.
+
+Built: part 1. Parts 2 to 6 are not built yet, and the numbers of part 7 come with them.
+
 ## Rules
 
 - Three books (metal, fabricator/electronic, Tek) carry 3, 5 or 7 dinos at once.
@@ -16,9 +67,8 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
   "Clear a slot in your dino book".
 - A discovered dino is reclaimed with one click (760 ms cast sync with `dino_motion`). Deploying it
   (820 ms cast sync) frees the slot at once.
-- Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click deploys the
-  active slot onto the aimed ground rune, hold right click (250 ms) opens the radial slot picker.
-  F7 opens Layout B (searchable list) with separate `Slots` and `Discovered` tabs.
+- Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click sets down the dino the
+  pages show (if the book carries it) onto the aimed ground rune, R turns to the next dino.
 - The rune on the ground is cut into the real terrain and lit from inside: a seal ring of five stages by level
   (cut-offs 50/100/200/300), one of twelve sigils in its middle picked by species, coloured by the species'
   element (gold when Shiny), and a broken violet seal while a dino is being discovered. Nearby players see both
@@ -86,7 +136,8 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Saddle and inventory in and out | `.../spell_book/pack.rs`, `games/evolved/ark-server-abi/src/dino_items.rs` |
 | Game calls, timed shows, aim relay | `.../spell_book/live.rs`, `games/evolved/ark-server-abi/src/dino_data.rs` |
 | Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
-| Runes, Layout B (`Slots`/`Discovered`), slot wheel | `ark-render/crates/ark-ui/src/spell_book/` (`rune.rs`, `pages.rs`, `wheel.rs`) |
+| The two pages, the runes | `ark-render/crates/ark-ui/src/spell_book/` (`pages.rs`, `rune.rs`) |
+| Waking, page turns, the hands, where the pages are | `ark-render/crates/dino-motion/src/spell_book/` |
 | Real creatures drawn offline | `ark-render/crates/ark-mesh-preview` |
 | Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C`) |
 | Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
@@ -95,8 +146,9 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `seals.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
-`mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
-(hold-RMB wheel), and `mod ui dinobook-runes` (the book pages' runes) render offline previews.
+`openark mod ui dinobook` renders the held book offline: the cooked mesh posed by the game's own pose code, with its
+pages on it, for each tier, empty, waking and turning. It has no arms, and where ARK's explorer-note art is not
+installed (the free server strips it) the sheet is flat paper.
 
 ## Crafting and inventory art
 
@@ -121,8 +173,13 @@ material and textures into `dist/`. The book items use stock's compass weapon, a
 (`spell_book/held_mesh.rs`) swaps its GPS body for the book and hides the compass and map. The first-person mesh
 carries stock's arm bones with the book under the right wrist, so stock's animations move hand and book together.
 
-While the holder learns, stores or places a dino, `dino-motion/src/spell_book/` takes over both arms and the
-book: it opens and its pages turn while learning, claps shut when done, is offered to a dino being taken
+From the moment it is in hand `dino-motion/src/spell_book/` takes over both arms and the book. It wakes over 1.1 s:
+up from the hip, shut, then open and tilted at the reader, with ARK's explorer-note sound. There it stays, a hand
+under each cover, and every act starts and ends there. The pages are HUD triangles laid onto the paper's four
+corners each frame, placed by the book mesh's own world transform: ARK's explorer-note page on the metal book, its
+dark glass on the other two. R turns a leaf (0.45 s). The pages are hidden under menus, and the book stays open.
+
+While learning its pages turn, claps shut when done, is offered to a dino being taken
 back, and is drawn in and thrown open with the free hand casting when one is placed. The hands stay behind
 the open pages; a test holds every finger joint and tip off them, and another keeps both hands in the
 picture at every beat. The right hand grips the outer edge. The left is raised beside the pages drawing from
@@ -135,7 +192,8 @@ python art/books.py /tmp/books      # from ark-render/tools/mod/spell-book; need
 bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
 ```
 
-Not yet seen in the real game: the engine loading these meshes, their place on screen, and the third-person
+Not yet seen in the real game: the engine loading these meshes, their place on screen, whether the pages stay on
+the paper while the survivor moves, how they read at night, the feel of waking and turning, and the third-person
 book's angle. Others see a holder's book because the server says once a second who holds which tier.
 
 ## Motes, landing and weight
@@ -171,13 +229,12 @@ standing on them.
 - Held viewmodels use `WeapCompass_C`; stock's `WeapMap_C` covered ~45% of the screen with a blank Island map.
 - Ground `?` aim rune fixed upright facing the player (`WorldGlyphProjector::project` negated `ly` to match `FlatProjector`), snapped to real terrain slope via downward `ECC_WEAPON` trace (`BookAimHit::Dino` carries `normal` + `yaw_deg`), smoothed (`14→28` segs, `0.105→0.072` width to remove miter seams), and client requests `spellbook list` automatically when `cfg enabled=1` arrives.
 - `dino_motion` hooks (`RefreshBoneTransforms`, `UpdateCamera`) install cleanly on `cfg enabled=1`.
-- **F7 UI mouse clicks + dino portrait:** `ark-ui/src/spell_book/pages.rs` exposes pure `hit_test()` sharing exact design rects with `draw_book()` (tabs, scrolled list rows, `Summon`, `Spread`/`Big` arrows) plus `draw_cursor()` and a square centered medallion renderer for `TextureRef::ItemIcon`. `ark-render/crates/ark-render/src/spell_book/mod.rs` handles `WM_MOUSEMOVE`, `WM_LBUTTONDOWN`/`UP`, `WM_RBUTTONDOWN`/`UP`, `WM_MOUSEWHEEL`, and `WM_INPUT` swallow while open, resolves real cooked `APrimalDinoCharacter::GetDinoEntryIcon` textures via `map::species_icon::texture` (with `map::tames_snapshot()` full-path fallback), and adds an on-demand test-rig command file (`exe_dir()/spellbook-test.cmd`, deleted on read, zero cost when absent) so hidden-desktop playtests exercise the exact same `route_message` path.
 - **Automatic `999000095.mod` distribution (full Steam + Tiny):** Built the deterministic `999000095` bundle (`ark-render/tools/mod/spell-book/dist/`, timestamp `0n`, pinned by `uasset.test.ts`), embedded it in both `ark-render` (`modsync/builtin_mods.rs`, staged once on a background thread at boot and marked ready before any Steam/SteamCMD/CDN lookup) and `OpenARK.exe` (`installer/src/builtin_mods.rs`, staged on Perf/Stream installs and `copy_mods_to_tiny`/`install_missing`). Full Steam installs keep `-ForceModLoading` OFF; two targeted hooks on `FSteamWorkshop::IsSubscribedInSteam` and `FSteamWorkshop::UGC_GetItemInstallInfo` (verified in `ShooterGame.exe`) answer only for built-in ID `999000095` so stock Steam Workshop mods stay untouched.
 - **Release builds green:** `liblivemods.so --release` built cleanly off-box (`24 MB`, `GLIBC_2.35`), Windows `ark_payload.dll` (`9.4 MB`) + `d3d11.dll` (`463 KB`) built cleanly in release mode, `dev-check` passed all 7 checks (API, perf, hygiene, tsc, bun-test, win-client, linux-server), `ark-ui` `spell_book` (12 passed), `ark-render` `spell_book` (4 passed) + `builtin_mods` (1 passed), and `installer` `builtin_mods` (1 passed).
 
 ## Still needed before pushing live to the 6 maps
 
-- **Live focused-window / `rig-2` screenshot pass:** `rig-1` was leased by another active session (`t3/38bc663a`) holding the RTX 3070 `gpu-broker` FIFO during this run, so the live `ShooterGame.exe` capture pass for the upright rune yaw, clickable F7 + live dino icon medallion, LMB/RMB/wheel, and `dino_motion` bones/audio/emitters was not executed yet (`exe_dir()/spellbook-test.cmd` is now wired for instant hidden-desktop replay once the GPU broker is free).
+- **Live focused-window / `rig-2` screenshot pass:** `rig-1` was leased by another active session (`t3/38bc663a`) holding the RTX 3070 `gpu-broker` FIFO during this run, so the live `ShooterGame.exe` capture pass for the upright rune yaw, the held pages and their dino icon, LMB/RMB/R, and `dino_motion` bones/audio/emitters was not executed yet (`exe_dir()/spellbook-test.cmd` is now wired for instant hidden-desktop replay once the GPU broker is free).
 - **Live server rollout (approved by Jon, not finished).** All 6 maps run a `liblivemods.so` with Dino Books, and
   client payload v0.1.23 (which stages `999000095`) is published. Before `999000095` goes into the cluster mod list,
   the server needs the panel and `liblivemods.so` that keep `999000095` out of ARK's mod installer (which otherwise

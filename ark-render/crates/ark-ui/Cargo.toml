@@ -15,9 +15,11 @@ serde_json = "1"
 ui-raster = { path = "../ui-raster", optional = true }
 # Previews only: ARK's cooked fonts and real dino portraits from the local install.
 ark-mesh-preview = { path = "../ark-mesh-preview", optional = true }
+# Previews only: the pose of the held Dino Book.
+dino-motion = { path = "../dino-motion", optional = true }
 
 [features]
-preview = ["dep:ui-raster", "dep:ark-mesh-preview"]
+preview = ["dep:ui-raster", "dep:ark-mesh-preview", "dep:dino-motion"]
 
 [[bin]]
 name = "ui-preview"

@@ -32,12 +32,13 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
     Scene { name: "settings-fall-hud", about: "In-world cliff ledge fall-damage HUD + MaxFallSpeedMultiplier preview panel (1.4x vs 0.5x)", w: 1920.0, h: 1080.0, build: settings_fall_hud },
     Scene { name: "settings-regrow-world", about: "In-world base no-regrow ground boundary (50 m -> 12.5 m) + resource regrowth proposal panel", w: 1920.0, h: 1080.0, build: settings_regrow_world },
-    Scene { name: "spellbook-spread", about: "Spell Book, spread: the dino on the left page, its ARK card on the right", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Spread) },
-    Scene { name: "spellbook-index", about: "Dino Book, Layout B (Discovered): searchable list and the chosen dino on its stage rune", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Index) },
-    Scene { name: "dinobook-slots", about: "Dino Book, Slots tab: carried dinos and empty slots", w: 1920.0, h: 1080.0, build: crate::preview::book::slots_scene },
-    Scene { name: "dinobook-slot-wheel", about: "Dino Book, hold right click radial slot picker", w: 1920.0, h: 1080.0, build: crate::preview::book::slot_wheel_scene },
+    Scene { name: "dinobook-metal", about: "Dino Book held open: the first book, inked parchment", w: 1920.0, h: 1080.0, build: crate::preview::book::metal_scene },
+    Scene { name: "dinobook-fab", about: "Dino Book held open: the fabricator book", w: 1920.0, h: 1080.0, build: crate::preview::book::fab_scene },
+    Scene { name: "dinobook-tek", about: "Dino Book held open: the Tek book", w: 1920.0, h: 1080.0, build: crate::preview::book::tek_scene },
+    Scene { name: "dinobook-empty", about: "Dino Book with no dinos yet", w: 1920.0, h: 1080.0, build: crate::preview::book::empty_scene },
+    Scene { name: "dinobook-wake", about: "Dino Book waking as it is taken in hand", w: 1920.0, h: 1080.0, build: crate::preview::book::wake_scene },
+    Scene { name: "dinobook-turn", about: "Dino Book turning to the next dino", w: 1920.0, h: 1080.0, build: crate::preview::book::turn_scene },
     Scene { name: "dinobook-runes", about: "Dino Book: one rune at all five stages and shiny, on the ground", w: 2400.0, h: 1600.0, build: crate::preview::book::rune_sheet },
-    Scene { name: "spellbook-big", about: "Spell Book, big page: one dino across both pages", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Big) },
     Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
 ];
 
