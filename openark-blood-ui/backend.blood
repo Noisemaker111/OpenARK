@@ -56,6 +56,9 @@ pub enum BackendEvent {
     UpdateStaged { tag: str, message: str }
     ModPackAuditReady(ModPackAuditSummary)
     Tiny(TinyEvent)
+    DiagnosticsSet { on: bool, note: str }
+    /// A join stopped before ARK started.
+    LaunchFailed { join_id: str, text: str }
 }
 
 /// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).

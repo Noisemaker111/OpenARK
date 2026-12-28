@@ -67,10 +67,6 @@ priv fn list_dir(path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
     try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => [] }
 }
 
-priv fn file_len(path: str) -> u64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
-}
-
 priv fn make_parent(path: str) -> bool needs { std.sys.Fs } {
     let .Some(dir) = path_parent_dir(path) else { return true }
     try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }

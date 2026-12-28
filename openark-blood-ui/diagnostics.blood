@@ -1,0 +1,473 @@
+namespace openark_ui
+
+// Opt-in diagnostics, default off. Consent, the random install id, read cursors, the outgoing
+// queue and the send history live in `%LOCALAPPDATA%\OpenARK\diagnostics.json`, the same file and
+// fields the v0.1.x app wrote, so a player's choice carries over. Reports go to the cluster panel.
+
+pub const DIAG_SCHEMA: u64 = 1u64
+pub const DIAG_INGEST_URL: str = "https://gameservers.noisemakerjon.com/api/diag-report"
+pub const DIAG_MIN_SEND_GAP_SECS: u64 = 60u64
+pub const DIAG_MIN_URGENT_GAP_SECS: u64 = 5u64
+pub const DIAG_MAX_SENDS_PER_DAY: u64 = 1800u64
+pub const DIAG_MAX_QUEUED: u64 = 64u64
+pub const DIAG_MAX_EVENTS: u64 = 256u64
+pub const DIAG_MAX_REPORT_BYTES: u64 = 262144u64
+priv const DIAG_FILL_BYTES: u64 = 196608u64
+priv const DAY_SECS: u64 = 86400u64
+
+pub const DIAG_ON_LINE: str = "Diagnostics on: app steps, crashes, freezes, join stages, mods, hitches and stream stats are sent without names, ids, IPs or passwords."
+pub const DIAG_OFF_LINE: str = "Diagnostics off. Nothing is collected or sent."
+
+@derive(std.Json)
+pub struct DiagEvent {
+    pub kind: str = ""
+    pub at: u64 = 0u64
+    pub map: Option<str> = .None
+    pub summary: str = ""
+    pub detail: Option<str> = .None
+    pub frames: Vec<str> = []
+    pub stats: Map<str, f64> = Map.new()
+}
+
+pub fn diag_event(kind: str, at: u64, summary: str) -> DiagEvent {
+    DiagEvent { kind: kind.clone(), at, summary: summary.clone() }
+}
+
+@derive(std.Json)
+pub struct DiagReport {
+    pub schema: u64 = 1u64
+    pub source: str = "client"
+    pub install_id: str = ""
+    pub app_version: str = ""
+    pub payload_version: Option<u64> = .None
+    pub payload_sha: Option<str> = .None
+    /// `tiny`, `full` or `app`.
+    pub mode: str = "app"
+    pub sent_at: u64 = 0u64
+    pub events: Vec<DiagEvent> = []
+}
+
+/// Join and mod progress carried between collections, for stuck-stage alerts.
+@derive(std.Json)
+pub struct StageWatch {
+    pub stage: str = ""
+    pub map: Option<str> = .None
+    pub join_started_at: u64 = 0u64
+    pub entered_at: u64 = 0u64
+    pub last_progress_at: u64 = 0u64
+    pub stuck_reported_at: u64 = 0u64
+    pub mods_active: bool = false
+    pub mods_ready: u64 = 0u64
+    pub mods_total: u64 = 0u64
+    pub mods_mb: u64 = 0u64
+    pub mods_stalled_at: u64 = 0u64
+    pub last_bytes_read: u64 = 0u64
+    pub last_stream_wire: u64 = 0u64
+    pub last_stream_rate_bps: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct DiagState {
+    pub enabled: bool = false
+    pub install_id: str = ""
+    /// Diag-log byte offset per install folder (local only, never sent).
+    pub cursors: Map<str, u64> = Map.new()
+    pub crash_after: Map<str, u64> = Map.new()
+    pub app_log_cursor: Option<u64> = .None
+    pub stage_state: Map<str, StageWatch> = Map.new()
+    pub queue: Vec<DiagReport> = []
+    pub sent_at: Vec<u64> = []
+    pub last_attempt: u64 = 0u64
+    pub last_error: Option<str> = .None
+    pub sent_total: u64 = 0u64
+}
+
+pub fn diag_state_path(dir: str) -> str {
+    "${dir}\\diagnostics.json"
+}
+
+pub fn parse_diag_state(raw: str) -> DiagState {
+    try { std.json.decode<DiagState>(raw)? } catch { std.json.Bad { .. } => DiagState {} }
+}
+
+pub fn load_diag_state(dir: str) -> DiagState needs { std.sys.Fs } {
+    parse_diag_state(fs_try_read_text(diag_state_path(dir)) ?? "")
+}
+
+pub fn save_diag_state(dir: str, st: DiagState) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(diag_state_path(dir), std.json.encode(st))
+}
+
+pub fn diag_event_is_urgent(e: DiagEvent) -> bool {
+    let detail = e.detail.clone() ?? ""
+    if e.kind == "crash" || e.kind == "join_failure" || e.kind == "payload_error" || e.kind == "mods_failed" || e.kind == "stream_failed" || e.kind == "app_error" || e.kind == "app_freeze" { return true }
+    if e.kind == "app_step" { return detail == "switch_on" }
+    if e.kind == "mods_progress" { return detail == "stalled" }
+    if e.kind == "hitches" { return (e.stats.lookup("max_ms") ?? 0.0f64) >= 30000.0f64 }
+    if e.kind != "join_stage" { return false }
+    detail == "stuck" || detail == "failed" || detail == "crashed" || detail.starts_with("failed:") || detail.starts_with("crashed:") || diag_detail_is_stuck(detail)
+}
+
+priv fn diag_detail_is_stuck(detail: str) -> bool {
+    let parts = detail.split(":")
+    if parts.len() != 2u64 { return false }
+    let r = parts[1u64].clone()
+    r == "waiting_on_user_or_ownership" || r == "network_stalled" || r == "payload_not_loaded" || r == "thread_blocked" || r == "a2s_no_reply" || r == "mod_download_stalled" || r == "handshake_timeout" || r == "load_stalled" || r == "spawn_stalled"
+}
+
+pub fn DiagState.has_urgent(st: DiagState) -> bool {
+    for r in st.queue {
+        for e in r.events {
+            if diag_event_is_urgent(e) { return true }
+        }
+    }
+    false
+}
+
+priv fn DiagReport.header(r: DiagReport) -> DiagReport {
+    DiagReport {
+        schema: r.schema
+        source: r.source.clone()
+        install_id: r.install_id.clone()
+        app_version: r.app_version.clone()
+        payload_version: r.payload_version
+        payload_sha: r.payload_sha.clone()
+        mode: r.mode.clone()
+        sent_at: r.sent_at
+    }
+}
+
+/// Events join the newest queued report of the same install, mode and payload while it stays
+/// under the event and size caps; the oldest reports are dropped past `DIAG_MAX_QUEUED`.
+pub fn DiagState.enqueue(mut st: DiagState, move report: DiagReport) {
+    let events = std.mem.replace(mut report.events, [])
+    let head = report.header()
+    let cur_bytes = 0u64
+    let open = false
+    if st.queue.len() > 0u64 {
+        let last = st.queue.len() - 1u64
+        if st.queue[last].mode == head.mode && st.queue[last].payload_version == head.payload_version && st.queue[last].payload_sha == head.payload_sha {
+            open = true
+            cur_bytes = std.json.encode(st.queue[last]).len()
+        }
+    }
+    let head_bytes = std.json.encode(head).len()
+    for ev in events {
+        let add = std.json.encode(ev).len() + 1u64
+        let fits = open && st.queue[st.queue.len() - 1u64].events.len() < DIAG_MAX_EVENTS && (cur_bytes + add <= DIAG_FILL_BYTES || st.queue[st.queue.len() - 1u64].events.is_empty())
+        if !fits {
+            st.queue.push(head.header())
+            open = true
+            cur_bytes = head_bytes
+        }
+        let last = st.queue.len() - 1u64
+        st.queue[last].events.push(copy_event(ev))
+        cur_bytes += add
+    }
+    if st.queue.len() > DIAG_MAX_QUEUED {
+        let drop_n = st.queue.len() - DIAG_MAX_QUEUED
+        st.drop_front(drop_n)
+    }
+}
+
+priv fn copy_event(e: DiagEvent) -> DiagEvent {
+    try { std.json.decode<DiagEvent>(std.json.encode(e))? } catch { std.json.Bad { .. } => diag_event(e.kind, e.at, e.summary) }
+}
+
+priv fn DiagState.drop_front(mut st: DiagState, n: u64) {
+    let old = std.mem.replace(mut st.queue, [])
+    let i = 0u64
+    for r in old {
+        if i >= n { st.queue.push(copy_report(r)) }
+        i += 1u64
+    }
+}
+
+pub fn DiagState.sends_last_day(st: DiagState, now: u64) -> u64 {
+    let n = 0u64
+    for t in st.sent_at { if t + DAY_SECS > now { n += 1u64 } }
+    n
+}
+
+pub fn DiagState.min_gap(st: DiagState) -> u64 {
+    if st.has_urgent() { DIAG_MIN_URGENT_GAP_SECS } else { DIAG_MIN_SEND_GAP_SECS }
+}
+
+/// How many queued reports may go now: none inside the send gap, else what the day still allows.
+pub fn DiagState.send_budget(st: DiagState, now: u64) -> u64 {
+    if st.queue.is_empty() { return 0u64 }
+    if st.last_attempt != 0u64 && now < st.last_attempt + st.min_gap() { return 0u64 }
+    let used = st.sends_last_day(now)
+    let left = if used >= DIAG_MAX_SENDS_PER_DAY { 0u64 } else { DIAG_MAX_SENDS_PER_DAY - used }
+    if left < st.queue.len() { left } else { st.queue.len() }
+}
+
+pub fn DiagState.wait_secs(st: DiagState, now: u64) -> u64 {
+    if st.last_attempt == 0u64 { return 0u64 }
+    let due = st.last_attempt + st.min_gap()
+    if due > now { due - now } else { 0u64 }
+}
+
+pub fn DiagState.record_attempt(mut st: DiagState, sent: u64, move error: Option<str>, now: u64) {
+    let n = if sent < st.queue.len() { sent } else { st.queue.len() }
+    st.drop_front(n)
+    let kept: Vec<u64> = []
+    for t in st.sent_at { if t + DAY_SECS > now { kept.push(t) } }
+    for _ in 0..n { kept.push(now) }
+    st.sent_at = move kept
+    st.sent_total += n
+    st.last_attempt = now
+    st.last_error = error
+}
+
+/// Consent withdrawn: forget everything that was waiting to go.
+pub fn DiagState.turn_off(mut st: DiagState) {
+    st.enabled = false
+    st.queue = []
+    st.cursors = Map.new()
+    st.crash_after = Map.new()
+    st.app_log_cursor = .None
+    st.stage_state = Map.new()
+    st.last_error = .None
+}
+
+/// `dr-` + 16 lowercase hex.
+pub fn valid_install_id(id: str) -> bool {
+    if id.len() != 19u64 || !id.starts_with("dr-") { return false }
+    for i in 3..19u64 {
+        let c = id.byte(i)
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false }
+    }
+    true
+}
+
+priv fn new_install_id() -> str needs { std.sys.Clock } {
+    let seed = "${std.time.wall_ns()}:${std.sys.Clock.now()}"
+    let hex = sha256_bytes_hex(std.bytes.of_str(seed).view_of())
+    let part: str = hex[0u64..16u64].clone()
+    "dr-${part}"
+}
+
+/// One OpenARK install of ARK on this PC whose logs may be reported.
+pub struct DiagInstall {
+    pub win64: str
+    pub tiny: bool
+}
+
+pub fn diag_installs(full_dir: Option<str>, tiny_dir: Option<str>) -> Vec<DiagInstall> {
+    let out: Vec<DiagInstall> = []
+    if tiny_dir is .Some(t) { out.push(DiagInstall { win64: "${t}\\ShooterGame\\Binaries\\Win64", tiny: true }) }
+    if full_dir is .Some(f) {
+        let w = "${f}\\ShooterGame\\Binaries\\Win64"
+        let seen = out.len() > 0u64 && ascii_lower(out[0u64].win64) == ascii_lower(w)
+        if !seen { out.push(DiagInstall { win64: w, tiny: false }) }
+    }
+    out
+}
+
+/// What the collector knows about this PC: where the app keeps its files, which installs to read
+/// and which names must never appear.
+pub struct DiagContext {
+    pub dir: str
+    pub installs: Vec<DiagInstall>
+    pub names: Vec<str>
+}
+
+/// `AccountName` / `PersonaName` values from Steam's `loginusers.vdf`.
+pub fn steam_login_names(vdf: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in vdf.lines() {
+        let parts = l.split("\"")
+        if parts.len() < 4u64 { continue }
+        let key = ascii_lower(parts[1u64])
+        if (key == "accountname" || key == "personaname") && !parts[3u64].trim().is_empty() {
+            out.push(parts[3u64].clone())
+        }
+    }
+    out
+}
+
+/// This PC's account and machine names, read on the main thread (tasks cannot read the environment).
+pub fn host_names() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for v in ["USERNAME", "COMPUTERNAME", "USERDOMAIN"] {
+        if std.sys.Env.var(v) is .Some(value) { out.push(value) }
+    }
+    out
+}
+
+pub fn diag_context(dir: str, full_dir: Option<str>, tiny_dir: Option<str>, steam_root: Option<str>, host: Vec<str>) -> DiagContext needs { std.sys.Fs } {
+    let raw: Vec<str> = []
+    for n in host { raw.push(n.clone()) }
+    if steam_root is .Some(root) {
+        for n in steam_login_names(fs_try_read_text("${root}\\config\\loginusers.vdf") ?? "") { raw.push(n.clone()) }
+    }
+    DiagContext { dir: dir.clone(), installs: diag_installs(full_dir, tiny_dir), names: scrub_names(raw) }
+}
+
+priv fn clip(s: str, max: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in s.chars() {
+        if c < 32u32 || c == 127u32 { continue }
+        let w = if c < 128u32 { 1u64 } else if c < 2048u32 { 2u64 } else if c < 65536u32 { 3u64 } else { 4u64 }
+        if out.len() + w > max { break }
+        if c < 128u32 {
+            out.push_byte((c & 127u32).to_u8())
+        } else if c < 2048u32 {
+            out.push_byte((192u32 | (c >> 6u32)).to_u8())
+            out.push_byte((128u32 | (c & 63u32)).to_u8())
+        } else if c < 65536u32 {
+            out.push_byte((224u32 | (c >> 12u32)).to_u8())
+            out.push_byte((128u32 | ((c >> 6u32) & 63u32)).to_u8())
+            out.push_byte((128u32 | (c & 63u32)).to_u8())
+        } else {
+            out.push_byte((240u32 | (c >> 18u32)).to_u8())
+            out.push_byte((128u32 | ((c >> 12u32) & 63u32)).to_u8())
+            out.push_byte((128u32 | ((c >> 6u32) & 63u32)).to_u8())
+            out.push_byte((128u32 | (c & 63u32)).to_u8())
+        }
+    }
+    out.into_str_lossy().trim()
+}
+
+priv fn clean_opt(o: Option<str>, names: Vec<str>) -> Option<str> {
+    let .Some(v) = o else { return .None }
+    let c = clip(scrub_text(v, names), 64u64)
+    if c.is_empty() { .None } else { .Some(c) }
+}
+
+/// Scrubs every text field and trims lists to the panel's caps.
+pub fn DiagReport.sanitize(mut r: DiagReport, names: Vec<str>) {
+    r.app_version = clip(scrub_text(r.app_version, names), 64u64)
+    if r.payload_sha is .Some(h) {
+        if !is_valid_sha256_hex(h) { r.payload_sha = .None }
+    }
+    let old = std.mem.replace(mut r.events, [])
+    for e in old {
+        if r.events.len() >= DIAG_MAX_EVENTS { break }
+        let frames: Vec<str> = []
+        for f in e.frames {
+            if frames.len() < 12u64 { frames.push(clip(scrub_text(f, names), 160u64)) }
+        }
+        let stats: Map<str, f64> = Map.new()
+        for k in e.stats.keys_view() {
+            let v = e.stats.lookup(k) ?? 0.0f64
+            if stats.len() < 24u64 && k.len() <= 32u64 && v == v && v - v == 0.0f64 { stats.insert(k.clone(), v) }
+        }
+        r.events.push(DiagEvent {
+            kind: clip(e.kind, 64u64)
+            at: e.at
+            map: clean_opt(e.map, names)
+            summary: clip(scrub_text(e.summary, names), 400u64)
+            detail: clean_opt(e.detail, names)
+            frames: move frames
+            stats: move stats
+        })
+    }
+}
+
+priv fn app_report(st: DiagState, version: str, at: u64, move ev: DiagEvent, names: Vec<str>) -> DiagReport {
+    let report = DiagReport { install_id: st.install_id.clone(), app_version: version.clone(), sent_at: at }
+    report.events.push(move ev)
+    report.sanitize(names)
+    report
+}
+
+/// Opt in: make the install id and start every cursor at "now" so only later events count, then
+/// queue the switch-on report.
+pub fn diag_turn_on(mut st: DiagState, ctx: DiagContext, now: u64) needs { std.sys.Fs, std.sys.Clock } {
+    if !valid_install_id(st.install_id) { st.install_id = new_install_id() }
+    st.enabled = true
+    st.app_log_cursor = .Some(file_len("${ctx.dir}\\app.log"))
+    for i in ctx.installs {
+        let k = ascii_lower(i.win64)
+        st.cursors.insert(k.clone(), file_len("${i.win64}\\${DIAG_LOG_FILE}"))
+        st.crash_after.insert(move k, now)
+    }
+    let ev = diag_event("app_step", now, "Diagnostics enabled (app ${APP_VERSION})")
+    ev.detail = .Some("switch_on")
+    let report = app_report(st, APP_VERSION, now, move ev, ctx.names)
+    st.enqueue(move report)
+}
+
+/// The app's own crash as a `crash` event: OpenARK.exe, not the game.
+pub fn app_crash_report(st: DiagState, c: AppCrash, names: Vec<str>) -> DiagReport {
+    let ev = diag_event("crash", c.at, "OpenARK app ${c.version} ${c.message}")
+    ev.detail = .Some(if c.kind == "panic" { "app_panic" } else { "app ${c.kind}" })
+    for f in c.frames { ev.frames.push(f.clone()) }
+    let i = c.trail.len()
+    let taken = 0u64
+    while i > 0u64 && taken < 12u64 {
+        i -= 1u64
+        ev.frames.push("trail: ${c.trail[i]}")
+        taken += 1u64
+    }
+    app_report(st, c.version, c.at, move ev, names)
+}
+
+pub fn diag_ingest_url() -> str needs { std.sys.Env } {
+    std.sys.Env.var("OPENARK_DIAG_URL") ?? DIAG_INGEST_URL
+}
+
+priv fn post_report(r: DiagReport, url: str) -> Result<(), str> needs { WinHostSys } {
+    let req = HttpRequest { url: url.clone(), method: "POST", headers: "Content-Type: application/json\r\n", body: std.json.encode(r), timeout_ms: 10000u32 }
+    match win_https_request(req) {
+        .Some(reply) => if reply.status >= 200u64 && reply.status < 300u64 { .Ok(()) } else { .Err("${url} answered ${reply.status}") }
+        .None => .Err("Could not reach ${url}")
+    }
+}
+
+/// POSTs the queue within the rate limits; returns how many reports went.
+pub fn diag_send_queued(mut st: DiagState, now: u64, url: str) -> Result<u64, str> needs { WinHostSys } {
+    let budget = st.send_budget(now)
+    if budget == 0u64 { return .Ok(0u64) }
+    let sent = 0u64
+    let error: Option<str> = .None
+    for i in 0..budget {
+        st.queue[i].sent_at = now
+        match post_report(st.queue[i], url) {
+            .Ok(_) => { sent += 1u64 }
+            .Err(e) => {
+                error = .Some(e)
+                break
+            }
+        }
+    }
+    let failed = error.clone()
+    st.record_attempt(sent, move error, now)
+    if failed is .Some(e) {
+        if sent == 0u64 { return .Err(e) }
+    }
+    .Ok(sent)
+}
+
+/// One collect-and-send pass while opted in. Writes nothing when there is nothing to do.
+pub fn diag_run_once(ctx: DiagContext, url: str) needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+    let st = load_diag_state(ctx.dir)
+    if !st.enabled { return }
+    let now = unix_now_ms() / 1000u64
+    let built = diag_collect_all(mut st, ctx, now, win_process_running("ShooterGame.exe"))
+    let collected = built.len() > 0u64
+    for r in built { st.enqueue(copy_report(r)) }
+    let will_send = st.send_budget(now) > 0u64
+    if will_send { let _ = diag_send_queued(mut st, now, url) }
+    if (collected || will_send) && load_diag_state(ctx.dir).enabled {
+        let _ = save_diag_state(ctx.dir, st)
+    }
+}
+
+priv fn copy_report(r: DiagReport) -> DiagReport {
+    try { std.json.decode<DiagReport>(std.json.encode(r))? } catch { std.json.Bad { .. } => r.header() }
+}
+
+/// The switch on the Settings page: flips consent and returns the new state.
+pub fn diag_toggle(ctx: DiagContext) -> Result<bool, str> needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+    let st = load_diag_state(ctx.dir)
+    if st.enabled {
+        st.turn_off()
+    } else {
+        diag_turn_on(mut st, ctx, unix_now_ms() / 1000u64)
+    }
+    if !save_diag_state(ctx.dir, st) { return .Err("Could not save diagnostics settings.") }
+    .Ok(st.enabled)
+}
