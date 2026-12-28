@@ -8,20 +8,20 @@ pub fn status_text(s: AppState) -> str {
     }
     if s.status_kind == 1u64 && s.selected_server < s.servers.len() {
         let sv = s.servers[s.selected_server]
-        return "Joining ${sv.name} (${sv.host}:${sv.game_port}) via Steam..."
+        return "Joining ${sv.name}…"
     }
     if s.status_kind == 2u64 && s.selected_server < s.servers.len() {
         let sv = s.servers[s.selected_server]
-        return "Copied invite link to clipboard: ${format_invite_string(sv)}"
+        return "Copied an invite to ${sv.name}."
     }
     if s.status_kind == 3u64 {
         return match s.release {
-            .Some(r) => "Running ${APP_VERSION} · Latest published release on ${r.source}: ${r.tag}"
-            .None => "Running ${APP_VERSION} · Checking GitHub Releases..."
+            .Some(r) => "${if is_newer_release_tag(r.tag, APP_VERSION) { "${r.tag} is available." } else { "OpenARK is up to date." }}"
+            .None => "Checking for updates…"
         }
     }
     if s.status_kind == 4u64 {
-        return "Refreshing live public ARK servers, UDP A2S pings, and Steam Workshop metadata..."
+        return "Refreshing servers…"
     }
     ""
 }
@@ -93,7 +93,7 @@ priv fn join_selected(mut s: AppState) {
                 .Ok(plan) => {
                     record_joined_server(mut s, idx)
                     s.join_count += 1u64
-                    s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                    s.banner_text = "Starting the Blood client on ${plan.map_id}…"
                     s.banner_is_error = false
                     s.status_kind = 10u64
                     s.pending_blood_client_launch = .Some(move plan)
@@ -274,7 +274,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     let _ = s.config.remove_saved_key(k)
                     let _ = s.user_servers.remove_saved_key(k)
                     s.servers[i].is_saved = false
-                    s.banner_text = "Removed ${s.servers[i].name} from Your Servers."
+                    s.banner_text = "Removed ${s.servers[i].name} from your servers."
                 } else {
                     let sv_host = s.servers[i].host.clone()
                     let sv_gp = s.servers[i].game_port
@@ -291,7 +291,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     s.config.upsert_saved_server(entry.clone_entry())
                     s.user_servers.upsert_saved(move entry)
                     s.servers[i].is_saved = true
-                    s.banner_text = "Saved ${sv_name} to Your Servers."
+                    s.banner_text = "Saved ${sv_name} to your servers."
                 }
                 s.banner_is_error = false
                 s.status_kind = 10u64
@@ -309,7 +309,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
                 let sv = s.servers[idx]
                 if !s.client_tool.found {
-                    s.banner_text = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                    s.banner_text = "blood-ark-client.exe not found beside OpenARK.exe."
                     s.banner_is_error = true
                     s.status_kind = 10u64
                 } else {
@@ -317,7 +317,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         .Ok(plan) => {
                             record_joined_server(mut s, idx)
                             s.join_count += 1u64
-                            s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                            s.banner_text = "Starting the Blood client on ${plan.map_id}…"
                             s.banner_is_error = false
                             s.status_kind = 10u64
                             s.pending_blood_client_launch = .Some(move plan)
@@ -402,7 +402,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .LaunchArk => {
             if s.steam.ark_dir.is_some() {
                 s.pending_ark_launch = true
-                s.banner_text = "Launching ARK..."
+                s.banner_text = "Starting ARK…"
                 s.banner_is_error = false
                 s.status_kind = 10u64
             } else if s.steam.steam_root.is_some() {
@@ -498,7 +498,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .ModListEnter => {
             if s.workshop.detail.is_some() {
                 s.workshop.detail = .None
-            } else if !s.workshop.loading {
+            } else {
                 let rows = s.browser_rows()
                 if !rows.is_empty() {
                     s.workshop.detail = .Some(rows[s.clamped_mod_top(rows.len())].id)
@@ -573,9 +573,9 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.cluster_error = ""
                 s.pending_clipboard_copy = .Some(PendingClipboardCopy {
                     text: uri
-                    confirm_banner: "Copied openark://cluster/ share link for ${cnt} server(s)."
+                    confirm_banner: "Copied a link to ${cnt} ${if cnt == 1u64 { "server" } else { "servers" }}."
                 })
-                s.banner_text = "Copied openark://cluster/ share link for ${cnt} server(s)."
+                s.banner_text = "Copied a link to ${cnt} ${if cnt == 1u64 { "server" } else { "servers" }}."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -591,9 +591,9 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.cluster_error = ""
                 s.pending_clipboard_copy = .Some(PendingClipboardCopy {
                     text: json
-                    confirm_banner: "Copied Cluster JSON for ${cnt} server(s)."
+                    confirm_banner: "Copied ${cnt} ${if cnt == 1u64 { "server" } else { "servers" }} as JSON."
                 })
-                s.banner_text = "Copied Cluster JSON for ${cnt} server(s)."
+                s.banner_text = "Copied ${cnt} ${if cnt == 1u64 { "server" } else { "servers" }} as JSON."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -743,9 +743,9 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.copied_single_mod = .Some(mod_id)
                 s.pending_clipboard_copy = .Some(PendingClipboardCopy {
                     text: id_txt
-                    confirm_banner: "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                    confirm_banner: "Copied mod ID ${mod_id}."
                 })
-                s.banner_text = "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                s.banner_text = "Copied mod ID ${mod_id}."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -806,7 +806,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         s.hosts_dirty = true
                         s.panel_modal_open = false
                         s.panel_error = ""
-                        s.banner_text = "Saved remote panel URL: ${clean}"
+                        s.banner_text = "Panel saved: ${clean}"
                         s.banner_is_error = false
                         s.status_kind = 10u64
                     }
@@ -818,7 +818,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.config_dirty = true
             s.hosts_store.remote_panel_url = .None
             s.hosts_dirty = true
-            s.banner_text = "Cleared remote panel URL."
+            s.banner_text = "Panel removed."
             s.banner_is_error = false
             s.status_kind = 10u64
         }
@@ -867,7 +867,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.hosts_store.active_preset = new_idx
                 s.hosts_dirty = true
                 load_host_form_from_preset(mut s, np)
-                s.banner_text = "Created host preset #${n} — edit fields and click Save Preset."
+                s.banner_text = "New server. Fill it in, then press Save."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -891,7 +891,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     }
                     s.hosts_store.remote_panel_url = s.config.host_panel_url.clone()
                     s.hosts_dirty = true
-                    s.banner_text = "Saved host preset \"${preset.server_name}\" (${preset.map}) to %APPDATA%\\OpenARK\\hosts.json."
+                    s.banner_text = "Saved ${preset.server_name}."
                     s.banner_is_error = false
                     s.status_kind = 10u64
                 }
@@ -913,7 +913,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                 s.hosts_dirty = true
                 let p = s.hosts_store.presets[0].clone_preset()
                 load_host_form_from_preset(mut s, p)
-                s.banner_text = "Removed host preset and saved hosts.json."
+                s.banner_text = "Server setup deleted."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -1023,12 +1023,12 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             s.host_error = ""
                             if !plan.server_bin_found {
                                 s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
-                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to start live."
+                                s.banner_text = "Put blood-ark-server.exe next to OpenARK.exe to host."
                                 s.banner_is_error = true
                                 s.status_kind = 10u64
                             } else {
                                 s.host_status_text = "Starting local Blood ARK Server..."
-                                s.banner_text = "Starting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_text = "Starting your server on ${plan.preset.map}…"
                                 s.banner_is_error = false
                                 s.status_kind = 10u64
                                 s.pending_host_start = .Some(move plan)
@@ -1072,12 +1072,12 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                             s.host_error = ""
                             if !plan.server_bin_found {
                                 s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
-                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to restart."
+                                s.banner_text = "Put blood-ark-server.exe next to OpenARK.exe to host."
                                 s.banner_is_error = true
                                 s.status_kind = 10u64
                             } else {
                                 s.host_status_text = "Restarting local Blood ARK Server..."
-                                s.banner_text = "Restarting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_text = "Restarting your server on ${plan.preset.map}…"
                                 s.banner_is_error = false
                                 s.status_kind = 10u64
                                 let rpw: Option<str> = if s.host_rcon_pw_input.is_empty() {
@@ -1109,7 +1109,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         .Ok(uri) => {
                             s.host_error = ""
                             s.pending_open_url = .Some(uri.clone())
-                            s.banner_text = "Joining local server via Steam (${uri})"
+                            s.banner_text = "Joining your server…"
                             s.banner_is_error = false
                             s.status_kind = 10u64
                         }
@@ -1125,7 +1125,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .HostJoinBloodClient => {
             if !s.client_tool.found {
-                let err = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                let err = "blood-ark-client.exe not found beside OpenARK.exe."
                 s.host_error = err.clone()
                 s.banner_text = err
                 s.banner_is_error = true
@@ -1149,7 +1149,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                         match build_blood_client_launch_plan(local_sv, s.client_tool, s.steam.ark_dir) {
                             .Ok(plan) => {
                                 s.host_error = ""
-                                s.banner_text = "Launching Blood ARK Client -> 127.0.0.1:${plan.game_port} (${plan.map_id})..."
+                                s.banner_text = "Starting the Blood client on ${plan.map_id}…"
                                 s.banner_is_error = false
                                 s.status_kind = 10u64
                                 s.pending_blood_client_launch = .Some(move plan)
@@ -1170,9 +1170,9 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             s.host_copied_kind = 1u8
             s.pending_clipboard_copy = .Some(PendingClipboardCopy {
                 text: cmd.clone()
-                confirm_banner: "Copied host launch command to clipboard."
+                confirm_banner: "Copied the start command."
             })
-            s.banner_text = "Copied host launch command to clipboard."
+            s.banner_text = "Copied the start command."
             s.banner_is_error = false
             s.status_kind = 10u64
         }
@@ -1235,7 +1235,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
                     password: s.host_rcon_pw_input.clone()
                     command: cmd.clone()
                 })
-                s.banner_text = "Sending RCON '${cmd}' to ${host}:${port}..."
+                s.banner_text = "Sending ${cmd}…"
                 s.banner_is_error = false
                 s.status_kind = 10u64
             }
@@ -1291,7 +1291,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         }
         .InstallSelfUpdate => {
             s.self_update_requested = true
-            s.banner_text = "Downloading verified OpenARK update via WinHTTP..."
+            s.banner_text = "Downloading the update…"
             s.banner_is_error = false
             s.status_kind = 10u64
         }
@@ -1306,14 +1306,14 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .InstallOrRepairPatch => {
             s.uninstall_confirm_armed = false
             s.patch_install_requested = true
-            s.banner_text = "Checking and installing OpenARK's game files..."
+            s.banner_text = "Installing OpenARK's game files…"
             s.banner_is_error = false
             s.status_kind = 10u64
         }
         .VerifyPatchFiles => {
             s.uninstall_confirm_armed = false
             s.patch_verify_requested = true
-            s.banner_text = "Checking OpenARK's game files..."
+            s.banner_text = "Checking OpenARK's game files…"
             s.banner_is_error = false
             s.status_kind = 10u64
         }
@@ -1324,7 +1324,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
         .ConfirmUninstallPatch => {
             s.uninstall_confirm_armed = false
             s.patch_uninstall_requested = true
-            s.banner_text = "Removing OpenARK and restoring your Steam launch options..."
+            s.banner_text = "Removing OpenARK and restoring your Steam launch options…"
             s.banner_is_error = false
             s.status_kind = 10u64
         }

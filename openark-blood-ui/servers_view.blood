@@ -173,6 +173,8 @@ priv fn draw_server_detail(s: AppState, mut v: ui.View<Msg>, rows: Vec<u64>) {
             v.text_box("be", "Uses BattlEye. OpenARK starts ARK without it, so this server will likely kick you.", .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, c_warn()))
         }
         draw_server_mods(s, mut v, sv)
+        v.space()
+        if s.is_saved_server(i) { draw_btn(mut v, "i_rm", "Remove from your servers", .Ghost, .None, .ToggleSaveServer(i)) }
     }
 }
 

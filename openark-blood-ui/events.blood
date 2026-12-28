@@ -217,7 +217,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                     s.pw_input = ""
                     s.pw_reveal = false
                     s.pw_error = ""
-                    s.banner_text = "Server ${sv_now.name} requires a password — enter it to join."
+                    s.banner_text = "${sv_now.name} needs a password."
                     s.banner_is_error = false
                     s.status_kind = 10u64
                 } else {
@@ -286,7 +286,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
         .HostSaveDirSelected { path } => {
             s.host_save_dir_input = path.clone()
             s.host_error = ""
-            s.banner_text = "Host save directory set to ${path}"
+            s.banner_text = "World folder: ${path}"
             s.banner_is_error = false
             s.status_kind = 10u64
         }
@@ -320,7 +320,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
                 }
                 s.push_rcon_log(timestamp.clone(), 1u8, body)
                 let pkt_txt = if packets > 1u64 { " (${packets} packets, ${latency_ms} ms)" } else { " (${latency_ms} ms)" }
-                s.banner_text = "RCON '${command}' succeeded${pkt_txt}."
+                s.banner_text = "The server ran ${command}."
                 s.banner_is_error = false
                 s.status_kind = 10u64
             } else {
@@ -369,7 +369,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.config.custom_ark_dir = .Some(path.clone())
             s.config_dirty = true
             merge_steam_detection(mut s, move steam)
-            s.banner_text = "ARK folder set to ${path}"
+            s.banner_text = "ARK folder: ${path}"
             s.banner_is_error = false
             s.status_kind = 10u64
         }
