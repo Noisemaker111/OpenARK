@@ -70,7 +70,7 @@ def ends(w, rows):
         a.answer(name, lambda a: None)
 
     def ask(package):
-        obj = default_object(w, KIND, package)
+        obj = default_object(w, w.blueprints.native_class(w.cooked.native(package)), package)
         # One chest for all, rolled once, is not asked about here.
         if a.get(obj, KIND, "bAutoRewardFromCustomItemSets") and a.get(obj, KIND, "bEqualRewardsToAllParticipants"):
             a.answer("AMissionType::CreateMissionInventory", lambda a: None)
@@ -101,7 +101,7 @@ def time_left(w, rows):
     a.answer("NetworkHelper::TimeSince", lambda a: Double(given["elapsed"]))
 
     def ask(package):
-        obj = default_object(w, KIND, package)
+        obj = default_object(w, w.blueprints.native_class(w.cooked.native(package)), package)
         again = a.between_questions(obj)
         with rows.reading(LEFT, package, obj, KIND):
             for elapsed in ELAPSED:
@@ -127,7 +127,7 @@ def words(w, rows):
     a.answer("?ToString@FName@@QEBA?AVFString@@XZ", written)
 
     def ask(package):
-        obj = default_object(w, KIND, package)
+        obj = default_object(w, w.blueprints.native_class(w.cooked.native(package)), package)
         own = [one.get("Tag") or "None" for one in w.cooked.defaults(package).get(("MissionStrings", 0), {"value": []})["value"]]
         again = a.between_questions(obj)
         with rows.reading(SAYS, package, obj, KIND, marks=("bUseMissionTagAsStringIfLookupFails",)):
@@ -170,7 +170,7 @@ def hurt(w, rows):
         without[tamed] = hit.left(TAKES_DAMAGE, rex.who, None)
 
     def ask(package):
-        obj = default_object(w, KIND, package)
+        obj = default_object(w, w.blueprints.native_class(w.cooked.native(package)), package)
         a.set(rex.who, DINO, "OwnerMission", obj)
         again = a.between_questions(obj)
         with rows.reading(TAKES_DAMAGE, package, obj, KIND):

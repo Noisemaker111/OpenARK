@@ -552,7 +552,9 @@ priv fn IslandClient.forage(mut c: IslandClient, mut srv: ArkServer, roots: ArkM
     let (level_call, _) = pc.build_client_rpc_bunch(calls, c.pc, "ServerUpdateLevelVisibility", encode_level_visibility_args(package), mut c.pm, c.cache)?
     c.payload("visible", level_call)
     c.conn.send_bunch(move level_call)?
-    let parts = target.split(".")
+    // A hand-use entry with no ForComponent names the foliage actor.
+    // The visibility updates that follow still name the individual mesh.
+    let parts = c.patch_actor.split(".")
     let params = BitWriter.new()
     params.write_bit(true)
     for _ in 0..parts.len() { params.write_u32(1u32) }

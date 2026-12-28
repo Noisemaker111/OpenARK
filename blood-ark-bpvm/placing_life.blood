@@ -1,0 +1,109 @@
+/// What a structure's own scripts decide while it is being built: which snap points take it, where a snap puts it, and
+/// whether it may stand there at all. ARK makes the piece first and asks it; one that is refused leaves the world again.
+namespace blood_ark_bpvm
+
+/// Where a piece is about to stand, as ARK tells its scripts.
+/// @derived ShooterGameServer.pdb FPlacementData
+pub struct PlacingData {
+    pub at: Vec3
+    pub turned: Rotator
+    /// Whether it snaps, by which of its own points, and to which of the other's.
+    pub snapped: bool = false
+    pub mine: i32 = 0i32
+    pub theirs: i32 = 0i32
+    pub parent: Option<ObjectId> = .None
+    pub replaces: Option<ObjectId> = .None
+}
+
+/// @derived ShooterGameServer.pdb FPlacementData::FPlacementData
+priv fn PlacingData.told(p: PlacingData) -> Value {
+    .Struct { type_name: "PlacementData", fields: [
+        StructFieldEntry { name: "AdjustedLocation", val: .Vector(p.at) }, StructFieldEntry { name: "AdjustedRotation", val: .Rotator(p.turned) },
+        StructFieldEntry { name: "bSnapped", val: .Bool(p.snapped) }, StructFieldEntry { name: "bDisableEncroachmentCheck", val: .Bool(false) },
+        StructFieldEntry { name: "MySnapToIndex", val: .Int(p.mine) }, StructFieldEntry { name: "TheirSnapToIndex", val: .Int(p.theirs) },
+        StructFieldEntry { name: "FloorHitActor", val: .Object(.None) }, StructFieldEntry { name: "ParentStructure", val: .Object(p.parent) },
+        StructFieldEntry { name: "ForcePlacedOnFloorParentStructure", val: .Object(.None) }, StructFieldEntry { name: "ReplacesStructure", val: .Object(p.replaces) },
+        StructFieldEntry { name: "AttachToPawn", val: .Object(.None) }, StructFieldEntry { name: "AttachToBone", val: .Name("None") },
+        StructFieldEntry { name: "DinoCharacter", val: .Object(.None) },
+    ] }
+}
+
+/// Whether a class has a say in being built: in which snap points take it, or in whether it may stand.
+/// @derived ShooterGameServer.pdb UObject::FindFunctionChecked over the Blueprint classes
+pub fn ArkNativeHost.minds_placing(host: ArkNativeHost, class: str) -> bool {
+    let asked = ["BPIsAllowedToBuild", "BPIsAllowedToBuildEx", "IsValidSnapPointFrom", "BPOverrideSnappedFromTransform"]
+    for i in 0..asked.len() { if host.class_has_script(class, asked[i]) { return true } }
+    false
+}
+
+/// The last word on whether a piece may stand: above 0 it may, else why not. `so_far` is what the server's own rules said.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) at 0x00906dc4 bUseBPIsAllowedToBuildEx; FinalStructurePlacement (0x009081a0) at 0x00909984
+/// @runs APrimalStructure::BPIsAllowedToBuild APrimalStructure::BPIsAllowedToBuildEx
+pub fn ArkNativeHost.piece_may_stand(mut host: ArkNativeHost, piece: ObjectId, where: PlacingData, so_far: i32, by: Option<ObjectId>) -> i32 {
+    let said = if host.held_flag(piece, "bUseBPIsAllowedToBuildEx") {
+        let settled = host.held_flag(piece, "bFinalPlacementDontAdjustForMaxRange")
+        host.raise(piece, "BPIsAllowedToBuildEx", [where.told(), .Int(so_far), .Object(by), .Bool(true), .Bool(settled)])
+    } else { host.raise(piece, "BPIsAllowedToBuild", [where.told(), .Int(so_far)]) }
+    match said { .Some(v) => v.as_i32(), .None => so_far }
+}
+
+/// Whether snap point `theirs` of a standing piece takes the new one, by the standing piece's own script.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091b13c, GetSnapToParentStructures (0x00923340)
+/// @runs APrimalStructure::IsValidSnapPointTo
+pub fn ArkNativeHost.piece_takes(mut host: ArkNativeHost, standing: ObjectId, piece: ObjectId, theirs: i32) -> bool {
+    match host.raise(standing, "IsValidSnapPointTo", [.Object(.Some(piece)), .Int(theirs)]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether the new piece's snap point `mine` goes on a standing one, by the new piece's own script.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091ba14, GetSnapToParentStructures (0x00923340)
+/// @runs APrimalStructure::IsValidSnapPointFrom
+pub fn ArkNativeHost.piece_goes_on(mut host: ArkNativeHost, piece: ObjectId, standing: ObjectId, mine: i32) -> bool {
+    match host.raise(piece, "IsValidSnapPointFrom", [.Object(.Some(standing)), .Int(mine)]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// A snap as the scripts of both pieces are told it.
+pub struct SnapTold {
+    pub piece: ObjectId
+    pub standing: ObjectId
+    pub mine: i32
+    pub mine_named: str
+    pub theirs: i32
+    pub theirs_named: str
+    /// Where the piece was asked for.
+    pub asked_at: Vec3
+    pub asked_turned: Rotator
+    /// Where the snap puts it.
+    pub at: Vec3
+    pub turned: Rotator
+}
+
+/// Where a snap puts a piece once the scripts of both have had their say, the new piece's first; none when one of them undoes it.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) at 0x0091fcd1 bBPOverrideSnappedFromTransform, at 0x00920014 bBPOverrideSnappedToTransform, bForceInvalidateSnap
+/// @runs APrimalStructure::BPOverrideSnappedFromTransform APrimalStructure::BPOverrideSnappedToTransform
+pub fn ArkNativeHost.snap_puts(mut host: ArkNativeHost, s: SnapTold) -> Option<(Vec3, Rotator)> {
+    let (at, turned) = (s.at, s.turned)
+    for step in 0..2u64 {
+        let from = step == 0u64
+        let who = if from { s.piece } else { s.standing }
+        if !host.held_flag(who, if from { "bBPOverrideSnappedFromTransform" } else { "bBPOverrideSnappedToTransform" }) { continue }
+        let (other, theirs, theirs_named, mine, mine_named) = if from { (s.standing, s.theirs, s.theirs_named.clone(), s.mine, s.mine_named.clone()) } else { (s.piece, s.mine, s.mine_named.clone(), s.theirs, s.theirs_named.clone()) }
+        let args: Vec<Value> = [
+            .Object(.Some(other)), .Int(theirs), .Name(theirs_named), .Vector(s.asked_at), .Rotator(s.asked_turned), .Vector(at), .Rotator(turned),
+            .Int(mine), .Name(mine_named), .Vector(at), .Rotator(turned), .Int(0i32),
+        ]
+        let .Some(said) = host.raise_whole(who, if from { "BPOverrideSnappedFromTransform" } else { "BPOverrideSnappedToTransform" }, args) else { continue }
+        if !said.return_value.as_bool() { continue }
+        if said.out_of("bForceInvalidateSnap") is .Some(v) && v.as_i32() == 1i32 { return .None }
+        if said.out_of("OutLocation") is .Some(.Vector(v)) { at = v }
+        if said.out_of("OutRotation") is .Some(.Rotator(r)) { turned = r }
+    }
+    .Some((at, turned))
+}
+
+/// What a script gave back in one of its parameters, by any case of its name.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent CPF_OutParm
+priv fn CallResult.out_of(r: CallResult, name: str) -> Option<Value> {
+    let keys = r.out_params.keys_view()
+    for i in 0..keys.len() { if eq_ignore_ascii_case(keys[i], name) { return r.out_params.lookup(keys[i]) } }
+    .None
+}

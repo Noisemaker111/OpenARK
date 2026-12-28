@@ -99,7 +99,7 @@ pub fn StructureWorld.sweep_walls(sw: StructureWorld, from: Vec3, to: Vec3, half
         let k = s.kind.to_u64()
         if s.destroyed || k >= sw.floors.len() { continue }
         let spec = structure_spec(s.kind)
-        if spec.category != STRUCT_CAT_WALL && !(spec.category == STRUCT_CAT_DOOR && !s.is_door_open) { continue }
+        if spec.category == STRUCT_CAT_DOOR && s.is_door_open { continue }
         let .Some(floor) = sw.floors[k] else { continue }
         let far = floor.reach + r + horiz.len() + 10.0f32
         let (dx0, dy0) = (from.x - s.x, from.y - s.y)
@@ -112,6 +112,13 @@ pub fn StructureWorld.sweep_walls(sw: StructureWorld, from: Vec3, to: Vec3, half
         if ldelta.len_sq() <= 1.0e-6f32 { continue }
         let .Some(hit) = floor.faces.sweep_capsule(lfrom, ldelta, r, seg, 1.0f32) else { continue }
         if hit.normal.z >= SURVIVOR_WALKABLE_FLOOR_Z || (hit.start_penetrating && hit.normal.dot(ldelta) > 0.0f32) { continue }
+        // Low obstacles can be stepped over. Tall placed pieces block and
+        // slide the same way as walls, whatever the inventory calls them.
+        if spec.category != STRUCT_CAT_WALL && spec.category != STRUCT_CAT_DOOR {
+            let high = Vec3.new(lx0, ly0, lfrom.z + SURVIVOR_MAX_STEP_HEIGHT)
+            let .Some(upper) = floor.faces.sweep_capsule(high, ldelta, r, seg, 1.0f32) else { continue }
+            if upper.normal.z >= SURVIVOR_WALKABLE_FLOOR_Z || upper.normal.dot(ldelta) >= 0.0f32 { continue }
+        }
         blocked = true
         let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
         let sx = lx0 + ldelta.x * safe_t

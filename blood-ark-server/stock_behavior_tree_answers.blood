@@ -1,5 +1,19 @@
 namespace blood_ark_server
 
+/// Compare every byte of the digest of the returned string. No cooked strings in the sheet.
+/// A missing class must differ even if its filename would happen to match the answer.
+fn ServerBpRuntime.answer_node_name(mut rt: ServerBpRuntime, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let read = try { rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
+    let class = rt.host.memory.class_of_package(q.subject)
+    if !read || !rt.host.memory.classes.contains(ascii_lower_str(class)) { return Vec.filled<f32>(16u64, std.f32.NAN) }
+    let object = rt.host.default_object(class)
+    let name = rt.host.memory.tree_node_name(object) ?? return Vec.filled<f32>(16u64, std.f32.NAN)
+    let sum = std.crypto.sha256(std.bytes.of_str(name).view_of())
+    let out = Vec.new<f32>()
+    for i in 0..16u64 { out.push((sum[i * 2u64].to_u32() * 256u32 + sum[i * 2u64 + 1u64].to_u32()).to_f32()) }
+    out
+}
+
 fn answer_behavior_tree(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     let selector = function == "UBTComposite_Selector::GetNextChildHandler"
     if !selector && function != "UBTComposite_Sequence::GetNextChildHandler" { return .None }

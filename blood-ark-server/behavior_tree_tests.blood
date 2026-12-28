@@ -10,6 +10,8 @@ struct Told {
 }
 
 impl BtHost for Told {
+    fn push_instance(mut h: Told, tree: BehaviorTree, root: u64) {}
+    fn pop_instance(mut h: Told) {}
     fn condition(mut h: Told, tree: BehaviorTree, node: u64) -> bool { h.keys.contains(tree.nodes[node].name) }
     fn execute(mut h: Told, tree: BehaviorTree, node: u64) -> u8 {
         h.log.push(tree.nodes[node].name.clone())
@@ -22,7 +24,7 @@ impl BtHost for Told {
         if notice is .Ends(result) { h.finished.push(result) }
     }
     fn roll(mut h: Told) -> f32 { 0.5f32 }
-    fn key_set(mut h: Told, key: str) -> bool { h.keys.contains(key) }
+    fn key_value(mut h: Told, key: str) -> Option<blood_ark_bpvm.Value> { .Some(.Bool(h.keys.contains(key))) }
     fn key_float(mut h: Told, key: str) -> f32 { (h.keys.lookup(key) ?? 0u64).to_u32().to_f32() }
     fn key_stamp(mut h: Told, key: str) -> u64 { h.keys.lookup(key) ?? std.u64.MAX }
     fn take_resets(mut h: Told, tree: BehaviorTree) -> Vec<u64> { [] }
@@ -100,6 +102,7 @@ test "a wait takes its time, a cooldown keeps a child out and a service ticks at
     let cool = node(.Cooldown, "cool")
     cool.value = 10.0f32
     let look = node(.Service, "look")
+    look.ticks = true
     look.value = 1.0f32
     let wait = node(.Wait, "wait")
     wait.value = 0.5f32
@@ -110,10 +113,10 @@ test "a wait takes its time, a cooldown keeps a child out and a service ticks at
     steps(mut run, tree, mut host, 1u32, 0.25f32)
     // The root is over, so the next search starts again, and the cooldown sends it on to the wait.
     steps(mut run, tree, mut host, 2u32, 0.25f32)
-    assert(host.log == ["once", "tick look"])
+    assert(host.log == ["tick look", "once", "tick look"])
     assert(run.task(tree) == .Some(2u64))
     steps(mut run, tree, mut host, 8u32, 0.25f32)
-    assert(host.log == ["once", "tick look", "tick look", "tick look"])
+    assert(host.log == ["tick look", "once", "tick look", "tick look", "tick look", "tick look"])
 }
 
 test "a parallel runs beside its task while the task lasts, and stops with it" {
@@ -159,4 +162,41 @@ test "decorators receive the result in order and none on an aborted branch" {
     host.ends.insert("task", BT_FAILED)
     run.tick(tree, mut host, 0.1f32)
     assert(host.finished == [BT_FAILED, BT_SUCCEEDED])
+}
+
+test "nested parallel waits keep separate timers and reject a subtree as their main task" {
+    let outer = node(.Parallel, "outer")
+    outer.children = [child(1u64, []), child(2u64, [])]
+    let long = node(.Wait, "long")
+    long.value = 1.0f32
+    let inner = node(.Parallel, "inner")
+    inner.children = [child(3u64, []), child(4u64, [])]
+    let short = node(.Wait, "short")
+    short.value = 0.25f32
+    let tree = BehaviorTree { nodes: [move outer, move long, move inner, move short, node(.Task, "move")], root: 0u64, unrun: [] }
+    let run = BtRun.fresh()
+    let host = Told {}
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    assert(run.path[0].main_wait == 0.5f32)
+    assert(run.path[1].main_wait == 0.25f32)
+    assert(host.log == ["move", "abort move", "move", "abort move", "move"])
+    run.stop(tree, mut host)
+    let subtree = node(.Subtree, "subtree")
+    subtree.children = [child(4u64, [])]
+    tree.nodes[1] = move subtree
+    host.log = []
+    run.tick(tree, mut host, 0.25f32)
+    assert(host.log.is_empty())
+    assert(run.path.is_empty())
+}
+
+test "blackboard decorators use the selected type's comparison and invalid vector" {
+    assert(bt_compare_key(.Bool(false), 1u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Object(.None), 0u8, 0i32, 0.0f32))
+    assert(bt_compare_key(.Byte(255u8), 4u8, 127i32, 0.0f32))
+    assert(bt_compare_key(.Int(16777217i32), 1u8, 16777216i32, 0.0f32))
+    assert(bt_compare_key(.Float(-2.5f32), 3u8, 0i32, -2.5f32))
+    assert(!bt_compare_key(.Float(0.1f32), 5u8, 0i32, 0.2f32))
+    assert(bt_compare_key(.Vector(blood_ark_bpvm.Vec3.zero()), 0u8, 0i32, 0.0f32))
+    assert(!bt_compare_key(.Vector(blood_ark_bpvm.invalid_ai_location()), 0u8, 0i32, 0.0f32))
 }
