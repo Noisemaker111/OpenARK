@@ -254,9 +254,11 @@ pub fn call_primal_thunk(
             .Some(.Str(host.lookup_ini_str(sec, opt) ?? ""))
         }
         "spawndino" => {
-            let cls = class_arg_name(arg_at(args, 0))
-            let loc = if args.len() > 1 { args[1].as_vector() } else { Vec3.zero() }
-            let dino = host.spawn_actor_at(if cls.is_empty() { "PrimalDinoCharacter" } else { cls }, loc, .None)
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino (UWorld, TSubclassOf<APrimalDinoCharacter>, FVector, FRotator, ...)
+            let cls = class_arg_name(arg_at(args, 1))
+            if cls.is_empty() || eq_ignore_ascii_case(cls, "None") { return .Some(.Some(.Object(.None))) }
+            let dino = host.spawn_actor_at(cls, arg_at(args, 2).as_vector(), .None)
+            host.set_actor_rotation(dino, arg_at(args, 3).as_rotator())
             .Some(.Object(.Some(dino)))
         }
         "setvalueasbool" => {

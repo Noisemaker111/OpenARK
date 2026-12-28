@@ -1,0 +1,43 @@
+/// How ARK writes numbers, places and turns as text, and keeps an angle between two others.
+namespace blood_ark_bpvm
+
+/// A number with so many digits behind the point, halves rounded away from nothing.
+/// @derived MSVCR120.dll printf "%.*f"
+fn with_places(v: f64, places: u32) -> str {
+    if v != v || std.f64.abs(v) >= 9.0e12 { return "$v" }
+    let scale = 1i64
+    for _ in 0..places { scale *= 10i64 }
+    let size = std.f64.abs(v)
+    let whole = size.to_i64()
+    let part = ((size - whole.to_f64()) * scale.to_f64() + 0.5).to_i64()
+    if part >= scale { whole += 1i64; part -= scale }
+    let digits = "$part"
+    while digits.len() < places.to_u64() { digits = "0$digits" }
+    "${if v.to_bits() >> 63u32 != 0u64 { "-" } else { "" }}$whole.$digits"
+}
+
+/// @derived ShooterGameServer.pdb FString::SanitizeFloat: no more noughts at the end than one
+fn short_number(v: f64) -> str {
+    let s = with_places(if v == 0.0 { 0.0 } else { v }, 6u32)
+    let n = s.len()
+    while n > 2u64 && s.byte(n - 1u64) == '0' && s.byte(n - 2u64) != '.' { n -= 1u64 }
+    s[0u64..n].clone()
+}
+
+/// @derived ShooterGameServer.pdb FVector::ToString "X=%3.3f Y=%3.3f Z=%3.3f"
+fn place_text(v: Vec3) -> str { "X=${with_places(v.x.to_f64(), 3u32)} Y=${with_places(v.y.to_f64(), 3u32)} Z=${with_places(v.z.to_f64(), 3u32)}" }
+
+/// @derived ShooterGameServer.pdb FRotator::ToString "P=%f Y=%f R=%f"
+fn turn_text(r: Rotator) -> str { "P=${with_places(r.pitch.to_f64(), 6u32)} Y=${with_places(r.yaw.to_f64(), 6u32)} R=${with_places(r.roll.to_f64(), 6u32)}" }
+
+priv fn round_once(a: f32) -> f32 { let r = a % 360.0f32; if r < 0.0f32 { r + 360.0f32 } else { r } }
+priv fn half_round(a: f32) -> f32 { let r = round_once(a); if r > 180.0f32 { r - 360.0f32 } else { r } }
+
+/// An angle kept between two others, the short way round.
+/// @derived ShooterGameServer.pdb FMath::ClampAngle
+fn kept_between(angle: f32, low: f32, high: f32) -> f32 {
+    let reach = round_once(high - low) * 0.5f32
+    let middle = round_once(reach + low)
+    let off = half_round(angle - middle)
+    if off > reach { half_round(middle + reach) } else if off < -reach { half_round(middle - reach) } else { half_round(angle) }
+}

@@ -1042,23 +1042,25 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             }
         }
         "conv_inttostring" => .Str("${arg_at(args, 0).as_i32()}")
-        "conv_floattostring" => .Str("${arg_at(args, 0).as_f32()}")
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_FloatToString, FString::SanitizeFloat
+        "conv_floattostring" => .Str(short_number(arg_at(args, 0).as_f64()))
         "conv_bytetostring" => .Str("${arg_at(args, 0).as_u8()}")
         "conv_booltostring" => .Str(if arg_at(args, 0).as_bool() { "true" } else { "false" })
         "conv_nametostring" | "conv_objecttostring" => {
             let said = arg_str_at(args, 0)
             .Str(if said.is_empty() { "None" } else { said })
         }
-        "conv_vectortostring" | "conv_rotatortostring" => {
-            .Str(arg_str_at(args, 0))
-        }
+        "conv_vectortostring" => .Str(place_text(arg_at(args, 0).as_vector()))
+        "conv_rotatortostring" => .Str(turn_text(arg_at(args, 0).as_rotator()))
         "conv_stringtoint" => .Int(parse_c_i32(arg_str_at(args, 0)))
         "conv_stringtofloat" => .Float(parse_c_f32(arg_str_at(args, 0)))
         "conv_stringtoname" => .Name(arg_str_at(args, 0))
         // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Bool
         "buildstring_bool" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${if arg_at(args, 2).as_bool() { "true" } else { "false" }}${arg_str_at(args, 3)}")
-        "buildstring_int" | "buildstring_float"
-        | "buildstring_vector" | "buildstring_name" | "buildstring_object" => {
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Float, BuildString_Vector
+        "buildstring_float" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${short_number(arg_at(args, 2).as_f64())}${arg_str_at(args, 3)}")
+        "buildstring_vector" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${place_text(arg_at(args, 2).as_vector())}${arg_str_at(args, 3)}")
+        "buildstring_int" | "buildstring_name" | "buildstring_object" => {
             let s0 = arg_str_at(args, 0)
             let s1 = arg_str_at(args, 1)
             let s2 = arg_str_at(args, 2)

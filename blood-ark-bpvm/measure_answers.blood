@@ -54,7 +54,7 @@ priv fn no_turn(degrees: f32) -> bool { std.f32.abs(settled(degrees)) <= 0.0001f
 
 /// The smallest of a part's three scales, which is how a ball or a capsule grows.
 /// @derived ShooterGameServer.pdb UCapsuleComponent::GetShapeScale
-priv fn ArkNativeHost.shape_scale(host: ArkNativeHost, id: ObjectId) -> f32 {
+fn ArkNativeHost.shape_scale(host: ArkNativeHost, id: ObjectId) -> f32 {
     let s = host.get_actor_transform(id).scale3d
     f32_min_val(f32_min_val(std.f32.abs(s.x), std.f32.abs(s.y)), std.f32.abs(s.z))
 }

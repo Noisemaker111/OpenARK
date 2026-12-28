@@ -321,7 +321,7 @@ pub fn call_math_ext_thunk(
         "conv_doubletofloat" => .Some(.Float(arg_at(args, 0).as_f64().to_f32()))
         "conv_floattodouble" | "conv_inttodouble" => .Some(.Double(arg_at(args, 0).as_f64()))
         "conv_doubletoint" => .Some(.Int(arg_at(args, 0).as_f64().to_i32()))
-        "conv_doubletostring" => .Some(.Str("${arg_at(args, 0).as_f64()}"))
+        "conv_doubletostring" => .Some(.Str(with_places(arg_at(args, 0).as_f64(), 6u32)))
 
         // --- Array min/max/shuffle & string character helpers ---
         "maxofintarray" => {
@@ -503,14 +503,15 @@ pub fn call_math_ext_thunk(
             let dt = arg_at(args, 2).as_f32()
             let spd = arg_at(args, 3).as_f32()
             let delta = Vec3.new(tgt.x - cur.x, tgt.y - cur.y, tgt.z - cur.z)
-            let dist = delta.len()
+            let dist = std.f32.sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z)
             let step = spd * dt
-            if dist <= step || dist < 1.0e-6f32 {
+            // @derived ShooterGameServer.pdb FMath::VInterpConstantTo: the way there is made one long first, then gone
+            if dist <= step {
                 .Some(.Vector(tgt))
-            } else {
-                let s = step / dist
-                .Some(.Vector(Vec3.new(cur.x + delta.x * s, cur.y + delta.y * s, cur.z + delta.z * s)))
-            }
+            } else if step > 0.0f32 {
+                let one = 1.0f32 / dist
+                .Some(.Vector(Vec3.new(cur.x + delta.x * one * step, cur.y + delta.y * one * step, cur.z + delta.z * one * step)))
+            } else { .Some(.Vector(cur)) }
         }
         "rinterpto" => .Some(.Rotator(rotator_towards(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), false)))
         "rinterpto_constant" => .Some(.Rotator(rotator_towards(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), true)))
@@ -619,8 +620,10 @@ pub fn call_math_ext_thunk(
         }
         "normal2d" => {
             let (x, y) = as_vector2d(arg_at(args, 0))
-            let len = std.f32.sqrt(x * x + y * y)
-            .Some(if len > 1.0e-8f32 { make_vector2d(x / len, y / len) } else { make_vector2d(0.0f32, 0.0f32) })
+            let far = x * x + y * y
+            let by = inverse_root(far)
+            // @derived ShooterGameServer.pdb Normal2D, FVector2D::SafeNormal
+            .Some(if far > 1.0e-8f32 { make_vector2d(x * by, y * by) } else { make_vector2d(0.0f32, 0.0f32) })
         }
         "dot_vector2dvector2d" => {
             let (x0, y0) = as_vector2d(arg_at(args, 0))
@@ -670,7 +673,7 @@ pub fn call_math_ext_thunk(
         "makerotfromzx" => .Some(.Rotator(rotator_from_zx(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "makerotfromyx" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector())))
         "makerotfromyz" => .Some(.Rotator(vec_to_rotator(arg_at(args, 0).as_vector().cross(arg_at(args, 1).as_vector()))))
-        "makerotfromzy" => .Some(.Rotator(vec_to_rotator(arg_at(args, 1).as_vector().cross(arg_at(args, 0).as_vector()))))
+        "makerotfromzy" => .Some(.Rotator(rotator_from_zy(arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())))
         "composerotators" => {
             let qa = rotator_to_quat(arg_at(args, 0).as_rotator())
             let qb = rotator_to_quat(arg_at(args, 1).as_rotator())
