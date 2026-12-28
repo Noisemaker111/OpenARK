@@ -1,60 +1,15 @@
-/// What the server answers about a thing of the cooked content (`stock-answers/content_questions.py`): each is loaded from
-/// its cooked file by the loader the server itself uses, so a value read wrong shows as a wrong answer.
 namespace blood_ark_server
-
-/// What the questions share: the game's files here, and what the last one was about, as many are about one thing.
-struct AskedContent {
-    missing: bool
-    buffs: AskedBuffs
-    speeds: AskedSpeeds
-    lives: AskedLives
-    settings: AskedSettings
-    roots: ArkMapRoots
-    entries: Map<str, str>
-    colour_names: Vec<str>
-    engrams: EngramBook
-    /// The same with the engrams of one mod our server runs, and that mod's name.
-    mod_engrams: (str, EngramBook)
-    subject: str
-    colours: Vec<Vec<ColourChoice>>
-    mission: Option<MissionPay>
-    book: ClassBook
-    rules: Option<MissionRules>
-    list: Option<SpawnContainer>
-    loot: LootRules
-    /// What the last question gave: the next ones look at other items of the same crate.
-    rolled: (str, Vec<LootPick>)
-}
 
 /// The content folder `ARK_CONTENT` names, or the one `bash tools/stock-answers.sh files` fills.
 fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
-    let out = AskedContent {
-        missing: false,
-        buffs: AskedBuffs.new(),
-        speeds: AskedSpeeds.new(),
-        lives: AskedLives.new(),
-        settings: AskedSettings.new(),
-        entries: Map.new<str, str>(),
-        roots: ArkMapRoots.empty(),
-        colour_names: Vec.new<str>(),
-        engrams: EngramBook.empty(),
-        mod_engrams: ("", EngramBook.empty()),
-        subject: "",
-        colours: Vec.new<Vec<ColourChoice>>(),
-        mission: .None,
-        book: ClassBook.new(),
-        rules: .None,
-        list: .None,
-        loot: LootRules.new(),
-        rolled: ("", Vec.new<LootPick>()),
-    }
+    let out = AskedContent {}
     if !fs_path_exists(std.path.join(folder, "PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")) { return out }
     out.roots.content_root = move folder
     out.roots = out.roots.with_mod_folders().remembering()
-    out.colour_names = read_colour_names(out.roots)
+    out.colours.names = read_colour_names(out.roots)
     let (book, sheet) = read_engram_book(out.roots)
-    out.engrams = out.with_engrams(move book, move sheet)
+    out.engrams.book = out.with_engrams(move book, move sheet)
     out
 }
 
@@ -94,8 +49,9 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if asks_a_use(function) { return if c.available() { .Some(c.answer_item_use(function, q)) } else { .None } }
     if function == "UPrimalInventoryComponent::GenerateCrateItems" { return if c.available() { .Some(c.given(q)) } else { .None } }
     if of_mission || asks_mission(function) { return if c.available() { .Some(c.answer_missions(function, q)) } else { .None } }
-    if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
+    if function == HARVEST_HIT { return if c.available() { .Some(c.harvest.answer(c.roots, q)) } else { .None } }
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }
+    if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
     if asks_of_speed(function) { return if c.available() { .Some(c.speeds.answer(c.roots, function, q)) } else { .None } }
     if asks_of_living(function) { return if c.available() { .Some(c.lives.answer(c.roots, function, q)) } else { .None } }
     if function == HEXAGON_TRADE { return if c.available() { .Some(bought(read_trade_option(c.roots, q.subject), q)) } else { .None } }

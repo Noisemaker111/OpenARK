@@ -24,7 +24,43 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 `nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
-## To add a function
+## Asking functions by name in bulk
+
+With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
+The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
+and decodes the signatures. Later passes reuse both. Run from the repository root.
+
+```
+mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
+bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 1500
+(cd blood-ark-client && blood build --dev -o /var/tmp/native/client)
+/var/tmp/native/client stock-answers /var/tmp/native/answers /var/tmp/native/diffs
+```
+
+The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
+separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
+place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
+already covered by other sheets. A folded callee (several signatures sharing one address), a missing type or a value
+the emulator cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
+the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
+No coverage claim is made about untried inputs.
+
+The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
+starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
+notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
+reference arguments, then calls in execution order. Each >name(...) holds the callee's actual register and stack arguments,
+including this and any hidden return buffer. Pointer values name objects and offsets. Fields come from the PDB, and
+the constructor or the program's identity constant supplies initial values where available. Each input starts with the
+previous call's writes undone. Blood only
+receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
+Other methods are missing until a Blood implementation can be called by name. The same answer on every row is a
+match on those questions. A missing row is never a match. Keep raw symbols, game files and code local. Publish the
+numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
+`sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
+with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
+
+## To add a family with its own world
 
 Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
 family implementation in its own Blood source file. The dispatcher calls each family in name order. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value

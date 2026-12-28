@@ -395,6 +395,7 @@ def wire(a, s):
             a.write(new, struct.pack("<Q", nothing))
             a.set(cls, "UClass", "ClassDefaultObject", new)
             layouts[cls] = Layout(a, layout_of(a, "FRepLayout::InitFromObjectClass", cls))
+        s.proves("FRepLayout::ReceiveProperties", name, [f"/{name}"])
         layout, size = layouts[cls], a.get(cls, "UClass", "PropertiesSize")
         first = a.get(p, "UProperty", "RepIndex")
         for k in range(VALUE_SETS):

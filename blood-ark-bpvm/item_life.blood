@@ -40,15 +40,31 @@ pub fn ArkNativeHost.take_bag_back(mut host: ArkNativeHost, item: ObjectId, owne
     let left = move inv.items
     for i in 0..inv.equipped.len() { left.push(inv.equipped[i].clone()) }
     // The others were only ever looked at.
+    host.forget_items_of(bag, .Some(item))
+    left
+}
+
+/// Lets go of the objects of what is in `bag`, but for `kept`.
+/// @derived ShooterGameServer.pdb UObject::ConditionalBeginDestroy
+pub fn ArkNativeHost.forget_items_of(mut host: ArkNativeHost, bag: ObjectId, kept: Option<ObjectId>) {
     let linked = host.item_object_links.keys()
     for i in 0..linked.len() {
         let .Some(link) = host.item_object_links.lookup(linked[i]) else { continue }
-        if link.0 != bag || linked[i] == item.id { continue }
+        if link.0 != bag || kept == .Some(ObjectId { id: linked[i] }) { continue }
         let _ = host.item_id_to_vm.remove(item_link_key(bag, link.1))
         let _ = host.item_object_links.remove(linked[i])
         host.destroy_actor(ObjectId { id: linked[i] })
     }
-    left
+}
+
+/// The object of one item in the inventory `bag`: the same one each time it is asked for.
+/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, ItemID
+pub fn ArkNativeHost.item_of_bag(mut host: ArkNativeHost, bag: ObjectId, class: str, id: (u32, u32), facts: Vec<PropertyEntry>) -> ObjectId {
+    let item = host.ensure_item_object(bag, combine_item_id(id.0, id.1), class)
+    host.keep(item, "OwnerInventory", .Object(.Some(bag)))
+    host.keep(item, "ItemID", .Struct { type_name: "ItemNetID", fields: [StructFieldEntry { name: "ItemID1", val: .Int(id.0.to_i32()) }, StructFieldEntry { name: "ItemID2", val: .Int(id.1.to_i32()) }] })
+    host.show_weapon(item, facts)
+    item
 }
 
 /// @derived ShooterGameServer.pdb UObject::ConditionalBeginDestroy

@@ -225,7 +225,7 @@ fn handle_e_interact(
                 let sks = sess.structures.keys_view()
                 for si in 0..sks.len() {
                     let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                    if st.destroyed { continue }
+                    if st.hidden { continue }
                     let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
                     let d2 = ddx * ddx + ddy * ddy
                     if st.kind >= STRUCT_KIND_THATCH_DOOR && st.kind <= STRUCT_KIND_STONE_DOOR {

@@ -766,7 +766,7 @@ priv fn run_live_slice_session(
                 let sks = sess.structures.keys_view()
                 for si in 0..sks.len() {
                     let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                    if !st.destroyed && st.kind == STRUCT_KIND_CAMPFIRE && st.inv_comp_guid != 0u32 {
+                    if !st.hidden && st.kind == STRUCT_KIND_CAMPFIRE && st.inv_comp_guid != 0u32 {
                         camp_actor_guid = st.actor_guid; camp_inv_guid = st.inv_comp_guid
                         camp_sx = st.px; camp_sy = st.py; camp_sz = st.pz; camp_lit_now = st.is_activated
                         break
@@ -928,7 +928,7 @@ priv fn upload_live_slice_entities(
     let skeys = sess.structures.keys_view()
     for si in 0..skeys.len() {
         let .Some(st) = sess.structures.lookup(skeys[si]) else { continue }
-        if st.destroyed || st.kind == 0u16 { continue }
+        if st.hidden || st.kind == 0u16 { continue }
         let wx = (st.px - slice.origin_ue_x) * slice.world_scale
         let wz = (st.py - slice.origin_ue_y) * slice.world_scale
         let wy = slice.sample_y_m(wx, wz)

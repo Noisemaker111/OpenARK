@@ -1,0 +1,22 @@
+/// What the server answers about a thing of the cooked content (`stock-answers/content_questions.py`): each is loaded from
+/// its cooked file by the loader the server itself uses, so a value read wrong shows as a wrong answer.
+namespace blood_ark_server
+
+/// Shared game files and the state each family keeps between rows.
+struct AskedContent {
+    missing: bool = false
+    roots: ArkMapRoots = ArkMapRoots.empty()
+    book: ClassBook = ClassBook.new()
+
+    buffs: AskedBuffs = AskedBuffs.new()
+    colours: AskedColours = AskedColours {}
+    engrams: AskedEngrams = AskedEngrams {}
+    entries: Map<str, str> = Map.new<str, str>()
+    harvest: AskedHarvest = AskedHarvest.new()
+    lives: AskedLives = AskedLives.new()
+    loot: AskedLoot = AskedLoot {}
+    missions: AskedMissions = AskedMissions {}
+    settings: AskedSettings = AskedSettings.new()
+    spawns: AskedSpawns = AskedSpawns {}
+    speeds: AskedSpeeds = AskedSpeeds.new()
+}
