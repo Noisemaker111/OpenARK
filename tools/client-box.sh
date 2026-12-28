@@ -74,8 +74,7 @@ if [ ! -e "$home/bundle/files/$land" ]; then
 fi
 
 # What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections, the
-# maps that place the island-wide ones, the graph of ARK's colour enhancer, the bare arms' poses,
-# the biomes' temperatures and what the condition icons mean. Steam gives that server to anyone, so these come from there.
+# maps that place the island-wide ones and the graph of ARK's colour enhancer. Steam gives that server to anyone, so these come from there.
 free=$home/bundle/free
 wanted=$(
   cat <<'FILES'
@@ -83,10 +82,6 @@ regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[
 regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
 regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
-regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]PersistentGameplaySublevel_Biomes\.umap$
-regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\](COREMEDIA_PrimalGameData_BP|PlayerCharacterStatusComponent_BP|Buffs[/\\]Buff_CreativeModeHelper)\.uasset$
-regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]Weapons[/\\]WeapFists\.uasset$
-regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]HumanMaleFPVHands[/\\]Animations[/\\](NoWeapon-Jump-Idle|FPV_NoWeapon_Move|FPV_NoWeapon_Swim|FPV_Implant_Idle)\.uasset$
 FILES
 )
 if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
@@ -108,10 +103,6 @@ if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
     done
   )
   rm -rf "$home/steam"
-  # Our own map picture, which every player's overlay downloads and keeps beside the game; the recordings show it.
-  tile=$free/shootergame/binaries/win64/ark-payload/map-cache/theisland
-  mkdir -p "$tile"
-  curl -fsSL -o "$tile/theisland_terrain_v2.png" https://gameservers.noisemakerjon.com/maps-art/TheIsland_terrain.png
   echo "$wanted" >"$free/done"
 fi
 
