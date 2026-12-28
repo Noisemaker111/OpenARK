@@ -55,6 +55,18 @@ The native questions use the registered types, typed pointers, sampled values an
 
 A `%!` line names a body the emulator could not ask and why. A `%?` line gives the paths that stayed closed. These failures describe the offline run. They cannot show that a player can never reach the entry. A returned frame by itself earns no credit. The server still has to reproduce its effects, and the sender, validator and receiver are separate questions.
 
+### Reading those functions as Blood
+
+Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. To compare, first generate the private server questions above and use the same executable for both steps.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
+```
+
+Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
+
+With `--frames` the tool builds a temporary Blood package from the same generator and frame code as the client. Blood receives only the function name and inputs. The comparison checks the entire returned effect, including changes and calls in order. A missing question, incomplete path coverage or any difference leaves the function open. The value tests above still check each individual property. This private run awards no server list credit. A matching implementation alone cannot prove an entire call or that the server dispatches it.
+
 ## Native tree calls
 
 `bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
