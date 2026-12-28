@@ -522,7 +522,10 @@ class Places:
                 hi = lo + (bits or 8 * n)
                 again = any(lo < b and a < hi for a, b in taken)
                 taken.append((lo, hi))
-                if bits:
+                if t == "FTransform" and decl.startswith("__m128 "):
+                    # Four numbers, said as the frame says them: a quaternion, or a vector with a fourth nobody names.
+                    found = [Leaf(at + lo + 32 * i, 32, "f32", (f"{where}.{x}",), "") for i, x in enumerate("XYZW")]
+                elif bits:
                     found = [Leaf(at + lo, bits, "bool" if bits == 1 else f"bits{bits}", (where,), "")]
                 else:
                     try:
@@ -904,7 +907,7 @@ class Reader:
             if all(n.replace(" __ptr64", "") == one for n, _ in self.p.folded[r]):
                 return one, m
         this, kinds = self.reg(s, "rcx"), set()
-        if this.op == "ptr" and this.a[0] != "stack" and "." not in this.a[0] and this.a[0][0] != "*":
+        if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
         if not kinds and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
@@ -912,9 +915,8 @@ class Reader:
                 this.a[1].a[0] if this.op == "add" and this.a[0] is obj and this.a[1].op == "const" else -1
             if 0 <= at <= 1024 * 1024:
                 kinds = self.p.shared_receivers(self.inside[-1], at)
-        choices = [(n, m) for n, m in self.p.folded[r] if m and n.rpartition("::")[0] in kinds]
-        if len(choices) == 1 and signature(self.p.signatures.get(choices[0][1], "")).member:
-            return choices[0]
+        if kinds and (choice := self.p.member_at(r, frozenset(kinds))):
+            return choice
         if common := self.p.common_call(r):
             return common
         raise NotPlain("a body of several names: " + self.p.names[r][0])

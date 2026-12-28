@@ -6,7 +6,7 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
     match function {
         "AActor::GetActorScale3D" => {
             let this = AActor { root_component: f.thing(["this.RootComponent"]) }
-            let this_root_component = USceneComponent { component_to_world_scale3_d_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.0"]), component_to_world_scale3_d_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.2"]) }
+            let this_root_component = USceneComponent { component_to_world_scale3_d_x: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Z"]) }
             let given = AActor.get_actor_scale3_d(this, this_root_component)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
@@ -38,6 +38,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_beacon_owner = AOnlineBeaconHostObject { owner: f.thing(["this.BeaconOwner.Owner"]) }
             let this_beacon_owner_owner = AActor { class: f.thing(["this.BeaconOwner.Owner.Class"]) }
             AOnlineBeaconClient.on_net_cleanup(this, arg0, every_u_class, this_beacon_owner, this_beacon_owner_owner, mut f.heard)
@@ -53,6 +57,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_owner = AActor { class: f.thing(["this.Owner.Class"]) }
             AOnlineBeaconHostObject.remove_client_actor(this, arg0, every_u_class, this_owner, mut f.heard)
             f.give("-")
@@ -117,6 +125,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]) }
             let given = APrimalBotCharacter.can_ride_dino(this, arg0, every_u_class, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -125,8 +137,16 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalBotCharacter { dino_being_ridden_object_index: f.number(["this.DinoBeingRidden.ObjectIndex"]).to_i32(), dino_being_ridden_object_serial_number: f.number(["this.DinoBeingRidden.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = APrimalBotCharacter.currently_ridden_dino(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -183,6 +203,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg1 = f.bool(["arg1"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = APrimalCharacter.can_ignore_immobilization_trap(this, arg0, mut arg1, every_u_class, mut f.heard)
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -284,6 +308,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = ASOTFNotification { object_flags: f.number(["this.ObjectFlags"]).to_u32(), fade_out_interval: f.f32(["this.FadeOutInterval"]), fade_in_interval: f.f32(["this.FadeInInterval"]), notifications_queue: row1, notifications_queue_count: f.number(["this.NotificationsQueue#num"]).to_i32(), current_notification_b_is_active: f.bool(["this.CurrentNotification.bIsActive"]), current_notification_start_display_time: f.f64(["this.CurrentNotification.StartDisplayTime"]), current_notification_display_interval: f.f32(["this.CurrentNotification.DisplayInterval"]), current_notification_type: f.number(["this.CurrentNotification.Type"]).to_u8() }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { time_seconds: f.f64(["this.$who.TimeSeconds"]) })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let given = ASOTFNotification.get_current_notification_alpha(this, every_u_world, this_outer, mut f.heard)
             f.give(f.heard.f32(given))
@@ -318,6 +346,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { net_driver: f.thing(["this.NetDriver"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { net_driver: f.thing(["this.$who.NetDriver"]) })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             AShooterCharacter.client_notify_level_up_implementation(this, every_u_world, this_outer, mut f.heard)
             f.give("-")
@@ -335,6 +367,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u32()
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { time_seconds: f.f64(["this.$who.TimeSeconds"]) })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             AShooterCharacter.client_set_expected_base_implementation(mut this, arg0, every_u_world, this_outer, mut f.heard)
             f.put(["this.ExpectedBaseID"], "${this.expected_base_id}")
@@ -388,6 +424,10 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32(), projectile_spawn_time: f.f64(["this.ProjectileSpawnTime"]) }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { time_seconds: f.f64(["this.$who.TimeSeconds"]) })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let given = AShooterProjectile_Swarm.time_since_projectile_spawn(this, every_u_world, this_outer, mut f.heard)
             f.give(f.heard.f32(given))
@@ -582,8 +622,16 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalCableComponent { attach_end_to_override_component_object_index: f.number(["this.AttachEndTo.OverrideComponent.ObjectIndex"]).to_i32(), attach_end_to_override_component_object_serial_number: f.number(["this.AttachEndTo.OverrideComponent.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = UPrimalCableComponent.get_attach_end_override_component(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -627,6 +675,10 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             UStructurePaintingComponent.init_for_dinos(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")

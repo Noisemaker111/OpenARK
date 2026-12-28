@@ -34,14 +34,14 @@ pub fn UCharacterMovementComponent.can_crouch_in_current_state(this: UCharacterM
         heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
         if this.character_owner != 0u64 {
             if this.updated_component != 0u64 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
             }
         }
         if v3 {
             heard.call(">UCharacterMovementComponent::IsMovingOnGround(${heard.thing(ark_place(1, 0))})")
             if this.character_owner != 0u64 {
                 if this.updated_component != 0u64 {
-                    heard.call(">one of several functions with the same code()")
+                    heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
                 }
             }
         }
@@ -57,7 +57,7 @@ pub fn UCharacterMovementComponent.can_prone_in_current_state(this: UCharacterMo
     heard.call(">UCharacterMovementComponent::IsMovingOnGround(${heard.thing(ark_place(1, 0))})")
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
         }
     }
     !(v1 || (v2 || (this.movement_mode != 1u8)))
@@ -71,7 +71,7 @@ pub fn UCharacterMovementComponent.can_stop_path_following(this: UCharacterMovem
     heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
         }
     }
     (v1 || (v2 || (this.movement_mode != 2u8)))
@@ -159,7 +159,7 @@ pub fn UCharacterMovementComponent.is_falling(this: UCharacterMovementComponent,
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
         }
     }
     !(v1 || (v2 || (this.movement_mode != 2u8)))
@@ -171,7 +171,7 @@ pub fn UCharacterMovementComponent.is_flying(this: UCharacterMovementComponent, 
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${4u32}"})")
         }
     }
     !(v1 || (v2 || (this.movement_mode != 4u8)))
@@ -183,7 +183,7 @@ pub fn UCharacterMovementComponent.is_moving_on_ground(this: UCharacterMovementC
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
         }
     }
     !(v1 || (v2 || (this.movement_mode != 1u8)))
@@ -205,7 +205,7 @@ pub fn UCharacterMovementComponent.is_swimming(this: UCharacterMovementComponent
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
         if this.updated_component != 0u64 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${3u32}"})")
         }
     }
     !(v1 || (v2 || (this.movement_mode != 3u8)))

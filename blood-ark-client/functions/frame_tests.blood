@@ -16,7 +16,7 @@ test "a function nobody wrote and a frame nobody can read have no answer" {
 }
 
 test "names, places and numbers are written as they are read" {
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     f.values.insert("a", "nRex_3;")
     f.values.insert("b", "@this+24;")
     f.values.insert("c", "-7")
@@ -42,7 +42,7 @@ test "a tag is looked for in the whole list" {
 }
 
 test "a name the program makes itself is the same name when the frame says it" {
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let own = ark_names()[0].clone()
     f.values.insert("a", "n$own;")
     assert f.name(["a"]) == 0x80000000u64
@@ -51,4 +51,10 @@ test "a name the program makes itself is the same name when the frame says it" {
 
 test "a class the frame names has that name" {
     assert (answer("UProperty::GetID", "member|.Class=@class UProperty;") ?? "") == "nProperty;"
+}
+
+test "a thing the frame names is followed by its name" {
+    let level = "member|.OwningWorld=@world;|.world.PersistentLevel="
+    assert (answer("ULevel::IsPersistentLevel", "$level@this;") ?? "") == "T"
+    assert (answer("ULevel::IsPersistentLevel", "$level@;") ?? "") == "F"
 }

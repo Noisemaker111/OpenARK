@@ -67,6 +67,8 @@ struct Frame {
     parts: Vec<Part>
     values: Map<str, str>
     given: str
+    /// The things beside `this` that the frame gives a name and says something of: `.Outer=@level;|.level.OwningWorld=@world;`.
+    named: Vec<str>
     /// Something the frame has no words for: then there is no answer.
     odd: bool
 }
@@ -151,6 +153,9 @@ fn Frame.find(mut f: Frame, paths: Vec<str>) -> Option<str> {
             // A class the frame gives by name has that name, without the letter of its kind.
             if held.starts_with("@class ") && p[dot..p.len()] == ".Name" { return .Some("n${held[8u64..held.len()]}") }
             if held == "@this;" { return f.values.lookup("this${p[dot..p.len()]}") }
+            if held.len() > 2u64 && f.named.contains(held[1u64..held.len() - 1u64].clone()) {
+                return f.find(["this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}"])
+            }
         }
         if p.contains("*") {
             if f.values.lookup(p.replace("*", "")) is .Some(v) { return .Some(v) }
@@ -268,7 +273,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     // `^2` picks the second of several functions of one name.
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let n = 0u64
     for i in 1..parts.len() {
         // The frame answers for the world outside the program: none of these functions asks it.
@@ -289,6 +294,18 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         let part = Part { label: move label, pieces: move pieces, was: "" }
         part.was = part.written()
         f.parts.push(move part)
+    }
+    for i in 1..parts.len() {
+        if !parts[i].starts_with(".") { continue }
+        let who = parts[i].split("=")[0].split(".")
+        if who.len() < 3u64 || f.named.contains(who[1]) { continue }
+        for k in 0..f.parts.len() {
+            if f.parts[k].was.ends_with("=@${who[1]};") {
+                f.values.insert(who[1].clone(), "@${who[1]};")
+                f.named.push(who[1].clone())
+                break
+            }
+        }
     }
     if f.odd || !tied(name, mut f) || f.odd { return .None }
     let changed: Vec<str> = []

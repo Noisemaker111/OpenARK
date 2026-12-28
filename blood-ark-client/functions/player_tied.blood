@@ -53,6 +53,10 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = TSubclassOf_APrimalStructure { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = APrimalStructure.prevent_placing_on_floor_class(this, arg0, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -60,6 +64,10 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalStructureExplosive { constructor_pawn: f.thing(["this.ConstructorPawn"]), b_do_not_use_ammo_on_next_place: f.bool(["this.bDoNotUseAmmoOnNextPlace"]), b_animate_placement: f.bool(["this.bAnimatePlacement"]), explosive_ammo_item_template_class: f.thing(["this.ExplosiveAmmoItemTemplate.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             APrimalStructureExplosive.loaded_from_save_game(mut this, every_u_class, mut f.heard)
             f.put(["this.bDoNotUseAmmoOnNextPlace"], if this.b_do_not_use_ammo_on_next_place { "T" } else { "F" })
             f.put(["this.bAnimatePlacement"], if this.b_animate_placement { "T" } else { "F" })
@@ -472,6 +480,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalCharacterStatusComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalCharacterStatusComponent.get_primal_character(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
@@ -511,6 +523,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg1 = f.number(["arg1"]).to_i32()
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.allow_blueprint_crafting_requirement(mut this, arg0, arg1, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -521,6 +537,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg1 = f.number(["arg1"]).to_i32()
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.allow_crafting_resource_consumption(mut this, arg0, arg1, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -545,10 +565,22 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let every_a_actor: Map<u64, AActor> = Map.new()
             every_a_actor.insert(ark_place(1u64, 0i64), AActor { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { class: f.thing(["this.$who.Class"]) })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             UPrimalInventoryComponent.client_finish_receiving_items(mut this, arg0, every_a_actor, every_u_class, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.put(["this.bReceivingEquippedItems"], if this.b_receiving_equipped_items { "T" } else { "F" })
@@ -589,6 +621,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.EquippedItems") {
                 this_equipped_items_each_at.push(UPrimalItem { class: f.thing(["this.EquippedItems.$i*.Class"]) })
@@ -605,6 +641,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u32()
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.EquippedItems") {
                 this_equipped_items_each_at.push(UPrimalItem { my_equipment_type: f.number(["this.EquippedItems.$i*.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.EquippedItems.$i*.WeaponTemplate.Class"]) })
@@ -637,8 +677,16 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let arg0_at = UPrimalItem { class: f.thing(["arg0*.Class"]) }
             let given = UPrimalInventoryComponent.get_item_weight_multiplier(mut this, arg0, every_u_class, every_u_object, arg0_at, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
@@ -657,6 +705,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UPrimalInventoryComponent.get_latest_item_class_use_time(this, arg0, every_u_class, mut f.heard)
             f.give(f.heard.f64(given))
         }
@@ -670,8 +722,16 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
             every_a_actor.insert(ark_place(1u64, 0i64), AActor { role: f.number(["this.Role"]).to_u8() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { role: f.number(["this.$who.Role"]).to_u8() })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.get_role(mut this, every_a_actor, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("${given}")
@@ -685,10 +745,22 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_a_actor: Map<u64, AActor> = Map.new()
             every_a_actor.insert(ark_place(1u64, 0i64), AActor { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { class: f.thing(["this.$who.Class"]) })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let arg0_at = UPrimalItem { class: f.thing(["arg0*.Class"]) }
             let given = UPrimalInventoryComponent.get_spoiling_time_multiplier(mut this, arg0, every_a_actor, every_u_class, every_u_object, arg0_at, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
@@ -703,6 +775,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = TSubclassOf_UPrimalItem { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_inventory_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.InventoryItems") {
                 this_inventory_items_each_at.push(UPrimalItem { class: f.thing(["this.InventoryItems.$i*.Class"]), b_is_blueprint: f.bool(["this.InventoryItems.$i*.bIsBlueprint"]), item_durability: f.f32(["this.InventoryItems.$i*.ItemDurability"]) })
@@ -723,6 +799,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_equipped_items_each_at: Vec<UPrimalItem> = []
             for i in 0..f.count("this.EquippedItems") {
                 this_equipped_items_each_at.push(UPrimalItem { class: f.thing(["this.EquippedItems.$i*.Class"]), my_item_skin: f.thing(["this.EquippedItems.$i*.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.EquippedItems.$i*.MyMapOverrideItemSkin"]) })
@@ -766,10 +846,22 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
             every_a_actor.insert(ark_place(1u64, 0i64), AActor { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { class: f.thing(["this.$who.Class"]) })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.is_owned_by_player(mut this, every_a_actor, every_u_class, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -778,6 +870,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), b_repairing_enabled: f.bool(["this.bRepairingEnabled"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.is_repairing_allowed(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -794,6 +890,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg1 = f.number(["arg1"]).to_i32()
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalInventoryComponent.override_blueprint_crafting_requirement(mut this, arg0, arg1, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -819,6 +919,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u8()
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementation(mut this, arg0, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.put(["this.TribeGroupInventoryRank"], "${this.tribe_group_inventory_rank}")
@@ -881,8 +985,16 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = UPrimalInventoryComponent { class: f.thing(["arg0.Class"]), outer: f.thing(["arg0.Outer"]), b_has_cached_owner: f.bool(["arg0.bHasCachedOwner"]), cached_owner: f.thing(["arg0.CachedOwner"]), b_repairing_enabled: f.bool(["arg0.bRepairingEnabled"]), b_use_extended_character_crafting_functionality: f.bool(["arg0.bUseExtendedCharacterCraftingFunctionality"]), force_allow_crafting_for_inventory_components: row2, force_allow_crafting_for_inventory_components_data: f.thing(["arg0.ForceAllowCraftingForInventoryComponents#data"]), force_allow_crafting_for_inventory_components_count: f.number(["arg0.ForceAllowCraftingForInventoryComponents#num"]).to_i32() }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UPrimalItem.can_repair_in_inventory(this, mut arg0, every_u_class, every_u_object, mut f.heard)
             f.put(["arg0.bHasCachedOwner"], if arg0.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
@@ -891,8 +1003,16 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { b_is_blueprint: f.bool(["this.bIsBlueprint"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), spoiling_time: f.f32(["this.SpoilingTime"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = UPrimalItem.can_spoil(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -902,8 +1022,16 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let arg0_at = UPrimalItem { owner_inventory_object_index: f.number(["arg0*.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["arg0*.OwnerInventory.ObjectSerialNumber"]).to_i32() }
             let program = ArkProgram {}
             let given = UPrimalItem.can_use_with_item_destination(this, arg0, every_fu_object_item, every_u_object_base, arg0_at, program, mut f.heard)
@@ -921,6 +1049,10 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UPrimalItem.get_actual_equipment_type(this, arg0, every_u_class, mut f.heard)
             f.give("${given}")
         }
@@ -966,6 +1098,10 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { structure_to_build_class: f.thing(["this.StructureToBuild.Class"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_my_map_override_item_skin = UPrimalItem { b_map_override_item_skin_keep_original_structure_to_build: f.bool(["this.MyMapOverrideItemSkin.bMapOverrideItemSkinKeepOriginalStructureToBuild"]), structure_to_build_class: f.thing(["this.MyMapOverrideItemSkin.StructureToBuild.Class"]) }
             let given = UPrimalItem.get_structure_to_build(this, every_u_class, this_my_map_override_item_skin, mut f.heard)
             f.give("(TSubclassOf<APrimalStructure> Class=${f.heard.thing(given.class)})")
@@ -999,6 +1135,10 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_egg: f.bool(["this.bIsEgg"]), b_prevent_native_item_broken: f.bool(["this.bPreventNativeItemBroken"]), item_durability: f.f32(["this.ItemDurability"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UPrimalItem.is_broken(this, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -1027,6 +1167,10 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let arg1 = f.thing(["arg1"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             UPrimalItem.set_skin_template(mut this, arg0, arg1, every_u_class, mut f.heard)
             f.put(["this.ItemSkinTemplate.Class"], f.heard.thing(this.item_skin_template_class))
             f.give("-")
@@ -1035,6 +1179,10 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let this = UPrimalItem { b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_egg: f.bool(["this.bIsEgg"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UPrimalItem.uses_durability(this, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }

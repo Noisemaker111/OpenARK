@@ -836,10 +836,14 @@ class Made:
             if base == "program":
                 lines.append("let program = ArkProgram {}")
             elif base[0] == "*":
-                # The frame shows what one thing holds that others may point at: `this`.
+                # The frame shows what the things hold that others may point at: `this`, and those it gives a name.
                 lines.append(f"let {name}: {kind} = Map.new()")
                 if m.sig.member:
                     lines.append(f"{name}.insert(ark_place(1u64, 0i64), {self.construct(fn, base, 'this', lines)})")
+                inner = []
+                made = self.construct(fn, base, "this.$who", inner)
+                lines += ["for n in 0..f.named.len() {", "    let who = f.named[n].clone()", *("    " + x for x in inner),
+                          f'    {name}.insert(f.thing(["$who"]), {made})', "}"]
             elif "[]" in base:
                 holder = base[:base.rindex("[]")]
                 self.row(fn, name, kind, base, holder, holder + ".$i" + base[base.rindex("[]") + 2:], lines)
@@ -965,6 +969,8 @@ class Made:
         if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
             raise NotPlain("gives a shared pointer")
         for name, (_, _, _, _, decl) in self.places.layouts.of(t)[1].items():
+            if t == "FTransform" and decl.startswith("__m128 "):
+                decl = ("FQuat " if name == "Rotation" else "FVector ") + name
             parts.append(name + "=" + self.spelled(decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip(), f"{path}.{name}", fn))
         return "(" + t.removeprefix("F") + " " + ",".join(parts) + ")"
 

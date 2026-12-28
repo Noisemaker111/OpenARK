@@ -3061,9 +3061,9 @@ pub fn FWindSourceSceneProxy.get_wind_parameters(this: FWindSourceSceneProxy, ar
 
 /// @derived ShooterGame.exe UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius
 pub fn UBoxReflectionCaptureComponent.get_influence_bounding_radius(this: UBoxReflectionCaptureComponent) -> f32 {
-    let v1 = this.component_to_world_scale3_d_m128_f32_1 + this.box_transition_distance
-    let v2 = this.component_to_world_scale3_d_m128_f32_0 + this.box_transition_distance
-    let v3 = this.component_to_world_scale3_d_m128_f32_2 + this.box_transition_distance
+    let v1 = this.component_to_world_scale3_d_y + this.box_transition_distance
+    let v2 = this.component_to_world_scale3_d_x + this.box_transition_distance
+    let v3 = this.component_to_world_scale3_d_z + this.box_transition_distance
     std.f32.sqrt((((v1 * v1) + (v2 * v2)) + (v3 * v3)))
 }
 
@@ -3152,7 +3152,7 @@ pub fn UMaterial.is_two_sided_internal(this: UMaterial) -> bool {
 
 /// @derived ShooterGame.exe UMaterialBillboardComponent::CalcBounds
 pub fn UMaterialBillboardComponent.calc_bounds(this: UMaterialBillboardComponent, arg0: FTransform) -> FBoxSphereBounds {
-    FBoxSphereBounds { origin_x: arg0.translation_m128_f32_0, origin_y: arg0.translation_m128_f32_1, origin_z: arg0.translation_m128_f32_2, box_extent_x: 32.0f32, box_extent_y: 32.0f32, box_extent_z: 32.0f32, sphere_radius: std.f32.sqrt(3072.0f32) }
+    FBoxSphereBounds { origin_x: arg0.translation_x, origin_y: arg0.translation_y, origin_z: arg0.translation_z, box_extent_x: 32.0f32, box_extent_y: 32.0f32, box_extent_z: 32.0f32, sphere_radius: std.f32.sqrt(3072.0f32) }
 }
 
 /// @derived ShooterGame.exe UMaterialExpression::CompilePreview
@@ -3587,7 +3587,7 @@ pub fn UMeshComponent.set_texture_force_resident_flag(this: UMeshComponent, arg0
 
 /// @derived ShooterGame.exe UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius
 pub fn UPlaneReflectionCaptureComponent.get_influence_bounding_radius(this: UPlaneReflectionCaptureComponent) -> f32 {
-    (std.f32.sqrt(((this.component_to_world_scale3_d_m128_f32_1 * this.component_to_world_scale3_d_m128_f32_1) + (this.component_to_world_scale3_d_m128_f32_2 * this.component_to_world_scale3_d_m128_f32_2))) * this.influence_radius_scale)
+    (std.f32.sqrt(((this.component_to_world_scale3_d_y * this.component_to_world_scale3_d_y) + (this.component_to_world_scale3_d_z * this.component_to_world_scale3_d_z))) * this.influence_radius_scale)
 }
 
 /// @derived ShooterGame.exe UReflectionCaptureComponent::CalcAmbientShadowCaptureProjMatrix
@@ -3610,7 +3610,7 @@ pub fn USceneComponent.calc_bounding_cylinder(this: USceneComponent, mut arg0: f
 
 /// @derived ShooterGame.exe USceneComponent::CalcBounds
 pub fn USceneComponent.calc_bounds(this: USceneComponent, arg0: FTransform) -> FBoxSphereBounds {
-    FBoxSphereBounds { origin_x: arg0.translation_m128_f32_0, origin_y: arg0.translation_m128_f32_1, origin_z: arg0.translation_m128_f32_2, box_extent_x: 0.0f32, box_extent_y: 0.0f32, box_extent_z: 0.0f32, sphere_radius: 0.0f32 }
+    FBoxSphereBounds { origin_x: arg0.translation_x, origin_y: arg0.translation_y, origin_z: arg0.translation_z, box_extent_x: 0.0f32, box_extent_y: 0.0f32, box_extent_z: 0.0f32, sphere_radius: 0.0f32 }
 }
 
 /// @derived ShooterGame.exe USceneComponent::GetAttachParent
@@ -3655,7 +3655,7 @@ pub fn USceneComponent.get_placement_extent(this: USceneComponent, mut heard: He
 pub fn USceneComponent.get_socket_location(this: USceneComponent, arg0: u64, mut heard: Heard) -> FVector {
     heard.call(">USceneComponent::GetSocketTransform(${heard.thing(ark_place(1, 0))},${"@stack65608;"},${heard.name(arg0)},${"${0u32}"})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    FVector { x: this.component_to_world_translation_m128_f32_0, y: this.component_to_world_translation_m128_f32_1, z: this.component_to_world_translation_m128_f32_2 }
+    FVector { x: this.component_to_world_translation_x, y: this.component_to_world_translation_y, z: this.component_to_world_translation_z }
 }
 
 /// @derived ShooterGame.exe USceneComponent::GetSocketQuaternion
@@ -3663,13 +3663,13 @@ pub fn USceneComponent.get_socket_location(this: USceneComponent, arg0: u64, mut
 pub fn USceneComponent.get_socket_quaternion(this: USceneComponent, arg0: u64, mut heard: Heard) -> FQuat {
     heard.call(">USceneComponent::GetSocketTransform(${heard.thing(ark_place(1, 0))},${"@stack65608;"},${heard.name(arg0)},${"${0u32}"})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    FQuat { x: this.component_to_world_rotation_m128_f32_0, y: this.component_to_world_rotation_m128_f32_1, z: this.component_to_world_rotation_m128_f32_2, w: this.component_to_world_rotation_m128_f32_3 }
+    FQuat { x: this.component_to_world_rotation_x, y: this.component_to_world_rotation_y, z: this.component_to_world_rotation_z, w: this.component_to_world_rotation_w }
 }
 
 /// @derived ShooterGame.exe USceneComponent::GetWorldLocation
 /// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn USceneComponent.get_world_location(this: USceneComponent) -> FVector {
-    FVector { x: this.component_to_world_translation_m128_f32_0, y: this.component_to_world_translation_m128_f32_1, z: this.component_to_world_translation_m128_f32_2 }
+    FVector { x: this.component_to_world_translation_x, y: this.component_to_world_translation_y, z: this.component_to_world_translation_z }
 }
 
 /// @derived ShooterGame.exe USceneComponent::IsAnySimulatingPhysics

@@ -331,6 +331,10 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.f32(["arg2"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = UObject { class: f.thing(["arg0*.Class"]) }
             let given = UDistributionFloatParticleParameter.get_param_value(this, arg0, arg1, arg2, every_u_class, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -381,6 +385,10 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let this = UDistributionVectorConstant { object_flags: f.number(["this.ObjectFlags"]).to_u32(), constant_x: f.f32(["this.Constant.X"]), constant_y: f.f32(["this.Constant.Y"]), constant_z: f.f32(["this.Constant.Z"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
             UDistributionVectorConstant.post_init_properties(mut this, every_u_class, this_outer, mut f.heard)
             f.put(["this.Constant.X"], f.heard.f32(this.constant_x))

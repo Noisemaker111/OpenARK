@@ -21,8 +21,16 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let this = FBoneContainer { asset_object_index: f.number(["this.Asset.ObjectIndex"]).to_i32(), asset_object_serial_number: f.number(["this.Asset.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FBoneContainer.get_asset(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -31,8 +39,16 @@ priv fn drawing_tied_1(function: str, mut f: Frame) -> bool {
             let this = FBoneContainer { bone_indices_array_count: f.number(["this.BoneIndicesArray#num"]).to_i32(), asset_object_index: f.number(["this.Asset.ObjectIndex"]).to_i32(), asset_object_serial_number: f.number(["this.Asset.ObjectSerialNumber"]).to_i32(), ref_skeleton: f.thing(["this.RefSkeleton"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FBoneContainer.is_valid(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -1150,7 +1166,7 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             f.give(if given { "T" } else { "F" })
         }
         "UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius" => {
-            let this = UBoxReflectionCaptureComponent { component_to_world_scale3_d_m128_f32_0: f.f32(["this.ComponentToWorld.Scale3D.m128_f32.0"]), component_to_world_scale3_d_m128_f32_1: f.f32(["this.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.ComponentToWorld.Scale3D.m128_f32.2"]), box_transition_distance: f.f32(["this.BoxTransitionDistance"]) }
+            let this = UBoxReflectionCaptureComponent { component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), box_transition_distance: f.f32(["this.BoxTransitionDistance"]) }
             let given = UBoxReflectionCaptureComponent.get_influence_bounding_radius(this)
             f.give(f.heard.f32(given))
         }
@@ -1232,7 +1248,7 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
         }
         "UMaterialBillboardComponent::CalcBounds" => {
             let this = UMaterialBillboardComponent {  }
-            let arg0 = FTransform { translation_m128_f32_0: f.f32(["arg0.Translation.m128_f32.0"]), translation_m128_f32_1: f.f32(["arg0.Translation.m128_f32.1"]), translation_m128_f32_2: f.f32(["arg0.Translation.m128_f32.2"]) }
+            let arg0 = FTransform { translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]) }
             let given = UMaterialBillboardComponent.calc_bounds(this, arg0)
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
@@ -1461,7 +1477,7 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius" => {
-            let this = UPlaneReflectionCaptureComponent { component_to_world_scale3_d_m128_f32_1: f.f32(["this.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.ComponentToWorld.Scale3D.m128_f32.2"]), influence_radius_scale: f.f32(["this.InfluenceRadiusScale"]) }
+            let this = UPlaneReflectionCaptureComponent { component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), influence_radius_scale: f.f32(["this.InfluenceRadiusScale"]) }
             let given = UPlaneReflectionCaptureComponent.get_influence_bounding_radius(this)
             f.give(f.heard.f32(given))
         }
@@ -1481,7 +1497,7 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
         }
         "USceneComponent::CalcBounds" => {
             let this = USceneComponent {  }
-            let arg0 = FTransform { translation_m128_f32_0: f.f32(["arg0.Translation.m128_f32.0"]), translation_m128_f32_1: f.f32(["arg0.Translation.m128_f32.1"]), translation_m128_f32_2: f.f32(["arg0.Translation.m128_f32.2"]) }
+            let arg0 = FTransform { translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]), translation_z: f.f32(["arg0.Translation.Z"]) }
             let given = USceneComponent.calc_bounds(this, arg0)
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
@@ -1530,19 +1546,19 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
         "USceneComponent::GetSocketLocation" => {
-            let this = USceneComponent { component_to_world_translation_m128_f32_0: f.f32(["this.ComponentToWorld.Translation.m128_f32.0"]), component_to_world_translation_m128_f32_1: f.f32(["this.ComponentToWorld.Translation.m128_f32.1"]), component_to_world_translation_m128_f32_2: f.f32(["this.ComponentToWorld.Translation.m128_f32.2"]) }
+            let this = USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]) }
             let arg0 = f.name(["arg0"])
             let given = USceneComponent.get_socket_location(this, arg0, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "USceneComponent::GetSocketQuaternion" => {
-            let this = USceneComponent { component_to_world_rotation_m128_f32_0: f.f32(["this.ComponentToWorld.Rotation.m128_f32.0"]), component_to_world_rotation_m128_f32_1: f.f32(["this.ComponentToWorld.Rotation.m128_f32.1"]), component_to_world_rotation_m128_f32_2: f.f32(["this.ComponentToWorld.Rotation.m128_f32.2"]), component_to_world_rotation_m128_f32_3: f.f32(["this.ComponentToWorld.Rotation.m128_f32.3"]) }
+            let this = USceneComponent { component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]) }
             let arg0 = f.name(["arg0"])
             let given = USceneComponent.get_socket_quaternion(this, arg0, mut f.heard)
             f.give("(Quat X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)},W=${f.heard.f32(given.w)})")
         }
         "USceneComponent::GetWorldLocation" => {
-            let this = USceneComponent { component_to_world_translation_m128_f32_0: f.f32(["this.ComponentToWorld.Translation.m128_f32.0"]), component_to_world_translation_m128_f32_1: f.f32(["this.ComponentToWorld.Translation.m128_f32.1"]), component_to_world_translation_m128_f32_2: f.f32(["this.ComponentToWorld.Translation.m128_f32.2"]) }
+            let this = USceneComponent { component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]) }
             let given = USceneComponent.get_world_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
@@ -1738,6 +1754,10 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let this_anim_script_instance = UAnimInstance { morph_target_curves_pairs_elements_data_count: f.number(["this.AnimScriptInstance.MorphTargetCurves.Pairs.Elements.Data#num"]).to_i32(), morph_target_curves_pairs_elements_num_free_indices: f.number(["this.AnimScriptInstance.MorphTargetCurves.Pairs.Elements.NumFreeIndices"]).to_i32() }
             let given = USkeletalMeshComponent.should_update_transform(mut this, arg0, every_u_object, this_anim_script_instance, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
@@ -1752,6 +1772,10 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let this = USkinnedMeshComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             USkinnedMeshComponent.deallocate_transform_data(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
@@ -1813,6 +1837,10 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = USkinnedMeshComponent.should_update_transform(mut this, arg0, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })

@@ -18,6 +18,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { owning_game_instance: f.thing(["this.OwningGameInstance"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { owning_game_instance: f.thing(["this.$who.OwningGameInstance"]) })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let given = AActor.get_game_instance(this, every_u_world, this_outer, mut f.heard)
             f.give(f.heard.thing(given))
@@ -35,14 +39,18 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
         }
         "AActor::GetTransform" => {
             let this = AActor { root_component: f.thing(["this.RootComponent"]) }
-            let this_root_component = USceneComponent { component_to_world_rotation_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Rotation.m128_f32.0"]), component_to_world_rotation_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Rotation.m128_f32.1"]), component_to_world_rotation_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Rotation.m128_f32.2"]), component_to_world_rotation_m128_f32_3: f.f32(["this.RootComponent.ComponentToWorld.Rotation.m128_f32.3"]), component_to_world_translation_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Translation.m128_f32.0"]), component_to_world_translation_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Translation.m128_f32.1"]), component_to_world_translation_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Translation.m128_f32.2"]), component_to_world_translation_m128_f32_3: f.f32(["this.RootComponent.ComponentToWorld.Translation.m128_f32.3"]), component_to_world_scale3_d_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.0"]), component_to_world_scale3_d_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.2"]), component_to_world_scale3_d_m128_f32_3: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.3"]) }
+            let this_root_component = USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.RootComponent.ComponentToWorld.Translation.W"]), component_to_world_scale3_d_x: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_w: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.W"]) }
             let given = AActor.get_transform(this, this_root_component)
-            f.give("(Transform Rotation=(__m128 m128_f32=[${f.heard.f32(given.rotation_m128_f32_0)},${f.heard.f32(given.rotation_m128_f32_1)},${f.heard.f32(given.rotation_m128_f32_2)},${f.heard.f32(given.rotation_m128_f32_3)}],m128_u64=[${(std.f32.to_bits(given.rotation_m128_f32_0).to_u64() | (std.f32.to_bits(given.rotation_m128_f32_1).to_u64() << 32u64))},${(std.f32.to_bits(given.rotation_m128_f32_2).to_u64() | (std.f32.to_bits(given.rotation_m128_f32_3).to_u64() << 32u64))}],m128_i8=[${std.f32.to_bits(given.rotation_m128_f32_0).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.rotation_m128_f32_1).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.rotation_m128_f32_2).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.rotation_m128_f32_3).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 24u32).to_u8().to_i8()}],m128_i16=[${std.f32.to_bits(given.rotation_m128_f32_0).to_u16().to_i16()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.rotation_m128_f32_1).to_u16().to_i16()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.rotation_m128_f32_2).to_u16().to_i16()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.rotation_m128_f32_3).to_u16().to_i16()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 16u32).to_u16().to_i16()}],m128_i32=[${std.f32.to_bits(given.rotation_m128_f32_0).to_i32()},${std.f32.to_bits(given.rotation_m128_f32_1).to_i32()},${std.f32.to_bits(given.rotation_m128_f32_2).to_i32()},${std.f32.to_bits(given.rotation_m128_f32_3).to_i32()}],m128_i64=[${(std.f32.to_bits(given.rotation_m128_f32_0).to_u64() | (std.f32.to_bits(given.rotation_m128_f32_1).to_u64() << 32u64)).to_i64()},${(std.f32.to_bits(given.rotation_m128_f32_2).to_u64() | (std.f32.to_bits(given.rotation_m128_f32_3).to_u64() << 32u64)).to_i64()}],m128_u8=[${std.f32.to_bits(given.rotation_m128_f32_0).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 8u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 16u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 24u32).to_u8()},${std.f32.to_bits(given.rotation_m128_f32_1).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 8u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 16u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 24u32).to_u8()},${std.f32.to_bits(given.rotation_m128_f32_2).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 8u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 16u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 24u32).to_u8()},${std.f32.to_bits(given.rotation_m128_f32_3).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 8u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 16u32).to_u8()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 24u32).to_u8()}],m128_u16=[${std.f32.to_bits(given.rotation_m128_f32_0).to_u16()},${(std.f32.to_bits(given.rotation_m128_f32_0) >> 16u32).to_u16()},${std.f32.to_bits(given.rotation_m128_f32_1).to_u16()},${(std.f32.to_bits(given.rotation_m128_f32_1) >> 16u32).to_u16()},${std.f32.to_bits(given.rotation_m128_f32_2).to_u16()},${(std.f32.to_bits(given.rotation_m128_f32_2) >> 16u32).to_u16()},${std.f32.to_bits(given.rotation_m128_f32_3).to_u16()},${(std.f32.to_bits(given.rotation_m128_f32_3) >> 16u32).to_u16()}],m128_u32=[${std.f32.to_bits(given.rotation_m128_f32_0)},${std.f32.to_bits(given.rotation_m128_f32_1)},${std.f32.to_bits(given.rotation_m128_f32_2)},${std.f32.to_bits(given.rotation_m128_f32_3)}]),Translation=(__m128 m128_f32=[${f.heard.f32(given.translation_m128_f32_0)},${f.heard.f32(given.translation_m128_f32_1)},${f.heard.f32(given.translation_m128_f32_2)},${f.heard.f32(given.translation_m128_f32_3)}],m128_u64=[${(std.f32.to_bits(given.translation_m128_f32_0).to_u64() | (std.f32.to_bits(given.translation_m128_f32_1).to_u64() << 32u64))},${(std.f32.to_bits(given.translation_m128_f32_2).to_u64() | (std.f32.to_bits(given.translation_m128_f32_3).to_u64() << 32u64))}],m128_i8=[${std.f32.to_bits(given.translation_m128_f32_0).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.translation_m128_f32_1).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.translation_m128_f32_2).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.translation_m128_f32_3).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 24u32).to_u8().to_i8()}],m128_i16=[${std.f32.to_bits(given.translation_m128_f32_0).to_u16().to_i16()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.translation_m128_f32_1).to_u16().to_i16()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.translation_m128_f32_2).to_u16().to_i16()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.translation_m128_f32_3).to_u16().to_i16()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 16u32).to_u16().to_i16()}],m128_i32=[${std.f32.to_bits(given.translation_m128_f32_0).to_i32()},${std.f32.to_bits(given.translation_m128_f32_1).to_i32()},${std.f32.to_bits(given.translation_m128_f32_2).to_i32()},${std.f32.to_bits(given.translation_m128_f32_3).to_i32()}],m128_i64=[${(std.f32.to_bits(given.translation_m128_f32_0).to_u64() | (std.f32.to_bits(given.translation_m128_f32_1).to_u64() << 32u64)).to_i64()},${(std.f32.to_bits(given.translation_m128_f32_2).to_u64() | (std.f32.to_bits(given.translation_m128_f32_3).to_u64() << 32u64)).to_i64()}],m128_u8=[${std.f32.to_bits(given.translation_m128_f32_0).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 8u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 16u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 24u32).to_u8()},${std.f32.to_bits(given.translation_m128_f32_1).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 8u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 16u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 24u32).to_u8()},${std.f32.to_bits(given.translation_m128_f32_2).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 8u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 16u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 24u32).to_u8()},${std.f32.to_bits(given.translation_m128_f32_3).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 8u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 16u32).to_u8()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 24u32).to_u8()}],m128_u16=[${std.f32.to_bits(given.translation_m128_f32_0).to_u16()},${(std.f32.to_bits(given.translation_m128_f32_0) >> 16u32).to_u16()},${std.f32.to_bits(given.translation_m128_f32_1).to_u16()},${(std.f32.to_bits(given.translation_m128_f32_1) >> 16u32).to_u16()},${std.f32.to_bits(given.translation_m128_f32_2).to_u16()},${(std.f32.to_bits(given.translation_m128_f32_2) >> 16u32).to_u16()},${std.f32.to_bits(given.translation_m128_f32_3).to_u16()},${(std.f32.to_bits(given.translation_m128_f32_3) >> 16u32).to_u16()}],m128_u32=[${std.f32.to_bits(given.translation_m128_f32_0)},${std.f32.to_bits(given.translation_m128_f32_1)},${std.f32.to_bits(given.translation_m128_f32_2)},${std.f32.to_bits(given.translation_m128_f32_3)}]),Scale3D=(__m128 m128_f32=[${f.heard.f32(given.scale3_d_m128_f32_0)},${f.heard.f32(given.scale3_d_m128_f32_1)},${f.heard.f32(given.scale3_d_m128_f32_2)},${f.heard.f32(given.scale3_d_m128_f32_3)}],m128_u64=[${(std.f32.to_bits(given.scale3_d_m128_f32_0).to_u64() | (std.f32.to_bits(given.scale3_d_m128_f32_1).to_u64() << 32u64))},${(std.f32.to_bits(given.scale3_d_m128_f32_2).to_u64() | (std.f32.to_bits(given.scale3_d_m128_f32_3).to_u64() << 32u64))}],m128_i8=[${std.f32.to_bits(given.scale3_d_m128_f32_0).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.scale3_d_m128_f32_1).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.scale3_d_m128_f32_2).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 24u32).to_u8().to_i8()},${std.f32.to_bits(given.scale3_d_m128_f32_3).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 8u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 16u32).to_u8().to_i8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 24u32).to_u8().to_i8()}],m128_i16=[${std.f32.to_bits(given.scale3_d_m128_f32_0).to_u16().to_i16()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.scale3_d_m128_f32_1).to_u16().to_i16()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.scale3_d_m128_f32_2).to_u16().to_i16()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 16u32).to_u16().to_i16()},${std.f32.to_bits(given.scale3_d_m128_f32_3).to_u16().to_i16()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 16u32).to_u16().to_i16()}],m128_i32=[${std.f32.to_bits(given.scale3_d_m128_f32_0).to_i32()},${std.f32.to_bits(given.scale3_d_m128_f32_1).to_i32()},${std.f32.to_bits(given.scale3_d_m128_f32_2).to_i32()},${std.f32.to_bits(given.scale3_d_m128_f32_3).to_i32()}],m128_i64=[${(std.f32.to_bits(given.scale3_d_m128_f32_0).to_u64() | (std.f32.to_bits(given.scale3_d_m128_f32_1).to_u64() << 32u64)).to_i64()},${(std.f32.to_bits(given.scale3_d_m128_f32_2).to_u64() | (std.f32.to_bits(given.scale3_d_m128_f32_3).to_u64() << 32u64)).to_i64()}],m128_u8=[${std.f32.to_bits(given.scale3_d_m128_f32_0).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 8u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 16u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 24u32).to_u8()},${std.f32.to_bits(given.scale3_d_m128_f32_1).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 8u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 16u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 24u32).to_u8()},${std.f32.to_bits(given.scale3_d_m128_f32_2).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 8u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 16u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 24u32).to_u8()},${std.f32.to_bits(given.scale3_d_m128_f32_3).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 8u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 16u32).to_u8()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 24u32).to_u8()}],m128_u16=[${std.f32.to_bits(given.scale3_d_m128_f32_0).to_u16()},${(std.f32.to_bits(given.scale3_d_m128_f32_0) >> 16u32).to_u16()},${std.f32.to_bits(given.scale3_d_m128_f32_1).to_u16()},${(std.f32.to_bits(given.scale3_d_m128_f32_1) >> 16u32).to_u16()},${std.f32.to_bits(given.scale3_d_m128_f32_2).to_u16()},${(std.f32.to_bits(given.scale3_d_m128_f32_2) >> 16u32).to_u16()},${std.f32.to_bits(given.scale3_d_m128_f32_3).to_u16()},${(std.f32.to_bits(given.scale3_d_m128_f32_3) >> 16u32).to_u16()}],m128_u32=[${std.f32.to_bits(given.scale3_d_m128_f32_0)},${std.f32.to_bits(given.scale3_d_m128_f32_1)},${std.f32.to_bits(given.scale3_d_m128_f32_2)},${std.f32.to_bits(given.scale3_d_m128_f32_3)}]))")
+            f.give("(Transform Rotation=(Quat X=${f.heard.f32(given.rotation_x)},Y=${f.heard.f32(given.rotation_y)},Z=${f.heard.f32(given.rotation_z)},W=${f.heard.f32(given.rotation_w)}),Translation=(Vector X=${f.heard.f32(given.translation_x)},Y=${f.heard.f32(given.translation_y)},Z=${f.heard.f32(given.translation_z)}),Scale3D=(Vector X=${f.heard.f32(given.scale3_d_x)},Y=${f.heard.f32(given.scale3_d_y)},Z=${f.heard.f32(given.scale3_d_z)}))")
         }
         "AActor::IsInGameplayWorld" => {
             let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { world_type: f.number(["this.WorldType"]).to_u8() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { world_type: f.number(["this.$who.WorldType"]).to_u8() })
+            }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let given = AActor.is_in_gameplay_world(this, every_u_world, this_outer, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -73,6 +81,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), based_movement_movement_base: f.thing(["this.BasedMovement.MovementBase"]), left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]) }
             let every_u_world: Map<u64, UWorld> = Map.new()
             every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { time_seconds: f.f64(["this.$who.TimeSeconds"]) })
+            }
             let this_based_movement_movement_base = UPrimitiveComponent { mobility: f.number(["this.BasedMovement.MovementBase.Mobility"]).to_u8(), b_allow_based_characters: f.bool(["this.BasedMovement.MovementBase.bAllowBasedCharacters"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let given = ACharacter.is_based_on_dynamic_actor(this, every_u_world, this_based_movement_movement_base, this_outer, mut f.heard)
@@ -157,6 +169,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg1 = f.bool(["arg1"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_active_mission = AMissionType { class: f.thing(["this.ActiveMission.Class"]) }
             let given = APrimalBuff_MissionData.is_mission_type_active(this, arg0, arg1, every_u_class, this_active_mission, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -174,8 +190,16 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalCharacter { b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = APrimalCharacter.character_is_carried_as_passenger(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -216,6 +240,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = TSubclassOf_APrimalBuff { class: f.thing(["arg0.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.Buffs") {
                 this_buffs_each_at.push(APrimalBuff { class: f.thing(["this.Buffs.$i*.Class"]) })
@@ -264,6 +292,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg1 = f.bool(["arg1"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.Buffs") {
                 this_buffs_each_at.push(APrimalBuff { class: f.thing(["this.Buffs.$i*.Class"]) })
@@ -295,6 +327,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalCharacter { controller: f.thing(["this.Controller"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_dead: f.bool(["this.bIsDead"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_controller = AController { class: f.thing(["this.Controller.Class"]) }
             let given = APrimalCharacter.is_input_allowed(this, every_u_class, this_controller, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -340,6 +376,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = UPrimalItem { class: f.thing(["arg0*.Class"]), extra_item_category_flags: f.number(["arg0*.ExtraItemCategoryFlags"]).to_i32() }
             let row1: Vec<FDinoFoodEffectivenessMultipliers> = []
             for i in 0..f.count("this.MyDinoSettingsCDO.ExtraFoodEffectivenessMultipliers") {
@@ -353,6 +393,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalDinoCharacter { my_dino_settings_cdo: f.thing(["this.MyDinoSettingsCDO"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let row1: Vec<FDinoFoodEffectivenessMultipliers> = []
             for i in 0..f.count("this.MyDinoSettingsCDO.FoodEffectivenessMultipliers") {
                 row1.push(FDinoFoodEffectivenessMultipliers { affinity_effectiveness_multiplier: f.f32(["this.MyDinoSettingsCDO.FoodEffectivenessMultipliers.$i.AffinityEffectivenessMultiplier"]), food_item_parent_class: f.thing(["this.MyDinoSettingsCDO.FoodEffectivenessMultipliers.$i.FoodItemParent.Class"]) })
@@ -366,6 +410,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = UPrimalItem { class: f.thing(["arg0*.Class"]), extra_item_category_flags: f.number(["arg0*.ExtraItemCategoryFlags"]).to_i32() }
             let row1: Vec<FDinoFoodEffectivenessMultipliers> = []
             for i in 0..f.count("this.MyDinoSettingsCDO.FoodEffectivenessMultipliers") {
@@ -408,10 +456,22 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalStructure { saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), last_attached_ship_object_index: f.number(["this.LastAttachedShip.ObjectIndex"]).to_i32(), last_attached_ship_object_serial_number: f.number(["this.LastAttachedShip.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), class: f.thing(["this.$who.Class"]) })
+            }
             let program = ArkProgram {}
             let given = APrimalStructure.get_attached_to_ship(this, every_fu_object_item, every_u_class, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -424,6 +484,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = APrimalStructure { linked_structures: row1, linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32() }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_linked_structures_each_at: Vec<APrimalStructure> = []
             for i in 0..f.count("this.LinkedStructures") {
                 this_linked_structures_each_at.push(APrimalStructure { class: f.thing(["this.LinkedStructures.$i*.Class"]) })
@@ -466,6 +530,10 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let arg0_at = UPrimalItem { class: f.thing(["arg0*.Class"]) }
             let given = APrimalWorldSettings.get_item_global_spoiling_time_multiplier(this, arg0, every_u_class, arg0_at, mut f.heard)
             f.give(f.heard.f32(given))
@@ -512,10 +580,22 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), class: f.thing(["this.$who.Class"]) })
+            }
             let program = ArkProgram {}
             let given = AShooterCharacter.get_controlled_turret_ballista(this, every_fu_object_item, every_u_class, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -534,6 +614,10 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { default_weapon_class: f.thing(["this.DefaultWeapon.Class"]), override_default_weapon_class: f.thing(["this.OverrideDefaultWeapon.Class"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = AShooterCharacter.get_default_weapon(this, every_u_class, mut f.heard)
             f.give("(TSubclassOf<AShooterWeapon> Class=${f.heard.thing(given.class)})")
         }
@@ -546,8 +630,16 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { riding_dino_object_index: f.number(["this.RidingDino.ObjectIndex"]).to_i32(), riding_dino_object_serial_number: f.number(["this.RidingDino.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = AShooterCharacter.get_other_actor_to_ignore(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -556,6 +648,10 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let row1: Vec<u64> = []
             for i in 0..f.count("this.MyInventoryComponent.EquippedItems") {
                 row1.push(f.thing(["this.MyInventoryComponent.EquippedItems.$i"]))
@@ -592,10 +688,22 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), class: f.thing(["this.$who.Class"]) })
+            }
             let program = ArkProgram {}
             let given = AShooterCharacter.is_controlling_ballista_turret(this, every_fu_object_item, every_u_class, every_u_object_base, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -609,12 +717,28 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { b_is_prone: f.bool(["this.bIsProne"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_is_riding: f.bool(["this.bIsRiding"]), current_weapon: f.thing(["this.CurrentWeapon"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let every_u_primal_item: Map<u64, UPrimalItem> = Map.new()
             every_u_primal_item.insert(ark_place(1u64, 0i64), UPrimalItem { b_non_blocking_shield: f.bool(["this.bNonBlockingShield"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_primal_item.insert(f.thing(["$who"]), UPrimalItem { b_non_blocking_shield: f.bool(["this.$who.bNonBlockingShield"]) })
+            }
             let program = ArkProgram {}
             let this_current_weapon = AShooterWeapon { b_is_default_weapon: f.bool(["this.CurrentWeapon.bIsDefaultWeapon"]), b_supports_offhand_shield: f.bool(["this.CurrentWeapon.bSupportsOffhandShield"]) }
             let row1: Vec<u64> = []
@@ -633,8 +757,16 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = AShooterCharacter { carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = AShooterCharacter.structure_placement_use_alternate_origin_actor(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -851,6 +983,10 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = FAttachedInstancedHarvestingElement { b_harvesting_component_hidden: f.bool(["this.bHarvestingComponentHidden"]), additional_component_attachments: row1, additional_component_attachments_count: f.number(["this.AdditionalComponentAttachments#num"]).to_i32() }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_additional_component_attachments_each_at: Vec<UActorComponent> = []
             for i in 0..f.count("this.AdditionalComponentAttachments") {
                 this_additional_component_attachments_each_at.push(UActorComponent { class: f.thing(["this.AdditionalComponentAttachments.$i*.Class"]) })
@@ -867,6 +1003,10 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = FAttachedInstancedHarvestingElement { b_harvesting_component_hidden: f.bool(["this.bHarvestingComponentHidden"]), additional_component_attachments: row1, additional_component_attachments_count: f.number(["this.AdditionalComponentAttachments#num"]).to_i32() }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_additional_component_attachments_each_at: Vec<UActorComponent> = []
             for i in 0..f.count("this.AdditionalComponentAttachments") {
                 this_additional_component_attachments_each_at.push(UActorComponent { class: f.thing(["this.AdditionalComponentAttachments.$i*.Class"]) })
@@ -893,8 +1033,16 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let this = FBodyInstance { b_override_walkable_slope_on_instance: f.bool(["this.bOverrideWalkableSlopeOnInstance"]), body_setup_object_index: f.number(["this.BodySetup.ObjectIndex"]).to_i32(), body_setup_object_serial_number: f.number(["this.BodySetup.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FBodyInstance.get_walkable_slope_override(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -976,8 +1124,16 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let this = FClassMapKey { class_object_index: f.number(["this.Class.ObjectIndex"]).to_i32(), class_object_serial_number: f.number(["this.Class.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FClassMapKey.is_valid(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -1222,8 +1378,16 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let this = FHitResult { actor_object_index: f.number(["this.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["this.Actor.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FHitResult.get_actor(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -1232,8 +1396,16 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let this = FHitResult { component_object_index: f.number(["this.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["this.Component.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FHitResult.get_component(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -1544,8 +1716,16 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let this = FOverlapInfo { overlap_info_component_object_index: f.number(["this.OverlapInfo.Component.ObjectIndex"]).to_i32(), overlap_info_component_object_serial_number: f.number(["this.OverlapInfo.Component.ObjectSerialNumber"]).to_i32(), cached_comp_ptr: f.thing(["this.CachedCompPtr"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             FOverlapInfo.update_cached_ptr(mut this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.put(["this.CachedCompPtr"], f.heard.thing(this.cached_comp_ptr))
@@ -1555,8 +1735,16 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let this = FOverlapResult { actor_object_index: f.number(["this.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["this.Actor.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FOverlapResult.get_actor(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -1565,8 +1753,16 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let this = FOverlapResult { component_object_index: f.number(["this.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["this.Component.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FOverlapResult.get_component(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
             f.give(f.heard.thing(given))
@@ -1848,6 +2044,10 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let arg1 = f.thing(["arg1"])
             let every_f_timer_data: Map<u64, FTimerData> = Map.new()
             every_f_timer_data.insert(ark_place(1u64, 0i64), FTimerData { timer_handle_handle: f.number(["this.TimerHandle.Handle"]).to_i32(), next_timer: f.thing(["this.NextTimer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_f_timer_data.insert(f.thing(["$who"]), FTimerData { timer_handle_handle: f.number(["this.$who.TimerHandle.Handle"]).to_i32(), next_timer: f.thing(["this.$who.NextTimer"]) })
+            }
             let arg1_at = f.number(["arg1*"]).to_i32()
             let given = FTimerManager.find_timer_2(this, arg0, arg1, every_f_timer_data, mut arg1_at, mut f.heard)
             f.put(["arg1*"], "${arg1_at}")
@@ -1899,6 +2099,10 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]) })
+            }
             let arg0_at = UObjectBase { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
             let program = ArkProgram {}
             let given = FUObjectArray.is_valid(this, arg0, every_fu_object_item, arg0_at, program)
@@ -1960,8 +2164,16 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FWeakObjectPtr.get_1(this, every_fu_object_item, every_u_object_base, program)
             f.give(f.heard.thing(given))
@@ -1971,8 +2183,16 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FWeakObjectPtr.get_2(this, arg0, every_fu_object_item, every_u_object_base, program)
             f.give(f.heard.thing(given))
@@ -1983,8 +2203,16 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let arg1 = f.bool(["arg1"])
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FWeakObjectPtr.is_valid_1(this, arg0, arg1, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
@@ -1993,8 +2221,16 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this = FWeakObjectPtr { object_index: f.number(["this.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.ObjectSerialNumber"]).to_i32() }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
             let every_u_object_base: Map<u64, UObjectBase> = Map.new()
             every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
             let program = ArkProgram {}
             let given = FWeakObjectPtr.is_valid_2(this, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
@@ -2169,6 +2405,10 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this = UActorComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UActorComponent.get_owner(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
@@ -2337,6 +2577,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let this = UObjectBase { internal_index: f.number(["this.InternalIndex"]).to_i32(), class: f.thing(["this.Class"]) }
             let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
             every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]) })
+            }
             let program = ArkProgram {}
             let given = UObjectBase.is_valid_low_level(this, every_fu_object_item, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -2345,8 +2589,16 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UObjectBaseUtility.get_typed_outer_a_actor(this, every_u_class, every_u_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
@@ -2355,6 +2607,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UObjectBaseUtility.is_a(this, arg0, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -2363,6 +2619,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let every_u_object: Map<u64, UObject> = Map.new()
             every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
             let given = UObjectBaseUtility.is_in(this, arg0, every_u_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -2573,6 +2833,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = FArchive { ar_is_saving: f.bool(["arg0.ArIsSaving"]), ar_want_binary_property_serialization: f.bool(["arg0.ArWantBinaryPropertySerialization"]), ar_is_persistent: f.bool(["arg0.ArIsPersistent"]), ar_is_filter_editor_only: f.bool(["arg0.ArIsFilterEditorOnly"]), ar_is_save_game: f.bool(["arg0.ArIsSaveGame"]), ar_is_save_data: f.bool(["arg0.ArIsSaveData"]), ar_port_flags: f.number(["arg0.ArPortFlags"]).to_u32() }
             let every_u_class: Map<u64, UClass> = Map.new()
             every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
             let given = UProperty.should_serialize_value(this, arg0, every_u_class, this_outer, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -2754,6 +3018,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg0 = f.name(["arg0"])
             let every_u_property: Map<u64, UProperty> = Map.new()
             every_u_property.insert(ark_place(1u64, 0i64), UProperty { name: f.name(["this.Name"]), property_link_next: f.thing(["this.PropertyLinkNext"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_property.insert(f.thing(["$who"]), UProperty { name: f.name(["this.$who.Name"]), property_link_next: f.thing(["this.$who.PropertyLinkNext"]) })
+            }
             let given = UStruct.find_property_by_name(this, arg0, every_u_property, mut f.heard)
             f.give(f.heard.thing(given))
         }
@@ -2771,6 +3039,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let arg4 = f.thing(["arg4"])
             let every_u_property: Map<u64, UProperty> = Map.new()
             every_u_property.insert(ark_place(1u64, 0i64), UProperty { array_dim: f.number(["this.ArrayDim"]).to_i32(), element_size: f.number(["this.ElementSize"]).to_i32(), property_flags: f.number(["this.PropertyFlags"]), offset_internal: f.number(["this.Offset_Internal"]).to_i32(), next_ref: f.thing(["this.NextRef"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_property.insert(f.thing(["$who"]), UProperty { array_dim: f.number(["this.$who.ArrayDim"]).to_i32(), element_size: f.number(["this.$who.ElementSize"]).to_i32(), property_flags: f.number(["this.$who.PropertyFlags"]), offset_internal: f.number(["this.$who.Offset_Internal"]).to_i32(), next_ref: f.thing(["this.$who.NextRef"]) })
+            }
             let arg2_at = UStruct { properties_size: f.number(["arg2*.PropertiesSize"]).to_i32() }
             UStruct.instance_subobject_templates(this, arg0, arg1, arg2, arg3, arg4, every_u_property, arg2_at, mut f.heard)
             f.give("-")
@@ -2807,6 +3079,10 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             }
             let arg1 = TArray_TSubclassOf_UObject_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg1#num"]).to_i32() }
             let every_u_class: Map<u64, UClass> = Map.new()
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
             let given = UVictoryCore.is_child_of_classes(arg0, arg1, every_u_class, mut f.heard)
             f.give("${given}")
         }
