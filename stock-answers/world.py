@@ -40,6 +40,13 @@ def first_actor(a, level, settings):
     a.set(level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
 
 
+def make_timers(a, world):
+    timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
+    a.call("??0FTimerManager@@QEAA@XZ", timers)
+    a.set(world, "UWorld", "TimerManager", timers)
+    return timers
+
+
 class World:
     def __init__(self):
         a = self.ark = Ark()
@@ -104,9 +111,7 @@ class World:
         for k in range(19):
             self._tree("InternalSpecializedPrimitiveOctree", k, "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics")
         # What waits: timers and the scripts' own delays, none so far.
-        timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
-        a.call("??0FTimerManager@@QEAA@XZ", timers)
-        a.set(self.world, "UWorld", "TimerManager", timers)
+        make_timers(a, self.world)
         delays = self.world + a.layouts.field("UWorld", "LatentActionManager")[0]
         a.write(delays, bytes(a.layouts.size("FLatentActionManager")))
         a.call("??0FLatentActionManager@@QEAA@XZ", delays)
