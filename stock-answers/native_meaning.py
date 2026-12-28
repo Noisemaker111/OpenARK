@@ -77,6 +77,14 @@ def is_const(n, v=None):
 
 def cat(*parts):
     """Low bits first."""
+    # Kept with the nodes, since it is made of them: a choice of choices would be put together again at every level.
+    key = ("cat of", *(id(p) for p in parts))
+    if key not in Node.made:
+        Node.made[key] = joined(parts)
+    return Node.made[key]
+
+
+def joined(parts):
     out = []
     for p in parts:
         for q in p.a if p.op == "cat" else (p,):
@@ -629,18 +637,21 @@ class Ways:
 
         def always(roots, leads):
             """Whom every way from the roots to a block passes."""
-            on = {b: {b} if b in roots else set(blocks) for b in blocks}
+            bit = {b: 1 << i for i, b in enumerate(blocks)}
+            on = {b: bit[b] if b in roots else (1 << len(bit)) - 1 for b in blocks}
             changed = True
             while changed:
                 changed = False
                 for b in blocks:
                     if b in roots:
                         continue
-                    some = [on[x] for x in leads[b]]
-                    now = {b} | (set.intersection(*some) if some else set())
+                    now = -1 if leads[b] else 0
+                    for x in leads[b]:
+                        now &= on[x]
+                    now |= bit[b]
                     if now != on[b]:
                         on[b], changed = now, True
-            return on
+            return {b: {x for x in blocks if on[b] & bit[x]} for b in blocks}
         first = always({start}, before)
         last = always({b for b in blocks if not after[b]}, after)
         self.meet = {b: next((p for p in last[b] - {b} if len(last[p]) == len(last[b]) - 1), None) for b in blocks}
@@ -1419,12 +1430,18 @@ class Reader:
         except NotPlain as e:
             return str(e)
 
+    def along(self, code, start, at):
+        """The instructions from there on, a few at a time: the decoder works through all it is given before it answers."""
+        while some := list(self.p.md.disasm(code[at - start:at - start + 240], at)):
+            yield from some
+            at = some[-1].address + some[-1].size
+
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
         tables, straight = {}, set()
         while todo:
             here = []
-            for insn in self.p.md.disasm(code[(at := todo.pop()) - start:], at):
+            for insn in self.along(code, start, at := todo.pop()):
                 if insn.address in insns:
                     break
                 insns[insn.address] = insn
