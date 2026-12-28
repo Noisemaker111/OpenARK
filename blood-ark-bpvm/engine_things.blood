@@ -53,7 +53,7 @@ fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
 }
 
 /// Calls an engine function that may be nobody's.
-fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
+pub fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
     let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .None, name, mut args)?) } catch { e => .Err(e) }
     if said is .Ok(v) { v } else { .None }
 }

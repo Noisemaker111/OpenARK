@@ -1136,7 +1136,13 @@ pub fn call_primal_thunk(
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
         "getweapon" => .Some(.Object(match target { .Some(id) => host.held(id, "CurrentWeapon").as_object(), .None => .None }))
         "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
-        | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
+        | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
+        // Nobody sees through a survivor's eyes on a server, but ARK asks the buffs before it finds that out.
+        // @derived ShooterGameServer.pdb AShooterCharacter::IsFirstPerson (0x00b526c0) IsAlive, IsOnSeatingStructure
+        "isfirstperson" => {
+            if target is .Some(id) && host.is_a(id, "ShooterCharacter") && !host.held_flag(id, "bIsDead") && !host.held_flag(id, "bIsOnSeatingStructure") { let _ = host.buffs_stop_first_person(id) }
+            .Some(.Bool(false))
+        }
         "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))
         "staticgetsnapshotposecount" | "getfacialhairindex" | "getheadhairindex" => .Some(.Int(0i32))
         "bpgetcurrentattackindex" => .Some(.Int(-1i32))
