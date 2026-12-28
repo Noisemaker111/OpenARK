@@ -1,6 +1,6 @@
-# Release v0.4.11: what goes live
+# Release v0.4.13: what goes live
 
-Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.11 and nothing merged after it.
+Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.13 and nothing merged after it.
 
 **Eggs:** hatching goes to 120x. You had 40x and asked for three times faster; 120x is what is saved now.
 
@@ -54,7 +54,16 @@ Minimap, before and after:
 - A tame is learned with one click. Only a kind never seen needs discovering, and that is much faster. The tribe shares what it learns. *(Nothing to picture.)*
 - A stored dino keeps its saddle, and the rest of its inventory drops in a bag. Before, both were lost. Dinos stored before this release stay without theirs. *(No picture.)*
 - A placed dino that was ready to mate is still ready. Before, it waited 18 hours or more. *(Nothing to picture.)*
+- **A dino comes out of the book as it went in.** A pregnant one is still pregnant, with the same egg. Its orders come back: wandering, mating, turret mode, follow distance, targeting range and the like. So do the tribe's permissions for riding, ordering and inventory. A baby asks for the same cuddle. *(Nothing to picture.)*
+- A pregnancy goes on inside the book, so a mother kept past her time gives birth when placed.
 - Placing a dino carves a glowing rune into the ground, with dust and light. *(No picture was kept.)*
+
+**What the book on your server loses today**
+
+- The book your server runs now has this same loss. By the code of v0.1.26, the last release given to it, every dino stored and placed loses its pregnancy, orders, tribe permissions and cuddle ask. This was read in the code, not on the server. It goes on until this release.
+- A pregnancy already lost inside a stored dino cannot come back. It starts over from nothing.
+- Other dinos already in a book get back the orders their record holds: wandering, mating, turret mode, follow distance, targeting range, whistles, special attacks and the inventory rank. The riding and ordering ranks were never written down.
+- **Still lost with this release:** who a dino was following, and its paint.
 
 ### The OpenARK app
 
@@ -81,10 +90,16 @@ Minimap, before and after:
 - Taming, harvest, XP and breeding stay at your numbers. ARK's official weekend rates can no longer replace them when you save a setting.
 - A change reaches players who are already on; before, an egg timer stayed old until they rejoined.
 
+### Items and skins
+
+- A skin someone dyed or named stays with them. Before, the skin wardrobe gave it back plain. *(Nothing to picture.)*
+- When you make stacks smaller, a full inventory keeps everything. Before, what no longer fitted was lost. *(Nothing to picture.)*
+
 ### For you only
 
 - Saving a setting tells you whether the running game really took it, and names any that did not. *(No picture.)*
-- One lost creature can be brought back from a save, exactly as it was, without rolling anything else back. *(A command; no picture.)*
+- One lost creature can be brought back from a save, exactly as it was, without rolling anything else back, and its food stays fresh as long as it had left. *(A command; no picture.)*
+- The settings page shows ARK's own starting values for tamed dinos' health and damage. Yours stay as they are, so no tame changes.
 
 ## Never tried in the real game
 
@@ -94,19 +109,28 @@ Minimap, before and after:
 - **A real player's ARK** taking the new files while playing.
 - **The new paper map** on a player's screen: the arms holding it, thumbs on the paper, walking with it, its cost per frame, and the server working out what is under ground.
 - **The book**: pages staying on the paper while moving, reading at night, the dino model on the page, saddle and bag, the mating wait, and what learning tames costs a busy map.
+- **The repaired book**: storing and placing a pregnant dino, a baby, or one with orders or in turret mode. It passed in a small test world that runs ARK's own functions.
+- **Skins and smaller stacks**: a dyed skin on joining, and a stack change with a full inventory.
 - **The app**: a real join into ARK, a join into an ARK that is already open, and a real Workshop download. v0.1.20 updating itself was tried on a Windows test machine, not on a player's PC.
 - **Bringing a lost creature back** into a running map.
 
 ## How long the Island is down
 
-**Planned: not at all.** Once, before the first release, the server must be set up to take releases. That restarts only the website, and no map is touched. Until it is done, a release refuses and changes nothing. After that:
+**Planned: not at all.** Once, before the first release, the server must be set up to take releases. That restarts only the website, and no map is touched. Until it is done, a release refuses and changes nothing. Run on the server:
+
+```
+curl -fsSLO https://raw.githubusercontent.com/Noisemaker111/OpenARK/main/ark-render/crates/panel/deploy/take-releases.sh
+sudo bash take-releases.sh v0.4.13
+```
+
+After that:
 
 Players stay on. The website is away for about a second. If the new server code crashed the map, its players would be thrown off until it came back by itself on the old code. How long that takes was never measured.
 
 ## How it is undone
 
 - **By itself:** if any part fails, or the map crashes afterwards, the server goes back to what it runs now, settings included, and is not tried again. If players cannot get their files, everything is taken back. On the dummy server a release that failed halfway was back in 42 seconds, 30 of them waiting for the website.
-- **By you:** say "take the release back", at any time. The server returns to what it runs today, eggs included, and players are offered what they have today. Players who already took the new files keep them. This was tested in code only. Players with the new files on a server that went back were never tried.
+- **By you:** say "take the release back", at any time. The server returns to what it runs today, eggs included, and players are offered what they have today. Players who already took the new files keep them. This was tested in code only. Players with the new files on a server that went back were never tried. Dinos stored after the release stay in the book, but the old book loses their saddle, pregnancy and orders when it places them.
 
 ## Settings: what the release sets, next to the Island now
 
@@ -128,6 +152,8 @@ The running values can only be read signed in on the server, and this was writte
 | Max Fall Speed | 1.4x | not read |
 | Tamed dino, weight per level | 4x | not read |
 | Tamed dino, speed per level | 1.5x | not read |
+| Tamed dino, health and damage per level | 1x | 1x, by the code it runs |
+| Tamed dino, health and damage bonus for taming, and for taming well | 1x | 1x, by the code it runs |
 | Player, health per level | 3x | not read |
 | Player, fortitude per level | 3x | not read |
 | Player, stamina per level | 5x | not read |
@@ -161,6 +187,7 @@ The running values can only be read signed in on the server, and this was writte
 | Player Character Water Drain | 1.5x | not read |
 | Show Floating Damage Text | on | not read |
 | Show Map Player Location | on | not read |
+| Flyer Platform Allow Unaligned Dino Basing | off | not read |
 | PvE | on | not read |
 
 Maps: The Island runs, the other five stay stopped. Mods: Awesome SpyGlass!, Lethals Reusables, Meat Spoiler, Ultra Stacks, Bright Torches, Structures Plus (S+), Shiny! Dinos, Wireless Power Generator.
