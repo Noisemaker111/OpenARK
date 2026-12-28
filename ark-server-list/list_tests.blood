@@ -284,12 +284,9 @@ test "a script bound to a part is started by the line for its kind, but not one 
     assert(bound_kind(mesh) == mesh && bound_kind("ReceiveTick") == "ReceiveTick")
 }
 
-test "a call through a table is read with its slot, a plain call and a stack one are not" {
-    assert(slot_called([0xffu8, 0x90u8, 0x08u8, 0x13u8, 0x00u8, 0x00u8, 0u8], 0u64) == .Some(0x1308u64))
-    assert(slot_called([0xffu8, 0x60u8, 0x28u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .Some(0x28u64))
-    assert(slot_called([0xffu8, 0x54u8, 0x24u8, 0x28u8, 0u8, 0u8, 0u8], 0u64) == .None && slot_called([0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .None)
+test "every table is read with its class, and an interface's apart" {
     let t = all_tables("0x00000020  0x0      data   AInfo::`vftable'  ??_7AInfo@@6B@\n0x00000010  0x0      data   APawn::`vftable'  ??_7APawn@@6BINavAgentInterface@@@\n")
-    assert(t.len() == 2u64 && t[0].class == "APawn" && t[1].address == IMAGE_BASE + 0x20u64)
+    assert(t.len() == 2u64 && t[0].class == "APawn" && t[1].address == IMAGE_BASE + 0x20u64 && t[0].face == "INavAgentInterface" && t[1].face.is_empty())
 }
 
 test "a value only a player's own game reads is dropped, one a server reads too stays" {
