@@ -19,6 +19,8 @@ if [ ! -e "${HOME:?}/.cache/openark/effect-fields" ]; then
 fi
 shaders=${HOME:?}/.cache/openark/globalshadercache-pcd3d_sm5.bin
 if [ ! -e "$shaders" ] && [ -n "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ]; then
-  bash tools/world-files.sh true
-  ln -sf /var/tmp/openark-client-box/bundle/files/engine/globalshadercache-pcd3d_sm5.bin "$shaders"
+  kept=/var/tmp/openark-client-box/bundle/files/engine/globalshadercache-pcd3d_sm5.bin
+  # The rest of the world, 1.5 GB more, is nothing to an effect.
+  [ -e "$kept" ] || bash tools/world-files.sh true
+  ln -sf "$kept" "$shaders"
 fi

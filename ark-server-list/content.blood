@@ -321,12 +321,21 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "APrimalStructure::SpawnEmitter", why: puff.clone(), shown_by: placed.clone() },
         PassedBy { value: "APrimalStructure::SpawnEmitterLocationOffset", why: puff.clone(), shown_by: placed.clone() },
         PassedBy { value: "APrimalStructure::SpawnEmitterRotationOffset", why: puff.clone(), shown_by: placed.clone() },
+        // Asked through ITargetableInterface (slot 0x108) by three makers of effects. The first turns back on a server, the second
+        // is a call to players' games. The climbing pick (`UBiomeZoneVolumeEffectUtility::SpawnImpactEffect`) does ask on a server:
+        // it picks one of nine actors (`/Game/Aberration/WeaponClimbingPick`), none of which is ever sent to anybody, as an actor is
+        // not until its class says so, and whose script only draws and plays a sound.
+        PassedBy {
+            value: "APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial", why: "it only picks which effect of a hit is drawn and heard, and no player is told of one made on a server",
+            shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER), ("UBiomeZoneVolumeEffectUtility::SpawnImpactEffect", "local_2c8 = param_3->SpawnActors[local_2c0].Class;"), ("AActor::AActor", "this->bReplicates = 0;")].to_vec(),
+        },
     ].to_vec()
 }
 
 const NO_PIECES_ON_A_SERVER: str = "if ((local_e88 == (UDestructibleMesh *)0x0) ||\n     (iVar7 = AActor::IsActorTickAllowed((AActor *)this), iVar7 == 1)) goto LAB_140a73a3f;"
 const NO_PIECES_TO_COLLIDE: str = "            iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n            if (iVar2 != 1) {"
 const NO_PUFF_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 == 1) {\n    return;\n  }\n  this->bDidSpawnEffects = '\\x01';"
+const NO_HIT_EFFECT_ON_A_SERVER: str = "(iVar5 = AActor::IsActorTickAllowed((AActor *)param_1), iVar5 == 1)) {\n    return (UParticleSystemComponent *)0x0;"
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 

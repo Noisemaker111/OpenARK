@@ -101,9 +101,9 @@ fn same_frame_value(c: Cast, a: Value, b: Value) -> bool {
 
 /// Only a PDB-backed exec binding permits looking up a short name in the VM.
 /// A renderer method having the same spelling as a script native is a different function.
-pub fn native_answer(function: str, input: [f32]) -> Option<Vec<f32>> {
+pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     let frame = native_text(input) ?? return .None
-    let parts = frame.split("|")
+    let (function, parts) = selected_native(list_name, frame.split("|")) ?? return .None
     if parts[0] != "exec" && parts[0] != "exec-static" { return .None }
     let path = function.split("::")
     if path.len() != 2u64 || path[0].len() < 2u64 { return .None }

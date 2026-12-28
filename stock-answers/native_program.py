@@ -158,13 +158,19 @@ class Program:
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))
 
-    def body(self, name):
-        places = self.funcs.get(name)
+    def variants(self, name):
+        """Stable one-based selectors within this build, independent of caller ranking."""
+        return sorted(set(self.funcs.get(name, ())))
+
+    def body(self, name, variant=None):
+        places = self.variants(name)
         if not places:
             raise Unanswered("no body in this image")
-        if len(places) > 1:
-            raise Unanswered(f"overloaded name ({len(places)} signatures)")
-        r, size, m = places[0]
+        if len(places) > 1 and variant is None:
+            raise Unanswered(f"specify one of {len(places)} signatures")
+        if variant is not None and not 1 <= variant <= len(places):
+            raise Unanswered(f"no signature #{variant}")
+        r, size, m = places[(variant or 1)-1]
         if r in self.diverted:
             raise Unanswered("entry handled by emulator")
         if not m:
