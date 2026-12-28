@@ -86,6 +86,7 @@ test "hitting one of a herd turns its neighbours on the attacker, runners run in
     for i in 1..gp.is_dead.len() {
         gp.ai[i] = DinoAi.unread()
         gp.ai[i].notify_range = 700.0f32
+        gp.ai[i].anger.line[0] = kin_number("Kin")
         gp.temperament[i] = TEMPER_NEUTRAL
     }
     let mults = GameplayMultipliers.stock()
@@ -147,6 +148,7 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         for i in 1..gp.is_dead.len() {
             gp.ai[i] = DinoAi.unread()
             gp.ai[i].notify_range = 2000.0f32
+            gp.ai[i].anger.line[0] = kin_number("Kin")
             gp.temperament[i] = TEMPER_NEUTRAL
         }
         let tenth = actors.max_health[1] * 0.1f32
@@ -256,6 +258,7 @@ test "a hit animal starts and its packmates only when their controller cooks it;
         for i in 1..gp.is_dead.len() {
             gp.ai[i] = DinoAi.unread()
             gp.ai[i].notify_range = 700.0f32
+            gp.ai[i].anger.line[0] = kin_number("Kin")
             gp.temperament[i] = TEMPER_NEUTRAL
         }
         react_to_hit(mut actors, mut gp, 1u64, 0i32, 10.0f32)
@@ -280,6 +283,23 @@ test "a wild creature walks and runs at its class's own parts of its speed" {
     assert walk == 1.0f32 && f32_abs(run - 2.07f32) < 0.001f32
     let (tame_walk, tame_run) = speeds.walk_and_run(2.3f32, true, false, false)
     assert tame_walk == 0.7f32 && f32_abs(tame_run - 2.3f32) < 0.001f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)
+test "one that is hit calls on its own class and what is made from it, or on the classes its controller names" {
+    let raptor = AngerRules.native()
+    raptor.line[0] = kin_number("/Game/Raptor_Character_BP")
+    let alpha = AngerRules.native()
+    alpha.line[0] = kin_number("/Game/MegaRaptor_Character_BP")
+    alpha.line[1] = kin_number("/game/raptor_character_bp")
+    assert raptor.calls_on(5i32, true, alpha, 5i32, true) && !alpha.calls_on(5i32, true, raptor, 5i32, true)
+    assert !raptor.calls_on(5i32, true, alpha, 6i32, true)
+    // Named classes replace its own, whatever their team, but not across meat eaters or tame and wild.
+    raptor.named[0] = kin_number("/Game/Rex_Character_BP")
+    let rex = AngerRules.native()
+    rex.line[0] = kin_number("/Game/Rex_Character_BP")
+    assert raptor.calls_on(5i32, true, rex, 6i32, true) && !raptor.calls_on(5i32, true, alpha, 5i32, true)
+    assert !raptor.calls_on(5i32, true, rex, 6i32, false) && !raptor.calls_on(5i32, true, rex, 60000i32, true)
 }
 
 /// @derived cooked PrimalEarth/CoreAI/Dino_BT BTDecorator_Cooldown_4 (FleeCoolDownTime), BTDecorator_TimeLimit_16 (FleeTimeLimit)

@@ -94,6 +94,7 @@ pub struct DinoAi {
     pub aggro_pack_falloff: f32
     /// It also starts when a packmate only tells it (`bAlwaysStartledWhenAggroedByNeighbor`).
     pub pack_startles: bool
+    pub anger: AngerRules
     /// Cooked `PoopItemClass` and the untamed interval between droppings; none when not cataloged.
     pub poop_item: u16
     pub poop_min: f32
@@ -159,6 +160,7 @@ pub fn DinoAi.unread() -> DinoAi {
         aggro_pack_share: 0.5f32,
         aggro_pack_falloff: 1.0f32,
         pack_startles: false,
+        anger: AngerRules.native(),
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
@@ -368,11 +370,31 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
+        anger: read_anger(roots, dino, chain_object(body, "AIControllerClass"), controller),
         poop_item,
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
     })
+}
+
+/// What the controller of `dino` says of anger, and the family `dino` is of.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoAIController::SetTarget (0x005afe70); cooked AIController Blueprints
+priv fn read_anger(roots: ArkMapRoots, dino: str, brain: str, controller: Vec<ChainLink>) -> AngerRules needs { std.sys.Fs } {
+    let a = AngerRules.native()
+    a.keeps_none = !(read_cooked_class_bool(roots, brain.clone(), "bUseAggro") ?? true)
+    a.least = chain_f32(controller, "MinAggroValue", 0i32, a.least)
+    a.on_drop = chain_f32(controller, "AggroToAddUponRemovingTarget", 0i32, a.on_drop)
+    a.on_take = chain_f32(controller, "AggroToAddUponAcquiringTarget", 0i32, a.on_take)
+    a.calls_unhurt = read_cooked_class_bool(roots, brain.clone(), "bNotifyNeighborsWithoutDamage") ?? false
+    let line = blueprint_line(roots, dino.clone())
+    for k in 0..std.num.min(line.len(), KIN_SLOTS) { a.line[k] = kin_number(line[k]) }
+    if chain_value(controller, "AggroNotifyNeighborsClasses", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for k in 0..std.num.min(items.len(), NAMED_KIN_SLOTS) {
+            if items[k] is .Object { index } && index != 0i32 { a.named[k] = kin_number(import_package_path(controller[c].pkg, index)) }
+        }
+    }
+    a
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0), cooked Dino and AIController Blueprints
@@ -523,12 +545,13 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
 @budget(max_heap_allocs: 0)
 pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32, damage: f32) {
     if attacker < 0i32 || attacker.to_u64() >= actors.len() || attacker.to_u64() == victim { return }
+    let rules = gp.ai[victim].anger
     assist_attacker(actors, mut gp, victim, attacker.to_u64())
     let max_health = actors.max_health[victim]
     if max_health <= 0.0f32 { return }
     let amount = damage / max_health * gp.ai[victim].aggro_per_damage
     let list = gp.aggro[victim]
-    list.add(attacker, amount)
+    list.feed(rules, attacker, amount)
     gp.aggro[victim] = list
     startle(mut gp, victim)
     if gp.is_tamed[victim] != 0u8 {
@@ -547,11 +570,13 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     let range = gp.ai[victim].notify_range
     let range2 = range * range
     start_reaction(actors, mut gp, victim, attacker)
-    if range <= 0.0f32 { return }
+    if range <= 0.0f32 || rules.keeps_none || (damage <= 0.0f32 && !rules.calls_unhurt) { return }
+    let team = gp.targeting_team[victim]
+    let meat = (gp.ai[victim].traits.marks & TRAIT_CARNIVORE) != 0u8
     for j in 0..gp.is_dead.len() {
         if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
-        if gp.species_id[j] != gp.species_id[victim] || gp.targeting_team[j] != gp.targeting_team[victim] { continue }
-        if gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+        if !rules.calls_on(team, meat, gp.ai[j].anger, gp.targeting_team[j], (gp.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8) { continue }
         let dx = actors.px[j] - actors.px[victim]
         let dy = actors.py[j] - actors.py[victim]
         let dz = actors.pz[j] - actors.pz[victim]
@@ -561,7 +586,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
         let falloff = gp.ai[victim].aggro_pack_falloff
         let weight = if falloff == 1.0f32 { near } else { std.f32.pow(near, falloff) }
         let heard = gp.aggro[j]
-        heard.add(attacker, amount * gp.ai[victim].aggro_pack_share * weight)
+        heard.feed(gp.ai[j].anger, attacker, amount * gp.ai[victim].aggro_pack_share * weight)
         gp.aggro[j] = heard
         if gp.ai[j].pack_startles { startle(mut gp, j) }
         if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 {
