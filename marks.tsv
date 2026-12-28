@@ -479,14 +479,19 @@ there	sky	ADayCycleManager::Tick
 there	sky	FExpressionInput::Compile
 there	sky	FTrueSkyPlugin::RenderFrame
 there	sound	FActiveSound::GetFloatParameter
+there	sound	FActiveSound::Stop
 exact	sound	FActiveSound::UpdateWaveInstances
 there	sound	FAttenuationSettings::ApplyAttenuation
+there	sound	FAudioDevice::AddNewActiveSound
 there	sound	FAudioDevice::ApplyClassAdjusters
 there	sound	FAudioDevice::ApplySoundMix
 there	sound	FAudioDevice::ClearSoundMix
 there	sound	FAudioDevice::ClearSoundMixModifiers
 there	sound	FAudioDevice::FindNextHighestEQPrioritySoundMix
+there	sound	FAudioDevice::GetSortedActiveWaveInstances
+there	sound	FAudioDevice::HandlePause
 there	sound	FAudioDevice::InitSoundClasses
+there	sound	FAudioDevice::InitSoundSources
 there	sound	FAudioDevice::ParseSoundClasses
 there	sound	FAudioDevice::PopSoundMixModifier
 there	sound	FAudioDevice::Precache
@@ -495,9 +500,11 @@ there	sound	FAudioDevice::RecurseIntoSoundClasses
 there	sound	FAudioDevice::RecursiveApplyAdjuster
 there	sound	FAudioDevice::SetBaseSoundMix
 there	sound	FAudioDevice::StartSources
+there	sound	FAudioDevice::StopAllSounds
+there	sound	FAudioDevice::StopSources
 there	sound	FAudioDevice::TryClearingEQSoundMix
 there	sound	FAudioDevice::TryClearingSoundMix
-there	sound	FAudioDevice::Update
+exact	sound	FAudioDevice::Update
 there	sound	FAudioDevice::UpdatePassiveSoundMixModifiers
 exact	sound	FAudioDevice::UpdateSoundClassProperties
 there	sound	FAudioDevice::UpdateSoundMix
@@ -506,8 +513,10 @@ there	sound	FAudioEffectsManager::ClearMixSettings
 there	sound	FAudioEffectsManager::Interpolate
 there	sound	FAudioEffectsManager::SetMixSettings
 there	sound	FModulatorContinuousParams::GetValue
+there	sound	FSoundSource::Stop
 exact	sound	FXAudio2Device::GetOutputMatrix
 there	sound	FXAudio2SoundSource::GetChannelVolumes
+there	sound	FXAudio2SoundSource::Init
 there	sound	FXAudio2SoundSource::IsFinished
 there	sound	FXAudio2SoundSource::RouteDryToSpeakers
 there	sound	FXAudio2SoundSource::RouteToRadio
@@ -515,6 +524,8 @@ there	sound	FXAudio2SoundSource::RouteToReverb
 exact	sound	FXAudio2SoundSource::Update
 there	sound	UAudioComponent::Play
 there	sound	USoundCue::GetAttenuationSettingsToApply
+there	sound	USoundCue::GetDuration
+there	sound	USoundNode::GetDuration
 there	sound	USoundNode::GetNodeWaveInstanceHash
 there	sound	USoundNode::ParseNodes
 there	sound	USoundNodeConcatenator::NotifyWaveInstanceFinished
@@ -524,6 +535,7 @@ there	sound	USoundNodeLooping::NotifyWaveInstanceFinished
 there	sound	USoundNodeRandom::ParseNodes
 there	sound	USoundNodeVehicleEngine::ParseNodes
 there	sound	USoundNodeVehicleEngine::StoreCurrentRPM
+there	sound	USoundWave::GetDuration
 there	sound	USoundWave::Parse
 there	value it takes in	AActor::Owner
 there	value it takes in	AController::Pawn
