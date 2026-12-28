@@ -6,6 +6,7 @@ use crate::bitstream::UniqueNetIdRepl;
 use crate::control::{ARK_ENGINE_MIN_NET_VERSION, ARK_PROJECT_ID};
 use crate::packet::{ARK_BUILD_ID, build_ark_preconnect};
 use crate::wire_diff::ParsedEvent;
+use std::collections::VecDeque;
 use std::time::Instant;
 
 #[path = "step_clock.rs"]
@@ -448,9 +449,60 @@ struct Client<'a> {
     welcomed: bool,
     /// Objects of the recording this server never sent.
     given_up: HashSet<u32>,
+    answered: Answered,
+    /// A moment of the recording, ms, and when it is here.
+    moment: (u64, Instant),
+    /// Packets not answered yet, and when each is to be.
+    unanswered: VecDeque<(Instant, i32)>,
+}
+
+/// When the recorded game answered what the real server sent: for each packet, when it was sent and when its answer came, both the
+/// recording's ms. A game that is loading answers late, and until then the server repeats every name it has said and its line stays
+/// full, so a replay that answers everything at once has an easier server than stock had.
+#[derive(Clone, Default)]
+pub struct Answered(Vec<(u64, u64)>);
+
+impl Answered {
+    /// Reads the packets out of a recording decoded with them, and leaves the rest.
+    pub fn take(events: &mut Vec<WireEvent>) -> Self {
+        let mut sent: Vec<(u64, Option<u64>)> = Vec::new();
+        // An answer names its packet by the last 14 bits of its number.
+        let mut latest: HashMap<i64, usize> = HashMap::new();
+        let short = |v: &WireValue| match v { WireValue::Int(id) => Some(id & 0x3fff), _ => None };
+        events.retain(|e| {
+            if e.kind != "packet" { return true }
+            for (name, v) in &e.args {
+                match (e.dir, name.as_str(), v) {
+                    (WireDir::S2C, "id", id) => if let Some(id) = short(id) {
+                        latest.insert(id, sent.len());
+                        sent.push((e.t_ms, None));
+                    },
+                    (WireDir::C2S, "acks", WireValue::Array(ids)) => for id in ids.iter().filter_map(short) {
+                        if let Some(&i) = latest.get(&id) { sent[i].1.get_or_insert(e.t_ms); }
+                    },
+                    _ => {}
+                }
+            }
+            false
+        });
+        Self(sent.into_iter().filter_map(|(at, answer)| Some((at, answer?))).collect())
+    }
+
+    /// When the recorded game would have answered a packet sent at `at`: with the last one the real server had sent by then.
+    fn to(&self, at: u64) -> u64 {
+        let before = self.0.partition_point(|(sent, _)| *sent <= at);
+        before.checked_sub(1).map_or(at, |i| self.0[i].1.max(at))
+    }
 }
 
 impl Client<'_> {
+    /// Answers what the recorded game would have answered by now, once a frame for all of it.
+    fn answer(&mut self) -> Result<(), String> {
+        let now = clock::now();
+        while let Some((_, id)) = self.unanswered.pop_front_if(|(due, _)| *due <= now) { self.conn.queue_ack(id); }
+        self.flush()
+    }
+
     fn observe(&mut self, dir: WireDir, data: &[u8]) -> Result<(), String> {
         let mut events = Vec::new();
         let addr = self.server;
@@ -490,9 +542,14 @@ impl Client<'_> {
     }
 
     fn receive(&mut self, wait_for: Duration) -> Result<(), String> {
+        let due = self.unanswered.front().map(|(due, _)| due.saturating_duration_since(clock::now()));
+        let wait_for = due.map_or(wait_for, |due| due.min(wait_for));
         let data = if clock::stepped() {
             // Everything the server sent in its ticks so far is already here.
-            let Some(data) = clock::received() else { return clock::advance(wait_for) };
+            let Some(data) = clock::received() else {
+                if due.is_some_and(|d| d.is_zero()) { return self.answer() }
+                return clock::advance(wait_for);
+            };
             data
         } else {
             self.socket.set_read_timeout(Some(wait_for.max(Duration::from_micros(1)))).map_err(|e| e.to_string())?;
@@ -500,14 +557,19 @@ impl Client<'_> {
             match self.socket.recv_from(&mut buf) {
                 Ok((n, from)) if from == self.server => buf.truncate(n),
                 Ok(_) => return Ok(()),
-                Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return Ok(()),
+                Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return self.answer(),
                 Err(e) => return Err(e.to_string()),
             }
             buf
         };
         let data = data.as_slice();
         self.observe(WireDir::S2C, data)?;
-        let rx = self.conn.received_packet(data, clock::now().duration_since(self.started).as_secs_f64())?;
+        let rx = self.conn.received_packet_without_ack(data, clock::now().duration_since(self.started).as_secs_f64())?;
+        if rx.packet_id == self.conn.in_packet_id {
+            let (recorded, here) = self.moment;
+            let at = recorded + clock::now().saturating_duration_since(here).as_millis() as u64;
+            self.unanswered.push_back((clock::now() + Duration::from_millis(self.answered.to(at) - at), rx.packet_id));
+        }
         // On this machine a packet is only lost when a socket is full, either way, and then what follows is not what the server did.
         let (lost, unheard) = (self.conn.stats.packets_lost_in, self.conn.stats.packets_lost_out);
         if clock::stepped() && lost + unheard > 0 {
@@ -527,7 +589,7 @@ impl Client<'_> {
             }
         }
         // The game answers once a frame for all it was sent, not once for each packet.
-        if clock::more() { Ok(()) } else { self.flush() }
+        if clock::more() { Ok(()) } else { self.answer() }
     }
 
     fn wait_for(&mut self, label: &str, pred: impl Fn(&Self) -> bool) -> Result<(), String> {
@@ -899,25 +961,29 @@ pub fn replay_gameplay(
     rig3: bool,
     diagnostic: bool,
 ) -> Result<usize, String> {
+    let mut answered = Answered::default();
     let events = if text.contains(r#""kind":"datagram""#) {
-        typed(redecode_with_layout(text, false, layout)?.1)
+        let mut raw = redecode_with_layout(text, true, layout)?.1;
+        answered = Answered::take(&mut raw);
+        typed(raw)
     } else {
         crate::wire_diff::parse_trace(text)?
             .into_iter()
             .map(|e| (e, None))
             .collect()
     };
-    replay(events, layout, server, out, rig3, diagnostic)
+    replay(events, layout, answered, server, out, rig3, diagnostic)
 }
 
 /// `replay_gameplay` for a recording already read with its `layout`.
 pub fn replay_events(
     events: Vec<WireEvent>,
     layout: &str,
+    answered: Answered,
     server: SocketAddr,
     out: &dyn WireEventSink,
 ) -> Result<usize, String> {
-    replay(typed(events), Some(layout), server, out, false, true)
+    replay(typed(events), Some(layout), answered, server, out, false, true)
 }
 
 type Recorded = Vec<(ParsedEvent, Option<Vec<PropValue>>)>;
@@ -953,6 +1019,7 @@ fn said_goodbye(events: &Recorded) -> Option<u64> {
 fn replay(
     events: Recorded,
     layout: Option<&str>,
+    answered: Answered,
     server: SocketAddr,
     out: &dyn WireEventSink,
     rig3: bool,
@@ -995,6 +1062,9 @@ fn replay(
         challenged: false,
         welcomed: false,
         given_up: HashSet::new(),
+        answered,
+        moment: (events[0].0.t_ms.unwrap_or(0), clock::now()),
+        unanswered: VecDeque::new(),
     };
     if let Some(text) = layout {
         client.decoder.recorded(text)?;
@@ -1019,6 +1089,7 @@ fn replay(
         }
         let time = e.t_ms.ok_or("missing request timestamp")?;
         if let Some((first, start)) = base {
+            client.moment = (first, start);
             let due: Instant = start + Duration::from_millis(time.saturating_sub(first));
             while let Some(left) = due.checked_duration_since(clock::now()) {
                 client.receive(left)?;
@@ -1145,6 +1216,28 @@ pub(super) fn exported_path(cache: &NetGuidCache, g: NetworkGuid) -> Option<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packet_is_answered_when_the_recorded_game_answered_one_sent_then() {
+        let packet = |t_ms, dir, id: i32, acks: &[i32]| {
+            let mut e = WireEvent::new(t_ms, dir, "packet");
+            e.args = vec![("id".into(), WireValue::Int(id.into())), ("acks".into(), WireValue::Array(acks.iter().map(|&a| WireValue::Int(a.into())).collect()))];
+            e
+        };
+        // The player answers at once, loads for half a second, then answers all that came meanwhile. Numbers wrap at 14 bits.
+        let mut events = vec![
+            packet(100, WireDir::S2C, 16383, &[]),
+            packet(110, WireDir::C2S, 1, &[16383]),
+            packet(133, WireDir::S2C, 16384, &[]),
+            WireEvent::new(140, WireDir::S2C, "rpc"),
+            packet(400, WireDir::S2C, 16385, &[]),
+            packet(633, WireDir::C2S, 2, &[0, 1]),
+        ];
+        let answered = Answered::take(&mut events);
+        assert_eq!(events.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["rpc"]);
+        assert_eq!([100, 120, 200, 500, 700].map(|at| answered.to(at)), [110, 120, 633, 633, 700]);
+        assert_eq!(answered.to(50), 50);
+    }
 
     #[test]
     fn a_player_leaves_when_the_recorded_one_closed_their_connection() {

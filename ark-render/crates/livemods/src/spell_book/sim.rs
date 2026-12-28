@@ -213,7 +213,10 @@ fn creatures() -> Vec<DinoSnapshot> {
                 mating_ready_unix_s: 0,
                 tamed_unix_s: 0,
                 uploaded_from: String::new(),
-                behavior: None,
+                behavior: ark_contracts::spell_book::DinoBehavior::default(),
+                cuddle_food_class: String::new(),
+                light_pet_charge: 0.0,
+                sheep_wool: 0.0,
                 kept: Vec::new(),
                 buffs: Vec::new(),
                 items: vec![StoredItem {

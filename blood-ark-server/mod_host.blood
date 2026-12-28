@@ -57,7 +57,7 @@ pub fn RunningMods.start(paths: Vec<str>, folder: str) -> Result<RunningMods, st
 pub fn RunningMods.step(mut r: RunningMods, mut srv: ArkServer) needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.Unsafe } {
     if r.mods.is_empty() { return }
     let now = std.sys.Clock.now() / 1_000_000u64
-    if now >= r.looked + 200u64 {
+    if now >= r.looked + 50u64 {
         r.looked = now
         for m in mut r.mods {
             let built = built_at(m.path)

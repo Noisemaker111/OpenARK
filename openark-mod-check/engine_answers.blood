@@ -349,14 +349,19 @@ priv const KEPT_WITH_DINO: u64 = 0x10_0000_0000_0000
 /// APrimalDinoCharacter::GetDinoData: the creature and its parts, each with the fields marked to travel. The parts are
 /// its status and its inventory, and an inventory's lists of items are not marked: a creature travels without them.
 priv fn Game.save_dino(mut g: Game, dino: u64, out: u64) needs { std.Unsafe } {
+    put64(out, get64(dino + OBJECT_CLASS))
+    g.put_bytes(out + 8, g.dino_text(dino))
+    if g.slot(g.class_of(dino), "TamedName") is .Some(s) { g.put_string(out + 0x28, string_at(dino + s.at)) }
+}
+
+/// The form a creature travels in.
+pub fn Game.dino_text(g: Game, dino: u64) -> str needs { std.Unsafe } {
     let text = "class=${g.class_of(dino)}\n{${std.text.join(g.fields_text(dino, g.class_of(dino), KEPT_WITH_DINO), ",")}}\n"
     for field in DINO_PARTS {
         let part = g.get_pointer(dino, field)
         if part != 0 { text.push("$field=${g.class_of(part)}\n{${std.text.join(g.fields_text(part, g.class_of(part), KEPT_WITH_DINO), ",")}}\n") }
     }
-    put64(out, get64(dino + OBJECT_CLASS))
-    g.put_bytes(out + 8, text)
-    if g.slot(g.class_of(dino), "TamedName") is .Some(s) { g.put_string(out + 0x28, string_at(dino + s.at)) }
+    text
 }
 
 priv const DINO_PARTS: [str; 2] = ["MyCharacterStatusComponent", "MyInventoryComponent"]
@@ -377,16 +382,27 @@ priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
     let result = g.param(c, "ReturnValue")
     put64(result, 0)
     let data = g.param(c, "InDinoData")
-    let team = get32(g.param(c, "ForTeam"))
-    let controller = get64(g.param(c, "TamerController"))
     let class_name = g.class_named(get64(data))
     if class_name.is_empty() || get64(g.param(c, "InWorld")) == 0 { return }
-    let fresh = get8(g.param(c, "bGenerateNewDinoID")) != 0
-    if team >= 40_000 && !fresh && g.get_pointer(g.get_pointer(controller, "Pawn"), "MyCharacterStatusComponent") == 0 { return }
-    let lines = bytes_text(data + 8).lines()
-    if lines.len() < 2 { return }
-    let dino = g.make(class_name, "${class_name}_${g.objects.len()}", 0)
-    g.put_fields(dino, class_name, lines[1])
+    let (dino, twice) = g.place_saved(SavedDino {
+        class_name, text: bytes_text(data + 8), place: place_at(g.param(c, "AtLocation"), g.param(c, "AtRotation")), team: get32(g.param(c, "ForTeam")), tamer: get64(g.param(c, "TamerController"))
+        fresh: get8(g.param(c, "bGenerateNewDinoID")) != 0, begins: get8(g.param(c, "beginPlay")) != 0
+    })
+    if twice { put8(g.param(c, "dupedDino"), 1) }
+    put64(result, dino)
+}
+
+/// A creature that travelled, where it goes and to whom. `fresh` gives it a number of its own.
+pub struct SavedDino { pub class_name: str, pub text: str, pub place: Vec<f64>, pub team: u32, pub tamer: u64, pub fresh: bool, pub begins: bool }
+
+/// The creature in the world again, 0 when it cannot be; and whether that is because it is there already.
+pub fn Game.place_saved(mut g: Game, d: SavedDino) -> (u64, bool) needs { std.Unsafe } {
+    if !g.knows(d.class_name) { return (0, false) }
+    if d.team >= 40_000 && !d.fresh && g.get_pointer(g.get_pointer(d.tamer, "Pawn"), "MyCharacterStatusComponent") == 0 { return (0, false) }
+    let lines = d.text.lines()
+    if lines.len() < 2 { return (0, false) }
+    let dino = g.make(d.class_name, "${d.class_name}_${g.objects.len()}", 0)
+    g.put_fields(dino, d.class_name, lines[1])
     let i = 2u64
     while i + 1 < lines.len() {
         let at = lines[i].find("=") ?? 0
@@ -397,24 +413,16 @@ priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
         i += 2
     }
     // the same creature may not be in the world twice
-    if !fresh {
-        for other in g.every("PrimalDinoCharacter") {
-            if other != dino && g.same_numbers(other, dino) {
-                g.destroy(dino)
-                put8(g.param(c, "dupedDino"), 1)
-                return
-            }
-        }
+    if !d.fresh {
+        for other in g.every("PrimalDinoCharacter") { if other != dino && g.same_numbers(other, dino) { g.destroy(dino); return (0, true) } }
     }
-    let at = g.param(c, "AtLocation")
-    let turn = g.param(c, "AtRotation")
-    g.put_place(dino, place_at(at, turn))
-    if team != 0 { g.settle_tamed(dino, controller, team) }
-    if g.slot(class_name, "OriginalCreationTime") is .Some(s) { put64(dino + s.at, std.f64.to_bits(g.time)) }
-    if get8(g.param(c, "beginPlay")) != 0 { g.begin_creature(dino) }
+    g.put_place(dino, d.place)
+    if d.team != 0 { g.settle_tamed(dino, d.tamer, d.team) }
+    if g.slot(d.class_name, "OriginalCreationTime") is .Some(s) { put64(dino + s.at, std.f64.to_bits(g.time)) }
+    if d.begins { g.begin_creature(dino) }
     g.settle_creature(dino)
     g.add_actor(dino)
-    put64(result, dino)
+    (dino, false)
 }
 
 /// Six numbers: a spot's three, then a turn's three.

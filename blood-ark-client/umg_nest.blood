@@ -1,0 +1,78 @@
+/// Screens inside screens: an element whose class is another screen's shows that whole screen in its place.
+namespace blood_ark_client
+
+/// How deep screens may stand in one another. ARK's go three deep.
+const UMG_NEST_DEPTH: u32 = 16u32
+
+/// Puts every inner screen's own elements into `doc`, each under the element that stands for it. What was in `doc` keeps its
+/// number, and an inner element is called after the one it is in ("StatsPanel/HealthStat"), so no two share a name.
+/// @derived UWidgetBlueprintGeneratedClass::InitializeWidget, UUserWidget::RebuildWidget (ShooterGame.pdb)
+pub fn umg_open_inner_screens(content_root: str, mut doc: UmgDocument) needs { std.sys.Fs } {
+    let own = umg_nest_class(doc.virtual_path)
+    let read = Map.new<str, UmgDocument>()
+    // Each element's chain of screens around it, by the number of the element that opened the innermost.
+    let within = Vec.filled(doc.nodes.len(), 0u64)
+    let opened: Vec<(str, u64, u32)> = [(own, 0u64, 0u32)]
+    let at = 0u64
+    while at < doc.nodes.len() {
+        let id = at
+        at += 1u64
+        let package = doc.nodes[id].screen_package.clone()
+        if package.is_empty() || !doc.nodes[id].children.is_empty() { continue }
+        let cls = umg_ascii_lower(doc.nodes[id].class_name)
+        let (_c, _o, deep) = opened[within[id]].clone()
+        if deep >= UMG_NEST_DEPTH || umg_nest_inside(opened, within[id], cls) { continue }
+        if !read.contains(package) {
+            let inner = umg_nest_read(content_root, package)
+            if inner is .Some(d) { read.insert(package.clone(), move d) } else { continue }
+        }
+        let inner = read.get(package) catch { std.NotFound { .. } => continue }
+        let .Some(root) = inner.root_id else { continue }
+        let from = doc.nodes.len()
+        let outer = doc.nodes[id].name.clone()
+        let path = doc.nodes[id].scope_path.clone()
+        let slot = opened.len()
+        opened.push((cls, within[id], deep + 1u32))
+        for i in 0..inner.nodes.len() {
+            let n = inner.nodes[i].clone()
+            n.id = from + i
+            n.name = "$outer/${n.name}"
+            n.scope_path = "$path/${n.scope_path}"
+            n.parent_id = .Some(if n.parent_id is .Some(p) { from + p } else { id })
+            for c in 0..n.children.len() { n.children[c] += from }
+            doc.nodes.push(move n)
+            within.push(slot)
+        }
+        doc.nodes[id].children.push(from + root)
+        for f in 0..inner.referenced_fonts.len() { umg_push_unique_str(mut doc.referenced_fonts, inner.referenced_fonts[f]) }
+    }
+}
+
+/// The class of the screen a file holds: "/Game/UI/StatWidget" and "UI/StatWidget.uasset" are "statwidget_c".
+/// @derived UWidgetBlueprintGeneratedClass (ShooterGame.pdb)
+priv fn umg_nest_class(path: str) -> str {
+    let file = path.clone()
+    for part in path.split("/") { file = part.clone() }
+    "${umg_ascii_lower(file.replace(".uasset", ""))}_c"
+}
+
+/// Whether the screen `at`, or one around it, is `cls` itself, which would never end.
+/// @derived UUserWidget::Initialize (ShooterGame.pdb)
+priv fn umg_nest_inside(opened: [(str, u64, u32)], at: u64, cls: str) -> bool {
+    let i = at
+    for _ in 0..UMG_NEST_DEPTH.to_u64() + 1u64 {
+        if opened[i].0 == cls { return true }
+        if i == 0u64 { return false }
+        i = opened[i].1
+    }
+    true
+}
+
+/// @derived UWidgetBlueprintGeneratedClass::WidgetTree (ShooterGame.pdb)
+priv fn umg_nest_read(content_root: str, package: str) -> Option<UmgDocument> needs { std.sys.Fs } {
+    let .Some(path) = umg_resolve_vpath(content_root, package) else { return .None }
+    try { .Some(decode_umg_blueprint(std.sys.Fs.read(path)?.view_of(), package)?) } catch {
+        std.sys.IoError { .. } => .None
+        Ue4Error { .. } => .None
+    }
+}

@@ -1,9 +1,10 @@
 name: queue
-# Merges a pull request once its own checks are green: the `merge` job, in seconds. Main is judged after, one `score` job for
-# however many merges: both scores, the Rust tests, and the tests that read the game's files, each only when a merge touched
-# what it reads. A merge that lost a feature or broke a test is found and its pull request told. Only a change of the
-# recordings or a scorer is judged first. Draft ones are left alone. The game's files come from Steam each time and must never
-# be cached or uploaded.
+# Merges a pull request once its own checks are green: the `merge` job, in seconds. Main is judged after, however many merges
+# at once, by a `score` job for each part of the judgement that a merge touched: the server's score, the client's, the Rust
+# tests, and the tests that read the game's files (door.json `job`). They run beside each other, each with only what it needs,
+# and each publishes what it found by itself. A merge that lost a feature or broke a test is found and its pull request told.
+# Only a change of the recordings or a scorer is judged first. Draft ones are left alone. The game's files come from Steam each
+# time and must never be cached or uploaded.
 on:
   workflow_run:
     workflows: [checks]
@@ -19,7 +20,7 @@ permissions:
   contents: write
   pull-requests: write
   statuses: write
-  actions: write # starts warm.yml after a merge
+  actions: write # starts warm.yml and server-list.yml after a merge
   checks: read
 jobs:
   # A pull request only starts the queue: judged here, a run replaced by a newer one would show on it as a failed check.
@@ -44,6 +45,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       due: ${{ steps.merge.outputs.due }} # main has moved since it was judged, or a change is judged first
+      jobs: ${{ steps.merge.outputs.jobs }} # the parts that touches
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,15 +66,31 @@ jobs:
         run: node .queue-tools/tools/merge-queue.mjs main merge
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Mark the whole lists that read what merged
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q origin main whole-list client-list
+          sides=
+          # Whether main differs from what a list was last marked at, in what that list is made from.
+          moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
+          if moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers; then sides='"server"'; fi
+          if moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers; then sides=$sides${sides:+,}'"client"'; fi
+          [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
+        env:
+          GH_TOKEN: ${{ github.token }}
   score:
     needs: merge
-    if: always() && needs.merge.outputs.due == 'true'
+    if: ${{ !cancelled() && needs.merge.outputs.due == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.merge.outputs.jobs || '[""]') }}
     concurrency:
-      group: queue
+      group: queue-${{ matrix.job }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    # Each judgement holds itself to minutes, and a run may need many: a job limit that cuts one off only starts them over.
-    timeout-minutes: 180
+    # One judgement is minutes and is published at once; finding whose merge lost something takes several.
+    timeout-minutes: 60
     env:
       CARGO_PROFILE_FAST_OPT_LEVEL: "0" # unoptimized tests compile in a third of the time; warm.yml builds the same way
     steps:
@@ -94,16 +112,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - id: needs
-        run: bun tools/queue-needs.ts list
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - if: steps.needs.outputs.blood == 'true'
-        uses: ./.github/actions/queue-machine
-        with:
-          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
-          packs: ${{ steps.needs.outputs.packs }}
-      - if: steps.needs.outputs.blood == 'true'
+      - name: The checkout the queue judges in
+        run: git worktree add -q --detach ~/.queue/OpenARK HEAD
+      - if: matrix.job != 'rust'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:
           path: |
@@ -111,7 +122,7 @@ jobs:
             .blood
           key: blood-for-${{ github.sha }}
           restore-keys: blood-for-
-      - if: steps.needs.outputs.heavy == 'true'
+      - if: matrix.job == 'server'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:
           path: |
@@ -120,13 +131,24 @@ jobs:
             ~/.local/share/OpenARK-accept/truth/build.index
           key: server-for-${{ github.sha }}
           restore-keys: server-for-
-      - name: The checkout the queue judges in
+      - name: What is as main built it keeps its date
         run: |
-          git worktree add -q --detach ~/.queue/OpenARK HEAD
           [ ! -d .blood ] || mv .blood ~/.queue/OpenARK/
           cd ~/.queue/OpenARK
           git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
-      - if: steps.needs.outputs.rust == 'true'
+      - if: matrix.job == 'server' || matrix.job == 'game-files'
+        id: needs
+        run: bun tools/queue-needs.ts packs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: matrix.job != 'rust'
+        uses: ./.github/actions/queue-machine
+        with:
+          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
+          packs: ${{ steps.needs.outputs.packs || '[]' }}
+          # The server and what scores it compile while the game's files come in.
+          meanwhile: ${{ matrix.job == 'server' && 'bun -e ''import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()''' || '' }}
+      - if: matrix.job == 'rust'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:
           path: |
@@ -134,12 +156,12 @@ jobs:
             ~/.cargo/registry
           key: rust-none
           restore-keys: rust-for-
-      - if: steps.needs.outputs.rust == 'true'
+      - if: matrix.job == 'rust'
         name: Cargo trusts trunk's build
         run: |
           rustup toolchain install
           cd ~/.queue/OpenARK && bash tools/rust-warm.sh use
-      - run: node .queue-tools/tools/merge-queue.mjs main
+      - run: node .queue-tools/tools/merge-queue.mjs main ${{ matrix.job }}
         env:
           GH_TOKEN: ${{ github.token }}
           BLOOD_TEST_TIMEOUT_MS: "120000"

@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from ark_image import BASE, KEEP, Unanswered
-from cooked import _bytes, package_file
+from cooked import _bytes, element_type, package_file
 from engine_calls import class_of, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
@@ -27,7 +27,7 @@ NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProp
 OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16)}
 MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), (r"bool\b", "BoolProperty"), (r"int\b", "IntProperty"), (r"unsigned int\b", "UInt32Property"),
                 (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"),
-                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
+                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"TSubobjectPtr<", "ObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
 
 
 def reader():
@@ -141,8 +141,9 @@ class Blueprints:
             if len(inside) == 1:
                 return class_of(a, self.native_class(inside[0]))
             *owner, name = inside
-            if owner == ["Object"] and a.layouts.known("F" + name):
-                return self.struct_object(path)
+            if a.layouts.known("F" + name) and len(owner) == 1 and (owner == ["Object"] or self.is_class(owner[0]) and name not in a.layouts.of(self.native_class(owner[0]))[1]):
+                # A struct is one, whichever class's header it stands in.
+                return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
             return self.native_function(kind, name) or self.member(kind, name)
         cooked = self.of(package)
@@ -342,11 +343,15 @@ class Blueprints:
             raise Unanswered(f"{path} is a {decl}")
         count = re.search(r"\[(\d+)\]$", decl)
         count = int(count[1]) if count else 1
-        holds = "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
-        at = self.things[path] = self.property(path, name, what, count, 0, holds)
-        a.set(at, "UProperty", "Offset_Internal", offset)
+        struct_of = lambda decl, what: "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
+        at = self.things[path] = self.property(path, name, what, count, 0, struct_of(decl, what))
+        of = element_type(decl) if what == "ArrayProperty" else None
+        if of and member_kind(of):
+            a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, member_kind(of), 1, 0, struct_of(of, member_kind(of))))
+        # ARK keeps a flag by the very byte it is in: a script tests the first byte it is given and no other.
+        a.set(at, "UProperty", "Offset_Internal", offset + bit // 8)
         if nbits:
-            for field, value in (("ByteOffset", bit // 8), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
+            for field, value in (("ByteOffset", 0), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
                 a.set(at, "UBoolProperty", field, value)
             # Its byte holds other flags too, so it may not be copied whole.
             a.set(at, "UProperty", "PropertyFlags", a.get(at, "UProperty", "PropertyFlags") & ~PLAIN)

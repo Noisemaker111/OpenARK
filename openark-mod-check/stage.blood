@@ -42,6 +42,7 @@ pub extern service Answers {
     @c_symbol("omc_yes") fn yes_() -> std.ffi.CFn<Code>
     @c_symbol("omc_loaded") fn loaded_() -> std.ffi.CFn<Code>
     @c_symbol("omc_begin") fn begin_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_ask") fn ask_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
 }
 
@@ -440,6 +441,25 @@ pub fn omc_put_text(field: u64, text: u64, at: u64, _flags: i32, _owner: u64, _e
     }
 }
 
+/// A Blood mod's one way in: a question, answered into the room given. An empty question asks for the last answer again.
+@c_fn("omc_ask")
+pub fn omc_ask(folder: u64, question: [u8], mut answer: [u8]) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        if question.len() > 0 {
+            let said = match g.answer(c_text(folder), blood_mod.unpack_words(question) ?? []) {
+                .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
+                .Err(why) => ["no", why.clone()].to_vec()
+            }
+            g.answer = std.bytes.Bytes.into_vec(blood_mod.pack_words(said))
+        }
+        let size = g.answer.len()
+        if size <= answer.len() { for i in 0..size { answer[i] = g.answer[i] } }
+        keep(move g)
+        size
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -676,9 +696,9 @@ pub fn omc_id_text(out: u64, id: u64) {
 }
 
 /// A library loaded in its world, ready to be told what a player does.
-pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, pub beside: str = "", pub made: Map<u64, u64> }
+pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, priv folder_text: u64, priv blood: Option<blood_mod_host.ModLibrary>, pub beside: str = "", pub made: Map<u64, u64> }
 
-pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
+pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
     if !map_program() { fail StageError { why: "the game's addresses are taken in this process" } }
     let g = Game.new(read_fields(fields))
     // always the same time of day, so the same check gives the same answer
@@ -692,16 +712,25 @@ pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresse
     put64(STAGE_AT, game_box)
     let g = game()
     set_clock(g)
+    let folder_text = g.heap.take(dir.len() + 1)
+    for i in 0..dir.len() { put8(folder_text + i, dir.byte(i)) }
     keep(move g)
     let at = Machine.dlopen(std.ffi.CStr.from_str(library) catch { std.Malformed { .. } => fail StageError { why: "a name with a zero in it" } }, 2)
     if at == 0 { fail StageError { why: "the library does not load: ${c_text(Machine.dlerror())}" } }
+    if Machine.dlsym(at, c"mod_v1") != 0 {
+        // the library is loaded from a copy beside it: each case has its own
+        let own = std.path.join(dir, "mod.so")
+        std.sys.Fs.copy_file(library, own) catch { std.sys.IoError { .. } => fail StageError { why: "the library cannot be copied to the case's folder" } }
+        let mod_ = blood_mod_host.ModLibrary.open(own) catch { blood_mod_host.ModLoadError { why } => fail StageError { why: why.clone() } }
+        return Stage { tick_at: 0, command_at: 0, dir: dir.clone(), folder_text, blood: .Some(move mod_), made: move made }
+    }
     let tick_at = Machine.dlsym(at, c"livemods_tick_v2")
     let command_at = Machine.dlsym(at, c"livemods_command_v2")
     if tick_at == 0 || command_at == 0 { fail StageError { why: "the library is not a set of live mods" } }
     let maps = std.sys.Fs.read_text("/proc/self/maps") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let base = loaded_at(maps, library)
     if base == 0 || !redirect(base, "clock_gettime", Answers.clock_().raw()) { fail StageError { why: "the library's clock cannot be set" } }
-    Stage { tick_at, command_at, dir: dir.clone(), made: move made }
+    Stage { tick_at, command_at, dir: dir.clone(), folder_text, blood: .None, made: move made }
 }
 
 pub struct StageError { pub why: str }
@@ -714,7 +743,7 @@ priv fn c_text(at: u64) -> str needs { std.Unsafe } {
 }
 
 /// One tick of the server's game mode, `seconds` of the game's time after the last.
-pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Arena } {
+pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena } {
     let g = game()
     g.time += seconds
     set_clock(g)
@@ -723,16 +752,24 @@ pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Aren
     g.run_due()
     let mode = g.game_mode
     keep(move g)
+    if s.blood.is_some() { s.tell(["tick"]); return }
     Jump.tick(s.tick_at, std.ffi.CStr.from_str(s.dir) catch { std.Malformed { .. } => return }, mode)
 }
 
+/// Tells a Blood mod something happened, and answers what it asks while it runs.
+priv fn Stage.tell(s: Stage, words: [str]) needs { Answers, blood_mod_host.ModCalls } {
+    if s.blood is .Some(m) { m.tell(Answers.ask_().raw(), s.folder_text, words) }
+}
+
 /// The player's game sends a line to the server.
-pub fn Stage.say(s: Stage, line: str) -> bool needs { Jump, std.Unsafe } {
+pub fn Stage.say(s: Stage, line: str) -> bool needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe } {
     let g = game()
     let text = g.heap.take(16)
     g.put_string(text, line)
     let who = g.controller
+    let id = g.player_number(who)
     keep(move g)
+    if s.blood.is_some() { s.tell(["say", id, line.clone()]); return true }
     Jump.command(s.command_at, who, text)
 }
 
