@@ -52,10 +52,38 @@ What that means:
    What a book does not show is never sent to that player's client.
 6. **One thing instead of several.** The ping's old information and any spyglass view of ours are folded into this
    and deleted. Another mod's spyglass is left alone.
-7. **All ARK.** Its own fonts, frames, icons and sounds, from its files. Numbers for taming, food, torpor and stats
-   come from ARK's functions and data for that exact creature at this server's rates, never from a written list.
+7. **Ancient, and from ARK.** The book is an old object of the island, not a screen: worn leather and stained, uneven
+   paper, ink and hand drawing, as in ARK's own creature dossiers and explorer notes. Never the dark blue glass and
+   glowing lines of ARK's menus, on any of the three books, and nothing clean, thick-lined, bright or toy-like. The
+   tiers differ by binding, metal and wear. Paper, lettering and drawings start from ARK's cooked files. Numbers for
+   taming, food, torpor and stats come from ARK's functions and data for that exact creature at this server's rates,
+   never from a written list.
 
-Built: all seven parts. None of it has been seen in the real game yet.
+Jon on the first pictures, Dec 28:
+
+> i want to see stats in bars almsot always and i want to see the actual dino in that dino book and its standing
+> upright alittle bit with its symbol under it , the 3/5 instead it should be a picture/model of each dino so 5 slots
+> and selected the middle one all boxes down there, and the Right Click to Place, and bigger right there, and then
+> right there it should be a r above the slot with a arrow pointed to the right (when you press r it cycles next dino)
+> itll be nice and intuitive. and i want it more akr old paper vibe not deepblue backround and techy vibe, and also in
+> the book in the top left i need tabs (those tabs are another feature but where here) and thats gonna go to other
+> stuff. our book is way too cartoony or kidish and it needs ot feel natve and ancient. the dino glpys around has to be
+> its symbol and that animation needs to be unique and coo lfor all different dinos, and alittle different per level too
+
+What that means:
+
+- **Left page:** the real dino, its own model in its own colours, standing up off the page a little, its symbol on the
+  paper beneath it.
+- **Right page:** every stat as a bar, numbers on the bar.
+- **Along the bottom:** one box for each dino the book carries (5, or 7 in the Tek book), each with that dino's
+  picture. The selected one is the middle box; an empty slot is an empty box. This replaces "3 / 5 carried". Above the
+  boxes an R with an arrow to the right: pressing it moves the row on by one. "Right Click to Place" is large, there too.
+- **Top left:** tabs, like markers stuck in the book. What they open comes later; until then only the dinos tab shows.
+- **Learning:** what circles the dino is its own symbol, never general runes. Each species moves in its own way, and
+  the level changes it a little. Both come from the species' data, so every creature has one, modded ones included.
+
+Built: parts 1 to 6 and the numbers of part 7, none of it seen in the real game. The old-paper look and what the
+list above adds are not built yet.
 
 ## Rules
 

@@ -33,6 +33,7 @@ pub struct Server(Child, &'static AtomicBool);
 impl Server {
     /// Starts the server and waits until it has said where each of its `count` sessions listens.
     pub fn start(mut server: Command, count: usize, mut log: std::fs::File) -> Result<(Self, Vec<Session>), String> {
+        ends_with_us(&mut server);
         let mut child = server.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("start the server: {e}"))?;
         let output = child.stdout.take().ok_or("no server output")?;
         let (tx, said) = channel();
@@ -71,6 +72,19 @@ impl Server {
         }
         None
     }
+}
+
+/// Has the kernel end the server when the thread that starts it is gone, however that came about: a score that is killed says goodbye to
+/// nobody, and a server left behind keeps its memory from the next one. That thread is the one that waits for the server's sessions.
+fn ends_with_us(server: &mut Command) {
+    #[cfg(target_os = "linux")]
+    // SAFETY: prctl only sets a flag of the new process, and may be called between fork and exec.
+    unsafe {
+        use std::os::unix::process::CommandExt;
+        server.pre_exec(|| if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = server;
 }
 
 impl Drop for Server {
@@ -249,6 +263,22 @@ mod tests {
     fn a_lost_word_is_the_machines_and_not_the_servers() {
         let (first, _) = two_ticks(None);
         assert!(first.unwrap_err().starts_with(super::super::LOST_PACKETS));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_does_not_outlive_who_started_it() {
+        let pid = std::thread::spawn(|| {
+            let mut sh = Command::new("sleep");
+            sh.arg("60");
+            ends_with_us(&mut sh);
+            sh.spawn().unwrap().id()
+        }).join().unwrap();
+        // Nobody has waited for it, so a dead one is still listed, as a zombie.
+        let dead = || std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| s.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')));
+        let from = Instant::now();
+        while !dead() && from.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)); }
+        assert!(dead());
     }
 
     #[cfg(unix)]

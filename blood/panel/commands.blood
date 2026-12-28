@@ -89,6 +89,9 @@ priv fn cluster_rows(mut t: Vec<CmdSpec>) {
 }
 
 priv fn settings_rows(mut t: Vec<CmdSpec>) {
+    let file = arg("json", "file", "the server file to use (default: the one this box has)")
+    t.push(row("plan", "view", "work", "what the running game does not have as the server file says: settings read back from its memory, mods, maps", [file.clone()]))
+    t.push(row("apply", "own", "work", "take the server file and change only what differs in the running game, players staying on", [file]))
     t.push(row("settings get", "view", "work", "every setting (the Settings page), or one setting's cluster value, per-map overrides and default", [arg("optional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key")]))
     t.push(row("settings set", "manage", "work", "set one setting for the cluster or one map (--map), live on running maps; `default` clears it", [
         arg("positional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key"),

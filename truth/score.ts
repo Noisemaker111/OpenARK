@@ -67,7 +67,7 @@ export const packDir = (files: Pack["files"]): string => join(STORE, "packs", sh
 
 function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}): string {
   const r = Bun.spawnSync(cmd, { cwd, env: { ...process.env, ...env }, stderr: "pipe", windowsHide: true });
-  if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} failed:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
+  if (r.exitCode !== 0) throw new Error(`${cmd.slice(0, 4).join(" ")} ${r.signalCode ? `was killed (${r.signalCode}${r.signalCode === "SIGKILL" ? ", most likely because this machine ran out of memory" : ""})` : "failed"}:\n${`${r.stdout}${r.stderr}`.trim().split("\n").slice(-15).join("\n")}`);
   return r.stdout.toString();
 }
 

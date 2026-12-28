@@ -11,7 +11,7 @@
 #   systemctl status ark-panel   the website;  ark-map@<map> is one map's server
 #
 # /srv/ark holds everything: server/ (SteamCMD install), cluster/, backups/, maps/,
-# panel.json, audit.log, steamcmd/, src/ (checkout), repo.git, bin/ark.
+# server.json, private.json, audit.log, steamcmd/, src/ (checkout), repo.git, bin/ark.
 set -euo pipefail
 SITE="${1:?website name, e.g. ark.<ip-with-dashes>.sslip.io}"
 PUBKEY="${2:?ssh public key file for logging in as ark}"
@@ -64,7 +64,7 @@ After=network-online.target
 
 [Service]
 User=ark
-Environment=ARK_CONFIG=$A/panel.json
+Environment=ARK_CONFIG=$A/private.json
 Environment=OPENARK_ARK_DIR=$A
 Environment=OPENARK_GOOGLE_OAUTH_JSON=$A/google-oauth.json
 Environment=OPENARK_HOST_MODE=live
@@ -84,7 +84,7 @@ After=network-online.target
 
 [Service]
 User=ark
-Environment=ARK_CONFIG=$A/panel.json
+Environment=ARK_CONFIG=$A/private.json
 ExecStart=$A/bin/ark serve
 Restart=always
 RestartSec=3
@@ -98,7 +98,7 @@ fi
 systemctl daemon-reload
 # Box policy, live and in place (see the script): CPU weights, the map slice's MemoryLow floor,
 # the polkit rule letting `ark` start/stop/restart/enable only ark-map@* and ark-panel, and
-# enabling exactly the panel.json cluster maps so every live map returns after a reboot.
+# enabling exactly the maps server.json says run, so each returns after a reboot.
 bash "$HERE/cpu-priority.sh"
 systemctl enable ark-panel >/dev/null 2>&1
 [ -x "$A/bin/openark-panel" ] || [ -x "$A/bin/ark" ] && systemctl restart ark-panel

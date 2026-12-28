@@ -1,4 +1,4 @@
-//! Who may manage the servers, and what each of them may do. One list in `panel.json`
+//! Who may manage the servers, and what each of them may do. One list in `private.json`
 //! (`people`), read on every request, so removing someone takes effect on their next click.
 //! Who may *join the game* is a different list (the ARK whitelist).
 
