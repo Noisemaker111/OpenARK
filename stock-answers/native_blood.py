@@ -94,6 +94,8 @@ class Writer:
             return turned(place, blood_kind(n.a[1]), t)
         if op == "ptr":
             return self.fn.pointer(n)
+        if op == "roll":
+            return f"roll{n.a[0]}"
         if op == "room":
             return f"ark_room({n.a[0]})"
         if op == "named":
@@ -475,6 +477,14 @@ class Function:
                     yield c[0]
                     yield from loops(c[0].calls)
 
+        def rolled(told):
+            for c in told:
+                if len(c) == 3:
+                    yield from rolled(c[1])
+                    yield from rolled(c[2])
+                elif c[0] == "roll":
+                    yield c[1][0][1]
+
         def speaks(told):
             return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
         todo = finals + list(roots(m.calls))
@@ -497,6 +507,8 @@ class Function:
                 if hasattr(x, "op"):
                     walk(x)
                     some |= level[x]
+            if n.op == "roll":
+                some |= {n}
             if n.op == "var":
                 loop = n.a[0]
                 some |= {loop}
@@ -553,7 +565,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext") \
+                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext", "roll") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -574,16 +586,22 @@ class Function:
                     other = block(c[2], [], known)
                     w.named = kept
                     out.extend(self.either(w, c[0], yes, other))
-                    inner = {x for x in loops((c,)) if x in live}
+                    inner = {x for x in loops((c,)) if x in live} | set(rolled((c,)))
                     if inner:
                         known = known | inner
                         name_some(told[k + 1:])
+                elif c[0] == "roll":
+                    n = c[1][0][1]
+                    out.append(f"roll{n.a[0]} = heard.roll()")
+                    known = known | {n}
+                    name_some(told[k + 1:])
                 else:
                     out.append(self.heard(w, *c))
             return out
         told = block(m.calls, finals, frozenset())
         for n, (name, kind) in self.variables.items():
             lines.append(f"let {name}: {kind} = {nothing(kind)}")
+        lines.extend(f"let roll{n.a[0]}: u32 = 0" for n in rolled(m.calls))
         lines.extend(told)
         result = {leaf: v for (base, leaf), v in writes.items() if base == "result"}
         # What it leaves in things others point at is worked out before anything is put: each value is of the state it found.

@@ -24,11 +24,21 @@ pub struct Heard {
     /// How many places the question itself gives a name. Memory handed out while the function runs is numbered on from there.
     known: u64 = 1u64
     rooms: Vec<u64> = []
+    /// The numbers the C library is to roll next, where the question says them. Else it goes on from the last, as the library does.
+    dice: Vec<u32> = []
+    rolled: u32 = 1u32
 }
 
 /// Memory the function asks for while it runs, by the number of the request.
 priv const FIRST_ROOM: u64 = 1073741824u64
 pub fn ark_room(request: u64) -> u64 { ark_place(FIRST_ROOM + request, 0i64) }
+
+/// `rand` of the C library ARK is built with.
+pub fn Heard.roll(mut h: Heard) -> u32 {
+    if h.dice.len() > 0u64 { return h.dice.remove(0u64) }
+    h.rolled = h.rolled.wrapping_mul(214013u32).wrapping_add(2531011u32)
+    (h.rolled >> 16u32) & 32767u32
+}
 
 /// Memory was handed out. It is named the first time anybody speaks of it, which is right after.
 pub fn Heard.room(mut h: Heard, request: u64) {
@@ -411,7 +421,11 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     for i in 1..parts.len() {
         // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which
         // thread it is on, and what the C library says of a number.
-        if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].starts_with("!MSVCR120%21_isnan(") || parts[i].starts_with("!MSVCR120%21_finite(") { continue }
+        if parts[i].starts_with("!MSVCR120%21rand()=") {
+            f.heard.dice.push((std.num.parse_u64(parts[i][19u64..parts[i].len()].clone()) catch { _ => return .None }).to_u32())
+            continue
+        }
+        if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].contains("CriticalSection(") || parts[i].starts_with("!MSVCR120%21") { continue }
         if parts[i].starts_with("!") { return .None }
         if i == 1u64 && picked { continue }
         let label = "arg$n="

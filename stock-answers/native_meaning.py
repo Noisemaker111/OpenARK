@@ -956,7 +956,7 @@ class Reader:
         self.kinds, self.reads, self.steps, self.inside, self.widths = {"program": "ArkProgram"}, {}, 0, [], {}
         self.called_on, self.assumed = [], set()
         self.setting, self.statics, self.ready = None, {}, set()
-        self.rooms = 0
+        self.rooms = self.rolls = 0
         s = State()
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
@@ -1067,6 +1067,10 @@ class Reader:
         rva = to - BASE
         if (outside := self.outside(to)) in self.OUTSIDE:
             return self.OUTSIDE[outside](self, s, outside)
+        if self.a.name_of(to) == "_purecall":
+            # An abstract class says only that those made from it have such a function. Coming here ends the program.
+            self.assumed.add("nothing stands where only an abstract class is known: one of a class made from it would do that class's own thing")
+            return None
         if rva not in self.p.names:
             raise NotPlain("calls " + self.a.name_of(to))
         name = self.p.names[rva][0]
@@ -1117,7 +1121,8 @@ class Reader:
                 # It reads nothing it was handed, so it goes by the name of the whole group.
                 s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
             else:
-                raise
+                # No answer of ARK's ever comes this way: the asker has no name for it either.
+                s.calls += ((">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
@@ -1234,7 +1239,43 @@ class Reader:
         s.regs["xmm0"] = cat(v, node("unk", 128 - w))
         return s
 
-    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths), "KERNEL32!GetCurrentThreadId": thread, **{f"MSVCR120!{n}": f for n, f in dict(
+    LETTERS = {"towupper": (97, 122, -32), "towlower": (65, 90, 32)}
+
+    def letter(self, s, name):
+        """What the C library says of one letter, in the plain language every program starts in."""
+        what, c = name.split("!")[1], ext(self.reg(s, "rcx"), 0, 16)
+        s.calls += ((">" + quoted(name), (("wchar_t", c),)),)
+        within = lambda lo, hi: both(no(less("ult", c, const(lo, 16))), no(less("ult", const(hi, 16), c)))
+        if what in self.LETTERS:
+            lo, hi, more = self.LETTERS[what]
+            v = ite(within(lo, hi), add(c, const(more, 16)), c)
+        else:
+            v = within(48, 57) if what == "iswdigit" else either(within(9, 13), same(c, const(32, 16)))
+        self.forget(s)
+        s.regs["rax"] = zext(v, 64)
+        return s
+
+    def lock(self, s, name):
+        """One thread runs here, so a lock is always free."""
+        s.calls += ((">" + quoted(name), (("void *", self.reg(s, "rcx")),)),)
+        self.forget(s)
+        if "Try" in name:
+            s.regs["rax"] = const(1, 64)
+        return s
+
+    def roll(self, s, name):
+        if self.looping:
+            raise NotPlain("rolls a die in every round")
+        self.rolls += 1
+        v = node("roll", 32, self.rolls)
+        s.calls += ((">" + quoted(name), ()), ("roll", (("int", v),)))
+        self.forget(s)
+        s.regs["rax"] = zext(v, 64)
+        return s
+
+    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in ("towupper", "towlower", "iswspace", "iswdigit")], letter),
+               **dict.fromkeys(["KERNEL32!" + n + "CriticalSection" for n in ("TryEnter", "Enter", "Leave")], lock), "MSVCR120!rand": roll,
+               **dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths), "KERNEL32!GetCurrentThreadId": thread, **{f"MSVCR120!{n}": f for n, f in dict(
         memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number).items()}}
 
     def find_event(self, rva, s, last):
