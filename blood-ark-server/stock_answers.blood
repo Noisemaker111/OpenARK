@@ -86,16 +86,11 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     if floor || function == "UCharacterMovementComponent::AdjustFloorHeight" {
         let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
-        let found = w.body_floor(Vec3.new(n[4], n[5], n[6]), shape, n[3])
-        if floor {
-            return match found {
-                .Some(f) => .Some([1.0f32, f.gap])
-                .None => .Some([0.0f32, 0.0f32])
-            }
-        }
-        return match found {
+        let look = w.look_below(Vec3.new(n[4], n[5], n[6]), shape, n[3])
+        if floor { return .Some([if look.floor is .Some(_) { 1.0f32 } else { 0.0f32 }, look.distance]) }
+        return match look.floor {
             .Some(f) => .Some([settled_height(n[6], f.gap, f.from_line)])
-            .None => .Some([n[6]])
+            .None => .Some([n[6] - look.lowering()])
         }
     }
     if function == "APrimalDinoAIController::GetRandomWanderDestination" {
