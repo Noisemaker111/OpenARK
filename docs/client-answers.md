@@ -39,6 +39,12 @@ it cannot read whole is left out, never guessed. A check that ends ARK when it f
 A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
 addresses is still read as a choice. A function with no returning path is left out.
 
+For wide formatting calls with a variable number of arguments, the reader uses the caller's argument slots and
+a literal format in read-only memory. It accounts for the receiver, hidden return pointer, widths and precisions
+passed as arguments, and C integer and floating-point promotions. A dynamic format, unsupported conversion or
+missing terminator leaves the call open. Resolving a signature still requires reading the called code and its
+runtime library calls before the reader can emit Blood.
+
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
 
