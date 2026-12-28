@@ -161,7 +161,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
                     else if frame {
-                        let .Some(own) = blood_ark_bpvm.native_answer(function, n) else { incomplete = true; break }
+                        let .Some(own) = native_own(function, n) else { incomplete = true; break }
                         own
                     }
                     else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
@@ -222,4 +222,12 @@ priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     for k in 0..shown { out.push_str("  ${s.lines[k * s.lines.len() / shown].replace("\t", "\n      ")}\n") }
     if s.lines.len() > shown { out.push_str("  all ${s.lines.len()}: $list\n") }
     out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// What Blood's own function answers to a native frame. Each owner of a part of the client has a line; the first that has the
+/// function answers.
+fn native_own(function: str, n: [f32]) -> Option<Vec<f32>> {
+    let frame = blood_ark_bpvm.native_text(n) ?? return .None
+    if blood_ark_functions.answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    blood_ark_bpvm.native_answer(function, n)
 }

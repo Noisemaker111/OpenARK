@@ -1,0 +1,80 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "sky".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn sky_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "ADayCycleManager::AdjustStructureItemInsulation_Implementation" => {
+            let this = ADayCycleManager {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_u32()
+            let arg3 = f.f32(["arg3"])
+            let given = ADayCycleManager.adjust_structure_item_insulation_implementation(this, arg0, arg1, arg2, arg3)
+            f.give(f.heard.f32(given))
+        }
+        "ADayCycleManager::BPAdjustTemperature_Implementation" => {
+            let this = ADayCycleManager {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FVector {  }
+            let arg3 = f.thing(["arg3"])
+            let given = ADayCycleManager.bp_adjust_temperature_implementation(this, arg0, arg1, arg2, arg3)
+            f.give(f.heard.f32(given))
+        }
+        "ADayCycleManager::BPOverrideGameStateMatineePlayRate_Implementation" => {
+            let this = ADayCycleManager {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let given = ADayCycleManager.bp_override_game_state_matinee_play_rate_implementation(this, arg0, arg1)
+            f.give(f.heard.f32(given))
+        }
+        "ADayCycleManager::IsDaytime" => {
+            let this = ADayCycleManager { current_time: f.f32(["this.CurrentTime"]), day_time_start: f.f32(["this.DayTimeStart"]), day_time_end: f.f32(["this.DayTimeEnd"]), day_time_length_multiplier: f.f32(["this.DayTimeLengthMultiplier"]) }
+            let given = ADayCycleManager.is_daytime(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ADayCycleManager::IsRainingAtLocation_Implementation" => {
+            let this = ADayCycleManager { b_is_raining: f.bool(["this.bIsRaining"]) }
+            let arg0 = FVector {  }
+            let given = ADayCycleManager.is_raining_at_location_implementation(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCullObjectsForShadowCS<1>::GetTypeSize" => {
+            let this = FCullObjectsForShadowCS_1 {  }
+            let given = FCullObjectsForShadowCS_1.get_type_size(this)
+            f.give("${given}")
+        }
+        "FShader::GetAllocatedSize" => {
+            let this = FShader { uniform_buffer_parameter_structs_room: f.number(["this.UniformBufferParameterStructs#max"]).to_i32(), uniform_buffer_parameters_room: f.number(["this.UniformBufferParameters#max"]).to_i32() }
+            let given = FShader.get_allocated_size(this, mut f.heard)
+            f.give("${given}")
+        }
+        "FShader::GetTypeSize" => {
+            let this = FShader {  }
+            let given = FShader.get_type_size(this)
+            f.give("${given}")
+        }
+        "FTrueSkyPlugin::GetActiveSequence" => {
+            let this = FTrueSkyPlugin {  }
+            let given = FTrueSkyPlugin.get_active_sequence(this)
+            f.give(f.heard.thing(given))
+        }
+        "FTrueSkyPlugin::SetCloudShadowRenderTarget" => {
+            let this = FTrueSkyPlugin { cloud_shadow_render_target: f.thing(["this.cloudShadowRenderTarget"]) }
+            let arg0 = f.thing(["arg0"])
+            FTrueSkyPlugin.set_cloud_shadow_render_target(mut this, arg0)
+            f.put(["this.cloudShadowRenderTarget"], f.heard.thing(this.cloud_shadow_render_target))
+            f.give("-")
+        }
+        "FTrueSkyPlugin::SetRenderingEnabled" => {
+            let this = FTrueSkyPlugin { rendering_enabled: f.bool(["this.RenderingEnabled"]) }
+            let arg0 = f.bool(["arg0"])
+            FTrueSkyPlugin.set_rendering_enabled(mut this, arg0)
+            f.put(["this.RenderingEnabled"], if this.rendering_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

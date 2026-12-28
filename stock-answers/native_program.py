@@ -76,6 +76,13 @@ def graph(ark):
             if flow in (FlowControl.CALL, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH) and op.op0_kind == OpKind.NEAR_BRANCH64:
                 target = op.near_branch_target
                 if flow == FlowControl.CALL or not r <= target < r+n:
+                    # In incrementally linked libraries the call often names a jump
+                    # outside all PDB procedures. Count the destination's callers.
+                    pos = target-start
+                    if target not in bodies and 0 <= pos <= size-5 and code[pos] == 0xe9:
+                        body = target+5+int.from_bytes(code[pos+1:pos+5], "little", signed=True)
+                        if body in bodies:
+                            target = body
                     targets.add(target)
                     leaf = False
         callers.update(targets)
@@ -106,7 +113,7 @@ class Program:
                     self.typed[r, name.replace("___ptr64", "")].add(symbol)
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
-        self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
+        self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
         self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)

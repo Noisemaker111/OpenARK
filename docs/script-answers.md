@@ -60,6 +60,6 @@ its own and its parents' are all exact, and asks for ground and wheels only wher
 
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter, in ten parts beside each other,
+`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter, in twenty parts beside each other,
 and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks a script exact by them: by its own package and
 name, and only when it is also present (something of ours starts it and it lacks no native function).

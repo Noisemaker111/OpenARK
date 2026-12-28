@@ -15,8 +15,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setcomponenttickenabled" | "bpgetmultiuseentries" | "isragdolled" | "addimpulse"
         | "k2_moveupdatedcomponent" | "setcollisionresponseset" | "setcustomdepthstencilvalue"
         | "setrendercustomdepth" | "getsocketbonename" | "setcapsulesize"
-        | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
-        | "setbeamtargetstrength" | "getactorscale3d" | "setactorscale3d"
+        | "getactorscale3d" | "setactorscale3d"
         | "getactorforwardvector" | "getactorrightvector" | "getactorupvector"
         | "k2_teleportto" | "k2_getworld" | "k2_getrootcomponent" | "k2_destroyactor"
         | "destroyactor" | "hasauthority" | "flushnetdormancy" | "forcenetupdate"
@@ -192,6 +191,8 @@ pub fn call_actor_thunk(
         }
         "setrelativelocation" | "k2_setrelativelocation" | "setactorrelativelocation" | "k2_setactorrelativelocation" => {
             if target is .Some(id) {
+                // @derived ShooterGame.pdb AActor::SetActorRelativeLocation RootComponent
+                if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
                 let loc = arg_at(args, 0).as_vector()
                 host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
                 host.set_actor_location(id, loc)
@@ -264,19 +265,6 @@ pub fn call_actor_thunk(
             if target is .Some(id) {
                 host_set_prop_quiet(mut host, id, "CapsuleRadius", .Float(arg_at(args, 0).as_f32()))
                 host_set_prop_quiet(mut host, id, "CapsuleHalfHeight", .Float(arg_at(args, 1).as_f32()))
-            }
-            .None
-        }
-        "setbeamsourcepoint" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "BeamSourcePoint", arg_at(args, 1)) }
-            .None
-        }
-        "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetstrength" => {
-            if target is .Some(id) {
-                let prop = if lower_name == "setbeamsourcestrength" { "BeamSourceStrength" }
-                    else if lower_name == "setbeamtargetstrength" { "BeamTargetStrength" }
-                    else { "BeamSourceTangent" }
-                host_set_prop_quiet(mut host, id, prop, arg_at(args, 1))
             }
             .None
         }

@@ -1,0 +1,1189 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "shared".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::IsPendingKillPending" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]) }
+            let given = AActor.is_pending_kill_pending(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ABasePlayerController::Say" => {
+            let this = ABasePlayerController {  }
+            let arg0 = FString {  }
+            ABasePlayerController.say(this, arg0)
+            f.give("-")
+        }
+        "ABasePlayerController::ServerCheat_Validate" => {
+            let this = ABasePlayerController {  }
+            let arg0 = FString {  }
+            let given = ABasePlayerController.server_cheat_validate(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ACharacter::GetMovementBase" => {
+            let this = ACharacter { based_movement_movement_base: f.thing(["this.BasedMovement.MovementBase"]) }
+            let given = ACharacter.get_movement_base(this)
+            f.give(f.heard.thing(given))
+        }
+        "AController::IsInState" => {
+            let this = AController { state_name: f.name(["this.StateName"]) }
+            let arg0 = f.name(["arg0"])
+            let given = AController.is_in_state(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ADroppedItemMission::GetOwnerMission" => {
+            let this = ADroppedItemMission { owner_mission: f.thing(["this.OwnerMission"]) }
+            let given = ADroppedItemMission.get_owner_mission(this)
+            f.give(f.heard.thing(given))
+        }
+        "ADroppedItemMission::SetupDroppedItemLifeSpan" => {
+            let this = ADroppedItemMission {  }
+            ADroppedItemMission.setup_dropped_item_life_span(this)
+            f.give("-")
+        }
+        "AMissionType::IsActive" => {
+            let this = AMissionType { mission_state: f.number(["this.MissionState"]).to_u8() }
+            let given = AMissionType.is_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APawn::GetCharacterController" => {
+            let this = APawn { controller: f.thing(["this.Controller"]) }
+            let given = APawn.get_character_controller(this)
+            f.give(f.heard.thing(given))
+        }
+        "APlayerController::GetCurrentMultiUseWheelCategory" => {
+            let this = APlayerController {  }
+            let given = APlayerController.get_current_multi_use_wheel_category(this)
+            f.give("${given}")
+        }
+        "APlayerController::GetHUD" => {
+            let this = APlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let given = APlayerController.get_hud(this)
+            f.give(f.heard.thing(given))
+        }
+        "APlayerController::GetPawnOrSpectator" => {
+            let this = APlayerController { pawn: f.thing(["this.Pawn"]), spectator_pawn: f.thing(["this.SpectatorPawn"]) }
+            let given = APlayerController.get_pawn_or_spectator(this)
+            f.give(f.heard.thing(given))
+        }
+        "APointOfInterestActor::GetMyPointOfInterestData" => {
+            let this = APointOfInterestActor {  }
+            let given = APointOfInterestActor.get_my_point_of_interest_data(this)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff_MissionData::GetActiveMission" => {
+            let this = APrimalBuff_MissionData { active_mission: f.thing(["this.ActiveMission"]) }
+            let given = APrimalBuff_MissionData.get_active_mission(this)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::ClearRidingDinoAsPassenger" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.bool(["arg0"])
+            APrimalCharacter.clear_riding_dino_as_passenger(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::DownCallOne" => {
+            let this = APrimalCharacter { b_is_whistle_targeting_down: f.bool(["this.bIsWhistleTargetingDown"]) }
+            APrimalCharacter.down_call_one(mut this)
+            f.put(["this.bIsWhistleTargetingDown"], if this.b_is_whistle_targeting_down { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalCharacter::EndDinoPlatformDragging" => {
+            let this = APrimalCharacter { b_is_being_dragged_by_dino: f.bool(["this.bIsBeingDraggedByDino"]) }
+            APrimalCharacter.end_dino_platform_dragging(mut this)
+            f.put(["this.bIsBeingDraggedByDino"], if this.b_is_being_dragged_by_dino { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalCharacter::GetMyBiomeZoneVolume" => {
+            let this = APrimalCharacter { my_biome_zone_volume: f.thing(["this.MyBiomeZoneVolume"]) }
+            let given = APrimalCharacter.get_my_biome_zone_volume(this)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::IsDraggingCharacter" => {
+            let this = APrimalCharacter { b_is_dragging: f.bool(["this.bIsDragging"]) }
+            let given = APrimalCharacter.is_dragging_character(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::IsSimulated" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8() }
+            let given = APrimalCharacter.is_simulated(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::IsWildSlow" => {
+            let this = APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
+            let given = APrimalCharacter.is_wild_slow(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::ToggleUnderwaterWalking" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalCharacter.toggle_underwater_walking(mut this, arg0)
+            f.put(["this.bUnderwaterWalkingToggledOn"], if this.b_underwater_walking_toggled_on { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoAIController::GetTarget" => {
+            let this = APrimalDinoAIController { target: f.thing(["this.Target"]) }
+            let given = APrimalDinoAIController.get_target(this)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoCharacter::ResetCurrentAttackIndex" => {
+            let this = APrimalDinoCharacter { current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8() }
+            APrimalDinoCharacter.reset_current_attack_index(mut this)
+            f.put(["this.CurrentAttackIndex"], "${this.current_attack_index}")
+            f.give("-")
+        }
+        "APrimalStructureElevatorPlatform::CanBeActivated" => {
+            let this = APrimalStructureElevatorPlatform { max_carry_weight: f.f32(["this.MaxCarryWeight"]), current_lifted_weight: f.f32(["this.CurrentLiftedWeight"]) }
+            let given = APrimalStructureElevatorPlatform.can_be_activated(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureElevatorPlatform::GetCurrentLiftedWeight" => {
+            let this = APrimalStructureElevatorPlatform { current_lifted_weight: f.f32(["this.CurrentLiftedWeight"]) }
+            let given = APrimalStructureElevatorPlatform.get_current_lifted_weight(this)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalStructureElevatorPlatform::HasReachedMaxWeight" => {
+            let this = APrimalStructureElevatorPlatform { max_carry_weight: f.f32(["this.MaxCarryWeight"]), current_lifted_weight: f.f32(["this.CurrentLiftedWeight"]) }
+            let given = APrimalStructureElevatorPlatform.has_reached_max_weight(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureTurretBallista::GetCurrentAmmoType" => {
+            let this = APrimalStructureTurretBallista { ammo_item_template_class: f.thing(["this.AmmoItemTemplate.Class"]), current_ammo_item_template: f.thing(["this.CurrentAmmoItemTemplate"]) }
+            let given = APrimalStructureTurretBallista.get_current_ammo_type(this)
+            f.give("(TSubclassOf<UPrimalItem> Class=${f.heard.thing(given.class)})")
+        }
+        "APrimalWorldSettings::IsAllowedInLevelBounds" => {
+            let this = APrimalWorldSettings { spawn_level_bounds_max_x: f.f32(["this.SpawnLevelBoundsMax.X"]), spawn_level_bounds_max_y: f.f32(["this.SpawnLevelBoundsMax.Y"]), spawn_level_bounds_min_x: f.f32(["this.SpawnLevelBoundsMin.X"]), spawn_level_bounds_min_y: f.f32(["this.SpawnLevelBoundsMin.Y"]), b_use_spawn_level_bounds: f.bool(["this.bUseSpawnLevelBounds"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = APrimalWorldSettings.is_allowed_in_level_bounds(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWorldSettings::IsEngramGroupValid" => {
+            let this = APrimalWorldSettings { valid_engram_groups_bit_mask: f.number(["this.ValidEngramGroupsBitMask"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = APrimalWorldSettings.is_engram_group_valid(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterCharacter::CanEquipWeapons" => {
+            let this = AShooterCharacter { b_prevent_all_weapons: f.bool(["this.bPreventAllWeapons"]) }
+            let given = AShooterCharacter.can_equip_weapons(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterCharacter::ClearSpawnAnim" => {
+            let this = AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
+            AShooterCharacter.clear_spawn_anim(mut this)
+            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
+            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::GetActualTargetingFOV" => {
+            let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_current_weapon = AShooterWeapon { override_targeting_fov: f.f32(["this.CurrentWeapon.OverrideTargetingFOV"]) }
+            let given = AShooterCharacter.get_actual_targeting_fov(this, arg0, this_current_weapon)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterCharacter::GetCurrentVoiceMode" => {
+            let this = AShooterCharacter { current_voice_mode: f.number(["this.CurrentVoiceMode"]).to_u32() }
+            let given = AShooterCharacter.get_current_voice_mode(this)
+            f.give("${given}")
+        }
+        "AShooterCharacter::GetCurrentWeapon" => {
+            let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
+            let given = AShooterCharacter.get_current_weapon(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterCharacter::GetFirstPersonHandsMesh" => {
+            let this = AShooterCharacter { mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
+            let given = AShooterCharacter.get_first_person_hands_mesh(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterCharacter::GetSpecifcPawnMesh" => {
+            let this = AShooterCharacter { mesh_object: f.thing(["this.Mesh.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = AShooterCharacter.get_specifc_pawn_mesh(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameSession::OnFindSessionsComplete#1" => {
+            let this = AShooterGameSession {  }
+            let given = AShooterGameSession.on_find_sessions_complete_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameSession::OnJoinSessionComplete#1" => {
+            let this = AShooterGameSession {  }
+            let given = AShooterGameSession.on_join_session_complete_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameState::GetNetworkTimeDelta" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f64(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = AShooterGameState { network_time: f.f64(["arg0*.NetworkTime"]) }
+            let given = AShooterGameState.get_network_time_delta(arg0, arg1, arg2, arg0_at)
+            f.give(f.heard.f64(given))
+        }
+        "AShooterGameState::IsClusterServer" => {
+            let this = AShooterGameState { cluster_id_count: f.number(["this.ClusterId#num"]).to_i32() }
+            let given = AShooterGameState.is_cluster_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterGameState::IsValidMassTeleportData" => {
+            let arg0 = FMassTeleportData { initiated_by_actor: f.thing(["arg0.InitiatedByActor"]), my_teleporting_actors_count: f.number(["arg0.MyTeleportingActors#num"]).to_i32(), my_teleportation_attempt_map_count: f.number(["arg0.MyTeleportationAttemptMap#num"]).to_i32() }
+            let given = AShooterGameState.is_valid_mass_teleport_data(arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerCameraManager::EndSurfaceCamera" => {
+            let this = AShooterPlayerCameraManager { use_on_surface_camera: f.bool(["this.UseOnSurfaceCamera"]) }
+            AShooterPlayerCameraManager.end_surface_camera(mut this)
+            f.put(["this.UseOnSurfaceCamera"], if this.use_on_surface_camera { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerCameraManager::GetColorCodedStencil" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.f32(["arg1"])
+            let given = AShooterPlayerCameraManager.get_color_coded_stencil(arg0, arg1)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::CanPingPlayer" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let given = AShooterPlayerController.can_ping_player(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::DoesPlayerOwnPing" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg0_at = AShooterPlayerController { player_state: f.thing(["arg0*.PlayerState"]) }
+            let arg0_at_player_state = APlayerState { internal_index: f.number(["arg0*.PlayerState.InternalIndex"]).to_i32() }
+            let given = AShooterPlayerController.does_player_own_ping(arg0, arg1, arg0_at, arg0_at_player_state, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::GetShooterHUD" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let given = AShooterPlayerController.get_shooter_hud(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerController::GetShooterPlayerState" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let given = AShooterPlayerController.get_shooter_player_state(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerController::SetGodMode" => {
+            let this = AShooterPlayerController { b_god_mode: f.bool(["this.bGodMode"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterPlayerController.set_god_mode(mut this, arg0)
+            f.put(["this.bGodMode"], if this.b_god_mode { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::SetMissionWaypointVisible" => {
+            let this = AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterPlayerController.set_mission_waypoint_visible(mut this, arg0)
+            f.put(["this.MissionWaypoint.bWaypointActive"], if this.mission_waypoint_b_waypoint_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ShouldHideGameplayUI" => {
+            let this = AShooterPlayerController { controlling_dir_track_inst: f.thing(["this.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.bForceHideGameplayUI"]) }
+            let given = AShooterPlayerController.should_hide_gameplay_ui(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::Close" => {
+            let this = FArchive { ar_is_error: f.bool(["this.ArIsError"]) }
+            let given = FArchive.close(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::GetError" => {
+            let this = FArchive { ar_is_error: f.bool(["this.ArIsError"]) }
+            let given = FArchive.get_error(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::GetTotalExtraDataArchives" => {
+            let this = FArchive { extra_data_archives_myfirst: f.thing(["this.ExtraDataArchives._Myfirst"]), extra_data_archives_mylast: f.thing(["this.ExtraDataArchives._Mylast"]) }
+            let given = FArchive.get_total_extra_data_archives(this)
+            f.give("${given}")
+        }
+        "FArchive::IsCloseComplete" => {
+            let this = FArchive {  }
+            let arg0 = f.bool(["arg0"])
+            let given = FArchive.is_close_complete(this, mut arg0)
+            f.put(["arg0"], if arg0 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::IsSaveData" => {
+            let this = FArchive { ar_is_save_data: f.bool(["this.ArIsSaveData"]) }
+            let given = FArchive.is_save_data(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::IsSaveGame" => {
+            let this = FArchive { ar_is_save_game: f.bool(["this.ArIsSaveGame"]) }
+            let given = FArchive.is_save_game(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FArchive::TotalSize" => {
+            let this = FArchive {  }
+            let given = FArchive.total_size(this)
+            f.give("${given}")
+        }
+        "FArchiveAsync::Tell" => {
+            let this = FArchiveAsync { current_pos: f.number(["this.CurrentPos"]).to_i64() }
+            let given = FArchiveAsync.tell(this)
+            f.give("${given}")
+        }
+        "FArchiveAsync::TotalSize" => {
+            let this = FArchiveAsync { uncompressed_file_size: f.number(["this.UncompressedFileSize"]).to_i64(), bulk_data_area_size: f.number(["this.BulkDataAreaSize"]).to_i64() }
+            let given = FArchiveAsync.total_size(this)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "FArrangedChildren::Num" => {
+            let this = FArrangedChildren { array_count: f.number(["this.Array#num"]).to_i32() }
+            let given = FArrangedChildren.num(this)
+            f.give("${given}")
+        }
+        "FAttachedInstancedHarvestingElement::GetBaseMesh" => {
+            let this = FAttachedInstancedHarvestingElement { base_mesh_component: f.thing(["this.BaseMeshComponent"]) }
+            let given = FAttachedInstancedHarvestingElement.get_base_mesh(this)
+            f.give(f.heard.thing(given))
+        }
+        "FAttachedInstancedHarvestingElement::GetOriginalIndexIntoBase" => {
+            let this = FAttachedInstancedHarvestingElement { original_index_into_base: f.number(["this.OriginalIndexIntoBase"]).to_i32() }
+            let given = FAttachedInstancedHarvestingElement.get_original_index_into_base(this)
+            f.give("${given}")
+        }
+        "FAttachedInstancedHarvestingElement::GetParent" => {
+            let this = FAttachedInstancedHarvestingElement { parent_harvesting_component: f.thing(["this.ParentHarvestingComponent"]) }
+            let given = FAttachedInstancedHarvestingElement.get_parent(this)
+            f.give(f.heard.thing(given))
+        }
+        "FBaseGraphTask::GetSmallTaskAllocator" => {
+            let given = FBaseGraphTask.get_small_task_allocator()
+            f.give(f.heard.thing(given))
+        }
+        "FBitReader::AtEnd" => {
+            let this = FBitReader { ar_is_error: f.bool(["this.ArIsError"]), num: f.number(["this.Num"]).to_i64(), pos: f.number(["this.Pos"]).to_i64() }
+            let given = FBitReader.at_end(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FBodyInstance::GetCollisionResponse" => {
+            let this = FBodyInstance {  }
+            let given = FBodyInstance.get_collision_response(this)
+            f.give(f.heard.thing(given))
+        }
+        "FBodyInstance::IsValidBodyInstance" => {
+            let this = FBodyInstance { rigid_actor_sync: f.thing(["this.RigidActorSync"]), rigid_actor_async: f.thing(["this.RigidActorAsync"]) }
+            let given = FBodyInstance.is_valid_body_instance(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FBox::BuildAABB" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let given = FBox.build_aabb(arg0, arg1)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FBoxSphereBounds::GetBox" => {
+            let this = FBoxSphereBounds { origin_x: f.f32(["this.Origin.X"]), origin_y: f.f32(["this.Origin.Y"]), origin_z: f.f32(["this.Origin.Z"]), box_extent_x: f.f32(["this.BoxExtent.X"]), box_extent_y: f.f32(["this.BoxExtent.Y"]), box_extent_z: f.f32(["this.BoxExtent.Z"]) }
+            let given = FBoxSphereBounds.get_box(this)
+            f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
+        }
+        "FBufferReader::AtEnd" => {
+            let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64(), reader_size: f.number(["this.ReaderSize"]).to_i64() }
+            let given = FBufferReader.at_end(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FBufferReader::Seek" => {
+            let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64() }
+            let arg0 = f.number(["arg0"]).to_i64()
+            FBufferReader.seek(mut this, arg0)
+            f.put(["this.ReaderPos"], "${this.reader_pos}")
+            f.give("-")
+        }
+        "FBufferReader::Tell" => {
+            let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64() }
+            let given = FBufferReader.tell(this)
+            f.give("${given}")
+        }
+        "FBufferReader::TotalSize" => {
+            let this = FBufferReader { reader_size: f.number(["this.ReaderSize"]).to_i64() }
+            let given = FBufferReader.total_size(this)
+            f.give("${given}")
+        }
+        "FCanvasItem::SetColor" => {
+            let this = FCanvasItem { color_r: f.f32(["this.Color.R"]), color_g: f.f32(["this.Color.G"]), color_b: f.f32(["this.Color.B"]), color_a: f.f32(["this.Color.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            FCanvasItem.set_color(mut this, arg0)
+            f.put(["this.Color.R"], f.heard.f32(this.color_r))
+            f.put(["this.Color.G"], f.heard.f32(this.color_g))
+            f.put(["this.Color.B"], f.heard.f32(this.color_b))
+            f.put(["this.Color.A"], f.heard.f32(this.color_a))
+            f.give("-")
+        }
+        "FCollisionObjectQueryParams::AddObjectTypesToQuery" => {
+            let this = FCollisionObjectQueryParams { object_types_to_query: f.number(["this.ObjectTypesToQuery"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            FCollisionObjectQueryParams.add_object_types_to_query(mut this, arg0)
+            f.put(["this.ObjectTypesToQuery"], "${this.object_types_to_query}")
+            f.give("-")
+        }
+        "FCollisionShape::MakeBox" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let given = FCollisionShape.make_box(arg0)
+            f.give("(CollisionShape ShapeType=${given.shape_type},Box=(CollisionShape::<unnamed-tag>::<unnamed-type-Box> HalfExtentX=${f.heard.f32(given.box_half_extent_x)},HalfExtentY=${f.heard.f32(given.box_half_extent_y)},HalfExtentZ=${f.heard.f32(given.box_half_extent_z)}),Sphere=(CollisionShape::<unnamed-tag>::<unnamed-type-Sphere> Radius=${f.heard.f32(given.box_half_extent_x)}),Capsule=(CollisionShape::<unnamed-tag>::<unnamed-type-Capsule> Radius=${f.heard.f32(given.box_half_extent_x)},HalfHeight=${f.heard.f32(given.box_half_extent_y)}))")
+        }
+        "FCollisionShape::SetSphere" => {
+            let this = FCollisionShape { shape_type: f.number(["this.ShapeType"]).to_u32(), box_half_extent_x: f.f32(["this.Box.HalfExtentX", "this.Sphere.Radius", "this.Capsule.Radius"]) }
+            let arg0 = f.f32(["arg0"])
+            FCollisionShape.set_sphere(mut this, arg0)
+            f.put(["this.ShapeType"], "${this.shape_type}")
+            f.put(["this.Box.HalfExtentX", "this.Sphere.Radius", "this.Capsule.Radius"], f.heard.f32(this.box_half_extent_x))
+            f.give("-")
+        }
+        "FConsoleCommandBase::GetFlags" => {
+            let this = FConsoleCommandBase { flags: f.number(["this.Flags"]).to_u32() }
+            let given = FConsoleCommandBase.get_flags(this)
+            f.give("${given}")
+        }
+        "FConsoleCommandBase::GetHelp" => {
+            let this = FConsoleCommandBase { help_data: f.thing(["this.Help#data"]), help_count: f.number(["this.Help#num"]).to_i32() }
+            let given = FConsoleCommandBase.get_help(this)
+            f.give(f.heard.thing(given))
+        }
+        "FConsoleCommandBase::SetFlags" => {
+            let this = FConsoleCommandBase { flags: f.number(["this.Flags"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            FConsoleCommandBase.set_flags(mut this, arg0)
+            f.put(["this.Flags"], "${this.flags}")
+            f.give("-")
+        }
+        "FConsoleVariableRef<float>::GetFloat" => {
+            let this = FConsoleVariableRef_float { main_value: f.f32(["this.MainValue"]) }
+            let given = FConsoleVariableRef_float.get_float(this)
+            f.give(f.heard.f32(given))
+        }
+        "FConsoleVariableRef<float>::GetInt" => {
+            let this = FConsoleVariableRef_float { main_value: f.f32(["this.MainValue"]) }
+            let given = FConsoleVariableRef_float.get_int(this)
+            f.give("${given}")
+        }
+        "FConsoleVariableRef<int>::GetFloat" => {
+            let this = FConsoleVariableRef_int { main_value: f.number(["this.MainValue"]).to_i32() }
+            let given = FConsoleVariableRef_int.get_float(this)
+            f.give(f.heard.f32(given))
+        }
+        "FConstraintInstance::IsTerminated" => {
+            let this = FConstraintInstance { constraint_data: f.thing(["this.ConstraintData"]) }
+            let given = FConstraintInstance.is_terminated(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDamageEvent::IsOfType" => {
+            let this = FDamageEvent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FDamageEvent.is_of_type(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FEventWin::IsManualReset" => {
+            let this = FEventWin { manual_reset: f.bool(["this.ManualReset"]) }
+            let given = FEventWin.is_manual_reset(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FFeedbackContextImportDefaults::GetContext" => {
+            let this = FFeedbackContextImportDefaults { context: f.thing(["this.Context"]) }
+            let given = FFeedbackContextImportDefaults.get_context(this)
+            f.give(f.heard.thing(given))
+        }
+        "FGPUSkinVertexFactoryShaderParameters::GetSize" => {
+            let this = FGPUSkinVertexFactoryShaderParameters {  }
+            let given = FGPUSkinVertexFactoryShaderParameters.get_size(this)
+            f.give("${given}")
+        }
+        "FGPUSkinVertexPassthroughFactoryShaderParameters::GetSize" => {
+            let this = FGPUSkinVertexPassthroughFactoryShaderParameters {  }
+            let given = FGPUSkinVertexPassthroughFactoryShaderParameters.get_size(this)
+            f.give("${given}")
+        }
+        "FGenericPlatformChunkInstall::GetChunkLocation" => {
+            let this = FGenericPlatformChunkInstall {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FGenericPlatformChunkInstall.get_chunk_location(this, arg0)
+            f.give("${given}")
+        }
+        "FGenericPlatformString::ConvertedLength<wchar_t,char>" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = FGenericPlatformString.converted_length_wchar_t_char(arg0, arg1)
+            f.give("${given}")
+        }
+        "FGenericPlatformString::IsValidChar<wchar_t>" => {
+            let arg0 = f.number(["arg0"]).to_u16()
+            let given = FGenericPlatformString.is_valid_char_wchar_t(arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FGenericSaveGameSystem::GetSavedFiles" => {
+            let this = FGenericSaveGameSystem {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = FGenericSaveGameSystem.get_saved_files(this, arg0, arg1)
+            f.give("${f.empty(given.count, "[]")}")
+        }
+        "FGeometry::GetAccumulatedRenderTransform" => {
+            let this = FGeometry {  }
+            let given = FGeometry.get_accumulated_render_transform(this)
+            f.give(f.heard.thing(given))
+        }
+        "FGraphEvent::CheckDontCompleteUntilIsEmpty" => {
+            let this = FGraphEvent {  }
+            FGraphEvent.check_dont_complete_until_is_empty(this)
+            f.give("-")
+        }
+        "FHUDRichTextOverlayData::SetHUDRichTextOverlayUseAutoWrap" => {
+            let this = FHUDRichTextOverlayData { b_use_auto_wrap: f.bool(["this.bUseAutoWrap"]) }
+            let arg0 = f.bool(["arg0"])
+            FHUDRichTextOverlayData.set_hud_rich_text_overlay_use_auto_wrap(mut this, arg0)
+            f.put(["this.bUseAutoWrap"], if this.b_use_auto_wrap { "T" } else { "F" })
+            f.give("-")
+        }
+        "FInputEvent::IsLeftShiftDown" => {
+            let this = FInputEvent { modifier_keys_b_is_left_shift_down: f.bool(["this.ModifierKeys.bIsLeftShiftDown"]) }
+            let given = FInputEvent.is_left_shift_down(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FInputEvent::IsRepeat" => {
+            let this = FInputEvent { b_is_repeat: f.bool(["this.bIsRepeat"]) }
+            let given = FInputEvent.is_repeat(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FInstancedStaticMeshVertexFactoryShaderParameters::GetSize" => {
+            let this = FInstancedStaticMeshVertexFactoryShaderParameters {  }
+            let given = FInstancedStaticMeshVertexFactoryShaderParameters.get_size(this)
+            f.give("${given}")
+        }
+        "FIntBulkData::GetElementSize" => {
+            let this = FIntBulkData {  }
+            let given = FIntBulkData.get_element_size(this)
+            f.give("${given}")
+        }
+        "FItemStatInfo::GetItemStatModifier" => {
+            let this = FItemStatInfo { b_calculate_as_percent: f.bool(["this.bCalculateAsPercent"]), b_display_as_percent: f.bool(["this.bDisplayAsPercent"]), randomizer_range_multiplier: f.f32(["this.RandomizerRangeMultiplier"]), state_modifier_scale: f.f32(["this.StateModifierScale"]), initial_value_constant: f.f32(["this.InitialValueConstant"]), absolute_max_value: f.f32(["this.AbsoluteMaxValue"]) }
+            let arg0 = f.number(["arg0"]).to_u16()
+            let given = FItemStatInfo.get_item_stat_modifier(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "FLinearColor::IsAlmostBlack" => {
+            let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
+            let given = FLinearColor.is_almost_black(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FLocalVertexFactory::GetType" => {
+            let this = FLocalVertexFactory {  }
+            let given = FLocalVertexFactory.get_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "FMath::ClosestPointOnSegment" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let given = FMath.closest_point_on_segment(arg0, arg1, arg2)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FMath::FInterpConstantTo" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.f_interp_constant_to(arg0, arg1, arg2, arg3)
+            f.give(f.heard.f32(given))
+        }
+        "FMath::FInterpTo" => {
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.f_interp_to(arg0, arg1, arg2, arg3)
+            f.give(f.heard.f32(given))
+        }
+        "FMath::VInterpConstantTo" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.v_interp_constant_to(arg0, arg1, arg2, arg3)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FMath::VInterpTo" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.v_interp_to(arg0, arg1, arg2, arg3)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FMath::Vector2DInterpTo" => {
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.vector2_d_interp_to(arg0, arg1, arg2, arg3)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FMemoryArchive::Seek" => {
+            let this = FMemoryArchive { offset: f.number(["this.Offset"]).to_i64() }
+            let arg0 = f.number(["arg0"]).to_i64()
+            FMemoryArchive.seek(mut this, arg0)
+            f.put(["this.Offset"], "${this.offset}")
+            f.give("-")
+        }
+        "FMemoryArchive::Tell" => {
+            let this = FMemoryArchive { offset: f.number(["this.Offset"]).to_i64() }
+            let given = FMemoryArchive.tell(this)
+            f.give("${given}")
+        }
+        "FMessageBus::OnShutdown" => {
+            let this = FMessageBus {  }
+            let given = FMessageBus.on_shutdown(this)
+            f.give(f.heard.thing(given))
+        }
+        "FMulticastDelegateBase<FWeakObjectPtr>::GetInvocationList" => {
+            let this = FMulticastDelegateBase_FWeakObjectPtr {  }
+            let given = FMulticastDelegateBase_FWeakObjectPtr.get_invocation_list(this)
+            f.give(f.heard.thing(given))
+        }
+        "FMulticastDelegateBase<FWeakObjectPtr>::LockInvocationList" => {
+            let this = FMulticastDelegateBase_FWeakObjectPtr { invocation_list_lock_count: f.number(["this.InvocationListLockCount"]).to_i32() }
+            FMulticastDelegateBase_FWeakObjectPtr.lock_invocation_list(mut this)
+            f.put(["this.InvocationListLockCount"], "${this.invocation_list_lock_count}")
+            f.give("-")
+        }
+        "FMulticastDelegateBase<FWeakObjectPtr>::UnlockInvocationList" => {
+            let this = FMulticastDelegateBase_FWeakObjectPtr { invocation_list_lock_count: f.number(["this.InvocationListLockCount"]).to_i32() }
+            FMulticastDelegateBase_FWeakObjectPtr.unlock_invocation_list(mut this)
+            f.put(["this.InvocationListLockCount"], "${this.invocation_list_lock_count}")
+            f.give("-")
+        }
+        "FNULLSceneInterface::SetFXSystem" => {
+            let this = FNULLSceneInterface { fx_system: f.thing(["this.FXSystem"]) }
+            let arg0 = f.thing(["arg0"])
+            FNULLSceneInterface.set_fx_system(mut this, arg0)
+            f.put(["this.FXSystem"], f.heard.thing(this.fx_system))
+            f.give("-")
+        }
+        "FNoopCounter::Add" => {
+            let this = FNoopCounter {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FNoopCounter.add(this, arg0)
+            f.give("${given}")
+        }
+        "FOnlineSessionSearchResult::IsValid" => {
+            let this = FOnlineSessionSearchResult { session_owning_user_id_object: f.thing(["this.Session.OwningUserId.Object"]), session_session_info_object: f.thing(["this.Session.SessionInfo.Object"]) }
+            let given = FOnlineSessionSearchResult.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FOnlineVoiceImpl::GetNumLocalTalkers" => {
+            let this = FOnlineVoiceImpl { local_talkers_count: f.number(["this.LocalTalkers#num"]).to_i32() }
+            let given = FOnlineVoiceImpl.get_num_local_talkers(this)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "FOutputDevice::CanBeUsedOnAnyThread" => {
+            let this = FOutputDevice {  }
+            let given = FOutputDevice.can_be_used_on_any_thread(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPaintGeometry::GetLocalSize" => {
+            let this = FPaintGeometry {  }
+            let given = FPaintGeometry.get_local_size(this)
+            f.give(f.heard.thing(given))
+        }
+        "FPingData::IsValidPingData" => {
+            let this = FPingData { ping_id: f.number(["this.PingID"]).to_u8(), created_by_player_id: f.number(["this.CreatedByPlayerID"]).to_u32() }
+            let given = FPingData.is_valid_ping_data(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPointDamageEvent::IsOfType" => {
+            let this = FPointDamageEvent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FPointDamageEvent.is_of_type(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPointerEvent::GetScreenSpacePosition" => {
+            let this = FPointerEvent {  }
+            let given = FPointerEvent.get_screen_space_position(this)
+            f.give(f.heard.thing(given))
+        }
+        "FPrimitiveSceneProxy::GetDistanceFieldInstanceInfo" => {
+            let this = FPrimitiveSceneProxy {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            FPrimitiveSceneProxy.get_distance_field_instance_info(this, mut arg0, mut arg1)
+            f.put(["arg0"], "${arg0}")
+            f.put(["arg1"], f.heard.f32(arg1))
+            f.give("-")
+        }
+        "FPrimitiveSceneProxy::GetLocalToWorld" => {
+            let this = FPrimitiveSceneProxy {  }
+            let given = FPrimitiveSceneProxy.get_local_to_world(this)
+            f.give(f.heard.thing(given))
+        }
+        "FPrimitiveSceneProxy::GetScene" => {
+            let this = FPrimitiveSceneProxy { scene: f.thing(["this.Scene"]) }
+            let given = FPrimitiveSceneProxy.get_scene(this)
+            f.give(f.heard.thing(given))
+        }
+        "FPrimitiveSceneProxy::IsLocalToWorldDeterminantNegative" => {
+            let this = FPrimitiveSceneProxy { b_is_local_to_world_determinant_negative: f.bool(["this.bIsLocalToWorldDeterminantNegative"]) }
+            let given = FPrimitiveSceneProxy.is_local_to_world_determinant_negative(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRHITexture2D::GetSizeX" => {
+            let this = FRHITexture2D { size_x: f.number(["this.SizeX"]).to_u32() }
+            let given = FRHITexture2D.get_size_x(this)
+            f.give("${given}")
+        }
+        "FRadialDamageEvent::IsOfType" => {
+            let this = FRadialDamageEvent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = FRadialDamageEvent.is_of_type(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRandomStream::GetFraction" => {
+            let this = FRandomStream { seed: f.number(["this.Seed"]).to_i32() }
+            let given = FRandomStream.get_fraction(mut this)
+            f.put(["this.Seed"], "${this.seed}")
+            f.give(f.heard.f32(given))
+        }
+        "FReferenceFinder::IsIgnoringArchetypeRef" => {
+            let this = FReferenceFinder { b_should_ignore_archetype: f.bool(["this.bShouldIgnoreArchetype"]) }
+            let given = FReferenceFinder.is_ignoring_archetype_ref(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FReferenceFinder::IsIgnoringTransient" => {
+            let this = FReferenceFinder { b_should_ignore_transient: f.bool(["this.bShouldIgnoreTransient"]) }
+            let given = FReferenceFinder.is_ignoring_transient(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRenderCommand::GetSubsequentsMode" => {
+            let given = FRenderCommand.get_subsequents_mode()
+            f.give("${given}")
+        }
+        "FRunnableThreadWin::GetThreadID" => {
+            let this = FRunnableThreadWin { thread_id: f.number(["this.ThreadID"]).to_u32() }
+            let given = FRunnableThreadWin.get_thread_id(this)
+            f.give("${given}")
+        }
+        "FSceneViewFamily::ConstructionValues::SetRealtimeUpdate" => {
+            let this = FSceneViewFamily_ConstructionValues { b_realtime_update: f.bool(["this.bRealtimeUpdate"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FSceneViewFamily_ConstructionValues.set_realtime_update(mut this, arg0)
+            f.put(["this.bRealtimeUpdate"], if this.b_realtime_update { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FSingleThreadEvent::Create" => {
+            let this = FSingleThreadEvent { b_manual_reset: f.bool(["this.bManualReset"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FSingleThreadEvent.create(mut this, arg0)
+            f.put(["this.bManualReset"], if this.b_manual_reset { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSingleThreadEvent::Reset" => {
+            let this = FSingleThreadEvent { b_triggered: f.bool(["this.bTriggered"]) }
+            FSingleThreadEvent.reset(mut this)
+            f.put(["this.bTriggered"], if this.b_triggered { "T" } else { "F" })
+            f.give("-")
+        }
+        "FSingleThreadEvent::Trigger" => {
+            let this = FSingleThreadEvent { b_triggered: f.bool(["this.bTriggered"]) }
+            FSingleThreadEvent.trigger(mut this)
+            f.put(["this.bTriggered"], if this.b_triggered { "T" } else { "F" })
+            f.give("-")
+        }
+        "FSkyTextureCubeResource::GetSizeX" => {
+            let this = FSkyTextureCubeResource { size: f.number(["this.Size"]).to_i32() }
+            let given = FSkyTextureCubeResource.get_size_x(this)
+            f.give("${given}")
+        }
+        "FSlateBrush::SetResourceObject" => {
+            let this = FSlateBrush { resource_object: f.thing(["this.ResourceObject"]) }
+            let arg0 = f.thing(["arg0"])
+            FSlateBrush.set_resource_object(mut this, arg0)
+            f.put(["this.ResourceObject"], f.heard.thing(this.resource_object))
+            f.give("-")
+        }
+        "FSlateRect::GetSize" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
+            let given = FSlateRect.get_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FSlideData::GetTime" => {
+            let this = FSlideData { cur_time: f.f32(["this.CurTime"]) }
+            let given = FSlideData.get_time(this)
+            f.give(f.heard.f32(given))
+        }
+        "FSphere::IsInside" => {
+            let this = FSphere { center_x: f.f32(["this.Center.X"]), center_y: f.f32(["this.Center.Y"]), center_z: f.f32(["this.Center.Z"]), w: f.f32(["this.W"]) }
+            let arg0 = FSphere { center_x: f.f32(["arg0.Center.X"]), center_y: f.f32(["arg0.Center.Y"]), center_z: f.f32(["arg0.Center.Z"]), w: f.f32(["arg0.W"]) }
+            let arg1 = f.f32(["arg1"])
+            let given = FSphere.is_inside(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStringAssetReference::IsValid" => {
+            let this = FStringAssetReference { asset_long_pathname_count: f.number(["this.AssetLongPathname#num"]).to_i32() }
+            let given = FStringAssetReference.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStubRenderTarget::GetSizeXY" => {
+            let this = FStubRenderTarget { size_xy_x: f.number(["this.SizeXY.X"]).to_i32(), size_xy_y: f.number(["this.SizeXY.Y"]).to_i32() }
+            let given = FStubRenderTarget.get_size_xy(this)
+            f.give("(IntPoint X=${given.x},Y=${given.y})")
+        }
+        "FTaskThreadBase::GetSingleThreadInterface" => {
+            let this = FTaskThreadBase {  }
+            let given = FTaskThreadBase.get_single_thread_interface(this)
+            f.give(f.heard.thing(given))
+        }
+        "FTextLocalizationManager::IsEnglish" => {
+            let this = FTextLocalizationManager { b_is_english: f.bool(["this.bIsEnglish"]) }
+            let given = FTextLocalizationManager.is_english(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTickFunction::IsTickFunctionEnabled" => {
+            let this = FTickFunction { b_tick_enabled: f.bool(["this.bTickEnabled"]) }
+            let given = FTickFunction.is_tick_function_enabled(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTickFunction::IsTickFunctionRegistered" => {
+            let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]) }
+            let given = FTickFunction.is_tick_function_registered(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTransform2D::GetTranslation" => {
+            let this = FTransform2D {  }
+            let given = FTransform2D.get_translation(this)
+            f.give(f.heard.thing(given))
+        }
+        "FUObjectToken::GetObjectW" => {
+            let this = FUObjectToken {  }
+            let given = FUObjectToken.get_object_w(this)
+            f.give(f.heard.thing(given))
+        }
+        "FUint32toUint64ID::CombinedNumber" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.number(["arg1"]).to_u32()
+            let given = FUint32toUint64ID.combined_number(arg0, arg1)
+            f.give("${given}")
+        }
+        "FUniformBufferStruct::GetLayout" => {
+            let this = FUniformBufferStruct {  }
+            let given = FUniformBufferStruct.get_layout(this)
+            f.give(f.heard.thing(given))
+        }
+        "FUniqueNetIdString::GetBytes" => {
+            let this = FUniqueNetIdString { unique_net_id_str_data: f.thing(["this.UniqueNetIdStr#data"]) }
+            let given = FUniqueNetIdString.get_bytes(this)
+            f.give(f.heard.thing(given))
+        }
+        "FUniqueNetIdUInt64::GetHash" => {
+            let this = FUniqueNetIdUInt64 { unique_net_id: f.number(["this.UniqueNetId"]) }
+            let given = FUniqueNetIdUInt64.get_hash(this)
+            f.give("${given}")
+        }
+        "FUniqueNetIdUInt64::GetSize" => {
+            let this = FUniqueNetIdUInt64 {  }
+            let given = FUniqueNetIdUInt64.get_size(this)
+            f.give("${given}")
+        }
+        "FUniqueNetIdUInt64::IsValid" => {
+            let this = FUniqueNetIdUInt64 { unique_net_id: f.number(["this.UniqueNetId"]) }
+            let given = FUniqueNetIdUInt64.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FVector::VectorPlaneProject" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let given = FVector.vector_plane_project(arg0, arg1)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FVectorFieldVisualizationVertexFactory::GetType" => {
+            let this = FVectorFieldVisualizationVertexFactory {  }
+            let given = FVectorFieldVisualizationVertexFactory.get_type(this)
+            f.give(f.heard.thing(given))
+        }
+        "SColorThemesViewer::OnCurrentThemeChanged" => {
+            let this = SColorThemesViewer {  }
+            let given = SColorThemesViewer.on_current_theme_changed(this)
+            f.give(f.heard.thing(given))
+        }
+        "SCompoundWidget::GetChildren" => {
+            let this = SCompoundWidget {  }
+            let given = SCompoundWidget.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "SCustomButtonWidget::GetToggledState" => {
+            let this = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.bIsToggledOn"]) }
+            let given = SCustomButtonWidget.get_toggled_state(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SCustomButtonWidget::SetIsToggleButton" => {
+            let this = SCustomButtonWidget { b_is_toggle_button: f.bool(["this.bIsToggleButton"]) }
+            let arg0 = f.bool(["arg0"])
+            SCustomButtonWidget.set_is_toggle_button(mut this, arg0)
+            f.put(["this.bIsToggleButton"], if this.b_is_toggle_button { "T" } else { "F" })
+            f.give("-")
+        }
+        "SCustomButtonWidget::SetToggledState" => {
+            let this = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.bIsToggledOn"]) }
+            let arg0 = f.bool(["arg0"])
+            SCustomButtonWidget.set_toggled_state(mut this, arg0)
+            f.put(["this.bIsToggledOn"], if this.b_is_toggled_on { "T" } else { "F" })
+            f.give("-")
+        }
+        "SDPIScaler::GetChildren" => {
+            let this = SDPIScaler {  }
+            let given = SDPIScaler.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "SHorizontalBox::FSlot::HAlign" => {
+            let this = SHorizontalBox_FSlot { h_alignment: f.number(["this.HAlignment"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = SHorizontalBox_FSlot.h_align(mut this, arg0)
+            f.put(["this.HAlignment"], "${this.h_alignment}")
+            f.give(f.heard.thing(given))
+        }
+        "SHorizontalBox::FSlot::VAlign" => {
+            let this = SHorizontalBox_FSlot { v_alignment: f.number(["this.VAlignment"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = SHorizontalBox_FSlot.v_align(mut this, arg0)
+            f.put(["this.VAlignment"], "${this.v_alignment}")
+            f.give(f.heard.thing(given))
+        }
+        "SHyperlink::OnCursorQuery" => {
+            let this = SHyperlink {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SHyperlink.on_cursor_query(this, arg0, arg1)
+            f.give("(CursorReply bIsHandled=${if given.b_is_handled { "T" } else { "F" }},MouseCursor=${given.mouse_cursor})")
+        }
+        "SLeafWidget::GetChildren" => {
+            let this = SLeafWidget {  }
+            let given = SLeafWidget.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "SListView<TSharedPtr<SWidget,0>_>::Private_HasSelectorFocus" => {
+            let this = SListView_TSharedPtr_SWidget_0 { is_highlightable_getter_delegate_instance: f.thing(["this.IsHighlightable.Getter.DelegateInstance"]) }
+            let arg0 = TSharedPtr_SWidget_0 { object: f.thing(["arg0.Object"]) }
+            let given = SListView_TSharedPtr_SWidget_0.private_has_selector_focus(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SMultiLineEditableText::OnHScrollBarMoved" => {
+            let this = SMultiLineEditableText { desired_size_x: f.f32(["this.DesiredSize.X"]), scroll_offset_x: f.f32(["this.ScrollOffset.X"]) }
+            let arg0 = f.f32(["arg0"])
+            SMultiLineEditableText.on_h_scroll_bar_moved(mut this, arg0)
+            f.put(["this.ScrollOffset.X"], f.heard.f32(this.scroll_offset_x))
+            f.give("-")
+        }
+        "SMultiLineEditableText::OnVScrollBarMoved" => {
+            let this = SMultiLineEditableText { desired_size_y: f.f32(["this.DesiredSize.Y"]), scroll_offset_y: f.f32(["this.ScrollOffset.Y"]) }
+            let arg0 = f.f32(["arg0"])
+            SMultiLineEditableText.on_v_scroll_bar_moved(mut this, arg0)
+            f.put(["this.ScrollOffset.Y"], f.heard.f32(this.scroll_offset_y))
+            f.give("-")
+        }
+        "SRichTextBlock::FArguments::DecoratorStyleSet" => {
+            let this = SRichTextBlock_FArguments { decorator_style_set: f.thing(["this._DecoratorStyleSet"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = SRichTextBlock_FArguments.decorator_style_set(mut this, arg0, mut f.heard)
+            f.put(["this._DecoratorStyleSet"], f.heard.thing(this.decorator_style_set))
+            f.give(f.heard.thing(given))
+        }
+        "SScrollBarTrack::IsNeeded" => {
+            let this = SScrollBarTrack { thumb_size_fraction: f.f32(["this.ThumbSizeFraction"]) }
+            let given = SScrollBarTrack.is_needed(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SThrobber::GetPieceBrush" => {
+            let this = SThrobber { piece_image: f.thing(["this.PieceImage"]) }
+            let given = SThrobber.get_piece_brush(this)
+            f.give(f.heard.thing(given))
+        }
+        "SWidget::GetDesiredSize" => {
+            let this = SWidget {  }
+            let given = SWidget.get_desired_size(this)
+            f.give(f.heard.thing(given))
+        }
+        "SWidget::GetTag" => {
+            let this = SWidget { tag: f.name(["this.Tag"]) }
+            let given = SWidget.get_tag(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "SWidget::IsHovered" => {
+            let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let given = SWidget.is_hovered(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
+        "UActorComponent::GetScene" => {
+            let this = UActorComponent { world: f.thing(["this.World"]) }
+            let this_world = UWorld { scene: f.thing(["this.World.Scene"]) }
+            let given = UActorComponent.get_scene(this, this_world)
+            f.give(f.heard.thing(given))
+        }
+        "UActorComponent::IsActive" => {
+            let this = UActorComponent { b_is_active: f.bool(["this.bIsActive"]) }
+            let given = UActorComponent.is_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UActorComponent::SetTickGroup" => {
+            let this = UActorComponent { primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            UActorComponent.set_tick_group(mut this, arg0)
+            f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
+            f.give("-")
+        }
+        "UArrayProperty::AddCppProperty" => {
+            let this = UArrayProperty { inner: f.thing(["this.Inner"]) }
+            let arg0 = f.thing(["arg0"])
+            UArrayProperty.add_cpp_property(mut this, arg0)
+            f.put(["this.Inner"], f.heard.thing(this.inner))
+            f.give("-")
+        }
+        "UClass::GetSuperClass" => {
+            let this = UClass { super_struct: f.thing(["this.SuperStruct"]) }
+            let given = UClass.get_super_class(this)
+            f.give(f.heard.thing(given))
+        }
+        "UE4Function_Private::FFunctionStorage::GetBoundObject" => {
+            let this = UE4Function_Private_FFunctionStorage { allocator_secondary_data_data: f.thing(["this.Allocator.SecondaryData.Data"]), allocated_size: f.number(["this.AllocatedSize"]).to_i32() }
+            let given = UE4Function_Private_FFunctionStorage.get_bound_object(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDPointOfInterestWidget::GetPointOfInterestData" => {
+            let this = UHUDPointOfInterestWidget {  }
+            let given = UHUDPointOfInterestWidget.get_point_of_interest_data(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMovieScene::GetPossessableCount" => {
+            let this = UMovieScene { possessables_count: f.number(["this.Possessables#num"]).to_i32() }
+            let given = UMovieScene.get_possessable_count(this)
+            f.give("${given}")
+        }
+        "UNavigationSystem::GetMainNavData#1" => {
+            let this = UNavigationSystem { main_nav_data: f.thing(["this.MainNavData"]) }
+            let given = UNavigationSystem.get_main_nav_data_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "UObjectBase::GetFName" => {
+            let this = UObjectBase { name: f.name(["this.Name"]) }
+            let given = UObjectBase.get_f_name(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "UPaintingTexture::DestroyTexture" => {
+            let this = UPaintingTexture { texture: f.thing(["this.Texture"]) }
+            UPaintingTexture.destroy_texture(mut this)
+            f.put(["this.Texture"], f.heard.thing(this.texture))
+            f.give("-")
+        }
+        "UPaintingTexture::GetSizeX" => {
+            let this = UPaintingTexture { size_x: f.number(["this.SizeX"]).to_i32() }
+            let given = UPaintingTexture.get_size_x(this)
+            f.give("${given}")
+        }
+        "UPaintingTexture::GetSizeY" => {
+            let this = UPaintingTexture { size_y: f.number(["this.SizeY"]).to_i32() }
+            let given = UPaintingTexture.get_size_y(this)
+            f.give("${given}")
+        }
+        "UPreviewImage::GetPreviewWorld" => {
+            let this = UPreviewImage { preview_world: f.thing(["this.PreviewWorld"]) }
+            let given = UPreviewImage.get_preview_world(this)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalItem_Radio::IsRadioActive" => {
+            let this = UPrimalItem_Radio { weapon_clip_ammo: f.number(["this.WeaponClipAmmo"]).to_u32() }
+            let given = UPrimalItem_Radio.is_radio_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimitiveComponent::GetDiffuseBoost" => {
+            let this = UPrimitiveComponent {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimitiveComponent.get_diffuse_boost(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimitiveComponent::GetOverrideWalkableZ" => {
+            let this = UPrimitiveComponent {  }
+            let arg0 = f.thing(["arg0"])
+            let given = UPrimitiveComponent.get_override_walkable_z(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UProperty::IsLocalized" => {
+            let this = UProperty { property_flags: f.number(["this.PropertyFlags"]) }
+            let given = UProperty.is_localized(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UProperty::SameType" => {
+            let this = UProperty { class: f.thing(["this.Class"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UProperty { class: f.thing(["arg0*.Class"]) }
+            let given = UProperty.same_type(this, arg0, arg0_at)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameInstance::GetIsOnline" => {
+            let this = UShooterGameInstance { b_is_online: f.bool(["this.bIsOnline"]) }
+            let given = UShooterGameInstance.get_is_online(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameViewportClient::IsTakingPNTScreenshot" => {
+            let this = UShooterGameViewportClient { requested_pnt_screenshot_count: f.number(["this.RequestedPNTScreenshot#num"]).to_i32() }
+            let given = UShooterGameViewportClient.is_taking_pnt_screenshot(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStruct::GetPrefixCPP" => {
+            let this = UStruct {  }
+            let given = UStruct.get_prefix_cpp(this)
+            f.give(f.heard.thing(given))
+        }
+        "UStruct::SetSuperStruct" => {
+            let this = UStruct { super_struct: f.thing(["this.SuperStruct"]) }
+            let arg0 = f.thing(["arg0"])
+            UStruct.set_super_struct(mut this, arg0)
+            f.put(["this.SuperStruct"], f.heard.thing(this.super_struct))
+            f.give("-")
+        }
+        "UTexture2D::GetMaterialType" => {
+            let this = UTexture2D {  }
+            let given = UTexture2D.get_material_type(this)
+            f.give("${given}")
+        }
+        "UVictoryCore::CountCharactersResolvingGroundLocationInSphere" => {
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FVector {  }
+            let arg2 = f.f32(["arg2"])
+            let given = UVictoryCore.count_characters_resolving_ground_location_in_sphere(arg0, arg1, arg2)
+            f.give("${given}")
+        }
+        "UVictoryCore::IsDistanceLessThan" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = f.f32(["arg2"])
+            let given = UVictoryCore.is_distance_less_than(arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
