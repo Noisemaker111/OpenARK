@@ -119,12 +119,15 @@ jobs:
           # Whether main differs from what a list was last marked at, in what that list is made from.
           moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
           . "$RUNNER_TEMP/clock.sh"
+          # Every script again in both interpreters, at most once an hour and never beside one that waits or runs: it is what moves the
+          # server's number, and marks that list once it is done. GitHub gives machines out in the order asked, so it asks first, and
+          # the lists and the warm-up ask for none until it has its first.
+          scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[].status | select(. != "completed")] | if index("in_progress") then "in_progress" else .[0] // "" end')
+          if [ -z "$scripts" ] && rested script-verdicts 3600 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then gh workflow run scripts.yml --ref main; scripts=queued; fi
+          case $scripts in ""|in_progress) ;; *) exit 0;; esac
           # At most every ten minutes each; a later turn marks what a merge left.
           if rested whole-list 600 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
           if rested client-list 600 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
-          # Every script again in both interpreters, at most once an hour: its ten machines are half of the free ones, and checks wait
-          # behind them. That marks the list too, once it is done.
-          if rested script-verdicts 3600 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then gh workflow run scripts.yml --ref main; fi
           if rested warm 3600 && started warm; then gh workflow run warm.yml --ref main -f hourly=yes; fi
           [ -z "$sides" ] || gh workflow run server-list.yml --ref main -f sides="[$sides]"
         env:
