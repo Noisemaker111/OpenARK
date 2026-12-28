@@ -14,7 +14,7 @@ A dual packet contains two timestamps, accelerations, views and flag sets. Only 
 
 A floor sweep measures the height under the round end of the capsule, including where a hillside touches it off centre.
 
-Tall placed pieces such as standing torches use their cooked collision just as walls do. An open door leaves the opening clear. A low object that the capsule can clear at step height need not stop the player.
+Tall placed pieces such as standing torches use their cooked collision just as walls do. An open door leaves the opening clear. A low object that the capsule can clear at step height need not stop the player. For a blocking face, the space left before impact depends on sweep length. The remaining displacement slides along the upright wall, and the second sweep uses its own length.
 
 On contact the server can use the client's predicted slide within the position error limit after sweeping it against the piece. For trees and rocks it checks every visible instance along the step and under the capsule, including instances beyond the creature collision cutoff. It keeps the packet together when the capsule meets one, checks horizontal travel against speed and elapsed time, checks step height and ground clearance, and tests the line between capsule centres before resolving the reported move. The next step starts with horizontal velocity measured over the actual move time.
 
