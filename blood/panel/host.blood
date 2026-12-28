@@ -29,7 +29,7 @@ pub enum HostError {
 }
 
 /// Clean host-control abstraction:
-/// - `HostOpsLive`: reads Linux cgroups / `/proc` + runs `systemctl` + reads `live-servers` / `panel.json` config.
+/// - `HostOpsLive`: reads Linux cgroups / `/proc` + runs `systemctl` + reads `live-servers` config.
 /// - `HostOpsMock` / `HostOpsDbMock`: zero-side-effect implementations for unit and loopback tests.
 pub service HostOps {
     fn map_status(map: str, unit: str) -> HostMapStatus
@@ -474,7 +474,8 @@ pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
         let candidates: Vec<str> = [
             "cluster",
             "maps",
-            "panel.json",
+            SERVER_FILE,
+            PRIVATE_FILE,
             "friends.json",
             "server/ShooterGame/Saved/SavedArks",
             "server/ShooterGame/Saved/Config",
@@ -542,7 +543,7 @@ pub layer HostOpsLive: HostOps needs { std.sys.Fs, std.sys.Process } {
         }
         let cmd = std.sys.Command {
             program: "tar",
-            args: ["-xzf", archive, "-C", ark_dir.clone(), "--exclude=panel.json"],
+            args: ["-xzf", archive, "-C", ark_dir.clone(), "--exclude=panel.json", "--exclude=$SERVER_FILE", "--exclude=$PRIVATE_FILE"],
             cwd: "",
             stdout: std.sys.Stream.Capture,
             stderr: std.sys.Stream.Capture,

@@ -22,7 +22,7 @@ pub shareable service AuditTrail {
     /// Appends to `<ark_dir>/audit.log` now and queues the row for the panel database.
     fn record(who: Who, action: str)
     fn drain() -> Vec<AuditRow>
-    /// Notes that panel.json changed, so the panel database is brought up to date.
+    /// Notes that the server file changed, so the panel database is brought up to date.
     fn cluster_changed()
     fn take_cluster_changed() -> bool
 }
@@ -139,7 +139,26 @@ priv fn start_job(c: Cluster, who: Who, kind: str, name: str, map: Option<str>, 
     jobj([("ok", jbool(true)), ("job", juint(id))])
 }
 
-priv fn lifecycle(c: Cluster, who: Who, verb: str, target: str) -> std.json.Value needs { JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+/// Starting or stopping a map is an edit of the server file: it says which ones run.
+priv fn note_running(c: Cluster, maps: Vec<str>, up: bool) needs { std.sys.Fs, AuditTrail } fails { CmdFail } {
+    if !vhas(c.doc, "run") {
+        return
+    }
+    let run = vstr_items(vget(c.doc, "run"))
+    let next: Vec<str> = []
+    for i in 0u64..c.maps.len() {
+        let map = c.maps[i].map
+        if if maps.contains(map) { up } else { run.contains(map) } {
+            next.push(map.clone())
+        }
+    }
+    if next != run {
+        save_cluster(cluster_from_doc(c.ark_dir, vset(c.doc, "run", jstrs(next))))?
+        AuditTrail.cluster_changed()
+    }
+}
+
+priv fn lifecycle(c: Cluster, who: Who, verb: str, target: str) -> std.json.Value needs { std.sys.Fs, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
     if verb == "restart" && (target == "running" || target == "all") {
         return start_job(c, who, "restart", "handover the running maps", .None, [], true, "")?
     }
@@ -148,13 +167,22 @@ priv fn lifecycle(c: Cluster, who: Who, verb: str, target: str) -> std.json.Valu
         for i in 0u64..c.maps.len() {
             maps.push(c.maps[i].map.clone())
         }
+        note_running(c, maps, true)?
         return start_job(c, who, "start", "start every map", .None, maps, false, "")?
     }
     if target == "all" && verb == "stop" {
+        let maps: Vec<str> = []
+        for i in 0u64..c.maps.len() {
+            maps.push(c.maps[i].map.clone())
+        }
+        note_running(c, maps, false)?
         return start_job(c, who, "stop", "stop every map", .None, [], true, "")?
     }
     let m = cl_resolve_map(c, target)?
     let label = if verb == "restart" { "handover ${m.title}" } else { "$verb ${m.title}" }
+    if verb != "restart" {
+        note_running(c, [m.map.clone()], verb == "start")?
+    }
     start_job(c, who, verb, label, .Some(m.map.clone()), [m.map.clone()], false, "")?
 }
 
@@ -532,7 +560,7 @@ priv fn workshop_search(query: str) -> std.json.Value needs { std.sys.Process } 
 priv fn process_command(c: Cluster, who: Who, spec: CmdSpec, args: std.json.Value) -> std.json.Value needs { std.sys.Process, AuditTrail } fails { CmdFail } {
     let argv = render_argv(spec, args)?
     AuditTrail.record(who, "ark ${spec.name} ${std.text.join(argv, " ")}".trim())
-    let full: Vec<str> = ["ARK_CONFIG=${panel_json_path(c.ark_dir)}", std.path.join(c.ark_dir, "bin/ark")]
+    let full: Vec<str> = ["ARK_CONFIG=${private_json_path(c.ark_dir)}", std.path.join(c.ark_dir, "bin/ark")]
     let words = spec.name.split(" ")
     for i in 0u64..words.len() {
         full.push(words[i].clone())
@@ -633,6 +661,12 @@ pub fn run_work_command(spec: CmdSpec, args: std.json.Value, who: Who, c: Cluste
     }
     if name == "workshop info" {
         return jobj([("items", workshop_details(vstr_items(vget(args, "ids")))?)])
+    }
+    if name == "plan" {
+        return server_plan(c, args)?
+    }
+    if name == "apply" {
+        return server_apply(c, args, who)?
     }
     if name == "client-feed" {
         return client_feed(c)?

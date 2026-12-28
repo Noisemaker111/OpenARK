@@ -85,11 +85,9 @@ systemctl set-property 'system-ark\x2dmap.slice' MemoryLow=${MAP_MEMORY_LOW_MB}M
 echo "cpu priority: system-ark\\x2dmap.slice CPUWeight=$MAP_SLICE_WEIGHT, user.slice CPUWeight=$SESSION_WEIGHT"
 echo "memory floor: system-ark\\x2dmap.slice MemoryLow=${MAP_MEMORY_LOW_MB}M"
 
-# --- Boot survival, part 3: enable exactly the panel's cluster maps (panel.json `maps` plus
-# custom maps) so they start at boot; disable any enabled ark-map@ instance the panel no longer
-# lists. Enable/disable only: nothing is started or stopped here, so a map the owner stopped on
-# purpose stays stopped until the next boot, then comes back.
-if [ -f "$ARK_DIR_BOX/panel.json" ] && command -v python3 >/dev/null 2>&1; then
+# --- Boot survival, part 3: enable exactly the maps server.json says run, so they start at boot;
+# disable any other ark-map@ instance. Enable/disable only: nothing is started or stopped here.
+if [ -f "$ARK_DIR_BOX/server.json" ] && command -v python3 >/dev/null 2>&1; then
   declare -A want=()
   while IFS= read -r m; do
     case "$m" in
@@ -97,15 +95,15 @@ if [ -f "$ARK_DIR_BOX/panel.json" ] && command -v python3 >/dev/null 2>&1; then
     esac
     want["$m"]=1
     systemctl enable "ark-map@$m.service" >/dev/null 2>&1 || echo "boot survival: could not enable ark-map@$m.service"
-  done < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); [print(m) for m in c.get("maps") or []]; [print(m["map"]) for m in c.get("custom_maps") or []]' "$ARK_DIR_BOX/panel.json")
+  done < <(python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); [print(m) for m in c.get("run") or []]' "$ARK_DIR_BOX/server.json")
   for u in $(systemctl list-unit-files 'ark-map@*' --state=enabled --plain --no-legend 2>/dev/null | awk '{print $1}'); do
     name="${u#ark-map@}"; name="${name%.service}"
     if [ -z "${want[$name]:-}" ]; then
       systemctl disable "$u" >/dev/null 2>&1 || echo "boot survival: could not disable $u"
-      echo "boot survival: disabled $u (not in the panel's cluster maps)"
+      echo "boot survival: disabled $u (server.json does not run it)"
     fi
   done
-  echo "boot survival: enabled cluster maps: ${!want[*]}"
+  echo "boot survival: enabled: ${!want[*]}"
 else
-  echo "boot survival: no panel.json (or no python3); enable sync skipped (panel start/boot sync covers it)"
+  echo "boot survival: no server.json (or no python3); enable sync skipped "
 fi

@@ -129,7 +129,6 @@ fn ark_routes() -> Vec<(&'static str, String, &'static str, Need)> {
         ("/api/client/pack.zip", Helper),
         ("/api/client/jonspatch.zip", Helper),
         ("/api/analytics", Helper),
-        ("/api/live-truth", Helper),
         ("/api/diagnostics", Helper),
         ("/api/telemetry", Helper),
         ("/api/metrics/catalog", Helper),

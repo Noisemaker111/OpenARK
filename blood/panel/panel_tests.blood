@@ -157,7 +157,7 @@ priv fn first_entry_status(reply: CmdReply) -> str { vstr(vget(reply.body, "entr
 /// The running map holds what it was asked to: what `livemods` writes after every apply.
 priv fn game_holds_everything(map: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("/srv/ark/maps/$map")?
-    std.sys.write_text("/srv/ark/maps/$map/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"read\":380,\"differ\":[],\"overridden\":[],\"nowhere\":[]}\n")?
+    std.sys.write_text("/srv/ark/maps/$map/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"checked_at\":9999999999,\"read\":380,\"differ\":[],\"overridden\":[],\"nowhere\":[]}\n")?
 }
 
 priv fn seed_test_cluster() needs { sql.Db, std.sys.Fs, std.sys.Clock } fails { StoreError, std.sys.IoError } {
@@ -1099,7 +1099,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     // 1. A dry run writes nothing
                     let preview = send(server, .Post, "/api/v1/settings/put", "bearer", "{\"patch\":$patch,\"dry_run\":true}")
                     assert preview.status == 200u16 && vbool(preview.body, "dry_run") == .Some(true)
-                    assert !std.sys.Fs.exists("/srv/ark/panel.json")?
+                    assert !std.sys.Fs.exists("/srv/ark/server.json")?
 
                     // A map that never says what the game holds is a failure, though the change is saved
                     let silent = send(server, .Put, "/api/settings", "bearer", patch.clone())
@@ -1113,12 +1113,12 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     game_holds_everything("TheIsland")?
                     game_holds_everything("Ragnarok")?
 
-                    // 2. Save writes panel.json and live-settings.kv; the INIs belong to `ark` at start
+                    // 2. Save writes the server file, the private one beside it, and live-settings.kv; the INIs belong to `ark` at start
                     let put = send(server, .Put, "/api/settings", "bearer", patch.clone())
                     assert put.status == 200u16
                     assert !vstr_items(vget(put.body, "changes")).is_empty()
                     assert (vstr(put.body, "note") ?? "").contains("Restart running maps") || (vstr(put.body, "note") ?? "").contains("the game holds every setting")
-                    let saved = std.sys.Fs.read_text("/srv/ark/panel.json")?
+                    let saved = std.sys.Fs.read_text("/srv/ark/server.json")?
                     assert saved.contains("TamingSpeedMultiplier") && saved.contains("15.0") && saved.contains("731604991")
                     let kv = std.sys.Fs.read_text("/srv/ark/maps/TheIsland/live-settings.kv")?
                     assert kv.contains("XPMultiplier=3.0") && kv.contains("TamingSpeedMultiplier=15.0")
@@ -1140,7 +1140,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     assert send(server, .Post, "/api/v1/settings/set", "bearer", "{\"name\":\"NoSuchSetting\",\"value\":\"9\"}").status == 400u16
                     // A per-map value lands inside a single-quoted shell word too: it obeys the same limits
                     assert send(server, .Put, "/api/settings", "bearer", "{\"map_settings\":{\"TheIsland\":{\"GameUserSettings.ini|ServerSettings|XPMultiplier\":\"x'; touch /tmp/p; '\"}}}").status == 400u16
-                    assert !std.sys.Fs.read_text("/srv/ark/panel.json")?.contains("touch /tmp/p")
+                    assert !std.sys.Fs.read_text("/srv/ark/server.json")?.contains("touch /tmp/p")
 
                     // 4. Mods add/remove/status
                     assert send(server, .Post, "/api/v1/mods/add", "bearer", "{\"id\":\"1428596566\"}").status == 200u16
@@ -1172,6 +1172,23 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     assert send(server, .Post, "/api/backups/$name/delete", "bearer", "").status == 200u16
                     assert vitems(vget(send(server, .Get, "/api/backups", "bearer", "").body, "backups")).is_empty()
 
+                    // 6b. The repo's server file: only what differs is named, taking it is Owner-only, and it says so when the game refuses
+                    let repo_file = "{\"file\":{\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"120.0\"}}}"
+                    let planned = send(server, .Post, "/api/v1/plan", "helper-tok", repo_file)
+                    let rows = vitems(vget(planned.body, "differences"))
+                    assert planned.status == 200u16 && rows.len() == 2u64
+                    assert vstr(rows[0u64], "what") == .Some("EggHatchSpeedMultiplier") && vstr(rows[0u64], "file") == .Some("120.0") && vstr(rows[0u64], "fix") == .Some("live")
+                    assert send(server, .Post, "/api/v1/apply", "helper-tok", repo_file).status == 403u16
+                    assert send(server, .Post, "/api/v1/apply", "bearer", "{\"file\":{\"game\":{\"admin_password\":\"x\"}}}").status == 400u16
+                    let took = send(server, .Post, "/api/v1/apply", "bearer", repo_file)
+                    assert took.status == 200u16 && vu64(took.body, "fixed") == .Some(2u64)
+                    assert std.sys.Fs.read_text("/srv/ark/server.json")?.contains("120.0") && std.sys.Fs.read_text("/srv/ark/server-base.json")?.contains("120.0")
+                    assert vbool(send(server, .Get, "/api/plan", "helper-tok", "").body, "ok") == .Some(true)
+                    std.sys.write_text("/srv/ark/maps/TheIsland/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"checked_at\":9999999999,\"read\":380,\"differ\":[{\"setting\":\"egghatchspeedmultiplier\",\"property\":\"EggHatchSpeedMultiplier\",\"want\":\"120\",\"got\":\"2\"}],\"overridden\":[],\"nowhere\":[]}\n")?
+                    let refused = send(server, .Post, "/api/v1/apply", "bearer", repo_file)
+                    assert refused.status == 502u16 && (vstr(refused.body, "error") ?? "").contains("EggHatchSpeedMultiplier is 2, not 120.0")
+                    game_holds_everything("TheIsland")?
+
                     // 7. Logs, gate, unknown command, bad body, text output
                     assert send(server, .Get, "/api/logs", "helper-tok", "").status == 200u16
                     assert send(server, .Get, "/api/gate", "helper-tok", "").status == 200u16
@@ -1185,7 +1202,7 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
     }
 }
 
-test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/live-truth, and /api/events SSE" {
+test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, and /api/events SSE" {
     assert normalize_setting_value("3.0") == "3"
     assert normalize_setting_value("True") == "true"
     assert normalize_setting_value("FALSE") == "false"
@@ -1198,7 +1215,7 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
             set_setting("GameUserSettings.ini|ServerSettings|HarvestAmountMultiplier", "3")?
             set_setting("GameUserSettings.ini|ServerSettings|NoteWithSecret", "pass=SecretJoinPW")?
 
-            // Seed client payload feed + precompressed .dll.gz + d3d11.dll + atlas + wanted.json + receipts
+            // Seed client payload feed + precompressed .dll.gz + d3d11.dll + atlas + receipts
             std.sys.Fs.make_dir_all("/srv/ark/client/payloads")?
             std.sys.write_text("/srv/ark/client/loader.json", "{\"version\":2}")?
             std.sys.write_text(
@@ -1221,25 +1238,6 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                 "/srv/ark/maps/TheIsland/live-mods.json",
                 "{\"mods\":[\"731604991\"],\"players\":[{\"name\":\"Jon\",\"payload_version\":1020}]}",
             )?
-            std.sys.write_text(
-                "/srv/ark/wanted.json",
-                """
-{
-  "schema_version": 1,
-  "maps": [
-    {"map": "TheIsland", "title": "The Island", "enabled": true},
-    {"map": "Ragnarok", "title": "Ragnarok", "enabled": true}
-  ],
-  "mods": [
-    {"id": "731604991", "name": "Structures Plus (S+)", "status": "active"}
-  ],
-  "settings": {
-    "GameUserSettings.ini|ServerSettings|HarvestAmountMultiplier": "3.0"
-  }
-}
-""",
-            )?
-
             provide {
                 PanelPathsVal("/dist", "/srv/ark", .None, TEST_API_TOKEN),
                 RconExecMock,
@@ -1314,32 +1312,11 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                     assert (try c.map_atlas("Ragnarok", .None)) is .Err(http.ClientError.Response { status: 404u16, .. })
                     assert (try c.map_atlas("NoSuchMap", .None)) is .Err(http.ClientError.Response { status: 404u16, .. })
 
-                    // 4. /api/live-truth: detects offline map + client behind feed, normalizes 3 == 3.0 (0 setting drift), redacts passwords for non-owner
-                    let lt_owner_raw = c.live_truth(.None, bearer, .None, .None)?
-                    assert lt_owner_raw.status == 200u16
-                    let lt_owner = std.json.decode<LiveTruthResp>(std.text.from_utf8(lt_owner_raw.body)?)?
-                    assert lt_owner.ok
-                    assert lt_owner.settings.lookup("GameUserSettings.ini|ServerSettings|NoteWithSecret") == .Some("pass=SecretJoinPW")
-                    let saw_offline = false
-                    let saw_client_behind = false
-                    let saw_setting_drift = false
-                    for i in 0u64..lt_owner.drifts.len() {
-                        if lt_owner.drifts[i].kind == "map_offline" && lt_owner.drifts[i].scope == "Ragnarok" {
-                            saw_offline = true
-                        }
-                        if lt_owner.drifts[i].kind == "client_behind_feed" {
-                            saw_client_behind = true
-                        }
-                        if lt_owner.drifts[i].kind == "setting_drift" {
-                            saw_setting_drift = true
-                        }
-                    }
-                    assert saw_offline && saw_client_behind && !saw_setting_drift
-
-                    let lt_helper_raw = c.live_truth(.Some("helper-tok"), .None, .None, .None)?
-                    let lt_helper_str = std.text.from_utf8(lt_helper_raw.body)?
-                    assert !lt_helper_str.contains("SecretJoinPW")
-                    assert lt_helper_str.contains("(hidden)")
+                    // 4. What the server is, for anyone (GitHub takes the website's edits from it): never a password
+                    std.sys.write_text("/srv/ark/private.json", "{\"game\":{\"admin_password\":\"SecretAdmin\"}}")?
+                    std.sys.write_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"]}")?
+                    let shown = c.server_file()?
+                    assert shown.body == "{\"base\":null,\"file\":{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"]}}"
 
                     // 5. /api/events SSE stream: 401 signed out, 200 text/event-stream signed in or Bearer
                     assert (try c.events_stream(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
@@ -1348,7 +1325,6 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, /api/
                     assert sse.header("Content-Type") == .Some("text/event-stream; charset=utf-8")
                     assert sse.header("X-Accel-Buffering") == .Some("no")
                     assert sse.body.contains("event: status\ndata: 1\n\n")
-                    assert sse.body.contains("event: live_truth\ndata: 1\n\n")
                     assert sse.body.contains(": ping\n\n")
                 }
             }
@@ -1593,7 +1569,7 @@ test "Source RCON TCP loopback over std.sys.Net.Live (auth ok + wrong password r
     }
 }
 
-test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth, and atlas.json" {
+test "Shadow parity: SPA schemas for auth/info, status, client/info and atlas.json" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         let now = now_unix_s()
@@ -1673,14 +1649,6 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info, live-truth,
                     assert ci.players.len() == 1u64
                     assert ci.players[0u64].online_map == .Some("The Island")
                     assert ci.players[0u64].payload_version == 1022u64
-
-                    let lt_raw = c.live_truth(.Some("owner-tok"), .None, .None, .None)?
-                    let lt = std.json.decode<LiveTruthResp>(std.text.from_utf8(lt_raw.body)?)?
-                    assert lt.panel.running && lt.client_feed.version == .Some(1022u64)
-                    assert lt.maps.len() == 1u64 && lt.maps[0u64].arkfix.ok && lt.maps[0u64].arkfix.hot_swap
-                    assert lt.maps[0u64].livemods.ok && lt.maps[0u64].players.len() == 1u64
-                    let .Some(ae) = lt.maps[0u64].auto_engrams else { assert false; return }
-                    assert ae.mode == "level" && ae.catalog_entries == .Some(42u64)
 
                     let atlas = c.map_atlas("TheIsland", .None)?
                     let atlas_s = std.text.from_utf8(atlas.body)?
@@ -2207,4 +2175,68 @@ test "a read-back says which settings the running game does not hold" {
     assert took.wrong[0u64] == "EggHatchSpeedMultiplier is 2 in the game, not 40.0"
     assert took.wrong[1u64] == "MaxStructuresInRange is 6000 in the game, not 1300: NewMaxStructuresInRange decides it"
     assert took.wrong[2u64].starts_with("CustomLiveTuningUrl can not change in a running game")
+}
+
+test "the server file: secrets split out, both sides' edits merged, and what the game does not hold" {
+    // The one document splits into a public file and a private one, and joins back whole.
+    let doc = jparse("{\"ark_dir\":\"/srv/ark\",\"admins\":[\"76561198000000101\"],\"maps\":[\"TheIsland\",\"Ragnarok\"],\"run\":[\"TheIsland\"],\"mods\":[\"731604991\"],\"game\":{\"admin_password\":\"SecretAdmin\",\"server_password\":\"SecretJoin\",\"max_players\":10,\"rcon_port\":27020},\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"40\",\"GameUserSettings.ini|ServerSettings|SpectatorPassword\":\"SecretEye\"},\"extra_ini\":{\"Game.ini\":\"SecretLine\"}}")
+    let (server, private_doc) = split_doc(doc)
+    let public_text = server.encode()
+    assert !public_text.contains("Secret") && !public_text.contains("7656") && !public_text.contains("27020")
+    assert public_text.contains("EggHatchSpeedMultiplier") && public_text.contains("max_players") && public_text.contains("\"run\"")
+    let whole = joined_doc(private_doc, server)
+    assert vstr(vget(whole, "game"), "admin_password") == .Some("SecretAdmin") && vu64(vget(whole, "game"), "max_players") == .Some(10u64)
+    assert vstr(vget(whole, "settings"), "GameUserSettings.ini|ServerSettings|SpectatorPassword") == .Some("SecretEye")
+    assert private_in_server_file(server) is .None
+    assert private_in_server_file(doc).is_some()
+    assert private_in_server_file(jparse("{\"settings\":{\"GameUserSettings.ini|ServerSettings|SpectatorPassword\":\"x\"}}")).is_some()
+
+    // The same cases the repo's side of the merge is held to (tools/server-file.test.ts).
+    let base = jparse("{\"a\":\"1\",\"b\":\"1\",\"gone\":\"1\",\"s\":{\"x\":\"1\",\"y\":\"1\"},\"mods\":[\"1\"]}")
+    let box_file = jparse("{\"a\":\"2\",\"b\":\"3\",\"gone\":\"1\",\"new\":\"box\",\"s\":{\"x\":\"5\",\"y\":\"1\"},\"mods\":[\"1\",\"2\"]}")
+    let repo = jparse("{\"a\":\"1\",\"b\":\"4\",\"s\":{\"x\":\"1\",\"y\":\"9\"},\"mods\":[\"1\"]}")
+    let merged = merged_server_file(base, box_file, repo)
+    assert vstr(merged, "a") == .Some("2") && vstr(merged, "b") == .Some("4") && !vhas(merged, "gone") && vstr(merged, "new") == .Some("box")
+    assert vstr(vget(merged, "s"), "x") == .Some("5") && vstr(vget(merged, "s"), "y") == .Some("9")
+    assert vstr_items(vget(merged, "mods")).len() == 2u64
+
+    provide { std.sys.MemFs, std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_798_400_000_000_000_000i64 })
+        let c = cluster_from_doc("/srv/ark", doc)
+        let dir = "/srv/ark/maps/TheIsland"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/live-settings.kv", live_settings_text(c, "TheIsland"))?
+        std.sys.write_text("$dir/live-mods.json", "{\"mods\":[\"731604991\",\"569786012\"]}")?
+        let seen: Vec<Difference> = []
+        map_differences(c, "TheIsland", mut seen)
+        assert seen.len() == 2u64 && seen[0u64].fix == "look"
+        assert seen[1u64].fix == "mods" && seen[1u64].what == "mod 569786012" && seen[1u64].game == "on"
+
+        // Dec 28: ARK's own rates had replaced ours while the page said "applied".
+        let fresh = now_unix_s()
+        std.sys.write_text("$dir/live-mods.json", "{\"mods\":[\"731604991\"]}")?
+        std.sys.write_text("$dir/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"checked_at\":${std.text.show(fresh)},\"read\":300,\"differ\":[{\"setting\":\"egghatchspeedmultiplier\",\"property\":\"EggHatchSpeedMultiplier\",\"want\":\"40\",\"got\":\"2\"}],\"overridden\":[],\"nowhere\":[]}")?
+        let wrong: Vec<Difference> = []
+        map_differences(c, "TheIsland", mut wrong)
+        assert wrong.len() == 1u64 && wrong[0u64].what == "EggHatchSpeedMultiplier" && wrong[0u64].game == "2" && wrong[0u64].file == "40" && wrong[0u64].fix == "live"
+
+        // A file that asks for something else differs only there: the game holds the rest.
+        std.sys.write_text("$dir/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"checked_at\":${std.text.show(fresh)},\"read\":300,\"differ\":[],\"overridden\":[],\"nowhere\":[]}")?
+        let same: Vec<Difference> = []
+        map_differences(c, "TheIsland", mut same)
+        assert same.is_empty()
+        let asked = cluster_from_doc("/srv/ark", vset(doc, "settings", jobj([("Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier", jstr("120.0"))])))
+        let one: Vec<Difference> = []
+        map_differences(asked, "TheIsland", mut one)
+        assert one.len() == 1u64 && one[0u64].file == "120.0"
+
+        // The old single file is split by the first save and gone after it.
+        std.sys.write_text("/srv/ark/panel.json", doc.encode())?
+        let .Some(old) = read_cluster_file("/srv/ark")? else { assert false; return }
+        save_cluster(old)?
+        assert !std.sys.Fs.exists("/srv/ark/panel.json")?
+        assert !std.sys.Fs.read_text("/srv/ark/server.json")?.contains("Secret")
+        let .Some(again) = read_cluster_file("/srv/ark")? else { assert false; return }
+        assert cl_game_str(again, "admin_password") == "SecretAdmin" && cl_mods(again).len() == 1u64
+    }
 }

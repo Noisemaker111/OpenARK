@@ -615,7 +615,7 @@ fn ark_rel(c: &Config, p: &Path) -> Option<String> {
 /// Every path a full backup archives, relative to `ark_dir`: each map's live world through
 /// `collect_map_backup_rel_paths` (the one owner of "where a map's world lives", so a map
 /// whose world is in `Saved/SavedArks/` is backed up from there, not from a stale per-map
-/// folder), each map's and the shared `Config`, the cluster transfer folder, and panel.json.
+/// folder), each map's and the shared `Config`, the cluster transfer folder, and the cluster's own files.
 fn full_backup_rel_paths(c: &Config) -> Vec<String> {
     let mut parts = BTreeSet::new();
     for m in save_folders(c) {
@@ -628,8 +628,10 @@ fn full_backup_rel_paths(c: &Config) -> Vec<String> {
     if c.cluster_dir().is_dir() {
         parts.insert("cluster".into());
     }
-    if c.ark_dir.join("panel.json").is_file() {
-        parts.insert("panel.json".into());
+    for name in ["server.json", "private.json", "server-base.json"] {
+        if c.ark_dir.join(name).is_file() {
+            parts.insert(name.into());
+        }
     }
     parts.into_iter().collect()
 }
@@ -736,9 +738,9 @@ pub async fn restore(c: &Config, name: &str) -> Result<(), String> {
     }
     let archive = file.display().to_string();
     if new_layout {
-        // Everything unpacks back where it came from, relative to ark_dir; panel.json
-        // stays out so a restore can never clobber the running panel's own settings.
-        run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "--exclude=panel.json"], None).await?;
+        // Everything unpacks back where it came from, relative to ark_dir; the cluster's own files
+        // stay out so a restore can never clobber the running server's settings.
+        run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &c.ark_dir.display().to_string(), "--exclude=panel.json", "--exclude=server.json", "--exclude=private.json", "--exclude=server-base.json"], None).await?;
     } else {
         // Legacy full-cluster archives: worlds unpack into Saved/, cluster into ark_dir.
         run_logged(Path::new("tar"), &["-xzf", &archive, "-C", &saved.display().to_string(), "--exclude=cluster"], None).await?;
@@ -1122,7 +1124,7 @@ mod job_tests {
         write("server/ShooterGame/Saved/TheIsland/Config/LinuxServer/Game.ini", "ini");
         write("server/ShooterGame/Saved/Config/GameUserSettings.ini", "ini");
         write("cluster/data.bin", "cluster");
-        write("panel.json", "{}");
+        write("private.json", "{}");
         write("maps/TheIsland/live-mods.txt", "123");
 
         let name = backup(&c, "manual").await.unwrap();
@@ -1138,7 +1140,7 @@ mod job_tests {
         assert!(!has("server/ShooterGame/Saved/TheIsland/TheIsland.ark"), "stale per-map world backed up instead of the live one: {entries:?}");
         assert!(has("server/ShooterGame/Saved/TheIsland/Config/LinuxServer/Game.ini"), "{entries:?}");
         assert!(has("cluster/data.bin"), "{entries:?}");
-        assert!(has("panel.json"), "{entries:?}");
+        assert!(has("private.json"), "{entries:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
