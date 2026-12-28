@@ -167,6 +167,8 @@ class Calls:
                 name, symbol = target
             elif self.simple_leaf(address, length):
                 return
+            elif self.shared_slots(address-BASE, stack):
+                return
             else:
                 raise
         if name == "FDebug::AssertFailed":
@@ -211,17 +213,73 @@ class Calls:
             return None
         return self.p.virtual_target(table-BASE, offset, address-BASE)
 
+    @lru_cache(maxsize=4096)
+    def pointer_slots(self, r):
+        """Map every declaration to physical x64 slots before comparing them.
+
+        A constructor's receiver can occupy the same slot as a static
+        function's result buffer. Both are recorded by storage identity.
+        """
+        sizes = set()
+        for name, symbol in self.p.aliases(r):
+            try:
+                sig = self.p.prototype(r, name, symbol)
+                if (not all(t.endswith(("*", "&")) for t in sig.params)
+                        or sig.params[:2] == ("UFunction *", "void *")
+                        or sig.params[-2:] == ("FFrame &", "void *")):
+                    return None
+                sizes.add(int(sig.member) + int(self.frame.storage(sig)) + len(sig.params))
+            except (Unanswered, KeyError):
+                return None
+        if sizes and (len(sizes) == 1 or max(sizes) <= 4):
+            return min(sizes), max(sizes)
+
+    def shared_slots(self, r, stack):
+        bounds = self.pointer_slots(r)
+        if not bounds:
+            return False
+        common, possible = bounds
+        args = [self.frame.describe("void *", self.a.arg(i)) for i in range(common)]
+        # An extra register is harmless only if the executed path replaces
+        # it or returns without a read. Never infer that for a stack slot.
+        name = self.p.folded_name(r)
+        for i in range(common, possible):
+            self.pending[i] = f"ambiguous argument {i} of {name}"
+            args.append("~")
+        self.entered.append((stack, r, None))
+        self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+        return True
+
     def simple_leaf(self, address, length):
-        """A single move and return proves which inputs are live even when PDB aliases disagree."""
+        """Record only live inputs for a complete return block with no other effects."""
         from capstone import x86
         ops = list(self.p.md.disasm(self.a.read(address, length), address))
-        if len(ops) != 2 or ops[1].mnemonic != "ret" or ops[1].op_str or ops[0].mnemonic != "mov":
+        if (not ops or ops[-1].address + ops[-1].size != address + length
+                or ops[-1].mnemonic != "ret" or ops[-1].op_str not in ("", "0")):
+            return False
+        if len(ops) == 1 or (len(ops) == 2 and ops[0].mnemonic == "xor" and ops[0].op_str == "eax, eax"):
+            self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+            return True
+        if len(ops) != 2 or ops[0].mnemonic != "mov":
             return False
         if (ops[0].operands[0].type == x86.X86_OP_REG and ops[0].operands[1].type == x86.X86_OP_IMM
                 and ops[0].reg_name(ops[0].operands[0].reg) in ("al", "ax", "eax", "rax")):
             # No argument registers or stack slots are read. Use the entire
             # alias group, never one guessed source-level parameter list.
             self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+            return True
+        # The second register alone supplies the return. Preserve a full
+        # address by identity, or exactly the 32 bits the instruction copies.
+        if ops[0].op_str in ("rax, rdx", "eax, edx"):
+            value = self.a.arg(1)
+            if ops[0].op_str == "rax, rdx":
+                arg = self.frame.describe("void *", value)
+            else:
+                value &= 0xffffffff
+                if HEAP <= value < HEAP + HEAP_SIZE:
+                    raise Unanswered("possible heap address in folded scalar")
+                arg = str(value)
+            self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "(~," + arg + ")")
             return True
         value = self.a.arg(0)
         if ops[0].op_str == "rax, rcx":

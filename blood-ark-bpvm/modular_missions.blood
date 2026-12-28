@@ -21,7 +21,7 @@ priv fn handed_on(lower: str) -> Option<str> {
 fn has_modular_part(lower: str) -> bool {
     match lower {
         "bponmissionserversetup" | "setupmissionmodules" | "onthrottledservertick" | "bponmissiondeactivated" | "runmissionmodule" | "runsubmodulesatstart" | "runsubmodulesoncomplete" | "setouter"
-        | "onouterdestroyed" | "triggerhandlemissionmodulebegin" | "getmodulerequirementsmessage" | "generatephaserequirements" | "getperplayerworldindicators" | "spawnactorformissionmodule" => true
+        | "onouterdestroyed" | "triggerhandlemissionmodulebegin" | "getmodulerequirementstitle" | "getmodulerequirementsmessage" | "generatephaserequirements" | "getperplayerworldindicators" | "spawnactorformissionmodule" => true
         _ => handed_on(lower).is_some()
     }
 }
@@ -129,7 +129,7 @@ fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str,
         // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::SpawnActorForMissionModule_Implementation SpawnedForModuleActors
         "spawnactorformissionmodule" => {
             let class = class_arg_name(arg_at(args, 0))
-            if class.is_empty() || host.lists_nobody { return .None }
+            if class.is_empty() { return .Some(.Some(.Object(.None))) }
             let made = host.spawn_actor_with_transform(class, arg_at(args, 1).as_transform(), .None)
             let _ = host.begin_life(made)
             host.made_for(id, "SpawnedForModuleActors", made)
@@ -173,6 +173,8 @@ priv fn ArkNativeHost.piece_part(mut host: ArkNativeHost, id: ObjectId, lower: s
             for i in 0..all.len() { let _ = host.ask_mission(mission, "RunMissionModule", [.Class(.Some(all[i].clone()))]) }
             .None
         }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::GetModuleRequirementsTitle_Implementation
+        "getmodulerequirementstitle" => .Some(.Str(host.held(id, "TravelStruct").get_struct_field("RequirementsTitle").as_str_value()))
         // @derived ShooterGameServer.pdb UNewMissionModuleBase::GetModuleRequirementsMessage_Implementation TravelStruct RequirementsMessage
         "getmodulerequirementsmessage" => .Some(.Array([Value.Struct { type_name: "MissionPhaseRequirement", fields: [] }.with_struct_field("DescriptionStringTag", .Name(host.held(id, "TravelStruct").get_struct_field("RequirementsMessage").as_str_value()))]))
         _ => return .None

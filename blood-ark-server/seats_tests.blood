@@ -1,0 +1,48 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::GetNearestFreeSpot (0x00a09490), TryMultiUse (0x00a0d1e0), CanSeat (0x00a0b6c0), Control (0x00a04420)
+@tag("game-files")
+test "seats: a bench seats three, each at the nearest free place, a chair one, and a loaded turret its gunner" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Seats")
+        let placed = Vec.new<u64>()
+        for class in ["StructureBP_WoodBench_C", "StructureBP_WoodChair_C", "StructureTurretMinigun_C"] {
+            srv.load_structure_class(class)
+            let kind = srv.structures.loaded_kind(class)
+            assert kind != STRUCT_NONE && srv.turrets.seats_on(kind)
+            let _ = srv.structures.place_structure(PlaceStructureRequest {
+                kind, build_location: Vec3.new(srv.actors.px[0] + 3000.0f32 * placed.len().to_f32(), srv.actors.py[0], srv.actors.pz[0]), build_yaw: 90.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+            }, "Builder", "", srv.collision, mut srv.guid_cache)
+            assert srv.structures.structures.len() == placed.len() + 1u64
+            placed.push(placed.len())
+        }
+        let bench = srv.structures.structures[placed[0]].clone()
+        let rules = srv.turrets.rules.lookup(bench.kind)
+        assert rules is .Some(r) && r.seats == 3i32 && r.spots.len() == 6u64 && r.any_team
+        // Turned a quarter, the bench's own right end lies along the world's -x.
+        let near = Vec3.new(bench.x - 80.0f32, bench.y + 60.0f32, bench.z)
+        for want in [(1i32, -75.0f32), (0i32, 0.0f32), (2i32, 75.0f32)] {
+            let found = srv.nearest_free_seat(bench, near)
+            assert found is .Some(_)
+            if found is .Some(got) {
+                assert got.0 == want.0
+                assert std.f32.abs(got.1.x - bench.x - want.1) < 0.1f32 && std.f32.abs(got.1.y - bench.y - 55.0f32) < 0.1f32 && std.f32.abs(got.1.z - bench.z + bench.lift - 97.0f32) < 0.1f32
+                srv.turrets.seats.push(TurretSeat { peer: 90u64 + got.0.to_u64(), structure_id: bench.structure_id, from: near, ready_at: 0.0, pitch: 0.0f32, yaw: 0.0f32, number: got.0, named: false })
+            }
+        }
+        assert srv.nearest_free_seat(bench, near) is .None
+        // A client is told of every seat, taken or not.
+        let layout = stock_layout_for(bench.kind)
+        let values = layout.default_values()
+        srv.add_seat_values(mut layout, mut values, bench.kind, bench.structure_id)
+        assert values.len() == layout.properties.len() && values[values.len() - 1u64] is .Array { items } && items.len() == 3u64
+        for n in 1u64..3u64 {
+            let one = srv.structures.structures[placed[n]].clone()
+            assert srv.turrets.rules.lookup(one.kind) is .Some(r) && r.seats == 1i32
+            assert srv.nearest_free_seat(one, near) is .Some(_)
+        }
+        // Anybody may sit on a bench; only its own side at a gun.
+        assert srv.turrets.rules.lookup(srv.structures.structures[placed[2]].kind) is .Some(gun) && !gun.any_team
+    }
+}

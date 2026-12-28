@@ -2340,6 +2340,51 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FPingData.is_valid_ping_data(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FPointDamageEvent::GetBestHitInfo" => {
+            let this = FPointDamageEvent { shot_direction_x: f.f32(["this.ShotDirection.X"]), shot_direction_y: f.f32(["this.ShotDirection.Y"]), shot_direction_z: f.f32(["this.ShotDirection.Z"]), hit_info_b_blocking_hit: f.bool(["this.HitInfo.bBlockingHit"]), hit_info_b_start_penetrating: f.bool(["this.HitInfo.bStartPenetrating"]), hit_info_b_volatile_collision: f.bool(["this.HitInfo.bVolatileCollision"]), hit_info_time: f.f32(["this.HitInfo.Time"]), hit_info_location_x: f.f32(["this.HitInfo.Location.X"]), hit_info_location_y: f.f32(["this.HitInfo.Location.Y"]), hit_info_location_z: f.f32(["this.HitInfo.Location.Z"]), hit_info_normal_x: f.f32(["this.HitInfo.Normal.X"]), hit_info_normal_y: f.f32(["this.HitInfo.Normal.Y"]), hit_info_normal_z: f.f32(["this.HitInfo.Normal.Z"]), hit_info_impact_point_x: f.f32(["this.HitInfo.ImpactPoint.X"]), hit_info_impact_point_y: f.f32(["this.HitInfo.ImpactPoint.Y"]), hit_info_impact_point_z: f.f32(["this.HitInfo.ImpactPoint.Z"]), hit_info_impact_normal_x: f.f32(["this.HitInfo.ImpactNormal.X"]), hit_info_impact_normal_y: f.f32(["this.HitInfo.ImpactNormal.Y"]), hit_info_impact_normal_z: f.f32(["this.HitInfo.ImpactNormal.Z"]), hit_info_trace_start_x: f.f32(["this.HitInfo.TraceStart.X"]), hit_info_trace_start_y: f.f32(["this.HitInfo.TraceStart.Y"]), hit_info_trace_start_z: f.f32(["this.HitInfo.TraceStart.Z"]), hit_info_trace_end_x: f.f32(["this.HitInfo.TraceEnd.X"]), hit_info_trace_end_y: f.f32(["this.HitInfo.TraceEnd.Y"]), hit_info_trace_end_z: f.f32(["this.HitInfo.TraceEnd.Z"]), hit_info_penetration_depth: f.f32(["this.HitInfo.PenetrationDepth"]), hit_info_item: f.number(["this.HitInfo.Item"]).to_i32(), hit_info_phys_material_object_index: f.number(["this.HitInfo.PhysMaterial.ObjectIndex"]).to_i32(), hit_info_phys_material_object_serial_number: f.number(["this.HitInfo.PhysMaterial.ObjectSerialNumber"]).to_i32(), hit_info_actor_object_index: f.number(["this.HitInfo.Actor.ObjectIndex"]).to_i32(), hit_info_actor_object_serial_number: f.number(["this.HitInfo.Actor.ObjectSerialNumber"]).to_i32(), hit_info_component_object_index: f.number(["this.HitInfo.Component.ObjectIndex"]).to_i32(), hit_info_component_object_serial_number: f.number(["this.HitInfo.Component.ObjectSerialNumber"]).to_i32(), hit_info_body_instance: f.thing(["this.HitInfo.BodyInstance"]), hit_info_bone_name: f.name(["this.HitInfo.BoneName"]), hit_info_face_index: f.number(["this.HitInfo.FaceIndex"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FHitResult { b_blocking_hit: f.bool(["arg2.bBlockingHit"]), b_start_penetrating: f.bool(["arg2.bStartPenetrating"]), b_volatile_collision: f.bool(["arg2.bVolatileCollision"]), time: f.f32(["arg2.Time"]), location_x: f.f32(["arg2.Location.X"]), location_y: f.f32(["arg2.Location.Y"]), location_z: f.f32(["arg2.Location.Z"]), normal_x: f.f32(["arg2.Normal.X"]), normal_y: f.f32(["arg2.Normal.Y"]), normal_z: f.f32(["arg2.Normal.Z"]), impact_point_x: f.f32(["arg2.ImpactPoint.X"]), impact_point_y: f.f32(["arg2.ImpactPoint.Y"]), impact_point_z: f.f32(["arg2.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg2.ImpactNormal.X"]), impact_normal_y: f.f32(["arg2.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg2.ImpactNormal.Z"]), trace_start_x: f.f32(["arg2.TraceStart.X"]), trace_start_y: f.f32(["arg2.TraceStart.Y"]), trace_start_z: f.f32(["arg2.TraceStart.Z"]), trace_end_x: f.f32(["arg2.TraceEnd.X"]), trace_end_y: f.f32(["arg2.TraceEnd.Y"]), trace_end_z: f.f32(["arg2.TraceEnd.Z"]), penetration_depth: f.f32(["arg2.PenetrationDepth"]), item: f.number(["arg2.Item"]).to_i32(), phys_material_object_index: f.number(["arg2.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg2.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg2.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg2.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg2.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg2.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg2.BodyInstance"]), bone_name: f.name(["arg2.BoneName"]), face_index: f.number(["arg2.FaceIndex"]).to_i32() }
+            let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
+            FPointDamageEvent.get_best_hit_info(this, arg0, arg1, mut arg2, mut arg3, mut f.heard)
+            f.put(["arg2.bBlockingHit"], if arg2.b_blocking_hit { "T" } else { "F" })
+            f.put(["arg2.bStartPenetrating"], if arg2.b_start_penetrating { "T" } else { "F" })
+            f.put(["arg2.bVolatileCollision"], if arg2.b_volatile_collision { "T" } else { "F" })
+            f.put(["arg2.Time"], f.heard.f32(arg2.time))
+            f.put(["arg2.Location.X"], f.heard.f32(arg2.location_x))
+            f.put(["arg2.Location.Y"], f.heard.f32(arg2.location_y))
+            f.put(["arg2.Location.Z"], f.heard.f32(arg2.location_z))
+            f.put(["arg2.Normal.X"], f.heard.f32(arg2.normal_x))
+            f.put(["arg2.Normal.Y"], f.heard.f32(arg2.normal_y))
+            f.put(["arg2.Normal.Z"], f.heard.f32(arg2.normal_z))
+            f.put(["arg2.ImpactPoint.X"], f.heard.f32(arg2.impact_point_x))
+            f.put(["arg2.ImpactPoint.Y"], f.heard.f32(arg2.impact_point_y))
+            f.put(["arg2.ImpactPoint.Z"], f.heard.f32(arg2.impact_point_z))
+            f.put(["arg2.ImpactNormal.X"], f.heard.f32(arg2.impact_normal_x))
+            f.put(["arg2.ImpactNormal.Y"], f.heard.f32(arg2.impact_normal_y))
+            f.put(["arg2.ImpactNormal.Z"], f.heard.f32(arg2.impact_normal_z))
+            f.put(["arg2.TraceStart.X"], f.heard.f32(arg2.trace_start_x))
+            f.put(["arg2.TraceStart.Y"], f.heard.f32(arg2.trace_start_y))
+            f.put(["arg2.TraceStart.Z"], f.heard.f32(arg2.trace_start_z))
+            f.put(["arg2.TraceEnd.X"], f.heard.f32(arg2.trace_end_x))
+            f.put(["arg2.TraceEnd.Y"], f.heard.f32(arg2.trace_end_y))
+            f.put(["arg2.TraceEnd.Z"], f.heard.f32(arg2.trace_end_z))
+            f.put(["arg2.PenetrationDepth"], f.heard.f32(arg2.penetration_depth))
+            f.put(["arg2.Item"], "${arg2.item}")
+            f.put(["arg2.PhysMaterial.ObjectIndex"], "${arg2.phys_material_object_index}")
+            f.put(["arg2.PhysMaterial.ObjectSerialNumber"], "${arg2.phys_material_object_serial_number}")
+            f.put(["arg2.Actor.ObjectIndex"], "${arg2.actor_object_index}")
+            f.put(["arg2.Actor.ObjectSerialNumber"], "${arg2.actor_object_serial_number}")
+            f.put(["arg2.Component.ObjectIndex"], "${arg2.component_object_index}")
+            f.put(["arg2.Component.ObjectSerialNumber"], "${arg2.component_object_serial_number}")
+            f.put(["arg2.BodyInstance"], f.heard.thing(arg2.body_instance))
+            f.put(["arg2.BoneName"], f.heard.name(arg2.bone_name))
+            f.put(["arg2.FaceIndex"], "${arg2.face_index}")
+            f.put(["arg3.X"], f.heard.f32(arg3.x))
+            f.put(["arg3.Y"], f.heard.f32(arg3.y))
+            f.put(["arg3.Z"], f.heard.f32(arg3.z))
+            f.give("-")
+        }
         "FPointDamageEvent::IsOfType" => {
             let this = FPointDamageEvent {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2643,6 +2688,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTickFunction.is_tick_function_registered(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FTimerManager::FindTimer#2" => {
             let row1: Vec<FTimerData> = []
             for i in 0..f.count("this.PausedTimerList") {
@@ -2666,13 +2718,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["arg1*"], "${arg1_at}")
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "FTimerManager::FindTimerInList#2" => {
             let this = FTimerManager {  }
             let row1: Vec<FTimerData> = []
@@ -3126,6 +3171,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.Size.Y"], f.heard.f32(this.size_y))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UActorComponent::ComponentHasTag" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ComponentTags") {
@@ -3136,13 +3188,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UActorComponent.component_has_tag(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UActorComponent::ExecuteUnregisterEvents" => {
             let this = UActorComponent { b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]) }
             UActorComponent.execute_unregister_events(mut this, mut f.heard)
@@ -3686,6 +3731,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.get_num_ark_tribute_items(this, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalLocalProfile::HasReachedTributeDinosLimit" => {
             let row1: Vec<FARKTributeDino> = []
             for i in 0..f.count("this.MyArkData.ArkTamedDinosData") {
@@ -3696,13 +3748,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.has_reached_tribute_dinos_limit(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalLocalProfile::HasReachedTributeItemsLimit" => {
             let row1: Vec<FArkTributeInventoryItem> = []
             for i in 0..f.count("this.MyArkData.ArkItems") {
@@ -3947,6 +3992,12 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.UseTextColor.AlignmentDummy"], "${(arg0_at.use_text_color_b.to_u32() | (arg0_at.use_text_color_g.to_u32() << 8u32) | (arg0_at.use_text_color_r.to_u32() << 16u32) | (arg0_at.use_text_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
+        "UShooterCharacterMovement::GetDefaultMaxSpeed" => {
+            let this = UShooterCharacterMovement { pawn_owner: f.thing(["this.PawnOwner"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), max_walk_speed: f.f32(["this.MaxWalkSpeed"]), max_walk_speed_crouched: f.f32(["this.MaxWalkSpeedCrouched"]), max_walk_speed_prone: f.f32(["this.MaxWalkSpeedProne"]), max_custom_movement_speed: f.f32(["this.MaxCustomMovementSpeed"]), max_swim_speed: f.f32(["this.MaxSwimSpeed"]), max_fly_speed: f.f32(["this.MaxFlySpeed"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]), b_is_prone: f.bool(["this.CharacterOwner.bIsProne"]) }
+            let given = UShooterCharacterMovement.get_default_max_speed(this, this_character_owner, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UShooterGameInstance::GetInitialState" => {
             let this = UShooterGameInstance {  }
             let given = UShooterGameInstance.get_initial_state(this)
@@ -3956,6 +4007,46 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let this = UShooterGameInstance { b_is_online: f.bool(["this.bIsOnline"]) }
             let given = UShooterGameInstance.get_is_online(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameViewportClient::IsAnyUIConsumingInput" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                row1.push(f.thing(["this.ViewPortWidgets.$i"]))
+            }
+            let this = UShooterGameViewportClient { view_port_widgets: row1, view_port_widgets_count: f.number(["this.ViewPortWidgets#num"]).to_i32() }
+            let arg0 = TSubclassOf_UPrimalUI { class: f.thing(["arg0.Class"]) }
+            let arg1 = f.thing(["arg1"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let this_view_port_widgets_each_at: Vec<UPrimalUI> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                this_view_port_widgets_each_at.push(UPrimalUI { class: f.thing(["this.ViewPortWidgets.$i*.Class"]), player_context_local_player_object_index: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.ViewPortWidgets.$i*.bCaptureMouseInput"]) })
+            }
+            let given = UShooterGameViewportClient.is_any_ui_consuming_input(this, arg0, arg1, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, this_view_port_widgets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UShooterGameViewportClient::IsTakingPNTScreenshot" => {
             let this = UShooterGameViewportClient { requested_pnt_screenshot_count: f.number(["this.RequestedPNTScreenshot#num"]).to_i32() }
@@ -4057,6 +4148,11 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let this = UTexture2D {  }
             let given = UTexture2D.get_material_type(this)
             f.give("${given}")
+        }
+        "UTexture::CleanupCachedRunningPlatformData" => {
+            let this = UTexture {  }
+            UTexture.cleanup_cached_running_platform_data(this, mut f.heard)
+            f.give("-")
         }
         "UVictoryCore::CountCharactersResolvingGroundLocationInSphere" => {
             let arg0 = f.thing(["arg0"])
@@ -4173,6 +4269,18 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
         "UWorld::GetAuthGameMode" => {
             let this = UWorld { authority_game_mode: f.thing(["this.AuthorityGameMode"]) }
             let given = UWorld.get_auth_game_mode(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetAuthGameMode<AGameMode>" => {
+            let this = UWorld { authority_game_mode: f.thing(["this.AuthorityGameMode"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_authority_game_mode = AGameMode { class: f.thing(["this.AuthorityGameMode.Class"]) }
+            let given = UWorld.get_auth_game_mode_a_game_mode(this, every_u_class, this_authority_game_mode, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UWorld::GetDeltaSeconds" => {

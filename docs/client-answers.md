@@ -36,6 +36,8 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
+A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
+addresses is still read as a choice. A function with no returning path is left out.
 
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
@@ -137,14 +139,20 @@ Private PDB signatures can also identify a single matching method when the publi
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
-References to different types can share a slot because the trace records that storage identity.
-By-value types, pointer types and the return convention must still agree. A leaf that only copies
+For signatures with only addresses in their x64 input slots, the trace compares storage identities.
+A hidden result pointer can occupy the same slot as a constructor's receiver. Every alias must
+have a known signature. Calls with event parameters or frame results still require their exact types.
+When only some aliases have a trailing argument, the executed path must overwrite its register or
+return without reading it. An uncertain stack argument always stops the question.
+A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
-A shared body that only loads an immediate into the return register and returns has no live inputs.
+A shared body that only returns, clears the result or loads an immediate has no live inputs.
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
-counts of its aliases. A callback parameter retains its return and argument types from CodeView.
+counts of its aliases. A leaf copying only the second register into the result records a skipped
+first slot followed by the pointer identity or the 32 bits read. A callback parameter retains its
+return and argument types from CodeView.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
@@ -193,6 +201,24 @@ image twice, filling startup allocations first with zero and then with 0xa5. It 
 only if both complete files agree, including calls, writes, branch coverage and failure reasons.
 The rate printed for each pass excludes the other pass. No application window or renderer is created.
 
+Use `--null-rhi` to ask drawing commands with ARK's built-in headless graphics module.
+
+```
+bash tools/native-answers.sh client /var/tmp/graphics.tsv --null-rhi --family drawing
+```
+
+The client initializes the two immediate command lists. Its own module factory creates NullDrv.
+During InitNullRHI the loader supplies that module by name, with an empty list of render resources.
+The module lookup is restored before asking any question. The driver supplies the device context
+shown as `@graphics;`. An answer checks the command, its changed fields and the calls it makes.
+It makes no claim about pixels or what a physical graphics card would do.
+
+For a command passed by base pointer, the template argument and the PDB base offsets must agree
+on the concrete payload. Numeric fields include indices as well as floating-point values.
+A secondary virtual table identifies its base interface by the decorated table symbol. If the
+linker kept a different overload at the same address, the trace can use the interface declaration
+when the live table, destination, method name and unique slot agree.
+
 The client and server also share a standalone world with one persistent level and the server asker's clock.
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
@@ -205,7 +231,7 @@ standalone case with no streaming levels, network driver, active save load or pa
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
-the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+the fields on each object separately. The world alone supplies no renderer, graphics card or operating-system replies.
 
 The offline world has only the game thread. There is no separate rendering or RHI thread.
 ARK's own thread tests decide how a caller proceeds. When every attempted input stops at the same

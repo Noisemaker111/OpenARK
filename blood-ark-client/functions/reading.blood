@@ -8849,6 +8849,113 @@ pub fn FStaticMeshFullVertex.serialize(mut this: FStaticMeshFullVertex, arg0: FA
     }
 }
 
+/// @derived ShooterGame.exe FStreamingManagerCollection::IsTextureStreamingEnabled
+pub fn FStreamingManagerCollection.is_texture_streaming_enabled(this: FStreamingManagerCollection) -> bool {
+    (this.texture_streaming_manager != 0u64)
+}
+
+/// @derived ShooterGame.exe FStreamingManagerCollection::NotifyPrimitiveAttached
+/// Holds where a `IStreamingManager` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FStreamingManagerCollection.notify_primitive_attached(this: FStreamingManagerCollection, arg0: u64, arg1: u32, every_u_class: Map<u64, UClass>, arg0_at: UPrimitiveComponent, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let round1: u64 = 0
+    let x2: u32 = 0
+    if arg0_at.class != 0u64 {
+        x1 = arg0_at.class
+        loop {
+            let v1 = x1 == ark_place(5, 24)
+            let v2 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+            way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 24)) && (v2 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v2
+        }
+        if way1 == 1u8 {
+            if 0i32 < this.streaming_managers_count {
+                round1 = 0u64
+                x2 = 0u32
+                loop {
+                    let v3 = x2.wrapping_add(1u32)
+                    heard.call(">IStreamingManager::NotifyPrimitiveAttached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)},${"${arg1}"})")
+                    if !(x2.to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x2 = v3
+                    round1 = next_round1
+                    x2 = next_x2
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe FStreamingManagerCollection::NotifyPrimitiveDetached
+/// Holds where a `IStreamingManager` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FStreamingManagerCollection.notify_primitive_detached(this: FStreamingManagerCollection, arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: UPrimitiveComponent, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let round1: u64 = 0
+    let x2: u32 = 0
+    if arg0_at.class != 0u64 {
+        x1 = arg0_at.class
+        loop {
+            let v1 = x1 == ark_place(5, 24)
+            let v2 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+            way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 24)) && (v2 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v2
+        }
+        if way1 == 1u8 {
+            if 0i32 < this.streaming_managers_count {
+                round1 = 0u64
+                x2 = 0u32
+                loop {
+                    let v3 = x2.wrapping_add(1u32)
+                    heard.call(">IStreamingManager::NotifyPrimitiveDetached(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    if !(x2.to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x2 = v3
+                    round1 = next_round1
+                    x2 = next_x2
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe FStreamingManagerCollection::NotifyPrimitiveUpdated
+/// Holds where a `IStreamingManager` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FStreamingManagerCollection.notify_primitive_updated(this: FStreamingManagerCollection, arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: UPrimitiveComponent, mut heard: Heard) {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let round1: u64 = 0
+    let x2: u32 = 0
+    if arg0_at.class != 0u64 {
+        x1 = arg0_at.class
+        loop {
+            let v1 = x1 == ark_place(5, 24)
+            let v2 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+            way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 24)) && (v2 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v2
+        }
+        if way1 == 1u8 {
+            if 0i32 < this.streaming_managers_count {
+                round1 = 0u64
+                x2 = 0u32
+                loop {
+                    let v3 = x2.wrapping_add(1u32)
+                    heard.call(">IStreamingManager::NotifyPrimitiveUpdated(${heard.thing((this.streaming_managers.get_cloned(round1) ?? 0u64))},${heard.thing(arg0)})")
+                    if !(x2.to_i32().wrapping_add(1i32) < this.streaming_managers_count) { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x2 = v3
+                    round1 = next_round1
+                    x2 = next_x2
+                }
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FStreamingTexture::CalcPriority
 pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
     let v1 = if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0u32 } else { 0x44800000u32 }
@@ -8869,9 +8976,9 @@ pub fn FStreamingTexture.is_streaming_lightmap(arg0: u64, every_u_class: Map<u64
         if arg0_at.class != 0u64 {
             x1 = arg0_at.class
             loop {
-                let v3 = x1 == ark_place(5, 22)
+                let v3 = x1 == ark_place(5, 25)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 22)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 25)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -8881,9 +8988,9 @@ pub fn FStreamingTexture.is_streaming_lightmap(arg0: u64, every_u_class: Map<u64
         if arg0_at.class != 0u64 {
             x2 = arg0_at.class
             loop {
-                let v5 = x2 == ark_place(5, 23)
+                let v5 = x2 == ark_place(5, 26)
                 let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 23)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 26)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v6
             }
@@ -9996,9 +10103,9 @@ pub fn ULevelStreamingBounds.should_be_loaded(mut this: ULevelStreamingBounds, a
         if this_outer.class != 0u64 {
             x1 = this_outer.class
             loop {
-                let v22 = x1 == ark_place(5, 19)
+                let v22 = x1 == ark_place(5, 20)
                 let v23 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v22 { 1u8 } else if (x1 != ark_place(5, 19)) && (v23 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v22 { 1u8 } else if (x1 != ark_place(5, 20)) && (v23 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v23
             }
@@ -10052,9 +10159,9 @@ pub fn ULevelStreamingBounds.should_be_visible(mut this: ULevelStreamingBounds, 
         if this_outer.class != 0u64 {
             x1 = this_outer.class
             loop {
-                let v24 = x1 == ark_place(5, 19)
+                let v24 = x1 == ark_place(5, 20)
                 let v25 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v24 { 1u8 } else if (x1 != ark_place(5, 19)) && (v25 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v24 { 1u8 } else if (x1 != ark_place(5, 20)) && (v25 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v25
             }

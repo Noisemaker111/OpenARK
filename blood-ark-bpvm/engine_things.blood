@@ -14,7 +14,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "verifypincode" | "flattendirectionvectorinlocalspace" | "getinterpolatedrotation"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_path_answer(lower) || has_list_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_seldom_answer(lower) || has_path_answer(lower) || has_list_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -95,12 +95,17 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
     let may: Vec<Value> = [.Int(attack)]
     let can = match call_ark_ext_thunk(mut host, .Some(who), "canattack", mut may) { .Some(.Some(v)) => v.as_bool(), _ => false }
     if !can { return false }
-    if host.raise_if(who, "bUseBPShouldCancelDoAttack", "BPShouldCancelDoAttack", [.Int(attack)]) is .Some(v) { if v.as_bool() { return false } }
+    if host.raise_if(who, "bUseBPShouldCancelDoAttack", "BPShouldCancelDoAttack", [.Int(attack)]) is .Some(v) { if v.as_bool() { return true } }
     if sets { host.keep(who, "CurrentAttackIndex", .Byte(attack.to_u8())) }
     if carries && info.get_struct_field("bDropCarriedCharacter").as_bool() { let _ = host.try_native(who, "ClearCarriedCharacter", [.Bool(false), .Bool(false)]) }
     let now = host.world_time_seconds()
     host.keep(who, "LastAttackedTime", .Double(now))
     host.keep(who, "LastAttackTime", .Double(now))
+    let at = host.held(who, "CurrentAttackIndex").as_i32()
+    if at >= 0i32 && at.to_u64() < list.len() && host.held(who, "AttackInfos") is .Array(now_all) {
+        let all = now_all.clone()
+        if at.to_u64() < all.len() { all[at.to_u64()] = all[at.to_u64()].with_struct_field("AttackStatusStarted", .Bool(true)); host.keep(who, "AttackInfos", .Array(move all)) }
+    }
     let _ = host.raise_if(who, "bUseBPDoAttack", "BPDoAttack", [.Int(attack)])
     true
 }
@@ -204,6 +209,7 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
         }
         _ => {
             if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
+            if has_seldom_answer(lower) { return host.seldom_answer(target ?? ObjectId { id: 0u64 }, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
             if has_path_answer(lower) {
@@ -312,7 +318,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
             if at < 0i32 || at.to_u64() >= list.len() { return .Some(.None) }
             host.keep(id, "CurrentAttackIndex", .Byte(at.to_u8()))
             host.keep(id, "LastAttackIndex", .Byte(at.to_u8()))
-            list[at.to_u64()] = list[at.to_u64()].with_struct_field("LastAttackTime", .Double(host.world_time_seconds())).with_struct_field("AttackStatusStarted", .Bool(true))
+            list[at.to_u64()] = list[at.to_u64()].with_struct_field("LastAttackTime", .Double(host.world_time_seconds())).with_struct_field("AttackStatusStarted", .Bool(false))
             host.keep(id, "AttackInfos", .Array(move list))
             .None
         }
@@ -422,7 +428,9 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
         "getblackboard" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
         "getobjectname" | "getdisplayname" => {
-            let .Some(of) = first.as_object() else { return .None }
+            // Two libraries have one: ARK's own gives a name, the engine's a text.
+            let as_name = lower == "getobjectname" && host.is_a(id, "VictoryCore")
+            let .Some(of) = first.as_object() else { return if as_name { .Some(.Some(.Name("None"))) } else { .None } }
             .Some(.Str(host.engine_name(of)))
         }
         "doattack" => .Some(.Bool(host.begin_attack(id, first.as_i32(), arg_at(args, 1).as_bool())))
