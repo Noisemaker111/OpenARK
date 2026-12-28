@@ -25,7 +25,16 @@ def fields(fn, settings, expanded):
         if leaf.kind not in ("bool", "i32", "f32") or len(leaf.paths) != 1:
             return
         name = leaf.paths[0].removeprefix(".")
-        if not re.fullmatch(r"\w+", name) or ("this", leaf) not in fn.m.reads:
+        if ("this", leaf) not in fn.m.reads:
+            return
+        if expanded and leaf.kind == "i32" and re.fullmatch(r"\w+#num", name):
+            # Only TArray::Num. A method reading the allocation or elements needs
+            # its own storage and will not pass the same checks on those leaves.
+            field = name.removesuffix("#num")
+            offset, size, _, _, decl = fn.made.reader.a.layouts.field(fn.m.kind, field)
+            if not decl.startswith("TArray<") or size != 16 or leaf.at != (offset + 8)*8:
+                return
+        elif not re.fullmatch(r"\w+", name):
             return
         if not expanded and name not in names:
             return
@@ -128,6 +137,9 @@ def generate():
             raise ValueError("changed inputs of " + name)
         args = []
         for leaf, key in used:
+            if key.endswith("#num"):
+                args.append(f'{made.field(fn.m.kind, leaf)}: s.count_items("{key.removesuffix("#num")}")')
+                continue
             members.setdefault(fn.m.kind, {})[key] = leaf
             read = {"bool": "on", "f32": "number", "i32": "whole"}[leaf.kind]
             args.append(f'{made.field(fn.m.kind, leaf)}: s.{read}("{key}")')

@@ -22,12 +22,19 @@ pub struct ADayCycleManager {
 
 /// @derived ShooterGameServer.pdb AMissionType
 pub struct AMissionType {
+    pub phases_count: i32 = 0
+    pub mission_phase_index: i32 = 0
     pub b_absolute_force_prevent_leaving_mission: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff
 pub struct APrimalBuff {
     pub b_hide_buff_from_hud: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff_Grappled
+pub struct APrimalBuff_Grappled {
+    pub reserved_tether_tags_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter
@@ -144,6 +151,7 @@ pub struct UMovementComponent {
 pub struct UPrimalAbility {
     pub cooldown_duration: f32 = 0.0
     pub b_consumes_fuel: bool = false
+    pub primary_fuels_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent
@@ -153,8 +161,14 @@ pub struct UPrimalHarvestingComponent {
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent
 pub struct UPrimalInventoryComponent {
+    pub inventory_items_count: i32 = 0
     pub b_can_equip_items: bool = false
+    pub b_add_max_inventory_items_to_default_items: bool = false
     pub b_allow_adding_to_ark_tribute: bool = false
+    pub b_ignore_max_inventory_items: bool = false
+    pub max_inventory_items: i32 = 0
+    pub default_inventory_items_count: i32 = 0
+    pub display_default_item_inventory_count: i32 = 0
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem
@@ -204,9 +218,19 @@ pub fn AMissionType.bp_allow_player_to_leave_mission_implementation(this: AMissi
     !this.b_absolute_force_prevent_leaving_mission
 }
 
+/// @derived ShooterGameServer.exe AMissionType::GetCurrentMissionPhaseIndex
+pub fn AMissionType.get_current_mission_phase_index(this: AMissionType) -> i32 {
+    (if ((this.mission_phase_index < 0i32) || !(this.mission_phase_index < this.phases_count)) { (-1i32) } else { this.mission_phase_index })
+}
+
 /// @derived ShooterGameServer.exe APrimalBuff::HideBuffFromHUD_Implementation
 pub fn APrimalBuff.hide_buff_from_hud_implementation(this: APrimalBuff) -> bool {
     this.b_hide_buff_from_hud
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff_Grappled::GetNumReservedTethers
+pub fn APrimalBuff_Grappled.get_num_reserved_tethers(this: APrimalBuff_Grappled) -> i32 {
+    this.reserved_tether_tags_count
 }
 
 /// @derived ShooterGameServer.exe APrimalCharacter::GetBaseDragWeight
@@ -414,6 +438,11 @@ pub fn UPrimalAbility.get_cooldown_duration(this: UPrimalAbility) -> f32 {
     this.cooldown_duration
 }
 
+/// @derived ShooterGameServer.exe UPrimalAbility::IsTickable
+pub fn UPrimalAbility.is_tickable(this: UPrimalAbility) -> bool {
+    (this.primary_fuels_count.to_u32().to_u8() != 0u8)
+}
+
 /// @derived ShooterGameServer.exe UPrimalHarvestingComponent::ShouldAddToActorComponents
 pub fn UPrimalHarvestingComponent.should_add_to_actor_components(this: UPrimalHarvestingComponent) -> bool {
     this.b_is_default_harvesting_component
@@ -427,6 +456,16 @@ pub fn UPrimalInventoryComponent.allow_adding_to_ark_tribute(this: UPrimalInvent
 /// @derived ShooterGameServer.exe UPrimalInventoryComponent::CanEquipItems
 pub fn UPrimalInventoryComponent.can_equip_items(this: UPrimalInventoryComponent) -> bool {
     this.b_can_equip_items
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::GetCurrentNumInventoryItems
+pub fn UPrimalInventoryComponent.get_current_num_inventory_items(this: UPrimalInventoryComponent) -> i32 {
+    this.inventory_items_count.wrapping_sub(this.default_inventory_items_count)
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::GetMaxInventoryItems
+pub fn UPrimalInventoryComponent.get_max_inventory_items(this: UPrimalInventoryComponent, arg0: bool) -> i32 {
+    (if (this.max_inventory_items < 0i32) { 0i32 } else { (if this.b_ignore_max_inventory_items { 0i32 } else { this.max_inventory_items.wrapping_add((if this.b_add_max_inventory_items_to_default_items { (if arg0 { this.display_default_item_inventory_count } else { this.default_inventory_items_count }) } else { this.default_inventory_items_count })) }) })
 }
 
 /// @derived ShooterGameServer.exe UPrimalItem::AllowInventoryItem
@@ -715,9 +754,19 @@ fn ClassSettings.bp_allow_player_to_leave_mission_implementation(s: ClassSetting
     own.bp_allow_player_to_leave_mission_implementation(arg0)
 }
 
+fn ClassSettings.get_current_mission_phase_index(s: ClassSettings) -> i32 {
+    let own = AMissionType { phases_count: s.count_items("Phases"), mission_phase_index: s.whole("MissionPhaseIndex") }
+    own.get_current_mission_phase_index()
+}
+
 fn ClassSettings.hide_buff_from_hud_implementation(s: ClassSettings) -> bool {
     let own = APrimalBuff { b_hide_buff_from_hud: s.on("bHideBuffFromHUD") }
     own.hide_buff_from_hud_implementation()
+}
+
+fn ClassSettings.get_num_reserved_tethers(s: ClassSettings) -> i32 {
+    let own = APrimalBuff_Grappled { reserved_tether_tags_count: s.count_items("ReservedTetherTags") }
+    own.get_num_reserved_tethers()
 }
 
 fn ClassSettings.primal_character_get_base_drag_weight(s: ClassSettings) -> f32 {
@@ -925,6 +974,11 @@ fn ClassSettings.get_cooldown_duration(s: ClassSettings) -> f32 {
     own.get_cooldown_duration()
 }
 
+fn ClassSettings.is_tickable(s: ClassSettings) -> bool {
+    let own = UPrimalAbility { primary_fuels_count: s.count_items("PrimaryFuels") }
+    own.is_tickable()
+}
+
 fn ClassSettings.should_add_to_actor_components(s: ClassSettings) -> bool {
     let own = UPrimalHarvestingComponent { b_is_default_harvesting_component: s.on("bIsDefaultHarvestingComponent") }
     own.should_add_to_actor_components()
@@ -938,6 +992,16 @@ fn ClassSettings.allow_adding_to_ark_tribute(s: ClassSettings) -> bool {
 fn ClassSettings.can_equip_items(s: ClassSettings) -> bool {
     let own = UPrimalInventoryComponent { b_can_equip_items: s.on("bCanEquipItems") }
     own.can_equip_items()
+}
+
+fn ClassSettings.get_current_num_inventory_items(s: ClassSettings) -> i32 {
+    let own = UPrimalInventoryComponent { inventory_items_count: s.count_items("InventoryItems"), default_inventory_items_count: s.count_items("DefaultInventoryItems") }
+    own.get_current_num_inventory_items()
+}
+
+fn ClassSettings.get_max_inventory_items(s: ClassSettings, arg0: bool) -> i32 {
+    let own = UPrimalInventoryComponent { b_add_max_inventory_items_to_default_items: s.on("bAddMaxInventoryItemsToDefaultItems"), b_ignore_max_inventory_items: s.on("bIgnoreMaxInventoryItems"), max_inventory_items: s.whole("MaxInventoryItems"), default_inventory_items_count: s.count_items("DefaultInventoryItems"), display_default_item_inventory_count: s.whole("DisplayDefaultItemInventoryCount") }
+    own.get_max_inventory_items(arg0)
 }
 
 fn ClassSettings.allow_inventory_item(s: ClassSettings, arg0: u64) -> bool {
@@ -985,7 +1049,9 @@ pub fn ClassSettings.query_with(s: ClassSettings, function: str, args: Vec<RepPr
         "ACharacter::GetJumpMaxHoldTime" => if s.is_a("Character") && args.len() == 0u64 { .Some(.Number { v: s.get_jump_max_hold_time() }) } else { .None }
         "ADayCycleManager::IsDaytime" => if s.is_a("DayCycleManager") && args.len() == 0u64 { .Some(.Flag { v: s.is_daytime() }) } else { .None }
         "AMissionType::BPAllowPlayerToLeaveMission_Implementation" => if s.is_a("MissionType") && args.len() == 1u64 && args[0] is .UInt64 { v: arg0 } { .Some(.Flag { v: s.bp_allow_player_to_leave_mission_implementation(arg0) }) } else { .None }
+        "AMissionType::GetCurrentMissionPhaseIndex" => if s.is_a("MissionType") && args.len() == 0u64 { .Some(.Whole { v: s.get_current_mission_phase_index() }) } else { .None }
         "APrimalBuff::HideBuffFromHUD_Implementation" => if s.is_a("PrimalBuff") && args.len() == 0u64 { .Some(.Flag { v: s.hide_buff_from_hud_implementation() }) } else { .None }
+        "APrimalBuff_Grappled::GetNumReservedTethers" => if s.is_a("PrimalBuff_Grappled") && args.len() == 0u64 { .Some(.Whole { v: s.get_num_reserved_tethers() }) } else { .None }
         "APrimalCharacter::GetBaseDragWeight" => if s.is_a("PrimalCharacter") && args.len() == 0u64 { .Some(.Number { v: s.primal_character_get_base_drag_weight() }) } else { .None }
         "APrimalCharacter::GetCorpseDecayRate" => if s.is_a("PrimalCharacter") && args.len() == 0u64 { .Some(.Number { v: s.get_corpse_decay_rate() }) } else { .None }
         "APrimalCharacter::GetCorpseLifespan" => if s.is_a("PrimalCharacter") && args.len() == 0u64 { .Some(.Number { v: s.get_corpse_lifespan() }) } else { .None }
@@ -1027,9 +1093,12 @@ pub fn ClassSettings.query_with(s: ClassSettings, function: str, args: Vec<RepPr
         "UMovementComponent::ShouldForceDedicatedTickEveryFrame" => if s.is_a("MovementComponent") && args.len() == 0u64 { .Some(.Flag { v: s.should_force_dedicated_tick_every_frame() }) } else { .None }
         "UPrimalAbility::DoesConsumesFuel" => if s.is_a("PrimalAbility") && args.len() == 0u64 { .Some(.Flag { v: s.does_consumes_fuel() }) } else { .None }
         "UPrimalAbility::GetCooldownDuration" => if s.is_a("PrimalAbility") && args.len() == 0u64 { .Some(.Number { v: s.get_cooldown_duration() }) } else { .None }
+        "UPrimalAbility::IsTickable" => if s.is_a("PrimalAbility") && args.len() == 0u64 { .Some(.Flag { v: s.is_tickable() }) } else { .None }
         "UPrimalHarvestingComponent::ShouldAddToActorComponents" => if s.is_a("PrimalHarvestingComponent") && args.len() == 0u64 { .Some(.Flag { v: s.should_add_to_actor_components() }) } else { .None }
         "UPrimalInventoryComponent::AllowAddingToArkTribute" => if s.is_a("PrimalInventoryComponent") && args.len() == 0u64 { .Some(.Flag { v: s.allow_adding_to_ark_tribute() }) } else { .None }
         "UPrimalInventoryComponent::CanEquipItems" => if s.is_a("PrimalInventoryComponent") && args.len() == 0u64 { .Some(.Flag { v: s.can_equip_items() }) } else { .None }
+        "UPrimalInventoryComponent::GetCurrentNumInventoryItems" => if s.is_a("PrimalInventoryComponent") && args.len() == 0u64 { .Some(.Whole { v: s.get_current_num_inventory_items() }) } else { .None }
+        "UPrimalInventoryComponent::GetMaxInventoryItems" => if s.is_a("PrimalInventoryComponent") && args.len() == 1u64 && args[0] is .Bool { v: arg0 } { .Some(.Whole { v: s.get_max_inventory_items(arg0) }) } else { .None }
         "UPrimalItem::AllowInventoryItem" => if s.is_a("PrimalItem") && args.len() == 1u64 && args[0] is .UInt64 { v: arg0 } { .Some(.Flag { v: s.allow_inventory_item(arg0) }) } else { .None }
         "UPrimalItem::GetItemQuantity" => if s.is_a("PrimalItem") && args.len() == 0u64 { .Some(.Whole { v: s.get_item_quantity() }) } else { .None }
         "UProjectileMovementComponent::GetMaxSpeed" => if s.is_a("ProjectileMovementComponent") && args.len() == 0u64 { .Some(.Number { v: s.get_max_speed() }) } else { .None }
