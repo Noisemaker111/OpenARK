@@ -67,10 +67,6 @@ pub fn load_growth_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> Growth
     }
 }
 
-/// What a tame of this class earns by the second, before the server's own multiplier.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed (bAddExperienceAutomatically = 1), TickStatus (0x00562300), AddExperience (0x00580d10) XP_GENERIC
-pub fn GrowthRules.tame_trickle(g: GrowthRules) -> f32 { if g.never { 0.0f32 } else { g.by_second * g.any * g.generic } }
-
 /// The growth rules of creature `i`.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
 fn ArkServer.growth_rules(srv: ArkServer, i: u64) -> GrowthRules {
@@ -192,13 +188,3 @@ priv fn ArkServer.share_with_tribe(mut srv: ArkServer, pi: u64, at: u64, amount:
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent ExperienceAutomaticConsciousIncreaseSpeed
 pub const XP_PER_SECOND: f32 = 0.01f32
-
-/// Every awake survivor earns a little by the second. (A tame does with its own status turn.)
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bAddExperienceAutomatically
-pub fn ArkServer.step_survivor_experience(mut srv: ArkServer, dt: f32) {
-    for pi in 0..srv.peers.len() {
-        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
-        let _ = srv.add_experience(ai, XP_PER_SECOND * dt, false, .Generic)
-    }
-}
