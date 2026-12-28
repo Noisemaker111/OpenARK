@@ -315,6 +315,8 @@ impl AppState {
                 });
             }
             self.join_observer = Some(obs);
+            // The game may run from a folder made since the app started: look where ARK is again.
+            crate::diagnostics::wake_background();
         } else if let Some(pid) = pid {
             if let Some(obs) = self.join_observer.as_mut() {
                 obs.set_pid(pid);

@@ -4,6 +4,17 @@ use super::install::write_atomic;
 use super::integrity::{IntegrityIssue, IntegrityScope, ManagedCheck};
 use super::*;
 
+/// Where ARK is on this PC: the Tiny and the full Steam install's `Win64/`, from folders and
+/// receipts alone. Never opens a managed file, so background work can call it.
+pub fn installed_win64(cfg: &PatcherConfig, game: Game) -> (Option<PathBuf>, Option<PathBuf>) {
+    let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
+    let (game_dir, _) = resolve_game_dir(cfg, game);
+    let tiny = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir.as_deref())
+        .filter(|d| matches!(StreamInstallReceipt::load(game, d), Ok(Some(_))));
+    let full = game_dir.filter(|d| game.validate_install_dir(d).is_ok());
+    (tiny.map(|d| game.win64_dir(&d)), full.map(|d| game.win64_dir(&d)))
+}
+
 /// Inspect complete live installation status for `game` (read-only, never mutates disk).
 pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
