@@ -125,7 +125,34 @@ pub fn ts_cloud_transform(
     toward_sun: (f32, f32, f32),
     enc: u64,
 ) -> Option<TsVolume> needs { WgpuFfi } {
-    let out = ts_volume(density.size, WGPU_FMT_RGBA8_UNORM, 4u32, WGPU_DIM_3D)
+    let out = ts_cloud_volume(density.size)
+    if !ts_cloud_retransform(mut p, grid, key, density, toward_sun, out, enc) { return .None }
+    .Some(out)
+}
+
+/// An RGBA8 volume of the grid: a keyframe's lit clouds, or the mix of two.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GPUTransferDataToTexture
+pub fn ts_cloud_volume(size: (u32, u32, u32)) -> TsVolume needs { WgpuFfi } {
+    ts_volume(size, WGPU_FMT_RGBA8_UNORM, 4u32, WGPU_DIM_3D)
+}
+
+/// @derived ID3D11DeviceContext (stock TrueSKY frame)
+pub fn ts_volume_release(v: TsVolume) needs { WgpuFfi } {
+    let _ = WgpuFfi.release(v.view)
+    let _ = WgpuFfi.release(v.tex)
+}
+
+/// `ts_cloud_transform` into a volume that exists.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GPUTransferDataToTexture
+pub fn ts_cloud_retransform(
+    mut p: TsCloudPasses,
+    grid: TsCloudGrid,
+    key: TsCloudKey,
+    density: TsVolume,
+    toward_sun: (f32, f32, f32),
+    out: TsVolume,
+    enc: u64,
+) -> bool needs { WgpuFfi } {
     let depth = grid.height.to_u64().to_f64().to_f32()
     let (first, second) = ts_light_extinctions(key, false)
     let _ = ts_set_floats(mut p.transform.program, "extinctions", [first * 1000.0f32, second * 1000.0f32])
@@ -138,8 +165,7 @@ pub fn ts_cloud_transform(
         TsView { name: "densityTexture", view: density.view },
         TsView { name: "targetTexture", view: out.view },
     ]
-    if !ts_dispatch(p.transform, enc, io.view_of(), ts_groups(grid.width), ts_groups(grid.length), ts_groups(grid.height)) { return .None }
-    .Some(out)
+    ts_dispatch(p.transform, enc, io.view_of(), ts_groups(grid.width), ts_groups(grid.length), ts_groups(grid.height))
 }
 
 /// The volume's texels, row by row without padding, once `enc` has been submitted.
