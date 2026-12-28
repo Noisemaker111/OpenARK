@@ -1,6 +1,6 @@
 {
   "product": "OpenARK server",
-  "matched": 715,
+  "matched": 722,
   "total": 811,
   "parts": [
     {
@@ -35,12 +35,12 @@
     },
     {
       "name": "shows",
-      "matched": 99,
+      "matched": 102,
       "total": 113
     },
     {
       "name": "state",
-      "matched": 429,
+      "matched": 433,
       "total": 478
     },
     {
@@ -2929,6 +2929,7 @@
     "shows Beaver_Character_BP_C",
     "shows BionicPara_Character_BP_C",
     "shows BionicRaptor_Character_BP_C",
+    "shows BoaFrill_Character_BP_C",
     "shows BossTeleporter_Spider_Easy_C",
     "shows Buff_StructuresPlus_GlobalBuff_C",
     "shows Buff_UnderwaterWalking_C",
@@ -2948,6 +2949,7 @@
     "shows Ichthyornis_Character_BP_C",
     "shows Iguanodon_Character_BP_C",
     "shows InstancedFoliageActor",
+    "shows Lystro_Character_BP_C",
     "shows MatineeActor",
     "shows MatineeActor1_Blueprint_C",
     "shows MortarAndPestle_C",
@@ -2957,6 +2959,7 @@
     "shows PlayerPawn_Male_Merperson_C",
     "shows PreservingBin_C",
     "shows PrimalWorldSettings",
+    "shows Ptero_Character_BP_C",
     "shows Raptor_Character_BP_C",
     "shows Rex_Character_BP_C",
     "shows SPlusGlobalActor_C",
@@ -3032,6 +3035,8 @@
     "state BionicPara_Character_BP_C",
     "state BionicPara_Character_BP_C/DinoTamedInventoryComponent_Para_C",
     "state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1",
+    "state BoaFrill_Character_BP_C",
+    "state BoaFrill_Character_BP_C/DinoCharacterStatus_BP_BoaFrill_C1",
     "state BossTeleporter_Spider_Easy_C",
     "state Buff_StructuresPlus_GlobalBuff_C",
     "state Buff_UnderwaterWalking_C",
@@ -3254,6 +3259,7 @@
     "state InstancedFoliageActor/HierarchicalInstancedStaticMeshComponent_90",
     "state InstancedFoliageActor/HierarchicalInstancedStaticMeshComponent_93",
     "state InstancedFoliageActor/HierarchicalInstancedStaticMeshComponent_95",
+    "state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1",
     "state MatineeActor1_Blueprint_C",
     "state MortarAndPestle_C",
     "state Moschops_Character_BP_C/DinoCharacterStatus_BP_Moschops_C1",
@@ -3300,6 +3306,7 @@
     "state PlayerPawnTest_Male_C/PlayerCharacterStatus.ReplicatedExperiencePoints",
     "state PreservingBin_C",
     "state PrimalWorldSettings.WorldGravityZ",
+    "state Ptero_Character_BP_C/DinoCharacterStatus_BP_Ptero_C1",
     "state Ptero_Character_BP_C/DinoTamedInventoryComponent_Ptero_C",
     "state Raptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1",
     "state Rex_Character_BP_C",
@@ -3522,6 +3529,18 @@
       "job": "client"
     },
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
       "ids": [
         "walks (building)"
       ],
@@ -3603,12 +3622,7 @@
     {
       "ids": [
         "joining PlayerControllerBlueprint_C.ClientAddActorItem",
-        "joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems",
-        "shows BoaFrill_Character_BP_C",
-        "shows Lystro_Character_BP_C",
-        "state BoaFrill_Character_BP_C",
-        "state BoaFrill_Character_BP_C/DinoCharacterStatus_BP_BoaFrill_C1",
-        "state Lystro_Character_BP_C/DinoCharacterStatus_BP_Lystro_C1"
+        "joining PlayerControllerBlueprint_C.ClientStartReceivingActorItems"
       ],
       "tracing": true,
       "from": "0f8738a91c3bee25c49b812f1e580c3233017bae",
@@ -3644,26 +3658,14 @@
       "by": "3299d5cd47e5",
       "why": {},
       "job": "server"
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
     "client": "5b82acf08868046e0676e90cf26519d669f040ac",
-    "server": "9f8d5d690ec6a10eac6901b100d9e5cdb4483467",
+    "server": "16df60a289e1958b22be29c40aaa9c976ff350ce",
     "rust": "59e218c10914a7933f4c7a3d658721f40a1b4079",
     "game-files": "02ab64e76d8eb09b3162ded590db47566e767e56"
   },
-  "commit": "9f8d5d690ec6a10eac6901b100d9e5cdb4483467",
-  "at": "2026-12-28T20:47:50.645Z"
+  "commit": "16df60a289e1958b22be29c40aaa9c976ff350ce",
+  "at": "2026-12-28T20:54:12.177Z"
 }
