@@ -143,7 +143,10 @@ function checkWhatItDoes(dir: string): void {
   if (!code) return;
   const root = resolve(import.meta.dir, "../../..");
   if (!existsSync(join(root, code, "actions.json"))) throw new Error(`${name} runs ${code}, which has no actions.json: write down what it can be asked to do`);
-  if (spawnSync("bash", [join(root, "tools/mod-check.sh")], { stdio: "inherit" }).status !== 0) throw new Error(`${name} was not packed`);
+  if (spawnSync("bash", [join(root, "tools/mod-check.sh")], { stdio: "inherit" }).status !== 0) {
+    console.error(`${name} was not packed.`);
+    process.exit(1);
+  }
 }
 
 export function buildMod(dirPath: string): { id: string; folder: string; distDir: string; files: string[]; ms: number } {
