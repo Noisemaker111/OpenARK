@@ -266,6 +266,8 @@ fn play_cue_files(content_root: str, answers: str, only: Vec<str>) -> (u64, u64)
         }
         let ours = cue_like_ark(c[2].split(" ").map { x => answer_number(x) }, .Some(files.cues[at].clone()))
         let ark = c[3].split(" ").map { x => answer_number(x) }
+        // Every answer of the file is as long as the longest: a shorter one ends in zeros.
+        while ours.len() < ark.len() { ours.push(0.0f32) }
         let same = ours.len() == ark.len()
         let k = 0u64
         while same && k < ark.len() {
