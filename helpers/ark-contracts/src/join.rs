@@ -1456,6 +1456,19 @@ pub fn fmt_duration(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The bytes `openark-blood-ui` writes (its `app_tests.blood` pins the same string): one unknown
+    /// field value and the payload deletes the request, password included.
+    #[test]
+    fn blood_app_join_request_is_accepted() {
+        let json = r#"{"schema":1,"join_id":"jid-1","source":"app_button","server_label":"Fjordur","address":"203.0.113.11:7783","query_port":27018,"expected_map":"Fjordur","password":"hunter2!","started_unix_ms":1700000000000}"#;
+        let req: super::JoinRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.source, super::JoinSource::AppButton);
+        assert_eq!(req.password.as_deref(), Some("hunter2!"));
+        assert_eq!(serde_json::to_string(&req).unwrap(), json);
+        let cli = r#"{"schema":1,"join_id":"c","source":"cli_join","server_label":"Old haunt","address":"203.0.113.9:0","query_port":27015,"expected_map":null,"started_unix_ms":5}"#;
+        assert_eq!(serde_json::from_str::<super::JoinRequest>(cli).unwrap().source, super::JoinSource::CliJoin);
+    }
+
     use super::*;
     use crate::diag_report::{DiagReport, SCHEMA as DIAG_SCHEMA};
 

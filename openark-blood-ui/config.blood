@@ -490,7 +490,8 @@ priv fn parse_saved_server_cursor(item: std.json.Cursor) -> Option<SavedServerCo
     let qp = try { item.u64_or("query_port", 27015u64)? } catch { std.json.Bad { .. } => 27015u64 }
     let name = (json_opt_str_field(item, "name") ?? "").trim()
     let map = (json_opt_str_field(item, "map") ?? "").trim()
-    if host.is_empty() || gp == 0u64 || gp > 65535u64 || qp == 0u64 || qp > 65535u64 {
+    // Game port 0: a Steam history row, resolved by the game from the query port.
+    if host.is_empty() || gp > 65535u64 || qp == 0u64 || qp > 65535u64 {
         return .None
     }
     .Some(SavedServerConfig {

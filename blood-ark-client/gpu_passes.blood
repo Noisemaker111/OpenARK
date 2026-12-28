@@ -41,7 +41,7 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
 
 /// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
 /// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares,
-/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, World/Foliage/FX, and 3-Cascade CSM Shadows).
+/// SSR/IBL, Env CBs, `MI_NewIsland` Landscape, World/Foliage/FX, and CSM Shadows).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let world = gpu_world_init()
@@ -166,7 +166,7 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
         gpu_env_write_frame_cbs(p.env, uniforms, p.cached_inv_vp.view_of())
         gpu_land_update_cb(p.land, uniforms)
         gpu_world_update_cb(p.world, uniforms)
-        gpu_shadow_update_cascades(p.shadow, uniforms, p.cached_inv_vp.view_of())
+        gpu_shadow_update_cascades(p.shadow, uniforms, p.cached_inv_vp.view_of(), gr_shadow_distance_m(p.env.pp_cfg.view_of()))
     }
     if static_changed || p.eye.frames < 2u32 {
         gpu_eye_update_frame_cbs(mut p.eye, uniforms, p.cached_inv_vp.view_of())

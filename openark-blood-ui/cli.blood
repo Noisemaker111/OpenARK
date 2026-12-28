@@ -142,7 +142,7 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         .None => .Auto
     }
     let client_tool = detect_blood_ark_client()
-    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let now_ms = std.time.wall_ns().to_u64() / 1_000_000u64
     let plan = build_launch_plan(
         sv,
         LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
@@ -344,19 +344,21 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     let client_tool = detect_blood_ark_client()
 
     let (json, exit_code) = match build_world_slice_launch_plan(
-        map_raw,
-        tod_raw,
-        drop_asset,
-        drop_dist,
-        drop_yaw,
-        show_hud,
-        show_inv,
-        weapon_name,
-        live_window,
-        connect_addr,
-        out_path,
+        WorldSliceRequest {
+            map: map_raw
+            tod: tod_raw
+            drop_asset: drop_asset
+            drop_dist: drop_dist
+            drop_yaw: drop_yaw
+            show_hud: show_hud
+            show_inventory: show_inv
+            weapon: weapon_name
+            live_window: live_window
+            connect: connect_addr
+            out_path: out_path
+            ark_dir: det.ark_dir
+        },
         client_tool,
-        det.ark_dir,
     ) {
         .Ok(plan) => (format_world_slice_plan_json(plan), 0u8)
         .Err(e) => {
@@ -636,10 +638,11 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
         .Some(p) => .Some(p)
         .None => parsed.password
     }
-    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let now_ms = std.time.wall_ns().to_u64() / 1_000_000u64
+    let retry_pw = pw.clone()
     let plan = build_launch_plan(
         sv,
-        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed, from_cli: true },
         pw,
         now_ms,
         "cli-join-${now_ms}",
@@ -662,7 +665,17 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
         }
     }
 
-    let exec_res = execute_launch_plan(plan, det.ark_dir, dry_run)
+    let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(det.ark_dir, std.sys.Env.var("LOCALAPPDATA")) }
+    let exec_res: Result<str, str> = match ready {
+        .Err(e) => .Err(e)
+        .Ok(_) => {
+            if !dry_run {
+                // The check above just made sure the patch is in place.
+                plan = build_launch_plan(sv, LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: true, from_cli: true }, retry_pw, now_ms, "cli-join-${now_ms}")
+            }
+            execute_launch_plan(plan, det.ark_dir, dry_run)
+        }
+    }
     let w = std.json.Writer.with_capacity(1024u64)
     let exit_code: u8 = 0u8
     w.object { mut w =>
@@ -699,6 +712,16 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
     let bytes = std.bytes.of_str(out_line)
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
     exit_code
+}
+
+/// `--bundled-fixes`: the offline copy of the game fixes this exe carries, verified, as JSON.
+pub fn run_bundled_fixes_cli() -> u8 needs { std.sys.Fs, std.sys.Stdio, WinHostSys } {
+    let found = embedded_client_files(win_current_exe_path() ?? "", owner_pubkey())
+    let code = match found { .Some(f) => f.code, .None => 0u64 }
+    let line = "{\"ok\":${code > 0u64},\"code\":${code}}\n"
+    let bytes = std.bytes.of_str(line)
+    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
+    if code > 0u64 { 0u8 } else { 2u8 }
 }
 
 /// `--verify-fixes` / `--install-fixes` / `--uninstall-fixes [--ark-dir D] [--steam-root S]`: the Settings

@@ -343,7 +343,23 @@ priv fn ArkServer.floor_path_under(srv: ArkServer, ai: u64) -> str {
     let x = srv.actors.px[ai]
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
+    let walkable = if srv.gameplay.is_tamed[ai] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
+    let center = Vec3.new(x, y, pz + shape.half_height + CHARACTER_FLOOR_DIST)
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
+    // Stock lifts a walker onto whatever its body meets. Ours walks the terrain through a rock beside it,
+    // so a mesh is what holds a body up only where the terrain does not.
+    let on_terrain = if land is .Some(lz) { f32_abs(pz - lz) <= FLOOR_REACH } else { false }
+    if srv.collision.body_floor(center, shape, walkable) is .Some((hit, mesh)) {
+        if !mesh {
+            let tile = landscape_tile_name_at(srv.collision, hit.impact_point.x, hit.impact_point.y)
+            if !tile.is_empty() { return landscape_base_path(tile) }
+        } else if !on_terrain {
+            let path = static_base_path_for_face(srv.collision, hit.face_index)
+            if is_base_surface(path.clone()) { return path }
+        }
+    }
+    // A body wedged where its sweep finds no floor still names what is under its middle.
     let ray_z = pz + 60.0f32
     for _ in 0..4 {
         let .Some(hit) = srv.collision.static_bvh.raycast(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
@@ -356,8 +372,7 @@ priv fn ArkServer.floor_path_under(srv: ArkServer, ai: u64) -> str {
             }
         }
         let path = static_base_path_for_face(srv.collision, hit.face_index)
-        let path_lo = ascii_lower_str(path.clone())
-        if path_lo.contains(".theisland:persistentlevel.") && !path_lo.contains("staticmesh") {
+        if !is_base_surface(path.clone()) {
             ray_z = hit.impact_point.z - 1.0f32
             continue
         }
@@ -367,7 +382,19 @@ priv fn ArkServer.floor_path_under(srv: ArkServer, ai: u64) -> str {
     }
     let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return "" }
-    "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile_name"
+    landscape_base_path(tile_name)
+}
+
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent
+priv fn landscape_base_path(tile: str) -> str {
+    "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile"
+}
+
+/// Recorded stock creatures never stand on the main level's foliage.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0), recorded stock movement bases
+priv fn is_base_surface(path: str) -> bool {
+    let lower = ascii_lower_str(path)
+    !lower.is_empty() && (!lower.contains(".theisland:persistentlevel.") || lower.contains("staticmesh"))
 }
 
 /// Sets persistent dino identity, rotation, paint, and upload metadata properties on `d_vals`

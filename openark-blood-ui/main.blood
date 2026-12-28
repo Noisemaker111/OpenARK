@@ -680,6 +680,7 @@ priv enum WorkerCmd {
     ProbeServerBatch { targets: Vec<ServerTarget> }
     ProbeAndAddServer { addr: ParsedServerAddress, join_after_probe: bool }
     CheckRelease
+    SyncFixes { custom_ark_dir: Option<str>, local_app_data: Option<str> }
     ExecuteLaunch {
         server: ServerInfo
         skip_intro: bool
@@ -687,7 +688,12 @@ priv enum WorkerCmd {
         password: Option<str>
         ark_dir: Option<str>
         dry_run: bool
+        join_id: str
+        started_unix_ms: u64
+        save: Option<PasswordSave>
+        store_path: Option<str>
     }
+    LaunchArkMenu { ark_dir: str, skip_intro: bool, dry_run: bool }
     ExecuteBloodClientLaunch {
         plan: BloodClientLaunchPlan
         dry_run: bool
@@ -745,7 +751,7 @@ priv fn finish_ticket(
 
 /// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
 pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
-    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys, WinDpapiSys }
 {
     cleanup_stale_old_exe()
 
@@ -800,10 +806,26 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         apply_loaded_hosts(mut state, move loaded_hosts)
     }
 
+    let password_path = resolve_password_store_path()
+    if password_path is .Some(pp) {
+        let saved = load_passwords_from(pp)
+        for key in saved.keys_view() {
+            if saved.lookup(key) is .Some(pw) {
+                state.remembered_keys.push(key.clone())
+                state.session_passwords.insert(key.clone(), move pw)
+            }
+        }
+    }
+    add_returning_servers(mut state, cluster_servers())
+
     let _ = cmd_sink.try_send(.InitialLoad {
         custom_ark_dir: state.config.custom_ark_dir.clone()
         saved: state.collect_personal_saved_configs()
     })
+    // Bring the patched installs (or a running ARK) up to date while the window is already up.
+    if !dry_run_launch {
+        let _ = cmd_sink.try_send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: std.sys.Env.var("LOCALAPPDATA") })
+    }
 
     let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
     let text = ui.OutlineText {}
@@ -891,27 +913,69 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             finish_ticket(inbox, tk2, INBOX_TAG_WORKSHOP, 100u64)
                         }
                     }
+                    .SyncFixes { custom_ark_dir, local_app_data } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        match sync_this_pc(custom_ark_dir, local_app_data) {
+                            .Ok(.Some(note)) => {
+                                let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+                                let _ = ev_sink.try_send(.PatchUpdated { text: note, is_error: false, steam: move det })
+                            }
+                            .Ok(.None) => {}
+                            .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
+                    }
                     .CheckRelease => {
                         let tk = reserve_ticket(inbox, ep)
-                        let rel = fetch_latest_release_meta()
+                        let rel = fetch_latest_release_meta(local_app_data.clone())
                         let _ = ev_sink.try_send(.ReleaseReady(move rel))
                         finish_ticket(inbox, tk, INBOX_TAG_RELEASE, 1u64)
                     }
-                    .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run } => {
+                    .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run, join_id, started_unix_ms, save, store_path } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let now_ms = std.sys.Clock.now() / 1_000_000u64
-                        let plan = build_launch_plan(
-                            server,
-                            LaunchConfig { skip_intro, patch_installed },
-                            password,
-                            now_ms,
-                            "app-${now_ms}",
-                        )
-                        match execute_launch_plan(plan, ark_dir, dry_run) {
+                        // Check, install or repair the patch before anything starts.
+                        let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(ark_dir, local_app_data.clone()) }
+                        match ready {
+                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                            .Ok(_) => {
+                                let plan = build_launch_plan(
+                                    server,
+                                    LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run },
+                                    password,
+                                    started_unix_ms,
+                                    join_id,
+                                )
+                                match execute_launch_plan(plan, ark_dir, dry_run) {
+                                    .Ok(msg) => {
+                                        // Only a join that started saves the password.
+                                        let saved = match save {
+                                            .Some(sv) => match store_path {
+                                                .Some(path) => dry_run || update_saved_password(path, sv.key, sv.password)
+                                                .None => false
+                                            }
+                                            .None => true
+                                        }
+                                        let text = if saved { msg } else { "Joining, but the password could not be remembered." }
+                                        let _ = ev_sink.try_send(.ActionResult { text, is_error: !saved })
+                                    }
+                                    .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                                }
+                            }
+                        }
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 1u64)
+                    }
+                    .LaunchArkMenu { ark_dir, skip_intro, dry_run } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(.Some(ark_dir.clone()), local_app_data.clone()) }
+                        let launched: Result<str, str> = match ready {
+                            .Ok(_) => execute_menu_launch(ark_dir, LaunchConfig { skip_intro }, dry_run)
+                            .Err(e) => .Err(e)
+                        }
+                        match launched {
                             .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
                             .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
                         }
-                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 1u64)
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 13u64)
                     }
                     .ExecuteBloodClientLaunch { plan, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1193,7 +1257,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                 } else {
                                     match win_current_exe_path() {
                                         .Some(exe) => {
-                                            match download_and_stage_self_update(rel.asset_url, rel.asset_sha256, exe, MAX_RELEASE_ASSET_BYTES, 60000u32) {
+                                            match download_probe_and_stage(SelfUpdate { url: rel.asset_url.clone(), sha256: rel.asset_sha256.clone(), current_exe: exe, tag: rel.tag.clone(), state_path: update_state_path(local_app_data.clone()) }) {
                                                 .Ok(msg) => { let _ = ev_sink.try_send(.UpdateStaged { tag: rel.tag, message: msg }) }
                                                 .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
                                             }
@@ -1216,6 +1280,8 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
         // Non-blocking UI event loop: poll window (16ms), drain ui.inbox + Channel, dispatch commands, step & present
         let last_host_log_poll_ns: u64 = 0u64
+        let last_update_check_ns = std.sys.Clock.now()
+        let relaunch_tried = false
         loop {
             drained_tickets.clear()
             let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
@@ -1234,10 +1300,42 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
             if apply_pastes(mut state) { got_backend = true }
 
+            if !state.returning_loaded && state.steam.steam_root.is_some() {
+                state.returning_loaded = true
+                let rows = load_returning_servers(state.steam.ark_dir.clone(), state.steam.steam_root.clone(), state.steam.active_steam_id64)
+                add_returning_servers(mut state, move rows)
+                got_backend = true
+            }
+            if resume_pending_join(mut state) { got_backend = true }
+            if poll_join_watch(mut state, std.sys.Clock.now()) { got_backend = true }
+            for key in std.mem.replace(mut state.pending_password_forget, []) {
+                if password_path is .Some(pp) { let _ = update_saved_password(pp, key, "") }
+            }
+            if std.mem.replace(mut state.pending_ark_launch, false) {
+                if state.steam.ark_dir is .Some(adir) {
+                    let _ = cmd_sink.try_send(.LaunchArkMenu { ark_dir: adir.clone(), skip_intro: state.toggles[7u64], dry_run: dry_run_launch })
+                }
+            }
+
             let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
             if pending_l is .Some(req) {
                 if req.server_idx < state.servers.len() {
                     let sv_copy = state.servers[req.server_idx].clone_info()
+                    let key = state.server_key_at(req.server_idx)
+                    let started_unix_ms = std.time.wall_ns().to_u64() / 1_000_000u64
+                    let join_id = "app-${started_unix_ms}"
+                    let save: Option<PasswordSave> = match std.mem.replace(mut state.pending_password_save, .None) {
+                        .Some(p) => if p.key == key { .Some(move p) } else { .None }
+                        .None => .None
+                    }
+                    if save is .Some(p) {
+                        if !p.password.is_empty() && !state.remembered_keys.contains(key) { state.remembered_keys.push(key.clone()) }
+                    }
+                    if state.steam.d3d11_installed && !dry_run_launch {
+                        if state.steam.ark_dir is .Some(adir) {
+                            state.join_watch = .Some(JoinWatch { win64: "${adir}\\ShooterGame\\Binaries\\Win64", join_id: join_id.clone(), server_key: key.clone(), started_ns: std.sys.Clock.now(), secret: req.password.is_some() })
+                        }
+                    }
                     let _ = cmd_sink.try_send(.ExecuteLaunch {
                         server: sv_copy
                         skip_intro: state.toggles[7u64]
@@ -1245,6 +1343,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         password: req.password
                         ark_dir: state.steam.ark_dir.clone()
                         dry_run: dry_run_launch
+                        join_id
+                        started_unix_ms
+                        save
+                        store_path: password_path.clone()
                     })
                 }
             }
@@ -1388,9 +1490,26 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
                 let _ = cmd_sink.try_send(.RunSelfUpdate { release: rel_copy })
             }
-            if state.release_check_requested {
+            // Updates arrive while people play: look again every five minutes.
+            let update_due = !dry_run_launch && std.sys.Clock.now() >= last_update_check_ns + UPDATE_CHECK_EVERY_NS
+            if state.release_check_requested || update_due {
                 state.release_check_requested = false
+                last_update_check_ns = std.sys.Clock.now()
                 let _ = cmd_sink.try_send(.CheckRelease)
+                if !dry_run_launch {
+                    let _ = cmd_sink.try_send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+                }
+            }
+            // A staged OpenARK.exe takes over at once, unless this app is hosting a server.
+            if state.update_staged_tag.is_some() && !relaunch_tried && !dry_run_launch && !state.host_running {
+                relaunch_tried = true
+                match relaunch_self(std.os.args()) {
+                    .Ok(_) => break
+                    .Err(e) => {
+                        state.banner_text = e
+                        state.banner_is_error = true
+                    }
+                }
             }
             if state.refresh_requested {
                 state.refresh_requested = false
@@ -1430,6 +1549,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
         }
         std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        drop_unread_password_request(state)
         tiny_cancel.store(true, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<TinyCmd>(tiny_ch)
         let _ = std.tasks.Task.join_ok(move tiny_worker)
@@ -1444,11 +1564,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys } {
         let args = std.os.args()
         if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
         if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
         if has_flag(args, "--status") { return run_status_cli() }
+        if has_flag(args, "--bundled-fixes") { return run_bundled_fixes_cli() }
         if has_flag(args, "--drive") { return run_drive_cli(args) }
         if has_flag(args, "--dry-run-launch") { return run_dry_run_launch_cli(args) }
         if has_flag(args, "--dry-run-host") { return run_dry_run_host_cli(args) }
