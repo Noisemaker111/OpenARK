@@ -146,8 +146,9 @@ pub fn TurnRules.turned(r: TurnRules, rate: f32, builds_up: bool, modifier: f32,
 /// @derived cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset BTComposite_Sequence_174 (RotateToTarget_SRV over Rotate To Target)
 @budget(max_heap_allocs: 0)
 fn takes_aim(gp: ActorGameplay.SoA, i: u64) -> Option<AttackSpec> {
-    if gp.ai_state[i] != AI_STATE_MELEE_ATTACK || gp.picked[i] == 0u8 { return .None }
-    .Some(gp.ai[i].attacks[gp.picked[i].to_u64() - 1u64])
+    if gp.picked[i] == 0u8 { return .None }
+    let a = gp.ai[i].attacks[gp.picked[i].to_u64() - 1u64]
+    if gp.ai_state[i] == AI_STATE_MELEE_ATTACK || (gp.ai_state[i] == AI_STATE_AGGRO_CHASE && a.special != SPECIAL_NONE) { .Some(a) } else { .None }
 }
 
 /// Turns creature `i` towards `(dir_x, dir_y)` for one tick.

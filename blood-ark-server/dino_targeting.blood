@@ -115,6 +115,8 @@ pub struct TargetTraits {
     pub exponent: f32
     pub beyond: f32
     pub aggro_multiplier: f32
+    /// `bUseImprovedAggroFalloffBehavior`: its anger makes a target worth more. Without it, anger only counts as more distance.
+    pub weighs_anger: bool
     /// `TRAIT_*`.
     pub marks: u8
 }
@@ -134,7 +136,7 @@ pub const TRAIT_BIG: u8 = 128u8
 /// What stands in for whoever has no Blueprint read, a survivor among them: wanted by nearness alone.
 /// @derived ShooterGameServer.pdb APrimalCharacter BaseTargetingDesirability
 pub fn TargetTraits.plain() -> TargetTraits {
-    TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, marks: 0u8 }
+    TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false, marks: 0u8 }
 }
 
 /// @derived cooked PrimalEarth/CoreBlueprints/PlayerPawnTest LoggedOutTargetingDesirability
@@ -146,20 +148,25 @@ const CROUCHED_RANGE_LOSS: f32 = 0.2f32
 const LEAST_SEEN_RANGE: f32 = 105.0f32
 
 /// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
-/// its teams let it attack that target at all. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
+/// its teams let it attack that target at all, `anger` what its aggro list says of it. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
-fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: TargetTraits, player: bool, tamed: bool) -> f32 {
-    if !allowed { return -1.0f32 }
+fn target_desire(allowed: bool, distance: f32, anger: f32, hunter: TargetTraits, prey: TargetTraits, player: bool, tamed: bool) -> f32 {
+    // Whoever angered it, it goes for whatever their team.
+    if !allowed && anger <= 0.0f32 { return -1.0f32 }
     if !player {
-        let spared = (hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8
-        let wild = !tamed && ((hunter.marks & (TRAIT_IGNORES_WILD | TRAIT_IGNORES_LIVE_UNRIDDEN)) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
+        // Nor does it spare a carnivore, or one without a rider, that angered it.
+        let calm = anger <= 0.0f32
+        let spared = calm && ((hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8 || !tamed && (hunter.marks & TRAIT_IGNORES_LIVE_UNRIDDEN) != 0u8)
+        let wild = !tamed && ((hunter.marks & TRAIT_IGNORES_WILD) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
         if spared || wild { return -1.0f32 }
     }
     let far = hunter.linear * std.f32.pow(std.f32.max(distance, 1.0f32), hunter.exponent)
     let desire = if far > 0.0f32 { prey.desirability / far } else { prey.desirability }
-    let beyond = if distance >= hunter.range { 1.0f32 + hunter.beyond * hunter.aggro_multiplier } else { 1.0f32 }
-    desire * beyond * (if player { hunter.player_multiplier } else { 1.0f32 })
+    let past = distance + (if hunter.weighs_anger { 0.0f32 } else { anger })
+    let added = (if hunter.weighs_anger { anger } else { 0.0f32 }) + (if past >= hunter.range { hunter.beyond } else { 0.0f32 })
+    let worth = desire * (if player { hunter.player_multiplier } else { 1.0f32 })
+    std.f32.max(worth + worth * added * hunter.aggro_multiplier, 0.0f32)
 }
 
 /// Whether a creature that looks `range` far each way, a box and not a ball, notices someone `away` from it. Whoever can
@@ -198,6 +205,17 @@ fn traits_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, j: u64) -> TargetTra
     traits
 }
 
+/// How much `i` wants `j`, whom it may attack: by what `j` is, how near it stands and how angry `i` is at it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+@budget(max_heap_allocs: 0)
+fn desire_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> f32 {
+    let dx = actors.px[j] - actors.px[i]
+    let dy = actors.py[j] - actors.py[i]
+    let dz = actors.pz[j] - actors.pz[i]
+    let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
+    target_desire(true, std.f32.sqrt(dx * dx + dy * dy + dz * dz), gp.aggro[i].of(j.to_i32()), hunter, traits_of(actors, gp, j), actors.kind[j] == KIND_PLAYER, gp.is_tamed[j] != 0u8)
+}
+
 /// How much wild `i` wants `j` by the rules its class cooks; under 0 is never.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
@@ -232,8 +250,7 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     let seen = if player { seen_part(gp.unconscious[j] != 0u8, gp.posture[j]) } else { 1.0f32 }
     let wild_walker = gp.is_tamed[i] == 0u8 && actors.mode[i] == MODE_WALKING && (gp.ai[i].traits.marks & TRAIT_BIG) == 0u8
     if !notices(gp.aggro_range[i], seen, gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, wild_walker, Vec3.new(dx, dy, dz)) { return -1.0f32 }
-    let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
-    target_desire(true, std.f32.sqrt(dx * dx + dy * dy + dz * dz), hunter, traits_of(actors, gp, j), player, gp.is_tamed[j] != 0u8)
+    desire_for(actors, gp, i, j)
 }
 
 /// Whether wild `i` looks for prey at all, as calm as it is now.
@@ -311,9 +328,10 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
             if best_pi >= 0i32 { st = take_prey(mut gp, i, best_pi) }
         }
     }
-    // A fighting dino turns on whoever has angered it most.
-    if decides && (st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK) && ((tick_num + i) & 7u64) == 0u64 {
-        if angriest_at(actors, gp, i) is .Some(t) && t != gp.target_actor_idx[i] && gp.aggro[i].of(t) > gp.aggro[i].of(gp.target_actor_idx[i]) {
+    // Between two attacks a fighting dino turns on whom it wants most of those who angered it.
+    if decides && !mid_attack(gp, i) && (st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK) && ((tick_num + i) & 7u64) == 0u64 {
+        let now = gp.target_actor_idx[i]
+        if most_wanted(actors, gp, i) is .Some(t) && t != now && (now < 0i32 || now.to_u64() >= n || desire_for(actors, gp, i, t.to_u64()) > desire_for(actors, gp, i, now.to_u64())) {
             switch_target(mut gp, i, t, 12.0f32)
             st = AI_STATE_AGGRO_CHASE
         }
