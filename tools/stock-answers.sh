@@ -24,7 +24,8 @@ steam() { # <windows|linux> <folder>: the files $want lists, from the free serve
 content() { # what is asked about, by name in the answers, with the game's own data and what it is made from
   [ -z "${ARK_CONTENT:-}" ] || return 0
   grep -ohE '^& [^[:space:]]+[[:space:]]/Game/[^[:space:]]+' stock-answers/answers/*.tsv | sed -E 's#^.*[[:space:]]/Game/(.*)$#ShooterGame/Content/\1.uasset#' | sort -u >"$want"
-  printf '%s\n' 'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/[A-Z_]*PrimalGameData(_BP)?\.uasset$' 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' 'regex:^ShooterGame/Content/.*(Character|Char_BP|SpawnEntries|ColorSet|Wyvern|Bear)[^/]*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*Dinos/.*\.uasset$' >>"$want"
+  printf '%s\n' 'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/[A-Z_]*PrimalGameData(_BP)?\.uasset$' 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' 'regex:^ShooterGame/Content/.*(Character|Char_BP|SpawnEntries|ColorSet|Wyvern|Bear)[^/]*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*Dinos/.*\.uasset$' \
+    'regex:^ShooterGame/Content/Genesis2?/(Missions|CoreBlueprints/LootSets)/(.*/)?[^/]*(Mission|Module|Loot)[^/]*\.uasset$' >>"$want"
   cmp -s "$want" "$cache/content/.asked" && return 0
   steam linux "$cache/content"
   cp "$want" "$cache/content/.asked"

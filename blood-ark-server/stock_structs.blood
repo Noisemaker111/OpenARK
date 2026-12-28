@@ -60,6 +60,8 @@ pub enum StockStructKind {
     InventoryComponentAppend
     /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
     RotatorBytes
+    /// `FText`, the one plain value written in parts: flags, its kind of history, then namespace, key and words.
+    Text
     /// A struct made in the editor: one hex digit a field, first field lowest, as `cooked_field_code` numbers them.
     Cooked { fields: u64 }
     /// One of `listed_struct_fields`.
@@ -120,6 +122,12 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
         .Listed { index } => {
             let listed = stock_params(listed_struct_fields(index))
             for i in 0..listed.len() { f.push(listed[i].ty) }
+        }
+        .Text => {
+            // @derived ShooterGameServer.pdb operator<<(FArchive, FText) (0x01ee5780), FTextHistory_Base::Serialize (0x01ee7390), SerializeForDisplayString (0x01ee73c0)
+            f.push(.UInt32)
+            f.push(.Byte)
+            for _ in 0..3u8 { f.push(.Str) }
         }
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }

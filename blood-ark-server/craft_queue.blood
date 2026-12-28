@@ -176,7 +176,7 @@ priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Op
     }
     let .Some(at) = inv.find_by_id(from) else { return .None }
     let cost = if job.repair.is_some() {
-        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
+        item_repair_cost(book.recipes[ri], inv.items[at].roll, job.multiplier, durability_kept(inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll)))
     } else {
         blueprint_cost(book.recipes[ri], job.kind, inv.items[at].roll)
     }

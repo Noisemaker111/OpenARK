@@ -114,11 +114,21 @@ priv fn ArkServer.joined_named(srv: ArkServer, who: str) -> Option<u64> {
     .None
 }
 
+/// Words no language file knows, as ARK sends a text made from a string: same in every language, no namespace, no key.
+/// @derived ShooterGameServer.pdb FText::FromString (0x01ee67b0) Flags | 2, operator<<(FArchive, FText) (0x01ee5780)
+fn plain_text(words: str) -> RepPropValue {
+    .Struct { fields: [RepPropValue.UInt32 { v: 2u32 }, .Byte { v: 0u8 }, .Str { v: "" }, .Str { v: "" }, .Str { v: words.clone() }].to_vec() }
+}
+
 /// Sends connection `pi` the reason and closes it shortly after.
-/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer NMT_Failure, KickMessage
+/// @derived ShooterGameServer.pdb AShooterGameMode::KickPlayer KickMessage, AGameSession::KickPlayer ClientWasKicked
 priv fn ArkServer.turn_out(mut srv: ArkServer, pi: u64, reason: str) {
-    let msg: ControlMessage = .Failure { error_msg: reason.clone() }
-    let _ = srv.queue_peer_bunch(pi, msg.to_bunch(false), Vec.new<NetworkGuid>())
+    if srv.peers[pi].blood_compat {
+        let msg: ControlMessage = .Failure { error_msg: reason.clone() }
+        let _ = srv.queue_peer_bunch(pi, msg.to_bunch(false), Vec.new<NetworkGuid>())
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientWasKicked", [plain_text(reason)].to_vec())
+    }
     srv.admin.leaving.push((pi, srv.last_now_ms + KICK_CLOSE_MS))
 }
 

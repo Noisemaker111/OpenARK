@@ -1,0 +1,89 @@
+/// How the held map moves (`ark-render/crates/dino-motion/src/held_map.rs`): it comes up on a spring, bends with its
+/// speed and goes down the same way. Places are in camera centimetres: forward, right, up.
+namespace island_map
+
+/// Half the sheet held up, and how far off it is held: what fills a 90 degree view as today's map does.
+priv const HALF_WIDE: f64 = 22.5
+priv const HALF_TALL: f64 = 14.24
+priv const AWAY: f64 = 29.72
+priv const ABOVE: f64 = 0.12
+/// The top leans away from the reader, as a sheet held low is read.
+priv const LEAN: f64 = 0.13
+/// How far below its place the sheet starts, and how flat it lies there.
+priv const DROP: f64 = 40.0
+priv const FLAT: f64 = 1.05
+/// The hands go down for the sheet over this much of the way, and bring it up over the rest.
+priv const REACH: f64 = 0.22
+/// The raise is a spring: quick, and it settles after going a touch too far.
+priv const STIFFNESS: f64 = 15.0
+priv const DAMPING: f64 = 0.80
+
+/// How far up the map is: 0 put away, 1 held up to be read.
+@derive(Copy, Eq, Show)
+pub struct Raise { pub at: f64, pub speed: f64 }
+
+pub fn Raise.down() -> Raise { Raise { at: 0.0, speed: 0.0 } }
+
+/// Moves on by `dt` seconds towards being open or put away. A map closed half way up turns round where it is.
+pub fn Raise.step(mut r: Raise, open: bool, dt: f64) {
+    let to = if open { 1.0 } else { 0.0 }
+    // In steps short enough for the spring at any frame rate.
+    let n = std.f64.clamp(std.f64.ceil(dt / 0.004), 1.0, 64.0)
+    let h = std.f64.min(dt, 0.25) / n
+    for _ in 0..n.to_u64() {
+        r.speed += ((to - r.at) * STIFFNESS * STIFFNESS - 2.0 * DAMPING * STIFFNESS * r.speed) * h
+        r.at += r.speed * h
+    }
+    // At rest it is still, so its lettering does not crawl; low enough, it is away.
+    if open && std.f64.abs(1.0 - r.at) < 0.0015 && std.f64.abs(r.speed) < 0.03 { r = Raise { at: 1.0, speed: 0.0 } }
+    else if !open && r.at < 0.02 { r = Raise.down() }
+}
+
+pub fn Raise.away(r: Raise) -> bool { r.at <= 0.0 }
+
+/// The sheet's corners as the reader sees them, top left first and clockwise; none while it is still out of sight.
+pub fn Raise.corners(r: Raise) -> Option<[[f64; 3]; 4]> {
+    if r.at <= REACH { return .None }
+    let left = std.f64.max(1.0 - (r.at - REACH) / (1.0 - REACH), 0.0)
+    let lean = LEAN + FLAT * left
+    let (up_x, up_z) = (std.f64.sin(lean), std.f64.cos(lean))
+    let (x, z) = (AWAY - 3.0 * left, ABOVE - DROP * left)
+    let out: [[f64; 3]; 4] = [[0.0; 3]; 4]
+    let ends: [(f64, f64); 4] = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)]
+    for i in 0..4u64 { out[i] = [x + up_x * ends[i].1 * HALF_TALL, ends[i].0 * HALF_WIDE, z + up_z * ends[i].1 * HALF_TALL] }
+    .Some(out)
+}
+
+priv fn after(from: Raise, open: bool, seconds: f64, fps: f64) -> Raise {
+    let r = from
+    for _ in 0..std.f64.round_ties_even(seconds * fps).to_u64() { r.step(open, 1.0 / fps) }
+    r
+}
+
+test "it is up at once at any frame rate, then holds still, and goes away again" {
+    for fps in [25.0f64, 60.0f64, 144.0f64] {
+        assert after(Raise.down(), true, 0.24, fps).at > 0.85
+        let still = after(Raise.down(), true, 0.8, fps)
+        assert still == Raise { at: 1.0, speed: 0.0 } && after(still, true, 1.0, fps) == still
+        assert after(still, false, 0.6, fps).away()
+    }
+    // One late frame does not throw it off.
+    let late = Raise.down()
+    late.step(true, 1.5)
+    assert late.at >= 0.0 && late.at < 1.3
+    let half = after(Raise.down(), true, 0.1, 120.0)
+    assert half.at > 0.1 && half.at < 0.9 && std.f64.abs(after(half, false, 0.00833, 120.0).at - half.at) < 0.06
+}
+
+priv fn screen_y(p: [f64; 3]) -> f64 { 540.0 - p[2] / p[0] * 960.0 }
+
+test "it rises from below the view to fill it as today's map does" {
+    assert (Raise { at: REACH, speed: 0.0 }).corners() is .None
+    assert (Raise { at: 0.3, speed: 0.0 }).corners() is .Some(low) && screen_y(low[3]) > 1080.0
+    let .Some(up) = (Raise { at: 1.0, speed: 0.0 }).corners() else { assert false; return }
+    let wants: [(f64, f64); 4] = [(233.0, 76.0), (1687.0, 76.0), (1687.0, 996.0), (233.0, 996.0)]
+    for i in 0..4u64 {
+        let (x, y) = (960.0 + up[i][1] / up[i][0] * 960.0, screen_y(up[i]))
+        assert std.f64.abs(x - wants[i].0) < 60.0 && std.f64.abs(y - wants[i].1) < 45.0
+    }
+}
