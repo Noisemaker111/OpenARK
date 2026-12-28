@@ -1035,7 +1035,9 @@ priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, 
 pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
+    let aggro_time = srv.world_time_secs()
     for i in 0..n {
+        srv.gameplay.aggro[i].now = aggro_time
         if (srv.gameplay.facts_read[i] & READ_TAME) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_rules.len() {
@@ -1180,6 +1182,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.step_bp_damage()
     srv.show_blows()
+    srv.tames_collect()
     srv.settle_kills()
     srv.blows.clear()
     cnt

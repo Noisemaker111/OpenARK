@@ -781,19 +781,28 @@ pub fn ArkNativeHost.end_buff(mut host: ArkNativeHost, buff: ObjectId) {
         }
     }
     let stays = host.held_num(buff, "DeactivationLifespan")
-    if stays <= 0.0f32 { host.destroy_actor(buff) } else { let _ = host.set_named_timer(buff, "__lifespan_destroy", stays, false) }
+    if stays <= 0.0f32 { host.buff_is_gone(buff) } else { let _ = host.set_named_timer(buff, "__lifespan_destroy", stays, false) }
 }
 
 /// A buff's actor is destroyed outright; it still gives back what it changed.
 /// @derived ShooterGameServer.pdb APrimalBuff::Destroyed (0x00439be0) bWasDestroyed
 pub fn ArkNativeHost.lose_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if !host.memory.has_object(buff) || host.held_flag(buff, "bWasDestroyed") { return }
-    host.keep(buff, "bWasDestroyed", .Bool(true))
     if host.held(buff, "Instigator").as_object() is .Some(w) { host.forget_buff(w, buff) }
+    host.buff_is_gone(buff)
     host.end_buff(buff)
-    let _ = host.raise(buff, "ReceiveDestroyed", [])
-    // `EEndPlayReason::Destroyed` is 0.
-    let _ = host.raise(buff, "ReceiveEndPlay", [.Byte(0u8)])
+}
+
+/// What its scripts hear as it leaves the world, once.
+/// @derived ShooterGameServer.pdb AActor::Destroyed, AActor::EndPlay bWasDestroyed
+/// @runs APrimalBuff::ReceiveDestroyed APrimalBuff::ReceiveEndPlay
+priv fn ArkNativeHost.buff_is_gone(mut host: ArkNativeHost, buff: ObjectId) {
+    if !host.held_flag(buff, "bWasDestroyed") {
+        host.keep(buff, "bWasDestroyed", .Bool(true))
+        let _ = host.raise(buff, "ReceiveDestroyed", [])
+        // `EEndPlayReason::Destroyed` is 0. One that never began to play does not end it.
+        if !host.lists_nobody { let _ = host.raise(buff, "ReceiveEndPlay", [.Byte(0u8)]) }
+    }
     host.destroy_actor(buff)
 }
 

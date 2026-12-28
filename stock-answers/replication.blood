@@ -26,6 +26,14 @@ fn connection(bits: u64) -> blood_ark_server.ReplicationFlags {
 
 fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropValue> {
     let one = if on { 1u64 } else { 0u64 }
+    if kind.contains("#") {
+        let parts = kind.split("#")
+        if parts.len() != 2u64 || !(parts[0] == "Object" || parts[0] == "WeakObject" || parts[0] == "Class") { return .None }
+        let id = std.num.parse_u64(parts[1]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
+        if id < 2u64 || id > 4294967295u64 { return .None }
+        let guid = blood_ark_server.NetworkGuid.from_u32(if on { id.to_u32() } else { 0u32 })
+        return .Some(.Object { v: guid })
+    }
     match kind {
         "Bool" => .Some(.Bool { v: on })
         "Byte" => .Some(.Byte { v: one.to_u8() })
@@ -38,6 +46,20 @@ fn sample(kind: str, field: str, on: bool) -> Option<blood_ark_server.RepPropVal
         "UInt64" => .Some(.UInt64 { v: one })
         "Float" => .Some(.Float { v: one.to_f32() })
         "Double" => .Some(.Double { v: one.to_f64() })
+        "Name" => {
+            if on { return .Some(.Name { v: .Dynamic { text: field.clone(), number: 0i32 } }) }
+            .Some(.Name { v: .Hardcoded { index: 0u32 } })
+        }
+        "Vector" | "Vector_NetQuantize100" | "Vector_NetQuantizeNormal" => {
+            let v = if !on { blood_ark_server.Vec3.zero() } else if kind == "Vector_NetQuantizeNormal" {
+                blood_ark_server.Vec3.new(0.0f32, -1.0f32, 0.0f32)
+            } else { blood_ark_server.Vec3.new(1.0f32, -2.0f32, 3.0f32) }
+            .Some(.Vector { v })
+        }
+        "Rotator" | "Rotator_NetQuantizeSmartPitch" => {
+            let n = one.to_f32()
+            .Some(.Rotator { v: blood_ark_server.Rotator { pitch: n * 45.0f32, yaw: n * -90.0f32, roll: n * 180.0f32 } })
+        }
         "Str" => .Some(.Str { v: if on { field.clone() } else { "" } })
         _ => .None
     }

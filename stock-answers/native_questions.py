@@ -679,7 +679,8 @@ class Ask:
             if at == self.event_depth and size == 4 and changes.get((at, size)) == bytes(size):
                 # ProcessEvent balances the nesting count, including nested dispatches.
                 continue
-            if self.registry and self.registry.contains(at, size) and (at, size) not in written:
+            if self.registry and (at, size) not in written and (
+                    self.registry.contains(at, size) or self.registry.registered_read(self, at, size)):
                 continue
             if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -769,6 +770,8 @@ class Ask:
                 now[lo-place:hi-place] = data[lo-address:hi-address]
 
         def show(data):
+            if t == "FLatentActionManager" and self.level and data == self.level.empty_delays:
+                return "(LatentActionManager ObjectToActionListMap=[],ProcessedThisFrame=[],ObjectsToRemove=[])"
             if obj == self.obj and self.kind == "FName" and field[0] == "ComparisonIndex":
                 # A name assigned while loading this particular batch has no
                 # portable numeric ID. Preserve its identity, not the slot.

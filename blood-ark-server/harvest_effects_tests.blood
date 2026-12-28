@@ -20,6 +20,18 @@ test "the burst is call 88 of the player controller and its angle is three bytes
     assert StockStructKind.RotatorBytes.field_types().len() == 3u64
 }
 
+/// The sizes are ones ARK's own `Die` was asked about (`stock-answers/answers/remains.tsv`).
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c35c0)
+test "a bigger creature leaves more to harvest and a player's young one less" {
+    let plain = BodySizing { per_health: 0.0f32, asks_least: false }
+    assert plain.holds(360.0f32, 0.0f32, .None, 100.0f32, .None) == 360.0f32
+    assert plain.holds(360.0f32, 0.8f32, .None, 100.0f32, .None) == 288.0f32
+    assert std.f32.abs(plain.holds(360.0f32, 1.25f32, .None, 100.0f32, .None) - 768.77f32) < 0.1f32
+    assert plain.holds(360.0f32, 1.0f32, .Some(0.05f32), 100.0f32, .None) == 45.0f32
+    assert plain.holds(100.0f32, 1.0f32, .None, 100.0f32, .Some(1000.0f32)) == 1000.0f32
+    assert (BodySizing { per_health: 50.0f32, asks_least: false }).holds(100.0f32, 1.0f32, .None, 200.0f32, .None) == 400.0f32
+}
+
 @tag("game-files")
 test "a hand pick shows the bush effect before the bush is empty" {
     provide { std.sys.Host } {

@@ -304,6 +304,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let controller = Vec.new<ChainLink>()
     push_class_chain(roots, mind_of(roots, dino), mut controller)
     let mindless = controller.is_empty()
+    let temper = Temper.of(controller)
 
     let look = read_class_settings(roots, dino)
     // `bTargetEverything` asks nothing of the teams.
@@ -318,14 +319,6 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     let (attacks, attack_count) = read_ai_attacks(roots, body)
     let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
     let movement = read_movement_settings(roots, dino)
-    let land_mode_name = read_cooked_subobject_enum_name(roots, dino.clone(), "CharMoveComp", "DefaultLandMovementMode") ?? ""
-    let default_land_mode = if land_mode_name == "MOVE_Falling" {
-        MODE_FALLING
-    } else if land_mode_name == "MOVE_Flying" {
-        MODE_FLYING
-    } else {
-        MODE_WALKING
-    }
     let ai = DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
@@ -334,7 +327,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         day_sight_range: chain_f32(body, "DayTimeTargetingRange", 0i32, 0.0f32),
         night_sight_range: chain_f32(body, "NightTimeTargetingRange", 0i32, 0.0f32),
         water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.7f32),
-        default_land_mode,
+        default_land_mode: starts_moving(movement),
         wander_min: chain_f32(controller, "WanderFixedDistanceAmount", 0i32, 250.0f32),
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
@@ -346,11 +339,11 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
         impulse_only_melee: impulse_only,
-        notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
-        flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        notify_range: temper.calls_within,
+        flee_secs: temper.flees_for,
         mate_gives: chain_f32(body, "MateBoostDamageGiveMultiplier", 0i32, 1.33f32),
         mate_takes: chain_f32(body, "MateBoostDamageReceiveMultiplier", 0i32, 0.67f32),
-        flee_rest: chain_f32(controller, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
+        flee_rest: temper.flees_again,
         water: read_water_targets(roots, chain_object(body, "AIControllerClass"), controller),
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
@@ -380,8 +373,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         wild_below: chain_f32(controller, "WildBelowDeltaZTargetingRange", 0i32, 1250.0f32),
         attacks,
         attack_count,
-        aggro_fade: chain_f32(controller, "AggroFactorDecreaseSpeed", 0i32, 0.1f32),
-        aggro_grace: chain_f32(controller, "AggroFactorDecreaseGracePeriod", 0i32, 9.0f32),
+        aggro_fade: temper.fade,
+        aggro_grace: temper.grace,
         aggro_per_damage: chain_f32(controller, "AggroFactorDamagePercentageMultiplier", 0i32, 3.0f32),
         aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
@@ -415,11 +408,39 @@ priv fn read_water_targets(roots: ArkMapRoots, brain: str, controller: Vec<Chain
     }
 }
 
+/// How a mind's anger wears off and how far it calls others, and how long a frightened one runs and when it may again.
+@derive(Copy, Eq, Show)
+struct Temper {
+    keeps_none: bool
+    /// Seconds it stays as angry as it was, and what goes each second after.
+    grace: f32
+    fade: f32
+    calls_within: f32
+    flees_for: f32
+    flees_again: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), UpdateAggro (0x005b37a0), GetAggroNotifyNeighborsRange_Implementation (0x005cd6b0), RunBehaviorTree (0x0058ebd0)
+fn Temper.of(mind: Vec<ChainLink>) -> Temper {
+    Temper {
+        keeps_none: !chain_mark(mind, "bUseAggro", true), grace: chain_f32(mind, "AggroFactorDecreaseGracePeriod", 0i32, 9.0f32), fade: chain_f32(mind, "AggroFactorDecreaseSpeed", 0i32, 0.1f32),
+        calls_within: chain_f32(mind, "AggroNotifyNeighborsRange", 0i32, 3500.0f32), flees_for: chain_f32(mind, "FleeFromAttackTimeLimit", 0i32, 30.0f32), flees_again: chain_f32(mind, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
+    }
+}
+
+/// How a creature on dry land moves when nothing says otherwise.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90) DefaultLandMovementMode
+fn starts_moving(moves: ClassSettings) -> u8 {
+    let named = moves.text("DefaultLandMovementMode")
+    for (name, mode) in [("MOVE_None", MODE_NONE), ("MOVE_Falling", MODE_FALLING), ("MOVE_Swimming", MODE_SWIMMING), ("MOVE_Flying", MODE_FLYING)] { if named == name { return mode } }
+    MODE_WALKING
+}
+
 /// What the controller of `dino` says of anger, and the family `dino` is of.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoAIController::SetTarget (0x005afe70); cooked AIController Blueprints
 priv fn read_anger(roots: ArkMapRoots, dino: str, brain: str, controller: Vec<ChainLink>) -> AngerRules needs { std.sys.Fs } {
     let a = AngerRules.native()
-    a.keeps_none = !(read_cooked_class_bool(roots, brain.clone(), "bUseAggro") ?? true)
+    a.keeps_none = Temper.of(controller).keeps_none
     a.least = chain_f32(controller, "MinAggroValue", 0i32, a.least)
     a.on_drop = chain_f32(controller, "AggroToAddUponRemovingTarget", 0i32, a.on_drop)
     a.on_take = chain_f32(controller, "AggroToAddUponAcquiringTarget", 0i32, a.on_take)

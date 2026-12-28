@@ -88,6 +88,15 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         match srv.creature_scripts.species.get_view(slot) { .Some(kind) => (kind.class.clone(), kind.controller.clone()), .None => ("PrimalDinoCharacter", "PrimalDinoAIController") }
     }
     let object = rt.spawn_bp_actor(class, srv.dino_replicated_pos(i), .None)
+    // @derived ShooterGameServer.pdb ACharacter::ACharacter, UCapsuleComponent
+    // Component overlap callbacks receive the pawn's own collision cylinder.
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i])
+    let capsule = rt.host.memory.spawn_object("CollisionCylinder", "CapsuleComponent")
+    rt.host.set_owner(capsule, object)
+    rt.host.keep(capsule, "CapsuleRadius", .Float(shape.radius))
+    rt.host.keep(capsule, "CapsuleHalfHeight", .Float(shape.half_height))
+    rt.host.keep(object, "CapsuleComponent", .Object(.Some(capsule)))
+    rt.host.keep(object, "RootComponent", .Object(.Some(capsule)))
     let controller = rt.host.memory.spawn_object("Controller_$key", mind)
     rt.host.controllers.insert(object.id, controller)
     rt.host.pawns.insert(controller.id, object)
@@ -145,12 +154,15 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     let mind = blood_ark_bpvm.AiControllerState.new()
     let hunted = gp.target_actor_idx[ai]
     mind.flees = gp.ai_state[ai] == AI_STATE_FLEE
-    // One with no script object of its own still counts as somebody.
-    if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() { mind.target = .Some(srv.known_body(hunted.to_u64()) ?? controller) }
+    if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() {
+        let prey = srv.script_body(mut rt, hunted.to_u64())
+        mind.target = .Some(srv.creature_scripts.bodies[prey].object)
+    }
     for k in 0..AGGRO_SLOTS {
         let e = gp.aggro[ai].entries[k]
         if e.who < 0i32 || e.who.to_u64() >= srv.actors.len() { continue }
-        if srv.known_body(e.who.to_u64()) is .Some(who) { mind.aggro.push((who.id, e.factor)) }
+        let attacker = srv.script_body(mut rt, e.who.to_u64())
+        mind.aggro.push((srv.creature_scripts.bodies[attacker].object.id, e.factor))
     }
     rt.host.ai_controllers.insert(controller.id, move mind)
     // Whom it follows, as a script asks it.
@@ -254,7 +266,9 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
                 rt.host.drop_animated_body(b.object)
+                let capsule = rt.host.held(b.object, "CapsuleComponent").as_object()
                 rt.host.leave_world(b.object)
+                if capsule is .Some(part) { rt.host.destroy_actor(part) }
                 rt.host.leave_world(b.controller)
             }
         }

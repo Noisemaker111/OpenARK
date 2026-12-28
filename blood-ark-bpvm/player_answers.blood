@@ -209,7 +209,13 @@ priv fn ArkNativeHost.item_answer(mut host: ArkNativeHost, id: ObjectId, lower: 
             .None
         }
         "canusewithitemdestination" => match first.as_object() {
-            .Some(other) => .Some(.Bool(host.held(other, "OwnerInventory").as_object() == host.held(id, "OwnerInventory").as_object()))
+            .Some(other) => {
+                let theirs = host.native_field_ref(other, "OwnerInventory", 728u64, 0u64)
+                let ours = host.native_field_ref(id, "OwnerInventory", 728u64, 1u64)
+                // The program keeps one body for every weak pointer's equality, under the name of the first.
+                host.watch_native_helper("folded[operator==<APawn,APawn,FWeakObjectPtr,FIndexToObject>/+16]", [theirs.clone(), ours.clone()])
+                .Some(.Bool(theirs.as_object() == ours.as_object()))
+            }
             .None => .Some(.Bool(false))
         }
         "getuseitemaddcharacterstatusvalue" => {

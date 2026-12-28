@@ -50,6 +50,8 @@ Run `blood run ark-server-list -- match --starts` with the current script verdic
 
 The server loads a mission's cooked class and its parents, checks the class defaults, then creates the mission and adds its starting player. Its scripts can change phase or end it during setup. A modular mission schedules its next module on the world clock. The module receives its owner before its start script runs. Submodules share that owner and leave the current module in place.
 
+Only an authenticated in-game controller can run `ForceStartMission`, `Mission`, `LeaveMission` or `DeactivateMission`. The caller’s survivor starts the mission and serves as its dispatcher. Run `blood test -k 'missions: admin'` with the server files to check this over local UDP with two survivors.
+
 With the dedicated server files under `ARK_DIR`, run `blood test -k 'missions: one'` in the server package to exercise the startup, clock and cleanup paths. The test advances the interpreter with no running game. It does not exercise client networking or the whole map. The mission class count depends separately on the native comparisons for each setting, including endings, creature damage, rewards, time and text. Run `bash tools/stock-answers.sh AMissionType` for the mission functions and `bash tools/stock-answers.sh APrimalDinoCharacter::AdjustDamage` for damage.
 
 ## Blackboard decisions
@@ -59,3 +61,9 @@ Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that t
 The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
 
 The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
+
+### Mission checkpoints
+
+Run `blood test -k 'missions: crossing'` in the server package with the dedicated server files. This loads the Bog gameplay level, starts a cooked retrieval mission, then moves a survivor from a different trigger into a matching checkpoint and back. The test checks the character's collision capsule, the absence of an early event and both overlap scripts.
+
+Mission triggers listen on the native box even when there are no Blueprint component bindings. The game mode broadcasts the trigger and key with the other actor, component and body index. A mission subscribes at BeginPlay when its class requests trigger events and unsubscribes at destruction. Only a matching key forwards the overlap to the mission and its current module.

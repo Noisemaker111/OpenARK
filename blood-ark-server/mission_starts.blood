@@ -44,36 +44,77 @@ fn ArkServer.begin_mission(mut srv: ArkServer, ai: u64, package: str, from: Opti
     let who = srv.creature_scripts.bodies[at].object
     let class = rt.host.memory.class_of_package(package)
     if forced && rt.host.mission_book(who, true) is .Some(book) { if rt.host.held(book, "ActiveMission").as_object() is .Some(old) { rt.host.leave_mission(old, who, false) } }
-    let made = if forced { rt.host.start_mission(class, .Some(who), rt.host.get_actor_location(who), .None, true) }
+    let made = if forced { rt.host.start_mission(class, .Some(who), rt.host.get_actor_location(who), .Some(who), true) }
         else { rt.host.request_mission(class, who, from) }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
     made
 }
 
-/// `ForceStartMission <name>`: the mission of the map whose name fits best, for the first survivor there is.
-/// @derived ShooterGameServer.pdb UShooterCheatManager::ForceStartMission (0x00bd1a20), FuzzyMissionSearch: "No missions found matching tag"
-fn ArkServer.command_mission(mut srv: ArkServer, name: str) -> str needs { std.sys.Fs } {
-    let ai: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx is .Some(i) { break .Some(i) } } else { .None }
-    let .Some(who) = ai else { return "Nobody is here to start it for" }
-    let .Some(package) = srv.mission_named(name) else { return "No missions found matching tag '$name'" }
-    match srv.begin_mission(who, package, .None, true) { .Ok(_) => "Started ${class_name_of(package)}", .Err(why) => "Not started: $why" }
+/// Only an in-game cheat manager has a survivor. RCON cannot act on a player's behalf.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::ForceStartMission, Mission, LeaveMission, DeactivateMission
+/// @runs AMissionType::BPOnMissionCheat
+fn ArkServer.mission_admin(mut srv: ArkServer, pi: u64, line: str) -> bool needs { std.sys.Fs } {
+    let (first, words) = rcon_split_first_word(line)
+    let lower = ascii_lower_str(first)
+    let (command, args) = if lower == "cheat" || lower == "admincheat" { rcon_split_first_word(words) } else { (first, words) }
+    let verb = ascii_lower_str(command)
+    if verb != "forcestartmission" && verb != "mission" && verb != "leavemission" && verb != "deactivatemission" { return false }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if srv.is_spectator(pi) || srv.survivor_is_dead(pi) { return true }
+    let (name, rest) = rcon_split_first_word(args)
+    if verb == "forcestartmission" {
+        let .Some(package) = srv.mission_named(name) else {
+            srv.console_line(pi, "No missions found matching tag '$name'")
+            return true
+        }
+        if srv.begin_mission(ai, package, .None, true) is .Err(why) && !why.is_empty() { srv.console_line(pi, why) }
+        return true
+    }
+    let rt = srv.script_runtime()
+    let at = srv.script_body(mut rt, ai)
+    let who = srv.creature_scripts.bodies[at].object
+    if rt.host.mission_book(who, verb != "deactivatemission") is .Some(book) && rt.host.held(book, "ActiveMission").as_object() is .Some(active) {
+        if verb == "mission" {
+            let (number, _) = rcon_split_first_word(rest)
+            let value = (std.num.parse_f64(number) catch { _ => 0.0 }).to_f32()
+            let _ = rt.host.raise(active, "BPOnMissionCheat", [.Name(name), .Bool(true), .Float(value)])
+        } else if verb == "leavemission" { rt.host.leave_mission(active, who, false) }
+        else { rt.host.end_mission(active) }
+    } else if verb == "mission" { srv.console_line(pi, "Cheat Mission: No Valid Mission Found") }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    true
 }
 
-/// The mission of this map called `name`, or with it in its name.
-fn ArkServer.mission_named(srv: ArkServer, name: str) -> Option<str> {
+/// First match by tag, then the map's MissionType_ name, then a supplied Blueprint or class path.
+/// @derived ShooterGameServer.pdb UShooterCheatManager::FuzzyMissionSearch, AMissionType::FindMissionsMatchingTag, GetMissionTag
+fn ArkServer.mission_named(srv: ArkServer, name: str) -> Option<str> needs { std.sys.Fs } {
     let asked = ascii_lower_str(name)
     if asked.is_empty() { return .None }
-    let .Some(rt) = srv.creature_scripts.rt else { return .None }
-    let .Array(all) = rt.host.held(rt.host.singleton_world_settings, "AvailableMissions") else { return .None }
-    let near: Option<str> = .None
-    for i in 0..all.len() {
-        let class = ascii_lower_str(settled_class(all[i].get_struct_field("MissionClass")))
-        if class == asked || class == "${asked}_c" || class == "missiontype_${asked}_c" { return srv.creature_scripts.package_named(class) }
-        if near.is_none() && class.contains(asked) { near = srv.creature_scripts.package_named(class) }
+    let short: Option<str> = .None
+    if srv.creature_scripts.rt is .Some(rt) {
+        for source in [rt.host.singleton_game_data, rt.host.singleton_world_settings] {
+            let .Array(all) = rt.host.held(source, "AvailableMissions") else { continue }
+            for i in 0..all.len() {
+                let class = ascii_lower_str(settled_class(all[i].get_struct_field("MissionClass")))
+                let .Some(package) = srv.creature_scripts.package_named(class) else { continue }
+                if asked == "${ascii_lower_str(package)}.$class" { return .Some(package) }
+                if short.is_none() && source == rt.host.singleton_world_settings && class == "missiontype_${asked}_c" { short = .Some(package) }
+            }
+        }
     }
-    near
+    if short.is_some() { return short }
+    let path = if asked.starts_with("blueprint'") && asked.ends_with("'") && name.len() > 11u64 { name[10u64..name.len() - 1u64].clone() } else { name.clone() }
+    if !path.starts_with("/Game/") || path.contains("..") || path.contains("\\") { return .None }
+    let package = package_of_class_path(path)
+    let expected = class_name_of(package)
+    let asset = expected[0u64..expected.len() - 2u64].clone()
+    if path != package && path != "$package.$expected" && path != "$package.$asset" { return .None }
+    let native = native_class_of(srv.dino_registry.roots, package)
+    if native == "MissionType" || native == "MissionType_ModularMissionBase" { .Some(package) } else { .None }
 }
+
 
 /// A player's game asks for the record of its missions, which it opens the list with.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestCreateMissionDataBuff_Implementation: AMissionType::GetMissionDataForCharacter
