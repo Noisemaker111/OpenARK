@@ -670,7 +670,6 @@ pub fn perform_mount_attack(
                 out.roar_feared += 1u32
             }
         }
-        out.xp_gained = out.roar_feared.to_f32() * 2.0f32
         return out
     }
 
@@ -693,12 +692,9 @@ pub fn perform_mount_attack(
             out.targets_hit += 1u32
             if hit.knocked_out {
                 out.knockouts += 1u32
-                out.xp_gained = out.xp_gained + 10.0f32
             }
             if hit.killed {
                 out.kills += 1u32
-                out.xp_gained = out.xp_gained + 18.0f32
-                gp.tame_food_count[j] = 2u32
             }
         }
     }

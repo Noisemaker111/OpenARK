@@ -363,7 +363,7 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
                 srv.viewers_sound(viewers, finish, false, false)
                 for p in 0..srv.peers.len() {
                     let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
-                    if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { let _ = srv.award_player_xp(p, ai, result.xp_gained) }
+                    if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { let _ = srv.add_experience(ai, result.xp_gained, true, .Craft) }
                 }
             }
             .Ended { job } => srv.tell_recipe(at, job, false)

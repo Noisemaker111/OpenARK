@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 /// One headless client and what it needs to send and read calls.
-priv struct Caller {
+struct Caller {
     pub conn: NetConnection
     pub pm: PackageMapClient
     pub cache: NetGuidCache
@@ -13,7 +13,7 @@ priv struct Caller {
     pub heard: Vec<(str, Vec<RepPropValue>)>
 }
 
-priv fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, name: str, account: str) -> Caller needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, name: str, account: str) -> Caller needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let (conn, pm, cache, pc, pawn, _) = connect_cluster_udp_client(fd, mut srv, qfd, gfd, game, name, account, false)?
     Caller {
         conn, pm, cache, pc, pawn, controller: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout()),
@@ -22,7 +22,7 @@ priv fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.F
 }
 
 /// Keeps every call the server sent this client on its controller and its own pawn.
-priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
+fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
     c.heard = Vec.new<(str, Vec<RepPropValue>)>()
     let mv = build_character_movement_net_cache()
     let rx = std.bytes.Bytes.with_capacity(4096u64)
@@ -49,17 +49,17 @@ priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
     }
 }
 
-priv fn Caller.last(c: Caller, name: str) -> Option<Vec<RepPropValue>> {
+fn Caller.last(c: Caller, name: str) -> Option<Vec<RepPropValue>> {
     let found: Option<Vec<RepPropValue>> = .None
     for i in 0..c.heard.len() { if c.heard[i].0 == name { found = .Some(c.heard[i].1.clone()) } }
     found
 }
 
-priv fn Caller.on_controller(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+fn Caller.on_controller(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
     send_slice9_pc_rpc(fd, mut c.conn, game, mut c.controller, build_player_controller_net_cache(), c.pc, name, args, mut c.pm, c.cache)?
 }
 
-priv fn Caller.on_pawn(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+fn Caller.on_pawn(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
     let calls = build_shooter_character_net_cache()
     calls.max_field_index = PLAYER_PAWN_MAX_INDEX
     send_slice9_pc_rpc(fd, mut c.conn, game, mut c.body, calls, c.pawn, name, args, mut c.pm, c.cache)?

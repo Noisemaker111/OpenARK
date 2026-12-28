@@ -350,7 +350,7 @@ priv fn rcon_split_first_word(s: str) -> (str, str) {
     (head, tail)
 }
 
-/// `GiveExpToPlayer <player id or SteamID> <amount>`: the experience goes to the survivor, no server multiplier.
+/// `GiveExpToPlayer <player id or SteamID> <amount> [from tribe] [keep to them]`: earned like any other experience, multipliers included.
 /// @derived ShooterGameServer.pdb UShooterCheatManager::GiveExpToPlayer (FindPlayerControllerFromPlayerID, AShooterPlayerController::AddExperience)
 priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
     let tokens = Vec.new<str>()
@@ -369,8 +369,8 @@ priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
         if srv.player_id(pi).to_u64() != id && srv.peers[pi].handshake.steam_id != id { continue }
         let .Some(ai) = srv.peers[pi].player_actor_idx else { break }
         if ai >= srv.gameplay.len() { break }
-        srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + amount.to_f32()
-        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        let shared = for k in 2u64..std.num.min(tokens.len(), 4u64) { let w = ascii_lower_str(tokens[k]); if w == "1" || w == "true" { break false } } else { true }
+        let _ = srv.add_experience(ai, amount.to_f32(), shared, .Generic)
         srv.not_1to1("giveexp-no-direct-message", "stock also tells the player 'Server admin gave you N exp'")
         return "Admin gave $amount exp to $id"
     }

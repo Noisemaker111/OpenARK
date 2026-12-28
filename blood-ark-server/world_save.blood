@@ -700,6 +700,11 @@ pub fn sync_live_world_into_save_indexed(
             if !metadata[i].tribe_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
+            if actors.kind[i] != KIND_PLAYER {
+                let own = Vec.with_capacity<u16>(7u64)
+                for k in 0..7u64 { own.push(metadata[i].tamed_points[k]) }
+                ws_set_u16_array(mut save, mut idx, obj_idx, "TamedStatPoints", own)
+            }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
             save_family(mut save, mut idx, obj_idx, metadata[i].family)
             save_care(mut save, mut idx, obj_idx, metadata[i].care)
@@ -1183,6 +1188,9 @@ pub fn hydrate_full_world_from_save(
                     tamed_pts[k] = pt.to_u16()
                 }
             }
+            // A Blood save counts them on the creature itself, those spent since included.
+            let own = ws_read_u16_array(save, obj, "TamedStatPoints")
+            for k in 0u64..std.num.min(own.len(), 7u64) { tamed_pts[k] = own[k] }
         }
         let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
             .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
