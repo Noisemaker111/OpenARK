@@ -9,9 +9,9 @@ on:
 permissions:
   contents: write
   actions: write # has the list marked anew
-concurrency: # one at a time, whoever starts it
-  group: scripts
-  cancel-in-progress: false
+concurrency: # main's one at a time; a branch's newest try alone, and in a place of its own: GitHub drops the run that waits when another comes, and a try dropped main's
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   CACHE: /home/runner/stock-answers
 jobs:
@@ -41,7 +41,7 @@ jobs:
     needs: programs
     strategy:
       fail-fast: false
-      max-parallel: 4 # of the 20 free machines every repo shares
+      max-parallel: ${{ github.ref == 'refs/heads/main' && 4 || 2 }} # of the 20 free machines every repo shares
       matrix:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     runs-on: ubuntu-24.04
