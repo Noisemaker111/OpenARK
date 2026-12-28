@@ -108,6 +108,7 @@ pub fn ParamDesc.is_ref(p: ParamDesc) -> bool { (p.flags & CPF_REFERENCE_PARM) !
 /// One field in a `UScriptStruct`, used by `EX_StructConst`.
 @derive(Eq, Show)
 pub struct StructFieldDef {
+    pub wire: Option<ReplicatedField> = .None
     pub name: str
     pub is_array: bool
 }
@@ -705,6 +706,7 @@ pub struct PropertyEntry {
 }
 
 pub struct ClassDef {
+    pub replicated: Vec<ReplicatedField> = []
     pub name: str
     /// The cooked path, independent of the local name used for classes sharing a name.
     pub path: str = ""

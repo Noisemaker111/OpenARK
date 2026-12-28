@@ -1044,6 +1044,7 @@ pub fn decode_actor_channel_bunch_full_into(
     let buf = b.data.view_of()
     let opening: Option<ClientSpawn> = .None
     let changed = Vec.new<WireNews>()
+    let deferred = false
     let spawns = 0u64
     let sub_props = 0u64
     let dino_updates = 0u64
@@ -1191,8 +1192,15 @@ pub fn decode_actor_channel_bunch_full_into(
         } else if is_weapon { "AShooterWeapon" } else { "" }
         let made = guid_cache.made.lookup(target_guid) ?? ""
         if !is_actor && made.is_empty() && guid_cache.made.lookup(actor_guid) is .Some(whole) && !sub_name.is_empty() { made = "$whole:$sub_name" }
+        let before = guid_cache.waiting.len()
         let news = guid_cache.hear(target_guid, made, usual, mut pr, pbuf, mut rpc_events.items_known)
-        if is_actor && made.starts_with("/Game/") { for value in news { changed.push(value.clone()) } }
+        if is_actor && made.starts_with("/Game/") {
+            if guid_cache.waiting.len() > before {
+                guid_cache.waiting[before].event = .Some(guid_cache.script_events.len())
+                deferred = true
+            }
+            for value in news { changed.push(value.clone()) }
+        }
 
         if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
             if is_actor {
@@ -1253,7 +1261,7 @@ pub fn decode_actor_channel_bunch_full_into(
         }
     }
     if opening is .Some(spawn) { guid_cache.script_events.push(.Opened(move spawn, move changed)) }
-    else if !changed.is_empty() {
+    else if deferred || !changed.is_empty() {
         guid_cache.script_events.push(.Changed(actor_guid, move changed))
     }
     (spawns, sub_props, dino_updates, struct_updates)
