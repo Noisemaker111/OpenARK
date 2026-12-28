@@ -280,7 +280,8 @@ class Ark:
         """The address of a function or global by its full name, or by its mangled name when several share one."""
         if name in self.by_mangled:
             return self.by_mangled[name]
-        found = {r for r, *_ in self.by_name.get(name, [])}
+        # The step through which another of the object's faces reaches the same function bears its name too.
+        found = {r for r, _, _, m in self.by_name.get(name, []) if not re.match(r"\?\w+(@\w+)*@@W[A-P\d]+@E", m or "")}
         if len(found) != 1:
             mangled = [m for *_, m in self.by_name.get(name, [])]
             raise KeyError(f"{name}: {len(found)} addresses {mangled[:6]}")

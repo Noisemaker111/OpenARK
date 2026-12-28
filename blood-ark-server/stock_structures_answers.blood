@@ -1,0 +1,66 @@
+/// What the server answers about every structure (`stock-answers/structure_questions.py`).
+namespace blood_ark_server
+
+/// @derived stock-answers/structure_questions.py
+const STRUCTURES_ASKED: [str; 10] = [
+    "APrimalTargetableActor::PostInitializeComponents",
+    "APrimalTargetableActor::PlayDying",
+    "APrimalStructure::GetDescriptiveName",
+    "APrimalStructure::ServerRequestUseItemWithActor",
+    "APrimalStructure::BeginPlay",
+    "APrimalStructure::GetStructureDemolishTime",
+    "APrimalStructure::CanPickupStructureFromRecentPlacement",
+    "APrimalStructure::AllowPickupForItem",
+    "APrimalStructure::PickupStructure",
+    "APrimalStructure::Demolish",
+]
+
+fn asks_a_structure(function: str) -> bool {
+    for i in 0..STRUCTURES_ASKED.len() { if STRUCTURES_ASKED[i] == function { return true } }
+    false
+}
+
+priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
+
+/// How a piece of the questions stands while someone asks to take it up.
+priv fn piece_given(how: str) -> TakeBack {
+    TakeBack { share: if how == "damaged" { 0.5f32 } else { 1.0f32 }, always: how == "always", ever: how != "never", in_time: how != "late" && how != "old" && how != "shut" }
+}
+
+/// What the server answers about every structure (`stock-answers/structure_questions.py`).
+fn AskedContent.answer_structures(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let at = c.book.find(c.roots, q.subject)
+    let s = c.book.classes[at].clone()
+    let how = if q.inputs.is_empty() { "" } else { q.inputs[0].clone() }
+    match function {
+        "APrimalTargetableActor::PostInitializeComponents" => [full_health(s), full_health(s)].to_vec(),
+        "APrimalTargetableActor::PlayDying" => {
+            let line = match how { "plain" => ["damagetype"].to_vec(), "silent" => ["silentdamagetype", "damagetype"].to_vec(), _ => Vec.new<str>() }
+            [text_number(ascii_lower_str(left_where_broken(s, ClassSettings.known_by(line))))].to_vec()
+        }
+        "APrimalStructure::GetDescriptiveName" => [text_number(s.text("DescriptiveName"))].to_vec(),
+        "APrimalStructure::ServerRequestUseItemWithActor" => [if takes_paint(s, answer_int(how).to_i32()) { 11.0f32 } else { 0.0f32 }].to_vec(),
+        "APrimalStructure::BeginPlay" => [first_look(s, -1i32).to_f32(), one_if(is_retired(s))].to_vec(),
+        "APrimalStructure::GetStructureDemolishTime" => {
+            let rules = c.book.find(c.roots, package_of_class_path(s.text("StructureSettingsClass")))
+            [decays_after(s, c.book.classes[rules], answer_f32(how))].to_vec()
+        }
+        "APrimalStructure::CanPickupStructureFromRecentPlacement" => [one_if(may_take_new_back(s, piece_given(how)))].to_vec(),
+        "APrimalStructure::AllowPickupForItem" => {
+            let bed = s.is_a("PrimalStructureBed")
+            let t = TakeUp { recent: may_take_new_back(s, piece_given(how)), opens: how != "shut", wakes: how != "not_theirs", in_use: how == "in_use" }
+            [one_if((bed || how != "others") && may_take_up(s, t))].to_vec()
+        },
+        "APrimalStructure::PickupStructure" => {
+            let gives = taken_up_as(s, may_take_new_back(s, piece_given(how)))
+            [if gives.is_empty() { text_number("") } else { text_number("${ascii_lower_str(package_of_class_path(gives))}*1") }, one_if(!gives.is_empty())].to_vec()
+        }
+        _ => {
+            let back = if q.inputs[1] == "own" { torn_into(c.roots, mut c.book, s, answer_f32(how) / 100.0f32) } else { Vec.new<(CookedIngredient, u32)>() }
+            let said = Vec.new<str>()
+            for i in 0..back.len() { said.push("${ascii_lower_str(back[i].0.package_path)}*${back[i].1}") }
+            let breaks = !s.on("bDemolishJustDestroy")
+            [text_number(std.text.join(said, "|")), one_if(breaks), one_if(!breaks)].to_vec()
+        }
+    }
+}
