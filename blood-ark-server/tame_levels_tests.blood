@@ -133,7 +133,7 @@ test "a server's breeding settings are followed: mating, hatching, growing, feed
     while srv.world_events.eggs.is_empty() && secs < 1000u64 { srv.tick_count += 1u64; srv.step_breeding(1.0f32); secs += 1u64 }
     assert f32_abs(secs.to_f32() - facts.mating_secs / 6.0f32) <= 2.0f32
     let rest = srv.gameplay.next_allowed_mating_time[hen] - srv.world_time_secs().to_f32()
-    assert rest >= facts.rest_min * 0.03f32 - 40.0f32 && rest <= facts.rest_max * 0.03f32 + 40.0f32
+    assert rest >= facts.rest.least * 0.03f32 - 40.0f32 && rest <= facts.rest.most * 0.03f32 + 40.0f32
 
     secs = 0u64
     while !srv.world_events.eggs[0].hatched && secs < 10000u64 { srv.tick_count += 1u64; srv.step_breeding(1.0f32); secs += 1u64 }

@@ -81,12 +81,18 @@ fn ArkServer.is_held_fast(srv: ArkServer, ai: u64) -> bool {
     body_value(rt, body, "bIsImmobilized").as_bool()
 }
 
-/// Whether a trap that touches `ai` lets it be, and whether it closes all the same.
+/// Whether its class alone has it shrug off this trap, and whether the trap closes all the same.
 /// @derived ShooterGameServer.pdb APrimalCharacter::CanIgnoreImmobilizationTrap (0x004c4db0) bForceTriggerIgnoredTraps, bIgnoreAllImmobilizationTraps, bPreventImmobilization, ImmobilizationTrapsToIgnore
+fn born_to_shrug_off(body: ClassSettings, trap: ClassSettings) -> (bool, bool) {
+    (body.on("bIgnoreAllImmobilizationTraps") || body.on("bPreventImmobilization") || trap.is_listed(body.list("ImmobilizationTrapsToIgnore")), body.on("bForceTriggerIgnoredTraps"))
+}
+
+/// Whether a trap that touches `ai` lets it be, and whether it closes all the same.
+/// @derived ShooterGameServer.pdb APrimalCharacter::CanIgnoreImmobilizationTrap (0x004c4db0)
 /// @runs APrimalDinoCharacter::BPCanIgnoreImmobilizationTrap
 priv fn ArkServer.shrugs_off_trap(mut srv: ArkServer, ai: u64, body: ClassSettings, trap: ClassSettings, package: str) -> (bool, bool) needs { std.sys.Fs } {
-    let forces = body.on("bForceTriggerIgnoredTraps")
-    if body.on("bIgnoreAllImmobilizationTraps") || body.on("bPreventImmobilization") || trap.is_listed(body.list("ImmobilizationTrapsToIgnore")) { return (true, forces) }
+    let (shrugs, forces) = born_to_shrug_off(body, trap)
+    if shrugs { return (true, forces) }
     if srv.actors.kind[ai] == KIND_PLAYER { return (false, forces) }
     let rt = srv.script_runtime()
     let at = srv.script_body(mut rt, ai)
