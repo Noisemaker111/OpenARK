@@ -134,6 +134,11 @@ pub fn act_for(component: *mut c_void) -> Option<BookAct> {
     if component.addr() != FIRST_PERSON.load(Ordering::Relaxed) {
         return None;
     }
+    current_act()
+}
+
+/// The holder's running act.
+pub fn current_act() -> Option<BookAct> {
     let mut slot = act_now();
     let act = (*slot)?;
     let elapsed_s = act.started.elapsed().as_secs_f32();

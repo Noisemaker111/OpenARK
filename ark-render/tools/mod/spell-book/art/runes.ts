@@ -162,6 +162,34 @@ export function sigilStrokes(index: number): Stroke[] {
   return out;
 }
 
+/** The ground broken by a landing: jagged cracks running out from under the dino, forking, and slabs lifted round them. */
+export function impactStrokes(): Stroke[] {
+  const rand = random(4421);
+  const out: Stroke[] = [];
+  const crack = (from: Pt, turn: number, reach: number, w: number) => {
+    let at = from;
+    let heading = turn;
+    const steps = 11;
+    for (let i = 0; i < steps; i++) {
+      // Rock breaks in short runs that kink hard and then find their way out again.
+      heading = turn + (heading - turn) * 0.3 + (rand() - 0.5) * 0.24;
+      const a = heading * 2 * Math.PI;
+      const run = (reach / steps) * (0.5 + rand());
+      const to: Pt = [at[0] + Math.sin(a) * run, at[1] - Math.cos(a) * run];
+      if (Math.hypot(to[0], to[1]) > 0.97) return;
+      // Widest where the weight came down, a hair at the end.
+      line(out, at, to, w * (1 - (0.85 * i) / steps));
+      if (i % 3 === 2 && w > 0.009) crack(to, heading + (rand() < 0.5 ? -0.12 : 0.12), reach * 0.3, w * 0.45);
+      at = to;
+    }
+  };
+  for (let i = 0; i < 13; i++) {
+    const turn = (i + rand() * 0.8) / 13;
+    crack(polar(0.5, turn), turn, 0.25 + rand() * 0.25, 0.012 + rand() * 0.01);
+  }
+  return out;
+}
+
 // --------------------------------------------------------------------------- textures
 
 /** Smooth value noise in [0, 1], `cells` across the texture. */
@@ -279,6 +307,7 @@ export type RuneSpec = { name: string; strokes: Stroke[]; size: number; seed: nu
 export function runeSpecs(): RuneSpec[] {
   return [
     ...RINGS.map((name, i) => ({ name, strokes: ringStrokes(i), size: 512, seed: 100 + i * 3 })),
+    { name: "Impact", strokes: impactStrokes(), size: 512, seed: 300 },
     ...Array.from({ length: SIGILS }, (_, i) => ({ name: `Sigil${String(i).padStart(2, "0")}`, strokes: sigilStrokes(i), size: 256, seed: 500 + i * 3 })),
   ];
 }

@@ -44,6 +44,33 @@ struct Frame {
     flip: f32,
 }
 
+/// The free hand flung out, camera (forward, right, up) cm.
+const CAST_PALM: [f32; 3] = [33.0, -11.0, -3.0];
+
+/// Where an act's magic shows, in camera centimetres (forward, right, up).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BookLight {
+    /// The spread of pages, and how far open the book is.
+    pub pages: [f32; 3],
+    pub open: f32,
+    /// The casting palm, and how far the hand is flung out.
+    pub palm: [f32; 3],
+    pub cast: f32,
+    /// 0..1 through the burst as the book claps shut on what it took.
+    pub snap: Option<f32>,
+}
+
+pub fn book_light(act: BookAct) -> BookLight {
+    let f = frame(act);
+    let span = |from: f32, to: f32, t: f32| (from..to).contains(&t).then(|| (t - from) / (to - from));
+    let snap = match act {
+        BookAct::Finish { t } => span(0.0, 0.5, t),
+        BookAct::Store { t } => span(0.62, 0.95, t),
+        BookAct::Learn { .. } | BookAct::Place { .. } => None,
+    };
+    BookLight { pages: f.at, open: f.open * f.weight, palm: CAST_PALM, cast: f.cast * f.weight, snap }
+}
+
 const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0 };
 const READ: Frame = Frame { at: [30.0, 1.0, -6.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0 };
 
@@ -93,8 +120,8 @@ fn frame(act: BookAct) -> Frame {
             t,
         ),
         BookAct::Store { t } => {
-            let offer = Frame { at: [33.0, 4.0, -6.0], lean: 16.0, ..READ };
-            let reach = Frame { at: [39.0, 2.0, -3.0], lean: 2.0, ..READ };
+            let offer = Frame { at: [29.0, 3.0, -6.0], lean: 20.0, ..READ };
+            let reach = Frame { at: [31.0, 2.0, -3.0], lean: 10.0, ..READ };
             along(
                 &[
                     (0.0, SHUT),
@@ -108,7 +135,7 @@ fn frame(act: BookAct) -> Frame {
             )
         }
         BookAct::Place { t } => {
-            let drawn = Frame { at: [23.0, 7.0, -12.0], turn: 10.0, lean: 30.0, weight: 1.0, left: 0.4, ..SHUT };
+            let drawn = Frame { at: [28.0, 8.0, -8.0], turn: 10.0, lean: 30.0, weight: 1.0, left: 0.4, ..SHUT };
             let thrown = Frame { at: [33.0, 11.0, -5.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, flip: 0.0 };
             along(
                 &[
@@ -200,17 +227,19 @@ pub fn pose_held_book(skel: &Skeleton, arms: &SurvivorRig, ref_cs: &[Transform],
     let dir = |d: [f32; 3]| turned.rotate(Vec3::new(d[0], d[1], d[2]));
 
     // The right hand cups the lower outer corner from behind, thumb round the front.
-    let right = hand(point([2.5, 7.0, -8.5]), dir([-0.1, -0.35, 1.0]), dir([-1.0, -0.15, 0.1]), false, 0.55, f.weight);
+    // Flat behind an open spread, where a curled finger would come through the page; wrapped round a shut book.
+    let grasp = 0.55 - 0.45 * f.open;
+    let right = hand(point([9.5, 7.0, -11.0]), dir([0.1, -0.35, 1.0]), dir([-1.0, -0.15, 0.1]), false, grasp, f.weight);
     solve(skel, &arms.right, local, &mut cs, &right, ref_cs);
 
     if f.left > 1e-3 {
         // Under the open cover, mirrored; flung out palm-first when casting.
-        let support = point([2.5, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -8.5]);
-        let out = rig([33.0, -11.0, -3.0]);
+        let support = point([8.5, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -10.5]);
+        let out = rig(CAST_PALM);
         let grip = support.lerp(out, f.cast);
-        let fingers = dir([-0.1, 0.35, 1.0]).lerp(rig([0.35, 0.15, 1.0]), f.cast);
+        let fingers = dir([0.1, 0.35, 1.0]).lerp(rig([0.35, 0.15, 1.0]), f.cast);
         let palm = dir([-1.0, 0.15, 0.1]).lerp(rig([1.0, 0.1, -0.15]), f.cast);
-        let left = hand(grip, fingers, palm, true, 0.55 - 0.45 * f.cast, f.left * f.weight);
+        let left = hand(grip, fingers, palm, true, grasp.min(0.55 - 0.45 * f.cast), f.left * f.weight);
         solve(skel, &arms.left, local, &mut cs, &left, ref_cs);
     }
 
@@ -293,5 +322,54 @@ mod tests {
             let mut local = skel.ref_pose.clone();
             assert!(!pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act), "{act:?}");
         }
+    }
+
+    #[test]
+    fn the_magic_follows_the_act() {
+        let learn = book_light(BookAct::Learn { progress: 0.5, elapsed_s: 2.0 });
+        assert!(learn.open > 0.9 && learn.cast < 0.01 && learn.snap.is_none(), "{learn:?}");
+        assert!(book_light(BookAct::Place { t: 0.5 }).cast > 0.9);
+        assert!(book_light(BookAct::Store { t: 0.7 }).snap.is_some());
+        assert!(book_light(BookAct::Finish { t: 0.2 }).snap.is_some());
+    }
+
+    #[test]
+    fn no_finger_lies_across_the_pages_the_reader_sees() {
+        let (skel, rig) = rig_and_skeleton();
+        let acts = [
+            BookAct::Learn { progress: 0.5, elapsed_s: 2.0 },
+            BookAct::Store { t: 0.22 },
+            BookAct::Store { t: 0.55 },
+            BookAct::Place { t: 0.36 },
+            BookAct::Place { t: 0.66 },
+        ];
+        let mut bad = Vec::new();
+        for act in acts {
+            let mut local = skel.ref_pose.clone();
+            pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act);
+            let mut cs = Vec::new();
+            skel.fill_space_bases(&local, &mut cs);
+            let book = cs[skel.find_bone("d_compass_root_jnt").unwrap()];
+            let scale = 0.66;
+            for (i, bone) in skel.bones.iter().enumerate() {
+                if !bone.name.contains("finger") {
+                    continue;
+                }
+                // A chain's last joint stands for its fingertip too, which the flesh reaches past it.
+                let at = cs[i].translation();
+                let tip = if skel.bones.iter().any(|b| b.parent == i as i32) { at } else { at + (at - cs[bone.parent as usize].translation()) };
+                for at in [at, tip] {
+                let p = book.quat().conj().rotate(at - book.translation()) * (1.0 / scale);
+                // Open, the spread runs from the cover's edge left of the spine to the pages' edge right of it;
+                // a thumb may curl 4 cm over an edge.
+                let across = p.y > -27.0 + 4.0 && p.y < 9.0 - 4.0;
+                let up = p.z > -12.0 + 4.0 && p.z < 12.0 - 4.0;
+                if across && up && p.x < 6.0 {
+                    bad.push(format!("{act:?} {} at {:.1},{:.1},{:.1}", bone.name, p.x, p.y, p.z));
+                }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} finger joints across the page:\n{}", bad.len(), bad.join("\n"));
     }
 }
