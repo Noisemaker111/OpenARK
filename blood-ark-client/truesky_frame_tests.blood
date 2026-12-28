@@ -77,7 +77,7 @@ test "the time of day gives the stock frame's sky, clouds and tables" {
         let interp = ts_sky_interp(f.weather.sky, day)
         let .Some(cloud) = ts_cloud_key(f.weather.clouds, day) else { assert(false); return }
         let constants = ts_cloud_constants(f.grid, cloud, 0.8618f32)
-        let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure)
+        let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure, day)
         let insc = std.sys.Fs.read("$dir/2787/cb11.bin")?
         let shadow = std.sys.Fs.read("$dir/2786/cb11.bin")?
         let moon = std.sys.Fs.read("$dir/2783/cb10.bin")?

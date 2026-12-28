@@ -224,7 +224,7 @@ fn find_book(skel: &Skeleton) -> Option<Book> {
 }
 
 /// Camera (forward, right, up) to the rig's component space, which looks down +Y with right at -X.
-fn rig(view: [f32; 3]) -> Vec3 {
+pub(crate) fn rig(view: [f32; 3]) -> Vec3 {
     Vec3::new(-view[1], view[0], view[2])
 }
 
@@ -234,7 +234,7 @@ fn book_turn(f: &Frame) -> Quat {
 }
 
 /// Wrist target that puts the palm on `grip` with the fingers along `fingers`.
-fn hand(grip: Vec3, fingers: Vec3, palm: Vec3, left: bool, curl: f32, weight: f32) -> ArmIkTarget {
+pub(crate) fn hand(grip: Vec3, fingers: Vec3, palm: Vec3, left: bool, curl: f32, weight: f32) -> ArmIkTarget {
     let fingers = fingers.normalized_or(Vec3::Z);
     let palm = palm.normalized_or(Vec3::Y);
     let side = if left { 1.0 } else { -1.0 };

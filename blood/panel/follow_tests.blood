@@ -103,6 +103,7 @@ priv fn github_builds(n: u64, library: str, website: str, hatch: str) needs { st
         ("tree/site/index.html", "page $version"),
         ("tree/mods/999000095.mod", "mod $version"),
         ("tree/mods/999000095/PrimalGameData.uasset", "books $version"),
+        ("tree/maps-art/TheIsland_relief.jpg", "picture $version"),
         ("tree/client/ark-payload.dll", "payload $version"),
         ("tree/client/ark-payload.manifest.json", manifest.clone()),
         ("tree/server.json", "{\"version\":\"latest\",\"maps\":[\"TheIsland\",\"Ragnarok\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"$hatch\"}}"),
@@ -135,7 +136,7 @@ test "a release reaches the box by itself, and a build that does not hold goes b
         put_text("/srv/ark/private.json", "{\"ark_dir\":\"/srv/ark\",\"game\":{\"session_name\":\"Test\",\"admin_password\":\"SecretAdmin\",\"port\":7777}}")?
         put_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\",\"Ragnarok\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"40.0\"}}")?
         put_text("/srv/ark/server-base.json", said("/srv/ark/server.json"))?
-        for f in [("bin/openark-panel", "website 0"), ("bin/ark", "ark 0"), ("bin/arkswarm", "arkswarm 0"), ("panel-static/dist/index.html", "page 0"), ("panel-static/dist/old.js", "old"), ("maps/TheIsland/libarkfix.so", "arkfix 0"), ("maps/TheIsland/liblivemods.so", "livemods 0"), ("maps/Ragnarok/libarkfix.so", "arkfix 0")] {
+        for f in [("bin/openark-panel", "website 0"), ("bin/ark", "ark 0"), ("bin/arkswarm", "arkswarm 0"), ("panel-static/dist/index.html", "page 0"), ("panel-static/dist/old.js", "old"), ("maps/TheIsland/libarkfix.so", "arkfix 0"), ("maps/TheIsland/liblivemods.so", "livemods 0"), ("maps/Ragnarok/libarkfix.so", "arkfix 0"), ("maps-art/TheIsland_relief.jpg", "picture 0"), ("maps-art/Ragnarok_terrain.png", "other")] {
             put_text("/srv/ark/${f.0}", f.1)?
         }
         put_text("/srv/ark/client/loader.json", "{\"pubkey\":\"$FOLLOW_KEY\"}")?
@@ -157,6 +158,8 @@ test "a release reaches the box by itself, and a build that does not hold goes b
             assert said("/srv/ark/panel-static/dist/index.html") == "page v0.1.27" && said("/srv/ark/panel-static/dist/old.js") == ""
             assert said("/srv/ark/server/ShooterGame/Content/Mods/999000095.mod") == "mod v0.1.27"
             assert vu64(jparse(said("/srv/ark/client/payload-latest.json")), "version") == .Some(1027u64)
+            assert said("/srv/ark/maps-art/TheIsland_relief.jpg") == "picture v0.1.27" && said("/srv/ark/maps-art/Ragnarok_terrain.png") == "other"
+            assert said("/srv/ark/builds/before/maps-art/TheIsland_relief.jpg") == "picture 0"
             assert said(settings).contains("EggHatchSpeedMultiplier=120")
             assert follow("/srv/ark")? == "v0.1.27 is live"
             let .Some(c) = read_cluster_file("/srv/ark")? else { assert false; return }
@@ -241,5 +244,6 @@ test "a release that could not reach players is taken back, and the same build c
         github_builds(1u64, "arkfix 27", "website 27", "120.0")?
         assert outcome(try follow("/srv/ark")) == "v0.1.27 is live"
         assert said("/proc/77/exe") == "website 27"
+        assert said("/srv/ark/maps-art/TheIsland_relief.jpg") == "picture v0.1.27"
     } }
 }

@@ -7,6 +7,7 @@ describe("ship", () => {
   test("releases main or one build, or only looks", () => {
     expect(askedBuild(["--dry-run"])).toBeNull();
     expect(askedBuild([])).toBe("newest");
+    expect(askedBuild(["back"])).toBe("back");
     expect(askedBuild(["v0.1.30"])).toBe("v0.1.30");
     for (const bad of [["--app"], ["--every-merge"], ["latest"], ["v0.1.30", "--dry-run"]]) expect(() => askedBuild(bad)).toThrow("is no release");
   });
@@ -31,6 +32,8 @@ describe("ship", () => {
           change("Docs (#3)", "docs/x.md", "Never tried in the real game: words."),
           change("A window (#4)", "ui/main.blood"),
           change("name a constant", "ui/main.blood"),
+          change("Map (#5)", "game/map.rs", "Users see: a paper map.\nUsers see: grey caves.\n\nNever tried in the real game: the map."),
+          change("Release plumbing (#6)", "lib/b.rs", "Users see: nothing until a release."),
         ],
         lanes,
       ),
@@ -47,10 +50,14 @@ describe("ship", () => {
         "  - Books",
         "On the server:",
         "  - eggs hatch at 120x, and the page says so.",
+        "In ARK on players' PCs:",
+        "  - a paper map.",
+        "  - grey caves.",
         "",
         "NEVER TRIED IN THE REAL GAME",
         "  - Hatch fix: Not run on a real game: no box has one.",
         "  - Books: Never tried in the real game: all of it.",
+        "  - Map: Never tried in the real game: the map.",
         "  These do not say, so take them as never tried:",
         "  - A window",
       ].join("\n"),

@@ -1,0 +1,245 @@
+/// OpenARK's corner minimap, the one players see in the ARK overlay (`map/ui/draw.rs`): the published
+/// terrain tile around the survivor, the cooked ARK bezel, compass, heading chevron and GPS line.
+namespace blood_ark_client
+
+priv const MINIMAP_SIZE: f32 = 210.0f32
+priv const MINIMAP_MARGIN: f32 = 14.0f32
+priv const MINIMAP_ZOOM: f32 = 3.0f32
+priv const MINIMAP_ALPHA: f32 = 0.90f32
+priv const MINIMAP_Z: i32 = -10000i32
+
+/// What the minimap shows: where the survivor stands, where they look, and the clock.
+pub struct MinimapPose {
+    pub map_name: str
+    pub ue_x: f32
+    pub ue_y: f32
+    pub yaw_deg: f32
+    pub hours: f32
+    pub day: u32
+}
+
+/// The map behind the survivor, as the overlay picks it (`map/tiles.rs`): its cached terrain tile in the
+/// ARK install, else the cooked `pagesTop` map with its GPS grid inset from the texture edges.
+/// Returns the slot and the texture UV of GPS `(0, 0)` and `(100, 100)`.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_tile(mut bank: UmgAssetBank, content_root: str, map_name: str) -> Option<(u32, f32, f32, f32, f32)> needs { std.sys.Fs } {
+    let vpath = "__minimap/$map_name"
+    if bank.tex_index.lookup("${umg_ascii_lower(vpath)}|c") is .Some(ti) {
+        return .Some((bank.textures[ti].gpu_slot, 0.0f32, 0.0f32, 1.0f32, 1.0f32))
+    }
+    let cached = "$content_root/../Binaries/Win64/ark-payload/map-cache/$map_name/${map_name}_terrain_v2.png"
+    let png: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cached)?) } catch { std.sys.IoError { .. } => .None }
+    if png is .Some(bytes) {
+        if (try image.decode(bytes.view_of(), image.Caps.default())) is .Ok(img) {
+            let mip = TextureMip { width: img.w.to_u64(), height: img.h.to_u64(), rgba: img.pixels.clone() }
+            if bank.register_decoded_texture(vpath, mip, false) is .Some(slot) { return .Some((slot, 0.0f32, 0.0f32, 1.0f32, 1.0f32)) }
+        }
+    }
+    // Only The Island's parchment is known here; other maps without a cached tile show the dark panel.
+    if map_name != "TheIsland" { return .None }
+    let parchment = "/Game/PrimalEarth/WeaponGPS/Textures/pagesTopSnow_Drawn_MAP_BC"
+    let .Some(slot) = bank.get_or_load_texture(content_root, parchment, false) else { return .None }
+    .Some((slot, 0.0155f32, 0.0191f32, 1.0036f32, 0.9897f32))
+}
+
+/// An sRGB `0xRRGGBB` theme colour as the linear tint Slate takes.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_color(rgb: u32, a: f32) -> UmgColor {
+    let r = ((rgb >> 16u32) & 255u32).to_f32() / 255.0f32
+    let g = ((rgb >> 8u32) & 255u32).to_f32() / 255.0f32
+    let b = (rgb & 255u32).to_f32() / 255.0f32
+    UmgColor.rgba(std.f32.pow(r, 2.2f32), std.f32.pow(g, 2.2f32), std.f32.pow(b, 2.2f32), a)
+}
+
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_fill(mut quads: Vec<UmgDrawQuad>, slot: u32, x0: f32, y0: f32, x1: f32, y1: f32, tint: UmgColor, clip: UmgRect) {
+    umg_push_quad_clipped(mut quads, MINIMAP_Z, slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x1, y1, 0.0f32, 0.0f32, 1.0f32, 1.0f32, tint, clip)
+}
+
+/// Fills a triangle with one quad per pixel row.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_triangle(mut quads: Vec<UmgDrawQuad>, slot: u32, xs: [f32; 3], ys: [f32; 3], tint: UmgColor, clip: UmgRect) {
+    let top = std.f32.min(ys[0u64], std.f32.min(ys[1u64], ys[2u64]))
+    let bot = std.f32.max(ys[0u64], std.f32.max(ys[1u64], ys[2u64]))
+    let row = std.f32.floor(top)
+    while row < bot {
+        let mid = row + 0.5f32
+        let lo = 1.0e9f32
+        let hi = -1.0e9f32
+        for e in 0u64..3u64 {
+            let n = (e + 1u64) % 3u64
+            let ay = ys[e]
+            let by = ys[n]
+            if (ay <= mid && by > mid) || (by <= mid && ay > mid) {
+                let px = xs[e] + (xs[n] - xs[e]) * (mid - ay) / (by - ay)
+                lo = std.f32.min(lo, px)
+                hi = std.f32.max(hi, px)
+            }
+        }
+        if hi > lo { minimap_fill(mut quads, slot, lo, row, hi, row + 1.0f32, tint, clip) }
+        row += 1.0f32
+    }
+}
+
+/// The overlay's `chevron_tris`: a notched arrowhead pointing along `angle`.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_chevron(mut quads: Vec<UmgDrawQuad>, slot: u32, cx: f32, cy: f32, angle: f32, size: f32, grow: f32, tint: UmgColor, clip: UmgRect) {
+    let c = std.f32.cos(angle)
+    let s = std.f32.sin(angle)
+    let back = -size * 0.7f32 - grow
+    let half = size * 0.72f32 + grow
+    let tip_x = cx + (size + grow) * c
+    let tip_y = cy + (size + grow) * s
+    let notch_x = cx - size * 0.28f32 * c
+    let notch_y = cy - size * 0.28f32 * s
+    for side_i in 0u64..2u64 {
+        let side = if side_i == 0u64 { -half } else { half }
+        let xs: [f32; 3] = [tip_x, cx + back * c - side * s, notch_x]
+        let ys: [f32; 3] = [tip_y, cy + back * s + side * c, notch_y]
+        minimap_triangle(mut quads, slot, xs, ys, tint, clip)
+    }
+}
+
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_text(
+    mut quads: Vec<UmgDrawQuad>,
+    bank: UmgAssetBank,
+    font_idx: u64,
+    cx: f32,
+    cy: f32,
+    text: str,
+    scale: f32,
+    tint: UmgColor,
+) {
+    let opts = UmgTextStyleOpts {
+        justify: .Center,
+        center_vertically: true,
+        auto_wrap: false,
+        line_height_pct: 1.0f32,
+        has_shadow: true,
+        shadow_off_x: 1.0f32,
+        shadow_off_y: 1.0f32,
+        shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.85f32),
+    }
+    let rect = UmgRect.new(cx - 200.0f32, cy - 12.0f32, 400.0f32, 24.0f32)
+    umg_emit_text_quads(mut quads, MINIMAP_Z, rect, text, bank.fonts[font_idx], font_idx, bank, scale, tint, opts)
+}
+
+/// One decimal, as the overlay prints latitude and longitude.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_tenths(v: f32) -> str {
+    let t = (std.f32.max(0.0f32, v) * 10.0f32 + 0.5f32).to_u64()
+    "${t / 10u64}.${t % 10u64}"
+}
+
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn minimap_two(v: u32) -> str {
+    if v < 10u32 { "0$v" } else { "$v" }
+}
+
+/// Appends the minimap's Slate quads under every other widget, top right of a `width` wide screen.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+pub fn minimap_emit_quads(
+    mut quads: Vec<UmgDrawQuad>,
+    mut bank: UmgAssetBank,
+    content_root: str,
+    pose: MinimapPose,
+    width: u32,
+) needs { std.sys.Fs } {
+    let size = MINIMAP_SIZE
+    let x = width.to_f32() - size - MINIMAP_MARGIN
+    let y = MINIMAP_MARGIN
+    let cx = x + size * 0.5f32
+    let cy = y + size * 0.5f32
+    let white = bank.white_tex_slot
+    let all = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), 4096.0f32)
+    minimap_fill(mut quads, white, x, y, x + size, y + size, minimap_color(0x002A3Au32, 0.81f32 * MINIMAP_ALPHA), all)
+
+    // `GpsConfig::default`: 800 uu per GPS unit per 1%, origin at -400000.
+    let lon = (pose.ue_x + 400000.0f32) / 8000.0f32
+    let lat = (pose.ue_y + 400000.0f32) / 8000.0f32
+    if minimap_tile(mut bank, content_root, pose.map_name) is .Some((tile, u0, v0, u1, v1)) {
+        let half = 0.5f32 / MINIMAP_ZOOM
+        let u = lon / 100.0f32
+        let v = lat / 100.0f32
+        umg_push_quad_clipped(
+            mut quads, MINIMAP_Z, tile, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+            x + 1.0f32, y + 1.0f32, x + size - 1.0f32, y + size - 1.0f32,
+            u0 + (u - half) * (u1 - u0), v0 + (v - half) * (v1 - v0), u0 + (u + half) * (u1 - u0), v0 + (v + half) * (v1 - v0),
+            UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, MINIMAP_ALPHA), all,
+        )
+    }
+
+    let yaw = pose.yaw_deg * std.f32.PI / 180.0f32
+    let look = minimap_color(0x80E7FFu32, 0.45f32)
+    for i in 0u64..14u64 {
+        let d = i.to_f32()
+        let px = cx + std.f32.cos(yaw) * d
+        let py = cy + std.f32.sin(yaw) * d
+        minimap_fill(mut quads, white, px - 0.75f32, py - 0.75f32, px + 0.75f32, py + 0.75f32, look, all)
+    }
+    minimap_chevron(mut quads, white, cx, cy, yaw, 6.5f32, 1.8f32, minimap_color(0x00080Du32, 0.88f32), all)
+    minimap_chevron(mut quads, white, cx, cy, yaw, 6.5f32, 0.0f32, minimap_color(0x88E9FFu32, 1.0f32), all)
+
+    // Square bezel: a dark inner strip, then the cooked `BorderBg` and `BaseBorderNormal` frames.
+    let shade = minimap_color(0x00141Eu32, 0.42f32)
+    minimap_fill(mut quads, white, x, y, x + size, y + 4.0f32, shade, all)
+    minimap_fill(mut quads, white, x, y + size - 4.0f32, x + size, y + size, shade, all)
+    minimap_fill(mut quads, white, x, y + 4.0f32, x + 4.0f32, y + size - 4.0f32, shade, all)
+    minimap_fill(mut quads, white, x + size - 4.0f32, y + 4.0f32, x + size, y + size - 4.0f32, shade, all)
+    let frames: [str; 2] = ["/Game/PrimalEarth/UI/Inventory/Textures/BorderBg", "/Game/PrimalEarth/UI/Textures/BaseBorderNormal"]
+    for fi in 0u64..2u64 {
+        let grow = 2.0f32 - fi.to_f32()
+        if bank.get_or_load_texture(content_root, frames[fi], false) is .Some(slot) {
+            for ti in 0u64..bank.textures.len() {
+                if bank.textures[ti].gpu_slot != slot { continue }
+                let tw = bank.textures[ti].width.to_f32()
+                let th = bank.textures[ti].height.to_f32()
+                let margin = UmgMargin { left: 4.0f32 / tw, top: 4.0f32 / th, right: 4.0f32 / tw, bottom: 4.0f32 / th }
+                let brush = UmgBrush.from_asset(frames[fi], .Box, margin)
+                let rect = UmgRect.new(x - grow, y - grow, size + grow * 2.0f32, size + grow * 2.0f32)
+                let tint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, if fi == 0u64 { 0.88f32 } else { 0.78f32 })
+                umg_emit_brush_quads_clipped(mut quads, MINIMAP_Z, rect, brush, slot, tw, th, 1.0f32, tint, all)
+            }
+        }
+    }
+    let rim = minimap_color(0x80E7FFu32, 0.35f32)
+    minimap_fill(mut quads, white, x, y, x + size, y + 1.0f32, rim, all)
+    minimap_fill(mut quads, white, x, y + size - 1.0f32, x + size, y + size, rim, all)
+    minimap_fill(mut quads, white, x, y + 1.0f32, x + 1.0f32, y + size - 1.0f32, rim, all)
+    minimap_fill(mut quads, white, x + size - 1.0f32, y + 1.0f32, x + size, y + size - 1.0f32, rim, all)
+
+    let .Some(font_idx) = bank.get_or_load_font(content_root, "") else { return }
+    let compass = 0.68f32 * 0.56f32
+    let edge = size * 0.5f32 - 11.0f32
+    let muted = minimap_color(0x71C8D6u32, 0.72f32)
+    minimap_text(mut quads, bank, font_idx, cx, cy - edge, "N", compass, minimap_color(0x88E9FFu32, 1.0f32))
+    minimap_text(mut quads, bank, font_idx, cx + edge, cy, "E", compass, muted)
+    minimap_text(mut quads, bank, font_idx, cx, cy + edge, "S", compass, muted)
+    minimap_text(mut quads, bank, font_idx, cx - edge, cy, "W", compass, muted)
+
+    let minutes = (std.f32.max(0.0f32, pose.hours) * 60.0f32).to_u32()
+    let day = if pose.day > 1u32 { pose.day } else { 1u32 }
+    let line = "${minimap_tenths(lat)}, ${minimap_tenths(lon)} · Day $day ${minimap_two((minutes / 60u32) % 24u32)}:${minimap_two(minutes % 60u32)}"
+    minimap_text(mut quads, bank, font_idx, cx, y + size + 11.0f32, line, 0.74f32 * 0.54f32, minimap_color(0xBCF4FFu32, 1.0f32))
+}
+
+/// Draws the minimap over an already submitted HUD: its own bank on texture slots the HUD never takes.
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+pub fn minimap_submit(
+    content_root: str,
+    pose: MinimapPose,
+    width: u32,
+    height: u32,
+) needs { std.sys.Fs, ArkWgpuHost } {
+    let bank = UmgAssetBank.new()
+    bank.next_gpu_slot = 200u32
+    let quads = Vec.new<UmgDrawQuad>()
+    minimap_emit_quads(mut quads, mut bank, content_root, pose, width)
+    let batches = umg_build_gpu_batches(mut quads, width, height)
+    let _ = bank.sync_gpu_textures()
+    for bi in 0..batches.len() {
+        let b = batches[bi]
+        let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
+    }
+}

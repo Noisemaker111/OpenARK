@@ -16,7 +16,7 @@ pub struct ArkMapRoots {
     pub item_classes: Map<str, u16>
     /// The items a mod adds, by lowercased package path, as they are given a kind.
     pub added_items: Map<str, u16>
-    /// Folder of each installed mod by the lowercased name its packages go by.
+    /// Folder of each installed mod by the lowercased name its packages go by; a whole path for one kept outside `Content/Mods`.
     pub mod_folders: Map<str, str>
 }
 
@@ -64,14 +64,22 @@ fn ArkMapRoots.with_mod_folders(move roots: ArkMapRoots) -> ArkMapRoots needs { 
     roots
 }
 
-/// The disk path below the content folder of a package path below `/Game/`.
+/// Finds the packages of a mod kept outside `Content/Mods` too: `dir` is its own folder.
 /// @derived ShooterGame/Content Mods/<id>/mod.info
-fn ArkMapRoots.on_disk(roots: ArkMapRoots, rel: str) -> str {
-    if rel.len() <= 5u64 || ascii_lower_str(rel[0u64..5u64].clone()) != "mods/" { return rel.clone() }
+fn ArkMapRoots.add_mod_folder(mut roots: ArkMapRoots, dir: str) needs { std.sys.Fs } {
+    let parent = std.path.parent(dir) catch { std.NotFound { .. } => return }
+    roots.mod_folders.insert(ascii_lower_str(mod_package_name(parent, path_basename(dir))), dir.clone())
+}
+
+/// The folder to look in and the path below it, for a package path below `/Game/`; no folder means the content folder.
+/// @derived ShooterGame/Content Mods/<id>/mod.info
+fn ArkMapRoots.on_disk(roots: ArkMapRoots, rel: str) -> (str, str) {
+    if rel.len() <= 5u64 || ascii_lower_str(rel[0u64..5u64].clone()) != "mods/" { return ("", rel.clone()) }
     let inside = rel[5u64..rel.len()].clone()
-    let slash = inside.find("/") catch { std.NotFound { .. } => return rel.clone() }
+    let slash = inside.find("/") catch { std.NotFound { .. } => return ("", rel.clone()) }
+    let below = inside[slash + 1u64..inside.len()].clone()
     let folder = roots.mod_folders.lookup(ascii_lower_str(inside[0u64..slash].clone())) ?? inside[0u64..slash].clone()
-    "Mods/$folder${inside[slash..inside.len()]}"
+    if folder.contains("/") || folder.contains("\\") { (folder, below) } else { ("", "Mods/$folder/$below") }
 }
 
 /// The file at `rel` below `base` whatever its letters' case: a cooked reference may spell a file another way than the disk

@@ -21,7 +21,6 @@ pub fn Bite.none() -> Bite { Bite { attack: 0u8, lands_in: -1.0f32, target: -1i3
 /// One `AttackAnimations` montage: when its "MeleeSwing" window opens and closes, and its length.
 @derive(Copy, Eq, Show)
 priv struct BiteClip {
-    weight: f32
     opens: f32
     closes: f32
     lasts: f32
@@ -45,7 +44,7 @@ priv struct BiteFacts {
 }
 
 /// One `FDamageTypeAdjuster` of a creature's settings, and whose attacks it is for.
-priv struct HideRule {
+pub struct HideRule {
     types: DamageAdjuster
     not_from_wild: bool
     not_from_tamed: bool
@@ -57,7 +56,7 @@ priv struct HideRule {
 /// What one species bites with, by `AttackInfos` index, and what it takes from each damage type.
 pub struct SpeciesBites {
     priv attacks: Vec<BiteFacts>
-    priv takes: Vec<HideRule>
+    pub takes: Vec<HideRule>
     priv heft: Heft
 }
 
@@ -91,7 +90,7 @@ priv fn read_hide_rules(chain: Vec<ChainLink>, prop: str, mut out: Vec<HideRule>
     }
 }
 
-/// @derived cooked APrimalDinoCharacter::AttackInfos AttackAnimations, AttackAnimationWeights, MeleeDamageType (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
+/// @derived cooked APrimalDinoCharacter::AttackInfos AttackAnimations, MeleeDamageType (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
 priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFacts> needs { std.sys.Fs } {
     let out = Vec.new<BiteFacts>()
     let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return out }
@@ -99,7 +98,6 @@ priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFac
     for i in 0..items.len() {
         let facts = BiteFacts { clips: Vec.new<BiteClip>(), types: Vec.new<str>(), impulse: 0.0f32, mass_power: 0.0f32 }
         if items[i] is .Struct { props } {
-            let weights = Vec.new<f32>()
             let own_impulse = 0.0f32
             for j in 0..props.props.len() {
                 let p = props.props[j]
@@ -121,21 +119,14 @@ priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFac
                         let montage = if montages[k] is .Object { index } { import_package_path(body[c].pkg, index) } else { "" }
                         let m = montage_facts(roots, montage, "MeleeSwing")
                         let rate = if m.rate > 0.0f32 { m.rate } else { 1.0f32 }
-                        let clip = BiteClip { weight: 0.0f32, opens: m.lasts / rate, closes: m.lasts / rate, lasts: m.lasts / rate }
+                        let clip = BiteClip { opens: m.lasts / rate, closes: m.lasts / rate, lasts: m.lasts / rate }
                         if m.event_at >= 0.0f32 {
                             clip.opens = m.event_at / rate
                             clip.closes = (m.event_at + m.event_lasts) / rate
                         }
                         facts.clips.push(clip)
                     }
-                } else if name == "AttackAnimationWeights" && p.value is .Array { items: shares } {
-                    for k in 0..shares.len() { weights.push(cooked_f32(shares[k]) ?? 0.0f32) }
                 }
-            }
-            for k in 0..facts.clips.len() {
-                let clip = facts.clips[k]
-                clip.weight = if k < weights.len() { weights[k] } else { 0.0f32 }
-                facts.clips[k] = clip
             }
         }
         out.push(move facts)
@@ -164,7 +155,7 @@ pub fn ArkServer.load_bites(mut srv: ArkServer, roots: ArkMapRoots, species: u16
 
 /// What `victim` takes of a hit of these damage types: every rule that fits multiplies.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
-priv fn share_taken(takes: Vec<HideRule>, types: Vec<str>, by_dino: bool, by_tamed: bool, victim_tamed: bool) -> f32 {
+pub fn share_taken(takes: Vec<HideRule>, types: Vec<str>, by_dino: bool, by_tamed: bool, victim_tamed: bool) -> f32 {
     let share = 1.0f32
     if types.is_empty() { return share }
     let wild = by_dino && !by_tamed
@@ -182,25 +173,11 @@ priv fn share_taken(takes: Vec<HideRule>, types: Vec<str>, by_dino: bool, by_tam
 @budget(max_heap_allocs: 0)
 pub fn looks_now(i: u64, tick_num: u64) -> bool { (tick_num + i) % FRAMES_PER_LOOK == 0u64 }
 
-/// The animation drawn from `clips` by weight; the first when none has any.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayWeightedAttackAnimation AttackAnimationWeights
-priv fn pick_clip(clips: Vec<BiteClip>, roll: f32) -> u64 {
-    let total = 0.0f32
-    for k in 0..clips.len() { total += clips[k].weight }
-    let at = roll * total
-    let seen = 0.0f32
-    for k in 0..clips.len() {
-        seen += clips[k].weight
-        if clips[k].weight > 0.0f32 && at <= seen { return k }
-    }
-    0u64
-}
-
 /// Starts the attacks the creatures just chose and lands those whose swing window opens.
 /// The attack holds its creature for the whole animation; its interval counts from the moment
 /// the swing window closes.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::OnBegin, OnTick IsCurrentlyPlayingAttackAnimation, EndAnimationState (0x003fe050) SetLastAttackTime; APrimalDinoCharacter::GetWiegthedAttack LastAttackTime + AttackInterval
-pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32) -> u32 {
+pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 {
     let landed = 0u32
     for i in 0..srv.gameplay.len() {
         let bite = srv.gameplay.bite[i]
@@ -212,12 +189,11 @@ pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32) -> u32 {
             continue
         }
         if bite.lands_in < 0.0f32 {
-            let clip = BiteClip { weight: 0.0f32, opens: 0.0f32, closes: 0.0f32, lasts: 0.0f32 }
-            let roll = srv.wild.roll()
-            if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && slot.to_u64() < own.attacks.len() && !own.attacks[slot.to_u64()].clips.is_empty() {
-                let n = pick_clip(own.attacks[slot.to_u64()].clips, roll)
+            let clip = BiteClip { opens: 0.0f32, closes: 0.0f32, lasts: 0.0f32 }
+            start_swing(mut srv.gameplay, i, k, srv.actors.mode[i], tick_num)
+            let n = (srv.gameplay.swing[i] & 255u32).to_u64()
+            if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && slot.to_u64() < own.attacks.len() && n < own.attacks[slot.to_u64()].clips.len() {
                 clip = own.attacks[slot.to_u64()].clips[n]
-                srv.gameplay.swing[i] = 65536u32 | (slot.to_u32() << 8u32) | n.to_u32()
             }
             srv.gameplay.attack_cooldown[i] = clip.lasts
             srv.gameplay.held_by_attack[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_STILL) != 0u8 { 1u8 } else { 0u8 }
@@ -290,12 +266,4 @@ test "a carnivore takes three fifths of a wild herbivore's bite and all of a tam
     assert share_taken(takes, types, true, false, false) == 0.6f32
     assert share_taken(takes, types, true, true, false) == 1.0f32
     assert share_taken(takes, ["/game/carnivore"], true, false, false) == 1.0f32
-}
-
-test "an animation with no weight is never drawn" {
-    let clips: Vec<BiteClip> = [
-        BiteClip { weight: 1.0f32, opens: 0.15f32, closes: 0.45f32, lasts: 0.67f32 },
-        BiteClip { weight: 0.0f32, opens: 0.15f32, closes: 0.45f32, lasts: 1.07f32 },
-    ]
-    assert pick_clip(clips, 0.0f32) == 0u64 && pick_clip(clips, 0.99f32) == 0u64
 }

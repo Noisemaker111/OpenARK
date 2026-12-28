@@ -1,0 +1,40 @@
+/// A mod's own items, from a folder of its own outside the game's.
+namespace blood_ark_server
+
+priv const BOOK_MODS: str = "ark-render/tools/mod/spell-book/dist"
+
+/// The repo's folder from the package's own or the repo's root.
+priv fn book_mods_dir() -> str needs { std.sys.Fs } { if fs_path_exists("../$BOOK_MODS") { "../$BOOK_MODS" } else { BOOK_MODS } }
+
+@tag("game-files")
+test "an item only a mod has is given by part of its name, held as its own weapon and put away" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Mod items", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.dino_registry.roots = find_ark_content_roots("")
+        assert !srv.dino_registry.roots.content_root.is_empty()
+        assert srv.gfi_kind("DinoBook_Metal") == ITEM_NONE
+        let _ = srv.load_workshop_mods(book_mods_dir(), srv.dino_registry.roots.content_root.clone(), "999000095")
+        let book = srv.gfi_kind("dinobook_metal")
+        assert book > MAX_ITEM_KIND && srv.gfi_kind("DinoBook_Metal") == book
+        assert srv.item_guids.class_path_of(book) == "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C"
+        assert srv.item_guids.name_of(book) == "PrimalItem_DinoBook_Metal"
+        assert srv.workshop_mods.effective_max_stack(book) == 1u32 && srv.workshop_mods.effective_item_weight(book) == 0.5f32
+        // The stock catalog still answers for its own.
+        assert srv.gfi_kind("StoneWall") <= MAX_ITEM_KIND
+        // A texture or a rune of the mod is no item.
+        assert srv.gfi_kind("DinoBook_Metal_D") == ITEM_NONE
+
+        assert srv.goes_in_hand(book)
+        let .Some(shown) = srv.held_archetype(book) else { assert false; return }
+        assert (srv.guid_cache.full_path(shown) ?? "").contains("WeapCompass")
+        let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 100.0f32)
+        let (pick, _, _) = inv.add_item_modded(ITEM_STONE_PICK, 1u32, -1i32, srv.workshop_mods)
+        let (id, _, _) = inv.add_item_modded(book, 1u32, -1i32, srv.workshop_mods)
+        assert inv.equip_item(id) == .Some(book)
+        let .Some(at) = inv.find_by_id(id) else { assert false; return }
+        // Held, so it stays in the bag's list and is not among what is worn.
+        assert inv.items[at].equipped && !inv.items[at].in_equipped_list()
+        assert inv.equip_item(pick) == .Some(ITEM_STONE_PICK)
+        assert !inv.items[at].equipped && !inv.items[at].in_hand
+    }
+}

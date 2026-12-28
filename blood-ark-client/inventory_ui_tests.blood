@@ -230,6 +230,7 @@ test "UmgInventoryUi.hit_test_pointer dispatches close, tab switch, select, doub
         last_preview_rect: .None
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 1u32, yaw_rad: 0.0f32 }
         panel_bg_uploaded: false
+        minimap: .None
     }
 
     // Hover only -> returns scope with Action.None
@@ -394,7 +395,8 @@ priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: Um
         data_list_v_align: .Top
         data_list_horizontal: false
         use_foreground_color: false
-        clip_children: false
+        clip_children: true
+        text_unclipped: true
         display_string: ""
         display_string_color: UmgColor.white()
         display_string_off_x: 0.0f32
@@ -601,6 +603,7 @@ test "consumed zero-quantity inventory item is omitted and hotbar click hit-test
         last_preview_rect: .None,
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
         panel_bg_uploaded: false,
+        minimap: .None,
     }
     let (_, act) = inv.hit_test_pointer(725.0f32, 1005.0f32, 1i32)
     assert act == .SelectHotbarSlot { slot_idx: 2u32 }
@@ -640,6 +643,7 @@ test "Remote container UI state builds real cooked meat/fuel items and dispatche
         last_preview_rect: .None,
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
         panel_bg_uploaded: false,
+        minimap: .None,
     }
     let (_, a1) = ui.hit_test_pointer(1340.0f32, 290.0f32, 1i32)
     assert a1 == .SelectRemoteSlot { slot_idx: 1u64 }

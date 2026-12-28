@@ -1,0 +1,67 @@
+/// What a screen element does with the values its asset writes, and with those it leaves out.
+namespace blood_ark_client
+
+/// @derived UWidget (ShooterGame.pdb)
+priv fn uv_node(cls: str, values: [(str, UmgPropVal)]) -> UmgWidgetNode {
+    let props = UmgProps.empty()
+    for i in 0..values.len() {
+        let (name, value) = values[i]
+        props.entries.push(UmgPropEntry { name: name.clone(), slot: 0u32, value: value.clone() })
+    }
+    let fonts = Vec.new<str>()
+    umg_build_widget_node_from_props(0u64, 0u64, "N", "N", cls, .None, UmgSlotData.default_canvas(), props, mut fonts)
+}
+
+test "a size that is switched on counts whatever its value" {
+    let on: [(str, UmgPropVal)] = [
+        ("bOverride_WidthOverride", UmgPropVal.Bool { v: true }), ("WidthOverride", UmgPropVal.Float { v: 0.0f32 }),
+        ("bOverride_HeightOverride", UmgPropVal.Bool { v: true }), ("MinDesiredWidth", UmgPropVal.Float { v: 5.0f32 }),
+    ]
+    let n = uv_node("SizeBox", on)
+    assert (n.width_override ?? -1.0f32) == 0.0f32
+    assert (n.height_override ?? -1.0f32) == 0.0f32
+    assert n.min_desired_w.is_none()
+}
+
+test "a text takes its shadow from itself, never from its style" {
+    let style = UmgProps { entries: [
+        UmgPropEntry { name: "ShadowOffset", slot: 0u32, value: UmgPropVal.Vec { x: 3.0f32, y: 3.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "ShadowColorAndOpacity", slot: 0u32, value: UmgPropVal.Color { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 } },
+    ] }
+    let black = UmgPropVal.Color { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 }
+    let styled: [(str, UmgPropVal)] = [("WidgetStyle", UmgPropVal.Struct { props: style.clone() })]
+    let plain = uv_node("TextBlock", styled)
+    assert plain.shadow_off_x == 1.0f32 && plain.shadow_off_y == 1.0f32
+    assert !plain.has_shadow
+    let rich = uv_node("PrimalRichTextBlock", styled)
+    assert rich.shadow_off_x == 3.0f32 && rich.has_shadow
+    // An offset written as 0, 0 stays, and a colour cannot make a shadow of it.
+    let flat: [(str, UmgPropVal)] = [("ShadowOffset", UmgPropVal.Vec { x: 0.0f32, y: 0.0f32, z: 0.0f32 }), ("ShadowColorAndOpacity", black.clone())]
+    let none = uv_node("TextBlock", flat)
+    assert none.shadow_off_x == 0.0f32 && none.shadow_off_y == 0.0f32 && !none.has_shadow
+    let coloured: [(str, UmgPropVal)] = [("ShadowColorAndOpacity", black.clone())]
+    assert uv_node("TextBlock", coloured).has_shadow
+}
+
+test "every widget clips its children unless the asset says not to" {
+    let nothing: [(str, UmgPropVal)] = []
+    let off: [(str, UmgPropVal)] = [("ClipChildren", UmgPropVal.Bool { v: false })]
+    assert uv_node("CanvasPanel", nothing).clip_children
+    assert !uv_node("CanvasPanel", off).clip_children
+    assert uv_node("TextBlock", nothing).text_unclipped
+    assert !uv_node("Image", nothing).text_unclipped
+
+    let screen = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 100.0f32)
+    let place = UmgRect.new(80.0f32, 10.0f32, 40.0f32, 40.0f32)
+    let child = uv_node("Image", nothing)
+    // A panel cuts a child to its own place, and with the value off lets it out of the panel.
+    assert umg_child_clip(uv_node("CanvasPanel", nothing), child, screen, place, 1.0f32).w == 20.0f32
+    assert umg_child_clip(uv_node("CanvasPanel", off), child, screen, place, 1.0f32).w == 40.0f32
+    assert umg_child_clip(uv_node("Overlay", off), child, screen, place, 1.0f32).w == 20.0f32
+    // One that holds a single child cuts to its inside; a border and a size box in any case to themselves.
+    let inside = UmgRect.new(90.0f32, 20.0f32, 20.0f32, 20.0f32)
+    assert umg_inside_clip(uv_node("Border", nothing), false, screen, place, inside).w == 10.0f32
+    assert umg_inside_clip(uv_node("Border", off), false, screen, place, inside).w == 20.0f32
+    assert umg_inside_clip(uv_node("SizeBox", off), false, screen, place, inside).w == 10.0f32
+    assert umg_inside_clip(uv_node("ScaleBox", off), false, screen, place, inside).w == 100.0f32
+}

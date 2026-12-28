@@ -192,6 +192,8 @@ pub struct ArkServer {
     /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
+    /// The part of the map `serve --around` loaded; survivors start in its middle.
+    pub patch: MapPatch
     pub bp_runtime: ServerBpRuntime
     pub player_levels: Option<PlayerLevelRules>
     pub guid_cache: NetGuidCache
@@ -486,6 +488,7 @@ pub fn ArkServer.new(
         world_bounds: wb,
         map_boot: .None,
         on_fixture: false,
+        patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),
         player_levels: .None,
         guid_cache: move guid_cache,
@@ -647,6 +650,13 @@ pub fn ArkServer.load_workshop_mods(
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
     let mod_roots = resolve_ark_map_roots(map_dir)
+    for m in 0..srv.workshop_mods.mods.len() {
+        let dir = srv.workshop_mods.mods[m].disk_dir.clone()
+        if dir.is_empty() { continue }
+        mod_roots.add_mod_folder(dir)
+        srv.dino_registry.roots.add_mod_folder(dir)
+        srv.dino_registry.index_mod(dir)
+    }
     srv.load_mod_actors(mod_roots)
     srv.use_remapped_items(mod_roots)
     srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)
@@ -980,7 +990,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.mark_watched_creatures()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
-    cnt.attacks_landed += srv.step_bites(dt)
+    cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()

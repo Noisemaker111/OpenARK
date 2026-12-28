@@ -17,7 +17,19 @@ pub fn Game.most_in_stack(g: Game, item: u64) -> i64 needs { std.Unsafe } {
 }
 
 /// UPrimalItem::IsBroken.
-priv fn Game.is_broken(g: Game, item: u64) -> bool needs { std.Unsafe } { g.flag(item, "bUseItemDurability") && g.real(item, "ItemDurability") <= 0.0 }
+pub fn Game.is_broken(g: Game, item: u64) -> bool needs { std.Unsafe } { g.flag(item, "bUseItemDurability") && g.real(item, "ItemDurability") <= 0.0 }
+
+priv fn Game.inside(g: Game, at: u64, shape: str, field: str) -> str needs { std.Unsafe } { if g.slot(shape, field) is .Some(s) { number_text(at + s.at, s) } else { "0" } }
+
+/// FItemStatInfo::GetItemStatModifier for one of an item's qualities: 2 is how much wear it can take.
+pub fn Game.quality_of(g: Game, item: u64, which: u64) -> f64 needs { std.Unsafe } {
+    let (.Some(info), .Some(own)) = (g.slot(g.class_of(item), "ItemStatInfos"), g.slot(g.class_of(item), "ItemStatValues")) else { return 0.0 }
+    let at = item + info.at + which * info.size
+    let base = (if g.inside(at, info.of, "bDisplayAsPercent") == "true" || g.inside(at, info.of, "bCalculateAsPercent") == "true" { 1.0 } else { 0.0 }) + (std.num.parse_f64(g.inside(at, info.of, "InitialValueConstant")) ?? 0.0)
+    let most = std.num.parse_f64(g.inside(at, info.of, "AbsoluteMaxValue")) ?? 0.0
+    let v = base * (std.num.parse_f64(g.inside(at, info.of, "RandomizerRangeMultiplier")) ?? 0.0) * (std.num.parse_f64(g.inside(at, info.of, "StateModifierScale")) ?? 0.0) * get16(item + own.at + which * own.size).to_f64() + base
+    if most != 0.0 && most < v { most } else { v }
+}
 
 /// UPrimalItem::CanStackWithItem: how many of `other` fit on `item`, when a part of it may go; none when they are not alike.
 priv fn Game.fits_on(g: Game, item: u64, other: u64) -> i64 needs { std.Unsafe } {
@@ -116,15 +128,33 @@ priv fn Game.file_in(mut g: Game, inventory: u64, item: u64, worn: bool) -> bool
     if g.whole(inventory, "AbsoluteMaxInventoryItems") <= g.list(inventory, "InventoryItems").len().to_i64() { return false }
     g.add_to(inventory, item, worn)
     if g.real(item, "UploadEarliestValidTime") == 0.0 { g.set(item, "UploadEarliestValidTime", "${g.time}") }
-    let spoils = g.real(item, "SpoilingTime")
-    if spoils > 0.0 {
-        // UPrimalItem::RecalcSpoilingTime: the share of its life it has left, in how long that life is here
-        if g.count_in(inventory, "ItemSpoilingTimeMultipliers") > 0 { g.note_unknown("how much longer food keeps in this inventory") }
-        g.set(item, "LastSpoilingTime", "$spoils")
-    }
+    let life = g.real(item, "SpoilingTime")
+    if life > 0.0 { g.set_spoiling(item, g.time, (g.real(item, "NextSpoilingTime") - g.time) / life, inventory) }
     let owner = g.owner_of(inventory)
     if g.is_a(owner, "ShooterCharacter") && g.slot(g.class_of(item), "LastOwnerPlayer") is .Some(s) { g.put_weak(item + s.at, owner) }
     true
+}
+
+/// UPrimalItem::RecalcSpoilingTime: `left` is the share of its life it has left.
+pub fn Game.set_spoiling(mut g: Game, item: u64, now: f64, left: f64, inventory: u64) needs { std.Unsafe } {
+    let life = g.real(item, "SpoilingTime") * g.keeping(inventory, item)
+    g.set(item, "LastSpoilingTime", "$life")
+    g.set(item, "NextSpoilingTime", "${now + life * left}")
+}
+
+/// UPrimalInventoryComponent::GetSpoilingTimeMultiplier: how many times longer it keeps in there.
+priv fn Game.keeping(mut g: Game, inventory: u64, item: u64) -> f64 needs { std.Unsafe } {
+    let count = g.count_in(inventory, "ItemSpoilingTimeMultipliers")
+    let times = 1.0f64
+    if inventory == 0 || count == 0 { return times }
+    if g.is_a(g.owner_of(inventory), "PrimalStructureItemContainer") { g.note_unknown("whether this station keeps food longer now") }
+    if g.slot(g.class_of(inventory), "ItemSpoilingTimeMultipliers") is .Some(s) {
+        for i in 0..count {
+            let at = get64(inventory + s.at) + i * 16
+            if g.is_a(item, g.class_named(get64(at))) { times = times * std.f32.from_bits(get32(at + 8)).to_f64() }
+        }
+    }
+    times
 }
 
 /// UPrimalInventoryComponent::AddItem: `item` is new and nobody's. It goes on a stack of its kind when `stack`, else by
@@ -202,6 +232,8 @@ pub struct NewItem {
     pub quality: f64 = 0.0
     pub no_blueprint: bool = false
     pub force_blueprint: bool = false
+    /// Written down by a case, with nothing left to luck.
+    pub plain: bool = false
 }
 
 /// UPrimalItem::AddNewItem with UPrimalItem::InitNewItem.
@@ -210,11 +242,11 @@ pub fn Game.new_item(mut g: Game, inventory: u64, kind: str, how: NewItem) -> u6
     g.number_item(item)
     let most = g.whole(item, "BlueprintAllowMaxCraftings")
     if most > 0 { g.set(item, "CustomItemID", "${most - 1}") }
-    if g.flag(item, "bUseItemStats") { g.note_unknown("the luck of a new ${kind}'s quality") }
-    if g.flag(item, "bUseItemColors") && (g.get_pointer(item, "RandomColorSet") != 0 || g.flag(item, "bUseBPInitItemColors")) { g.note_unknown("the luck of a new ${kind}'s colours") }
+    if g.flag(item, "bUseItemStats") && !how.plain { g.note_unknown("the luck of a new ${kind}'s quality") }
+    if g.flag(item, "bUseItemColors") && !how.plain && (g.get_pointer(item, "RandomColorSet") != 0 || g.flag(item, "bUseBPInitItemColors")) { g.note_unknown("the luck of a new ${kind}'s colours") }
     if g.flag(item, "bCanBeBlueprint") && !g.flag(item, "bIsBlueprint") && g.real(item, "RandomChanceToBeBlueprint") > 0.0 && !how.no_blueprint { g.note_unknown("whether a new $kind is a blueprint") }
-    if g.get_pointer(item, "WeaponTemplate") != 0 && g.flag(item, "bNewWeaponAutoFillClipAmmo") { g.note_unknown("the shots a new $kind comes with") }
-    if g.flag(item, "bUseItemDurability") { g.set(item, "ItemDurability", if g.real(item, "NewItemDurabilityOverride") < 0.0 { g.value_in(item, "ItemDurability") } else { g.value_in(item, "NewItemDurabilityOverride") }) }
+    if g.get_pointer(item, "WeaponTemplate") != 0 && g.flag(item, "bNewWeaponAutoFillClipAmmo") && !how.plain { g.note_unknown("the shots a new $kind comes with") }
+    if g.flag(item, "bUseItemDurability") { g.set(item, "ItemDurability", if g.real(item, "NewItemDurabilityOverride") < 0.0 { "${g.quality_of(item, 2)}" } else { g.value_in(item, "NewItemDurabilityOverride") }) }
     if how.no_blueprint { g.set(item, "bIsBlueprint", "false") } else if how.force_blueprint && g.flag(item, "bCanBeBlueprint") { g.set(item, "bIsBlueprint", "true") }
     if how.quantity > 0 { g.set(item, "ItemQuantity", "${how.quantity}") }
     g.set(item, "CreationTime", "${g.time}")
