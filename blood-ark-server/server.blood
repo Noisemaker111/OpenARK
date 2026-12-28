@@ -302,6 +302,8 @@ pub struct ArkServer {
     pub weapon_damage: Vec<Option<WeaponDamage>>
     /// Per species id, what its cooked damage adjusters do to a survivor's hit.
     pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
+    /// Per species id, what killing one is worth.
+    pub kill_worth: Vec<KillWorth>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -584,6 +586,7 @@ pub fn ArkServer.new(
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
+        kill_worth: Vec.new<KillWorth>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
