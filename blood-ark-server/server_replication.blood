@@ -167,6 +167,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         let _ = srv.layout_dino.set_by_name(mut vals, "bEnableTamedMating", .Bool { v: srv.gameplay.mating_enabled[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "MatingProgress", .Float { v: srv.gameplay.mating_progress[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "NextAllowedMatingTime", .Double { v: srv.gameplay.next_allowed_mating_time[actor_idx].to_f64() })
+        let _ = srv.layout_dino.set_by_name(mut vals, "BabyGestationProgress", .Float { v: srv.gestation_progress(actor_idx) })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsBaby", .Bool { v: srv.gameplay.is_baby[actor_idx] != 0u8 })
         let _ = srv.layout_dino.set_by_name(mut vals, "BabyAge", .Float { v: srv.gameplay.baby_age[actor_idx] })
         if srv.corpse_destroy_at(actor_idx) is .Some(at) {

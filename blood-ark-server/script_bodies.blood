@@ -99,6 +99,10 @@ priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64
     st.is_tamed = gp.is_tamed[ai] != 0u8
     st.unconscious = gp.unconscious[ai] != 0u8
     rt.host.statuses.insert(object.id, move st)
+    let moves = rt.host.take_or_init_movement(object)
+    moves.movement_mode = srv.actors.mode[ai]
+    moves.immersion = srv.immersion(ai)
+    rt.host.movement.insert(object.id, move moves)
     let mind = blood_ark_bpvm.AiControllerState.new()
     let hunted = gp.target_actor_idx[ai]
     // One with no script object of its own still counts as somebody.
@@ -109,11 +113,13 @@ priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64
         if srv.known_body(e.who.to_u64()) is .Some(who) { mind.aggro.push((who.id, e.factor)) }
     }
     rt.host.ai_controllers.insert(controller.id, move mind)
-    let facts: [(str, blood_ark_bpvm.Value); 6] = [
+    let facts: [(str, blood_ark_bpvm.Value); 8] = [
         ("TargetingTeam", .Int(gp.targeting_team[ai])),
         ("bHasRider", .Bool(gp.rider_actor_idx[ai] >= 0i32)),
         ("bIsBaby", .Bool(gp.is_baby[ai] != 0u8)),
         ("bIsDead", .Bool(gp.is_dead[ai] != 0u8)),
+        ("bIsSleeping", .Bool(gp.unconscious[ai] != 0u8)),
+        ("bIsFlying", .Bool(srv.actors.mode[ai] == MODE_FLYING)),
         ("LastTookDamageTime", .Double(rt.host.world_time - gp.since_hurt[ai].to_f64())),
         ("CurrentTameAffinity", .Float(gp.taming_affinity[ai])),
     ]
@@ -121,6 +127,16 @@ priv fn ArkServer.show_creature(srv: ArkServer, mut rt: ServerBpRuntime, at: u64
     // Only taming tells a controller its creature's team; a wild one keeps what its class says.
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ChangeActorTeam (0x00677c90)
     if gp.is_tamed[ai] != 0u8 { let _ = rt.host.memory.try_set_property(controller, "TargetingTeam", .Int(gp.targeting_team[ai])) }
+}
+
+/// How much of a body is under water: none, 0, to all of it, 1.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ImmersionDepth (0x024bce20)
+priv fn ArkServer.immersion(srv: ArkServer, i: u64) -> f32 {
+    if !srv.stands_in_water(i) { return 0.0f32 }
+    let half = if srv.actors.kind[i] == KIND_PLAYER { 88.0f32 } else { ride_of(srv.gameplay, i).capsule_half_height }
+    let .Some(surface) = srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) else { return 0.0f32 }
+    if half <= 0.0f32 { return 1.0f32 }
+    std.f32.min(std.f32.max((surface - srv.actors.pz[i] + half) / (2.0f32 * half), 0.0f32), 1.0f32)
 }
 
 fn ArkServer.known_body(srv: ArkServer, i: u64) -> Option<blood_ark_bpvm.ObjectId> {

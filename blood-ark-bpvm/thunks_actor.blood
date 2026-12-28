@@ -593,15 +593,7 @@ pub fn call_actor_thunk(
                 let m = arg_at(args, 0).as_u8()
                 let cm = arg_at(args, 1).as_u8()
                 let mv = host.take_or_init_movement(id)
-                mv.movement_mode = match m {
-                    1u8 => MOVE_WALKING
-                    2u8 => MOVE_FALLING
-                    3u8 => MOVE_SWIMMING
-                    4u8 => MOVE_FLYING
-                    5u8 => MOVE_CUSTOM
-                    6u8 => MOVE_NAV_WALKING
-                    _ => MOVE_NONE
-                }
+                mv.movement_mode = m
                 mv.custom_mode = cm
                 host.movement.insert(id.id, mv)
             }

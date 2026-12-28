@@ -321,7 +321,7 @@ fn ArkServer.play_pickup(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
 
 /// Plays the montage the survivor's cooked class names in `property`, on their own screen and everyone else's.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx ClientPlayAnimation, cooked PlayerPawnTest_Male class defaults
-priv fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: str) needs { std.sys.Fs } {
+fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: str) needs { std.sys.Fs } {
     let montage = read_cooked_class_reference(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", property)
     if montage.is_empty() {
         srv.not_1to1("survivor-montage:$property", "the cooked montage was not read: no animation")
