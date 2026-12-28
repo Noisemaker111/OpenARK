@@ -89,6 +89,9 @@ priv fn cluster_rows(mut t: Vec<CmdSpec>) {
 }
 
 priv fn settings_rows(mut t: Vec<CmdSpec>) {
+    let file = arg("json", "file", "the server file to use (default: the one this box has)")
+    t.push(row("plan", "view", "work", "what the running game does not have as the server file says: settings read back from its memory, mods, maps", [file.clone()]))
+    t.push(row("apply", "own", "work", "take the server file and change only what differs in the running game, players staying on", [file]))
     t.push(row("settings get", "view", "work", "every setting (the Settings page), or one setting's cluster value, per-map overrides and default", [arg("optional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key")]))
     t.push(row("settings set", "manage", "work", "set one setting for the cluster or one map (--map), live on running maps; `default` clears it", [
         arg("positional", "name", "setting name (TamingSpeedMultiplier) or full file|section|name key"),
@@ -142,6 +145,7 @@ priv fn process_rows(mut t: Vec<CmdSpec>) {
     t.push(row("gate state", "view", "work", "staging passes, blocked hashes, known-good builds and circuit breakers as JSON (`ark gate` prints it as text)", []))
     t.push(row("gate", "own", "process", "staging passes, blocked hashes and the live-change log (status, log [N], unblock <sha256>, reset-breaker <map>)", [rest_args()]))
     t.push(row("vigil", "own", "process", "Vigil read-only anti-cheat CLI (status, players, inspect, label, watch...)", [rest_args()]))
+    t.push(row("restore creature", "own", "process", "a lost creature back beside its owner exactly as a save holds it, the map not rolled back (a name or id; [map]; --from <save>; --list only looks)", [arg("positional", "name", "the creature's name, or its id from --list"), rest_args()]))
     t.push(row("save-census", "own", "process", "what a world save holds; with two saves, every class whose count differs", [rest_args()]))
 }
 

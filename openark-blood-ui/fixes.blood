@@ -404,8 +404,8 @@ pub fn refresh_payload(env: FixEnv, floor: u64) -> Result<Option<u64>, str> need
     if env.feed_url.is_empty() { return .Ok(.None) }
     let headers = "Accept: application/vnd.github+json\r\n"
     let reply = win_https_request(HttpRequest { method: "GET", url: env.feed_url.clone(), headers, body: "", timeout_ms: 3000u32, max_bytes: 4194304u64 })
-    let .Some(r) = reply else { return .Err("Update check unavailable.") }
-    if r.status != 200u64 { return .Err("Update check unavailable (HTTP ${r.status}).") }
+    let .Some(r) = reply else { return .Err("Could not reach the OpenARK release feed. Check your internet connection.") }
+    if r.status != 200u64 { return .Err("The OpenARK release feed is busy (error ${r.status}). Try again in a moment.") }
     let .Some(release) = select_payload_release(r.body, env.origin, floor, APP_VERSION) else { return .Ok(.None) }
     let state = load_update_state(env.state_path)
     if release.code > state.last_payload {
@@ -597,7 +597,7 @@ pub fn check_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) ->
     }
     if report.ok && recorded && active > 0u64 && active >= needed && same_bytes { return .Ok(LaunchReady { note: "", offline }) }
 
-    let has_loader = fs_try_read_text("${win64}\\d3d11.dll").is_some()
+    let has_loader = fs_path_exists("${win64}\\d3d11.dll")
     let usable: Result<ClientFiles, str> = match move files {
         .Some(f) => if f.code >= needed && f.code >= highest && (has_loader || f.find("d3d11.dll").is_some()) { .Ok(f) } else { download_bundle_files(env) }
         .None => download_bundle_files(env)
@@ -651,7 +651,7 @@ pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> R
         if env.ark_running {
             if stage_live(files, dir) is .Err(e) { return .Err("Game fixes ${label} were not sent: ${e}") }
         } else {
-            if files.find("d3d11.dll").is_none() && fs_try_read_text("${win64}\\d3d11.dll").is_none() { continue }
+            if files.find("d3d11.dll").is_none() && !fs_path_exists("${win64}\\d3d11.dll") { continue }
             let copy = copy_client_files(files)
             match apply_client_files(dir, steam_root, copy) {
                 .Ok(done) => { if done.vdfs_updated > 0u64 { restart = steam_restart_note(win_process_running("steam.exe"), done.vdfs_updated) } }

@@ -1,0 +1,896 @@
+/// The value every field of a native class starts with, read by working through the class's own constructor one
+/// instruction at a time. Nothing of the game runs: this follows the instructions on memory of its own.
+/// @derived ShooterGameServer.exe, the constructor of each class (`APrimalDinoCharacter::APrimalDinoCharacter`)
+namespace openark_mod_check
+
+priv const IMAGE: u64 = 0x1_4000_0000
+priv const OBJECT: u64 = 0x2_0000_0000
+priv const STACK: u64 = 0x3_0000_0000
+priv const ROOM: u64 = 0x4_0000_0000
+/// A class the constructor names: this and its number in `classes`.
+priv const NAMED_CLASS: u64 = 0x5_0000_0000
+priv const OBJECT_SIZE: u64 = 0x1_0000
+priv const STACK_SIZE: u64 = 0x10_0000
+priv const ROOM_SIZE: u64 = 0x40_0000
+/// Where the game keeps its allocator, and what this puts there: memory of its own.
+/// @derived ShooterGameServer.pdb GMalloc, FMemory::Malloc
+priv const ALLOCATOR: u64 = ROOM + 0x200
+priv const ALLOCATE: u64 = 0x6_0000_0000
+/// Where a finished function returns to.
+priv const DONE: u64 = 0xdead_0000
+
+/// What a called function is for, when it is not simply followed.
+priv enum Known { Nothing, Give, Copy, Fill, Name, Class(str) }
+
+pub struct Follower {
+    priv p: Program
+    priv names: Map<u64, Known>
+    priv allocator_at: u64
+    priv object: Vec<u8>
+    priv stack: Vec<u8>
+    priv room: Vec<u8>
+    priv room_used: u64
+    /// What it wrote over the program's own data.
+    priv over: Map<u64, u8>
+    priv texts: Vec<str>
+    priv classes: Vec<str>
+    priv r: Vec<u64>
+    priv x: Vec<u64>
+    priv rip: u64
+    priv zero: bool
+    priv sign: bool
+    priv carry: bool
+    priv overflow: bool
+    priv steps: u64
+    /// Instructions it does not know, each once.
+    pub missed: Vec<str>
+}
+
+/// `symbols` is what `openark pdb server search ::` prints: every function of the program.
+pub fn Follower.new(move p: Program, symbols: str) -> Follower {
+    let names: Map<u64, Known> = Map.new()
+    let allocator_at = 0u64
+    for line in symbols.lines() {
+        if line.contains(" data   GMalloc ") { allocator_at = IMAGE + parse_hex(line[0..10]) }
+        if !line.contains(" func ") { continue }
+        let name = line[(line.find(" func ") ?? 0) + 6..line.len()].trim()
+        let cut = name.find("  ") ?? name.len()
+        if known_call(name[0..cut]) is .Some(k) {
+            // a function of a few bytes may be shared by many names: it is followed, not named
+            if k is .Nothing && parse_hex(line.split(" ").filter { w => !w.is_empty() }[1]) < 16 { continue }
+            names.insert(parse_hex(line[0..10]), move k)
+        }
+    }
+    Follower {
+        p: move p, names: move names, allocator_at, object: filled(OBJECT_SIZE), stack: filled(STACK_SIZE), room: filled(ROOM_SIZE), room_used: 0, over: Map.new(), texts: [], classes: [],
+        r: [0u64 for _ in 0..16], x: [0u64 for _ in 0..32], rip: 0, zero: false, sign: false, carry: false, overflow: false, steps: 0, missed: [],
+    }
+}
+
+priv fn filled(n: u64) -> Vec<u8> { [0u8 for _ in 0..n] }
+
+priv fn known_call(name: str) -> Option<Known> {
+    if name.ends_with("::StaticClass") { return .Some(.Class(name[1..name.len() - 13].clone())) }
+    if name == "memcpy" || name == "memmove" || name == "FMemory::Memcpy" || name == "FMemory::Memmove" { return .Some(.Copy) }
+    if name == "memset" || name == "FMemory::Memset" { return .Some(.Fill) }
+    if name == "FName::FName" { return .Some(.Name) }
+    // the one that makes it, not the one that wraps it for the caller
+    if name.starts_with("FPostConstructInitializeProperties::Create") { return if name.contains(",") { .Some(.Give) } else { .None } }
+    for start in ["UObject::UObject", "UObjectBase::", "UObjectBaseUtility::", "FPostConstructInitializeProperties::", "ConstructorHelpers", "StaticLoadObject", "StaticFindObject", "StaticConstructObject", "LoadObject<", "GetPrivateStaticClass", "FOutputDevice", "FError", "FMsg", "FPlatform", "FWindowsPlatform", "FCoreDelegates", "UClass::", "UStruct::", "FConfig", "_Init_thread", "__security", "FDelegate", "FGenericPlatform", "FMath::Rand", "Z_Construct_", "FName::Init"] {
+        if name.starts_with(start) { return .Some(.Nothing) }
+    }
+    .None
+}
+
+/// Works through the constructor at `rva` on a blank object. False when an instruction on the way is not known.
+pub fn Follower.construct(mut f: Follower, rva: u64) -> bool {
+    for i in 0..OBJECT_SIZE { f.object[i] = 0 }
+    for i in 0..16u64 { f.r[i] = 0 }
+    f.room_used = 0x1000
+    f.steps = 0
+    f.r[4] = STACK + STACK_SIZE - 0x1000
+    f.r[1] = OBJECT
+    f.r[2] = ROOM + 0x100
+    f.put(f.allocator_at, 8, ALLOCATOR)
+    f.put(ALLOCATOR, 8, ALLOCATOR + 8)
+    for i in 0..8u64 { f.put(ALLOCATOR + 8 + i * 8, 8, ALLOCATE + i * 8) }
+    let before = f.missed.len()
+    f.call(IMAGE + rva, 0)
+    f.missed.len() == before
+}
+
+pub fn Follower.object_number(f: Follower, at: u64, size: u64) -> u64 { f.get(OBJECT + at, size) }
+
+priv fn Follower.get(f: Follower, at: u64, size: u64) -> u64 {
+    let v = 0u64
+    for i in 0..size { v |= f.get_byte(at.wrapping_add(i)).to_u64() << (i * 8) }
+    v
+}
+
+priv fn Follower.get_byte(f: Follower, at: u64) -> u8 {
+    if at >= OBJECT && at < OBJECT + OBJECT_SIZE { return f.object[at - OBJECT] }
+    if at >= STACK && at < STACK + STACK_SIZE { return f.stack[at - STACK] }
+    if at >= ROOM && at < ROOM + ROOM_SIZE { return f.room[at - ROOM] }
+    if at >= IMAGE && at < IMAGE + 0x1000_0000 {
+        if f.over.lookup(at) is .Some(b) { return b }
+        if f.p.at(at - IMAGE) is .Some(i) && i < f.p.bytes.len() { return f.p.bytes[i] }
+    }
+    0
+}
+
+priv fn Follower.put(mut f: Follower, at: u64, size: u64, v: u64) {
+    for i in 0..size {
+        let a = at.wrapping_add(i)
+        let b = ((v >> (i * 8)) & 0xff).to_u8()
+        if a >= OBJECT && a < OBJECT + OBJECT_SIZE { f.object[a - OBJECT] = b } else if a >= STACK && a < STACK + STACK_SIZE { f.stack[a - STACK] = b } else if a >= ROOM && a < ROOM + ROOM_SIZE { f.room[a - ROOM] = b } else if a >= IMAGE && a < IMAGE + 0x1000_0000 { f.over.insert(a, b) }
+    }
+}
+
+priv fn Follower.give(mut f: Follower, size: u64) -> u64 {
+    let need = (size + 31) / 16 * 16
+    if f.room_used + need > ROOM_SIZE { f.room_used = 0x1000 }
+    let at = ROOM + f.room_used
+    f.room_used += need
+    for i in 0..need { f.put(at + i, 1, 0) }
+    at
+}
+
+/// The text at `at`, two bytes a letter.
+pub fn Follower.text(f: Follower, at: u64, most: u64) -> str {
+    let out = ""
+    for i in 0..most {
+        let c = f.get(at + i * 2, 2)
+        if c == 0 { break }
+        if c >= 32 && c < 127 { out.push(std.text.from_scalar(c.to_u32())) } else { out.push("?") }
+    }
+    out
+}
+
+priv fn Follower.narrow_text(f: Follower, at: u64) -> str {
+    let out = ""
+    for i in 0..256u64 {
+        let c = f.get(at + i, 1)
+        if c == 0 { break }
+        out.push(if c >= 32 && c < 127 { std.text.from_scalar(c.to_u32()) } else { "?" })
+    }
+    out
+}
+
+priv fn hex_text(v: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..8u64 { let d = (v >> ((7 - i) * 4)) & 15; out.push(digits[d..d + 1]) }
+    "0x$out"
+}
+
+/// What a name or class number in the object stands for.
+pub fn Follower.name_text(f: Follower, n: u64) -> str { if n == 0 { "" } else { f.texts.get_cloned(n - 1) ?? "" } }
+pub fn Follower.class_text(f: Follower, at: u64) -> str { if at >= NAMED_CLASS { f.classes.get_cloned(at - NAMED_CLASS) ?? "" } else { "" } }
+
+/// Calls the function at `at` and comes back, whatever happens in it: the stack is as it was before.
+priv fn Follower.call(mut f: Follower, at: u64, depth: u64) {
+    let back = f.r[4]
+    let saved: Vec<u64> = f.r.clone()
+    let from = f.rip
+    if at >= ALLOCATE && at < ALLOCATE + 0x40 {
+        // FMalloc: +10h what a size is rounded to, +18h Malloc, +20h Realloc, +28h Free
+        let slot = at - ALLOCATE
+        if slot == 0x10 { f.r[0] = f.r[2] } else if slot == 0x18 { f.r[0] = f.give(std.num.min(f.r[2], 0x8000)) } else if slot == 0x20 {
+            let (old, size) = (f.r[2], std.num.min(f.r[8], 0x8000))
+            let new = if size == 0 { 0 } else { f.give(size) }
+            if old != 0 { for i in 0..size { let b = f.get(old + i, 1); f.put(new + i, 1, b) } }
+            f.r[0] = new
+        } else { f.r[0] = 0 }
+        return
+    }
+    if at < IMAGE || at >= IMAGE + 0x1000_0000 { f.r[0] = 0; return }
+    let special = f.names.get_cloned(at - IMAGE)
+    if special is .Some(k) {
+        match k {
+            .Nothing => f.r[0] = if f.r[1] >= STACK && f.r[1] < ROOM { f.r[1] } else { 0 }
+            .Give => f.r[0] = f.give(0x4000)
+            .Copy => {
+                for i in 0..std.num.min(f.r[8], 0x10000) { let b = f.get(f.r[2] + i, 1); f.put(f.r[1] + i, 1, b) }
+                f.r[0] = f.r[1]
+            }
+            .Fill => {
+                for i in 0..std.num.min(f.r[8], 0x10000) { let b = f.r[2]; f.put(f.r[1] + i, 1, b) }
+                f.r[0] = f.r[1]
+            }
+            .Name => {
+                let narrow = f.r[2] >= 0x1_0000 && f.get(f.r[2] + 1, 1) != 0
+                let text = if narrow { f.narrow_text(f.r[2]) } else if f.r[2] >= 0x1_0000 { f.text(f.r[2], 256) } else { "" }
+                let n = 0u64
+                if !text.is_empty() && text != "None" {
+                    f.texts.push(text)
+                    n = f.texts.len()
+                }
+                f.put(f.r[1], 8, n)
+                f.r[0] = f.r[1]
+            }
+            .Class(name) => {
+                f.classes.push(name.clone())
+                f.r[0] = NAMED_CLASS + f.classes.len() - 1
+            }
+        }
+        return
+    }
+    if depth > 24 { f.r[0] = 0; return }
+    f.r[4] = back - 8
+    f.put(f.r[4], 8, DONE)
+    f.rip = at
+    let fine = true
+    while f.rip != DONE {
+        f.steps += 1
+        // only the innermost gives up; whoever called it goes on without its answer
+        if f.steps > 1_000_000 { f.miss("ran too long in ${hex_text(at - IMAGE)}"); f.steps = 0; f.names.insert(at - IMAGE, .Nothing); fine = false; break }
+        if !f.step(depth) { fine = false; break }
+    }
+    if !fine {
+        for i in 0..16u64 { f.r[i] = saved[i] }
+        f.r[0] = 0
+    }
+    f.r[4] = back
+    f.rip = from
+}
+
+priv fn Follower.miss(mut f: Follower, what: str) { if !f.missed.contains(what) { f.missed.push(what.clone()) } }
+
+/// The place an instruction names: a register, or memory at an address.
+@derive(Copy)
+priv struct Place { priv in_memory: bool, priv at: u64 }
+
+@derive(Copy)
+priv struct Prefix { priv wide: bool, priv r: u64, priv x: u64, priv b: u64, priv any: bool, priv small: bool, priv rep: u8 }
+
+priv fn Follower.next(mut f: Follower, size: u64) -> u64 {
+    let v = f.get(f.rip, size)
+    f.rip += size
+    v
+}
+
+priv fn extend(v: u64, size: u64) -> u64 {
+    if size >= 8 { return v }
+    let top = 1u64 << (size * 8 - 1)
+    if v & top != 0 { v | (std.u64.MAX << (size * 8)) } else { v }
+}
+
+priv fn cut(v: u64, size: u64) -> u64 { if size >= 8 { v } else { v & ((1u64 << (size * 8)) - 1) } }
+
+/// Reads the byte that names the operands. `after` is how many bytes of the instruction follow the address.
+priv fn Follower.operands(mut f: Follower, p: Prefix, after: u64) -> (u64, Place) {
+    let m = f.next(1)
+    let mode = m >> 6
+    let reg = ((m >> 3) & 7) | p.r
+    let rm = m & 7
+    if mode == 3 { return (reg, Place { in_memory: false, at: rm | p.b }) }
+    let at = 0u64
+    if rm == 4 {
+        let s = f.next(1)
+        let index = ((s >> 3) & 7) | p.x
+        let base = s & 7
+        if index != 4 { at = f.r[index] << (s >> 6) }
+        if base == 5 && mode == 0 { at = at.wrapping_add(extend(f.next(4), 4)) } else { at = at.wrapping_add(f.r[base | p.b]) }
+    } else if rm == 5 && mode == 0 {
+        let d = extend(f.next(4), 4)
+        return (reg, Place { in_memory: true, at: f.rip.wrapping_add(after).wrapping_add(d) })
+    } else {
+        at = f.r[rm | p.b]
+    }
+    if mode == 1 { at = at.wrapping_add(extend(f.next(1), 1)) }
+    if mode == 2 { at = at.wrapping_add(extend(f.next(4), 4)) }
+    (reg, Place { in_memory: true, at })
+}
+
+priv fn Follower.reg(f: Follower, n: u64, size: u64, p: Prefix) -> u64 {
+    if size == 1 && !p.any && n >= 4 && n < 8 { return (f.r[n - 4] >> 8) & 0xff }
+    cut(f.r[n], size)
+}
+
+priv fn Follower.set_reg(mut f: Follower, n: u64, size: u64, v: u64, p: Prefix) {
+    if size == 8 { f.r[n] = v } else if size == 4 { f.r[n] = cut(v, 4) } else if size == 1 && !p.any && n >= 4 && n < 8 { f.r[n - 4] = (f.r[n - 4] & ~0xff00u64) | ((v & 0xff) << 8) } else { f.r[n] = (f.r[n] & (std.u64.MAX << (size * 8))) | cut(v, size) }
+}
+
+priv fn Follower.read(f: Follower, at: Place, size: u64, p: Prefix) -> u64 { if at.in_memory { f.get(at.at, size) } else { f.reg(at.at, size, p) } }
+
+priv fn Follower.write(mut f: Follower, at: Place, size: u64, v: u64, p: Prefix) { if at.in_memory { f.put(at.at, size, v) } else { f.set_reg(at.at, size, v, p) } }
+
+/// add or adc sbb and sub xor cmp, by the number the instruction gives them.
+priv fn Follower.sum(mut f: Follower, op: u64, a: u64, b: u64, size: u64) -> u64 {
+    let top = 1u64 << (size * 8 - 1)
+    let v = 0u64
+    if op == 0 || op == 2 {
+        let c = if op == 2 && f.carry { 1u64 } else { 0u64 }
+        v = cut(a.wrapping_add(b).wrapping_add(c), size)
+        f.carry = v < a || (c == 1 && v == a)
+        f.overflow = (a ^ v) & (b ^ v) & top != 0
+    } else if op == 3 || op == 5 || op == 7 {
+        let c = if op == 3 && f.carry { 1u64 } else { 0u64 }
+        v = cut(a.wrapping_sub(b).wrapping_sub(c), size)
+        f.carry = a < b || (c == 1 && a == b)
+        f.overflow = (a ^ b) & (a ^ v) & top != 0
+    } else {
+        v = if op == 1 { a | b } else if op == 4 { a & b } else { a ^ b }
+        f.carry = false
+        f.overflow = false
+    }
+    f.zero = v == 0
+    f.sign = v & top != 0
+    v
+}
+
+priv fn Follower.holds(f: Follower, c: u64) -> bool {
+    let yes = match c >> 1 {
+        0 => f.overflow
+        1 => f.carry
+        2 => f.zero
+        3 => f.carry || f.zero
+        4 => f.sign
+        5 => false
+        6 => f.sign != f.overflow
+        _ => f.zero || f.sign != f.overflow
+    }
+    if c & 1 == 1 { !yes } else { yes }
+}
+
+/// One instruction. False when it is one this does not know.
+priv fn Follower.step(mut f: Follower, depth: u64) -> bool {
+    let start = f.rip
+    let small = false
+    let rep = 0u8
+    let b = f.next(1)
+    while b == 0x66 || b == 0xf2 || b == 0xf3 || b == 0xf0 || b == 0x65 {
+        if b == 0x66 { small = true } else if b == 0xf2 || b == 0xf3 { rep = b.to_u8() } else if b == 0x65 { f.miss("a thread's own memory at ${hex_text(start - IMAGE)}"); return false }
+        b = f.next(1)
+    }
+    let p = Prefix { wide: false, r: 0, x: 0, b: 0, any: false, small, rep }
+    if b >= 0x40 && b < 0x50 {
+        p = Prefix { wide: b & 8 != 0, r: (b & 4) << 1, x: (b & 2) << 2, b: (b & 1) << 3, any: true, small, rep }
+        b = f.next(1)
+    }
+    let size: u64 = if p.wide { 8 } else if small { 2 } else { 4 }
+    if b == 0x0f { return f.long_step(start, p, size) }
+    if b < 0x40 && b & 7 < 6 {
+        let op = b >> 3
+        let s = if b & 1 == 0 { 1 } else { size }
+        if b & 7 >= 4 {
+            let n = extend(f.next(std.num.min(s, 4)), std.num.min(s, 4))
+            let v = f.sum(op, f.reg(0, s, p), cut(n, s), s)
+            if op != 7 { f.set_reg(0, s, v, p) }
+            return true
+        }
+        let (reg, at) = f.operands(p, 0)
+        let mine = f.reg(reg, s, p)
+        let other = f.read(at, s, p)
+        if b & 2 == 0 {
+            let v = f.sum(op, other, mine, s)
+            if op != 7 { f.write(at, s, v, p) }
+        } else {
+            let v = f.sum(op, mine, other, s)
+            if op != 7 { f.set_reg(reg, s, v, p) }
+        }
+        return true
+    }
+    if b >= 0x50 && b < 0x58 {
+        f.r[4] -= 8
+        let v = f.r[(b & 7) | p.b]
+        f.put(f.r[4], 8, v)
+        return true
+    }
+    if b >= 0x58 && b < 0x60 {
+        let v = f.get(f.r[4], 8)
+        f.r[4] += 8
+        f.r[(b & 7) | p.b] = v
+        return true
+    }
+    if b >= 0x70 && b < 0x80 {
+        let d = extend(f.next(1), 1)
+        if f.holds(b & 15) { f.rip = f.rip.wrapping_add(d) }
+        return true
+    }
+    if b >= 0xb0 && b < 0xb8 {
+        let n = f.next(1)
+        f.set_reg((b & 7) | p.b, 1, n, p)
+        return true
+    }
+    if b >= 0xb8 && b < 0xc0 {
+        let n = f.next(size)
+        f.set_reg((b & 7) | p.b, size, n, p)
+        return true
+    }
+    if b > 0x90 && b < 0x98 {
+        let n = (b & 7) | p.b
+        let v = f.reg(n, size, p)
+        let a = f.reg(0, size, p)
+        f.set_reg(0, size, v, p)
+        f.set_reg(n, size, a, p)
+        return true
+    }
+    match b {
+        0x90 => {}
+        0x63 => {
+            let (reg, at) = f.operands(p, 0)
+            let v = extend(f.read(at, 4, p), 4)
+            f.set_reg(reg, size, v, p)
+        }
+        0x68 => { let n = extend(f.next(4), 4); f.r[4] -= 8; f.put(f.r[4], 8, n) }
+        0x6a => { let n = extend(f.next(1), 1); f.r[4] -= 8; f.put(f.r[4], 8, n) }
+        0x69 | 0x6b => {
+            let few: u64 = if b == 0x6b { 1 } else { std.num.min(size, 4) }
+            let (reg, at) = f.operands(p, few)
+            let v = extend(f.read(at, size, p), size)
+            let n = extend(f.next(few), few)
+            f.set_reg(reg, size, v.wrapping_mul(n), p)
+        }
+        0x80 | 0x81 | 0x83 => {
+            let s = if b == 0x80 { 1 } else { size }
+            let few: u64 = if b == 0x81 { std.num.min(size, 4) } else { 1 }
+            let (op, at) = f.operands(Prefix { r: 0, ..p }, few)
+            let n = cut(extend(f.next(few), few), s)
+            let v = f.sum(op, f.read(at, s, p), n, s)
+            if op != 7 { f.write(at, s, v, p) }
+        }
+        0x84 | 0x85 => {
+            let s = if b == 0x84 { 1 } else { size }
+            let (reg, at) = f.operands(p, 0)
+            let _ = f.sum(4, f.read(at, s, p), f.reg(reg, s, p), s)
+        }
+        0x86 | 0x87 => {
+            let s = if b == 0x86 { 1 } else { size }
+            let (reg, at) = f.operands(p, 0)
+            let v = f.read(at, s, p)
+            let mine = f.reg(reg, s, p)
+            f.write(at, s, mine, p)
+            f.set_reg(reg, s, v, p)
+        }
+        0x88 | 0x89 => {
+            let s = if b == 0x88 { 1 } else { size }
+            let (reg, at) = f.operands(p, 0)
+            let v = f.reg(reg, s, p)
+            f.write(at, s, v, p)
+        }
+        0x8a | 0x8b => {
+            let s = if b == 0x8a { 1 } else { size }
+            let (reg, at) = f.operands(p, 0)
+            let v = f.read(at, s, p)
+            f.set_reg(reg, s, v, p)
+        }
+        0x8d => {
+            let (reg, at) = f.operands(p, 0)
+            f.set_reg(reg, size, at.at, p)
+        }
+        0x98 => { let v = extend(f.reg(0, size / 2, p), size / 2); f.set_reg(0, size, v, p) }
+        0x99 => { let v = if f.reg(0, size, p) >> (size * 8 - 1) == 1 { std.u64.MAX } else { 0u64 }; f.set_reg(2, size, v, p) }
+        0xa8 | 0xa9 => {
+            let s = if b == 0xa8 { 1 } else { size }
+            let n = f.next(std.num.min(s, 4))
+            let _ = f.sum(4, f.reg(0, s, p), cut(extend(n, std.num.min(s, 4)), s), s)
+        }
+        0xa4 | 0xa5 | 0xaa | 0xab => {
+            let s = if b & 1 == 0 { 1 } else { size }
+            let times = if rep != 0 { std.num.min(f.r[1], 0x10000) } else { 1 }
+            for _ in 0..times {
+                let v = if b < 0xa8 { f.get(f.r[6], s) } else { cut(f.r[0], s) }
+                f.put(f.r[7], s, v)
+                f.r[7] += s
+                if b < 0xa8 { f.r[6] += s }
+            }
+            if rep != 0 { f.r[1] = 0 }
+        }
+        0xc0 | 0xc1 | 0xd0 | 0xd1 | 0xd2 | 0xd3 => {
+            let s = if b & 1 == 0 { 1 } else { size }
+            let few: u64 = if b < 0xd0 { 1 } else { 0 }
+            let (op, at) = f.operands(Prefix { r: 0, ..p }, few)
+            let n = if few == 1 { f.next(1) } else if b < 0xd2 { 1 } else { f.r[1] & 0xff }
+            n &= if s == 8 { 63 } else { 31 }
+            let v = f.read(at, s, p)
+            let bits = s * 8
+            let out = if n >= bits { 0u64 } else if op == 4 || op == 6 { v << n } else if op == 5 { v >> n } else if op == 7 { sar(extend(v, s), n) } else if op == 0 && n > 0 { (v << n) | (v >> (bits - n)) } else if op == 1 && n > 0 { (v >> n) | (v << (bits - n)) } else { v }
+            if op == 2 || op == 3 { f.miss("rotate through carry"); return false }
+            out = cut(out, s)
+            if n > 0 { f.zero = out == 0; f.sign = (out >> (bits - 1)) & 1 == 1; f.carry = false; f.overflow = false }
+            f.write(at, s, out, p)
+        }
+        0xc3 => { let to = f.get(f.r[4], 8); f.r[4] += 8; f.rip = to }
+        0xc6 | 0xc7 => {
+            let s = if b == 0xc6 { 1 } else { size }
+            let few = std.num.min(s, 4)
+            let (_, at) = f.operands(p, few)
+            let n = extend(f.next(few), few)
+            f.write(at, s, n, p)
+        }
+        0xe8 => {
+            let d = extend(f.next(4), 4)
+            let to = f.rip.wrapping_add(d)
+            f.call(to, depth + 1)
+        }
+        0xe9 => {
+            let d = extend(f.next(4), 4)
+            let to = f.rip.wrapping_add(d)
+            return f.jump(to, depth)
+        }
+        0xeb => { let d = extend(f.next(1), 1); f.rip = f.rip.wrapping_add(d) }
+        0xf6 | 0xf7 => {
+            let s = if b == 0xf6 { 1 } else { size }
+            let op = (f.get(f.rip, 1) >> 3) & 7
+            let few: u64 = if op < 2 { std.num.min(s, 4) } else { 0 }
+            let (_, at) = f.operands(p, few)
+            let v = f.read(at, s, p)
+            if op < 2 { let n = f.next(few); let _ = f.sum(4, v, cut(extend(n, few), s), s) } else if op == 2 { f.write(at, s, ~v, p) } else if op == 3 { let n = f.sum(5, 0, v, s); f.write(at, s, n, p) } else if (op == 4 || op == 5) && s >= 4 {
+                let a = f.reg(0, s, p)
+                if s == 4 {
+                    let whole = if op == 4 { a * v } else { extend(a, 4).wrapping_mul(extend(v, 4)) }
+                    f.set_reg(0, 4, whole & 0xffff_ffff, p)
+                    f.set_reg(2, 4, whole >> 32, p)
+                } else {
+                    f.r[0] = a.wrapping_mul(v)
+                    f.r[2] = 0
+                }
+            } else if (op == 6 || op == 7) && s >= 4 && v != 0 && f.reg(2, s, p) == 0 {
+                let a = f.reg(0, s, p)
+                f.set_reg(0, s, a / v, p)
+                f.set_reg(2, s, a % v, p)
+            } else { f.miss("a division by ${f.hex_at(start)}"); return false }
+        }
+        0xfe | 0xff => {
+            let s = if b == 0xfe { 1 } else { size }
+            let op = (f.get(f.rip, 1) >> 3) & 7
+            let (_, at) = f.operands(p, 0)
+            if op < 2 {
+                let c = f.carry
+                let v = f.sum(if op == 0 { 0 } else { 5 }, f.read(at, s, p), 1, s)
+                f.carry = c
+                f.write(at, s, v, p)
+            } else if op == 2 {
+                let to = f.read(at, 8, p)
+                f.call(to, depth + 1)
+            } else if op == 4 {
+                let to = f.read(at, 8, p)
+                return f.jump(to, depth)
+            } else if op == 6 {
+                let v = f.read(at, 8, p)
+                f.r[4] -= 8
+                f.put(f.r[4], 8, v)
+            } else { f.miss(f.hex_at(start)); return false }
+        }
+        _ => { f.miss(f.hex_at(start)); return false }
+    }
+    true
+}
+
+/// A jump to a function this treats specially is a call and a return.
+priv fn Follower.jump(mut f: Follower, to: u64, depth: u64) -> bool {
+    if to < IMAGE || to >= IMAGE + 0x1000_0000 || f.names.contains(to - IMAGE) {
+        f.call(to, depth + 1)
+        let back = f.get(f.r[4], 8)
+        f.r[4] += 8
+        f.rip = back
+    } else {
+        f.rip = to
+    }
+    true
+}
+
+priv fn sar(v: u64, n: u64) -> u64 { if n == 0 { v } else if v >> 63 == 1 { (v >> n) | (std.u64.MAX << (64 - n)) } else { v >> n } }
+
+priv fn Follower.hex_at(f: Follower, at: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..8u64 {
+        let b = f.get(at + i, 1)
+        out.push(digits[b >> 4..(b >> 4) + 1])
+        out.push(digits[b & 15..(b & 15) + 1])
+    }
+    "$out at ${hex_text(at - IMAGE)}"
+}
+
+priv fn single(v: u64) -> f64 { std.f32.from_bits((v & 0xffff_ffff).to_u32()).to_f64() }
+priv fn to_single(v: f64) -> u64 { std.f32.to_bits(v.to_f32()).to_u64() }
+
+/// The low `size` bytes of the vector register or memory named.
+priv fn Follower.vector(f: Follower, at: Place) -> (u64, u64) { if at.in_memory { (f.get(at.at, 8), f.get(at.at + 8, 8)) } else { (f.x[at.at * 2], f.x[at.at * 2 + 1]) } }
+
+/// The instructions of two bytes and more, those on floats among them.
+priv fn Follower.long_step(mut f: Follower, start: u64, p: Prefix, size: u64) -> bool {
+    let b = f.next(1)
+    if b >= 0x80 && b < 0x90 {
+        let d = extend(f.next(4), 4)
+        if f.holds(b & 15) { f.rip = f.rip.wrapping_add(d) }
+        return true
+    }
+    if b == 0xba {
+        let (op, at) = f.operands(Prefix { r: 0, ..p }, 1)
+        let n = f.next(1) % (size * 8)
+        return f.bit(op - 4, at, n, size, p)
+    }
+    if b >= 0xc8 && b < 0xd0 { f.miss(f.hex_at(start)); return false }
+    if b == 0x0b || b == 0xa2 || b == 0x31 { f.miss(f.hex_at(start)); return false }
+    if b == 0x1f || b == 0x18 || b == 0x0d { let _ = f.operands(p, 0); return true }
+    let after: u64 = if b == 0xc6 || b == 0x70 { 1 } else { 0 }
+    let (reg, at) = f.operands(p, after)
+    if b >= 0x40 && b < 0x50 {
+        let v = f.read(at, size, p)
+        if f.holds(b & 15) { f.set_reg(reg, size, v, p) } else if size == 4 { let own = f.reg(reg, 4, p); f.set_reg(reg, 4, own, p) }
+        return true
+    }
+    if b >= 0x90 && b < 0xa0 { let v = if f.holds(b & 15) { 1u64 } else { 0u64 }; f.write(at, 1, v, p); return true }
+    if b == 0xb6 || b == 0xb7 { let v = f.read(at, if b == 0xb6 { 1 } else { 2 }, p); f.set_reg(reg, size, v, p); return true }
+    if b == 0xbe || b == 0xbf { let s: u64 = if b == 0xbe { 1 } else { 2 }; let v = extend(f.read(at, s, p), s); f.set_reg(reg, size, v, p); return true }
+    if b == 0xbc || b == 0xbd {
+        // the lowest or the highest bit that is set
+        let v = f.read(at, size, p)
+        f.zero = v == 0
+        if v != 0 {
+            let n = if b == 0xbc { 0u64 } else { size * 8 - 1 }
+            while (v >> n) & 1 == 0 { if b == 0xbc { n += 1 } else { n -= 1 } }
+            f.set_reg(reg, size, n, p)
+        }
+        return true
+    }
+    if b == 0xaf { let v = extend(f.read(at, size, p), size).wrapping_mul(extend(f.reg(reg, size, p), size)); f.set_reg(reg, size, v, p); return true }
+    if b == 0xa3 || b == 0xab || b == 0xb3 || b == 0xbb { let n = f.reg(reg, size, p) % (size * 8); return f.bit((b >> 3) & 3, at, n, size, p) }
+    if b == 0xc1 || b == 0xc0 {
+        let s = if b == 0xc0 { 1 } else { size }
+        let v = f.read(at, s, p)
+        let sum = f.sum(0, v, f.reg(reg, s, p), s)
+        f.set_reg(reg, s, v, p)
+        f.write(at, s, sum, p)
+        return true
+    }
+    if b == 0xb1 {
+        let v = f.read(at, size, p)
+        let _ = f.sum(7, f.reg(0, size, p), v, size)
+        if f.zero { let mine = f.reg(reg, size, p); f.write(at, size, mine, p) } else { f.set_reg(0, size, v, p) }
+        return true
+    }
+    // from here on: floats
+    let one = p.rep == 0xf3
+    let double = p.rep == 0xf2 || (p.rep == 0 && p.small)
+    let (low, high) = f.vector(at)
+    let (mine, mine_high) = (f.x[reg * 2], f.x[reg * 2 + 1])
+    if b == 0x10 || b == 0x28 || b == 0x6f {
+        if one && b == 0x10 {
+            if at.in_memory { f.x[reg * 2] = low & 0xffff_ffff; f.x[reg * 2 + 1] = 0 } else { f.x[reg * 2] = (mine & 0xffff_ffff_0000_0000) | (low & 0xffff_ffff) }
+        } else if p.rep == 0xf2 {
+            f.x[reg * 2] = low
+            if at.in_memory { f.x[reg * 2 + 1] = 0 }
+        } else { f.x[reg * 2] = low; f.x[reg * 2 + 1] = high }
+        return true
+    }
+    if b == 0x11 || b == 0x29 || b == 0x7f || b == 0xd6 || b == 0x7e {
+        if b == 0x7e && one { f.x[reg * 2] = low; f.x[reg * 2 + 1] = 0; return true }
+        let bytes: u64 = if b == 0x7e { if p.wide { 8 } else { 4 } } else if b == 0xd6 { 8 } else if b == 0x11 && one { 4 } else if b == 0x11 && p.rep == 0xf2 { 8 } else { 16 }
+        if b == 0x7e { f.write(at, bytes, mine, p); return true }
+        if at.in_memory {
+            f.put(at.at, std.num.min(bytes, 8), mine)
+            if bytes == 16 { f.put(at.at + 8, 8, mine_high) }
+        } else if bytes == 4 { f.x[at.at * 2] = (low & 0xffff_ffff_0000_0000) | (mine & 0xffff_ffff) } else { f.x[at.at * 2] = mine; if bytes == 16 { f.x[at.at * 2 + 1] = mine_high } }
+        return true
+    }
+    if b == 0x6e { let v = f.read(at, if p.wide { 8 } else { 4 }, p); f.x[reg * 2] = v; f.x[reg * 2 + 1] = 0; return true }
+    if b == 0x12 || b == 0x13 || b == 0x16 || b == 0x17 {
+        if b == 0x12 { f.x[reg * 2] = if at.in_memory { low } else { high } } else if b == 0x16 { f.x[reg * 2 + 1] = low } else if b == 0x13 { f.put(at.at, 8, mine) } else { f.put(at.at, 8, mine_high) }
+        return true
+    }
+    if b == 0x14 { f.x[reg * 2] = if double { mine } else { (mine & 0xffff_ffff) | (low << 32) }; f.x[reg * 2 + 1] = if double { low } else { (mine >> 32) | (low & 0xffff_ffff_0000_0000) }; return true }
+    if b == 0x57 || b == 0xef { f.x[reg * 2] = mine ^ low; f.x[reg * 2 + 1] = mine_high ^ high; return true }
+    if b == 0x54 || b == 0xdb { f.x[reg * 2] = mine & low; f.x[reg * 2 + 1] = mine_high & high; return true }
+    if b == 0x55 || b == 0xdf { f.x[reg * 2] = ~mine & low; f.x[reg * 2 + 1] = ~mine_high & high; return true }
+    if b == 0x56 || b == 0xeb { f.x[reg * 2] = mine | low; f.x[reg * 2 + 1] = mine_high | high; return true }
+    if b == 0xc6 && !p.small {
+        let n = f.next(1)
+        let lane = [mine & 0xffff_ffff, mine >> 32, mine_high & 0xffff_ffff, mine_high >> 32]
+        let from = [low & 0xffff_ffff, low >> 32, high & 0xffff_ffff, high >> 32]
+        f.x[reg * 2] = lane[n & 3] | (lane[(n >> 2) & 3] << 32)
+        f.x[reg * 2 + 1] = from[(n >> 4) & 3] | (from[(n >> 6) & 3] << 32)
+        return true
+    }
+    if b == 0x2e || b == 0x2f {
+        let (a, c) = if p.small { (std.f64.from_bits(mine), std.f64.from_bits(low)) } else { (single(mine), single(low)) }
+        f.zero = a == c || a != a || c != c
+        f.carry = a < c || a != a || c != c
+        f.sign = false
+        f.overflow = false
+        return true
+    }
+    if b == 0x2a && p.rep != 0 {
+        let v = signed(extend(f.read(at, if p.wide { 8 } else { 4 }, p), if p.wide { 8 } else { 4 }))
+        f.x[reg * 2] = if one { (mine & 0xffff_ffff_0000_0000) | to_single(v) } else { std.f64.to_bits(v) }
+        return true
+    }
+    if (b == 0x2c || b == 0x2d) && p.rep != 0 {
+        let v = if one { single(low) } else { std.f64.from_bits(low) }
+        let n = if v > -9.0e18 && v < 9.0e18 { if v < 0.0 { 0u64.wrapping_sub((0.0 - v).to_u64()) } else { v.to_u64() } } else { 1u64 << 63 }
+        f.set_reg(reg, if p.wide { 8 } else { 4 }, n, p)
+        return true
+    }
+    if b == 0x5a {
+        if one { f.x[reg * 2] = std.f64.to_bits(single(low)); return true }
+        if p.rep == 0xf2 { f.x[reg * 2] = (mine & 0xffff_ffff_0000_0000) | to_single(std.f64.from_bits(low)); return true }
+        if p.rep == 0 && !p.small { f.x[reg * 2] = std.f64.to_bits(single(low)); f.x[reg * 2 + 1] = std.f64.to_bits(single(low >> 32)); return true }
+        if p.small { f.x[reg * 2] = to_single(std.f64.from_bits(low)) | (to_single(std.f64.from_bits(high)) << 32); f.x[reg * 2 + 1] = 0; return true }
+    }
+    if b == 0x5b && p.rep == 0 && !p.small {
+        f.x[reg * 2] = to_single(signed(extend(low & 0xffff_ffff, 4))) | (to_single(signed(extend(low >> 32, 4))) << 32)
+        f.x[reg * 2 + 1] = to_single(signed(extend(high & 0xffff_ffff, 4))) | (to_single(signed(extend(high >> 32, 4))) << 32)
+        return true
+    }
+    if b == 0x51 || b >= 0x58 && b < 0x60 {
+        if double && p.rep != 0 { f.x[reg * 2] = std.f64.to_bits(reckon(b, std.f64.from_bits(mine), std.f64.from_bits(low))); return true }
+        if one { f.x[reg * 2] = (mine & 0xffff_ffff_0000_0000) | to_single(reckon(b, single(mine), single(low))); return true }
+        if !p.small {
+            f.x[reg * 2] = to_single(reckon(b, single(mine), single(low))) | (to_single(reckon(b, single(mine >> 32), single(low >> 32))) << 32)
+            f.x[reg * 2 + 1] = to_single(reckon(b, single(mine_high), single(high))) | (to_single(reckon(b, single(mine_high >> 32), single(high >> 32))) << 32)
+            return true
+        }
+    }
+    f.miss(f.hex_at(start))
+    false
+}
+
+priv fn reckon(op: u64, a: f64, b: f64) -> f64 {
+    match op {
+        0x51 => std.f64.sqrt(b)
+        0x58 => a + b
+        0x59 => a * b
+        0x5c => a - b
+        0x5d => if a < b { a } else { b }
+        0x5e => a / b
+        _ => if a > b { a } else { b }
+    }
+}
+
+/// bt bts btr btc.
+priv fn Follower.bit(mut f: Follower, op: u64, at: Place, n: u64, size: u64, p: Prefix) -> bool {
+    let v = f.read(at, size, p)
+    let one = 1u64 << n
+    f.carry = v & one != 0
+    if op == 1 { f.write(at, size, v | one, p) } else if op == 2 { f.write(at, size, v & ~one, p) } else if op == 3 { f.write(at, size, v ^ one, p) }
+    true
+}
+
+/// A whole number that may be below nought, held in 64 bits.
+priv fn signed(v: u64) -> f64 { if v >> 63 == 1 { 0.0 - 0u64.wrapping_sub(v).to_f64() } else { v.to_f64() } }
+
+/// `layouts` is what `openark pdb server fields` prints, one after another: class or struct, then field.
+pub fn read_layouts(layouts: str) -> Map<str, FieldPlace> {
+    let out: Map<str, FieldPlace> = Map.new()
+    let whole = ""
+    for line in layouts.lines() {
+        if line.starts_with("class ") || line.starts_with("struct ") {
+            whole = line.split(" ")[1].clone()
+            let size = line.find("size ") ?? 0
+            // the size of the whole is kept under its name alone
+            if size > 0 { out.insert(whole.clone(), FieldPlace { at: parse_hex(line[size + 5..line.len()]), bit: .None }) }
+            continue
+        }
+        if !line.starts_with("  0x") { continue }
+        let w: Vec<str> = line.split(" ").filter { x => !x.is_empty() }
+        let name = ""
+        for x in w { if x.ends_with(";") { name = x[0..x.len() - 1].clone() } }
+        // a bit is written `name : 1;`
+        if w.len() > 4 && w[w.len() - 2] == ":" { name = w[w.len() - 3].clone() }
+        let end = name.find("[") ?? name.len()
+        let dot = w[0].find(".") ?? w[0].len()
+        let bit = if dot < w[0].len() { std.num.parse_u64(w[0][dot + 1..w[0].len()]) ?? 0 } else { 99 }
+        // the last of two fields of one name is the class's own
+        out.insert("$whole.${name[0..end]}", FieldPlace { at: parse_hex(w[0]), bit: if bit == 99 { .None } else { .Some(bit) } })
+    }
+    out
+}
+
+/// The defaults of every class in `fields`, as the scene writes them: only what differs from its parent's.
+pub fn native_defaults(move program: Vec<u8>, symbols: str, layouts: str, fields: Vec<GameClass>) -> str {
+    let places = read_layouts(layouts)
+    let full: Map<str, str> = Map.new()
+    let makers: Map<str, u64> = Map.new()
+    for line in symbols.lines() {
+        let w: Vec<str> = line.split(" ").filter { x => !x.is_empty() }
+        if w.len() < 4 || w[2] != "func" { continue }
+        if w[3].starts_with("Z_Construct_UClass_") && !w[3].ends_with("_NoRegister") { full.insert(engine_name(w[3][19..w[3].len()]), w[3][19..w[3].len()].clone()) }
+        let half = w[3].find("::") ?? 0
+        if half > 0 && w[3][0..half] == w[3][half + 2..w[3].len()] && line.contains("FPostConstructInitializeProperties@@@Z") { makers.insert(w[3][0..half].clone(), parse_hex(w[0])) }
+    }
+    let f = Follower.new(Program.open(move program), symbols)
+    let kinds: Map<str, GameClass> = Map.new()
+    for c in fields { kinds.insert(if c.what == .Struct { "F${c.name}" } else { c.name.clone() }, c.clone()) }
+    let told: Map<str, Map<str, str>> = Map.new()
+    let out = std.bytes.Bytes.new()
+    for c in fields {
+        if c.what != .Class { continue }
+        let .Some(cpp) = full.lookup(c.name) else { continue }
+        let .Some(maker) = makers.lookup(cpp) else { out.push_str("# ${c.name}: no constructor\n"); continue }
+        let known = f.missed.len()
+        let _ = f.construct(maker)
+        for i in known..f.missed.len() { out.push_str("# ${c.name}: ${f.missed[i]}\n") }
+        let mine: Map<str, str> = Map.new()
+        let at = c.name.clone()
+        let lines = std.bytes.Bytes.new()
+        for _ in 0..64 {
+            let .Some(level) = kinds.lookup(at) else { break }
+            for field in level.fields {
+                for i in 0..field.dim.to_u64() {
+                    let .Some(value) = f.default_text(cpp, OBJECT, field, i, places, kinds) else { continue }
+                    let key = "${field.name}[$i]"
+                    if mine.contains(key) { continue }
+                    mine.insert(key.clone(), value.clone())
+                    let before = ""
+                    if told.get_view(c.parent) is .Some(m) { before = m.lookup(key) ?? "" } else { before = nothing_text(field) }
+                    if at == c.name && before.is_empty() { before = nothing_text(field) }
+                    if value != before { lines.push_str(" $key ${if field.is_array { "Array<${field.kind}Property>" } else if field.kind == "Struct" { field.of.clone() } else { "${field.kind}Property" }} $value\n") }
+                }
+            }
+            at = level.parent.clone()
+        }
+        told.insert(c.name.clone(), move mine)
+        if lines.len() > 0 {
+            out.push_str("class ${c.name}\n")
+            out.push_bytes(lines.view_of())
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+priv fn nothing_text(f: GameField) -> str {
+    if f.is_array { "[]" } else { match f.kind { "Bool" => "false", "Str" => "\"\"", "Name" => "\"None\"", "Object" => "''", "Class" => "''", "Struct" => "", "Float" => "0.0", "Double" => "0.0", _ => "0" } }
+}
+
+/// The value of a field in the finished object as the scene writes it, when it is of a kind that has one.
+priv fn Follower.default_text(f: Follower, cpp: str, base: u64, field: GameField, i: u64, places: Map<str, FieldPlace>, kinds: Map<str, GameClass>) -> Option<str> {
+    let .Some(place) = places.lookup("$cpp.${field.name}") else { return .None }
+    let at = base + place.at
+    if field.is_array {
+        let size = value_size(field, places)
+        let count = f.get(at + 8, 4)
+        if size == 0 || count > 256 { return .None }
+        let from = f.get(at, 8)
+        let parts: Vec<str> = []
+        for k in 0..count {
+            let .Some(v) = f.value_text(from + k * size, field, .None, places, kinds) else { return .None }
+            parts.push(v)
+        }
+        return .Some("[${std.text.join(parts, ",")}]")
+    }
+    let size = value_size(field, places)
+    if i > 0 && size == 0 { return .None }
+    f.value_text(at + i * size, field, place.bit, places, kinds)
+}
+
+priv fn value_size(field: GameField, places: Map<str, FieldPlace>) -> u64 {
+    match field.kind { "Bool" => 1, "Byte" => 1, "Int8" => 1, "Int16" => 2, "UInt16" => 2, "Int" => 4, "UInt32" => 4, "Float" => 4, "Double" => 8, "Int64" => 8, "UInt64" => 8, "Name" => 8, "Object" => 8, "Class" => 8, "Str" => 16, "Struct" => if places.lookup("F${field.of}") is .Some(p) { p.at } else { 0 }, _ => 0 }
+}
+
+priv fn Follower.value_text(f: Follower, at: u64, field: GameField, bit: Option<u64>, places: Map<str, FieldPlace>, kinds: Map<str, GameClass>) -> Option<str> {
+    match field.kind {
+        "Bool" => .Some(if bit is .Some(b) { if (f.get(at, 4) >> b) & 1 == 1 { "true" } else { "false" } } else if f.get(at, 1) != 0 { "true" } else { "false" })
+        "Byte" => .Some("${f.get(at, 1)}")
+        "Int8" => .Some(whole_text(extend(f.get(at, 1), 1)))
+        "UInt16" => .Some("${f.get(at, 2)}")
+        "Int16" => .Some(whole_text(extend(f.get(at, 2), 2)))
+        "Int" => .Some(whole_text(extend(f.get(at, 4), 4)))
+        "UInt32" => .Some("${f.get(at, 4)}")
+        "Int64" => .Some(whole_text(f.get(at, 8)))
+        "UInt64" => .Some("${f.get(at, 8)}")
+        "Float" => .Some("${std.f32.from_bits(f.get(at, 4).to_u32())}")
+        "Double" => .Some("${std.f64.from_bits(f.get(at, 8))}")
+        "Name" => .Some(if f.name_text(f.get(at, 8)).is_empty() { "\"None\"" } else { "\"${f.name_text(f.get(at, 8))}\"" })
+        "Str" => .Some("\"${f.text(f.get(at, 8), f.get(at + 8, 4))}\"")
+        "Class" => .Some(if f.class_text(f.get(at, 8)).is_empty() { "''" } else { "'/Script/ShooterGame.${f.class_text(f.get(at, 8))}'" })
+        "Struct" => {
+            let .Some(kind) = kinds.lookup("F${field.of}") else { return .None }
+            let parts: Vec<str> = []
+            let some = false
+            for inner in kind.fields {
+                if inner.dim > 1 { continue }
+                let .Some(v) = f.default_text("F${field.of}", at, inner, 0, places, kinds) else { continue }
+                if v == nothing_text(inner) || v.is_empty() { continue }
+                some = true
+                parts.push("${inner.name}=$v")
+            }
+            .Some(if some { "{${std.text.join(parts, ",")}}" } else { "" })
+        }
+        _ => .None
+    }
+}
+
+priv fn whole_text(v: u64) -> str { if v >> 63 == 1 { "-${0u64.wrapping_sub(v)}" } else { "$v" } }

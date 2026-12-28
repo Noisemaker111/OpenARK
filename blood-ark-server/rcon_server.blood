@@ -485,6 +485,23 @@ priv fn gfi_item_kind(roots: ArkMapRoots, query: str) -> u16 needs { std.sys.Fs 
     if best == ITEM_NONE && query.contains("/") { item_kind_from_blueprint_name(query) } else { best }
 }
 
+/// One `PerLevelStatsMultiplier_Dino...[stat]` line.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitGame Game.ini PerLevelStatsMultiplier_DinoWild/_DinoTamed/_Add/_Affinity
+priv fn use_dino_stat_line(mut mults: GameplayMultipliers, key: str, value: f32) -> bool {
+    let open = key.find("[") catch { std.NotFound { .. } => return false }
+    if !key.ends_with("]") { return false }
+    let .Some(index) = rcon_parse_f64(key[(open + 1u64)..(key.len() - 1u64)].clone()) else { return false }
+    let stat = index.to_i64()
+    if stat < 0i64 || stat >= 12i64 { return false }
+    let which = key[0u64..open].clone()
+    if which == "perlevelstatsmultiplier_dinowild" { mults.wild_level[stat.to_u64()] = value }
+    else if which == "perlevelstatsmultiplier_dinotamed" { mults.tamed_level[stat.to_u64()] = value }
+    else if which == "perlevelstatsmultiplier_dinotamed_add" { mults.tamed_add[stat.to_u64()] = value }
+    else if which == "perlevelstatsmultiplier_dinotamed_affinity" { mults.tamed_affinity[stat.to_u64()] = value }
+    else { return false }
+    true
+}
+
 /// `OverrideOfficialDifficulty` is the difficulty value itself (official servers use 5); without it
 /// `DifficultyOffset` runs from 0.5 to 4, and with neither the value is 1.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame (0x00c8f9b0) DifficultyValueMin 0.5, DifficultyValueMax 4.0
@@ -564,6 +581,8 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
         } else if key == "overrideofficialdifficulty" {
             official = fv
             applied += 1u64
+        } else if key.starts_with("perlevelstatsmultiplier_dino") {
+            if use_dino_stat_line(mut srv.multipliers, key, fv) { applied += 1u64 }
         } else if key.starts_with("perlevelstatsmultiplier_player[") && key.ends_with("]") {
             let idx_s = key[31u64..(key.len() - 1u64)].clone()
             if rcon_parse_f64(idx_s) is .Some(idx_d) {

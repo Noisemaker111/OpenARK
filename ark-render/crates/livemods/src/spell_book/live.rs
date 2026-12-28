@@ -12,14 +12,15 @@ use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
     CaptureCandidate, Discovery, ReleaseCheck, authorize_capture, authorize_release, discover_secs, prepare_for_summon,
-    to_wire_summary,
+    facts_of, facts_with, KNOWN_KIND_SECS, mating_time, study, to_wire_summary,
 };
 use crate::players::{self, Player};
+use ark_contracts::dino_books::{Study, discover_time, lines};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
     BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
     FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
-    encode_aim, encode_held, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
+    encode_aim, encode_card, encode_held, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
     encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
 };
 use ark_server_abi::dino_data::{self, DinoData, SpawnError};
@@ -49,6 +50,8 @@ const AIM_RELAY_INTERVAL: Duration = Duration::from_millis(120);
 const BOOK_ENGRAM_LEVELS: [i32; 3] = [25, 55, 85];
 const BOOK_ENGRAM_POINTS: [i32; 3] = [12, 24, 40];
 
+/// How often the world's tames are gone over for kinds newly tamed.
+const KIND_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const SETTLE_INTERVAL: Duration = Duration::from_secs(10);
 /// A world file this much newer than a change holds it: a save already being written when the
 /// change happened finishes within seconds.
@@ -148,6 +151,11 @@ struct Finding {
 }
 
 enum PendingKind {
+    /// A ping's quick reading of a dino.
+    Scan {
+        dino: usize,
+        dk: u64,
+    },
     Reclaim {
         dino: usize,
         dk: u64,
@@ -179,6 +187,7 @@ struct Live {
     last_aim: HashMap<Player, Instant>,
     engram_at: Option<Instant>,
     held_at: Option<Instant>,
+    kinds_at: Option<Instant>,
     discovering: HashMap<Player, Finding>,
     pending_casts: HashMap<Player, PendingCast>,
     reserved_deploy: HashSet<u64>,
@@ -371,7 +380,10 @@ fn is_shiny_dino(dino: usize) -> bool {
     is_shiny_markers(&buff_refs, &tags, &class_name)
 }
 
-fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
+fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
+    let gs_net_time = game_state_network_time(gm);
+    // Mating and taming run on the world's clock, not the game state's.
+    let world_now = world_time_seconds(world_of(gm));
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
     let species_path = object_asset_path(cls).unwrap_or_else(|| species_class.clone());
@@ -398,8 +410,11 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
         .and_then(object_asset_path)
         .unwrap_or_default();
     let mating_ready_unix_s = reflect::get::<f64>(dino, "NextAllowedMatingTime")
-        .filter(|t| t.is_finite() && *t > gs_net_time)
-        .map_or(0, |t| now_u.saturating_add((t - gs_net_time).ceil() as u64));
+        .filter(|t| t.is_finite() && *t > world_now)
+        .map_or(0, |t| now_u.saturating_add((t - world_now).ceil() as u64));
+    let tamed_unix_s = reflect::get::<f64>(dino, "TamedAtTime")
+        .filter(|t| t.is_finite() && *t > 0.0 && *t <= world_now)
+        .map_or(0, |t| now_u.saturating_sub((world_now - t) as u64));
 
     DinoSnapshot {
         dino_id1: reflect::get::<u32>(dino, "DinoID1").unwrap_or(0),
@@ -430,6 +445,8 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
         max_stats,
         color_ids: reflect::get::<[u8; 6]>(dino, "ColorSetIndices").unwrap_or([0; 6]),
         mating_ready_unix_s,
+        tamed_unix_s,
+        uploaded_from: reflect::get_fstring(dino, "UploadedFromServerName").unwrap_or_default(),
         light_pet_charge: 0.0,
         sheep_wool: 0.0,
         behavior: DinoBehavior {
@@ -454,16 +471,31 @@ fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
     }
 }
 
-/// The rules' extras on a freshly summoned dino, which arrives exactly as it was stored.
-fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gs_net_time: f64, cfg: &SpellBookSettings) {
+/// Puts back what the game changes on a dino as it spawns one, then the rules' extras.
+/// `InitDownloadedTamedDino` starts a new mating wait and rewrites where it was uploaded from, and
+/// the save bytes do not hold when it was tamed.
+fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize, cfg: &SpellBookSettings) {
+    let gs_net_time = game_state_network_time(gm);
+    let world_now = world_time_seconds(world_of(gm));
     let mut rested = stored.clone();
     prepare_for_summon(&mut rested, now_u, &cfg.rules);
     if stored.is_baby && stored.next_cuddle_secs > 0.0 {
         let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(stored.next_cuddle_secs));
     }
-    if rested.mating_ready_unix_s != stored.mating_ready_unix_s {
-        let left = rested.mating_ready_unix_s.saturating_sub(now_u) as f64;
-        let _ = reflect::set(actor, "NextAllowedMatingTime", gs_net_time + left);
+    if !reflect::set(actor, "NextAllowedMatingTime", mating_time(rested.mating_ready_unix_s, now_u, world_now)) {
+        eprintln!("spellbook: {} was placed with a new mating wait", title(stored));
+    }
+    if stored.tamed_unix_s != 0 {
+        // A world younger than the taming has it tamed as it began.
+        let _ = reflect::set(actor, "TamedAtTime", (world_now - now_u.saturating_sub(stored.tamed_unix_s) as f64).max(1.0));
+    }
+    // Text the game wrote itself, on arriving from another server, stands.
+    if !stored.uploaded_from.trim().is_empty()
+        && reflect::get_fstring(actor, "UploadedFromServerName").is_some_and(|now| now.trim().is_empty())
+        && let Some(at) = reflect::offset(actor, "UploadedFromServerName")
+        && let Err(e) = unsafe { write_ue_fstring(actor + at, &stored.uploaded_from) }
+    {
+        eprintln!("spellbook: {}: {e}", title(stored));
     }
     let Some(sc) = reflect::get::<usize>(actor, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) }) else {
         return;
@@ -552,16 +584,25 @@ fn book_tier_and_slots(body: usize, cfg: &SpellBookSettings) -> Option<(u8, usiz
 }
 
 /// Every page: what is carried, then every other dino discovered.
-fn send_book_list(p: Player, books: &Books, owner: u64, slots: usize, tier: u8) {
-    let now = now_unix_s();
+fn send_book_list(p: Player, books: &Books, who: &Sender, slots: usize, tier: u8) {
+    let owner = who.owner;
+    let own_shot = study::best_shot(who.body);
     let vault = books.vault();
     let carried = vault.book(owner);
-    let known = vault.known_all(owner);
+    let known = vault.learned_all(owner, who.team);
     let held = |id: u64| carried.iter().any(|s| s.spell_id == id);
     let mut pages: Vec<_> = carried
         .iter()
-        .map(|s| to_wire_summary(&s.dino, known.iter().any(|k| k.favorite && k.dino.dino_key() == s.spell_id), true, now))
-        .chain(known.iter().filter(|k| !held(k.dino.dino_key())).map(|k| to_wire_summary(&k.dino, k.favorite, false, now)))
+        .map(|s| {
+            let favorite = known.iter().any(|k| k.favorite && k.dino.dino_key() == s.spell_id);
+            to_wire_summary(&s.dino, favorite, true, tier, vault.study(s.spell_id).as_ref(), own_shot)
+        })
+        .chain(
+            known
+                .iter()
+                .filter(|k| !held(k.dino.dino_key()))
+                .map(|k| to_wire_summary(&k.dino, k.favorite, false, tier, vault.study(k.dino.dino_key()).as_ref(), own_shot)),
+        )
         .collect();
     pages.sort_by_key(|w| (w.flags & FLAG_IN_BOOK == 0, w.flags & FLAG_FAVORITE == 0, u16::MAX - w.level));
     players::send(p, &encode_list_reset_tier(slots, tier));
@@ -576,7 +617,8 @@ fn send_show(capable: &HashSet<Player>, caster: Player, ev: &CastShowEvent) {
         let near = actor_location_yaw(body).is_none_or(|(at, _)| {
             (0..3).map(|i| (at[i] - ev.target_pos[i]).powi(2)).sum::<f32>() <= FX_BROADCAST_RADIUS_UU * FX_BROADCAST_RADIUS_UU
         });
-        if near {
+        // The caster watches their own cast however far it lands, as the Tek book's ping can.
+        if near || viewer == caster {
             let mut msg_ev = ev.clone();
             msg_ev.is_local_player = viewer == caster;
             players::send(viewer, &encode_show(&msg_ev));
@@ -664,6 +706,13 @@ pub fn tick(dir: &Path, gm: usize, capable: &HashSet<Player>, ch: &Changed) {
         if l.books.is_some() {
             step_discoveries(&mut l, gm, capable);
             step_pending_casts(&mut l, gm, capable);
+        }
+        if l.kinds_at.is_none_or(|t| now.duration_since(t) >= KIND_SWEEP_INTERVAL)
+            && !capable.is_empty()
+            && let Some(books) = &l.books
+        {
+            learn_tamed_kinds(books, world);
+            l.kinds_at = Some(now);
         }
         if l.held_at.is_none_or(|t| now.duration_since(t) >= HELD_INTERVAL) {
             l.held_at = Some(now);
@@ -766,8 +815,113 @@ fn title(dino: &DinoSnapshot) -> String {
     if dino.tamed_name.trim().is_empty() { dino.species_name.clone() } else { dino.tamed_name.clone() }
 }
 
-/// Left click on a dino with a book: the first time starts discovering it, after that it plays
-/// the reclaim cast and pulls it into a free slot at `RECLAIM_VANISH_MS`.
+/// Reads the living dino and keeps what it says with what was learned.
+fn read_dino(books: &Books, dino: usize, snap: &DinoSnapshot) -> Result<Option<Study>, String> {
+    let Some(status) = status(dino) else { return Ok(None) };
+    let read = study::study(dino, status, facts_of(snap).wild);
+    books.vault().keep_study(snap.dino_key(), &read).map_err(|e| e.message())?;
+    Ok(Some(read))
+}
+
+/// Sends `who` what the best book they carry shows about `dino`, and keeps what was seen.
+fn send_card(l: &Live, gm: usize, who: &Sender, dino: usize, tier: u8) -> Result<(), String> {
+    let snap = snapshot_dino(dino, gm);
+    let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
+    books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
+    let read = read_dino(books, dino, &snap)?;
+    let sex = if snap.is_female { "Female" } else { "Male" };
+    let facts = facts_with(&snap, read.as_ref(), study::best_shot(who.body));
+    let owner = if facts.wild { "Wild" } else { "Tamed" };
+    let sub = format!("{}  -  {sex}  -  Level {}  -  {owner}", snap.species_name, snap.total_level());
+    players::send(who.p, &encode_card(snap.dino_key(), &title(&snap), &sub, &lines(tier, &facts)));
+    Ok(())
+}
+
+/// Whether `dino` is the survivor's own tame or their tribe's, hatched and claimed ones too.
+fn ours(who: &Sender, dino: usize) -> bool {
+    let team = reflect::get::<i32>(dino, "TargetingTeam").unwrap_or(0);
+    let tamed = team >= ark_server_abi::offsets::WILD_TEAM_MAX as i32;
+    tamed && (team == who.team || u64::try_from(reflect::get::<i32>(dino, "OwningPlayerID").unwrap_or(0)).is_ok_and(|id| id == who.owner))
+}
+
+/// Taming a dino is learning its kind: every tame in the world is remembered for its tribe.
+fn learn_tamed_kinds(books: &Books, world: usize) {
+    let vault = books.vault();
+    for_each_actor_while(world, |a| {
+        let team = reflect::get::<i32>(a, "TargetingTeam").unwrap_or(0);
+        if unsafe { is_valid_uobj(a) } && team >= ark_server_abi::offsets::WILD_TEAM_MAX as i32 && reflect::is_a(a, "PrimalDinoCharacter")
+            && let Err(e) = vault.keep_kind(&format!("t{team}"), &reflect::class_name(a))
+        {
+            eprintln!("spellbook: {}", e.message());
+        }
+        true
+    });
+}
+
+/// A dino was pinged. A learned one, or one of the survivor's own tames, is answered with its card.
+/// With a book in hand another of a known kind is learned at once, and a kind never seen is
+/// discovered. Otherwise the ping only marks it.
+fn cmd_ping(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<(), String> {
+    let dk = rest.trim().parse::<u64>().map_err(|_| "usage: ping <dino>")?;
+    if !l.cfg.enabled || !who.alive {
+        return Ok(());
+    }
+    let Some((tier, slots)) = book_tier_and_slots(who.body, &l.cfg) else { return Ok(()) };
+    let dino = find_dino_by_key(who.world, dk).ok_or("dino not found")?;
+    let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
+    if books.vault().learned(who.owner, who.team, dk).is_some() || ours(who, dino) {
+        send_card(l, gm, who, dino, tier)?;
+        if let Some(books) = &l.books {
+            send_book_list(who.p, books, who, slots, tier);
+        }
+        return Ok(());
+    }
+    let held = held_tier(who.body);
+    if held == 0 || l.pending_casts.contains_key(&who.p) {
+        return Ok(());
+    }
+    if !(l.cfg.rules.learn_by_kind && books.vault().kind_known(who.owner, who.team, &reflect::class_name(dino))) {
+        start_discovery(l, who, capable, dino, dk, held);
+        return Ok(());
+    }
+    let species_class = reflect::class_name(dino);
+    let radius = capsule(reflect::obj_class(dino), "CapsuleRadius").max(45.0);
+    let secs = KNOWN_KIND_SECS;
+    l.next_cast_id += 1;
+    let show_id = l.next_cast_id;
+    let level = level_of(dino);
+    let ev = CastShowEvent {
+        show_id,
+        seed: cast_seed(show_id, dk),
+        action: CastAction::Scan,
+        caster_id: who.owner,
+        caster_pos: who.pos,
+        caster_yaw_deg: actor_location_yaw(who.body).map_or(0.0, |(_, y)| y),
+        is_local_player: false,
+        dino_class: species_class.clone(),
+        dino_id: dk,
+        dino_radius_uu: radius,
+        variant: variant_code_for_class(&species_class),
+        level,
+        rune_stage: stage_for_level(level),
+        is_shiny: is_shiny_dino(dino),
+        book_tier: held,
+        target_pos: actor_location_arr(dino).unwrap_or([0.0; 3]),
+        target_normal: [0.0, 0.0, 1.0],
+        radius_uu: radius * 1.45,
+        duration_ms: (secs * 1000.0) as u32,
+        appear_ms: 0,
+    };
+    send_show(capable, who.p, &ev);
+    l.pending_casts.insert(
+        who.p,
+        PendingCast { due: Instant::now() + Duration::from_secs_f32(secs), show_id, base_show: ev, kind: PendingKind::Scan { dino, dk } },
+    );
+    Ok(())
+}
+
+/// Left click on a tame with a book: it is learned on the spot, the reclaim cast plays and it is
+/// pulled into a free slot at `RECLAIM_VANISH_MS`.
 fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, rest: &str) -> Result<String, String> {
     let dk = rest.trim().parse::<u64>().map_err(|_| "usage: take <dino>")?;
     if l.pending_casts.contains_key(&who.p) {
@@ -783,52 +937,66 @@ fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, re
     let dino_radius = capsule(reflect::obj_class(dino), "CapsuleRadius").max(45.0);
     let rune_radius = (dino_radius * 1.45).clamp(110.0, 520.0) * l.cfg.glyph.scale.clamp(0.4, 3.0);
     let caster_yaw = actor_location_yaw(who.body).map_or(0.0, |(_, y)| y);
-    if books.vault().known(who.owner, dk).is_some() {
-        if books.vault().book(who.owner).len() >= slots {
-            return Err(Refusal::Full.message());
-        }
-        l.next_cast_id += 1;
-        let show_id = l.next_cast_id;
-        let seed = cast_seed(show_id, dk);
-        let ev = CastShowEvent {
+    if books.vault().book(who.owner).len() >= slots {
+        return Err(Refusal::Full.message());
+    }
+    if books.vault().learned(who.owner, who.team, dk).is_none() {
+        let snap = snapshot_dino(dino, gm);
+        books.vault().learn(who.owner, who.team, &snap, now_unix_s()).map_err(|e| e.message())?;
+        read_dino(books, dino, &snap)?;
+    }
+    l.next_cast_id += 1;
+    let show_id = l.next_cast_id;
+    let seed = cast_seed(show_id, dk);
+    let ev = CastShowEvent {
+        show_id,
+        seed,
+        action: CastAction::Reclaim,
+        caster_id: who.owner,
+        caster_pos: who.pos,
+        caster_yaw_deg: caster_yaw,
+        is_local_player: false,
+        dino_class: species_class,
+        dino_id: dk,
+        dino_radius_uu: dino_radius,
+        variant: variant_code_for_class(&reflect::class_name(dino)),
+        level,
+        rune_stage: stage_for_level(level),
+        is_shiny,
+        book_tier: tier,
+        target_pos: at,
+        target_normal: [0.0, 0.0, 1.0],
+        radius_uu: rune_radius,
+        duration_ms: 1_500,
+        appear_ms: RECLAIM_VANISH_MS,
+    };
+    send_show(capable, who.p, &ev);
+    l.pending_casts.insert(
+        who.p,
+        PendingCast {
+            due: Instant::now() + Duration::from_millis(u64::from(RECLAIM_VANISH_MS)),
             show_id,
-            seed,
-            action: CastAction::Reclaim,
-            caster_id: who.owner,
-            caster_pos: who.pos,
-            caster_yaw_deg: caster_yaw,
-            is_local_player: false,
-            dino_class: species_class,
-            dino_id: dk,
-            dino_radius_uu: dino_radius,
-            variant: variant_code_for_class(&reflect::class_name(dino)),
-            level,
-            rune_stage: stage_for_level(level),
-            is_shiny,
-            book_tier: tier,
-            target_pos: at,
-            target_normal: [0.0, 0.0, 1.0],
-            radius_uu: rune_radius,
-            duration_ms: 1_500,
-            appear_ms: RECLAIM_VANISH_MS,
-        };
-        send_show(capable, who.p, &ev);
-        l.pending_casts.insert(
-            who.p,
-            PendingCast {
-                due: Instant::now() + Duration::from_millis(u64::from(RECLAIM_VANISH_MS)),
-                show_id,
-                base_show: ev,
-                kind: PendingKind::Reclaim { dino, dk, slots, tier },
-            },
-        );
-        let _ = gm;
-        return Ok(String::new());
-    }
+            base_show: ev,
+            kind: PendingKind::Reclaim { dino, dk, slots, tier },
+        },
+    );
+    Ok(String::new())
+}
+
+/// The first discovery of a kind: its symbol gathers round the dino the longer it is read, less
+/// long with a better book.
+fn start_discovery(l: &mut Live, who: &Sender, capable: &HashSet<Player>, dino: usize, dk: u64, held: u8) {
     if l.discovering.get(&who.p).is_some_and(|f| f.clock.dino == dk) {
-        return Ok(String::new());
+        return;
     }
-    let need = discover_secs(dk, level, dino_radius, &l.cfg.rules);
+    let species_class = reflect::class_name(dino);
+    let level = level_of(dino);
+    let is_shiny = is_shiny_dino(dino);
+    let dino_radius = capsule(reflect::obj_class(dino), "CapsuleRadius").max(45.0);
+    let rune_radius = (dino_radius * 1.45).clamp(110.0, 520.0) * l.cfg.glyph.scale.clamp(0.4, 3.0);
+    let caster_yaw = actor_location_yaw(who.body).map_or(0.0, |(_, y)| y);
+    let at = actor_location_arr(dino).unwrap_or([0.0; 3]);
+    let need = discover_secs(dk, level, dino_radius, &l.cfg.rules) * discover_time(held);
     l.next_cast_id += 1;
     let show_id = l.next_cast_id;
     let seed = cast_seed(show_id, dk);
@@ -848,7 +1016,7 @@ fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, re
         level,
         rune_stage: stage_for_level(level),
         is_shiny,
-        book_tier: tier,
+        book_tier: held,
         target_pos: at,
         target_normal: [0.0, 0.0, 1.0],
         radius_uu: rune_radius,
@@ -868,12 +1036,13 @@ fn cmd_take(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, re
         level,
         is_shiny,
         radius_uu: rune_radius,
-        tier,
+        tier: held,
         at,
     };
-    l.discovering.insert(who.p, finding);
+    if let Some(before) = l.discovering.insert(who.p, finding) {
+        send_show(capable, who.p, &cancel_show(before.show_id));
+    }
     players::send(who.p, &encode_discover_show(dk, 0.0, false, show_id));
-    Ok(String::new())
 }
 
 fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slots: usize, tier: u8) -> Result<String, String> {
@@ -882,7 +1051,7 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
     if books.vault().book(who.owner).len() >= slots {
         return Err(Refusal::Full.message());
     }
-    let mut snap = snapshot_dino(dino, game_state_network_time(gm));
+    let mut snap = snapshot_dino(dino, gm);
     // Safety: a live dino found this tick, on the game thread.
     let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
     snap.dino_name.clone_from(&data.name);
@@ -908,18 +1077,16 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
         })
         .map_err(|e| e.message())?;
     books.waiting.push(id);
-    send_book_list(who.p, books, who.owner, slots, tier);
+    send_book_list(who.p, books, who, slots, tier);
     let bag = if plan.makes_bag() { "; its inventory is in a bag where it stood" } else { "" };
     Ok(format!("{name} is in your dino book{bag}"))
 }
 
 /// The clock ran out: remember the dino, complete the discover show, and take it if a slot is free.
 fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, f: &Finding) -> Result<String, String> {
-    may_take(&l.cfg, who, f.dino, f.clock.dino)?;
     let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
-    let snap = snapshot_dino(f.dino, game_state_network_time(gm));
-    let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
-    books.vault().discover(who.owner, &snap, now_unix_s()).map_err(|e| e.message())?;
+    let snap = snapshot_dino(f.dino, gm);
+    let title = title(&snap);
     let done_ev = CastShowEvent {
         show_id: f.show_id,
         seed: f.seed,
@@ -943,13 +1110,37 @@ fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Pla
         appear_ms: 0,
     };
     send_show(capable, who.p, &done_ev);
-    let outcome = put_in_book(l, gm, who, f.dino, f.clock.dino, slots, tier);
-    if outcome.is_err()
-        && let Some(books) = &l.books
-    {
-        send_book_list(who.p, books, who.owner, slots, tier);
+    send_card(l, gm, who, f.dino, tier)?;
+    if let Some(books) = &l.books {
+        send_book_list(who.p, books, who, slots, tier);
     }
-    outcome
+    Ok(format!("Learned {title}"))
+}
+
+/// Takes a show off every screen that has it.
+fn cancel_show(show_id: u64) -> CastShowEvent {
+    CastShowEvent {
+        show_id,
+        seed: 0,
+        action: CastAction::Cancel,
+        caster_id: 0,
+        caster_pos: [0.0; 3],
+        caster_yaw_deg: 0.0,
+        is_local_player: false,
+        dino_class: String::new(),
+        dino_id: 0,
+        dino_radius_uu: 0.0,
+        variant: 0,
+        level: 1,
+        rune_stage: 1,
+        is_shiny: false,
+        book_tier: 1,
+        target_pos: [0.0; 3],
+        target_normal: [0.0, 0.0, 1.0],
+        radius_uu: 0.0,
+        duration_ms: 0,
+        appear_ms: 0,
+    }
 }
 
 fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
@@ -960,7 +1151,7 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
         return;
     }
     let now = Instant::now();
-    let (range, hit_pause) = (l.cfg.rules.capture_range_uu, l.cfg.rules.discover_hit_pause_secs);
+    let hit_pause = l.cfg.rules.discover_hit_pause_secs;
     let mut done: Vec<(Player, Finding)> = Vec::new();
     let mut cancelled: Vec<(Player, u64)> = Vec::new();
     l.discovering.retain(|&p, f| {
@@ -979,8 +1170,7 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
             players::send(p, &encode_result(false, "Discovery lost"));
             return false;
         }
-        let near = actor_location_arr(f.dino).is_some_and(|at| distance(at, who.pos) <= range);
-        let paused = f.clock.step(step.as_secs_f32(), near, health(who.body), hit_pause);
+        let paused = f.clock.step(step.as_secs_f32(), health(who.body), hit_pause);
         let finished = f.clock.finished();
         if finished || paused != f.paused || now.duration_since(f.sent_at) >= DISCOVER_SEND {
             players::send(p, &encode_discover_show(dk, f.clock.progress(), paused, f.show_id));
@@ -1009,29 +1199,7 @@ fn step_discoveries(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
         !finished
     });
     for (p, show_id) in cancelled {
-        let cancel_ev = CastShowEvent {
-            show_id,
-            seed: 0,
-            action: CastAction::Cancel,
-            caster_id: 0,
-            caster_pos: [0.0; 3],
-            caster_yaw_deg: 0.0,
-            is_local_player: false,
-            dino_class: String::new(),
-            dino_id: 0,
-            dino_radius_uu: 0.0,
-            variant: 0,
-            level: 1,
-            rune_stage: 1,
-            is_shiny: false,
-            book_tier: 1,
-            target_pos: [0.0; 3],
-            target_normal: [0.0, 0.0, 1.0],
-            radius_uu: 0.0,
-            duration_ms: 0,
-            appear_ms: 0,
-        };
-        send_show(capable, p, &cancel_ev);
+        send_show(capable, p, &cancel_show(show_id));
     }
     for (p, f) in done {
         let Some(who) = sender(gm, p) else { continue };
@@ -1063,6 +1231,18 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
             continue;
         };
         let outcome = match pending.kind {
+            PendingKind::Scan { dino, dk } => {
+                let there = unsafe { is_valid_uobj(dino) } && dino_key(dino) == dk;
+                match book_tier_and_slots(who.body, &l.cfg).filter(|_| there) {
+                    Some((tier, slots)) => send_card(l, gm, &who, dino, tier).map(|()| {
+                        if let Some(books) = &l.books {
+                            send_book_list(who.p, books, &who, slots, tier);
+                        }
+                        String::new()
+                    }),
+                    None => Err("dino not found".into()),
+                }
+            }
             PendingKind::Reclaim { dino, dk, slots, tier } => {
                 if unsafe { is_valid_uobj(dino) } && dino_key(dino) == dk {
                     put_in_book(l, gm, &who, dino, dk, slots, tier)
@@ -1077,7 +1257,7 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                 } else if !who.alive {
                     Err("Cannot cast while dead".into())
                 } else if let Some(books) = l.books.as_mut() {
-                    let (now_u, gs_net_time, cfg) = (now_unix_s(), game_state_network_time(gm), &l.cfg);
+                    let (now_u, cfg) = (now_unix_s(), &l.cfg);
                     match books.vault().summon(who.owner, spell_id, now_u, |spell, bytes| {
                         let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
                         let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
@@ -1091,7 +1271,7 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                             let _ = call_ufunc(actor, "K2_DestroyActor", &[], &[]);
                             return Err(why);
                         }
-                        apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
+                        apply_after_spawn(actor, &spell.dino, now_u, gm, cfg);
                         Ok(())
                     }) {
                         Ok(spell) => {
@@ -1208,7 +1388,13 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
         let outcome = match sub {
             "list" => {
                 if let Some(books) = &l.books {
-                    send_book_list(p, books, who.owner, slots, tier);
+                    send_book_list(p, books, &who, slots, tier);
+                }
+                return;
+            }
+            "ping" => {
+                if let Err(why) = cmd_ping(&mut l, gm, &who, capable, rest) {
+                    players::send(p, &encode_result(false, &why));
                 }
                 return;
             }
@@ -1234,7 +1420,7 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
             "fav" => {
                 if let (Some(books), Ok(id)) = (&l.books, rest.trim().parse::<u64>()) {
                     match books.vault().toggle_favorite(who.owner, id) {
-                        Ok(()) => send_book_list(p, books, who.owner, slots, tier),
+                        Ok(()) => send_book_list(p, books, &who, slots, tier),
                         Err(e) => {
                             players::send(p, &encode_result(false, &e.message()));
                         }

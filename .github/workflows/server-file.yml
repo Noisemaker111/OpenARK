@@ -1,0 +1,31 @@
+name: server file
+# The website edits the server's copy of server.json; this puts those edits in the repo's, so main says what the server is.
+# The server hands its copy to anyone who asks (it holds nothing private), so no key to it lives here.
+on:
+  schedule:
+    - cron: "3-59/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: server-file
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun tools/server-file.ts pull
+      - name: Put it on main
+        run: |
+          git diff --quiet -- server.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "The website changed the server's settings" -- server.json
+          # A merge in between makes this push fail; the next run merges again from the new main.
+          git push origin HEAD:main

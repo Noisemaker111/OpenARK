@@ -117,6 +117,29 @@ pub fn restore_map(c: &Config, rest: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Hands over to `ark-restore` (`blood-ark-restore`), which stands beside this program.
+pub fn restore_creature(c: &Config, a: &[&str]) -> Result<(), String> {
+    let argv = restore_argv(c, a)?;
+    let tool = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("ark-restore");
+    let done = std::process::Command::new(&tool).args(argv).status().map_err(|e| format!("{}: {e}", tool.display()))?;
+    if done.success() { Ok(()) } else { Err("nothing was brought back".into()) }
+}
+
+/// `<name> [map] [options]` as `ark-restore` takes it; without a map it is the cluster's first.
+pub fn restore_argv(c: &Config, a: &[&str]) -> Result<Vec<String>, String> {
+    let (name, rest) = a.split_first().ok_or("usage: ark restore creature <name|id> [map] [--from <save file>] [--list]")?;
+    let (map, rest) = match rest.split_first() {
+        Some((m, more)) if !m.starts_with("--") => (c.resolve_map(m)?.map, more),
+        _ => (c.cluster_maps().first().ok_or("this cluster has no maps")?.map.clone(), rest),
+    };
+    let save = c.map_save_file(&map).ok_or_else(|| format!("{map} has no save yet"))?;
+    let saves = save.parent().ok_or("the map's save has no folder")?;
+    let mut argv: Vec<String> = ["creature", name, "--map", &map, "--saves", &saves.display().to_string()].map(String::from).to_vec();
+    argv.extend(["--map-dir".into(), c.map_dir(&map).display().to_string(), "--cluster".into(), c.cluster_dir().display().to_string()]);
+    argv.extend(rest.iter().map(|s| s.to_string()));
+    Ok(argv)
+}
+
 pub fn save_census(_: &Config, files: &[&str]) -> Result<(), String> {
     if !(1..=2).contains(&files.len()) {
         return Err("usage: ark save-census <a.ark> [<b.ark>]".into());

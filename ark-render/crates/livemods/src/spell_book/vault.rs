@@ -9,6 +9,7 @@
 //! settles every marked record against the world it loaded. Each write replaces one whole file, in
 //! an order where stopping between any two leaves every dino in exactly one place after that.
 
+use ark_contracts::dino_books::Study;
 use ark_contracts::spell_book::{DinoSnapshot, SpellState, StoredSpell};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
@@ -112,6 +113,16 @@ fn known_path(owner: u64, id: u64) -> String {
     format!("k{owner}/{id}.json")
 }
 
+/// That `who` (`p<survivor>` or `t<tribe>`) has learned or tamed a dino of this class.
+fn kind_path(who: &str, class: &str) -> String {
+    format!("kinds/{who}/{class}")
+}
+
+/// What any of a tribe has learned.
+fn tribe_path(team: i32, id: u64) -> String {
+    format!("t{team}/{id}.json")
+}
+
 impl<D: Disk> Vault<'_, D> {
     fn record(&self, id: u64) -> Option<StoredSpell> {
         let path = record_path(id);
@@ -166,6 +177,65 @@ impl<D: Disk> Vault<'_, D> {
             .iter()
             .filter_map(|name| self.known(owner, name.strip_suffix(".json")?.parse().ok()?))
             .collect()
+    }
+
+    /// What `owner`, or a tribe mate in `team`, has learned of dino `id`.
+    pub fn learned(&self, owner: u64, team: i32, id: u64) -> Option<Known> {
+        self.known(owner, id).or_else(|| {
+            let path = tribe_path(team, id);
+            let body = self.disk.read(&path)?;
+            serde_json::from_slice(&body).map_err(|e| eprintln!("spellbook: {path} unreadable: {e}")).ok()
+        })
+    }
+
+    /// Every dino `owner` or a tribe mate in `team` has learned, each once.
+    pub fn learned_all(&self, owner: u64, team: i32) -> Vec<Known> {
+        let mut all = self.known_all(owner);
+        let mine: std::collections::HashSet<u64> = all.iter().map(|k| k.dino.dino_key()).collect();
+        let tribe = self.disk.list(&format!("t{team}"));
+        let theirs = tribe.iter().filter_map(|name| name.strip_suffix(".json")?.parse::<u64>().ok()).filter(|id| !mine.contains(id));
+        all.extend(theirs.filter_map(|id| self.learned(owner, team, id)));
+        all
+    }
+
+    /// Whether `owner` or their tribe `team` has learned or tamed any dino of `class`.
+    pub fn kind_known(&self, owner: u64, team: i32, class: &str) -> bool {
+        self.disk.read(&kind_path(&format!("p{owner}"), class)).is_some() || self.disk.read(&kind_path(&format!("t{team}"), class)).is_some()
+    }
+
+    /// Remembers that `who` knows `class`.
+    pub fn keep_kind(&self, who: &str, class: &str) -> Result<(), Refusal> {
+        let path = kind_path(who, class);
+        if self.disk.read(&path).is_some() {
+            return Ok(());
+        }
+        self.disk.write(&path, b"").map_err(Refusal::Disk)
+    }
+
+    /// Keeps what was read of the living dino `id`.
+    pub fn keep_study(&self, id: u64, study: &Study) -> Result<(), Refusal> {
+        let body = serde_json::to_vec(study).map_err(|e| Refusal::Disk(e.to_string()))?;
+        self.disk.write(&format!("study/{id}.json"), &body).map_err(Refusal::Disk)
+    }
+
+    pub fn study(&self, id: u64) -> Option<Study> {
+        let path = format!("study/{id}.json");
+        let body = self.disk.read(&path)?;
+        serde_json::from_slice(&body).map_err(|e| eprintln!("spellbook: {path} unreadable: {e}")).ok()
+    }
+
+    /// Learns `dino` for `owner` and, when they are in a tribe, for the tribe.
+    pub fn learn(&self, owner: u64, team: i32, dino: &DinoSnapshot, now: u64) -> Result<(), Refusal> {
+        self.discover(owner, dino, now)?;
+        self.keep_kind(&format!("p{owner}"), &dino.species_class)?;
+        if u32::try_from(team).is_ok_and(|t| t >= ark_server_abi::offsets::WILD_TEAM_MAX as u32) {
+            let id = dino.dino_key();
+            let known = self.known(owner, id).ok_or(Refusal::Disk("just written and not there".into()))?;
+            let body = serde_json::to_vec(&known).map_err(|e| Refusal::Disk(e.to_string()))?;
+            self.disk.write(&tribe_path(team, id), &body).map_err(Refusal::Disk)?;
+            self.keep_kind(&format!("t{team}"), &dino.species_class)?;
+        }
+        Ok(())
     }
 
     /// Remembers `dino` as discovered by `owner`, or refreshes what is remembered of it.

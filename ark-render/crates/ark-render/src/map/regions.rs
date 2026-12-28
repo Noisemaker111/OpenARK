@@ -1,7 +1,8 @@
 //! Curated GPS-calibrated region & landmark labels for all 6 official cluster maps with
 //! zoom-responsive scaling, greedy AABB decluttering, and crisp shadowed ARK typography.
 
-use crate::hud::canvas::{Color, FontKind};
+use ::ark_ui::paper_map;
+use crate::hud::canvas::FontKind;
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle, estimate_text_size};
 use crate::map::coords::{self, GpsConfig};
 
@@ -227,8 +228,8 @@ pub fn layout_fullmap_regions(
                 vp_w,
                 vp_h,
             );
-            let base_scale = if reg.tier == RegionTier::Major { 0.78 } else { 0.68 };
-            let scale = (base_scale * zoom_boost).clamp(0.64, 0.98);
+            let base_scale = if reg.tier == RegionTier::Major { 0.92 } else { 0.78 };
+            let scale = (base_scale * zoom_boost).clamp(0.74, 1.12);
             let (tw, th) = estimate_text_size(reg.name, FontKind::Small, scale);
             let half_w = tw * 0.5;
             let half_h = th * 0.5;
@@ -306,7 +307,7 @@ pub fn layout_minimap_regions(
             let Some([sx, sy]) = coords::project_to_minimap([u, v], [pu, pv], uv_half, cx, cy, half_r, rot_rad, circular) else {
                 continue;
             };
-            let scale = if reg.tier == RegionTier::Major { 0.64 } else { 0.58 };
+            let scale = if reg.tier == RegionTier::Major { 0.70 } else { 0.64 };
             let (tw, th) = estimate_text_size(reg.name, FontKind::Small, scale);
             let half_w = tw * 0.5;
             let half_h = th * 0.5;
@@ -353,33 +354,6 @@ pub fn layout_minimap_regions(
     placed
 }
 
-/// Draws crisp horizontal ARK typography (`OpenSansSemiBold30-em34`) with a subtle 4-way
-/// `#000000@0.85` halo outline so text stays razor-readable over snow, sand, jungle, and ocean.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_outlined_label(
-    ctx: &mut DrawList,
-    x: f32,
-    y: f32,
-    text: &str,
-    style: TextStyle,
-    font: FontKind,
-    scale: f32,
-    fg: Color,
-    outline: Color,
-    align: TextAlign,
-    center_y: bool,
-) {
-    if text.is_empty() || fg.a <= 0.001 {
-        return;
-    }
-    for (ox, oy) in [(-1.1f32, 0.0f32), (1.1, 0.0), (0.0, -1.1), (0.0, 1.1)] {
-        ctx.draw_styled_text(x + ox, y + oy, text, style, font, scale, outline, align, center_y);
-    }
-    ctx.draw_styled_text(x, y, text, style, font, scale, fg, align, center_y);
-}
-
-/// Renders all placed region labels onto `ctx` using crisp `#E8FAFF` `OpenSansSemiBold30-em34`
-/// text with `#000000@0.85` outline.
 /// Moves a region name off any landmark pin it would sit under; the pins keep their true places.
 pub fn clear_of_pins(placed: &mut [PlacedRegionLabel], pins: &[[f32; 2]], radius: f32) {
     for lbl in placed {
@@ -391,27 +365,15 @@ pub fn clear_of_pins(placed: &mut [PlacedRegionLabel], pins: &[[f32; 2]], radius
     }
 }
 
+/// Writes the names of places over the drawing.
 pub fn draw_region_labels(ctx: &mut DrawList, placed: &[PlacedRegionLabel]) {
     for lbl in placed {
-        let rgb = match lbl.tier {
-            RegionTier::Major => 0xE8FAFF,
-            RegionTier::Detail => 0xD2F2FF,
+        // The big names are written large, the small ones small; ink does not fade much.
+        let ink = match lbl.tier {
+            RegionTier::Major => paper_map::INK,
+            RegionTier::Detail => paper_map::INK.with_alpha(0.90),
         };
-        let fg = Color::hex(rgb, lbl.alpha);
-        let outline = Color::hex(0x000000, 0.85 * lbl.alpha);
-        draw_outlined_label(
-            ctx,
-            lbl.x,
-            lbl.y,
-            lbl.name,
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            lbl.scale,
-            fg,
-            outline,
-            TextAlign::Center,
-            true,
-        );
+        paper_map::letter_on_map(ctx, lbl.x, lbl.y, lbl.name, TextStyle::UiSemiBold, lbl.scale, ink.with_alpha(ink.a * lbl.alpha.max(0.85)), TextAlign::Center);
     }
 }
 

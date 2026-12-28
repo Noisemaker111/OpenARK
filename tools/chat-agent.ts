@@ -23,7 +23,7 @@
 //
 // Safety: only a panel admin's line is read; it applies only while that admin is the only player on that map
 // (otherwise it waits, says so in chat and retries); undo is recorded for every change; never touches
-// clients (no app-release, no train). Model: Vertex AI OpenAI-compatible endpoint, project GCP_VERTEX_PROJECT
+// clients (no release, no train). Model: Vertex AI OpenAI-compatible endpoint, project GCP_VERTEX_PROJECT
 // (default noisemaker-compute), credentials from gcloud application-default credentials on this PC.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

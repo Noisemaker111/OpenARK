@@ -29,6 +29,13 @@ static AGAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 type Res<T> = Result<T, String>;
 
 fn main() {
+    // Whoever asked for this may be stopped at a time limit, and then nobody reads the answer. The servers end with it.
+    #[cfg(unix)]
+    std::thread::spawn(|| {
+        let asked_by = std::os::unix::process::parent_id();
+        while std::os::unix::process::parent_id() == asked_by { std::thread::sleep(std::time::Duration::from_secs(1)); }
+        std::process::exit(2);
+    });
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
         Some("score") => run(&args[1..]),
@@ -233,12 +240,12 @@ fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
     Ok(pack.join("worlds").join(read(&named)?.trim()))
 }
 
-/// What a server needs with its world loaded, KiB, and what the scorer needs beside them all. A session in play needs up to as much as a
-/// server again: one that comes back after a restart starts its own.
-const SERVER_KIB: u64 = 1_400_000;
+/// What a server holds at most while it plays `FEW` sessions, two at a time, KiB, and what the scorer holds beside them all. Measured on a
+/// full score; one that is started again after the first is gone holds 2 GB.
+const SERVER_KIB: u64 = 3_600_000;
 const SCORER_KIB: u64 = 2_200_000;
-/// A server keeps some of the memory of every session it has played. Where there is room for one world only, each server plays this many
-/// and the next one starts empty, which takes it 7 s.
+/// A server keeps some of the memory of every session it has played, so each plays this many and the next one starts empty, which takes
+/// it 7 s.
 const FEW: usize = 6;
 
 /// How many worlds' servers, and how many sessions in all, this machine has the cores and the memory for. Always one of each: a small
@@ -248,9 +255,8 @@ fn at_once(worlds: usize) -> (usize, usize) {
     let free = std::fs::read_to_string("/proc/meminfo").ok().and_then(|m| m.lines().find_map(|l| l.strip_prefix("MemAvailable:")?.trim().strip_suffix(" kB")?.parse::<u64>().ok()));
     let group = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|g| room(Path::new("/sys/fs/cgroup"), g.lines().find_map(|l| l.strip_prefix("0::/"))?));
     let Some(kib) = free.into_iter().chain(group).min() else { return (worlds, cores) };
-    let servers = (kib.saturating_sub(SCORER_KIB) / SERVER_KIB) as usize;
-    let open = (servers / 2).clamp(1, worlds);
-    (open, servers.saturating_sub(open).clamp(1, cores))
+    let open = ((kib.saturating_sub(SCORER_KIB) / SERVER_KIB) as usize).clamp(1, worlds);
+    (open, cores.min(2 * open))
 }
 
 /// The memory this process may still take before a limit set on it or on a group it is in is reached, KiB. A container's /proc/meminfo
@@ -265,7 +271,7 @@ fn room(root: &Path, group: &str) -> Option<u64> {
     }).min()
 }
 
-/// Every recorded session, with one server for each world they started from: at once where there is memory for all of them.
+/// Every recorded session, with a server for every few that started from one world, as many at once as there is memory for.
 fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
     let mut worlds = std::collections::BTreeMap::<PathBuf, Vec<String>>::new();
     // A session that carries on is played after the one before it, asked for or not.
@@ -276,7 +282,7 @@ fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<S
     let (open, sessions) = at_once(worlds.len());
     let worlds: Vec<(&PathBuf, Vec<String>)> = worlds.iter().flat_map(|(world, names)| {
         // Dealt out like cards, so two takes that both have their server start again are not on one.
-        let parts = if open == 1 { names.len().div_ceil(FEW) } else { 1 };
+        let parts = names.len().div_ceil(FEW);
         (0..parts).map(move |k| (world, names.iter().skip(k).step_by(parts).cloned().collect()))
     }).collect();
     SESSIONS.store(sessions, std::sync::atomic::Ordering::Relaxed);
@@ -360,9 +366,9 @@ fn ended(up: &mut gameplay::clock::Server, of: &str) -> Res<()> {
     Ok(())
 }
 
-/// The session after another whose server was started again: it is told to save (`save` on the clock socket, answered `[saved]` once
-/// `TheIsland.ark` and the survivor's files are in the session's folder), and a new one starts from that folder and nothing else.
-fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Session, stock: &[WireEvent], server: &str, content: &str) -> Res<Said> {
+/// Has a session's server save (`save` on the clock socket, answered `[saved]` once `TheIsland.ark` and the survivor's files are in the
+/// session's folder), and lets go of the session. False when it did not.
+fn saved(folder: &Path, at: gameplay::clock::Session) -> bool {
     let ask = || -> std::io::Result<bool> {
         let s = std::net::UdpSocket::bind("127.0.0.1:0")?;
         s.connect(("127.0.0.1", at.clock))?;
@@ -372,10 +378,16 @@ fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Sessio
         let n = s.recv(&mut said)?;
         Ok(&said[..n] == b"[saved]")
     };
-    if !ask().unwrap_or(false) || !folder.join("TheIsland.ark").is_file() {
+    let done = ask().unwrap_or(false) && folder.join("TheIsland.ark").is_file();
+    if done { over(at); }
+    done
+}
+
+/// The session after another whose server was started again: a new one starts from the folder the first has `saved` and nothing else.
+fn restarted(pack: &Path, name: &str, folder: &Path, saved: bool, stock: &[WireEvent], server: &str, content: &str) -> Res<Said> {
+    if !saved {
         return Ok((Vec::new(), Some("the server did not save".into()), "the server did not save".into()));
     }
-    over(at);
     let work = PathBuf::from(format!("{}-{name}", folder.display()));
     let log = stage(pack, folder, &work, 1).map_err(|e| format!("{}: {e}", work.display()))?;
     let (mut up, at) = gameplay::clock::Server::start(serve(pack, &work, 1, server, content)?, 1, log)?;
@@ -402,25 +414,41 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
         let boot = t.elapsed();
         let runs: Vec<_> = names.iter().zip(&next).zip(at).zip(stock).enumerate().map(|(k, (((n, next), at), (stock, then)))| {
             let folder = work.join("save").join(format!("session-{k}"));
-            s.spawn(move || -> Res<Vec<Played>> {
+            s.spawn(move || -> Res<(Vec<Played>, Option<(&String, PathBuf, bool, Vec<WireEvent>)>)> {
                 let crashed = |_| "the decoder crashed".to_string();
                 let stock = stock.join().map_err(crashed)??;
                 let long = |n: &str| std::fs::metadata(pack.join("sessions").join(n).join("stock.jsonl")).map_or(0, |m| m.len());
                 let _turn = Turn::wait(long(n) + next.as_ref().map_or(0, |(n, _)| long(n)), n);
                 let (said, left) = ours(pack, n, &stock, at, None)?;
                 let mut all = vec![(n.clone(), said, stock)];
+                let mut later = None;
                 if let (Some((then, same)), Some(stock)) = (next, then) {
                     let stock = stock.join().map_err(crashed)??;
-                    let said = if *same { ours(pack, then, &stock, at, Some(left))?.0 } else { restarted(pack, then, &folder, at, &stock, server, content)? };
-                    all.push((then.clone(), said, stock));
+                    if *same {
+                        let said = ours(pack, then, &stock, at, Some(left))?.0;
+                        all.push((then.clone(), said, stock));
+                    } else {
+                        // Started again once this server is gone: there is memory for one of the two.
+                        let saved = saved(&folder, at);
+                        later = Some((then, folder, saved, stock));
+                    }
                 }
                 over(at);
-                Ok(all)
+                Ok((all, later))
             })
         }).collect();
-        let played: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<_>>()?;
+        // All of them are over before any is asked how it went: a dead server is named before what its death did to one of them.
+        let runs: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect();
         ended(&mut up, &format!("{} ({})", world.file_name().unwrap_or_default().to_string_lossy(), names.join(", ")))?;
         drop(up);
+        let played: Vec<Vec<Played>> = runs.into_iter().map(|run| {
+            let (mut all, later) = run?;
+            if let Some((then, folder, saved, stock)) = later {
+                let said = restarted(pack, then, &folder, saved, &stock, server, content)?;
+                all.push((then.clone(), said, stock));
+            }
+            Ok(all)
+        }).collect::<Res<_>>()?;
         eprintln!("server start {:.1} s", boot.as_secs_f64());
         let (played, lost): (Vec<_>, Vec<_>) = names.iter().zip(played).partition(|(_, of)| !of.iter().any(|(_, (_, unsent, _), _)| unsent.as_ref().is_some_and(|e| e.contains(gameplay::LOST_PACKETS))));
         let again: Vec<String> = lost.into_iter().map(|(name, of)| { eprintln!("{name}: {}; played again", of.iter().map(|(_, (_, _, note), _)| note.as_str()).collect::<Vec<_>>().join("; ")); AGAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); name.clone() }).collect();

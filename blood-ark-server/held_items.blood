@@ -121,6 +121,7 @@ pub fn add_anim_rpcs(mut c: ClassNetCache) {
     stop.push(RpcParamDef { name: "bStopOnOwner", ty: .Bool })
     stop.push(RpcParamDef { name: "BlendOutTime", ty: .Float })
     c.add_rpc(68u32, "ClientStopAnimation", 0x00084CC0u32, move stop)
+    c.add_rpc(80u32, "NetDidLand", 0x00024C40u32, Vec.new<RpcParamDef>())
 }
 
 /// Calls `name` on survivor `pi`'s pawn for every other client that has it.
@@ -140,6 +141,7 @@ fn ArkServer.multicast_pawn_rpc(mut srv: ArkServer, pi: u64, name: str, args: Ve
                 )?)
             } catch { NetError { .. } => .None }
             if built is .Some((b, ex)) {
+                if !b.reliable && !srv.peers[q].conn.is_net_ready() { continue }
                 let _ = srv.queue_peer_bunch(q, move b, ex)
             }
         }

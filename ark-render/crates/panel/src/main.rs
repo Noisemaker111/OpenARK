@@ -17,7 +17,6 @@ mod env;
 mod gate;
 mod handover;
 mod http;
-mod live_truth;
 mod modinstall;
 mod mods;
 mod pack;
@@ -49,12 +48,12 @@ ark mcp                      MCP server over stdio (every command above as a too
 ark serve                    run the website (the ark-panel service does this)
 ark supervise <map>          run one map inside its systemd unit (start.sh does this; --engine rust|cpp)
 ark handover <map|testmap>   seamless handover (--engine rust|cpp, --wait-players <secs>, --json)
-ark init <ark_dir> <host>    write a first panel.json
+ark init <ark_dir> <host>    write a first private.json
 ark split-save <src.ark> <warm.ark|-> <delta.ark|->
 ark unpack-mod <id> <workshop dir> <mods dir>";
 
 fn config_path() -> PathBuf {
-    std::env::var_os("ARK_CONFIG").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/srv/ark/panel.json"))
+    std::env::var_os("ARK_CONFIG").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/srv/ark/private.json"))
 }
 
 #[tokio::main]
@@ -257,7 +256,6 @@ async fn main() {
             client_feed::spawn(app.cfg());
             spawn_status_poller(app.clone());
             spawn_bob_chat_watcher(app.clone());
-            live_truth::spawn_drift_watcher(app.clone());
             handover::boot_mods::spawn_watcher(app.clone());
             let shutdown_tx = app.shutdown.clone();
             let app_router = routes::router(app);
