@@ -543,7 +543,7 @@ pub fn take_pod_data(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, Option<Po
 
 /// The struct fields without the quality array, and the roll, the worn attachments, the pod data and the saved extras.
 /// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760) field groups
-pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, u32), Option<PodData>, Option<ItemExtras>) {
+pub fn item_extras(fields: Vec<RepPropValue>) -> (Vec<RepPropValue>, ItemRoll, (u64, NetworkGuid, NetworkGuid, ItemColors), Option<PodData>, Option<ItemExtras>) {
     let (full, pod) = take_pod_data(fields)
     let (bare, extras) = take_item_extras(full)
     let (rest, roll) = take_item_roll(bare)
@@ -648,12 +648,14 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         fields.push(.Double { v: it.last_spoil })
     }
     if it.roll != ItemRoll.none() { fields.push(item_roll_value(it.roll)) }
-    if it.skin != ITEM_NONE || it.accessory != ITEM_NONE || it.colors.any() {
+    let chosen = reg.chosen_on(it)
+    let colors = if reg.coloured.contains(it.kind) { it.colors } else { ItemColors.none() }
+    if it.skin != ITEM_NONE || chosen != ITEM_NONE || colors.any() {
         let worn = Vec.with_capacity<RepPropValue>(3u64)
         worn.push(.Object { v: reg.guid_for(it.skin) })
-        worn.push(.Object { v: reg.guid_for(it.accessory) })
+        worn.push(.Object { v: reg.guid_for(chosen) })
         let ids = Vec.with_capacity<RepPropValue>(6u64)
-        for part in 0..PAINT_REGIONS { ids.push(.Int16 { v: it.colors.at(part) }) }
+        for part in 0..PAINT_REGIONS { ids.push(.Int16 { v: colors.at(part) }) }
         worn.push(.Array { items: move ids })
         fields.push(.Array { items: move worn })
     }

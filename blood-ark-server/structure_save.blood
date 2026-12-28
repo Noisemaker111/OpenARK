@@ -120,6 +120,7 @@ pub fn sync_structures_into_save_indexed(
         }
         save_colors(mut save, mut idx, obj_idx, "StructureColors", s.colors)
         save_structure_options(mut save, mut idx, obj_idx, s)
+        save_scripted(mut save, mut idx, obj_idx, s.scripted)
         save_turret_state(mut save, mut idx, obj_idx, s.turret)
         if is_pipe_class(s.kind) && (s.carries || ws_find_prop(save, save.objects[obj_idx], "bHasWater", 0i32).is_some()) {
             ws_set_bool(mut save, mut idx, obj_idx, "bHasWater", 0i32, s.carries)

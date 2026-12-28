@@ -546,6 +546,8 @@ pub struct PlacedStructure {
     pub open_rank: u8
     /// `CurrentVariant`: which of its class's looks it wears, -1 for its own.
     pub look: i32
+    /// What its class's scripts made of its own values since the world was loaded (`structure_bodies.blood`).
+    pub scripted: Vec<ScriptedValue> = []
 }
 
 /// Rejection reason for `StructureWorld.place_structure`.

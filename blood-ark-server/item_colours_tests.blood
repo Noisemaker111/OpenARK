@@ -1,0 +1,60 @@
+/// The colours of items: rolled when new, dyed, washed off, and those a skin brings.
+namespace blood_ark_server
+
+priv fn item_named(srv: ArkServer, class: str) -> u16 { srv.item_guids.kind_of_class(class) }
+
+@tag("game-files")
+test "a new pet comes in the game's own colours, no dye takes on it, and its colours reach the player" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Pets")
+        let kind = srv.load_item_class("PrimalItemSkin_ChibiDino_BrainSlug_C")
+        assert kind != ITEM_NONE
+        let plain = given(mut srv, kind, 1u32)
+        assert !plain.colors.any()
+        let pet = srv.begun(plain)
+        let twin = srv.begun(plain)
+        for part in 0..PAINT_REGIONS {
+            // A place in the game's own colour list, below zero.
+            assert pet.colors.at(part) < 0i16 && (0i16 - pet.colors.at(part)).to_i32() <= srv.colour_names.len().to_i32()
+        }
+        assert pet.colors != twin.colors
+        let dye = given(mut srv, 854u16, 1u32)
+        assert dye_number(dye.kind) != 0u32 && srv.coloured_with(pet, dye, 0i32).is_none()
+        assert !srv.begun(given(mut srv, ITEM_STONE_PICK, 1u32)).colors.any()
+
+        let slot = srv.inventories[0].find_by_id(plain.id) ?? 99u64
+        srv.inventories[0].items[slot] = pet
+        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop_for(slot, srv.item_guids, "") else { assert false; return }
+        let (_, skin, custom, sent) = item_attachment_fields(fields)
+        assert sent == pet.colors
+        let w = BitWriter.new()
+        let pm = PackageMapClient.new()
+        StockItemNetInfo.basic(srv.item_guids.guid_for(kind), 1u32, 2u32, 1u32, -1i32).write_attached(skin, custom, sent, mut w, mut pm, srv.guid_cache)
+        let got = try {
+            let r = BitReader.new(w.buf.len(), w.num_bits)?
+            StockItemNetInfo.read_attached(mut r, w.buf.view_of(), pm, false, 0.0f32)?.3
+        } catch { NetError { .. } => ItemColors.none() }
+        assert got == pet.colors
+    }
+}
+
+@tag("game-files")
+test "a dye takes only where the thing has a colour, and soap washes all of them off" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Dyer")
+        let shirt = given(mut srv, item_named(srv, "PrimalItemArmor_ClothShirt_C"), 1u32)
+        let red = given(mut srv, 854u16, 1u32)
+        let soap = given(mut srv, item_named(srv, "PrimalItemConsumableSoap_C"), 1u32)
+        assert srv.coloured_with(shirt, soap, 0i32).is_none()
+        let .Some(dyed) = srv.coloured_with(shirt, red, 0i32) else { assert false; return }
+        assert dyed.colors.at(0i32) == 59i16 && dyed.colors.at(1i32) == 0i16
+        for part in 0..PAINT_REGIONS { assert srv.coloured_with(shirt, red, part).is_some() == (srv.item_settings(shirt.kind).whole(setting_key("bUseItemColor", part)) != 0i32) }
+        assert srv.coloured_with(shirt, red, 6i32).is_none()
+        let .Some(clean) = srv.coloured_with(dyed, soap, 3i32) else { assert false; return }
+        assert !clean.colors.any()
+        assert srv.coloured_with(given(mut srv, ITEM_WOOD, 1u32), red, 0i32).is_none()
+        // A spear has no colours, but may show those of its skin.
+        let spear = given(mut srv, item_named(srv, "PrimalItem_WeaponSpear_C"), 1u32)
+        assert !srv.item_settings(spear.kind).on("bUseItemColors") && srv.coloured_with(spear, red, 0i32).is_none()
+    }
+}

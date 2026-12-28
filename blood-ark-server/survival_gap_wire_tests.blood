@@ -120,9 +120,10 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerTransferToRemoteInventory", encode_server_transfer_to_remote_args(turret_inv, ammo, false, 0i32), mut pm, cache)?
         for use_idx in [MULTI_USE_TOGGLE_CONTAINER, MULTI_USE_TURRET_AI + 3i32] {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, use_idx), mut pm, cache)?
+            // A second apart: a use waits for the last one.
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
         }
-        polls += 1u64
-        srv.poll_udp(qfd, gfd, polls)
         srv.actors.px[0] = srv.structures.structures[turret].x
         srv.actors.py[0] = srv.structures.structures[turret].y + 900.0f32
         srv.actors.pz[0] = hot_at.z
@@ -191,9 +192,9 @@ priv fn dye_kind(number: u32) -> u16 {
     ITEM_NONE
 }
 
-priv fn paint_item(srv: ArkServer, ai: u64, id: ItemNetId) -> (u32, f32) {
-    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return (0u32, 0.0f32) }
-    (srv.inventories[ai].items[slot].dyes, srv.inventories[ai].items[slot].durability)
+priv fn paint_item(srv: ArkServer, ai: u64, id: ItemNetId) -> (i16, f32) {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return (0i16, 0.0f32) }
+    (srv.inventories[ai].items[slot].colors.at(0i32), srv.inventories[ai].items[slot].durability)
 }
 
 @tag("game-files")
@@ -258,7 +259,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithItem", drag, mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert paint_item(srv, ai, brush) == (red, item_max_durability(kind))
+        assert paint_item(srv, ai, brush) == (59i16, item_max_durability(kind))
         assert srv.inventories[ai].count_kind(dye_kind(red)) == 2u32
 
         // Regions 4 of the tame, 0 of the box; each coat wears the brush its cooked 10.
@@ -274,7 +275,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
             srv.poll_udp(qfd, gfd, polls)
         }
         assert color_at(srv.metadata[dino].colors, 4i32) == 212u8
-        assert dye_at(srv.structures.structures[box].dyes, 0i32) == red
+        assert srv.structures.structures[box].colors.at(0i32) == 59i16
         assert paint_item(srv, ai, brush).1 == item_max_durability(kind) - 20.0f32
 
         // On a PvE server another team's tame stays as it is.
@@ -313,9 +314,9 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
         assert loaded
         assert (for i in 0..back.metadata.len() { if color_at(back.metadata[i].colors, 4i32) == 212u8 { break true } } else { false })
-        assert (for i in 0..back.structures.structures.len() { if dye_at(back.structures.structures[i].dyes, 0i32) == red { break true } } else { false })
+        assert (for i in 0..back.structures.structures.len() { if back.structures.structures[i].colors.at(0i32) == 59i16 { break true } } else { false })
         assert (for i in 0..back.inventories.len() {
-            if (for k in 0..back.inventories[i].items.len() { if back.inventories[i].items[k].dyes == red { break true } } else { false }) { break true }
+            if (for k in 0..back.inventories[i].items.len() { if back.inventories[i].items[k].colors.at(0i32) == 59i16 { break true } } else { false }) { break true }
         } else { false })
         true
     } catch { std.sys.IoError { .. } => false }
