@@ -58,3 +58,45 @@ test "an event reaches only its own part of a shared graph" {
     let calls = calls_from(t, 0u64, by_name, offsets)
     assert(calls.len() == 1u64 && calls[0].name == "Run")
 }
+
+fn test_script_entry(key: str, event: bool) -> KeptEntry {
+    KeptEntry { kind: "script", key: key.clone(), native: "AActor", from: "ARK", left_out: "", names: [], is_event: event }
+}
+
+test "server marks follow Blueprint class and interface calls, skip excluded and native /Script/ fan-out, and starts counts shared helpers once" {
+    let targets = [
+        "# caller\tcallee\tresolution and receiver",
+        "/Game/A::Begin\t/Game/B::Help\tcontext /Game/B.B_C",
+        "/Game/B::Help\t/Game/Lib::Util\tfinal /Game/Lib.Lib_C",
+        "/Game/A::Begin\t/Game/ClientOnly::Bridge\tself",
+        "/Game/ClientOnly::Bridge\t/Game/C::Never\tcontext /Game/C.C_C",
+        "/Game/A::Begin\t/Game/D::BadActor\tcontext /Script/Engine.Actor",
+        "/Game/A::Begin\t/Game/D::BadTimer\ttimer /Script/ShooterGame.PrimalDinoCharacter",
+        "/Game/A::Later\t/Game/Shared::Work\tcontext /Game/Shared.Shared_C",
+        "/Game/E::Later\t/Game/Shared::Work\tcontext /Game/Shared.Shared_C",
+    ]
+    let graph = read_script_graph(std.text.join(targets.to_vec(), "\n"))
+    let k = Kept {
+        names: [], bases: Map.new(), left_out: [],
+        entries: [
+            test_script_entry("/Game/A::Begin", true),
+            test_script_entry("/Game/B::Help", false),
+            test_script_entry("/Game/Lib::Util", false),
+            test_script_entry("/Game/C::Never", false),
+            test_script_entry("/Game/D::BadActor", false),
+            test_script_entry("/Game/D::BadTimer", false),
+            test_script_entry("/Game/A::Later", true),
+            test_script_entry("/Game/E::Later", true),
+            test_script_entry("/Game/Shared::Work", false),
+        ],
+    }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    note_runs("/// @runs AActor::Begin", mut ours.runs)
+    let exact = exact_scripts("/Game/A\tBegin\texact\n/Game/B\tHelp\texact\n/Game/Lib\tUtil\texact\n/Game/A\tLater\texact\n/Game/Shared\tWork\texact\n")
+    let marks = k.marks_in(ours, exact, proven_in("", []), graph)
+    assert(marks[0] == .Exact && marks[1] == .Exact && marks[2] == .Exact)
+    assert(marks[3] == .Missing && marks[4] == .Missing && marks[5] == .Missing)
+    assert(marks[6] == .Missing && marks[7] == .Missing && marks[8] == .Missing)
+    let starts = k.starts_in(ours, exact, graph)
+    assert(starts.len() == 1u64 && starts[0].event == "AActor::Later" && starts[0].classes == 2u64 && starts[0].brings == 3u64 && starts[0].exact == 2u64)
+}

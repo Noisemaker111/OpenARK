@@ -34,7 +34,12 @@ PYTHON
       set -- "$cache/server-content/ShooterGame/Content"
     else
       awk -F '\t' '$4 == "ARK" && $2 ~ /^\/Game\// { sub("^/Game/", "ShooterGame/Content/", $2); print $2 ".uasset"; print $2 ".umap" }' ark-server-list/content.tsv | LC_ALL=C sort -u >"$work/script-packages"
+      printf '%s\n' ShooterGame/Config/DefaultInput.ini >>"$work/script-packages"
       ARK_DOWNLOADER=${ARK_DOWNLOADER:-$work/steam} ARK_SERVER_DIR=$game ARK_FILES=$work/script-packages bash tools/runner-content.sh
+      if [ ! -s "$game/ShooterGame/Config/DefaultInput.ini" ]; then
+        printf '%s\n' ShooterGame/Config/DefaultInput.ini >"$work/input-config"
+        ARK_REFRESH=1 ARK_MODS=" " ARK_DOWNLOADER=${ARK_DOWNLOADER:-$work/steam} ARK_SERVER_DIR=$game ARK_FILES=$work/input-config bash tools/runner-content.sh
+      fi
       # A replicated field can refer to an enum or a struct which in turn uses another type.
       # Complete the partial download before walking the decoder. A user-supplied tree stays untouched.
       local missing=$work/field-types last=$work/field-types.previous
@@ -62,6 +67,13 @@ PYTHON
   blood run blood-ark-client -- script-meshes "$work/bound-packages" "$@" >"$work/script-meshes.tsv"
   test -s "$work/script-meshes.tsv"
   mv "$work/script-meshes.tsv" ark-client-list/script-meshes.tsv
+  awk -F '\t' '/^@/ {p=substr($1,2)} /^Inp(Act|Axis)Evt_/ {print p}' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/input-packages"
+  blood run blood-ark-client -- script-inputs "$work/input-packages" "$@" >"$work/script-inputs.tsv"
+  blood run blood-ark-client -- script-widgets "$@" >"$work/script-widgets.tsv"
+  for kind in inputs widgets; do
+    test -s "$work/script-$kind.tsv"
+    mv "$work/script-$kind.tsv" "ark-client-list/script-$kind.tsv"
+  done
 }
 if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
 

@@ -1638,9 +1638,13 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                         fn_map.insert(list[j].0.clone(), list[j].1)
                     }
                 }
+                let net_functions = 0u32
                 for j in 0..df.func_map.len() {
                     let alias = ascii_lower(pkg_name(pkg, df.func_map[j].0))
                     let fn_exp = df.func_map[j].1
+                    // An override keeps the field number of the first declaration.
+                    // @derived ShooterGame.pdb UClass::SetUpRuntimeReplicationData, FUNC_Net
+                    if fields.get_view(fn_exp) is .Some(f) && f.super_struct == 0i32 && (f.func_flags & 0x40u32) != 0u32 { net_functions += 1u32 }
                     if !fn_map.contains(alias) {
                         if fn_id_by_export.lookup(fn_exp) is .Some(fid) {
                             fn_map.insert(move alias, fid)
@@ -1654,7 +1658,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     interfaces: move ifaces,
                     defaults: move defaults,
                     functions: move fn_map,
-                    replicated: net_properties(pkg, fields, df.children),
+                    replicated: net_properties(pkg, fields, df.children), net_functions,
                 })
                 summary.classes.push(df.name.clone())
             }

@@ -132,7 +132,7 @@ jobs:
           scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
           if [ -n "$scripts" ]; then
             [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$scripts/jobs" --jq 'any(.jobs[]; .status == "in_progress" or .status == "completed")')" = true ] || exit 0
-          elif rested script-verdicts 2400 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
+          elif rested script-verdicts 2400 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv ark-client-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
             gh workflow run scripts.yml --ref main; exit 0
           fi
           # At most every ten minutes each; a later turn marks what a merge left.

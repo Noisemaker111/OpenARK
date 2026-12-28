@@ -45,6 +45,11 @@ passed as arguments, and C integer and floating-point promotions. A dynamic form
 missing terminator leaves the call open. Resolving a signature still requires reading the called code and its
 runtime library calls before the reader can emit Blood.
 
+When multiple functions share one body, the reader compares their physical argument slots with the same
+declaration rules as the native questions. A receiver and an output pointer can occupy the same slot. It keeps
+their storage identity. An extra register can be shown as unused only if every path replaces it or returns before
+reading it. A body that only returns the second register identifies that input directly.
+
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
 
