@@ -142,7 +142,7 @@ pub fn run_dry_run_launch_cli(args: Vec<str>) -> u8
         .None => .Auto
     }
     let client_tool = detect_blood_ark_client()
-    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let now_ms = std.time.wall_ns().to_u64() / 1_000_000u64
     let plan = build_launch_plan(
         sv,
         LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
@@ -638,10 +638,10 @@ pub fn run_join_uri_cli(uri: str, args: Vec<str>, dry_run: bool) -> u8
         .Some(p) => .Some(p)
         .None => parsed.password
     }
-    let now_ms = std.sys.Clock.now() / 1_000_000u64
+    let now_ms = std.time.wall_ns().to_u64() / 1_000_000u64
     let plan = build_launch_plan(
         sv,
-        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed },
+        LaunchConfig { skip_intro: cfg.toggles[7u64], patch_installed: det.d3d11_installed, from_cli: true },
         pw,
         now_ms,
         "cli-join-${now_ms}",
