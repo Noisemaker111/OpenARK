@@ -65,7 +65,7 @@ struct SiteVersion {
     asset: String,
     sha256: String,
     size: u64,
-    /// Advanced by payload-only site-feed deploys (tools/app-release.ts `site-feed`).
+    /// Advanced by payload-only site feeds of older releases.
     #[serde(default)]
     payload_code: Option<u64>,
     #[serde(default)]

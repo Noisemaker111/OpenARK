@@ -113,10 +113,20 @@ pub struct GameplayMultipliers {
     pub harvest_mult: f32
     /// `DifficultyValue`: wild levels are the cooked roll times this.
     pub difficulty: f32
+    /// `Game.ini` `PerLevelStatsMultiplier_DinoWild`, `_DinoTamed`, `_DinoTamed_Add` and `_DinoTamed_Affinity`, by stat.
+    /// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode: tamed health 0.2 and melee 0.17 a level, 0.14 of an addition, 0.44 of a taming multiplier
+    pub wild_level: [f32; 12]
+    pub tamed_level: [f32; 12]
+    pub tamed_add: [f32; 12]
+    pub tamed_affinity: [f32; 12]
 }
 
 pub fn GameplayMultipliers.stock() -> GameplayMultipliers {
     GameplayMultipliers {
+        wild_level: [1.0f32; 12],
+        tamed_level: [0.2f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.17f32, 1.0f32, 1.0f32, 1.0f32],
+        tamed_add: [0.14f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.14f32, 1.0f32, 1.0f32, 1.0f32],
+        tamed_affinity: [0.44f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.44f32, 1.0f32, 1.0f32, 1.0f32],
         dino_damage_mult: 1.0f32,
         player_damage_mult: 1.0f32,
         taming_speed_mult: 1.0f32,
@@ -946,7 +956,7 @@ pub fn step_ai_and_status_tick(
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
 
-        let acquired = acquire_targets(actors, mut gp, i, tick_num, lists)
+        let acquired = acquire_targets(actors, mut gp, collision, shapes, i, tick_num, lists)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
         let is_boss_or_minion = is_boss_species(gp.species_id[i]) || gp.ai[i].is_boss
 

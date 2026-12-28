@@ -96,7 +96,7 @@ fn ArkServer.replicate_game_state(mut srv: ArkServer) {
     }
     let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
     for pi in 0..srv.peers.len() {
-        if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].gs_channel.opened || !srv.has_room(pi, true) { continue }
+        if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].gs_channel.opened { continue }
         // Start from what the client already has so only what moved can differ.
         let gs_vals = srv.peers[pi].gs_channel.rep_state.values.clone()
         srv.tell_live_game_state(mut gs_vals, players)

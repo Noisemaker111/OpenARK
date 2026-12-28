@@ -1,0 +1,66 @@
+/// The two commands: `build` makes the list from ARK's own files, `match` marks it from our source.
+namespace ark_server_list
+
+const LIST: str = "ark-server-list/stock.tsv"
+/// What the check that runs ARK's own functions says of ours, when it has run in this checkout.
+const VERDICTS: str = "stock-answers/verdicts.tsv"
+
+pub fn say(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$s\n").view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln(s) }
+}
+
+pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    if args.len() == 3u64 && args[0] == "build" { build(args[1], args[2])?; return 0u8 }
+    if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
+    say("usage: ark-server-list build <decompiled server folder> <ShooterGameServer.exe> | match [--missing] [--json <file>]")
+    2u8
+}
+
+fn build(dir: str, exe: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    let functions = read_index(dir)?
+    let program = read_program(exe, functions)?
+    let entries = list_code(functions, read_registrations(dir, functions), program)
+    write_list(LIST, entries)?
+    say("${entries.len()} entries in $LIST")
+    let unnamed = 0u64
+    for i in 0..functions.len() { if program.timed.contains(functions[i].address) && is_glue(functions[i].short()) { unnamed += 1u64 } }
+    say("$unnamed timers fire a function whose name the machine code does not give; they are not in the list yet")
+}
+
+fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
+    let entries = read_list(LIST)?
+    let ours = read_our_code(".")?
+    // No verdicts here means nothing is proven here: every match stays "present but unproven".
+    let exact = exact_in(std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
+    if args.contains("--missing") {
+        for i in 0..entries.len() {
+            if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
+        }
+    }
+    let t = tally(entries, ours, exact)
+    let all = Tally { kind: "all", total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
+    for k in 0..t.len() {
+        say(t[k].line())
+        all.total += t[k].total
+        all.present += t[k].present
+        all.exact += t[k].exact
+        all.left_out += t[k].left_out
+    }
+    say(all.line())
+    for i in 0..args.len() { if args[i] == "--json" && i + 1u64 < args.len() { write_json(args[i + 1u64], t, all)? } }
+}
+
+fn Tally.line(t: Tally) -> str {
+    "${t.kind}: ${t.exact} exact, ${t.present} present but unproven, ${t.total - t.exact - t.present} missing, of ${t.total} (${t.left_out} left out)"
+}
+
+fn Tally.json(t: Tally) -> str {
+    "{\"name\": \"${t.kind}\", \"matched\": ${t.exact}, \"present\": ${t.present}, \"total\": ${t.total}, \"leftOut\": ${t.left_out}}"
+}
+
+fn write_json(path: str, parts: Vec<Tally>, all: Tally) needs { std.sys.Fs } fails { ReadFault } {
+    let rows = Vec.new<str>()
+    for k in 0..parts.len() { rows.push(parts[k].json()) }
+    let text = "{\"product\": \"ARK server, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
+}

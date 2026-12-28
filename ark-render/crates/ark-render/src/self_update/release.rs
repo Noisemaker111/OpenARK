@@ -1,7 +1,7 @@
 //! Which published payload a running game should move to (Stage 94). Pure: GitHub's release
 //! list in, one pinned pick out.
 //!
-//! Every client release leaves a `payload-vX.Y.Z` prerelease (`tools/app-release.ts`) with three
+//! Every client release leaves a `payload-vX.Y.Z` release (`tools/server-build.ts`) with three
 //! plain assets: `payload-v<code>.dll`, `payload-v<code>.manifest.json` and `ark_symbols.bin`,
 //! each with GitHub's `sha256:` digest. A pick needs all three digests (the symbol table is not
 //! covered by the payload signature, so it is pinned the way the app's Update pins it,

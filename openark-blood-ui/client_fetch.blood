@@ -23,7 +23,7 @@ priv fn ensure_client_file(dir: str, name: str, sha256: str) -> Result<str, str>
     let url = "${CLIENT_RELEASE_BASE}/${APP_VERSION}/${name}"
     match download_verified_asset(url, path, sha256, MAX_RELEASE_ASSET_BYTES, 120000u32) {
         .Ok(_) => .Ok(path)
-        .Err(e) => .Err("Could not download ${name}: ${e}")
+        .Err(e) => .Err("The Blood client did not download. ${e}")
     }
 }
 

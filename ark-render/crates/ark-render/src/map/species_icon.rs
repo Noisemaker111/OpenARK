@@ -71,6 +71,30 @@ pub fn texture(species_path: &str) -> TextureRef {
     TextureRef::ItemIcon { key: "dino_species", native_res: resolve(species_path) }
 }
 
+/// How a dino class lives, from its flags; `None` until the class is loaded.
+pub fn life(species_path: &str) -> Option<::ark_ui::spell_book::motes::Life> {
+    use crate::game::field::*;
+    use ::ark_ui::spell_book::motes::Life;
+    static KNOWN: Mutex<Vec<(String, Life)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().ok()?;
+    if let Some((_, life)) = known.iter().find(|(path, _)| path == species_path) {
+        return Some(*life);
+    }
+    let class = game_toolkit::ptr::GamePtr::<u8>::new(default_object(species_path)? as usize)?;
+    let flag = |at: usize, mask: u32| class.read_at::<u32>(at).map(|word| word & mask != 0);
+    let life = if flag(APrimalCharacter_bIsFlyerDino, APrimalCharacter_bIsFlyerDino_MASK)? {
+        Life::Flies
+    } else if flag(APrimalCharacter_bIsWaterDino, APrimalCharacter_bIsWaterDino_MASK)? {
+        Life::Swims
+    } else if flag(APrimalDinoCharacter_bIsCarnivore, APrimalDinoCharacter_bIsCarnivore_MASK)? {
+        Life::Hunts
+    } else {
+        Life::Grazes
+    };
+    known.push((species_path.to_string(), life));
+    Some(life)
+}
+
 /// The default object of a dino class, loaded by its path when nothing has loaded it.
 pub fn default_object(species_path: &str) -> Option<*mut c_void> {
     let f = fns()?;

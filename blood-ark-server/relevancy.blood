@@ -38,13 +38,6 @@ struct Waiting {
     index: u64
 }
 
-/// Whether peer `pi` is sent an actor's changes now. An actor they have not seen always goes out; one they have waits, with
-/// everything that changed meanwhile, until the line has room.
-/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) IsNetReady or a new channel, else ForceNetUpdate
-fn ArkServer.has_room(srv: ArkServer, pi: u64, opened: bool) -> bool {
-    !opened || srv.peers[pi].conn.is_net_ready()
-}
-
 /// @derived ShooterGameServer.pdb UNetConnection::IsNetReady
 fn ArkServer.open_budget(srv: ArkServer, pi: u64) -> u64 {
     if srv.peers[pi].conn.queued_bunches_len() < NET_BACKLOG_BUNCHES { ACTOR_OPENS_PER_TICK } else { 0u64 }

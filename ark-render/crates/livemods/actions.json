@@ -1,0 +1,471 @@
+{
+ "mod_": "OpenARK's live mods",
+ "settings": [
+  {
+   "name": "spell-book.json",
+   "text": "{\"enabled\":true}"
+  }
+ ],
+ "cases": [
+  {
+   "name": "Dino Books",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino still waiting to mate",
+   "starts": [
+    "set 1594 NextAllowedMatingTime 1082455",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacked stations",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_MortarAndPestle.PrimalItemStructure_MortarAndPestle_C' 2821 1",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Put a mortar on a mortar",
+     "does": [
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "BoxName",
+        "FuelConsumptionIntervalsMultiplier",
+        "Inventory CraftingItemSpeed"
+       ],
+       "most": 3,
+       "because": "Two or more in one place work as that many, and its name says how many."
+      },
+      {
+       "change": "gone",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "place": "carried",
+       "back_with": "Demolish the two",
+       "because": "The mortar put on top is part of the stack."
+      }
+     ]
+    },
+    {
+     "name": "Demolish the two",
+     "does": [
+      "ask player ServerMultiUse {at 77} 201",
+      "wait 6"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "MortarAndPestle_C",
+       "because": "It was demolished."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemID",
+        "CreationTime",
+        "LastAutoDurabilityDecreaseTime",
+        "UploadEarliestValidTime"
+       ],
+       "most": 0,
+       "because": "The mortar put on top comes back as a new item."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "most": 2,
+       "because": "Demolishing gives back half of what the one below was made of, as ARK does."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "ARK leaves what was inside in a bag."
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "structure",
+       "place": "carried",
+       "most": 0,
+       "because": "What was inside is in that bag."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacked stations, picked up",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_MortarAndPestle.PrimalItemStructure_MortarAndPestle_C' 2821 3",
+    "set 77 PickupAllowedBeforeNetworkTime 9999999",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Put two mortars on a mortar",
+     "does": [
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "ask player ServerRequestPlaceStructure 0 {place 77 10} {Pitch=0.0,Yaw=0.0,Roll=0.0} {Pitch=0.0,Yaw=0.0,Roll=0.0} @0 @0 @0 None {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "BoxName",
+        "FuelConsumptionIntervalsMultiplier",
+        "Inventory CraftingItemSpeed"
+       ],
+       "most": 3,
+       "because": "Two or more in one place work as that many, and its name says how many."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity",
+        "UploadEarliestValidTime"
+       ],
+       "by": 2,
+       "most": 2,
+       "because": "The two put on top are part of the stack."
+      }
+     ]
+    },
+    {
+     "name": "Pick the three up",
+     "does": [
+      "ask player ServerMultiUse {at 77} 203",
+      "wait 6"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "MortarAndPestle_C",
+       "because": "It was picked up."
+      },
+      {
+       "change": "changed",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity",
+        "UploadEarliestValidTime"
+       ],
+       "by": 2,
+       "most": 2,
+       "because": "Two of the three left the player's stack of mortars."
+      },
+      {
+       "change": "new",
+       "thing": "PrimalItemStructure_MortarAndPestle_C",
+       "whose": "player",
+       "most": 2,
+       "because": "All three come back: one from ARK, two from the stack."
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "structure",
+       "place": "carried",
+       "most": 0,
+       "because": "ARK does not empty a station that is picked up: what is inside goes with it."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Crafting from both sides",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_SpoiledMeat.PrimalItemConsumable_SpoiledMeat_C' 2821 20",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 2821 50",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Narcotic.PrimalItemConsumable_Narcotic_C' 77 recipe",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Craft in a station with your own things",
+     "does": [
+      "ask player ServerCraftItem {holds 77} {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "MortarAndPestle_C",
+       "fields": [
+        "Inventory ItemCraftQueueEntries"
+       ],
+       "most": 0,
+       "because": "What was asked for is waiting to be made."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "player",
+       "fields": [
+        "ItemQuantity",
+        "UploadEarliestValidTime"
+       ],
+       "by": 5,
+       "most": 4,
+       "because": "What the recipe asks for leaves the player."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "structure",
+       "most": 2,
+       "because": "It is in the station."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Crafting from both sides, by hand",
+   "starts": [
+    "stand 77 100 2821",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_SpoiledMeat.PrimalItemConsumable_SpoiledMeat_C' 77 20",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Narcoberry.PrimalItemConsumable_Berry_Narcoberry_C' 77 50",
+    "give '/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Narcotic.PrimalItemConsumable_Narcotic_C' 2821 recipe",
+    "wait 3"
+   ],
+   "actions": [
+    {
+     "name": "Craft by hand from an open station",
+     "does": [
+      "ask player ServerRequestActorItems {holds 77} true true",
+      "ask player ServerCraftItem {holds 2821} {given}",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "fields": [
+        "Inventory ItemCraftQueueEntries"
+       ],
+       "most": 0,
+       "because": "What was asked for is waiting to be made."
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity",
+        "UploadEarliestValidTime"
+       ],
+       "by": 5,
+       "most": 4,
+       "because": "What the recipe asks for leaves the station."
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "whose": "player",
+       "most": 2,
+       "because": "The player has it."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

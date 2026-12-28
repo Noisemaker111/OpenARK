@@ -1,0 +1,17 @@
+namespace openark_mod_check
+
+/// Every object of a save, one line each: what holds it, its class and how many values it has.
+pub fn list_save(save: blood_ark_server.ArkSave, only: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..save.objects.len() {
+        let o = save.objects[i]
+        let class_name = save.name_of(o.class_name)
+        if !only.is_empty() && !class_name.contains(only) { continue }
+        let owner = if o.names.len() > 1 { save.name_of(o.names[1]) } else { "" }
+        out.push_str("$i $class_name <${save.name_of(o.names[0])}> in <$owner> values=${o.properties.len()}\n")
+        if !only.is_empty() {
+            for p in o.properties { out.push_str("    ${save.name_of(p.name)}[${p.index}] ${save.name_of(p.ty)} = ${blood_ark_server.decode_property(save, p)}\n") }
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}

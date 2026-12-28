@@ -1,5 +1,5 @@
 // The client's Windows libraries (ark_payload.dll, d3d11.dll and their symbols) built off this PC: compute cross-builds them on a
-// Linux box with this PC's rustc and the pinned ShooterGame.pdb. `openark dev` and `app-release` both build through here.
+// Linux box with this PC's rustc and the pinned ShooterGame.pdb. `openark dev` builds through here.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sha256File } from "./kit/fs.ts";

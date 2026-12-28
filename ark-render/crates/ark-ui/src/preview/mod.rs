@@ -125,6 +125,7 @@ fn blend(b: BlendMode) -> Blend {
         BlendMode::Opaque => Blend::Opaque,
         BlendMode::Translucent => Blend::Translucent,
         BlendMode::Additive => Blend::Additive,
+        BlendMode::Multiply => Blend::Multiply,
     }
 }
 
