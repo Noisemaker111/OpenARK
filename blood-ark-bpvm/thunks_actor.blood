@@ -315,6 +315,11 @@ pub fn call_actor_thunk(
             // A part's owner is the actor it is on, however deep it hangs.
             // @derived ShooterGameServer.pdb UActorComponent::GetOwner
             while owner is .Some(o) && host.is_a(o, "ActorComponent") { owner = host.get_owner(o) }
+            // It is looked for once; the part remembers that it was.
+            if target is .Some(part) && host.held(part, "bHasCachedOwner") is .Bool(false) {
+                host.keep(part, "bHasCachedOwner", .Bool(true))
+                if owner is .Some(_) { host.keep(part, "CachedOwner", .Object(owner)) }
+            }
             .Some(.Object(owner))
         }
         "setowner" => {
