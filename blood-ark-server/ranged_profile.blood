@@ -15,9 +15,6 @@ pub struct RangedStats {
     pub damage: f32
     /// Torpor added at once, per point of damage.
     pub torpor_now: f32
-    /// Torpor added over `torpor_secs`, per point of damage.
-    pub torpor_later: f32
-    pub torpor_secs: f32
     /// Hitscan reach, or zero for a projectile.
     pub range: f32
     pub leeway: f32
@@ -88,7 +85,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         stats: RangedStats {
             ammo_kind: ITEM_NONE, projectile: false, clip_size: 0u16, time_between: 0.0f32, reload_secs: 0.0f32,
             durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
-            torpor_now: 0.0f32, torpor_later: 0.0f32, torpor_secs: 0.0f32, range: 0.0f32, leeway: 0.0f32,
+            torpor_now: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
             life_secs: 0.0f32, origin_error: 0.0f32, hit_marker: false, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
@@ -213,46 +210,13 @@ fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
     out
 }
 
-/// Torpor the damage type adds per point of damage: at once, later, and over how long.
-/// @derived ShooterGameServer.pdb UShooterDamageType::DamageTorpidityIncreaseMultiplier, DamageCharacterStatusValueModifiers[Torpidity].DamageMultiplierAmountToAdd, SpeedToAdd
+/// Torpor the damage type adds at once per point of damage.
+/// @derived ShooterGameServer.pdb UShooterDamageType::DamageTorpidityIncreaseMultiplier
 priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats) needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut chain)
     out.hit_marker = chain_bool(chain, "bDisplayHitMarker", false)
     out.torpor_now = chain_f32(chain, "DamageTorpidityIncreaseMultiplier", 0i32, 0.0f32)
-    let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return }
-    let rows = Vec.new<blood_ark_core.PropertyValue>()
-    if v is .Array { items } {
-        for k in 0..items.len() { rows.push(items[k].clone()) }
-    } else {
-        rows.push(v.clone())
-    }
-    for k in 0..rows.len() {
-        let .Struct { props } = rows[k] else { continue }
-        let torpor = false
-        let amount = 0.0f32
-        let secs = 0.0f32
-        let fixed = 0.0f32
-        for j in 0..props.props.len() {
-            let p = props.props[j]
-            let name = chain[c].pkg.name(p.name)
-            if name == "ValueType" {
-                if p.value is .Name { v: n } { torpor = chain[c].pkg.name(n).ends_with("Torpidity") }
-                else if p.value is .Enum { v: n } { torpor = chain[c].pkg.name(n).ends_with("Torpidity") }
-            } else if name == "DamageMultiplierAmountToAdd" {
-                amount = cooked_f32(p.value) ?? 0.0f32
-            } else if name == "SpeedToAdd" {
-                secs = cooked_f32(p.value) ?? 0.0f32
-            } else if name == "UseAbsoluteDamageAmount" {
-                fixed = number(p.value) ?? 0.0f32
-            }
-        }
-        if torpor {
-            // An absolute amount is taken per direct hit (`DmgType_Melee_SpiderBoss_Acid`: 30).
-            out.torpor_later = if amount == 0.0f32 && out.damage > 0.0f32 { fixed / out.damage } else { amount }
-            out.torpor_secs = secs
-        }
-    }
 }
 
 /// The profile of weapon item `item_package` loaded with `ammo_kind` (`ITEM_NONE`: its own

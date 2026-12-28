@@ -98,7 +98,7 @@ priv const XP_SHARE_SPREAD: f32 = 7.0f32
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) LastReplicatedXPTime, ReplicatedExperiencePoints
 priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
-    if actors.kind[i] == KIND_PLAYER || gp.is_tamed[i] == 0u8 || gp.xp_rep_timer[i] > 0.0f32 { return }
+    if actors.kind[i] == KIND_PLAYER || gp.xp_rep_timer[i] > 0.0f32 { return }
     gp.replicated_xp[i] = gp.xp[i]
     let roll = actors.actor_id[i].to_u64() ^ (gp.xp[i].to_bits().to_u64() << 32u64)
     let _ = we_next_rand(mut roll)
@@ -124,6 +124,12 @@ fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     share_experience(actors, mut gp, i)
 }
 
+/// Whether nothing has changed since the last tick or gradual change.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
+fn SharedStats.told_all(s: SharedStats, actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
+    s.left != 0u8 && (s.known == 0u8 || gp.weight[i] == s.weight) && actors.health[i] == s.left_health && gp.torpor[i] == s.left_torpor && gp.food[i] <= s.left_food && gp.water[i] <= s.left_water
+}
+
 /// Before a tick changes anything: damage, a meal, a drink, a dose or a change of load since the last one is copied at once.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
 fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
@@ -136,7 +142,7 @@ fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u6
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
-priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
     s.left = 1u8
     s.left_health = actors.health[i]
@@ -150,8 +156,8 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
 fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
     note_left(actors, mut gp, i)
-    if dt <= 0.0f32 || !runs_status(actors, gp, i) { return }
     gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
+    if dt <= 0.0f32 || !runs_status(actors, gp, i) { return }
     let s = gp.shared[i]
     s.wait = s.wait - dt
     let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8

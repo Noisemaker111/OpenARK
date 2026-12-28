@@ -318,6 +318,8 @@ pub struct ActorGameplay {
     /// Seconds since it last took damage.
     /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage LastTookDamageTime
     pub since_hurt: f32
+    /// Seconds since something last gave it torpor.
+    pub since_dosed: f32
     /// The imprint of a tame while its imprinter rides it, else 0.
     pub imprint_ride: f32
     /// A chosen attack state waiting to start (its `AttackSpec` index plus one), and how long the
@@ -466,6 +468,7 @@ pub fn make_actor_gameplay_row(
         ride: MountProfile.unread(),
         alt_attack_cooldown: 0.0f32,
         since_hurt: 1000.0f32,
+        since_dosed: 1000.0f32,
         imprint_ride: 0.0f32,
         cast_slot: 0u8,
         picked: 0u8,
@@ -581,6 +584,10 @@ pub fn apply_damage_and_torpor(
     apply_final_damage(mut actors, mut gp, victim_idx, attacker_idx, dmg, torp)
 }
 
+/// Seconds after a dose before torpor falls again.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) LastIncreasedStatusValuesTimes[2]
+const TORPOR_HOLDS: f32 = 1.0f32
+
 /// What a saddle or worn armor leaves of a hit that reported no bone, remembering what worn
 /// armor absorbed.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path, GeneralDamageArmorEffectiveness 0.5
@@ -676,6 +683,7 @@ pub fn apply_final_damage(
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
+    if torp > 0.0f32 { gp.since_dosed[victim_idx] = 0.0f32 }
     let felt = if actors.kind[victim_idx] == KIND_PLAYER { torp * torpor_felt(actors, gp, victim_idx, dmg > 0.0f32) } else { torp }
     let new_torp = gp.torpor[victim_idx] + felt
     let max_t = gp.max_torpor[victim_idx]
@@ -955,7 +963,9 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
-        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER {
+        // It holds for a second after the last of it came, and an awake one that starves sheds none.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue[2], at least 1
+        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER && gp.since_dosed[i] > TORPOR_HOLDS && (gp.unconscious[i] != 0u8 || gp.food[i] > 0.0f32) {
             // Stock slows the recovery of a higher max torpor less than linearly.
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
             let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }
@@ -987,6 +997,7 @@ pub fn step_ai_and_status_tick(
 
         // Tick timers
         gp.since_hurt[i] = gp.since_hurt[i] + dt
+        gp.since_dosed[i] = gp.since_dosed[i] + dt
         if gp.attack_cooldown[i] > 0.0f32 {
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
