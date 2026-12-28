@@ -38,7 +38,7 @@ What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod
 | `game_fields.txt` | Every field of every class the check needs, with its place in the Linux server's memory, read out of the Windows program and its debug data (`fields`). |
 | `creature_kinds.txt` | Every creature the server has and what its class sets, read out of the free server's content (`kinds`). |
 | `every_creature.blood` | A case with `every_creature` in `actions.json`: one of every kind, each saved field filled with a value of its own, goes away and comes back, and its whole save record must be the same. A field that may differ is listed there with the reason, and printed each time. |
-| `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
+| `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`, from what `every-field` prints: every actor, part and item, not only those the check needs). Each says what differs from the class it extends. A `#` line names a constructor step that was not followed. |
 | `game_habits.json` | What the game's own functions always do to a thing, whoever calls them. Anything a player would mind does not belong here. |
 | `stage.blood`, `engine_answers.blood` | The library's calls into the game, each answered as the stock function does it. |
 | `blood_mod_answers.blood` | What a mod in Blood asks, answered out of the small world by ARK's own field names: any field works, and one it does not have is "could not be checked". |
@@ -54,5 +54,5 @@ loss. Port the stock function (`openark pdb server src <Class::Method>`) into `e
 with a guess.
 
 After a game update, list the program's symbols with `openark pdb server search` and its layouts with
-`openark pdb server fields`, then run `fields`, `defaults` and `kinds` again. `layout_tests.blood` holds the places to the ones
+`openark pdb server fields`, then run `fields`, `every-field`, `defaults` and `kinds` again, and `bun tools/gen-native-defaults.ts`. `layout_tests.blood` holds the places to the ones
 read out of the Linux server.
