@@ -2398,6 +2398,21 @@ class Reader:
         self.assumed.add("a number that picks one of a row of a known length picks one that is there")
         return [(same(index, const(i, 64)), add(at, const(start + i * step + more - off, 64))) for i in range(count)]
 
+    def unmoved(self, p):
+        """A place in a list that moved, as the place in it before: what a list holds keeps its name wherever it lies."""
+        if p.op == "room":
+            if is_const(p.a[1], 0):
+                raise NotPlain("memory of its own")
+            return self.unmoved(p.a[1])
+        if p.op == "add":
+            one = self.unmoved(p.a[0])
+            return p if one is p.a[0] else add(one, p.a[1])
+        if p.op == "ite":
+            one, two = self.unmoved(p.a[1]), self.unmoved(p.a[2])
+            # Nobody reads through nothing.
+            return p if one is p.a[1] and two is p.a[2] else two if is_const(one, 0) else one if is_const(two, 0) else ite(p.a[0], one, two)
+        return p
+
     def reach(self, p, s=None):
         """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
         of a list."""
@@ -2406,10 +2421,9 @@ class Reader:
             inner, held = self.solid(p.a[0])
             p = add(inner, p.a[1])
         some, off = linear(p)
-        if moved := next((x for x, k in some.items() if x.op == "room" and k == 1), None):
-            if is_const(moved.a[1], 0):
-                raise NotPlain("memory of its own")
-            return self.reach(add(sub(p, moved), moved.a[1]), s)
+        for moved in [x for x, k in some.items() if k == 1 and x.op in ("room", "ite")]:
+            if (was := self.unmoved(moved)) is not moved:
+                return self.reach(add(sub(p, moved), was), s)
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
