@@ -225,7 +225,7 @@ class Cooked:
                     above = under.get(name) or node.get("ParentComponentOrVariableName", "None")
                     values = {}
                     self._lay(values, made["props"])
-                    out[node["VariableName"]] = {"class": made["class"], "from": of, "values": values, "added": True, "on": "" if above == "None" else above,
+                    out[node["VariableName"]] = {"template": made["name"], "class": made["class"], "from": of, "values": values, "added": True, "on": "" if above == "None" else above,
                                                  "native": name not in under and bool(node.get("bIsParentComponentNative")), "socket": node.get("AttachToName", "None")}
             for e in exports:
                 if e["outer"].startswith("Default__") and "Component" in e["class"]:
