@@ -314,3 +314,9 @@ bash tools/stock-answers.sh class.
 The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type and new value. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
 
 Blood loads the class and part from disk and runs the product's method for all three states. A missing property, wrong type or unchanged input leaves the trial unanswered. Run the comparison without a filter to write the verdicts used by the whole list. A matching method on one class cannot cover a missing trial on another class.
+
+### Registered scalar settings in the server
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_properties.py` with the private server image and content to rebuild the Blood property table. You can supply a complete private property table as its argument. A table filtered to just the unproven settings is rejected.
+
+The table groups registered booleans, signed integers and floats by declaring class. Each fixed array index has its own typed default. An unverified layout or incomplete constructor produces no entry. Cooked values and explicit subclass defaults take priority over the declaring class. The server uses the registered section and file for Game and GameUserSettings properties. Runtime overrides take precedence. Other config categories, per-object sections, compound values and options read separately from ServerSettings are outside this lookup. Individual gameplay functions still apply their own limits. A table entry by itself earns no proof.

@@ -347,11 +347,11 @@ fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 n
 /// @derived UE4.5 StaticAllocateObject clears an object before its constructor runs
 fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> { s.values.get_view(name) }
 
-fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { false } }
-fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
+fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.scalar(name) is .Some(v) { v.as_flag() } else { false } }
+fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.scalar(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
 fn ClassSettings.number_or(s: ClassSettings, name: str, native: f32) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { native } }
 fn ClassSettings.flag_or(s: ClassSettings, name: str, native: bool) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { native } }
-fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.values.get_view(name) is .Some(v) { v.as_whole() } else { 0i32 } }
+fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.scalar(name) is .Some(v) { v.as_whole() } else { 0i32 } }
 fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
 fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values.get_view(name) is .Some(v) { v.as_list() } else { Vec.new<Setting>() } }
 
