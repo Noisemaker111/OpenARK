@@ -1,21 +1,16 @@
 // What each player-facing ship is built from: the paths whose change means players or servers get an update.
 // Read from the sources (Cargo path deps, `include_bytes!`, the built-in mod list), never kept by hand: the hand-kept lists
 // missed the Blood panel and the built-in mods, so `ship` called a finished mod "not player-facing" (#246, Dec 26).
-// Tools, docs and tests alone are in none of them, so they never ship.
+// Tools, docs and tests alone are in none of them, so they make no build.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { builtinModDirs, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { PAYLOAD_MODS } from "./payload-mods.ts";
 
-/** A change under any of these needs a new OpenARK.exe: the app itself, the site and the workflow that builds
- *  it. Everything else that changes only the payload ships payload-only. */
-export const EXE_INPUTS = [
-  "openark-blood-ui",
-  "site",
-  ".github/workflows/release.yml",
-];
+/** The desktop app, and the native client it downloads and knows by hash. */
+const APP_INPUTS = ["openark-blood-ui", "blood-ark-client"];
 
-/** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the panel binaries `vps panel` installs. */
+/** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];
 const PANEL_CRATES = ["ark-render/crates/panel", "ark-render/crates/arkswarm"];
 /** The signed payload (ark_payload.dll) and its loader (d3d11.dll). */
@@ -101,7 +96,7 @@ export function lanePaths(root: string): Record<Lane, string[]> {
     server: crateInputs(root, SERVER_CRATES),
     panel: [...PANEL_BLOOD_INPUTS, ...RESTORE_BLOOD_INPUTS, ...panelRustInputs(root)],
     client: payloadInputs(root),
-    app: EXE_INPUTS,
+    app: APP_INPUTS,
   };
 }
 

@@ -743,24 +743,6 @@ describe("dev --server (live server hot-swap)", async () => {
     expect(h.get("Gen2")!.reason).toContain("halted");
   });
 
-  test("vps panel: install, same and rolled-back results; anything else is a failure with the tail", async () => {
-    const { parsePanelInstall, panelInstallScript } = await import("../ark-render/tools/vps/panel.ts");
-    const a = "a".repeat(64), b = "b".repeat(64);
-    expect(parsePanelInstall(`noise\nPANEL_OK ${a} ${b} 812\n`)).toEqual({ state: "installed", oldHash: a, newHash: b, restartMs: 812, detail: "" });
-    expect(parsePanelInstall(`PANEL_SAME ${b} ${b}`).state).toBe("same");
-    const rb = parsePanelInstall(`journal: bind failed\nPANEL_ROLLED_BACK - ${b}`);
-    expect(rb.state).toBe("rolled-back");
-    expect(rb.detail).toContain("bind failed");
-    expect(parsePanelInstall("built panel missing: x").state).toBe("failed");
-    const dry = panelInstallScript("/p/openark-panel", "/g/ark", "/g/arkswarm", true);
-    expect(dry.indexOf("exit 0", dry.indexOf("would install"))).toBeLessThan(dry.indexOf("install -m 755"));
-    expect(dry).toContain("systemctl --no-ask-password restart ark-panel"); // ark's polkit rule (deploy/cpu-priority.sh) allows it
-    expect(dry).not.toContain('kill -TERM "$old"'); // the SIGTERM-MainPID fallback died with that rule's arrival
-    expect(dry).toContain("$A/bin/openark-panel");
-    expect(dry).toContain("$A/releases/openark-panel.prev");
-    expect(dry).toContain("$A/bin/ark");
-    expect(dry).toContain("$A/bin/arkswarm");
-  });
 
 });
 

@@ -315,7 +315,7 @@ fn receipt_payload_version_reads_full_and_tiny_keys() {
     assert_eq!(crate::payloads::receipt_payload_version(&keys[..1]), None);
 }
 
-/// Real-bundle proof on this PC (owner-signed files from `app-release`):
+/// Real-bundle proof on this PC (owner-signed files from a release):
 /// `ARK_PAYLOAD_BUNDLE_DIR=<target/release-bundle-vN> ARK_SCRATCH_WIN64=<scratch Win64>
 ///  cargo test --lib payload_release -- --ignored real_bundle`.
 /// Verifies with the baked owner key, caches, live-drops into the scratch Win64 and leaves it

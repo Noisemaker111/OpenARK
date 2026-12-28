@@ -1,6 +1,6 @@
 //! Payload-only updates (no new OpenARK.exe, no game restart).
 //!
-//! `openark app-release` publishes a payload-only fix as a GitHub prerelease `payload-vX.Y.Z`
+//! `openark ship` publishes the signed game payload as a GitHub release `payload-vX.Y.Z`
 //! whose notes say `channel: payload-only` and `min_app: vA.B.C` (the exe release whose
 //! installer and helpers sources the payload was built against), with three plain assets:
 //! `payload-v<code>.dll`, `payload-v<code>.manifest.json` and `ark_symbols.bin`.

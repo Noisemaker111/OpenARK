@@ -84,16 +84,21 @@ pub fn verify_payload(m: PayloadManifest, dll: [u8], pubkey_hex: str) fails { Cm
     if hex_lower_32(std.crypto.sha256(dll)) != m.sha256 {
         fail cmd_fail(502u16, "client manifest sha256 does not match the DLL")
     }
-    let .Some(key_bytes) = hex_bytes(pubkey_hex, 32u64) else { fail cmd_fail(502u16, "bad signing public key") }
-    let .Some(sig) = hex_bytes(m.sig, 64u64) else { fail cmd_fail(502u16, "bad manifest signature hex") }
+    if !signed_by(signing_text(m), m.sig, pubkey_hex) {
+        fail cmd_fail(502u16, "Ed25519 signature verification FAILED for client payload manifest")
+    }
+}
+
+/// Whether `sig_hex` is the release owner's signature of `text`.
+pub fn signed_by(text: str, sig_hex: str, pubkey_hex: str) -> bool {
+    let .Some(key_bytes) = hex_bytes(pubkey_hex, 32u64) else { return false }
+    let .Some(sig) = hex_bytes(sig_hex, 64u64) else { return false }
     let key: [u8; 32] = [0u8; 32]
     for i in 0u64..32u64 {
         key[i] = key_bytes[i]
     }
-    let message = std.bytes.of_str(signing_text(m))
-    if std.crypto.ed25519_verify_bytes(key, message.view_of(), sig.view_of()) != std.crypto.SignatureCheck.Valid {
-        fail cmd_fail(502u16, "Ed25519 signature verification FAILED for client payload manifest")
-    }
+    let message = std.bytes.of_str(text)
+    std.crypto.ed25519_verify_bytes(key, message.view_of(), sig.view_of()) == std.crypto.SignatureCheck.Valid
 }
 
 priv fn fetch(args: Vec<str>) -> str needs { std.sys.Process } fails { CmdFail } {
@@ -108,7 +113,7 @@ priv fn put_bytes(path: str, bytes: [u8]) needs { std.sys.Fs } fails { CmdFail }
     std.sys.Fs.write_atomic(path, bytes) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not write $path") }
 }
 
-priv fn signing_key_hex(client_dir: str) -> str needs { std.sys.Fs } {
+pub fn signing_key_hex(client_dir: str) -> str needs { std.sys.Fs } {
     match read_opt_text(std.path.join(client_dir, "loader.json")) {
         .Some(raw) => match vstr(jparse(raw), "pubkey") {
             .Some(hex) => if hex.trim().is_empty() { RELEASE_PUBKEY_HEX } else { hex },
