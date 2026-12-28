@@ -31,6 +31,7 @@ During work, verify offline only. Before building anything new, run `bun tools/o
 
 ## Where the code goes
 
+- **Its look.** Something a survivor holds (a book, a map) is an old object of the island: worn paper, ink and leather, held up in the hands. ARK's blue glass panels are only for what is truly a menu.
 - **Client UI.** Put the menu in `ark-render/crates/ark-ui/src/` as plain data in, `DrawList` out: a `Model` struct with what it shows (names, levels, distances, hovered row) and `pub fn draw(m: &Model, list: &mut DrawList)`. Build it from `widgets` (ARK glass panel, 9-slice buttons, headers, stat rows, tooltip frame), `tex::ArkUiTex` (ARK's cooked UI textures) and `color::palette`. The payload (`ark-render/crates/ark-render`) reads the game into `Model` and calls `draw`. Nothing in `ark-ui` touches game memory.
 - **Its scene.** Add one `Scene` to `ark-ui/src/preview/scenes.rs` with realistic sample data (long names, many rows, disabled entries). `openark mod ui <name>` then writes `target/ui-preview/<name>.png`. `--backdrop <png>` puts a real in-game frame behind it.
 - **Server logic.** A `livemods` feature keeps its rules pure in `<feature>/mod.rs` (who may summon what, where it lands, what a gate scales and by how much) with unit tests, and its game calls in `<feature>/live.rs` (Linux only). Copy `stacking/` or `map_social/tames.rs`.
