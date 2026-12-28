@@ -91,6 +91,27 @@ fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
     ""
 }
 
+/// How long `montage` plays at its own rate, or zero when it cannot be read.
+/// @derived cooked UAnimMontage SequenceLength, RateScale
+pub fn montage_secs(roots: ArkMapRoots, montage: str) -> f32 needs { std.sys.Fs } {
+    let .Some(raw) = read_cooked_package(roots, montage) else { return 0.0f32 }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return 0.0f32 }
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let length = 0.0f32
+        let rate = 1.0f32
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = pkg.name(p.name)
+            if name == "SequenceLength" { length = cooked_f32(p.value) ?? 0.0f32 }
+            if name == "RateScale" { rate = cooked_f32(p.value) ?? 1.0f32 }
+        }
+        if rate > 0.0f32 { return length / rate }
+    }
+    0.0f32
+}
+
 /// When in `montage` the notify `event` begins, how long it lasts, and the montage's length.
 /// @derived cooked UAnimMontage SequenceLength, Notifies[NotifyName, DisplayTime, Duration]
 fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
