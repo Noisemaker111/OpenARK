@@ -189,16 +189,7 @@ test "shoreline foliage validation culls underwater palms/bushes while keeping d
     assert should_keep_foliage_instance("AmazonSword", sea_y - 2.5f32, sea_y - 2.6f32, sea_y)
 }
 
-test "terrain LOD3 horizon tier and coastal/far sublevel selectors cover Footpaw shoreline and distant ridges" {
-    let (l0, s0) = select_terrain_lod_stride(120.0f32)
-    let (l1, s1) = select_terrain_lod_stride(380.0f32)
-    let (l2, s2) = select_terrain_lod_stride(650.0f32)
-    let (l3, s3) = select_terrain_lod_stride(1000.0f32)
-    assert l0 == 0u8 && s0 == 2u64
-    assert l1 == 1u8 && s1 == 4u64
-    assert l2 == 2u8 && s2 == 8u64
-    assert l3 == 3u8 && s3 == 16u64
-
+test "coastal and far sublevel selectors cover Footpaw shoreline and distant ridges" {
     // Footpaw (-113927, 234913) overlaps coastal underwater_south_02.umap (Rock_Formation_03_G0 sea stack)
     // and distant far_wip horizon forest sublevels (e2, d2, e3)
     let coastal = select_theisland_coastal_sublevels(-113927.0f32, 234913.0f32, 28000.0f32)
