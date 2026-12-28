@@ -42,8 +42,8 @@ fn AskedContent.creature_is(mut c: AskedContent, function: str, q: StockAnswer) 
         let .Some(r) = c.creature.rules else { return [-1.0f32] }
         return [if r.params.body.can_be_torpid { answer_f32(q.inputs[0]) } else { 0.0f32 }]
     }
+    // As `ToldRules` has it, one that is told of as far as any other says nothing of its own.
+    if function == "APrimalDinoCharacter::GetNetStasisAndRangeMultiplier" { return [read_told_rules(c.roots, q.subject).range] }
     let .Some(ai) = c.creature.ai else { return [-1.0f32] }
-    if function == "APrimalDinoCharacter::GetBaseDragWeight" { return [ai.drag_weight] }
-    // One that is told of as far as any other says nothing of its own.
-    [if ai.net_range == 1.0f32 { 0.0f32 } else { ai.net_range }]
+    [ai.drag_weight]
 }
