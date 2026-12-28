@@ -125,7 +125,9 @@ fn book_model(tier: u8) -> BookModel {
     let mut m = sample_book();
     m.book_tier = tier;
     m.max_capacity = if tier == 3 { 7 } else { 5 };
+    let said = ark_contracts::dino_books::lines(tier, &crate::spell_book::sample_facts());
     for e in &mut m.entries {
+        e.lines.clone_from(&said);
         for s in e.color_regions.iter_mut().flatten() {
             s.color = swatch_color(s.id);
         }
@@ -198,7 +200,7 @@ pub fn empty_scene(list: &mut DrawList) {
 fn strip(list: &mut DrawList, m: &BookModel, acts: [(&str, BookAct); 4]) {
     let (w, h) = (list.clip_x * 0.5, list.clip_y * 0.5);
     for (i, (label, act)) in acts.into_iter().enumerate() {
-        let (x, y) = ((i % 2) as f32 * w, (i / 2) as f32 * h);
+        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
         let mut frame = DrawList::new(list.clip_x, list.clip_y);
         let mut model = m.clone();
         model.anim_time_s += i as f32;
@@ -240,12 +242,14 @@ pub fn learning_scene(list: &mut DrawList) {
     const BODY: [f32; 3] = [700.0, 0.0, 130.0];
     const RADIUS: f32 = 110.0;
     const HALF: f32 = 130.0;
-    let (w, h) = (list.clip_x * 0.5, list.clip_y * 0.5);
+    let (w, h) = (list.clip_x / 3.0, list.clip_y * 0.5);
     let stages = [
         ("progress 10%", MoteStage::Learn { progress: 0.1, height_uu: HALF }, 0.6),
         ("progress 50%", MoteStage::Learn { progress: 0.5, height_uu: HALF }, 3.0),
         ("progress 95%", MoteStage::Learn { progress: 0.95, height_uu: HALF }, 5.7),
         ("learned", MoteStage::Learned { height_uu: HALF }, 0.55),
+        ("pinged with the book", MoteStage::Scan { progress: 0.45, height_uu: HALF }, 0.7),
+        ("ping read", MoteStage::Scan { progress: 0.9, height_uu: HALF }, 1.45),
     ];
     let behind = |p: [f32; 3]| {
         // Where the ray from the eye first meets the body, as a share of the way to `p`.
@@ -257,7 +261,7 @@ pub fn learning_scene(list: &mut DrawList) {
         root > 0.0 && (-b - root.sqrt()) / (2.0 * a) < 0.99
     };
     for (i, (label, stage, time_s)) in stages.into_iter().enumerate() {
-        let (x, y) = ((i % 2) as f32 * w, (i / 2) as f32 * h);
+        let (x, y) = ((i % 3) as f32 * w, (i / 3) as f32 * h);
         let mut frame = DrawList::new(w, h);
         // Screen right is +Y and up is +Z, for a 90 degree eye looking along +X.
         let aspect = w / h;

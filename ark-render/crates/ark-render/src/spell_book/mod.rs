@@ -16,8 +16,8 @@ use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, aim_seal, cas
 use ::ark_ui::color::Color;
 use ::ark_ui::draw_cmd::DrawList;
 use ::ark_ui::spell_book::motes::{MoteStage, Motes, draw_motes};
-use ::ark_ui::spell_book::pages::{draw_hud_notice, draw_pages};
-use ::ark_ui::spell_book::{BookModel, DinoStats, GlyphDirection, SpellEntry, Swatch};
+use ::ark_ui::spell_book::pages::{draw_card, draw_hud_notice, draw_pages};
+use ::ark_ui::spell_book::{BookModel, GlyphDirection, SpellEntry, Swatch};
 use ark_contracts::dino_motion::{CastAction, DinoMotionSettings};
 use ark_contracts::spell_book::{
     BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, FLAG_BABY, FLAG_FAVORITE, FLAG_FEMALE, FLAG_IN_BOOK, FLAG_SHINY, SETTINGS_FILE,
@@ -97,36 +97,17 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         is_female: w.flags & FLAG_FEMALE != 0,
         is_baby: w.flags & FLAG_BABY != 0,
         baby_age: if w.flags & FLAG_BABY != 0 { 0.5 } else { 1.0 },
-        imprint_pct: w.imprint_pct,
         favorite: w.flags & FLAG_FAVORITE != 0,
-        mating_ready_secs: w.mating_ready_secs,
-        health_cur: w.stats.current[0] as f32,
-        health_max: w.stats.max[0] as f32,
-        stamina_max: w.stats.max[1] as f32,
-        weight_max: w.stats.max[5] as f32,
-        melee_pct: w.melee_pct as f32,
         in_book: w.flags & FLAG_IN_BOOK != 0,
         is_shiny: w.flags & FLAG_SHINY != 0,
-        stat_points: [(0, 0); 6],
         color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
-        saddle_label: None,
-        inventory_count: w.items_count,
-        buffs_count: 0,
-        hotbar_slot: None,
-        stats: DinoStats {
-            stamina_cur: w.stats.current[1] as f32,
-            torpor_cur: w.stats.current[2] as f32,
-            torpor_max: w.stats.max[2] as f32,
-            oxygen_max: w.stats.max[3] as f32,
-            food_cur: w.stats.current[4] as f32,
-            food_max: w.stats.max[4] as f32,
-            weight_cur: w.stats.current[5] as f32,
-            speed_pct: f32::from(w.stats.speed_pct),
-        },
+        lines: w.lines.clone(),
     }
 }
 
 struct State {
+    /// Panels beside pinged dinos this player or their tribe has learned.
+    cards: Vec<Card>,
     worn_book: held_mesh::Worn,
     seals: seals::Seals,
     others: held_mesh::Others,
@@ -157,6 +138,7 @@ struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            cards: Vec::new(),
             enabled: false,
             worn_book: held_mesh::Worn::default(),
             seals: seals::Seals::default(),
@@ -348,13 +330,15 @@ pub fn on_message(arg: &str) {
             SpellBookMsg::Show(ev) => {
                 // The holder's own casts move their hands and book; a cancel names only the show.
                 let own = ev.is_local_player || st.active_casts.iter().any(|c| c.show.show_id == ev.show_id && c.show.is_local_player);
-                if own {
+                if own && ev.action == CastAction::Scan {
+                    st.page_sound = Some(1.6);
+                } else if own {
                     held_mesh::perform(match ev.action {
                         CastAction::DiscoverStart => Some((held_mesh::ActKind::Learn, ev.duration_ms)),
                         CastAction::DiscoverComplete => Some((held_mesh::ActKind::Finish, ev.duration_ms)),
                         CastAction::Reclaim => Some((held_mesh::ActKind::Store, ev.duration_ms)),
                         CastAction::Deploy => Some((held_mesh::ActKind::Place, ev.duration_ms)),
-                        CastAction::Cancel => None,
+                        CastAction::Cancel | CastAction::Scan => None,
                     });
                 }
                 match ev.action {
@@ -374,7 +358,7 @@ pub fn on_message(arg: &str) {
                         st.discover_hud_text.clear();
                         st.discover_hud_until = None;
                     }
-                    CastAction::Deploy | CastAction::Reclaim | CastAction::DiscoverStart => {
+                    CastAction::Deploy | CastAction::Reclaim | CastAction::DiscoverStart | CastAction::Scan => {
                         st.active_casts.retain(|c| c.show.show_id != ev.show_id);
                         st.active_casts.push(ActiveCastFx::from_show(&ev, now));
                         while st.active_casts.len() > MAX_ACTIVE_CASTS {
@@ -400,6 +384,15 @@ pub fn on_message(arg: &str) {
                     }
                 }
             }
+            SpellBookMsg::Card { dino, title, sub, lines } => {
+                // It stands as long as the viewer's ping of that dino does.
+                if let Some(hint) = crate::pings::dino_ping_pos(dino) {
+                    let lasts = Duration::from_secs(u64::from(crate::map::settings::snapshot().ping.duration_s));
+                    st.cards.retain(|c| c.dino != dino);
+                    st.cards.push(Card { dino, title, sub, lines, until: Instant::now() + lasts, hint, follow: None });
+                    st.page_sound = Some(1.0);
+                }
+            }
             SpellBookMsg::Result { ok, text } => {
                 if !ok && text.contains("Clear a slot") {
                     // Jon asked for plain text with NO background box when slots are full.
@@ -415,7 +408,7 @@ pub fn on_message(arg: &str) {
                 }
             }
         }
-        ACTIVE.store(st.enabled || !st.active_casts.is_empty() || !st.remote_aims.is_empty(), Ordering::Release);
+        ACTIVE.store(st.enabled || !st.active_casts.is_empty() || !st.remote_aims.is_empty() || !st.cards.is_empty(), Ordering::Release);
     });
 
     if let Some(on) = toggle_motion {
@@ -427,6 +420,40 @@ pub fn on_message(arg: &str) {
     if let Some((show_id, progress, paused)) = disc_for_motion {
         crate::dino_motion::on_discover_progress(show_id, progress, paused);
     }
+}
+
+/// A learned dino's panel, as the server sent it for this viewer's book.
+struct Card {
+    dino: u64,
+    title: String,
+    sub: String,
+    lines: Vec<::ark_ui::spell_book::Line>,
+    until: Instant,
+    /// Where it was pinged, to find it by.
+    hint: [f32; 3],
+    follow: Option<[i32; 2]>,
+}
+
+/// Draws each panel beside its dino where the dino stands now.
+fn draw_cards(cards: &mut Vec<Card>, pc: *mut c_void, list: &mut DrawList, vp: &[[f32; 4]; 4], now: Instant) {
+    cards.retain(|c| c.until > now);
+    for c in cards {
+        let Some((at, radius_uu, half_height_uu)) = crate::pings::dino_body(pc, c.dino, &mut c.follow, c.hint) else { continue };
+        let bounds = crate::pings::CreatureBounds { radius_uu, half_height_uu };
+        let Some(b) = crate::pings::project_creature_bracket(at, bounds, vp, list.clip_x, list.clip_y) else { continue };
+        let fade = (c.until - now).as_secs_f32().min(1.0);
+        draw_card(list, &c.title, &c.sub, &c.lines, [b.cx, b.cy, b.half_w, b.half_h], fade);
+    }
+}
+
+/// The tier of the book in this player's hands, 0 without one.
+pub fn held_tier() -> u8 {
+    HELD_TIER.load(Ordering::Acquire)
+}
+
+/// Whether the server runs the Dino Books.
+pub fn books_on() -> bool {
+    with(|st| st.enabled)
 }
 
 /// Drains outbound `arkmods spellbook ...` wire messages to the server on the game tick.
@@ -755,7 +782,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             wanted.extend(aim_seal((2, *caster), aim, time_s, 0.6));
         }
         if has_pc {
-            for c in st.active_casts.iter_mut().filter(|c| matches!(c.show.action, CastAction::DiscoverStart | CastAction::DiscoverComplete)) {
+            for c in st.active_casts.iter_mut().filter(|c| matches!(c.show.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan)) {
                 c.body = crate::pings::dino_body(pc, c.show.dino_id, &mut c.follow, c.show.target_pos);
             }
         }
@@ -809,6 +836,10 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
             draw_held_pages(st, &mut list, &vp, time_s);
         }
 
+        if has_pc && let Some(vp) = ctx.view_projection_matrix() {
+            draw_cards(&mut st.cards, pc, &mut list, &vp, now_inst);
+        }
+
         if let Some(until) = st.discover_hud_until {
             if now_inst >= until {
                 st.discover_hud_until = None;
@@ -826,7 +857,7 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         if !list.cmds.is_empty() {
             ctx.submit_draw_list(&list);
         }
-        ACTIVE.store(st.enabled || !st.active_casts.is_empty() || !st.remote_aims.is_empty(), Ordering::Release);
+        ACTIVE.store(st.enabled || !st.active_casts.is_empty() || !st.remote_aims.is_empty() || !st.cards.is_empty(), Ordering::Release);
     });
 }
 

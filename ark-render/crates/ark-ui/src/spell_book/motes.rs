@@ -18,6 +18,8 @@ pub enum MoteStage {
     Learn { progress: f32, height_uu: f32 },
     /// Read: the script draws in, flashes and lifts away.
     Learned { height_uu: f32 },
+    /// Pinged with the book in hand: one small band of script runs up the body from feet to head.
+    Scan { progress: f32, height_uu: f32 },
     /// A dino on its way: wisps wind up over the seal, then it lands (at [`LANDING_S`]).
     Arrive,
     /// A dino taken back: it comes apart into sparks that stream into the book.
@@ -330,6 +332,27 @@ fn learned(p: &mut Painter<'_>, m: &Motes, height: f32) {
     }
 }
 
+/// A ping's quick reading: nothing like the long one, a single band sweeping up and a blink of light.
+fn scan(p: &mut Painter<'_>, m: &Motes, k: f32, height: f32) {
+    let z = height * (2.0 * ease(0.0, 0.85, k) - 1.0);
+    let size = m.radius_uu * 0.07;
+    let gone = ease(0.85, 1.0, k);
+    for i in 0..10u64 {
+        let a = i as f32 / 10.0 * TAU + m.time_s * 4.0;
+        mark(p, m, i, a, m.radius_uu * (1.0 + 0.3 * gone), z, size, 1.0 - gone);
+    }
+    // The line the band reads at, closed right round.
+    let ring: [[f32; 3]; 25] = core::array::from_fn(|n| {
+        let a = n as f32 / 24.0 * TAU;
+        add(m.pos, [a.cos() * m.radius_uu, a.sin() * m.radius_uu, z - size * 1.4])
+    });
+    p.thread(&ring, size * 0.08, m.color, 0.9 * (1.0 - gone));
+    let flash = ease(0.82, 0.9, k) * (1.0 - ease(0.9, 1.0, k));
+    if flash > 0.01 && p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 0.9, lerp(m.color, WHITE, 0.5), 0.6 * flash);
+    }
+}
+
 /// Embers lifting off the seal and dying: `count` of them, each on its own loop.
 fn embers(p: &mut Painter<'_>, m: &Motes, count: u64, height: f32, strength: f32) {
     for i in 0..count {
@@ -511,6 +534,7 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn
         }
         MoteStage::Learn { progress, height_uu } => circling(&mut p, m, progress.clamp(0.0, 1.0), height_uu),
         MoteStage::Learned { height_uu } => learned(&mut p, m, height_uu),
+        MoteStage::Scan { progress, height_uu } => scan(&mut p, m, progress.clamp(0.0, 1.0), height_uu),
         MoteStage::Arrive => {
             if t < LANDING_S {
                 // Gathering: ribbons wind in and up, faster and brighter until the instant of arrival.
@@ -628,7 +652,7 @@ mod tests {
 
     #[test]
     fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
-        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5, height_uu: 90.0 }, MoteStage::Learned { height_uu: 90.0 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
+        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5, height_uu: 90.0 }, MoteStage::Learned { height_uu: 90.0 }, MoteStage::Scan { progress: 0.5, height_uu: 90.0 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
             assert!(!motes(stage, 0.5).cmds.is_empty(), "{stage:?}");
         }
         let mut list = DrawList::new(1920.0, 1080.0);

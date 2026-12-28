@@ -112,6 +112,11 @@ fn known_path(owner: u64, id: u64) -> String {
     format!("k{owner}/{id}.json")
 }
 
+/// What any of a tribe has learned.
+fn tribe_path(team: i32, id: u64) -> String {
+    format!("t{team}/{id}.json")
+}
+
 impl<D: Disk> Vault<'_, D> {
     fn record(&self, id: u64) -> Option<StoredSpell> {
         let path = record_path(id);
@@ -166,6 +171,37 @@ impl<D: Disk> Vault<'_, D> {
             .iter()
             .filter_map(|name| self.known(owner, name.strip_suffix(".json")?.parse().ok()?))
             .collect()
+    }
+
+    /// What `owner`, or a tribe mate in `team`, has learned of dino `id`.
+    pub fn learned(&self, owner: u64, team: i32, id: u64) -> Option<Known> {
+        self.known(owner, id).or_else(|| {
+            let path = tribe_path(team, id);
+            let body = self.disk.read(&path)?;
+            serde_json::from_slice(&body).map_err(|e| eprintln!("spellbook: {path} unreadable: {e}")).ok()
+        })
+    }
+
+    /// Every dino `owner` or a tribe mate in `team` has learned, each once.
+    pub fn learned_all(&self, owner: u64, team: i32) -> Vec<Known> {
+        let mut all = self.known_all(owner);
+        let mine: std::collections::HashSet<u64> = all.iter().map(|k| k.dino.dino_key()).collect();
+        let tribe = self.disk.list(&format!("t{team}"));
+        let theirs = tribe.iter().filter_map(|name| name.strip_suffix(".json")?.parse::<u64>().ok()).filter(|id| !mine.contains(id));
+        all.extend(theirs.filter_map(|id| self.learned(owner, team, id)));
+        all
+    }
+
+    /// Learns `dino` for `owner` and, when they are in a tribe, for the tribe.
+    pub fn learn(&self, owner: u64, team: i32, dino: &DinoSnapshot, now: u64) -> Result<(), Refusal> {
+        self.discover(owner, dino, now)?;
+        if u32::try_from(team).is_ok_and(|t| t >= ark_server_abi::offsets::WILD_TEAM_MAX as u32) {
+            let id = dino.dino_key();
+            let known = self.known(owner, id).ok_or(Refusal::Disk("just written and not there".into()))?;
+            let body = serde_json::to_vec(&known).map_err(|e| Refusal::Disk(e.to_string()))?;
+            self.disk.write(&tribe_path(team, id), &body).map_err(Refusal::Disk)?;
+        }
+        Ok(())
     }
 
     /// Remembers `dino` as discovered by `owner`, or refreshes what is remembered of it.

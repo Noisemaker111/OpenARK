@@ -211,12 +211,13 @@ pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Op
         .map(|cast| {
             let ev = &cast.show;
             let into = book.filter(|_| ev.is_local_player).unwrap_or([ev.caster_pos[0], ev.caster_pos[1], ev.caster_pos[2] + 60.0]);
-            let reading = matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete);
+            let reading = matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan);
             // The dino as it stands now; out of this client's sight, where the server last had it.
             let (middle, body_radius, height_uu) = cast.body.unwrap_or((ev.target_pos, ev.dino_radius_uu, ev.dino_radius_uu));
             let stage = match ev.action {
                 CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms), height_uu },
                 CastAction::DiscoverComplete => MoteStage::Learned { height_uu },
+                CastAction::Scan => MoteStage::Scan { progress: cast.progress(now_ms), height_uu },
                 CastAction::Deploy => MoteStage::Arrive,
                 _ => MoteStage::Store { into },
             };
@@ -254,7 +255,7 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
         collect_cues(cast, now_ms, &fx.sounds, &mut cues);
         let ev = &cast.show;
         // Reading a dino is shown round its body, never on the ground.
-        if matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete) {
+        if matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan) {
             continue;
         }
         // A cast burns in fast and dies down slowly.

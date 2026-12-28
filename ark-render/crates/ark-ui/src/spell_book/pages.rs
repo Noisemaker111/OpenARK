@@ -6,7 +6,7 @@
 //! the real page, so it leans and turns with the book.
 
 use super::glyph_draw::draw_glyph_2d;
-use super::{BookModel, SpellEntry};
+use super::{BookModel, Line, SpellEntry};
 use crate::color::{Color, palette};
 use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
 use crate::geom::{FontKind, quad_tris};
@@ -31,6 +31,10 @@ mod atlas {
     pub const PAGE_LEFT: [f32; 4] = [729.0, 5.0, 1015.0, 405.0];
     pub const PAGE_RIGHT: [f32; 4] = [727.0, 412.0, 972.0, 792.0];
 }
+
+/// The least height a row reads at on its own, and the height of one of two to a row.
+const ROW: f32 = 44.0;
+const CELL: f32 = 58.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -127,7 +131,7 @@ impl Page<'_> {
     }
 
     /// ARK's targeting-info bar: black border, tinted back, solid fill, name left, value right.
-    fn bar(&mut self, r: [f32; 4], label: &str, cur: f32, max: f32, fill: Color) {
+    fn bar(&mut self, r: [f32; 4], label: &str, value: &str, (cur, max): (f32, f32), fill: Color) {
         let [x, y, w, h] = r;
         self.fill(r, Color::rgba(0.0, 0.0, 0.0, 0.92));
         let inner = [x + 3.0, y + 3.0, w - 6.0, h - 6.0];
@@ -138,18 +142,66 @@ impl Page<'_> {
         }
         let size = h * 0.56;
         self.text(x + 14.0, y + h * 0.5, label, TextStyle::UiSemiBold, size, Color::hex(0xFFFFFF, 1.0), TextAlign::Left);
-        let value = if max > 0.0 { format!("{} / {}", whole(cur), whole(max)) } else { "?".into() };
-        self.text(x + w - 14.0, y + h * 0.5, &value, TextStyle::StatValue, size, Color::hex(0xFFFFFF, 1.0), TextAlign::Right);
+        self.text(x + w - 14.0, y + h * 0.5, value, TextStyle::StatValue, size, Color::hex(0xFFFFFF, 1.0), TextAlign::Right);
     }
 
-    /// One row of ARK's stored-dino card: cyan icon on a dark tile, name, value.
-    fn stat(&mut self, y: f32, icon: ArkUiTex, label: &str, value: &str) {
-        self.fill([48.0, y, 44.0, 44.0], Color::rgba(0.02, 0.07, 0.1, 0.92));
-        self.icon([53.0, y + 5.0, 34.0, 34.0], STAT_CYAN, icon);
+    /// One row of ARK's stored-dino card: cyan icon on a dark tile, name, value. `h` is its height.
+    fn stat(&mut self, y: f32, h: f32, label: &str, value: &str) {
+        let icon = match label {
+            "Weight" => Some(ArkUiTex::StatWeight),
+            "Oxygen" => Some(ArkUiTex::StatOxygen),
+            "Melee" => Some(ArkUiTex::StatMelee),
+            "Speed" => Some(ArkUiTex::StatSpeed),
+            "Imprint" => Some(ArkUiTex::HubTame),
+            _ => None,
+        };
+        let size = (h * 0.55).min(27.0);
+        let mid = y + h * 0.45;
+        if let Some(icon) = icon {
+            let side = h * 0.8;
+            self.fill([48.0, mid - side * 0.5, side, side], Color::rgba(0.02, 0.07, 0.1, 0.92));
+            self.icon([48.0 + side * 0.11, mid - side * 0.39, side * 0.78, side * 0.78], STAT_CYAN, icon);
+        }
         let (ink, soft) = (self.ink(), self.soft());
-        self.text(108.0, y + 22.0, label, TextStyle::UiSemiBold, 27.0, soft, TextAlign::Left);
-        self.text(PAGE_W - 48.0, y + 22.0, value, TextStyle::StatValue, 27.0, ink, TextAlign::Right);
-        self.fill([48.0, y + 49.0, PAGE_W - 96.0, 2.0], Color::rgba(ink.r, ink.g, ink.b, 0.22));
+        self.text(108.0, mid, label, TextStyle::UiSemiBold, size, soft, TextAlign::Left);
+        self.text(PAGE_W - 48.0, mid, value, TextStyle::StatValue, size, ink, TextAlign::Right);
+        self.fill([48.0, y + h - 3.0, PAGE_W - 96.0, 2.0], Color::rgba(ink.r, ink.g, ink.b, 0.22));
+    }
+
+    /// Gauges as ARK's bars from `y` down, then the rest as rows in the height down to `end`; a
+    /// book that says more than fits a row each gives them two to a row. Where they end.
+    fn lines(&mut self, mut y: f32, end: f32, lines: &[Line]) -> f32 {
+        for line in lines.iter().filter(|l| l.gauge.is_some()) {
+            let colour = match line.label.as_str() {
+                "Health" => HEALTH_RED,
+                "Stamina" => STAMINA_TEAL,
+                "Food" => FOOD_ORANGE,
+                _ => TORPOR_PURPLE,
+            };
+            self.bar([48.0, y, PAGE_W - 96.0, 42.0], &line.label, &line.value, line.gauge.unwrap_or_default(), colour);
+            y += 50.0;
+        }
+        y += 8.0;
+        let rows: Vec<_> = lines.iter().filter(|l| l.gauge.is_none()).collect();
+        let room = end - y;
+        if room / rows.len().max(1) as f32 >= ROW {
+            let step = (room / rows.len().max(1) as f32).min(62.0);
+            for line in rows {
+                self.stat(y, step, &line.label, &line.value);
+                y += step;
+            }
+            return y;
+        }
+        let down = rows.len().div_ceil(2);
+        let step = (room / down as f32).min(CELL);
+        for (i, line) in rows.iter().enumerate() {
+            let (x, top) = (48.0 + (i / down) as f32 * 260.0, y + (i % down) as f32 * step);
+            let (ink, soft) = (self.ink(), self.soft());
+            self.text(x, top + step * 0.27, &line.label, TextStyle::UiSemiBold, step * 0.36, soft, TextAlign::Left);
+            self.text(x, top + step * 0.68, &line.value, TextStyle::StatValue, step * 0.46, ink, TextAlign::Left);
+            self.fill([x, top + step - 3.0, 244.0, 2.0], Color::rgba(ink.r, ink.g, ink.b, 0.22));
+        }
+        y + down as f32 * step
     }
 
     fn keycap(&mut self, x: f32, y: f32, key: &str) -> f32 {
@@ -223,26 +275,7 @@ impl Page<'_> {
             self.text(300.0, 748.0, &slots, TextStyle::StatValue, 24.0, soft, TextAlign::Center);
             return;
         };
-        let s = &e.stats;
-        let bars = [
-            ("Health", e.health_cur, e.health_max, HEALTH_RED),
-            ("Stamina", s.stamina_cur, e.stamina_max, STAMINA_TEAL),
-            ("Food", s.food_cur, s.food_max, FOOD_ORANGE),
-            ("Torpor", s.torpor_cur, s.torpor_max, TORPOR_PURPLE),
-        ];
-        for (i, (label, cur, max, colour)) in bars.into_iter().enumerate() {
-            self.bar([48.0, 36.0 + i as f32 * 58.0, PAGE_W - 96.0, 46.0], label, cur, max, colour);
-        }
-        let rows = [
-            (ArkUiTex::StatWeight, "Weight", or_unknown(e.weight_max, whole)),
-            (ArkUiTex::StatOxygen, "Oxygen", or_unknown(s.oxygen_max, whole)),
-            (ArkUiTex::StatMelee, "Melee", or_unknown(e.melee_pct, |v| format!("{v:.1} %"))),
-            (ArkUiTex::StatSpeed, "Speed", or_unknown(s.speed_pct, |v| format!("{v:.1} %"))),
-            (ArkUiTex::HubTame, "Imprint", format!("{} %", e.imprint_pct)),
-        ];
-        for (i, (icon, label, value)) in rows.into_iter().enumerate() {
-            self.stat(290.0 + i as f32 * 62.0, icon, label, &value);
-        }
+        self.lines(36.0, 630.0, &e.lines);
         if e.in_book {
             self.hint(300.0, 648.0, "RMB", "Set it down");
         } else if carried >= m.max_capacity {
@@ -252,16 +285,6 @@ impl Page<'_> {
         }
         self.text(300.0, 748.0, &slots, TextStyle::StatValue, 24.0, soft, TextAlign::Center);
     }
-}
-
-/// `38420.0` -> `38420`, the way ARK prints a stat.
-fn whole(v: f32) -> String {
-    format!("{:.0}", v.max(0.0))
-}
-
-/// A value the server did not send reads `?`, never a guess.
-fn or_unknown(v: f32, text: impl FnOnce(f32) -> String) -> String {
-    if v > 0.0 { text(v) } else { "?".into() }
 }
 
 /// Maps page coordinates onto `quad` with the perspective of a flat sheet seen at an angle.
@@ -352,6 +375,54 @@ pub fn draw_pages(list: &mut DrawList, m: &BookModel, [left, right]: [Quad; 2]) 
     }
 }
 
+/// Where the card goes beside a dino whose brackets are `[centre x, centre y, half width, half height]`:
+/// to its right, or above or below it when the screen has no room there.
+pub fn card_place([cx, cy, hw, hh]: [f32; 4], w: f32, h: f32, clip_x: f32, clip_y: f32) -> (f32, f32) {
+    let margin = 12.0;
+    let right = cx + hw + 10.0;
+    if right + w + margin <= clip_x {
+        return (right, (cy - h * 0.5).clamp(margin, (clip_y - h - margin).max(margin)));
+    }
+    let x = (cx - w * 0.5).clamp(margin, (clip_x - w - margin).max(margin));
+    let above = cy - hh - h - 24.0;
+    let y = if above >= margin { above } else { (cy + hh + 10.0).min((clip_y - h - margin).max(margin)) };
+    (x, y)
+}
+
+/// The panel beside a pinged dino the viewer has learned: the same bars and rows as the right page,
+/// saying whatever the server sent for the viewer's own book.
+pub fn draw_card(list: &mut DrawList, title: &str, sub: &str, lines: &[Line], bracket: [f32; 4], fade: f32) {
+    let gauges = lines.iter().filter(|l| l.gauge.is_some()).count();
+    let rows = lines.len() - gauges;
+    let room = if rows <= 9 { rows as f32 * ROW } else { rows.div_ceil(2) as f32 * CELL };
+    let end = 128.0 + gauges as f32 * 50.0 + room;
+    let height = end + 24.0;
+    let mut flat = DrawList::new(list.clip_x, list.clip_y);
+    let mut page = Page { list: &mut flat, paper: false };
+    page.fill([0.0, 0.0, PAGE_W, height], Color::hex(0x08151F, 0.9));
+    page.slice([0.0, 0.0, PAGE_W, height], 6.0, Color::rgba(1.0, 1.0, 1.0, 0.85), ArkUiTex::BaseBorderNormal);
+    let (ink, soft) = (page.ink(), page.soft());
+    page.text(PAGE_W * 0.5, 46.0, &title.to_uppercase(), TextStyle::HeaderGoBold, 42.0, ink, TextAlign::Center);
+    page.text(PAGE_W * 0.5, 92.0, sub, TextStyle::UiSemiBold, 26.0, soft, TextAlign::Center);
+    page.lines(120.0, end, lines);
+    let k = (300.0 * (list.clip_y / 1080.0).max(0.7)) / PAGE_W;
+    let k = k.min((list.clip_y - 24.0) / height);
+    let (x, y) = card_place(bracket, PAGE_W * k, height * k, list.clip_x, list.clip_y);
+    transform(&mut flat, |px, py| (x + px * k, y + py * k));
+    for cmd in &mut flat.cmds {
+        match cmd {
+            DrawCmd::Text { color, .. } => color.a *= fade,
+            DrawCmd::Triangle { tris, .. } => {
+                for v in tris.iter_mut().flatten() {
+                    v.color.a *= fade;
+                }
+            }
+            _ => {}
+        }
+    }
+    list.cmds.extend(flat.cmds);
+}
+
 /// Draws plain text centred with no background box (`"Clear a slot in your dino book"`).
 pub fn draw_hud_notice(list: &mut DrawList, text: &str, y_frac: f32, color: Color) {
     if text.trim().is_empty() {
@@ -394,7 +465,7 @@ mod tests {
             let said = words(&list);
             let at = |needle: &str| said.iter().find(|(t, _)| t.contains(needle)).unwrap_or_else(|| panic!("{needle}: {said:?}")).1;
             assert!(at(&m.entries[0].display_title().to_uppercase()) < 960.0);
-            for need in ["Health", "Stamina", "Food", "Torpor", "Weight", "Imprint", "carried"] {
+            for need in ["Health", "Stamina", "Food", "Torpor", "Weight", "carried"] {
                 assert!(at(need) > 960.0, "{need}");
             }
         }
@@ -426,14 +497,27 @@ mod tests {
     }
 
     #[test]
-    fn a_value_the_server_did_not_send_reads_as_unknown_not_zero() {
+    fn the_right_page_says_what_the_server_sent_and_nothing_else() {
         let mut m = sample_book();
-        m.entries[0].stats = Default::default();
+        m.entries[0].lines = vec![Line { label: "Eats".into(), value: "Prime Meat".into(), gauge: None }];
         let mut list = DrawList::new(1920.0, 1080.0);
         draw_pages(&mut list, &m, QUADS);
+        let said: Vec<String> = words(&list).into_iter().map(|w| w.0).collect();
+        assert!(said.contains(&"Prime Meat".to_string()), "{said:?}");
+        assert!(!said.iter().any(|w| w == "Health" || w == "Weight"), "{said:?}");
+    }
+
+    #[test]
+    fn the_card_beside_a_dino_stays_on_screen_and_says_every_line() {
+        let lines = sample_book().entries[0].lines.clone();
+        let mut list = DrawList::new(1920.0, 1080.0);
+        draw_card(&mut list, "Cinderjaw", "Tyrannosaurus - Male - Level 284", &lines, [1860.0, 500.0, 40.0, 60.0], 0.5);
         let said = words(&list);
-        assert!(said.iter().any(|w| w.0 == "?"), "{said:?}");
-        assert!(!said.iter().any(|w| w.0.contains("0 / 0")), "{said:?}");
+        for line in &lines {
+            assert!(said.iter().any(|w| w.0 == line.label), "{}: {said:?}", line.label);
+        }
+        assert!(said.iter().all(|w| w.1 >= 0.0 && w.1 <= 1920.0), "{said:?}");
+        assert!(list.cmds.iter().all(|c| !matches!(c, DrawCmd::Text { color, .. } if color.a > 0.5)));
     }
 
     #[test]

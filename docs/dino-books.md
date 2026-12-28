@@ -55,7 +55,8 @@ What that means:
 7. **All ARK.** Its own fonts, frames, icons and sounds, from its files. Numbers for taming, food, torpor and stats
    come from ARK's functions and data for that exact creature at this server's rates, never from a written list.
 
-Built: parts 1 and 2. Parts 3 to 6 are not built yet, and the numbers of part 7 come with them.
+Built: parts 1 to 6. The numbers of part 7 are still to come: until then the books show stats, and nothing of
+taming, knockouts, breeding or the highest stats.
 
 ## Rules
 
@@ -203,6 +204,17 @@ bands turning opposite ways, faster and brighter with progress, the bands themse
 the way. It follows the dino, whose body hides the far side. A pause dims it and says "Discovery paused". At the
 end the marks draw in to the skin, flash and are thrown off (`learned`). Nothing is put on the ground and there
 is no progress figure. `openark mod ui dinobook-learning` renders four moments of it.
+
+## Pinging and the three books
+
+A ping of a dino marks it for the tribe: brackets, who pinged and how far, nothing about the creature. With a book
+in hand it also reads the dino (`motes.rs` `scan`: one band of script running up the body, 1.6 s, 0.6 s with the
+Tek book) and writes it on its own page. A dino learned by anyone in the tribe (a survivor with no tribe keeps
+their own) shows a panel beside it when pinged by someone carrying a book. The Tek book's ping reaches twice as far.
+
+Which book shows what is one table, `helpers/ark-contracts/src/dino_books.tsv`. The server writes each viewer's
+lines for their own book, so nothing a book does not show is sent to its player. `openark mod ui dinobook-card`
+renders the panel as each book fills it.
 
 ## Motes, landing and weight
 

@@ -238,6 +238,22 @@ fn creatures() -> Vec<DinoSnapshot> {
 }
 
 #[test]
+fn what_one_of_a_tribe_learns_all_of_it_knows_and_a_loner_keeps_to_themselves() {
+    let disk = MemDisk::default();
+    let vault = Vault { disk: &disk, map: "TheIsland", boot: "1" };
+    let dino = creatures().remove(0);
+    let id = dino.dino_key();
+    vault.learn(1, 1_000_000, &dino, 5).unwrap();
+    assert!(vault.learned(2, 1_000_000, id).is_some(), "a tribe mate");
+    assert!(vault.learned(3, 2_000_000, id).is_none(), "another tribe");
+    assert_eq!(vault.learned_all(2, 1_000_000).len(), 1);
+    assert_eq!(vault.learned_all(1, 1_000_000).len(), 1, "their own is listed once");
+    // Team 0 is no tribe at all.
+    vault.learn(4, 0, &dino, 5).unwrap();
+    assert!(vault.learned(5, 0, id).is_none());
+}
+
+#[test]
 fn every_creature_comes_back_byte_for_byte() {
     let disk = MemDisk::default();
     let mut map = Map::new("island");
