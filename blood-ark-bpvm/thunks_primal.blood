@@ -84,11 +84,9 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "isplayerallowedtocheat" | "allowtaming" | "allowdamage"
         // PrimalGameData / PrimalGlobals / DayCycleManager / MissionType / BiomeZoneVolume
         | "bpgetgamedata" | "getlevelexperienceramp" | "getdaycyclemanager" | "isdaytime"
-        | "ispointunderwater" | "getallplayersonmission"
-        | "getallmissionserversidepointswithkey" | "getcurrentmissionphasename"
-        | "getcurrentmissionphaseindex" | "getmissionbuff" | "getmissiondataforcharacter"
-        | "getremainingtime" | "updateworldindicators" | "updaterequirements"
-        | "getallmissiontriggerswithkey" | "spawnmissiondino" | "addcompanionreaction"
+        | "ispointunderwater"
+        | "getremainingtime"
+        | "addcompanionreaction"
         | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
         // AIModule & PrimalDinoAIController
         | "finishexecute" | "finishconditioncheck" | "getblackboard"
@@ -252,7 +250,8 @@ pub fn call_primal_thunk(
             for i in 0..ids.len() { out.push(.Object(.Some(ids[i]))) }
             .Some(.Array(move out))
         }
-        "getstructurecolor" | "getdinocolor" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        "getstructurecolor" => .Some(if target is .Some(who) { host.structure_colour(who, arg_at(args, 0).as_i32()) } else { make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32) })
+        "getdinocolor" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
         "getstringoption" => {
             let (sec, opt) = if args.len() >= 2 {
                 (arg_at(args, 0).as_str_value(), arg_at(args, 1).as_str_value())
@@ -1295,13 +1294,9 @@ pub fn call_primal_thunk(
             .Some(.Bool(read[0] > read[1] && read[0] < read[2]))
         }
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
-        "getallplayersonmission" | "getallmissionserversidepointswithkey" | "getallmissiontriggerswithkey" => .Some(.Array([]))
-        "getcurrentmissionphasename" => .Some(.Name("None"))
-        "getcurrentmissionphaseindex" => .Some(.Int(-1i32))
-        "getmissionbuff" | "spawnmissiondino" | "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
+        "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
-        "getmissiondataforcharacter" | "updateworldindicators" | "updaterequirements"
-        | "addcompanionreaction" | "getabilityinfo" => .None
+        "addcompanionreaction" | "getabilityinfo" => .None
         "getbiomezonevolume" => {
             let loc = arg_at(args, 1).as_vector()
             let origin = if loc.len_sq() > 0.0f32 { loc } else { arg_at(args, 0).as_vector() }

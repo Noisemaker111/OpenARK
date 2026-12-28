@@ -60,7 +60,7 @@ priv fn ArkNativeHost.toggle_charge(mut host: ArkNativeHost, who: ObjectId) {
 }
 
 /// The jump of a body that was told to: up at the speed its movement part gives, when it may.
-/// @derived ShooterGameServer.pdb ACharacter::CheckJumpInput bPressedJump, CanJumpInternal, UCharacterMovementComponent::DoJump JumpZVelocity, ENGINE_OnJumped
+/// @derived ShooterGameServer.pdb ACharacter::CheckJumpInput bPressedJump, CanJumpInternal, UCharacterMovementComponent::DoJump JumpZVelocity, ENGINE_OnJumped; UShooterCharacterMovement::GetJumpZVelocity (0x00bb85b0)
 /// @runs ACharacter::OnJumped
 fn ArkNativeHost.leap(mut host: ArkNativeHost, who: ObjectId) {
     if host.lists_nobody || !host.held_flag(who, "bPressedJump") { return }
@@ -68,7 +68,7 @@ fn ArkNativeHost.leap(mut host: ArkNativeHost, who: ObjectId) {
     if !(host.try_native(who, "CanJumpInternal", []) ?? .Bool(false)).as_bool() { return }
     let .Some(part) = host.mover_of(who) else { return }
     let mv = host.take_or_init_movement(who)
-    mv.velocity = Vec3.new(mv.velocity.x, mv.velocity.y, host.held_num(part, "JumpZVelocity"))
+    mv.velocity = Vec3.new(mv.velocity.x, mv.velocity.y, host.held_num(part, "JumpZVelocity") * host.jump_share(who))
     mv.movement_mode = MOVE_FALLING
     host.movement.insert(who.id, mv)
     let _ = host.raise(who, "OnJumped", [])

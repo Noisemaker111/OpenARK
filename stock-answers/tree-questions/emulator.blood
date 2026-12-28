@@ -120,7 +120,14 @@ fn Emulator.world(mut e: Emulator) -> u64 needs { Runtime } fails { Unanswered }
     let io = e.module("io")?
     let log = e.method(io, c"StringIO", [])?
     let asker = e.method(module, c"Asker", [log])?
-    e.attr(asker, c"w")?
+    let world = e.attr(asker, c"w")?
+    // These are native calls outside a script. The script questioner enables text
+    // tracing only during a script run and saves its old state when making a CDO.
+    let ark = e.attr(world, c"ark")?
+    let builtins = e.module("builtins")?
+    let off = e.attr(builtins, c"False")?
+    if Runtime.set_attribute(e.assign, ark, c"texts", off) != 0i32 { fail Unanswered { why: "cannot initialize text tracing" } }
+    world
 }
 
 fn Emulator.read_string(mut e: Emulator, obj: u64) -> str needs { Runtime, std.Unsafe } fails { Unanswered } {

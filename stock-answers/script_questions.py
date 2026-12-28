@@ -11,6 +11,7 @@ import os
 import re
 import struct
 import sys
+import time
 from pathlib import Path
 
 from unicorn import UcError
@@ -29,6 +30,8 @@ LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
 SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
+# And how long: one that copies long lists at each of its steps would be asked for half an hour.
+SECONDS = 60
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
              "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "TextProperty": "FText", "ObjectProperty": "UObject *",
              "ClassProperty": "TSubclassOf<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
@@ -571,6 +574,8 @@ class Asker:
                 self.ask_script(name)
             except FAULTS as e:
                 self.say("blocked", reason(e))
+            finally:
+                a.until = 0
         self.forget_defaults()
         a.assets = self.assets_before
         self.t.names = before
@@ -840,8 +845,13 @@ class Asker:
         asked, stops, how = set(), {}, {}
         self.runs = self.tried = 0
 
+        a.until = time.monotonic() + SECONDS
+
         def one(start, entry, case, given=()):
             """Asks once more; whether it reached anything new."""
+            if time.monotonic() >= a.until:
+                stops[f"not asked with every input: each takes long, and {SECONDS} seconds were up"] = 1
+                return False
             self.tried += 1
             seed = self.tried
             try:
@@ -865,7 +875,7 @@ class Asker:
         # What no input reaches, other answers do: from the run that came to a branch, once with an object wherever a call
         # or a cast found none, and then with the branch going the other way.
         done, objects = set(), {}
-        while need - asked and self.tried < TRIES:
+        while need - asked and self.tried < TRIES and time.monotonic() < a.until:
             shut = next((x for x in self.shut(need, asked) if x[:2] not in done), None)
             if not shut:
                 break
@@ -882,7 +892,7 @@ class Asker:
                 continue
             if thing := self.asked_of(shut[0], shut[1]):
                 one(start, entry, case, tuple(sorted(more | {turn, ("h", *turn[1:3], thing)})))
-        runs, tried = self.runs, self.tried
+        runs, tried, a.until = self.runs, self.tried, 0
         self.say("asked", len(asked), len(need), runs, tried)
         if need - asked:
             self.say("closed", *self.closed(need, asked))
@@ -1233,7 +1243,10 @@ def main():
     with gzip.open(half, "wt", 5) as f:
         asker = Asker(f)
         for (package, native), scripts in classes:
+            began = time.monotonic()
             asker.ask_class(package, native, scripts)
+            if (took := time.monotonic() - began) > 30:
+                print(f"{took:.0f} s: {package}", file=sys.stderr, flush=True)
     half.replace(out)
 
 

@@ -137,11 +137,25 @@ By-value types, pointer types and the return convention must still agree. A leaf
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
+A shared body that only loads an immediate into the return register and returns has no live inputs.
+Its trace names the folded group with empty parentheses. That says nothing about the formal argument
+counts of its aliases. A callback parameter retains its return and argument types from CodeView.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
+The asker resolves nested bracket spacing to a unique layout and checks the entire storage of an
+empty inline array. When a field selects an element of a fixed array by a shift and addition,
+the scale must agree with the PDB element stride before the array count limits the generated indices.
 If constructing an extra pointer argument fails, the asker keeps a completed call with a null argument.
 When the function requires the object, the construction error still explains why it cannot be asked.
+Only pointers actually passed to the current call affect object numbering. Two slots pointing to the
+same class default share one identity and one set of fields. A pointer to an object already provided by
+the level uses that object when the declared type matches. Its real time and game time agree in this
+unpaused world.
+An object pointer passed through without reading its contents is written as `@arg0;` for the first
+argument, and similarly for later arguments. When the function touches its fields the argument is
+written as `(@UClassName Field=value,...)`. The leading @ distinguishes the referenced object from
+a struct by value. Forwarding this object uses the same argument identity.
 
 Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
 small values and structures. As with references, those inputs carry the initial value and any changed value
@@ -268,7 +282,9 @@ The import jump and a direct call to its target use the same table. Every query 
 game thread sees its recorded ID. This applies only to a single ID matching the live thread global.
 For _isnan and _finite the table records the existing emulator's classification once per double bit pattern.
 A supplied recording still takes precedence. The clock and random streams remain finite. For the deterministic memory operations
-memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
+memcpy, memmove, memset and strncpy the table records the existing emulator runtime's output on first use in a batch.
+For strncpy the source must terminate inside the checked range and the bytes read must not overlap
+the destination. Padding after the terminator is irrelevant to the replay key.
 It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
 identities and lengths. Source and destination contents stay private, and a heap access must stay within
 allocated storage. Device and operating system calls still require their own observations.

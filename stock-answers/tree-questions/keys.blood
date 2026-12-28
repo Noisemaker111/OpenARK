@@ -1,0 +1,135 @@
+/// Ask the key types themselves, using the comparison operands of EvaluateOnBlackboard.
+namespace tree_questions
+
+priv fn word(bits: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0u32..8u32 {
+        let d = ((bits >> (28u32 - 4u32 * i)) & 15u32).to_u64()
+        out.push(digits[d..d + 1u64])
+    }
+    out
+}
+
+priv fn Emulator.uint(mut e: Emulator, value: u64) -> u64 needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let s = e.method(value, c"__str__", [])?
+    let text = e.read_string(s)?
+    std.num.parse_u64(text) catch { _ => fail Unanswered { why: "expected unsigned result, got $text" } }
+}
+
+const EVALUATE: str = "UBTDecorator_Blackboard::EvaluateOnBlackboard"
+
+priv fn key_batch(mut e: Emulator, world: u64, ark: u64, key: str, mut tests: str) -> str needs { Runtime, std.Unsafe, std.sys.Stdio } fails { Unanswered } {
+    let kind = "UBlackboardKeyType_$key"
+    let numeric = key == "Int" || key == "Enum" || key == "Float"
+    let name = if numeric { "${kind}::TestArithmeticOperation" } else { "${kind}::TestBasicOperation" }
+    let target = e.text(name)?
+    let coverage = e.method(ark, c"watch", [target])?
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    let covered = e.method(coverage, c"__getitem__", [zero])?
+    let blocks = e.method(coverage, c"__getitem__", [one])?
+    let class = e.text(kind)?
+    let obj = e.make(world, kind)?
+    let selection = new_selection(mut e, world, ark, obj, class)?
+    let key_size = e.text("ValueSize")?
+    let bytes = e.method(ark, c"get", [obj, class, key_size])?
+    let evaluate = e.text(EVALUATE)?
+    let layouts = e.attr(ark, c"layouts")?
+    let vector = e.text("FVector")?
+    let size = e.method(layouts, c"size", [vector])?
+    let buffer = e.method(ark, c"alloc", [size])?
+    let packer = e.module("struct")?
+    let format = e.text("<III")?
+    let invalid = 0u32
+    if key == "Vector" {
+        let init = e.text("${kind}::Initialize")?
+        let _ = e.method(ark, c"call", [init, obj, buffer])?
+        let x = e.method(ark, c"u32", [buffer])?
+        invalid = e.uint(x)?.to_u32()
+    }
+    let rows = ""
+    let marked = e.held.len()
+    let values: Vec<i32> = match key {
+        "Bool" | "Object" => [0i32, 1i32]
+        "Enum" => [0i32, 1i32, 255i32]
+        "Vector" => [0i32, 1i32, 2i32, 3i32]
+        _ => [-1i32, 0i32, 1i32]
+    }
+    let others: Vec<i32> = if numeric { [-1i32,0i32,1i32,255i32] } else { [0i32] }
+    let count = 0u64
+    for j in 0..values.len() {
+        let v = values[j]
+        let x = if key == "Float" { std.f32.to_bits(v.to_f32() * 0.5f32) } else if key == "Vector" { if v > 0i32 { invalid } else { 0u32 } } else { v.to_u32() }
+        let y = if key == "Vector" && v > 1i32 { invalid } else { 0u32 }
+        let z = if key == "Vector" && v > 2i32 { invalid } else { 0u32 }
+        for op in 0u64..(if numeric { 7u64 } else { 2u64 }) {
+            for k in 0..others.len() {
+                let a = e.number(x.to_u64())?
+                let b = e.number(y.to_u64())?
+                let c = e.number(z.to_u64())?
+                let data = if key == "Object" && v == 1i32 {
+                    let engine = e.module("engine_calls")?
+                    e.method(engine, c"weak", [ark, selection.board])?
+                } else { e.method(packer, c"pack", [format, a, b, c])? }
+                let _ = e.method(ark, c"write", [buffer, data])?
+                let operation = e.number(op)?
+                let threshold = others[k]
+                let int = e.number(threshold.to_u32().to_u64())?
+                let bits = std.f32.to_bits(threshold.to_f32() * 0.5f32)
+                let float = e.number(bits.to_u64())?
+                // Fifth and sixth arguments are stack slots on Win64. Keep the exact low 32 bits.
+                let answer = if numeric { e.method(ark, c"call", [target, obj, buffer, operation, int, float])? }
+                    else { e.method(ark, c"call", [target, obj, buffer, operation])? }
+                let result = e.uint(answer)? & 255u64
+                let content = e.method(ark, c"read", [buffer, bytes])?
+                let _ = e.method(ark, c"write", [selection.memory, content])?
+                e.set(ark, selection.node, "UBTDecorator_Blackboard", "OperationType", operation)?
+                e.set(ark, selection.node, "UBTDecorator_Blackboard", "IntValue", int)?
+                let float_format = e.text("<I")?
+                let float_data = e.method(packer, c"pack", [float_format, float])?
+                e.set(ark, selection.node, "UBTDecorator_Blackboard", "FloatValue", float_data)?
+                let check = e.method(ark, c"call", [evaluate, selection.node, selection.board])?
+                let allowed = e.uint(check)? & 255u64
+                if result > 1u64 || allowed > 1u64 { fail Unanswered { why: "invalid bool from $name" } }
+                let input = "$key.$count\t$op ${word(x)} ${word(y)} ${word(z)} $threshold ${word(bits)}"
+                tests.push("$EVALUATE\t$input\t${word(std.f32.to_bits(allowed.to_f32()))}\n")
+                rows.push("$name\t$input\t${word(std.f32.to_bits(result.to_f32()))}\n")
+                count += 1u64
+                e.drop_since(marked)
+            }
+        }
+    }
+    let hit = Runtime.acquire(e.size, covered)
+    let total = Runtime.acquire(e.size, blocks)
+    if hit == 0u64 || hit > total || total == std.u64.MAX { fail Unanswered { why: "missing coverage for $name" } }
+    std.sys.Stdio.eprintln("$name $count calls, $hit of $total blocks")
+    "# $name\toperation x y z integer float\tallowed\n% $name\t$hit\t$total\n$rows"
+}
+
+fn ask_keys(mut e: Emulator) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+    let world = e.world()?
+    let ark = e.attr(world, c"ark")?
+    let keys: Vec<str> = ["Bool", "Int", "Enum", "Float", "Vector", "Object"]
+    let target = e.text(EVALUATE)?
+    let coverage = e.method(ark, c"watch", [target])?
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    let covered = e.method(coverage, c"__getitem__", [zero])?
+    let blocks = e.method(coverage, c"__getitem__", [one])?
+    let tests = ""
+    let mark = e.held.len()
+    let rows = std.bytes.Bytes.new()
+    for i in 0..keys.len() {
+        let section = key_batch(mut e, world, ark, keys[i], mut tests)?
+        rows.push_str(section)
+        e.drop_since(mark)
+    }
+    let hit = Runtime.acquire(e.size, covered)
+    let total = Runtime.acquire(e.size, blocks)
+    if hit == 0u64 || hit > total || total == std.u64.MAX { fail Unanswered { why: "missing coverage for $EVALUATE" } }
+    rows.push_str("# $EVALUATE\toperation x y z integer float\tallowed\n% $EVALUATE\t$hit\t$total\n$tests")
+    e.drop_since(0u64)
+    std.sys.Stdio.write_out(rows.view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+    0u8
+}
