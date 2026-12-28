@@ -132,9 +132,9 @@ test "a bone takes its place from the animation, from the body, or stretched to 
             object_name: "", length: 1.0f32, num_frames: 2u64,
             tracks: [AnimTrack { bone_name: "a", positions: [key], rotations: [], has_header: false, places: how, rest_long: 5.0f32 }],
         }
-        seen.push(anim_pose_at(bones.view_of(), anim, 0.5f32)[0].pos_x)
+        seen.push(anim_pose_at(bones, anim, 0.5f32)[0].pos_x)
         // What it lays over the body at rest is the way from there.
-        seen.push(anim_added_at(bones.view_of(), anim, AnimAdds {}, .None, 0.5f32)[0].pos_x)
+        seen.push(anim_added_at(bones, anim, AnimAdds {}, .None, 0.5f32)[0].pos_x)
     }
     assert(seen == [3.0f32, -7.0f32, 10.0f32, 0.0f32, 6.0f32, -4.0f32])
 }
