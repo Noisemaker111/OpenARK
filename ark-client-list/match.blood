@@ -3,6 +3,7 @@
 namespace ark_client_list
 
 pub struct OurClient {
+    pub runs: Set<str> = Set.new<str>()
     /// `Class::Function` a comment of shipped code cites, and where.
     pub cites: Map<str, str>
     /// Every other name in a comment or a text, and where: shaders are cited by theirs.
@@ -19,6 +20,10 @@ fn is_name(c: u8) -> bool { ark_server_list.is_word(c) || c == ':' || c == '<' |
 
 fn read_line(line: str, at: str, mut ours: OurClient) {
     let comment = line.starts_with("//")
+    if line.starts_with("/// @runs ") || line.starts_with("// @runs ") {
+        ark_server_list.note_runs(line, mut ours.runs)
+        return
+    }
     let i = 0u64
     while i < line.len() {
         if !is_name(line.byte(i)) { i += 1u64; continue }

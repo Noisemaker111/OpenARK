@@ -10,6 +10,14 @@ const VERDICTS: str = "client-answers/verdicts.tsv"
 const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    if args.len() == 2u64 && args[0] == "script-bases" {
+        save_script_bases(ark_server_list.read_types(args[1])?.bases)?
+        return 0u8
+    }
+    if args.len() >= 2u64 && args[0] == "script-targets" {
+        ark_server_list.write_script_targets(args.slice(1u64, args.len()))?
+        return 0u8
+    }
     if args.len() == 1u64 && args[0] == "audit-scripts" {
         ark_server_list.say(check_scripts(ark_server_list.read_script_list(SERVER_LIST)?, ark_server_list.read_script_list(CLIENT_LIST)?, script_text(OMITTED)?)?)
         return 0u8
@@ -20,7 +28,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
     if args.len() == 1u64 && args[0u64] == "reasons" { renew_reasons()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | script-bases <types> | script-targets <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
@@ -167,7 +175,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
             if e.key.starts_with("/") { content.insert(e.family.clone(), (content.lookup(e.family) ?? 0u64) + 1u64) } else { marks.insert("${e.family}\t${e.key}", "there") }
         } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
     }
-    t.push(mark_scripts(missing && (only.is_empty() || only == "script"), mut lines, mut marks)?)
+    t.push(mark_scripts(ours.runs, missing && (only.is_empty() || only == "script"), mut lines, mut marks)?)
     if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
     let counted = content.keys_view()
     for i in 0..counted.len() { marks.insert("${counted[i]}\tof the content", "${content.lookup(counted[i]) ?? 0u64} there") }
