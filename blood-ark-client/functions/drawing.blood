@@ -3101,6 +3101,11 @@ pub fn UMaterial.get_opacity_mask_clip_value_internal(this: UMaterial) -> f32 {
     this.opacity_mask_clip_value
 }
 
+/// @derived ShooterGame.exe UMaterial::GetPhysicalMaterial
+pub fn UMaterial.get_physical_material(this: UMaterial, program_g_engine: UEngine) -> u64 {
+    (if (this.phys_material == 0u64) { program_g_engine.default_phys_material } else { this.phys_material })
+}
+
 /// @derived ShooterGame.exe UMaterial::GetRefractionSettings
 pub fn UMaterial.get_refraction_settings(this: UMaterial, mut arg0: f32) -> bool {
     arg0 = this.refraction_depth_bias
@@ -3161,13 +3166,6 @@ pub fn UMaterialBillboardComponent.calc_bounds(this: UMaterialBillboardComponent
     FBoxSphereBounds { origin_x: arg0.translation_x, origin_y: arg0.translation_y, origin_z: arg0.translation_z, box_extent_x: 32.0f32, box_extent_y: 32.0f32, box_extent_z: 32.0f32, sphere_radius: std.f32.sqrt(3072.0f32) }
 }
 
-/// @derived ShooterGame.exe UMaterialExpression::CompilePreview
-/// Holds where a `UMaterialExpression` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UMaterialExpression.compile_preview(this: UMaterialExpression, arg0: u64, arg1: i32, arg2: i32, mut heard: Heard) -> i32 {
-    heard.call(">UMaterialExpression::Compile(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${"${arg1}"},${"${arg2}"})")
-    (-1i32)
-}
-
 /// @derived ShooterGame.exe UMaterialExpressionTextureBase::GetSamplerTypeForTexture
 pub fn UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0: u64, arg0_at: UTexture) -> u32 {
     let v1 = arg0_at.compression_settings == 1u8
@@ -3181,15 +3179,6 @@ pub fn UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0: u64, ar
 /// @derived ShooterGame.exe UMaterialInstance::CanControlUsage
 pub fn UMaterialInstance.can_control_usage(this: UMaterialInstance) -> bool {
     this.b_override_used_with_flags
-}
-
-/// @derived ShooterGame.exe UMaterialInstance::CompilePropertyEx
-/// Holds where a `UMaterialInterface` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UMaterialInstance.compile_property_ex(this: UMaterialInstance, arg0: u64, arg1: u32, mut heard: Heard) -> i32 {
-    if this.parent != 0u64 {
-        heard.call(">UMaterialInterface::CompilePropertyEx(${heard.thing(this.parent)},${heard.thing(arg0)},${"${arg1}"})")
-    }
-    (-1i32)
 }
 
 /// @derived ShooterGame.exe UMaterialInstance::GetBlendModeOverride

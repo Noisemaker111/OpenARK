@@ -445,6 +445,16 @@ pub struct AShooterCharacter {
     pub last_expected_base_time: f64 = 0.0
 }
 
+/// @derived ShooterGame.pdb AShooterGameMode
+pub struct AShooterGameMode {
+    pub b_global_disable_login_lock_check: bool = false
+    pub b_temp_disable_login_lock_check: bool = false
+    pub tribes_data: Vec<FTribeData> = []
+    pub tribes_data_count: i32 = 0
+    pub player_datas_count: i32 = 0
+    pub max_personal_tamed_dinos: i32 = 0
+}
+
 /// @derived ShooterGame.pdb AShooterGameSession
 pub struct AShooterGameSession {
     pub current_session_params_best_session_idx: i32 = 0
@@ -551,6 +561,13 @@ pub struct AShooterWeapon_Activated {
     pub b_is_activated: bool = false
 }
 
+/// @derived ShooterGame.pdb AShooterWeapon_Climb
+pub struct AShooterWeapon_Climb {
+    pub my_pawn: u64 = 0
+    pub climbing_mode: u8 = 0
+    pub b_climbing_left_arm: bool = false
+}
+
 /// @derived ShooterGame.pdb AShooterWeapon_FlameThrower
 pub struct AShooterWeapon_FlameThrower {
     pub damage_test_sphere_radius: f32 = 0.0
@@ -607,6 +624,7 @@ pub struct ArkProgram {
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
     pub g_is_client: bool = false
     pub g_is_console_server: bool = false
+    pub g_engine: u64 = 0
     pub g_world_is_save_game: bool = false
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
@@ -838,6 +856,15 @@ pub struct FAttachedInstancedHarvestingElement {
     pub additional_component_attachments_count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FAttenuationSettings
+pub struct FAttenuationSettings {
+    pub attenuation_shape: u8 = 0
+    pub attenuation_shape_extents_x: f32 = 0.0
+    pub attenuation_shape_extents_y: f32 = 0.0
+    pub attenuation_shape_extents_z: f32 = 0.0
+    pub falloff_distance: f32 = 0.0
+}
+
 /// @derived ShooterGame.pdb FAudioComponentParam
 pub struct FAudioComponentParam {
     pub param_name: u64 = 0
@@ -846,6 +873,12 @@ pub struct FAudioComponentParam {
     pub int_param: i32 = 0
     pub wave_param_deprecated: u64 = 0
     pub sound_wave_param: u64 = 0
+}
+
+/// @derived ShooterGame.pdb FAudioDevice
+pub struct FAudioDevice {
+    pub listeners: Vec<FListener> = []
+    pub listeners_count: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FAvoidanceArea
@@ -2272,6 +2305,13 @@ pub struct FLinearColor {
     pub g: f32 = 0.0
     pub b: f32 = 0.0
     pub a: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb FListener
+pub struct FListener {
+    pub transform_translation_x: f32 = 0.0
+    pub transform_translation_y: f32 = 0.0
+    pub transform_translation_z: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb FLoadingTaskInfo
@@ -4045,6 +4085,7 @@ pub struct FTribeAlliance {
 
 /// @derived ShooterGame.pdb FTribeData
 pub struct FTribeData {
+    pub tribe_id: i32 = 0
     pub members_player_data_id: Vec<u32> = []
     pub members_player_data_id_data: u64 = 0
     pub members_player_data_id_count: i32 = 0
@@ -4055,6 +4096,7 @@ pub struct FTribeData {
     pub tribe_alliances_count: i32 = 0
     pub tribe_rank_groups: Vec<FTribeRankGroup> = []
     pub tribe_rank_groups_count: i32 = 0
+    pub num_tribe_dinos: i32 = 0
 }
 
 /// @derived ShooterGame.pdb FTribeRankGroup
@@ -4991,7 +5033,11 @@ pub struct UE4Function_Private_FFunctionStorage {
 }
 
 /// @derived ShooterGame.pdb UEngine
-pub struct UEngine {}
+pub struct UEngine {
+    pub small_font: u64 = 0
+    pub default_phys_material: u64 = 0
+    pub audio_device: u64 = 0
+}
 
 /// @derived ShooterGame.pdb UEnum
 pub struct UEnum {
@@ -5130,6 +5176,7 @@ pub struct ULocalPlayer {
 
 /// @derived ShooterGame.pdb UMaterial
 pub struct UMaterial {
+    pub phys_material: u64 = 0
     pub material_domain: u8 = 0
     pub blend_mode: u8 = 0
     pub decal_blend_mode: u8 = 0
@@ -5148,9 +5195,6 @@ pub struct UMaterial {
 
 /// @derived ShooterGame.pdb UMaterialBillboardComponent
 pub struct UMaterialBillboardComponent {}
-
-/// @derived ShooterGame.pdb UMaterialExpression
-pub struct UMaterialExpression {}
 
 /// @derived ShooterGame.pdb UMaterialExpressionTextureBase
 pub struct UMaterialExpressionTextureBase {}
@@ -5703,6 +5747,12 @@ pub struct UPrimalLocalProfile {
     pub global_explorer_note_unlocks_count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb UPrimalPlayerData
+pub struct UPrimalPlayerData {
+    pub my_data_player_data_id: u64 = 0
+    pub my_data_num_personal_dinos: i32 = 0
+}
+
 /// @derived ShooterGame.pdb UPrimalSubMenuUI
 pub struct UPrimalSubMenuUI {
     pub b_wants_primal_item_notifications: bool = false
@@ -6017,6 +6067,21 @@ pub struct USkinnedMeshComponent {
     pub b_recently_rendered: bool = false
 }
 
+/// @derived ShooterGame.pdb USoundAttenuation
+pub struct USoundAttenuation {
+    pub attenuation_b_attenuate: bool = false
+    pub attenuation_attenuation_shape: u8 = 0
+    pub attenuation_attenuation_shape_extents_x: f32 = 0.0
+    pub attenuation_attenuation_shape_extents_y: f32 = 0.0
+    pub attenuation_attenuation_shape_extents_z: f32 = 0.0
+    pub attenuation_falloff_distance: f32 = 0.0
+}
+
+/// @derived ShooterGame.pdb USoundBase
+pub struct USoundBase {
+    pub attenuation_settings: u64 = 0
+}
+
 /// @derived ShooterGame.pdb USplineMeshComponent
 pub struct USplineMeshComponent {
     pub body_setup: u64 = 0
@@ -6292,9 +6357,11 @@ pub struct UWorld {
     pub persistent_level: u64 = 0
     pub net_driver: u64 = 0
     pub game_state: u64 = 0
+    pub authority_game_mode: u64 = 0
     pub owning_game_instance: u64 = 0
     pub scene: u64 = 0
     pub physics_scene: u64 = 0
+    pub timer_manager: u64 = 0
     pub world_type: u8 = 0
     pub time_seconds: f64 = 0.0
     pub delta_time_seconds: f32 = 0.0

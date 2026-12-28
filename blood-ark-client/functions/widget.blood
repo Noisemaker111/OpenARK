@@ -757,6 +757,11 @@ pub fn SWidget.on_mouse_leave(mut this: SWidget, arg0: FPointerEvent) {
     this.b_is_hovered = false
 }
 
+/// @derived ShooterGame.exe UEngine::GetSmallFont
+pub fn UEngine.get_small_font(program_g_engine: UEngine) -> u64 {
+    program_g_engine.small_font
+}
+
 /// @derived ShooterGame.exe UUMGSequencePlayer::GetAnimation
 pub fn UUMGSequencePlayer.get_animation(this: UUMGSequencePlayer) -> u64 {
     this.animation

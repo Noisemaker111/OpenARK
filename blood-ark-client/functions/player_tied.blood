@@ -318,6 +318,33 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Activated.can_play_fire_effects(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon_Climb::AllowStatusRecovery" => {
+            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
+            let given = AShooterWeapon_Climb.allow_status_recovery(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::AllowUnequip_Implementation" => {
+            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
+            let given = AShooterWeapon_Climb.allow_unequip_implementation(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::IsClimbing" => {
+            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
+            let given = AShooterWeapon_Climb.is_climbing(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation" => {
+            let this = AShooterWeapon_Climb { my_pawn: f.thing(["this.MyPawn"]), b_climbing_left_arm: f.bool(["this.bClimbingLeftArm"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterWeapon_Climb.server_set_climbing_left_arm_implementation(mut this, arg0)
+            f.put(["this.bClimbingLeftArm"], if this.b_climbing_left_arm { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::ShouldOverrideOpenInventory" => {
+            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
+            let given = AShooterWeapon_Climb.should_override_open_inventory(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "AShooterWeapon_FlameThrower::IsPointInCone" => {
             let this = AShooterWeapon_FlameThrower { damage_test_sphere_radius: f.f32(["this.DamageTestSphereRadius"]), flame_hurt_max_distance: f.f32(["this.FlameHurtMaxDistance"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -356,6 +383,13 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon_Placer::UnHideLeftArm" => {
             let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
             AShooterWeapon_Placer.un_hide_left_arm(mut this)
@@ -383,13 +417,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = FRotationMatrix.make_2(arg0)
             f.give("(Matrix M=[${f.heard.f32(given.m_0)},${f.heard.f32(given.m_1)},${f.heard.f32(given.m_2)},${f.heard.f32(given.m_3)},${f.heard.f32(given.m_4)},${f.heard.f32(given.m_5)},${f.heard.f32(given.m_6)},${f.heard.f32(given.m_7)},${f.heard.f32(given.m_8)},${f.heard.f32(given.m_9)},${f.heard.f32(given.m_10)},${f.heard.f32(given.m_11)},${f.heard.f32(given.m_12)},${f.heard.f32(given.m_13)},${f.heard.f32(given.m_14)},${f.heard.f32(given.m_15)}])")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "FTickFunction::ForcedReset" => {
             let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]), tick_task_level: f.thing(["this.TickTaskLevel"]) }
             FTickFunction.forced_reset(mut this)
@@ -1061,6 +1088,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.can_use_with_item_destination(this, arg0, every_fu_object_item, every_u_object_base, arg0_at, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::ClearItemIcon" => {
             let this = UPrimalItem { item_icon_material: f.thing(["this.ItemIconMaterial"]), hud_icon_material: f.thing(["this.HUDIconMaterial"]) }
             UPrimalItem.clear_item_icon(mut this)
@@ -1101,13 +1135,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_item_quantity(this)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::GetKeybindForContextMenuItem" => {
             let row1: Vec<FCustomContextMenuData> = []
             for i in 0..f.count("this.CustomContextOptionData") {

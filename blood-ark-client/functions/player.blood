@@ -718,6 +718,35 @@ pub fn AShooterWeapon_Activated.can_play_fire_effects(this: AShooterWeapon_Activ
     this.b_is_activated
 }
 
+/// @derived ShooterGame.exe AShooterWeapon_Climb::AllowStatusRecovery
+pub fn AShooterWeapon_Climb.allow_status_recovery(this: AShooterWeapon_Climb) -> bool {
+    (this.climbing_mode == 1u8)
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Climb::AllowUnequip_Implementation
+pub fn AShooterWeapon_Climb.allow_unequip_implementation(this: AShooterWeapon_Climb) -> bool {
+    (this.climbing_mode == 0u8)
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Climb::IsClimbing
+pub fn AShooterWeapon_Climb.is_climbing(this: AShooterWeapon_Climb) -> bool {
+    (this.climbing_mode != 0u8)
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation
+pub fn AShooterWeapon_Climb.server_set_climbing_left_arm_implementation(mut this: AShooterWeapon_Climb, arg0: bool) {
+    if this.my_pawn != 0u64 {
+        this.b_climbing_left_arm = arg0
+    }
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Climb::ShouldOverrideOpenInventory
+/// Holds where a `AShooterWeapon_Climb` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterWeapon_Climb.should_override_open_inventory(this: AShooterWeapon_Climb, mut heard: Heard) -> bool {
+    heard.call(">AShooterWeapon_Climb::IsClimbing(${heard.thing(ark_place(1, 0))})")
+    (this.climbing_mode != 0u8)
+}
+
 /// @derived ShooterGame.exe AShooterWeapon_FlameThrower::IsPointInCone
 pub fn AShooterWeapon_FlameThrower.is_point_in_cone(this: AShooterWeapon_FlameThrower, arg0: FVector, arg1: FVector, arg2: FVector) -> bool {
     let v1 = (((arg0.x - arg1.x) * arg2.x) + ((arg0.y - arg1.y) * arg2.y)) + ((arg0.z - arg1.z) * arg2.z)

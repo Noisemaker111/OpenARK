@@ -680,6 +680,11 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
+        "UEngine::GetSmallFont" => {
+            let program_g_engine = UEngine { small_font: f.thing(["program.GEngine.SmallFont"]) }
+            let given = UEngine.get_small_font(program_g_engine)
+            f.give(f.heard.thing(given))
+        }
         "UUMGSequencePlayer::GetAnimation" => {
             let this = UUMGSequencePlayer { animation: f.thing(["this.Animation"]) }
             let given = UUMGSequencePlayer.get_animation(this)

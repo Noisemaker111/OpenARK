@@ -17,6 +17,8 @@ compgen -c llvm-undname >/dev/null || { sudo apt-get update -qq && sudo apt-get 
 rm -rf "$work"
 mkdir -p "$work/answers"
 [ "${1:-}" = --asked ] || "$at/venv/bin/python" stock-answers/native_blood.py --why "$@"
+# The comparer opens the game's effects and shader file whatever it is asked.
+bash tools/effect-files.sh
 blood pkg fetch >/dev/null
 (cd blood-ark-client && blood build --dev -o "$work/client")
 cp client-answers/answers/native-*.tsv "$work/answers/"

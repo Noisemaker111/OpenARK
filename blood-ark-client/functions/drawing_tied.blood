@@ -1204,6 +1204,12 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMaterial.get_opacity_mask_clip_value_internal(this)
             f.give(f.heard.f32(given))
         }
+        "UMaterial::GetPhysicalMaterial" => {
+            let this = UMaterial { phys_material: f.thing(["this.PhysMaterial"]) }
+            let program_g_engine = UEngine { default_phys_material: f.thing(["program.GEngine.DefaultPhysMaterial"]) }
+            let given = UMaterial.get_physical_material(this, program_g_engine)
+            f.give(f.heard.thing(given))
+        }
         "UMaterial::GetRefractionSettings" => {
             let this = UMaterial { refraction_depth_bias: f.f32(["this.RefractionDepthBias"]) }
             let arg0 = f.f32(["arg0"])
@@ -1257,14 +1263,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMaterialBillboardComponent.calc_bounds(this, arg0)
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
-        "UMaterialExpression::CompilePreview" => {
-            let this = UMaterialExpression {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.number(["arg1"]).to_i32()
-            let arg2 = f.number(["arg2"]).to_i32()
-            let given = UMaterialExpression.compile_preview(this, arg0, arg1, arg2, mut f.heard)
-            f.give("${given}")
-        }
         "UMaterialExpressionTextureBase::GetSamplerTypeForTexture" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = UTexture { srgb: f.bool(["arg0*.SRGB"]), compression_settings: f.number(["arg0*.CompressionSettings"]).to_u8() }
@@ -1275,13 +1273,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let this = UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]) }
             let given = UMaterialInstance.can_control_usage(this)
             f.give(if given { "T" } else { "F" })
-        }
-        "UMaterialInstance::CompilePropertyEx" => {
-            let this = UMaterialInstance { parent: f.thing(["this.Parent"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.number(["arg1"]).to_u32()
-            let given = UMaterialInstance.compile_property_ex(this, arg0, arg1, mut f.heard)
-            f.give("${given}")
         }
         "UMaterialInstance::GetBlendModeOverride" => {
             let this = UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_blend_mode: f.bool(["this.BasePropertyOverrides.bOverride_BlendMode"]), base_property_overrides_blend_mode: f.number(["this.BasePropertyOverrides.BlendMode"]).to_u8() }
@@ -1456,6 +1447,12 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
             let given = UMeshComponent.get_material(this, arg0)
             f.give(f.heard.thing(given))
         }
+        "UMeshComponent::GetMaterialRelevance" => {
+            let this = UMeshComponent {  }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UMeshComponent.get_material_relevance(this, arg0, mut f.heard)
+            f.give("(MaterialRelevance bOpaque=${if given.b_opaque { "T" } else { "F" }},bMasked=${if given.b_masked { "T" } else { "F" }},bDistortion=${if given.b_distortion { "T" } else { "F" }},bSeparateTranslucency=${if given.b_separate_translucency { "T" } else { "F" }},bNormalTranslucency=${if given.b_normal_translucency { "T" } else { "F" }},bDisableDepthTest=${if given.b_disable_depth_test { "T" } else { "F" }},bSubsurfaceProfile=${if given.b_subsurface_profile { "T" } else { "F" }})")
+        }
         _ => return false
     }
     true
@@ -1463,12 +1460,6 @@ priv fn drawing_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
     match function {
-        "UMeshComponent::GetMaterialRelevance" => {
-            let this = UMeshComponent {  }
-            let arg0 = f.number(["arg0"]).to_u32()
-            let given = UMeshComponent.get_material_relevance(this, arg0, mut f.heard)
-            f.give("(MaterialRelevance bOpaque=${if given.b_opaque { "T" } else { "F" }},bMasked=${if given.b_masked { "T" } else { "F" }},bDistortion=${if given.b_distortion { "T" } else { "F" }},bSeparateTranslucency=${if given.b_separate_translucency { "T" } else { "F" }},bNormalTranslucency=${if given.b_normal_translucency { "T" } else { "F" }},bDisableDepthTest=${if given.b_disable_depth_test { "T" } else { "F" }},bSubsurfaceProfile=${if given.b_subsurface_profile { "T" } else { "F" }})")
-        }
         "UMeshComponent::GetUsedMaterials" => {
             let this = UMeshComponent {  }
             let arg0 = TArray_UMaterialInterface_TSizedDefaultAllocator_32 {  }
