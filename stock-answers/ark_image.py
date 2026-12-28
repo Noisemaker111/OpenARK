@@ -56,7 +56,8 @@ STARTS_ZERO = {
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
     "GUseStructureStasisGrid": "official servers', or the command line's",
     "GInExecuteMove": "raised only while a player's stored moves are carried out",
-    "GIsUpdatingFastPathAnimations": "raised only while a mesh ticks",
+    "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
+    "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
