@@ -384,6 +384,15 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "UObjectBaseUtility::GetTypedOuter<UClass>" => {
+            let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
+            let given = UObjectBaseUtility.get_typed_outer_u_class(this, every_u_class, every_u_object, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
             let arg0 = f.thing(["arg0"])
@@ -400,6 +409,13 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.LeaveTangentWeight"], f.heard.f32(arg0_at.leave_tangent_weight))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FSessionServicePong>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FSessionServicePong {  }
             let arg0 = f.thing(["arg0"])
@@ -433,13 +449,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.SessionOwner#max"], "${arg0_at.session_owner_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UStructProperty::UseBinaryOrNativeSerialization" => {
             let this = UStructProperty {  }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_is_saving: f.bool(["arg0.ArIsSaving"]), ar_want_binary_property_serialization: f.bool(["arg0.ArWantBinaryPropertySerialization"]) }

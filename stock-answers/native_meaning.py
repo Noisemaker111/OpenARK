@@ -8,12 +8,14 @@ import re
 import struct
 import sys
 from collections import namedtuple
+from types import SimpleNamespace
 
 from capstone import x86
 
 import ark_image as image
 from ark_image import BASE, Unanswered
 from native_program import arguments, clean, demangle, signature
+from native_ranges import forwarding_slots
 from script_questions import quoted
 
 sys.setrecursionlimit(20000)
@@ -74,6 +76,10 @@ def cat(*parts):
                 out[-1] = node("unk", last.w + q.w)
             elif last is not None and last.op == q.op == "ext" and last.a[0] is q.a[0] and last.a[1] + last.w == q.a[1]:
                 out[-1] = ext(q.a[0], last.a[1], last.w + q.w)
+            elif last is not None and last.op == q.op == "ite" and last.a[0] is q.a[0] and \
+                    "cat" not in ((one := cat(last.a[1], q.a[1])).op, (two := cat(last.a[2], q.a[2])).op):
+                # One of two values, kept in parts: whole again where both are.
+                out[-1] = ite(q.a[0], one, two)
             else:
                 out.append(q)
                 if q.op == "ext" and q.a[1] and len(out) > 1:
@@ -818,7 +824,7 @@ class Reader:
         self.inside.pop()
         return s
 
-    def call(self, to, s):
+    def call(self, to, s, last=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
         rva = to - BASE
         if rva not in self.p.names:
@@ -841,12 +847,24 @@ class Reader:
             name, symbol = self.callee(rva, s)
             sig = self.p.prototype(rva, name, symbol)
         except NotPlain:
-            # Which of the names ARK's source used is not known. What it does is.
-            s.calls += ((">one of several functions with the same code()", ()),)
+            # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
+            ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
+            low = self.reg(s, "ecx")
+            if ops == [("mov", "rax, rcx"), ("ret", "")]:
+                s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
+            elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
+                s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
+            else:
+                s.calls += ((">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
-        s.calls += ((">" + quoted(name), self.handed(sig, s)),)
+        seen = 4
+        if last is not None:
+            # A function that begins by handing on what it was given: the registers it does not touch say nothing.
+            entry = BASE + self.inside[-1]
+            seen = forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
+        s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
         return self.whole(rva, s)
 
     def callee(self, r, s):
@@ -864,9 +882,11 @@ class Reader:
         choices = [(n, m) for n, m in self.p.folded[r] if m and n.rpartition("::")[0] in kinds]
         if len(choices) == 1 and signature(self.p.signatures.get(choices[0][1], "")).member:
             return choices[0]
+        if common := self.p.common_call(r):
+            return common
         raise NotPlain("a body of several names: " + self.p.names[r][0])
 
-    def handed(self, sig, s):
+    def handed(self, sig, s, seen=4):
         """The arguments of a call as `(type, value)`."""
         kinds = ["this *"] if sig.member else []
         if self.stored(sig):
@@ -874,6 +894,9 @@ class Reader:
         kinds.extend(sig.params)
         out = []
         for i, t in enumerate(kinds):
+            if seen <= i < 4:
+                out.append((t, node("unseen", 64)))
+                continue
             if i < 4:
                 v = s.regs[f"xmm{i}"] if t in ("float", "double") else s.regs[("rcx", "rdx", "r8", "r9")[i]]
             else:
@@ -963,7 +986,7 @@ class Reader:
                 if insn.mnemonic == "call":
                     to = self.target(insn, s, "calls what a table says")
                     s.regs["rsp"] = add(s.regs["rsp"], const(-8, 64))
-                    s = self.call(to, s)
+                    s = self.call(to, s, insn.address + insn.size)
                     if s is None:
                         return {}
                     s.regs["rsp"] = add(s.regs["rsp"], const(8, 64))
@@ -1367,7 +1390,13 @@ class Reader:
                     return const(-1, 8 * n)
                 return self.global_value(at, n, name, s)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
-        base, off = self.reach(p)
+        # Read through one of two pointers: one of two values. Nobody reads through nothing.
+        more = const(0, 64)
+        if p.op == "add" and p.a[0].op == "ite":
+            p, more = p.a
+        if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
+            return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
+        base, off = self.reach(add(p, more))
         return self.load(s, base, off, n)
 
     # -- instructions

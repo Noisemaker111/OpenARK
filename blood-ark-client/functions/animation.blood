@@ -62,18 +62,14 @@ pub fn FAnimNode_TransitionPoseEvaluator.initialize(mut this: FAnimNode_Transiti
 
 /// @derived ShooterGame.exe FAnimSegment::GetLength
 pub fn FAnimSegment.get_length(this: FAnimSegment, this_anim_reference: UAnimSequenceBase) -> f32 {
-    let v1 = this.anim_reference == 0u64
-    let v2 = std.f32.from_bits(((if v1 { 0u32 } else { (std.f32.to_bits(this_anim_reference.rate_scale) & 0x7fffffu32) }) | ((if v1 { 127u8 } else { ((std.f32.to_bits(this_anim_reference.rate_scale) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { 0u8 } else { (std.f32.to_bits(this_anim_reference.rate_scale) >> 30u32).to_u8() }).to_u32() << 30u32))) * this.anim_play_rate
-    let v3 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v2) & 0x7fffffffu32)
-    (((this.anim_end_time - this.anim_start_time) * this.looping_count.to_f32()) / std.f32.from_bits(((if v3 { (std.f32.to_bits(v2) & 0x7fffffu32) } else { 0u32 }) | ((if v3 { ((std.f32.to_bits(v2) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }).to_u32() << 23u32) | ((if v3 { (std.f32.to_bits(v2) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))))
+    let v1 = (if (this.anim_reference == 0u64) { 1.0f32 } else { this_anim_reference.rate_scale }) * this.anim_play_rate
+    (((this.anim_end_time - this.anim_start_time) * this.looping_count.to_f32()) / (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)) { v1 } else { 1.0f32 }))
 }
 
 /// @derived ShooterGame.exe FAnimSegment::GetValidPlayRate
 pub fn FAnimSegment.get_valid_play_rate(this: FAnimSegment, this_anim_reference: UAnimSequenceBase) -> f32 {
-    let v1 = this.anim_reference == 0u64
-    let v2 = std.f32.from_bits(((if v1 { 0u32 } else { (std.f32.to_bits(this_anim_reference.rate_scale) & 0x7fffffu32) }) | ((if v1 { 127u8 } else { ((std.f32.to_bits(this_anim_reference.rate_scale) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { 0u8 } else { (std.f32.to_bits(this_anim_reference.rate_scale) >> 30u32).to_u8() }).to_u32() << 30u32))) * this.anim_play_rate
-    let v3 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v2) & 0x7fffffffu32)
-    std.f32.from_bits(((if v3 { (std.f32.to_bits(v2) & 0x7fffffu32) } else { 0u32 }) | ((if v3 { ((std.f32.to_bits(v2) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }).to_u32() << 23u32) | ((if v3 { (std.f32.to_bits(v2) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32)))
+    let v1 = (if (this.anim_reference == 0u64) { 1.0f32 } else { this_anim_reference.rate_scale }) * this.anim_play_rate
+    (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)) { v1 } else { 1.0f32 })
 }
 
 /// @derived ShooterGame.exe FAnimTrack::IsAdditive

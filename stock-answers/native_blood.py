@@ -484,7 +484,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and uses[n] > 1 and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "var", "class", "named", "sext") \
+                    if n in near and uses[n] > 1 and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "named", "sext") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -669,6 +669,8 @@ class Function:
         return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
 
     def shown(self, w, t, v):
+        if v.op == "unseen":
+            return '"~"'
         if v.op == "unk":
             raise NotPlain("hands on something undefined")
         if t.endswith(("*", "&")):
@@ -928,7 +930,7 @@ def main():
     parser.add_argument("--why", action="store_true")
     args = parser.parse_args()
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
-    engine_calls.NAMES_READY = 0x4BF2DB9
+    engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
