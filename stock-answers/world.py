@@ -105,6 +105,8 @@ class World:
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
             a.answer(name, lambda a: None)
+        # Nobody plays at the server itself.
+        a.answer_all("UEngine::GetFirstGamePlayer", lambda m: lambda a: 0)
         a.answer("UShooterGameViewportClient::GetGameWorld", lambda a: self.world)
         a.answer("AActor::GetWorld", lambda a: self.world)
         a.answer("UEngine::GetWorldFromContextObject", lambda a: self.world)

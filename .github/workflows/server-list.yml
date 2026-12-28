@@ -42,7 +42,7 @@ jobs:
           bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
-          if [ ${{ matrix.side }} = server ] && git fetch -q origin script-verdicts; then
+          if git fetch -q origin script-verdicts; then
             git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
             echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
