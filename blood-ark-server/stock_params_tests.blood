@@ -1,0 +1,62 @@
+/// The calls listed from ARK's own tables against the ones other files spell out by hand.
+namespace blood_ark_server
+
+priv fn is_word(ty: RepPropType) -> bool { ty == .NetworkGuid || ty == .UInt32 || ty == .Int32 }
+priv fn is_angle(ty: RepPropType) -> bool { ty == .RotatorBytes || ty == .Struct { kind: .RotatorBytes } }
+
+/// A class reference and an object cross the wire alike; so do the two ways to name a struct array.
+priv fn same_on_the_wire(a: RepPropType, b: RepPropType) -> bool {
+    if a == b { return true }
+    let object = (a == .Object || a == .ClassRef) && (b == .Object || b == .ClassRef)
+    if object { return true }
+    // Four plain bytes whatever they count, and three for a packed angle.
+    if is_word(a) && is_word(b) || is_angle(a) && is_angle(b) { return true }
+    if a is .DynamicArray { elem: ea } && b is .DynamicArray { elem: eb } { return same_on_the_wire(ea.to_prop_type(), eb.to_prop_type()) }
+    if a is .Struct { kind: ka } && b is .Struct { kind: kb } {
+        let (fa, fb) = (ka.field_types(), kb.field_types())
+        if fa.len() != fb.len() { return false }
+        for i in 0..fa.len() { if !same_on_the_wire(fa[i], fb[i]) { return false } }
+        return true
+    }
+    false
+}
+
+priv fn differences(class_name: str, ours: ClassNetCache) -> Vec<str> {
+    let out = Vec.new<str>()
+    let listed = ClassNetCache.new(class_name, ours.fields_base, ours.max_field_index)
+    add_listed_calls(mut listed, class_name)
+    if listed_field_range(class_name) is .Some((_, max)) && max != ours.max_field_index { out.push("$class_name: ${ours.max_field_index} fields, ARK has $max") }
+    for i in 0..listed.functions.len() {
+        let l = listed.functions[i]
+        let .Some(k) = ours.find_by_index(l.field_net_index) else { out.push("$class_name::${l.name} is not ours"); continue }
+        let o = ours.functions[k]
+        if o.name != l.name || o.flags != l.flags || o.params.len() != l.params.len() { out.push("$class_name::${l.name}: ours is ${o.name} ${o.flags} with ${o.params.len()} parameters, ARK ${l.flags} with ${l.params.len()}"); continue }
+        for p in 0..l.params.len() { if !same_on_the_wire(o.params[p].ty, l.params[p].ty) { out.push("$class_name::${l.name} ${l.params[p].name} is of another type") } }
+    }
+    out
+}
+
+test "every call of ARK's classes is known, and the ones written by hand say the same" {
+    let wrong = Vec.new<str>()
+    for (name, cache) in [
+        ("ShooterPlayerController", build_player_controller_net_cache()), ("ShooterCharacter", build_shooter_character_net_cache()),
+        ("PrimalDinoCharacter", build_dino_character_net_cache()), ("ShooterPlayerState", build_player_state_net_cache()),
+        ("PrimalInventoryComponent", build_inventory_component_net_cache()), ("PrimalCharacterStatusComponent", build_status_component_net_cache()),
+        ("CharacterMovementComponent", build_character_movement_net_cache()), ("ShooterWeapon", build_shooter_weapon_net_cache()),
+        ("ShooterGameState", build_game_state_net_cache()),
+    ] {
+        let d = differences(name, cache)
+        for i in 0..d.len() { wrong.push(d[i].clone()) }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}
+
+test "every struct a call carries has fields this codec can write" {
+    for index in 0u32..1000u32 {
+        let fields = listed_struct_fields(index)
+        if fields.is_empty() { assert index > 20u32; return }
+        assert stock_params(fields).len() == fields.split(" ").len()
+        let kind: StockStructKind = .Listed { index }
+        assert kind.field_types().len() == fields.split(" ").len()
+    }
+}

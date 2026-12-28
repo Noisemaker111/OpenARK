@@ -1337,6 +1337,11 @@ pub struct UmgWidgetNode {
     pub item_weight_text: str
     pub item_equipped: bool
     pub item_durability: f32
+    /// Of a status bar: what its asset says, how it stands now, and whether its numbers are asked for.
+    /// @derived UProgressBarWidget (ShooterGame.pdb)
+    pub bar: Option<UmgBarStyle> = .None
+    pub bar_live: Option<UmgBarLive> = .None
+    pub bar_shows_numbers: bool = false
 }
 
 /// Complete decoded cooked UMG `UWidgetBlueprint` document.
@@ -1440,7 +1445,7 @@ pub fn umg_hit_test(hits: [UmgHitEntry], mx: f32, my: f32) -> Option<UmgHitEntry
 
 /// Reads a `UmgColor` from a `LinearColor` or `Color` property.
 /// @derived FLinearColor (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_prop_linear_color(props: UmgProps, name: str) -> Option<UmgColor> {
+pub fn umg_prop_linear_color(props: UmgProps, name: str) -> Option<UmgColor> {
     if props.get_idx(name) is .Some(i) {
         if props.entries[i].value is .Color { r, g, b, a } {
             return .Some(UmgColor.rgba(r, g, b, a))
@@ -1867,6 +1872,7 @@ priv fn umg_build_widget_node_from_props(
     let brush_pressed = UmgBrush.empty()
     let brush_disabled = UmgBrush.empty()
     let fill_brush = UmgBrush.empty()
+    let bar: Option<UmgBarStyle> = .None
     let color_and_opacity = UmgColor.white()
     let has_color_and_opacity = false
     let child_tint = UmgColor.white()
@@ -2151,6 +2157,9 @@ priv fn umg_build_widget_node_from_props(
             fill_brush.tint = fgc
             fill_brush.has_tint = true
         }
+        let style = umg_bar_style(props)
+        if style.use_text { umg_push_unique_str(mut doc_fonts, style.text_font.package) }
+        bar = .Some(move style)
     } else if cls == "Slider" {
         percent = props.float_opt("Value") ?? 0.0f32
         if props.get_idx("WidgetStyle") is .Some(wsi) {
@@ -2365,6 +2374,7 @@ priv fn umg_build_widget_node_from_props(
         item_weight_text: ""
         item_equipped: false
         item_durability: -1.0f32
+        bar: move bar
     }
 }
 
