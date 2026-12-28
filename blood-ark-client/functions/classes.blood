@@ -866,7 +866,7 @@ pub struct ArkProgram {
     pub actor_cross_thread_properties_active_sequences_count: i32 = 0
     pub temp_owner_inventory: u64 = 0
     pub u_victory_core_b_force_return_is_xbox_one_build_on_pc: bool = false
-    pub f_generic_platform_time_seconds_per_cycle: f64 = 0.0
+    pub f_generic_platform_time_seconds_per_cycle: f64 = 0.0000001f64
     pub g_is_client: bool = false
     pub g_is_console_server: bool = false
     pub g_obj_transient_pkg: u64 = 0
@@ -7841,6 +7841,13 @@ pub struct FStaticMeshStaticLightingMesh {
     pub local_to_world_determinant: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FStreamingManagerCollection
+pub struct FStreamingManagerCollection {
+    pub streaming_managers: Vec<u64> = []
+    pub streaming_managers_count: i32 = 0
+    pub texture_streaming_manager: u64 = 0
+}
+
 /// @derived ShooterGame.pdb FStreamingTexture
 pub struct FStreamingTexture {
     pub resident_mips: i32 = 0
@@ -10814,6 +10821,7 @@ pub struct UPrimalUI {
 /// @derived ShooterGame.pdb UPrimitiveComponent
 pub struct UPrimitiveComponent {
     pub object_flags: u32 = 0
+    pub class: u64 = 0
     pub component_to_world_translation_z: f32 = 0.0
     pub mobility: u8 = 0
     pub b_allow_based_characters: bool = false

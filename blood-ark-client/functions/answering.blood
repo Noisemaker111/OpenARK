@@ -114,7 +114,7 @@ pub fn AOnlineBeaconHost.get_listen_port(this: AOnlineBeaconHost) -> i32 {
 
 /// @derived ShooterGame.exe APartyBeaconHost::GetPartyBeaconHostClass
 pub fn APartyBeaconHost.get_party_beacon_host_class(this: APartyBeaconHost) -> TSubclassOf_UPartyBeaconState {
-    TSubclassOf_UPartyBeaconState { class: ark_place(5, 40) }
+    TSubclassOf_UPartyBeaconState { class: ark_place(5, 41) }
 }
 
 /// @derived ShooterGame.exe APartyBeaconHost::InitFromBeaconState
@@ -190,13 +190,13 @@ pub fn APrimalBotAIController.get_bot_riding_component(this: APrimalBotAIControl
             heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65584;"})")
             heard.call(">UPrimalBotRidingComponent::StaticClass()")
             heard.call(">UPrimalBotRidingComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 41))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 42))})")
             if v2 != 0u64 {
                 x2 = v2
                 loop {
-                    let v5 = x2 == ark_place(5, 41)
+                    let v5 = x2 == ark_place(5, 42)
                     let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                    way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 41)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 42)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x2 = v6
                 }
@@ -216,13 +216,13 @@ pub fn APrimalBotAIController.get_bot_riding_component(this: APrimalBotAIControl
         if v8 != 0u64 {
             heard.call(">UPrimalBotRidingComponent::StaticClass()")
             heard.call(">UPrimalBotRidingComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 41))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 42))})")
             if v10 != 0u64 {
                 x3 = v10
                 loop {
-                    let v12 = x3 == ark_place(5, 41)
+                    let v12 = x3 == ark_place(5, 42)
                     let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way3 = if v12 { 1u8 } else if (x3 != ark_place(5, 41)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                    way3 = if v12 { 1u8 } else if (x3 != ark_place(5, 42)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                     if way3 != 0u8 { break }
                     x3 = v13
                 }
@@ -493,13 +493,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if v3 != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 36))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 37))})")
                         if v3 != 0u64 {
                             x2 = v3
                             loop {
-                                let v5 = x2 == ark_place(5, 36)
+                                let v5 = x2 == ark_place(5, 37)
                                 let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 36)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 37)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v6
                             }
@@ -509,13 +509,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if arg0.class != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 36))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 37))})")
                         if arg0.class != 0u64 {
                             x3 = arg0.class
                             loop {
-                                let v8 = x3 == ark_place(5, 36)
+                                let v8 = x3 == ark_place(5, 37)
                                 let v9 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 36)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 37)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x3 = v9
                             }
@@ -1063,13 +1063,13 @@ pub fn FPropertyWrapper.set_double_value(this: FPropertyWrapper, arg0: f64, ever
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 42))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 43))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 42)
+                let v3 = x1 == ark_place(5, 43)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 42)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 43)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1092,13 +1092,13 @@ pub fn FPropertyWrapper.set_enum_value(this: FPropertyWrapper, arg0: FString, ev
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 42))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 43))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 42)
+                let v3 = x1 == ark_place(5, 43)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 42)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 43)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1121,13 +1121,13 @@ pub fn FPropertyWrapper.set_float_value(this: FPropertyWrapper, arg0: f32, every
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 42))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 43))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 42)
+                let v3 = x1 == ark_place(5, 43)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 42)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 43)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1295,13 +1295,13 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
     let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v6 || (this_cached_owner_outer.owning_world == 0u64))
     if this.damage_type_class != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.damage_type_class)},${heard.thing(ark_place(5, 43))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.damage_type_class)},${heard.thing(ark_place(5, 44))})")
         if this.damage_type_class != 0u64 {
             x1 = this.damage_type_class
             loop {
-                let v8 = x1 == ark_place(5, 43)
+                let v8 = x1 == ark_place(5, 44)
                 let v9 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v8 { 1u8 } else if (x1 != ark_place(5, 43)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v8 { 1u8 } else if (x1 != ark_place(5, 44)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v9
             }
@@ -1474,13 +1474,13 @@ pub fn UPawnActionsComponent.cache_controlled_pawn(mut this: UPawnActionsCompone
             heard.call(">Cast<APawn%3e(${heard.thing(v4)})")
             if was_b_has_cached_owner && (this.cached_owner != 0u64) {
                 heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 44))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 45))})")
                 if this_cached_owner.class != 0u64 {
                     x2 = this_cached_owner.class
                     loop {
-                        let v6 = x2 == ark_place(5, 44)
+                        let v6 = x2 == ark_place(5, 45)
                         let v7 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 44)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 45)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v7
                     }
@@ -1492,13 +1492,13 @@ pub fn UPawnActionsComponent.cache_controlled_pawn(mut this: UPawnActionsCompone
                 heard.call(">Cast<AController%3e(${heard.thing(v4)})")
                 if was_b_has_cached_owner && (this.cached_owner != 0u64) {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 45))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 46))})")
                     if this_cached_owner.class != 0u64 {
                         x3 = this_cached_owner.class
                         loop {
-                            let v10 = x3 == ark_place(5, 45)
+                            let v10 = x3 == ark_place(5, 46)
                             let v11 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 45)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 46)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v11
                         }
@@ -1755,13 +1755,13 @@ pub fn UWorld.get_game_state_a_game_state(this: UWorld, every_u_class: Map<u64, 
     heard.call(">Cast<AGameState%3e(${heard.thing(this.game_state)})")
     if this.game_state != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 46))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 47))})")
         if this_game_state.class != 0u64 {
             x1 = this_game_state.class
             loop {
-                let v3 = x1 == ark_place(5, 46)
+                let v3 = x1 == ark_place(5, 47)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 46)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 47)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }

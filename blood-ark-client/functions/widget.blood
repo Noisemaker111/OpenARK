@@ -861,13 +861,13 @@ pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, ev
     let way1: u8 = 0
     let v1 = this.class == 0u64
     heard.call(">one of several functions with the same code()")
-    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 55))})")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 56))})")
     if this.class != 0u64 {
         x1 = this.class
         loop {
-            let v2 = x1 == ark_place(5, 55)
+            let v2 = x1 == ark_place(5, 56)
             let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-            way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 55)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+            way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 56)) && (v3 == 0u64) { 2u8 } else { 0u8 }
             if way1 != 0u8 { break }
             x1 = v3
         }
@@ -1138,8 +1138,8 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
                 x1 = this_outer.class
                 loop {
                     let v24 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    let v25 = x1 == ark_place(5, 56)
-                    way1 = if v25 { 1u8 } else if (x1 != ark_place(5, 56)) && (v24 == 0u64) { 2u8 } else { 0u8 }
+                    let v25 = x1 == ark_place(5, 57)
+                    way1 = if v25 { 1u8 } else if (x1 != ark_place(5, 57)) && (v24 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v24
                 }
@@ -1163,8 +1163,8 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
                     x2 = this_outer.class
                     loop {
                         let v27 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        let v28 = x2 == ark_place(5, 56)
-                        way2 = if v28 { 1u8 } else if (x2 != ark_place(5, 56)) && (v27 == 0u64) { 2u8 } else { 0u8 }
+                        let v28 = x2 == ark_place(5, 57)
+                        way2 = if v28 { 1u8 } else if (x2 != ark_place(5, 57)) && (v27 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v27
                     }
@@ -1184,8 +1184,8 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
                         x3 = this_outer.class
                         loop {
                             let v30 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            let v31 = x3 == ark_place(5, 56)
-                            way3 = if v31 { 1u8 } else if (x3 != ark_place(5, 56)) && (v30 == 0u64) { 2u8 } else { 0u8 }
+                            let v31 = x3 == ark_place(5, 57)
+                            way3 = if v31 { 1u8 } else if (x3 != ark_place(5, 57)) && (v30 == 0u64) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
                             x3 = v30
                         }
@@ -1205,8 +1205,8 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
                             x4 = this_outer.class
                             loop {
                                 let v33 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                let v34 = x4 == ark_place(5, 56)
-                                way4 = if v34 { 1u8 } else if (x4 != ark_place(5, 56)) && (v33 == 0u64) { 2u8 } else { 0u8 }
+                                let v34 = x4 == ark_place(5, 57)
+                                way4 = if v34 { 1u8 } else if (x4 != ark_place(5, 57)) && (v33 == 0u64) { 2u8 } else { 0u8 }
                                 if way4 != 0u8 { break }
                                 x4 = v33
                             }
@@ -1230,8 +1230,8 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
                                 x5 = this_outer.class
                                 loop {
                                     let v36 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
-                                    let v37 = x5 == ark_place(5, 56)
-                                    way5 = if v37 { 1u8 } else if (x5 != ark_place(5, 56)) && (v36 == 0u64) { 2u8 } else { 0u8 }
+                                    let v37 = x5 == ark_place(5, 57)
+                                    way5 = if v37 { 1u8 } else if (x5 != ark_place(5, 57)) && (v36 == 0u64) { 2u8 } else { 0u8 }
                                     if way5 != 0u8 { break }
                                     x5 = v36
                                 }
@@ -1296,5 +1296,5 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 57)
+    ark_place(5, 58)
 }

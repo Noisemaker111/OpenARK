@@ -501,13 +501,13 @@ pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataLis
         if v7 != 0u64 {
             heard.call(">UDataListEntryEngramList::StaticClass()")
             heard.call(">UDataListEntryEngramList::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 49))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 50))})")
             if v7 != 0u64 {
                 x1 = v7
                 loop {
-                    let v9 = x1 == ark_place(5, 49)
+                    let v9 = x1 == ark_place(5, 50)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 49)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 50)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -2065,13 +2065,13 @@ pub fn UPrimalUI.get_player_state(this: UPrimalUI, every_a_player_controller: Ma
         if v23 != 0u64 {
             heard.call(">AShooterPlayerState::StaticClass()")
             heard.call(">AShooterPlayerState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v23)},${heard.thing(ark_place(5, 50))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v23)},${heard.thing(ark_place(5, 51))})")
             if v25 != 0u64 {
                 x2 = v25
                 loop {
-                    let v31 = x2 == ark_place(5, 50)
+                    let v31 = x2 == ark_place(5, 51)
                     let v32 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                    way2 = if v31 { 1u8 } else if (x2 != ark_place(5, 50)) && (v32 == 0u64) { 2u8 } else { 0u8 }
+                    way2 = if v31 { 1u8 } else if (x2 != ark_place(5, 51)) && (v32 == 0u64) { 2u8 } else { 0u8 }
                     if way2 != 0u8 { break }
                     x2 = v32
                 }
@@ -2269,9 +2269,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                 if (v2 != 0u64) && ((v3 != 0u64) && ((v7 != 0u64) && (way1 == 1u8))) {
                     x2 = v7
                     loop {
-                        let v9 = x2 == ark_place(5, 51)
+                        let v9 = x2 == ark_place(5, 52)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 51)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 52)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -2279,9 +2279,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                     if v7 != 0u64 {
                         x2 = v7
                         loop {
-                            let v11 = x2 == ark_place(5, 51)
+                            let v11 = x2 == ark_place(5, 52)
                             let v12 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 51)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 52)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v12
                         }
@@ -2589,7 +2589,7 @@ pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
 pub fn USizeBox.get_slot_class(this: USizeBox) -> u64 {
-    ark_place(5, 52)
+    ark_place(5, 53)
 }
 
 /// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
@@ -2884,9 +2884,9 @@ pub fn UUI_DyeItem.is_target_strcture(this: UUI_DyeItem, every_a_actor: Map<u64,
         if v8 != 0u64 {
             x1 = v8
             loop {
-                let v10 = x1 == ark_place(5, 36)
+                let v10 = x1 == ark_place(5, 37)
                 let v11 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 36)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 37)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v11
             }
@@ -4299,13 +4299,13 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
             if v1 != 0u64 {
                 heard.call(">UMissionRequirementEntryWidget::StaticClass()")
                 heard.call(">UMissionRequirementEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 53))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 54))})")
                 if v3 != 0u64 {
                     x2 = v3
                     loop {
-                        let v7 = x2 == ark_place(5, 53)
+                        let v7 = x2 == ark_place(5, 54)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 53)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 54)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v8
                     }
@@ -4466,13 +4466,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     if !v34 {
                         heard.call(">UGenericDataListEntry::StaticClass()")
                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 54))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 55))})")
                         if v35 != 0u64 {
                             x2 = v35
                             loop {
-                                let v39 = x2 == ark_place(5, 54)
+                                let v39 = x2 == ark_place(5, 55)
                                 let v40 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 54)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 55)) && (v40 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v40
                             }
@@ -4485,13 +4485,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v34 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 54))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 55))})")
                             if v35 != 0u64 {
                                 x2 = v35
                                 loop {
-                                    let v41 = x2 == ark_place(5, 54)
+                                    let v41 = x2 == ark_place(5, 55)
                                     let v42 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 54)) && (v42 == 0u64) { 2u8 } else { 0u8 }
+                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 55)) && (v42 == 0u64) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x2 = v42
                                 }
@@ -4540,13 +4540,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v62 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 54))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 55))})")
                             if v63 != 0u64 {
                                 x4 = v63
                                 loop {
-                                    let v67 = x4 == ark_place(5, 54)
+                                    let v67 = x4 == ark_place(5, 55)
                                     let v68 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 54)) && (v68 == 0u64) { 2u8 } else { 0u8 }
+                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 55)) && (v68 == 0u64) { 2u8 } else { 0u8 }
                                     if way3 != 0u8 { break }
                                     x4 = v68
                                 }
@@ -4559,13 +4559,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v62 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 54))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 55))})")
                                 if v63 != 0u64 {
                                     x4 = v63
                                     loop {
-                                        let v69 = x4 == ark_place(5, 54)
+                                        let v69 = x4 == ark_place(5, 55)
                                         let v70 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 54)) && (v70 == 0u64) { 2u8 } else { 0u8 }
+                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 55)) && (v70 == 0u64) { 2u8 } else { 0u8 }
                                         if way3 != 0u8 { break }
                                         x4 = v70
                                     }
@@ -4617,13 +4617,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v94 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 54))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 55))})")
                                 if v95 != 0u64 {
                                     x6 = v95
                                     loop {
-                                        let v99 = x6 == ark_place(5, 54)
+                                        let v99 = x6 == ark_place(5, 55)
                                         let v100 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 54)) && (v100 == 0u64) { 2u8 } else { 0u8 }
+                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 55)) && (v100 == 0u64) { 2u8 } else { 0u8 }
                                         if way5 != 0u8 { break }
                                         x6 = v100
                                     }
@@ -4636,13 +4636,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v94 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 54))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 55))})")
                                     if v95 != 0u64 {
                                         x6 = v95
                                         loop {
-                                            let v101 = x6 == ark_place(5, 54)
+                                            let v101 = x6 == ark_place(5, 55)
                                             let v102 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 54)) && (v102 == 0u64) { 2u8 } else { 0u8 }
+                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 55)) && (v102 == 0u64) { 2u8 } else { 0u8 }
                                             if way5 != 0u8 { break }
                                             x6 = v102
                                         }
@@ -4692,13 +4692,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v122 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 54))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 55))})")
                                 if v123 != 0u64 {
                                     x8 = v123
                                     loop {
-                                        let v127 = x8 == ark_place(5, 54)
+                                        let v127 = x8 == ark_place(5, 55)
                                         let v128 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 54)) && (v128 == 0u64) { 2u8 } else { 0u8 }
+                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 55)) && (v128 == 0u64) { 2u8 } else { 0u8 }
                                         if way7 != 0u8 { break }
                                         x8 = v128
                                     }
@@ -4711,13 +4711,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v122 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 54))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 55))})")
                                     if v123 != 0u64 {
                                         x8 = v123
                                         loop {
-                                            let v129 = x8 == ark_place(5, 54)
+                                            let v129 = x8 == ark_place(5, 55)
                                             let v130 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 54)) && (v130 == 0u64) { 2u8 } else { 0u8 }
+                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 55)) && (v130 == 0u64) { 2u8 } else { 0u8 }
                                             if way7 != 0u8 { break }
                                             x8 = v130
                                         }
@@ -4769,13 +4769,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v154 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 54))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 55))})")
                                     if v155 != 0u64 {
                                         x10 = v155
                                         loop {
-                                            let v159 = x10 == ark_place(5, 54)
+                                            let v159 = x10 == ark_place(5, 55)
                                             let v160 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 54)) && (v160 == 0u64) { 2u8 } else { 0u8 }
+                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 55)) && (v160 == 0u64) { 2u8 } else { 0u8 }
                                             if way9 != 0u8 { break }
                                             x10 = v160
                                         }
@@ -4788,13 +4788,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v154 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 54))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 55))})")
                                         if v155 != 0u64 {
                                             x10 = v155
                                             loop {
-                                                let v161 = x10 == ark_place(5, 54)
+                                                let v161 = x10 == ark_place(5, 55)
                                                 let v162 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 54)) && (v162 == 0u64) { 2u8 } else { 0u8 }
+                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 55)) && (v162 == 0u64) { 2u8 } else { 0u8 }
                                                 if way9 != 0u8 { break }
                                                 x10 = v162
                                             }
@@ -4846,13 +4846,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v186 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 54))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 55))})")
                                         if v187 != 0u64 {
                                             x12 = v187
                                             loop {
-                                                let v191 = x12 == ark_place(5, 54)
+                                                let v191 = x12 == ark_place(5, 55)
                                                 let v192 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 54)) && (v192 == 0u64) { 2u8 } else { 0u8 }
+                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 55)) && (v192 == 0u64) { 2u8 } else { 0u8 }
                                                 if way11 != 0u8 { break }
                                                 x12 = v192
                                             }
@@ -4865,13 +4865,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v186 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 54))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 55))})")
                                             if v187 != 0u64 {
                                                 x12 = v187
                                                 loop {
-                                                    let v193 = x12 == ark_place(5, 54)
+                                                    let v193 = x12 == ark_place(5, 55)
                                                     let v194 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 54)) && (v194 == 0u64) { 2u8 } else { 0u8 }
+                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 55)) && (v194 == 0u64) { 2u8 } else { 0u8 }
                                                     if way11 != 0u8 { break }
                                                     x12 = v194
                                                 }
@@ -4922,13 +4922,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v214 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 54))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 55))})")
                                     if v215 != 0u64 {
                                         x14 = v215
                                         loop {
-                                            let v219 = x14 == ark_place(5, 54)
+                                            let v219 = x14 == ark_place(5, 55)
                                             let v220 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 54)) && (v220 == 0u64) { 2u8 } else { 0u8 }
+                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 55)) && (v220 == 0u64) { 2u8 } else { 0u8 }
                                             if way13 != 0u8 { break }
                                             x14 = v220
                                         }
@@ -4941,13 +4941,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v214 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 54))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 55))})")
                                         if v215 != 0u64 {
                                             x14 = v215
                                             loop {
-                                                let v221 = x14 == ark_place(5, 54)
+                                                let v221 = x14 == ark_place(5, 55)
                                                 let v222 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 54)) && (v222 == 0u64) { 2u8 } else { 0u8 }
+                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 55)) && (v222 == 0u64) { 2u8 } else { 0u8 }
                                                 if way13 != 0u8 { break }
                                                 x14 = v222
                                             }
@@ -4999,13 +4999,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v246 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 54))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 55))})")
                                         if v247 != 0u64 {
                                             x16 = v247
                                             loop {
-                                                let v251 = x16 == ark_place(5, 54)
+                                                let v251 = x16 == ark_place(5, 55)
                                                 let v252 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 54)) && (v252 == 0u64) { 2u8 } else { 0u8 }
+                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 55)) && (v252 == 0u64) { 2u8 } else { 0u8 }
                                                 if way15 != 0u8 { break }
                                                 x16 = v252
                                             }
@@ -5018,13 +5018,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v246 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 54))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 55))})")
                                             if v247 != 0u64 {
                                                 x16 = v247
                                                 loop {
-                                                    let v253 = x16 == ark_place(5, 54)
+                                                    let v253 = x16 == ark_place(5, 55)
                                                     let v254 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 54)) && (v254 == 0u64) { 2u8 } else { 0u8 }
+                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 55)) && (v254 == 0u64) { 2u8 } else { 0u8 }
                                                     if way15 != 0u8 { break }
                                                     x16 = v254
                                                 }
@@ -5076,13 +5076,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v278 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 54))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 55))})")
                                             if v279 != 0u64 {
                                                 x18 = v279
                                                 loop {
-                                                    let v283 = x18 == ark_place(5, 54)
+                                                    let v283 = x18 == ark_place(5, 55)
                                                     let v284 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 54)) && (v284 == 0u64) { 2u8 } else { 0u8 }
+                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 55)) && (v284 == 0u64) { 2u8 } else { 0u8 }
                                                     if way17 != 0u8 { break }
                                                     x18 = v284
                                                 }
@@ -5095,13 +5095,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v278 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 54))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 55))})")
                                                 if v279 != 0u64 {
                                                     x18 = v279
                                                     loop {
-                                                        let v285 = x18 == ark_place(5, 54)
+                                                        let v285 = x18 == ark_place(5, 55)
                                                         let v286 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 54)) && (v286 == 0u64) { 2u8 } else { 0u8 }
+                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 55)) && (v286 == 0u64) { 2u8 } else { 0u8 }
                                                         if way17 != 0u8 { break }
                                                         x18 = v286
                                                     }
@@ -5153,13 +5153,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v310 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 54))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 55))})")
                                                 if v311 != 0u64 {
                                                     x20 = v311
                                                     loop {
-                                                        let v315 = x20 == ark_place(5, 54)
+                                                        let v315 = x20 == ark_place(5, 55)
                                                         let v316 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 54)) && (v316 == 0u64) { 2u8 } else { 0u8 }
+                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 55)) && (v316 == 0u64) { 2u8 } else { 0u8 }
                                                         if way19 != 0u8 { break }
                                                         x20 = v316
                                                     }
@@ -5172,13 +5172,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                                 if !v310 {
                                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 54))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 55))})")
                                                     if v311 != 0u64 {
                                                         x20 = v311
                                                         loop {
-                                                            let v317 = x20 == ark_place(5, 54)
+                                                            let v317 = x20 == ark_place(5, 55)
                                                             let v318 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 54)) && (v318 == 0u64) { 2u8 } else { 0u8 }
+                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 55)) && (v318 == 0u64) { 2u8 } else { 0u8 }
                                                             if way19 != 0u8 { break }
                                                             x20 = v318
                                                         }
