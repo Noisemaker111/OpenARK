@@ -40,8 +40,9 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
-already covered by other sheets. A folded callee (several signatures sharing one address), a missing type or a value
-the emulator cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
+identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
+cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
@@ -84,3 +85,17 @@ are about it. That compares one part of the file, not the file: `ark-client-list
 part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
 when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
 and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function to the row there: kind, a second kind or `-`, the part, and the functions that prove it. The first kind that fits wins, in the order of the file names.
+
+### Outside calls
+
+During a question the import table is shared by every function on both lists. Its private file is
+`outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
+dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
+An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
+array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
+index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
+both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
+Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+calls still need observations. Keep private observations and any data they may contain off GitHub.

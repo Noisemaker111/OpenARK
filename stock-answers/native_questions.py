@@ -14,6 +14,7 @@ from engine_calls import construct
 import engine_calls
 from native_program import Program
 from native_calls import Calls
+from native_outside import Outside
 from script_questions import WHOLE, quoted
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,6 +66,8 @@ class Ask:
         self.active = False
         self.defaults = {}
         self.trace = Calls(p, self)
+        self.outside = Outside(self.a)
+        self.outside.install(self)
         self.budget = 30000
         self.a.make_default = self.default
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
@@ -260,6 +263,7 @@ class Ask:
         self.path, self.reads, self.last = set(), set(), 0
         mark = a.mark()
         self.trace.reset()
+        self.outside.reset()
         self.labels = self.roots.copy()
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
@@ -333,6 +337,7 @@ class Ask:
                 writes.append(f".{name}={new}")
             if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex")):
                 self.vary.append((name, t))
+        before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
 
     def ask(self, name):
@@ -340,12 +345,19 @@ class Ask:
         self.budget = 30000
         r, size, sig = self.p.body(name)
         self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        if sig.member and not a.layouts.known(self.kind):
+            self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
         native = name.replace("::", "::exec") in a.by_name
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
-        self.obj = self.instance(self.kind) if sig.member else 0
+        # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
+        method = name.rsplit("::", 1)[-1]
+        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        self.obj = self.instance(self.kind) if sig.member and not building else 0
         mark = a.mark()
         try:
+            if building:
+                self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
             return self.questions(self.prepare(), r, size)
         finally:
             a.release(mark)
@@ -450,6 +462,8 @@ def main():
                 key = re.split(r" by | at |: | \(", why)[0]
                 if " by " in why and ("access of " in why or "which nothing" in why):
                     key = why.split(" by ")[-1].split("+0x")[0] + ": " + key
+                if "::" in key and "read of global " in key:
+                    key = re.sub(r".+read of global .*::(\w+).*", r"unset global member \1", key)
                 reasons[re.sub("0x[0-9a-f]+", "address", key)] += 1
                 continue
             sheet(out, name, rows, edges, reached)
