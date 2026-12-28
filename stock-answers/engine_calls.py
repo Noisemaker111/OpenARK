@@ -255,9 +255,9 @@ def construct(a, kind, more=0):
 
 
 def _allocator(a):
-    """`GMalloc`: an object whose virtual functions are the three below."""
+    """`GMalloc`: an object whose virtual functions are the four below. `FMallocBinned` gives a size back as it is asked for."""
     table = a.alloc(8 * 16, note="FMalloc's functions", zero=False)
-    for at, name, handler in ((MALLOC_AT, "Malloc", lambda a: _malloc(a, 1)), (REALLOC_AT, "Realloc", lambda a: _realloc(a, 1)), (FREE_AT, "Free", lambda a: None)):
+    for at, name, handler in ((0x10, "QuantizeSize", lambda a: a.arg(1)), (MALLOC_AT, "Malloc", lambda a: _malloc(a, 1)), (REALLOC_AT, "Realloc", lambda a: _realloc(a, 1)), (FREE_AT, "Free", lambda a: None)):
         a.handlers[f"GMalloc->{name}"] = handler
         a.write(table + at, struct.pack("<Q", a._slot(f"GMalloc->{name}")))
     obj = a.alloc(16, note="GMalloc", zero=False)
