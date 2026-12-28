@@ -138,6 +138,8 @@ pub struct SoundCueWave {
     pub pitch: f32 = 1.0f32
     pub looping: bool = false
     pub radio: bool = false
+    /// Seconds.
+    pub lasts: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb USoundCue
@@ -151,6 +153,13 @@ pub struct SoundCue {
     pub group: Option<SoundGroup> = .None
     /// The place of that class among all of them (`SoundBoard`), for how loud it is right now.
     pub class: Option<u64> = .None
+    /// Seconds, as its file says; without them its nodes say (`length`).
+    pub lasts: f32 = 0.0f32
+    /// How often it may play at once, 0 without an end, and what happens then.
+    pub most: i64 = 16i64
+    pub crowd: SoundCrowd = .RefuseNew
+    /// It may play once more than `most`, and the farthest one gives way then.
+    pub one_more: bool = false
 }
 
 /// The two streams of random numbers a sound draws from.
@@ -280,6 +289,13 @@ pub struct PlayingSound {
     /// It stops when its fade is over.
     pub ending: bool = false
     pub occluded: bool = false
+    /// It is one of the screens', and goes on while the game is paused; it is music; it always gets a voice. Its class can say
+    /// so as well.
+    pub ui: bool = false
+    pub music: bool = false
+    pub always: bool = false
+    /// Without a voice it goes on unheard, instead of ending.
+    pub stays: bool = false
     /// It may echo, when its class lets it.
     pub reverb: bool = false
     pub group: Option<SoundGroup> = .None
@@ -685,10 +701,10 @@ priv fn PlayingSound.hear(mut p: PlayingSound, cue: SoundCue, wave: u64, place: 
         radio_volume: if full { say.multiplier } else { g.radio_volume * say.multiplier },
         radio_threshold: if full { say.multiplier } else { g.radio_threshold * say.multiplier },
         centre_volume: g.centre_volume, stereo_bleed: g.stereo_bleed, bass_bleed: g.bass_bleed, target: g.target,
-        effects: g.effects, ui: g.ui, music: g.music, reverb: p.reverb && g.reverb, centre_only: g.centre_only,
+        effects: g.effects, ui: p.ui || g.ui, music: p.music || g.music, reverb: p.reverb && g.reverb, centre_only: g.centre_only,
         tell: p.tell.clone(),
     }
-    h.priority = (if g.always_play { 100000.0f32 } else { 0.0f32 }) + h.volume + h.radio_volume
+    h.priority = (if p.always || g.always_play { 100000.0f32 } else { 0.0f32 }) + h.volume + h.radio_volume
     if h.priority > 0.0001f32 { p.heard.push(i) }
     p.waves[i] = h
     p.silent = false
@@ -729,7 +745,13 @@ pub fn PlayingSound.step(mut p: PlayingSound, mut cue: SoundCue, mut dice: Sound
 
 /// The mixer has played wave `i` to its end: the nodes that asked are told, the last first, until one goes on.
 /// @derived ShooterGame.pdb FXAudio2SoundSource::IsFinished, USoundNodeLooping::NotifyWaveInstanceFinished, USoundNodeConcatenator::NotifyWaveInstanceFinished
-pub fn PlayingSound.wave_ended(mut p: PlayingSound, cue: SoundCue, i: u64) {
+pub fn PlayingSound.wave_ended(mut p: PlayingSound, cue: SoundCue, i: u64) { p.tell_of_end(cue, i, false) }
+
+/// The mixer stops wave `i` before its end: every node that asked is told, whether another goes on or not.
+/// @derived ShooterGame.pdb FSoundSource::Stop
+pub fn PlayingSound.wave_cut(mut p: PlayingSound, cue: SoundCue, i: u64) { p.tell_of_end(cue, i, true) }
+
+priv fn PlayingSound.tell_of_end(mut p: PlayingSound, cue: SoundCue, i: u64, everyone: bool) {
     if p.waves[i].told { return }
     p.waves[i].finished = true
     p.waves[i].told = true
@@ -741,12 +763,13 @@ pub fn PlayingSound.wave_ended(mut p: PlayingSound, cue: SoundCue, i: u64) {
         p.waves[i].finished = false
         if cue.nodes[node].kind == .Looping {
             p.start_again(cue, node, place)
+            if everyone { continue }
             return
         }
         let m = p.memo(place)
         m.index += 1i64
         p.memos.insert(place, m)
-        if m.index.to_u64() < cue.nodes[node].kids.len() { return }
+        if !everyone && m.index.to_u64() < cue.nodes[node].kids.len() { return }
     }
 }
 

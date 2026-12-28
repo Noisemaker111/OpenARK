@@ -1,0 +1,118 @@
+/// How a projectile flies, by ARK's own movement of projectiles: what its class sets of gravity, drag, bounce, chase and top
+/// speed, and what those make of its speed each tick.
+namespace blood_ark_server
+
+@derive(Copy, Eq, Show)
+struct ShotFlight {
+    initial_speed: f32
+    /// 0 when nothing limits it.
+    max_speed: f32
+    gravity: f32
+    /// What is left of its speed after a second, always and while it falls.
+    damping: f32
+    fall_damping: f32
+    bounces: bool
+    bounciness: f32
+    friction: f32
+    /// Slower than this after a bounce, it lies still.
+    rest_speed: f32
+    chases: bool
+    /// How hard it is pulled to what it chases.
+    chase_pull: f32
+    /// Its launch direction is its own, not the world's.
+    turned_launch: bool
+    nose_first: bool
+}
+
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::UProjectileMovementComponent (0x02657010), then AShooterProjectile::AShooterProjectile (0x00f15180): InitialSpeed and MaxSpeed 2000, bRotationFollowsVelocity, ProjectileGravityScale 0
+fn ShotFlight.native() -> ShotFlight {
+    ShotFlight {
+        initial_speed: 2000.0f32, max_speed: 2000.0f32, gravity: 0.0f32, damping: 1.0f32, fall_damping: 1.0f32, bounces: false, bounciness: 0.6f32, friction: 0.2f32,
+        rest_speed: 5.0f32, chases: false, chase_pull: 0.0f32, turned_launch: false, nose_first: true,
+    }
+}
+
+/// The names scripts and Blueprints give what decides a flight, as a script object holds them.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent
+priv fn ShotFlight.numbers(f: ShotFlight) -> Vec<(str, f32)> {
+    [("MaxSpeed", f.max_speed), ("ProjectileGravityScale", f.gravity), ("ProjectileDampingFactor", f.damping), ("FallingProjectileDampingFactor", f.fall_damping),
+        ("Bounciness", f.bounciness), ("Friction", f.friction), ("BounceVelocityStopSimulatingThreshold", f.rest_speed), ("HomingAccelerationMagnitude", f.chase_pull), ("InitialSpeed", f.initial_speed)].to_vec()
+}
+
+/// How it flies, as its scripts find it on their projectile.
+fn ShotFlight.shown(f: ShotFlight) -> Vec<blood_ark_bpvm.PropertyEntry> {
+    let out = Vec.new<blood_ark_bpvm.PropertyEntry>()
+    let all = f.numbers()
+    for i in 0..all.len() { out.push(blood_ark_bpvm.PropertyEntry { name: all[i].0.clone(), val: .Float(all[i].1) }) }
+    for (name, on) in [("bShouldBounce", f.bounces), ("bIsHomingProjectile", f.chases), ("bInitialVelocityInLocalSpace", f.turned_launch), ("bRotationFollowsVelocity", f.nose_first)] { out.push(blood_ark_bpvm.PropertyEntry { name: name.clone(), val: .Bool(on) }) }
+    out
+}
+
+/// How it flies after its scripts had their say.
+fn ShotFlight.told(host: blood_ark_bpvm.ArkNativeHost, object: blood_ark_bpvm.ObjectId) -> ShotFlight {
+    ShotFlight {
+        initial_speed: host.held(object, "InitialSpeed").as_f32(), max_speed: host.held(object, "MaxSpeed").as_f32(), gravity: host.held(object, "ProjectileGravityScale").as_f32(),
+        damping: host.held(object, "ProjectileDampingFactor").as_f32(), fall_damping: host.held(object, "FallingProjectileDampingFactor").as_f32(),
+        bounces: host.held(object, "bShouldBounce").as_bool(), bounciness: host.held(object, "Bounciness").as_f32(), friction: host.held(object, "Friction").as_f32(),
+        rest_speed: host.held(object, "BounceVelocityStopSimulatingThreshold").as_f32(), chases: host.held(object, "bIsHomingProjectile").as_bool(),
+        chase_pull: host.held(object, "HomingAccelerationMagnitude").as_f32(), turned_launch: host.held(object, "bInitialVelocityInLocalSpace").as_bool(),
+        nose_first: host.held(object, "bRotationFollowsVelocity").as_bool(),
+    }
+}
+
+/// What the class in `package` and its parents set of its movement.
+/// @derived cooked UProjectileMovementComponent of AShooterProjectile::MovementComp, over what the constructors set
+fn read_shot_flight(roots: ArkMapRoots, package: str) -> ShotFlight needs { std.sys.Fs } {
+    let set = read_part_settings(roots, package, "ProjectileComp")
+    let own = ShotFlight.native()
+    ShotFlight {
+        initial_speed: set.number_or("InitialSpeed", own.initial_speed), max_speed: set.number_or("MaxSpeed", own.max_speed),
+        gravity: set.number_or("ProjectileGravityScale", own.gravity), damping: set.number_or("ProjectileDampingFactor", own.damping),
+        fall_damping: set.number_or("FallingProjectileDampingFactor", own.fall_damping), bounces: set.flag_or("bShouldBounce", own.bounces),
+        bounciness: set.number_or("Bounciness", own.bounciness), friction: set.number_or("Friction", own.friction),
+        rest_speed: set.number_or("BounceVelocityStopSimulatingThreshold", own.rest_speed), chases: set.flag_or("bIsHomingProjectile", own.chases),
+        chase_pull: set.number_or("HomingAccelerationMagnitude", own.chase_pull), turned_launch: set.flag_or("bInitialVelocityInLocalSpace", own.turned_launch),
+        nose_first: set.flag_or("bRotationFollowsVelocity", own.nose_first),
+    }
+}
+
+/// No faster than `top`, which 0 leaves open.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::LimitVelocity (0x02658310)
+priv fn held_under(speed: Vec3, top: f32) -> Vec3 {
+    let far = std.f32.sqrt(speed.len_sq())
+    if top > 0.0f32 && far > top { speed.scale(top / far) } else { speed }
+}
+
+/// Where `dt` seconds take a projectile at `speed` pulled by `pull`.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeMoveDelta (0x02658460)
+fn shot_step(speed: Vec3, pull: Vec3, top: f32, dt: f32) -> Vec3 {
+    if dt <= 0.0f32 { return Vec3.zero() }
+    held_under(speed.add(pull.scale(0.5f32 * dt)), top).scale(dt)
+}
+
+/// How fast it goes after those seconds.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::CalculateVelocity (0x02658190)
+fn ShotFlight.speed_after(f: ShotFlight, speed: Vec3, pull: Vec3, dt: f32) -> Vec3 {
+    let now = speed.add(pull.scale(dt))
+    let left = if f.fall_damping < 1.0f32 && now.z <= 0.0f32 { f.fall_damping } else { f.damping }
+    if left < 1.0f32 { now = now.scale(std.f32.pow(left, dt)) }
+    held_under(now, f.max_speed)
+}
+
+/// The pull towards `target` of a projectile at `at`.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeHomingAcceleration (0x02658890)
+fn ShotFlight.chase(f: ShotFlight, at: Vec3, target: Vec3) -> Vec3 {
+    let way = target.sub(at)
+    let far = std.f32.sqrt(way.len_sq())
+    if way.len_sq() < 1.0e-8f32 { Vec3.zero() } else { way.scale(f.chase_pull / far) }
+}
+
+/// How fast it leaves a surface facing `normal`, or nothing when it comes to rest there.
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeBounceResult (0x02658a60), BounceVelocityStopSimulatingThreshold
+fn ShotFlight.off_surface(f: ShotFlight, speed: Vec3, normal: Vec3) -> Option<Vec3> {
+    if !f.bounces { return .None }
+    let into = -speed.dot(normal)
+    let along = speed.add(normal.scale(into)).scale(std.f32.clamp(1.0f32 - f.friction, 0.0f32, 1.0f32))
+    let off = held_under(along.add(normal.scale(into * std.f32.max(f.bounciness, 0.0f32))), f.max_speed)
+    if off.len_sq() < f.rest_speed * f.rest_speed { .None } else { .Some(off) }
+}

@@ -349,6 +349,12 @@ explosions on creatures, survivors and structures. Guns, launchers, ammunition a
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 
+A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
+scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
+turn it, let it pass, bounce, explode and end it. Missing: what those scripts spawn (oil slicks, clusters' fragments) is not in
+the world yet, the struck structure is not named to them, its timelines do not run, and each part other than its movement
+(its sphere, sounds and lights) is nothing to them.
+
 Ballista, catapult, minigun and rocket turrets work (`manned_turrets.blood`): a tribe member takes
 the seat from the "use" menu, fires what the turret's own inventory holds, switches ammunition and
 gets off; projectiles and damage come from each turret's cooked data. Missing: the reload wait
