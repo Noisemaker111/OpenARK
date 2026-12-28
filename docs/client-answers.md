@@ -40,7 +40,7 @@ all the numbers that follow, the track's own 32-bit words.
 `bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
 (three minutes, once; `ask cues` needs it). The game has 5,872 cues but only 493 different trees of sound nodes: ARK plays
 each of those for some seconds, with its own numbers, from another distance each time, with waves that end and a second
-start, and answers with every wave that is heard. A `=` line of `answers/cues.tsv` names the cues one answer proves; the
+start, and answers with every wave that is heard. A `%=` line of `answers/cues.tsv` names the cues one answer proves; the
 list counts those as exact, one by one. An answer is asked with the cue's numbers in it; that our client also reads the
 files right is asked with the files themselves:
 
