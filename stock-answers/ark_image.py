@@ -81,15 +81,16 @@ class Layouts:
         if name not in self.types:
             got = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb")), name, "--json"], capture_output=True, text=True)
             found = [t for t in json.loads(got.stdout or "[]") if t["name"] == name and t["size"]]
-            if not found:
-                raise Unanswered(f"the symbol file has no layout for {name}")
             fields = {}
-            for f in found[0]["fields"]:
+            for f in found[0]["fields"] if found else ():
                 if f["kind"] == "member":
                     fields.setdefault(f["name"], (f["offset"], f["size"], f["bit"], f["bits"], f["decl"]))
-            bases = [(f["offset"], f["name"]) for f in found[0]["fields"] if f["kind"] == "base"]
-            self.types[name] = (found[0]["size"], fields, bases)
+            bases = [(f["offset"], f["name"]) for f in found[0]["fields"] if f["kind"] == "base"] if found else []
+            # That it is not there is kept too: asking takes over half a second.
+            self.types[name] = (found[0]["size"], fields, bases) if found else None
             self.fresh = True
+        if self.types[name] is None:
+            raise Unanswered(f"the symbol file has no layout for {name}")
         return self.types[name]
 
     def enum(self, name):
@@ -129,7 +130,9 @@ class Layouts:
         if self.fresh:
             KEEP.mkdir(parents=True, exist_ok=True)
             part = self.path.with_suffix(f".{os.getpid()}")
-            part.write_bytes(pickle.dumps(self.types))
+            # Others asking at the same time have learned other types.
+            known = pickle.loads(self.path.read_bytes()) if self.path.exists() else {}
+            part.write_bytes(pickle.dumps(known | self.types))
             part.replace(self.path)
             self.fresh = False
 
@@ -313,6 +316,31 @@ class Ark:
             if address - BASE in self.names:
                 print("  ", self.names[address - BASE], file=sys.stderr)
         self.uc.hook_add(U.UC_HOOK_BLOCK, entered, begin=BASE, end=BASE + 0x391B000)
+
+    def watch(self, name):
+        """Which basic blocks of an ARK function are entered from now on: `(entered, all)`, sets of places."""
+        import capstone
+        at = self.rva(name)
+        size = max(size for places in self.by_name.values() for rva, size, *_ in places if rva == at)
+        cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        cs.skipdata = True
+        blocks, entered = {at}, set()
+        for op in cs.disasm(self.read(BASE + at, size), at):
+            if op.mnemonic[0] == "j" or op.mnemonic == "ret":
+                blocks.add(op.address + op.size)
+                if op.op_str.startswith("0x"):
+                    blocks.add(int(op.op_str, 16))
+        blocks = {b for b in blocks if at <= b < at + size and self.read(BASE + b, 1) != b"\xcc"}
+        inside = sorted(blocks)
+
+        def enter(uc, address, length, _):
+            import bisect
+            first = bisect.bisect_left(inside, address - BASE)
+            while first < len(inside) and inside[first] < address - BASE + length:
+                entered.add(inside[first])
+                first += 1
+        self.uc.hook_add(U.UC_HOOK_BLOCK, enter, begin=BASE + at, end=BASE + at + size - 1)
+        return entered, blocks
 
     # ---- answering calls ---------------------------------------------------------------------------------------------
 

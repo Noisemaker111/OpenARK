@@ -16,11 +16,13 @@ struct AnswerSheet {
     function: str
     outputs: Vec<str>
     same: Vec<u64>
-    /// Equal but for the last digit or two of the float: the same sum in another order.
+    /// Equal to a millionth of the largest number in the question: the same sum in another order.
     rounded: Vec<u64>
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
     lines: Vec<str>
+    /// Per subject, its numbers that are the same and those that differ.
+    subjects: Map<str, (u64, u64)>
 }
 
 /// A whole number, such as the `seed` of the dice.
@@ -80,20 +82,48 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let spot = w.good_spot(Vec3.new(n[3], n[4], n[5]), n[1], n[2], dice_of(seed, 2000u64))
         return .Some([spot.x, spot.y, spot.z])
     }
+    let floor = function == "UCharacterMovementComponent::FindFloor"
+    if floor || function == "UCharacterMovementComponent::AdjustFloorHeight" {
+        let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let found = w.body_floor_gap(Vec3.new(n[4], n[5], n[6]), shape, n[3])
+        if floor {
+            return match found {
+                .Some((_, _, gap)) => .Some([1.0f32, gap])
+                .None => .Some([0.0f32, 0.0f32])
+            }
+        }
+        return match found {
+            .Some((_, _, gap)) => .Some([settled_height(n[6], gap)])
+            .None => .Some([n[6]])
+        }
+    }
+    if function == "APrimalDinoAIController::GetRandomWanderDestination" {
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let dice = dice_of(seed, 2u64)
+        let goal = wander_place(n[4], n[5], n[1], n[2], dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32)
+        return .Some([goal.x, goal.y, w.ground_z_at(goal.x, goal.y, n[6] + 500.0f32, n[7])])
+    }
     .None
 }
 
 priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>, ours: Vec<f32>) {
+    let wrong = 0u64
     let line = std.bytes.Bytes.new()
     let differs = false
+    let largest = 0.0f32
+    for i in 0..q.inputs.len() { if inputs[i] != "seed" { largest = f32_max(largest, f32_abs(answer_f32(q.inputs[i]))) } }
     for i in 0..s.outputs.len() {
         let ark = answer_f32(q.outputs[i])
         if std.f32.to_bits(ark) == std.f32.to_bits(ours[i]) || ark == ours[i] { s.same[i] += 1u64; continue }
-        if f32_abs(ark - ours[i]) <= f32_max(f32_abs(ark), f32_abs(ours[i])) * 0.0000002f32 { s.rounded[i] += 1u64; continue }
+        if f32_abs(ark - ours[i]) <= largest * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
+        wrong += 1u64
         differs = true
         line.push_str("\t${s.outputs[i]}: ARK $ark, ours ${ours[i]}")
     }
+    let (right_before, wrong_before) = s.subjects.lookup(q.subject) ?? (0u64, 0u64)
+    s.subjects.insert(q.subject.clone(), (right_before + s.outputs.len() - wrong, wrong_before + wrong))
     if !differs { return }
     let asked = std.bytes.Bytes.new()
     for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if inputs[i] == "seed" { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
@@ -116,6 +146,10 @@ pub fn compare_stock_answers() -> u8 needs { std.sys.Host } {
 /// Compares every answers file and prints each function's differences. Gives how many functions there were.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Host } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
+    let verdicts = std.bytes.Bytes.new()
+    let by_subject = std.bytes.Bytes.new()
+    verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
+    by_subject.push_str("subject\tfunction\tsame\tdiffer\tnot_asked\n")
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -128,7 +162,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let outputs = head[2].split(" ")
             let none = Vec.new<u64>()
             for _ in 0..outputs.len() { none.push(0u64) }
-            let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>() }
+            let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
             let asked = 0u64
             for i in 0..lines.len() {
@@ -142,10 +176,38 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
+            sheet.verdict(asked, lines, mut verdicts, mut by_subject)
             done += 1u64
         }
     }
+    if wanted.is_empty() {
+        std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)?
+        std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts-by-subject.tsv"), by_subject.to_str()?)?
+    }
     done
+}
+
+/// The two tables other programs read (`docs/stock-answers.md`): how each number of the function compares, and how each
+/// subject does. `lines` is the answers file, which also says who could not be asked, why, and how much of the
+/// function the questions reached.
+priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
+    let missed = 0u64
+    let reasons = Vec.new<str>()
+    let blocks = "\t"
+    for i in 0..lines.len() {
+        let cells = lines[i].split("\t")
+        if lines[i].starts_with("! ") && cells.len() == 2u64 {
+            missed += 1u64
+            if !reasons.contains(cells[1]) { reasons.push(cells[1].clone()) }
+            by_subject.push_str("${cells[0].replace("! ", "")}\t${s.function}\t0\t0\t1\n")
+        }
+        if cells.len() == 3u64 && cells[0] == "% ${s.function}" { blocks = "${cells[1]}\t${cells[2]}" }
+    }
+    if asked == 0u64 { reasons.push("nothing of ours answers it") }
+    for i in 0..s.outputs.len() {
+        verdicts.push_str("${s.function}\t${s.outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$missed\t${std.text.join(reasons, "; ")}\t$blocks\n")
+    }
+    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t0\n") }
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
