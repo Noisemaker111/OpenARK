@@ -173,8 +173,8 @@ exact	animation	FAnimationRuntime::BlendAdditivePose
 exact	animation	FAnimationRuntime::BlendLocalPosesPerBoneWeights
 exact	animation	FAnimationRuntime::BlendMeshPosesPerBoneWeights
 exact	animation	FAnimationRuntime::BlendPosesTogether
-exact	animation	FAnimationRuntime::ConvertBoneSpaceTransformToCS
-exact	animation	FAnimationRuntime::ConvertCSTransformToBoneSpace
+there	animation	FAnimationRuntime::ConvertBoneSpaceTransformToCS
+there	animation	FAnimationRuntime::ConvertCSTransformToBoneSpace
 there	animation	FAnimationRuntime::ConvertPoseToAdditive
 exact	animation	FAnimationRuntime::ConvertPoseToMeshRotation
 exact	animation	FAnimationRuntime::CreateMaskWeights
@@ -2043,7 +2043,6 @@ exact	movement	UCharacterMovementComponent::K2_GetModifiedMaxAcceleration
 exact	movement	UCharacterMovementComponent::Launch
 exact	movement	UCharacterMovementComponent::NewFallVelocity
 there	movement	UCharacterMovementComponent::PhysFalling
-exact	movement	UCharacterMovementComponent::RequestDirectMove
 there	movement	UCharacterMovementComponent::ServerMove
 exact	movement	UCharacterMovementComponent::SetBase
 exact	movement	UCharacterMovementComponent::VerifyClientTimeStamp
@@ -2056,12 +2055,12 @@ exact	network	FRepLayout::AddPropertyCmd
 exact	network	FRepLayout::AddReturnCmd
 there	network	FRepLayout::InitFromObjectClass
 exact	network	FRepLayout::InitFromProperty_r
-exact	network	FRepLayout::ReadProperty
+there	network	FRepLayout::ReadProperty
 exact	network	FRepLayout::ReceiveProperties
 exact	network	FRepLayout::ReceivePropertiesForRPC
 exact	network	FRepLayout::ReceiveProperties_AnyArray_r
-exact	network	FRepLayout::ReceiveProperties_DynamicArray_r
-exact	network	FRepLayout::ReceiveProperties_r
+there	network	FRepLayout::ReceiveProperties_DynamicArray_r
+there	network	FRepLayout::ReceiveProperties_r
 exact	network	FRepLayout::SendPropertiesForRPC
 exact	network	FRepLayout::SerializeProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_r
@@ -2092,20 +2091,12 @@ there	network	UPackageMap::SerializeName
 there	network	UPackageMapClient::InternalLoadObject
 exact	network	UPackageMapClient::InternalWriteObject
 there	network	UPendingNetGame::InitNetDriver
-exact	network	UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FPlane>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FQuat>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FRepMovement>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FRotator>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FUniqueNetIdRepl>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector2D>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantize100>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantize10>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantize>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantizeNormal>::NetSerialize
 exact	particles	FComposableDistribution::BuildVector4
 there	particles	FComposableDistribution::QuantizeVector4
@@ -2546,7 +2537,6 @@ exact	player	UPrimalItem::ApplyColorsFromStructure
 exact	player	UPrimalItem::BPBreakItemID
 exact	player	UPrimalItem::BPGetItemID
 exact	player	UPrimalItem::BPMatchesItemID
-exact	player	UPrimalItem::BPSetWeaponClipAmmo
 exact	player	UPrimalItem::CanDrop
 exact	player	UPrimalItem::ClearItemIcon
 exact	player	UPrimalItem::DoesItemUseColorRegion
@@ -2556,6 +2546,7 @@ exact	player	UPrimalItem::GetAttachedComponentsNum
 exact	player	UPrimalItem::GetCraftingResourceRequirement
 exact	player	UPrimalItem::GetCustomItemData
 exact	player	UPrimalItem::GetEggHatchTimeRemaining
+exact	player	UPrimalItem::GetInitializeItemOwnerInventory
 exact	player	UPrimalItem::GetItemColorID
 exact	player	UPrimalItem::GetItemCustomColor
 exact	player	UPrimalItem::GetItemQuantity
@@ -2706,11 +2697,9 @@ exact	reading	USkeletalMesh::Serialize
 there	reading	USkeleton::Serialize
 there	reading	USkyLightData::Serialize
 exact	reading	UStaticMesh::Serialize
-exact	reading	UStrProperty::SerializeItem
 there	reading	UStruct::SerializeTaggedProperties
 there	reading	UStructProperty::SerializeItem
 exact	reading	UStructProperty::UseBinaryOrNativeSerialization
-exact	reading	UTextProperty::SerializeItem
 there	reading	UTexture2D::Serialize
 there	reading	UTexture::Serialize
 there	reading	UTextureCube::Serialize
@@ -3501,6 +3490,7 @@ exact	shared	APrimalCharacter::GetBuff
 there	shared	APrimalCharacter::GetCurrentStatusValue
 there	shared	APrimalCharacter::GetMaxStatusValue
 exact	shared	APrimalCharacter::GetMyBiomeZoneVolume
+exact	shared	APrimalCharacter::GetSnapshotComponent
 exact	shared	APrimalCharacter::HasBuff
 exact	shared	APrimalCharacter::HasBuffWithCustomTag
 exact	shared	APrimalCharacter::IsDraggingCharacter
@@ -3536,6 +3526,7 @@ exact	shared	AShooterCharacter::GetFirstPersonHandsMesh
 exact	shared	AShooterCharacter::GetSpecifcPawnMesh
 exact	shared	AShooterCharacter::IsTargeting
 exact	shared	AShooterCharacter::IsUsingShield
+exact	shared	AShooterCharacter::StartWeaponSwitch
 exact	shared	AShooterGameMode::AllowTaming
 exact	shared	AShooterGameMode::PrintToServerGameLog
 exact	shared	AShooterGameSession::OnFindSessionsComplete
@@ -3775,7 +3766,6 @@ exact	shared	SRichTextBlock::FArguments::DecoratorStyleSet
 there	shared	SScrollBar::Construct
 exact	shared	SScrollBar::ShouldBeVisible
 exact	shared	SScrollBarTrack::IsNeeded
-exact	shared	SScrollBarTrack::SetSizes
 there	shared	SScrollBox::Construct
 there	shared	SScrollBox::ConstructScrollBar
 exact	shared	SScrollBox::ConstructVerticalLayout
