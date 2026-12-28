@@ -92,6 +92,7 @@ the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Th
 
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.
+With `observe`, `Ark.call` hands the successful result to a reader and then undoes the attempt as well. Copy the values needed for comparison before it returns. A final ordinary call keeps the live state. Character creation also asks for a fresh stack on each attempt because the wire configuration omits the hair indices.
 
 Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
 answer must not depend on that.
