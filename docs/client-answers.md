@@ -26,7 +26,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 Add a `@family` to `client-answers/client_questions.py`, run `bash tools/client-answers.sh ask <family>`, and add the
 function to `answer_like_ark`. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
 nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
-symbols, which `openark pdb client src <any function>` puts in place. Those files never go in git.
+symbols, which `openark pdb client src <any function>` puts in place. The sky and clouds are a library of their own
+(trueSKY, `SimulSky_MD.dll`): its families are in `sky_questions.py`, `ask sky [family]` asks it, and
+`bash tools/ark-client-list.sh` puts it in place; the game's own sky sequences it is asked with are fetched the first time. Those files never go in git.
 
 ## What a verdict says
 

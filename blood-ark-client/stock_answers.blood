@@ -8,7 +8,7 @@ struct AnswerSheet {
     function: str
     outputs: Vec<str>
     same: Vec<u64>
-    /// Equal to a millionth of the largest number in the question: the same sum in another order.
+    /// Equal to a millionth of the largest number in the question or its answer: the same sum in another order.
     rounded: Vec<u64>
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
@@ -51,6 +51,43 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some(out)
     }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    sky_like_ark(function, n)
+}
+
+/// The same for the functions of the sky library, asked of a sky as its constructor makes it.
+priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    let made = TsAtmosphere {}
+    let none = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let air = TsSkyAir {
+        atmosphere: made.clone(), haze: 0.0f32, haze_base_km: 0.0f32, haze_scale_km: 1.0f32, eccentricity: 0.0f32, mie: none, rayleigh: none, ozone: none,
+        sun_irradiance: none, starlight: none, sun_dir: (0.0f32, 0.0f32, 1.0f32), moon_dir: (0.0f32, 0.0f32, 1.0f32),
+    }
+    if function == "Sky::GetTemperatureKelvins" { return .Some([ts_temperature_k(made, n[0])]) }
+    if function == "Sky::GetDensityFactorAtAltitude" { return .Some([ts_density_factor(n[0])]) }
+    if function == "Sky::GetOzoneAtAltitude" { return .Some([ts_ozone(made, n[0])]) }
+    if function == "Sky::GetOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).0]) }
+    if function == "Sky::GetOzoneOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).1]) }
+    if function == "Sky::Blackbody" { return .Some([ts_blackbody(n[0], n[1])]) }
+    if function == "BaseSky::GetDistanceToAltitude" { return .Some([ts_to_space(air, n[0], n[1])]) }
+    if function == "BaseSky::GetOvercastAtAltitudeRange" {
+        air.overcast = n[0]
+        air.overcast_base_km = n[1]
+        air.overcast_height_km = n[2]
+        return .Some([ts_overcast_between(air, n[3], n[4])])
+    }
+    if n.len() < 11u64 { return .None }
+    air.haze = n[0]
+    air.haze_base_km = n[1]
+    air.haze_scale_km = n[2]
+    air.eccentricity = n[3]
+    air.mie = ts_f4(n[4], n[5], n[6], 0.0f32)
+    air.rayleigh = ts_f4(n[7], n[8], n[9], 0.0f32)
+    if function == "BaseSky::GetHazeFactorAtAltitude" { return .Some([ts_haze_at(air, n[10])]) }
+    if function == "Sky::GetHazeOpticalLength" { return .Some([ts_haze_length(air, n[10], n[11])]) }
+    if function == "Sky::GetInscatterAngularMultiplier" {
+        let v = ts_angular(air, n[10], n[11])
+        return .Some([v.x, v.y, v.z])
+    }
     .None
 }
 
@@ -61,9 +98,10 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     for i in 0..s.outputs.len() {
         let ark = answer_number(answers[i])
         let mine = ours[i]
-        if ark == mine { s.same[i] += 1u64; continue }
+        // Both "not a number" is the same answer too.
+        if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
         // A yes or no, and a whole number, are the same or they are not.
-        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= largest * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
         line.push_str("\t${s.outputs[i]}: ARK $ark, ours $mine")
     }

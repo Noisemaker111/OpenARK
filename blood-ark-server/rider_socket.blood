@@ -75,7 +75,7 @@ priv fn read_bone_poses(pkg: blood_ark_core.UassetPackage, b: Vec<u8>) -> Vec<Bo
     for i in 0..count {
         let row = info + i * 12u64
         let name_index = u32_le(b, row).to_u64()
-        let name = if name_index < pkg.names.len() { pkg.names[name_index].to_string_lossy() } else { "" }
+        let name = if name_index < pkg.names.len() { pkg.names.text(name_index) } else { "" }
         let parent = u32_le(b, row + 8u64).to_u64()
         let t = poses + i * 40u64
         let local = BonePose {
