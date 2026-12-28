@@ -15,6 +15,7 @@ from engine_calls import construct
 import engine_calls
 from native_program import Program
 from native_ranges import byte_range
+from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
@@ -74,6 +75,7 @@ class Ask:
         self.p, self.a = p, p.a
         self.active = False
         self.defaults = {}
+        self.shaders = None
         self.default_errors = {}
         self.temporary = False
         self.trace = Calls(p, self)
@@ -135,7 +137,12 @@ class Ask:
                 raise Unanswered(obj)
             return obj
         try:
-            obj = self.make(t)
+            if t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
+                self.budget = 5000000
+                self.shaders = GlobalShaders(self.a)
+                obj = self.shaders.obj
+            else:
+                obj = self.make(t)
         except FAULTS as e:
             self.defaults[t] = f"constructor {t}: {e}"
             raise Unanswered(self.defaults[t]) from e
@@ -207,6 +214,8 @@ class Ask:
             return "@;"
         if v in self.labels:
             return "@" + self.labels[v] + ";"
+        if self.shaders and v in self.shaders.names:
+            return "@shader " + quoted(self.shaders.names[v]) + ";"
         if v in self.a.class_names:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
@@ -419,7 +428,13 @@ class Ask:
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         touched = set()
+        if self.shaders and self.obj == self.shaders.obj:
+            before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         for at, size in sorted(self.reads | written):
+            if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
+                if (at, size) in written and changes[at, size] != a.read(at, size):
+                    raise Unanswered("mutation of the loaded global shader map")
+                continue
             if self.ret and self.ret <= at < self.ret + self.size(result):
                 continue
             if any(p <= at and at+size <= p+n for p, _, n in buffers.values()):

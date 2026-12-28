@@ -81,6 +81,15 @@ numeric sheets in a separate answers change. Keep diagnostics local. For a new b
 `sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
 with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
 
+## Native inputs from the global shader cache
+
+The first global shader map receiver loads the private SM5 cache used by the particle reader. ARK's static
+initializers register the types. Its SerializeInline reads the cache through the mesh reader's archive, rewound
+whenever a global needs initialization. The map key must agree with the loaded shader's type. The input names
+the cache and the return names the actual shader. The engine still checks the shader on lookup. A missing cache,
+unregistered type, bad link or write into the map cannot produce a passing lookup. Only names and numeric frames
+go in answer sheets. The shader cache and compiled shader bytes stay local.
+
 ## To add a family with its own world
 
 Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
