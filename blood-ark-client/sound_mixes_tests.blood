@@ -1,0 +1,35 @@
+/// Sound classes and mixes: ARK's own answers in this repository, and the game's own files.
+namespace blood_ark_client
+
+test "classes and mixes are as loud as ARK's, whatever comes and goes" {
+    provide { std.sys.Host } {
+        let (asked, wrong) = sound_answers_wrong("mixes.tsv")
+        assert(asked == 48u64)
+        assert(wrong == 0u64)
+    }
+}
+
+@tag("game-files")
+test "gunfire makes the world around quieter, and a cinematic everything but itself" {
+    provide { std.sys.Host } {
+        let files = SoundFiles.at(std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content")
+        let folder = "/Game/OldAssets/Sounds/SoundClassesAndMixes"
+        let master = files.class("SoundClass'$folder/Master.Master'", "") ?? 99u64
+        let guns = files.class("SoundClass'$folder/Weapons.Weapons'", "") ?? 99u64
+        let world = files.class("SoundClass'$folder/Ambient.Ambient'", "") ?? 99u64
+        let film = files.class("SoundClass'$folder/CinematicMode.CinematicMode'", "") ?? 99u64
+        assert(files.missing.is_empty())
+        assert(files.board.classes.len() == 14u64 && files.board.mixes.len() == 4u64)
+        let b = files.board.clone()
+        b.step(1.0f64)
+        b.heard([(guns, 0.9f32)])
+        b.step(2.0f64)
+        assert(b.now[world].volume == 0.5f32 && b.now[guns].volume == 1.0f32)
+        b.heard([])
+        b.step(3.0f64)
+        assert(b.now[world].volume == 1.0f32)
+        b.heard([(film, 1.0f32)])
+        b.step(4.0f64)
+        assert(b.now[master].volume == 0.0f32 && b.now[world].volume == 0.0f32 && b.now[film].volume == 1.0f32)
+    }
+}

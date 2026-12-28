@@ -40,13 +40,21 @@ all the numbers that follow, the track's own 32-bit words.
 `bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
 (three minutes, once; `ask cues` needs it). The game has 5,872 cues but only 493 different trees of sound nodes: ARK plays
 each of those for some seconds, with its own numbers, from another distance each time, with waves that end and a second
-start, and answers with every wave that is heard. A `=` line of `answers/cues.tsv` names the cues one answer proves; the
+start, and answers with every wave that is heard. A `%=` line of `answers/cues.tsv` names the cues one answer proves; the
 list counts those as exact, one by one. An answer is asked with the cue's numbers in it; that our client also reads the
 files right is asked with the files themselves:
 
 ```
 client cue-files <Content folder> client-answers/answers/cues.tsv
 ```
+
+Family `mixes` asks how loud, how high and how filtered every sound class is, and the equaliser, after each step of a
+session in which mixes are pushed, popped, faded and called up by the sounds that play (`blood-ark-client/sound_mixes.blood`):
+the game's own classes and mixes, and made-up ones for what those never do.
+
+Family `speakers` asks how loud each speaker plays each channel of a heard wave, with its pitch and low-pass filter, for
+every set of speakers ARK knows (`blood-ark-client/sound_speakers.blood`). The game leaves where a sound lies between two
+speakers to `X3DAudio1_7.dll`, a library of Microsoft's; `ask` fetches that and runs it beside the game.
 
 The kinds no cue uses (`Switch`, `Mature`, `GroupControl`, `SoundClass`, `WaveParam`, `DialoguePlayer`) are not played: a
 mod's cue with one is an error with its name.

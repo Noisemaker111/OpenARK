@@ -311,6 +311,22 @@ fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNe
     }
 }
 
+/// What making something took the charge out of, to everyone looking; one left empty is broken.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability (0x007a8b10) ClientUpdateItemDurability, ClientItemMessageNotification
+priv fn ArkServer.tell_drained(mut srv: ArkServer, at: InventoryRef, drained: Vec<ItemNetId>) {
+    let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    for i in 0..drained.len() {
+        let .Some(slot) = inv.find_by_id(drained[i]) else { continue }
+        let left = inv.items[slot].durability
+        for n in 0..viewers.len() {
+            let _ = srv.send_pc_rpc(viewers[n], "ClientUpdateItemDurability", [RepPropValue.Object { v: guid }, drained[i].to_prop_value(), .Float { v: left }].to_vec())
+            if left <= 0.0f32 && srv.peers[viewers[n]].inv_comp_guid == guid { let _ = srv.send_inv_rpc(viewers[n], "ClientItemMessageNotification", [drained[i].to_prop_value(), .Byte { v: ITEM_MESSAGE_BROKEN }].to_vec()) }
+        }
+    }
+}
+
 /// How many items a structure or terminal holds, to everyone who sees it.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded, NotifyItemRemoved CurrentItemCount
 fn ArkServer.tell_item_count(mut srv: ArkServer, at: InventoryRef, count: i32) {
@@ -351,9 +367,11 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
     let viewers = srv.inventory_viewers(srv.inventory_guid(at))
     for n in 0..steps.len() {
         match steps[n].clone() {
-            .Started { job, spent, next } => {
+            .Started { job, used, next } => {
                 let (start, _) = srv.craft_sounds_at(at, job.repair.is_some())
-                srv.tell_spent(at, spent, true)
+                srv.tell_spent(at, used.spent, true)
+                srv.tell_drained(at, used.drained)
+                for k in 0..used.gave.len() { srv.tell_item_added(at, used.gave[k]) }
                 if next { srv.tell_recipe(at, job, true) }
                 srv.viewers_sound(viewers, start, job.repair.is_none(), false)
                 if !next { srv.tell_recipe(at, job, true) }

@@ -71,11 +71,19 @@ fn ArkServer.spend_blueprint(mut srv: ArkServer, at: InventoryRef, id: ItemNetId
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0)
 fn ArkServer.tell_item_anew(mut srv: ArkServer, at: InventoryRef, id: ItemNetId) {
     let guid = srv.inventory_guid(at)
+    let viewers = srv.inventory_viewers(guid)
+    for n in 0..viewers.len() { let _ = srv.send_pc_rpc(viewers[n], "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false)) }
+    srv.tell_item_added(at, id)
+}
+
+/// Sends an item that has just come into the inventory at `at` to everyone looking.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40) ClientAddActorItem
+fn ArkServer.tell_item_added(mut srv: ArkServer, at: InventoryRef, id: ItemNetId) {
+    let guid = srv.inventory_guid(at)
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let .Some(slot) = inv.find_by_id(id) else { return }
     let viewers = srv.inventory_viewers(guid)
     for n in 0..viewers.len() {
-        let _ = srv.send_pc_rpc(viewers[n], "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false))
         let args = srv.encode_client_add_item_for_peer(viewers[n], guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
         let _ = srv.send_pc_rpc(viewers[n], "ClientAddActorItem", args)
     }

@@ -2,7 +2,7 @@
 namespace blood_ark_server
 
 /// A structure of a class beside the survivor.
-priv fn beside(mut srv: ArkServer, class_name: str) -> InventoryRef {
+fn beside(mut srv: ArkServer, class_name: str) -> InventoryRef {
     let kind: u16 = for k in 1u16..=MAX_STRUCT_KIND { if structure_spec(k).class_name == class_name { break k } } else { STRUCT_NONE }
     assert kind != STRUCT_NONE
     let req = PlaceStructureRequest {

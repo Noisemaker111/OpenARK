@@ -73,7 +73,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 }
 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
-priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
+fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
@@ -96,10 +96,14 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, fac
         }
     }
     if function == "APrimalDinoAIController::GetRandomWanderDestination" {
+        // A wild one of a class that does not wander is given nowhere to go.
+        if n[10] != 0.0f32 { return .Some([0.0f32, 0.0f32, 0.0f32]) }
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
-        let dice = dice_of(seed, 2u64)
-        let goal = wander_place(n[4], n[5], n[1], n[2], dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32)
-        return .Some([goal.x, goal.y, w.ground_z_at(goal.x, goal.y, n[6] + 500.0f32, n[7])])
+        let dice = dice_of(seed, 12u64)
+        let rolls = [0.0f32; 12]
+        for k in 0..12u64 { rolls[k] = dice[k].to_f32() / 32767.0f32 }
+        let goal = w.wander_place(Vec3.new(n[4], n[5], n[6]), n[3], n[1], n[2], rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        return .Some([goal.x, goal.y, goal.z])
     }
     if function == "APrimalDinoAIController::GetTargetingDesire" {
         // Its own kind it never attacks; the teams say the rest.
