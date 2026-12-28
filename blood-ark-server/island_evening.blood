@@ -26,6 +26,10 @@ priv struct IslandClient {
     priv watching: bool
     priv other_joined: bool
     priv zone: i32
+    priv patch_actor: str
+    priv patch_channel: u32
+    priv patch_guid: NetworkGuid
+    priv plants: Vec<SubobjectDecodeTarget>
     priv events: Vec<str>
 }
 
@@ -46,6 +50,7 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
         body: build_shooter_character_layout().client_values(), parts: move parts,
         position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32, earned: false,
         initial_weapon: "", held: NetworkGuid.invalid(), weapon: build_shooter_weapon_layout().client_values(), got_items: false,
+        patch_actor: "", patch_channel: 0u32, patch_guid: NetworkGuid.invalid(), plants: Vec.new<SubobjectDecodeTarget>(),
         creation: false, possessed: false, watching: false, other_joined: false, zone, events: Vec.new<str>(),
     }
 }
@@ -107,7 +112,7 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             calls, mv, build_inventory_component_net_cache(), mut c.body, mut c.parts, mut c.pm, mut c.cache)?
     } else if ch == CH_IDX_PLAYER_WEAPON {
         process_actor_bunch(b, c.held, false, build_shooter_weapon_layout(), build_shooter_weapon_net_cache(), mv, mut c.weapon, mut c.pm, mut c.cache)?
-    } else { return }
+    } else { c.foliage(b)?; return }
     if !dec.skipped.is_empty() { fail nerr("channel $ch: ${dec.skipped[0]}") }
     if dec.spawn is .Some(sp) {
         let class = c.cache.full_path(sp.archetype_guid) ?? ""
@@ -253,7 +258,15 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Object { v: owner } = rpc.args[0] else { fail nerr("missing folder owner") }
             let .Array { items } = rpc.args[1] else { fail nerr("missing folders") }
             c.events.push("${rpc.function_name}\t${owner == c.parts[1].guid}\t${items.len()}")
+        } else if rpc.function_name == "PlayUseHarvestAnimation" {
+            if ch != CH_IDX_PLAYER_WEAPON || target_guid != c.held || !rpc.args.is_empty() { fail nerr("wrong gathering animation") }
+            c.events.push("swing")
+        } else if rpc.function_name == "ClientUpdateItemQuantity" {
+            let .Some((inv, id, qty)) = parse_client_update_item_quantity_args(rpc.args) else { fail nerr("invalid quantity") }
+            if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong inventory channel") }
+            c.events.push("quantity\t${inv == c.parts[1].guid}\t${id.item_id1}\t${id.item_id2}\t$qty")
         } else if rpc.function_name == "ClientAddActorItem" {
+            if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong item channel") }
             let .Object { v: owner } = rpc.args[0] else { fail nerr("missing item owner") }
             let .Struct { fields } = rpc.args[1] else { fail nerr("missing item data") }
             let .Object { v: arch } = fields[0] else { fail nerr("missing item archetype") }
@@ -387,7 +400,6 @@ priv fn IslandClient.acknowledge(mut c: IslandClient) fails { NetError } {
         c.events.push("$key\t${std.text.join(values, ",")}")
     }
     // Stable default components have no NetGUID until the server exports them.
-    let .Some(fi) = calls.find_by_name("ServerRequestActorItems") else { fail nerr("missing inventory call") }
     let params = BitWriter.new()
     params.write_bit(true)
     params.write_u32(1u32)
@@ -395,17 +407,7 @@ priv fn IslandClient.acknowledge(mut c: IslandClient) fails { NetError } {
     params.write_fstring(c.parts[1].name_hint)
     params.write_bit(true)
     params.write_bit(true)
-    let rpc = BitWriter.new()
-    rpc.write_int_wrapped(calls.functions[fi].field_net_index, calls.max_index())
-    rpc.write_int_packed(params.num_bits.to_u32())
-    rpc.write_bitwriter(params)
-    let body = BitWriter.new()
-    ContentBlockHeader.actor(false, c.pc).write_to_server(mut body, mut c.pm, c.cache)
-    body.write_int_packed(rpc.num_bits.to_u32())
-    body.write_bitwriter(rpc)
-    let (req, _) = finalize_actor_bunch(CH_IDX_PLAYER_CONTROLLER, calls.functions[fi].is_reliable(), false, Vec.new<NetworkGuid>(), move body, mut c.pm, c.cache)
-    c.payload("inventory", req)
-    c.conn.send_bunch(move req)?
+    c.controller_request("ServerRequestActorItems", "inventory", params)?
     c.stage = 4u8
 }
 
@@ -493,6 +495,130 @@ priv fn IslandClient.after_level(mut c: IslandClient) fails { NetError } {
             values.push("${v.to_bits()}")
         }
         c.events.push("$key\t${std.text.join(values, ",")}")
+    }
+}
+
+/// Build a small patch from actual instances in the cooked sublevel. Its translation,
+/// the random stream and the level contents are inputs shared by both worlds.
+priv fn IslandClient.forage(mut c: IslandClient, mut srv: ArkServer, roots: ArkMapRoots, seed: u64) needs { std.sys.Fs } fails { NetError, UmapError } {
+    let level = "Maps/TheIslandSubMaps/B2_Near_WIP"
+    let package = "/Game/$level"
+    let ids = NetGuidCache.new()
+    let map = load_umap_file("${roots.content_root}/$level.umap", package, 1u64, mut ids)?
+    let .Some(data) = open_map_data(roots, package) else { fail nerr("missing harvest sublevel") }
+    let files = Vec.new<GameDataFile>()
+    files.push(move data)
+    let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
+    let wanted = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents/RockHarvestComponent"
+    let instances = Vec.new<RawFoliageInstance>()
+    let last = NetworkGuid.invalid()
+    let target = ""
+    for i in 0..map.foliage_instances.len() {
+        let inst = map.foliage_instances[i]
+        if inst.harvest_scale <= 0.0f32 || inst.component_guid == last { continue }
+        last = inst.component_guid
+        let names = outer_names(ids, last)
+        if names.len() < 3u64 { continue }
+        let found = false
+        for j in 0..pk.files[0].pkg.exports.len() {
+            let exp = pk.files[0].pkg.exports[j]
+            if pk.files[0].pkg.name(exp.object_name) != names[0] || exp.outer <= 0i32 { continue }
+            if pk.files[0].pkg.name(pk.files[0].pkg.exports[(exp.outer - 1i32).to_u64()].object_name) != names[1] { continue }
+            found = attached_harvest_class(pk, j) == wanted
+            if found { break }
+        }
+        if !found { continue }
+        target = ids.full_path(last) ?? ""
+        let .Some(component) = ids.get_cloned(last) else { fail nerr("missing component") }
+        c.patch_actor = ids.full_path(component.outer) ?? ""
+        let layout = build_instanced_mesh_layout()
+        let props = layout.default_values()
+        c.plants.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: names[0].clone(), layout: move layout, props: move props })
+        inst.component_guid = srv.guid_cache.register_static_path(target, map.package_guid)
+        inst.x = c.position.x + 100.0f32
+        inst.y = c.position.y
+        inst.z = c.position.z - SURVIVOR_CAPSULE_HALF_HEIGHT - CHARACTER_FLOOR_DIST
+        c.events.push("resource\t$target\t${map.package_guid.to_ark_hex()}\t${inst.instance_index}\t${inst.harvest_scale.to_bits()}\t${inst.x.to_bits()}\t${inst.y.to_bits()}\t${inst.z.to_bits()}\t$seed")
+        instances.push(inst)
+        break
+    }
+    if instances.is_empty() { fail nerr("no loose stone on the map") }
+    srv.respawns.roots = roots.clone()
+    srv.foliage = FoliageHarvestGrid.from_raw_instances(instances, FOLIAGE_DEFAULT_REGROW_SECS)
+    srv.harvest.seed = seed
+    if srv.harvest_class(0u64) is .None { fail nerr("missing cooked harvest class") }
+    let calls = build_player_controller_net_cache()
+    let pc = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, c.pc, build_player_controller_layout())
+    let (level_call, _) = pc.build_client_rpc_bunch(calls, c.pc, "ServerUpdateLevelVisibility", encode_level_visibility_args(package), mut c.pm, c.cache)?
+    c.payload("visible", level_call)
+    c.conn.send_bunch(move level_call)?
+    let parts = target.split(".")
+    let params = BitWriter.new()
+    params.write_bit(true)
+    for _ in 0..parts.len() { params.write_u32(1u32) }
+    params.write_u32(0u32)
+    params.write_fstring(parts[0])
+    params.write_guid(map.package_guid)
+    for i in 1..parts.len() { params.write_fstring(parts[i]) }
+    params.write_bit(true)
+    params.write_i32(9999i32)
+    c.controller_request("ServerMultiUse", "gather", params)?
+    c.stage = 9u8
+}
+
+priv fn IslandClient.controller_request(mut c: IslandClient, name: str, label: str, params: BitWriter) fails { NetError } {
+    let calls = build_player_controller_net_cache()
+    let .Some(fi) = calls.find_by_name(name) else { fail nerr("missing $name") }
+    let rpc = BitWriter.new()
+    rpc.write_int_wrapped(calls.functions[fi].field_net_index, calls.max_index())
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bitwriter(params)
+    let body = BitWriter.new()
+    ContentBlockHeader.actor(false, c.pc).write_to_server(mut body, mut c.pm, c.cache)
+    body.write_int_packed(rpc.num_bits.to_u32())
+    body.write_bitwriter(rpc)
+    let (req, _) = finalize_actor_bunch(CH_IDX_PLAYER_CONTROLLER, calls.functions[fi].is_reliable(), false, Vec.new<NetworkGuid>(), move body, mut c.pm, c.cache)
+    c.payload(label, req)
+    c.conn.send_bunch(move req)?
+}
+
+priv fn IslandClient.foliage(mut c: IslandClient, b: Bunch) fails { NetError } {
+    if c.patch_actor.is_empty() { return }
+    if b.open {
+        let buf = b.data.view_of()
+        let r = BitReader.new(b.data.len(), b.num_bits)?
+        if b.has_guids { let _ = c.pm.read_export_block(mut r, buf, mut c.cache)? }
+        if b.has_must_be_mapped_guids {
+            let count = r.read_u16(buf)?
+            for _ in 0u16..count { let _ = r.read_u32(buf)? }
+        }
+        let sp = ActorSpawnHeader.read_from(mut r, buf, c.pm, c.cache)?
+        if !(c.cache.full_path(sp.actor_guid) ?? "").eq_ignore_ascii_case(c.patch_actor) { return }
+        c.patch_channel = b.ch_index
+        c.patch_guid = sp.actor_guid
+    }
+    if c.patch_channel == 0u32 || c.patch_channel != b.ch_index { return }
+    let none = RepLayout.new("InstancedFoliageActor")
+    let props = Vec.new<RepPropValue>()
+    let cache = build_instanced_mesh_net_cache()
+    let dec = process_actor_bunch_with_subobjects(b, c.patch_guid, false, none, cache, cache, mut props, mut c.plants, mut c.pm, mut c.cache)?
+    if !dec.skipped.is_empty() { fail nerr(dec.skipped[0].clone()) }
+    for i in 0..dec.blocks.len() {
+        if dec.blocks[i] is .Rpc { target_guid, rpc } {
+            let .Int32 { v } = rpc.args[0] else { fail nerr("missing instance") }
+            let .Some(path) = c.cache.full_path(target_guid) else { fail nerr("unknown harvest target") }
+            c.events.push("${rpc.function_name}\t$path\t$v")
+        } else if dec.blocks[i] is .Properties { target_guid, changed_props } && !changed_props.is_empty() {
+            for t in 0..c.plants.len() {
+                if c.plants[t].guid != target_guid { continue }
+                let .Some(path) = c.cache.full_path(target_guid) else { fail nerr("unknown harvest component") }
+                let .Array { items } = c.plants[t].props[0] else { fail nerr("missing instance visibility") }
+                for k in 0..items.len() {
+                    let .UInt32 { v } = items[k] else { fail nerr("invalid visibility bits") }
+                    c.events.push("instances\t$path\t$k\t$v")
+                }
+            }
+        }
     }
 }
 
@@ -692,9 +818,13 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
                 srv.wild.given.push(nearby_draw(srv.player_starts, c.zone, c.position)?)
             }
         }
+        if c.stage == 9u8 {
+            c.experience("harvest")?
+            return
+        }
         if c.stage == 8u8 {
             c.after_level()?
-            return
+            c.forage(mut srv, roots, now.to_u64())?
         }
         if c.stage == 7u8 {
             c.experience("idle")?

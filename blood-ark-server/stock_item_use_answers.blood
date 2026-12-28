@@ -6,6 +6,19 @@ fn AskedContent.answer_item_use(mut c: AskedContent, function: str, q: StockAnsw
         let on = DraggedOnto { blueprint: q.inputs[1] == "blueprint", custom: if q.inputs[1] == "wears_one" { q.subject.clone() } else { "" } }
         return [one_if(goes_onto(c.book.classes[class], c.book.classes[host], on, false, false, false))]
     }
+    if function == "UPrimalItem::Used" {
+        let (class, host) = (c.book.find(c.roots, q.subject), c.book.find(c.roots, q.inputs[0]))
+        let s = c.book.classes[class].clone()
+        let u = used_onto(s, !c.book.classes[host].text("WeaponTemplate").is_empty(), if q.inputs[1] == "has_one" { .Some(s.clone()) } else { .None })
+        let colour: f32 = if u.clears_colours { 0.0f32 } else if u.is_skin { 5.0f32 } else { 7.0f32 }
+        return [one_if(u.spent), one_if(u.is_skin), colour, if u.is_skin { 7.0f32 } else { 0.0f32 }, one_if(u.empties_clip), one_if(u.is_choice && q.inputs[1] == "plain"), one_if(u.gives_back)]
+    }
+    if function == "UPrimalInventoryComponent::LoadedFromSaveGame" {
+        let class = c.book.find(c.roots, q.subject)
+        let rule = KeptItem.of(c.book.classes[class])
+        let how = q.inputs[0]
+        return [one_if(rule.keeps(if how == "new" { rule.oldest } else { 0i32 }, how == "blueprint", how == "on_the_hotbar", how == "worn"))]
+    }
     if function == "UPrimalItem_Dye::CanUseWithItemSource" || function == "UPrimalItem::IsDyed" {
         let class = c.book.find(c.roots, q.subject)
         let s = c.book.classes[class].clone()
@@ -31,14 +44,16 @@ fn AskedContent.answer_item_use(mut c: AskedContent, function: str, q: StockAnsw
     return [one_if(item_user(q.inputs[0], s).can_use(s, c.book.classes[weapon], c.book.classes[body]))]
 }
 
-/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py
-const ITEM_USES_ASKED: [str; 6] = [
+/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py, item_used_onto_questions.py
+const ITEM_USES_ASKED: [str; 8] = [
     "UPrimalItem::CanUse",
     "UPrimalItem::Use",
     "UPrimalItem::CanUseWithItemSource",
     "UPrimalItem_Dye::CanUseWithItemSource",
     "UPrimalItem::IsDyed",
     "UPrimalInventoryComponent::GiveInitialItems",
+    "UPrimalItem::Used",
+    "UPrimalInventoryComponent::LoadedFromSaveGame",
 ]
 
 fn asks_a_use(function: str) -> bool {

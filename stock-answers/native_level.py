@@ -8,6 +8,9 @@ from world import first_actor, make_level, set_world_time
 
 class Level:
     def __init__(self, a):
+        # This world is running. It is neither loading a save nor writing a package.
+        for flag in ("GWorldIsLoadingSaveGame", "GWorldIsSaveGame", "GIsSavingPackage"):
+            a.set_global(flag, bytes(1))
         world = self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
         level = self.level = make_level(a, world, zero=False)
         for obj, kind in ((world, "UWorld"), (level, "ULevel")):

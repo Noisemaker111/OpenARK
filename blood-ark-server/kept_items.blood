@@ -1,0 +1,34 @@
+/// Which of the items in a save are still there once it is loaded.
+namespace blood_ark_server
+
+/// What a class says about keeping its saved items.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::LoadedFromSaveGame (0x00781330)
+struct KeptItem {
+    /// The game no longer has it, or it was only lent for a mission.
+    lent: bool = false
+    retired: bool = false
+    /// The game no longer has its blueprint.
+    retired_blueprint: bool = false
+    /// The version an item that is only in the bag must have.
+    oldest: i32 = 0
+    any_version: bool = false
+}
+
+/// The things kept whatever version they were saved with.
+/// @derived ShooterGameServer.pdb UPrimalItem::OnVersionChange (0x0082f720) CustomTag
+const KEPT_AT_ANY_VERSION: [str; 12] = ["TekBoots", "TekGloves", "TekHelmet", "TekPants", "TekShirt", "ClusterGrenade", "CannonShell", "RocketPod", "Shield", "MissilePod", "SiegeCannon", "UnassembledMek"]
+
+/// @derived ShooterGameServer.pdb UPrimalItem::IsDeprecated (0x0082eee0), IsBlueprintDeprecated (0x0082f160), InventoryLoadedFromSaveGame bIsMisssionItem
+fn KeptItem.of(c: ClassSettings) -> KeptItem {
+    let tag = ascii_lower_str(c.text("CustomTag"))
+    let named = for i in 0..KEPT_AT_ANY_VERSION.len() { if ascii_lower_str(KEPT_AT_ANY_VERSION[i]) == tag { break true } } else { false }
+    KeptItem { lent: c.on("bIsMisssionItem"), retired: c.on("bDeprecateItem"), retired_blueprint: c.on("bDeprecateBlueprint"), oldest: c.whole("LastValidItemVersion"), any_version: c.on("bAllowInvalidItemVersion") || named }
+}
+
+/// Whether one saved with this version is still there. What its holder wears is never looked over.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::LoadedFromSaveGame (0x00781330), UPrimalItem::OnVersionChange (0x0082f720) SlotIndex, bIsBlueprint, bEquippedItem
+fn KeptItem.keeps(k: KeptItem, version: i32, blueprint: bool, on_hotbar: bool, worn: bool) -> bool {
+    if worn { return true }
+    if k.lent || k.retired || blueprint && k.retired_blueprint { return false }
+    blueprint || on_hotbar || k.any_version || version >= k.oldest
+}
