@@ -5,11 +5,19 @@ namespace blood_ark_client
 fn asks_a_graph(function: str) -> bool { function == "UAnimInstance::UpdateAnimation" || function == "UAnimInstance::EvaluateAnimation" }
 
 /// The C library's dice, from 0 up to but not 1.
-priv struct AskedDice { seed: u32 }
+struct AskedDice { seed: u32 }
 
-priv fn AskedDice.roll(mut d: AskedDice) -> f64 {
+fn AskedDice.roll(mut d: AskedDice) -> f64 {
     d.seed = std.u32.wrapping_add(std.u32.wrapping_mul(d.seed, 214013u32), 2531011u32)
     ((d.seed >> 16u32) & 0x7FFFu32).to_f64() / 32768.0f64
+}
+
+/// How long a step takes.
+fn AskedDice.step(mut d: AskedDice) -> f32 { [0.015625f32, 0.03125f32, 0.03125f32, 0.1f32, 0.1f32, 0.4f32][(d.roll() * 6.0f64).to_u64()] }
+
+/// Where in its world the body stands: turned, moved and of another size.
+fn asked_stand() -> SkelTransform {
+    SkelTransform { rot_x: 0.1f32, rot_y: -0.7f32, rot_z: 0.1f32, rot_w: 0.7f32, pos_x: 120.0f32, pos_y: -45.0f32, pos_z: 30.0f32, scale_x: 1.25f32, scale_y: 0.8f32, scale_z: 1.5f32 }
 }
 
 /// Whether a number changes now, and to which part of all it may be.
@@ -20,7 +28,7 @@ priv fn AskedDice.turn(mut d: AskedDice, first: bool) -> Option<f64> {
 }
 
 /// Every number a script would set in the nodes it speaks to changes now and then.
-priv fn PlayingGraph.steer(mut p: PlayingGraph, g: AnimGraph, mut d: AskedDice, first: bool) {
+fn PlayingGraph.steer(mut p: PlayingGraph, g: AnimGraph, mut d: AskedDice, first: bool) {
     let turns = [[0.6f32, 0.0f32, 0.0f32, 0.8f32], [0.0f32, 0.6f32, 0.0f32, 0.8f32], [0.0f32, 0.0f32, 0.6f32, 0.8f32], [0.5f32, 0.5f32, 0.5f32, 0.5f32]]
     for i in 0..g.nodes.len() {
         let n = g.nodes[i]
@@ -54,7 +62,7 @@ priv fn PlayingGraph.steer(mut p: PlayingGraph, g: AnimGraph, mut d: AskedDice, 
 
 /// Any count of numbers in one, each times a weight of its own.
 /// @derived client-answers/graph_questions.py told
-priv fn told_in_one(numbers: Vec<f32>) -> f32 {
+fn told_in_one(numbers: Vec<f32>) -> f32 {
     let (sum, seed) = (0.0f64, 1u32)
     for i in 0..numbers.len() {
         seed = std.u32.wrapping_add(std.u32.wrapping_mul(seed, 214013u32), 2531011u32)
@@ -84,12 +92,12 @@ fn PoseFiles.graph_like_ark(mut f: PoseFiles, function: str, package: str, seed:
     let body = f.bones.body(g.skeleton)
     let d = AskedDice { seed }
     let p = PlayingGraph.of(g)
-    p.stands = SkelTransform { rot_x: 0.1f32, rot_y: -0.7f32, rot_z: 0.1f32, rot_w: 0.7f32, pos_x: 120.0f32, pos_y: -45.0f32, pos_z: 30.0f32, scale_x: 1.25f32, scale_y: 0.8f32, scale_z: 1.5f32 }
+    p.stands = asked_stand()
     let (steps, posed): (Vec<f32>, Vec<f32>) = ([], [body.len().to_f32()])
     p.steer(g, mut d, true)
     p.begin(g, book)
     for step in 0u64..12u64 {
-        let dt = [0.015625f32, 0.03125f32, 0.03125f32, 0.1f32, 0.1f32, 0.4f32][(d.roll() * 6.0f64).to_u64()]
+        let dt = d.step()
         if step > 0u64 { p.steer(g, mut d, false) }
         p.step(g, book, dt)
         steps.push(p.ticks.len().to_f32())

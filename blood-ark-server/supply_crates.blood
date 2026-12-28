@@ -2,7 +2,7 @@
 /// point, the crate rolls its cooked loot sets, rides the cooked spawn-in matinee down, waits and
 /// wears out.
 ///
-/// Missing: additional item sets, the random "no spawn" entry, random points inside a volume with no listed spawn points, dinos around cave
+/// Missing: what the owner's `ConfigOverrideSupplyCrateItems` changes, the random "no spawn" entry, random points inside a volume with no listed spawn points, dinos around cave
 /// crates, event crates and `DayCycleManager::BPAllowSpawningCrate`.
 namespace blood_ark_server
 
@@ -150,6 +150,13 @@ priv fn read_choices(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core
     out
 }
 
+/// The sets a crate or bag lists itself under `name`, or those of the class it names instead.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::GenerateCrateItems (0x009dc9c0) ItemSetsOverride, AdditionalItemSetsOverride
+priv fn sets_of_class(roots: ArkMapRoots, package: str, chain: Vec<ChainLink>, name: str) -> Vec<LootSet> needs { std.sys.Fs } {
+    let instead = chain_object(chain, "${name}Override")
+    if instead.is_empty() { read_sets(roots, read_class_settings(roots, package).list(name)) } else { read_sets(roots, read_class_settings(roots, instead).list("ItemSets")) }
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate constructor defaults and LoseHealth (first call at `InitialTimeToLoseHealth`, then every interval)
 priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
@@ -163,13 +170,14 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateR
     } else {
         first + every * (std.f32.ceil(1.0f32 / share - 0.001f32) - 1.0f32)
     }
-    let sets = Vec.new<LootSet>()
-    let override_package = chain_object(chain, "ItemSetsOverride")
-    if override_package.is_empty() {
-        sets = read_sets(roots, read_class_settings(roots, package).list("ItemSets"))
-    } else {
-        sets = read_sets(roots, read_class_settings(roots, override_package).list("ItemSets"))
-    }
+    let sets = sets_of_class(roots, package, chain, "ItemSets")
+    let more = sets_of_class(roots, package, chain, "AdditionalItemSets")
+    for i in 0..more.len() { sets.push(more[i].clone()) }
+    // A body's bag names its own two numbers, nothing unless it sets them, and ARK hands them over the other way round.
+    // @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitializeInventory (0x00762f20) GenerateCrateItems(GenerateItemSetsQualityMultiplierMax, GenerateItemSetsQualityMultiplierMin, ..)
+    let is_bag = is_native_inventory(native_class_of(roots, package))
+    let (worst, best) = if is_bag { ("GenerateItemSetsQualityMultiplierMax", "GenerateItemSetsQualityMultiplierMin") } else { ("MinQualityMultiplier", "MaxQualityMultiplier") }
+    let unsaid = if is_bag { 0.0f32 } else { 1.0f32 }
     let descends = !chain_object(chain, "SpawnInMatinee").is_empty()
     let above_one = chain_f32(chain, "AboveOneExtraQualityMultiplier", 0i32, 1.0f32)
     .Some(CrateRules {
@@ -184,12 +192,13 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateR
         always_relevant: chain_bool(chain, "bAlwaysRelevant", true),
         wear: CrateWear { first, every, share, max_health: chain_f32(chain, "MaxHealth", 0i32, 100.0f32) },
         loot: LootRules {
+            amount: 1.0f32, even: 1.0f32,
             min_sets: chain_f32(chain, "MinItemSets", 0i32, 1.0f32),
             max_sets: chain_f32(chain, "MaxItemSets", 0i32, 1.0f32),
             sets_power: chain_f32(chain, "NumItemSetsPower", 0i32, 1.0f32),
             sets_without_replacement: chain_bool(chain, "bSetsRandomWithoutReplacement", false),
-            min_quality: crate_quality_mult(chain_f32(chain, "MinQualityMultiplier", 0i32, 1.0f32), above_one),
-            max_quality: crate_quality_mult(chain_f32(chain, "MaxQualityMultiplier", 0i32, 1.0f32), above_one),
+            min_quality: crate_quality_mult(chain_f32(chain, worst, 0i32, unsaid), above_one),
+            max_quality: crate_quality_mult(chain_f32(chain, best, 0i32, unsaid), above_one),
             sets,
         },
     })
@@ -215,6 +224,7 @@ priv fn read_loot_item_rules(roots: ArkMapRoots, move package: str) -> Option<Cr
         cull_squared: 0.0f32, always_relevant: false,
         wear: CrateWear { first: 0.0f32, every: 0.0f32, share: 0.0f32, max_health: 0.0f32 },
         loot: LootRules {
+            amount: 1.0f32, even: 1.0f32,
             min_sets: chain_f32(chain, "Custom Min Item Sets", 0i32, 0.0f32),
             max_sets: chain_f32(chain, "Custom Max Item Sets", 0i32, 0.0f32),
             sets_power: chain_f32(chain, "Custom Num Item Sets Power", 0i32, 0.0f32),
@@ -332,7 +342,7 @@ fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: ItemRo
     inv.next_item_seq += 1u32
     inv.items.push(InventoryItem {
         id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false, in_hand: false,
-        is_blueprint: true, is_engram: false, allow_removal: true,
+        is_blueprint: true, never_ground: false, is_engram: false, allow_removal: true,
         next_spoil: 0.0, last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll, egg: 0u32, pod: 0u32,
     })
 }

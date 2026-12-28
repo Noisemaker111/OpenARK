@@ -310,25 +310,6 @@ priv fn ParticleFlow.bear_card(mut f: ParticleFlow, e: ParticleEffect, card: Par
     }
 }
 
-/// Which way a sprite that keeps to an axis lies: its right side and its top.
-/// @derived ShooterGame.pdb ComputeLockedAxes, EParticleAxisLock
-@budget(max_heap_allocs: 0)
-priv fn particle_locked_axes(lock: u8) -> ([f32; 4], [f32; 4]) {
-    let n = -0.0f32
-    match lock {
-        1u8 => ([n, -1.0f32, n, 1.0f32], [n, n, -1.0f32, 1.0f32])
-        2u8 => ([1.0f32, 0.0f32, 0.0f32, 1.0f32], [n, n, -1.0f32, 1.0f32])
-        3u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [-1.0f32, n, n, 1.0f32])
-        4u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [n, n, -1.0f32, 1.0f32])
-        5u8 => ([-1.0f32, n, n, 1.0f32], [n, n, -1.0f32, 1.0f32])
-        6u8 => ([n, -1.0f32, n, 1.0f32], [-1.0f32, n, n, 1.0f32])
-        7u8 => ([1.0f32, 0.0f32, 0.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
-        8u8 => ([0.0f32, 1.0f32, 0.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
-        9u8 => ([0.0f32, 0.0f32, 1.0f32, 1.0f32], [0.0f32, 0.0f32, 0.0f32, 1.0f32])
-        _ => ([0.0f32, 0.0f32, 0.0f32, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 0.0f32])
-    }
-}
-
 /// Hands the card what this tick changed, once. None for an emitter it does not play or a level that is off.
 /// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::GetDynamicData
 pub fn ParticleFlow.hand_over(mut f: ParticleFlow, e: ParticleEffect, mut s: ParticleStage) -> Option<ParticleHanded> {
@@ -337,7 +318,7 @@ pub fn ParticleFlow.hand_over(mut f: ParticleFlow, e: ParticleEffect, mut s: Par
     let r = e.emitters[card.from].lods[0u64].required
     let world = if !r.local && !card.field.in_place { s.stand.frame_sized() } else { ParticleFrame.same() }
     let turn = f.card.field_turn
-    let (right, up) = particle_locked_axes(card.sheet.lock)
+    let (right, up) = particle_locked_axes(card.sheet.lock, ParticleFrame.same())
     let one = ParticleVec { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
     let scale = if card.color_scale.rule.len() > 0u64 { s.three(card.color_scale, 0.0f32) } else { one }
     let alpha_scale = if card.alpha_scale.rule.len() > 0u64 { s.one(card.alpha_scale, 0.0f32) } else { 1.0f32 }

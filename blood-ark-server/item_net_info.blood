@@ -21,6 +21,7 @@ pub struct StockItemNetInfo {
     pub is_engram: bool
     pub allow_removal_from_inventory: bool
     pub hide_from_inventory_display: bool
+    pub never_ground: bool
     pub durability: f32
     pub default_durability: f32
     pub item_rating: f32
@@ -67,6 +68,7 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         is_engram: false,
         allow_removal_from_inventory: true,
         hide_from_inventory_display: false,
+        never_ground: false,
         durability: 0.0f32,
         default_durability: 0.0f32,
         item_rating: 0.0f32,
@@ -215,6 +217,7 @@ pub fn StockItemNetInfo.write_attached(
     if info.is_engram { flags = flags | 2u64 }
     if info.allow_removal_from_inventory { flags = flags | 32u64 }
     if info.hide_from_inventory_display { flags = flags | 64u64 }
+    if info.never_ground { flags = flags | 1024u64 }
     w.write_u64_bits(flags, 11u64)
     let crafting = info.craft_queue != 0u32 || info.craft_done != 0.0
     w.write_bit(crafting) // bHasCraftData
@@ -340,6 +343,7 @@ pub fn StockItemNetInfo.read_attached(
     let is_engram = (flags & 2u64) != 0u64
     let allow_removal_from_inventory = (flags & 32u64) != 0u64
     let hide_from_inventory_display = (flags & 64u64) != 0u64
+    let never_ground = (flags & 1024u64) != 0u64
     let craft_queue = 0u32
     let craft_done = 0.0
     if r.read_bit(buf)? {
@@ -460,6 +464,7 @@ pub fn StockItemNetInfo.read_attached(
         is_engram,
         allow_removal_from_inventory,
         hide_from_inventory_display,
+        never_ground,
         durability,
         default_durability,
         item_rating,
@@ -618,6 +623,7 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     if it.is_blueprint { flags = flags | 1u32 }
     if it.is_engram { flags = flags | 2u32 }
     if it.allow_removal { flags = flags | 32u32 }
+    if it.never_ground { flags = flags | 1024u32 }
     if reg.sends_stats(it.kind) { flags = flags | 65536u32 }
     let dur = if it.durability > 0.0f32 || it.is_engram || !it.is_blueprint || !use_stats { it.durability } else { item_rolled_durability(it.kind, it.roll) }
     // A plain item at full durability is sent as its class's own; the client reads that off the class.

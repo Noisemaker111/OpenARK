@@ -27,6 +27,8 @@ pub struct InventoryItem {
     pub is_blueprint: bool
     pub is_engram: bool
     pub allow_removal: bool
+    /// A grinder leaves this very one alone, whatever its class says.
+    pub never_ground: bool
     /// World seconds at which the next unit spoils, and the full period that was applied.
     /// Both zero until the first refresh of a spoiling stack.
     pub next_spoil: f64

@@ -79,6 +79,15 @@ fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args:
     if host.watched.on { if step < host.watched.steps.len() { host.watched.steps[step].calls.push(WatchedCall { name: name.clone(), args: args.clone() }) } }
 }
 
+/// Where a statement that is only a call leaves its answer, where that is known: an entry taken from a list.
+priv fn answer_place(func: CompiledFunction, statement: ExprNode) -> Option<u32> {
+    let node = statement.clone()
+    while (node.token == 0x19u8 || node.token == 0x1au8) && node.child1 >= 0i32 { node = func.nodes[node.child1.to_u64()].clone() }
+    if node.token != 0x1cu8 || node.list_len < 4u32 || node.args_len == 0u32 { return .None }
+    let sym = extra_sym(func, node, 0, "EX_FinalFunction") catch { _ => return .None }
+    if eq_ignore_ascii_case(sym.name, "Array_Get") { .Some(func.child_ids[node.list_start.to_u64() + 3u64]) } else { .None }
+}
+
 /// Reads what the statement before this one left in the variable it names first.
 fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction) {
     let step = frames[depth].step
@@ -90,15 +99,16 @@ fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
         0x0fu8 | 0x14u8 | 0x5fu8 | 0x60u8 | 0x44u8 | 0x43u8 | 0x31u8 | 0x5cu8 | 0x5du8 | 0x62u8 | 0x61u8 => true
         _ => false
     }
-    if !sets || node.child0 < 0i32 { return }
+    let named: Option<u32> = if sets && node.child0 >= 0i32 { .Some(node.child0.to_u32()) } else { answer_place(func, node) }
+    let .Some(place) = named else { return }
     let before = frames[depth].most_recent_lvalue.clone()
     let left: Option<Value> = try {
-        .Some(eval_node(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32())?)
+        .Some(eval_node(vm, mut host, mut frames, mut steps, depth, object, func, place)?)
     } catch { _ => .None }
     frames[depth].most_recent_lvalue = move before
     if !host.watched.gifts.is_empty() && is_nothing(left ?? .None) {
         if host.watched.gifts.lookup(place_key(func.name, node.mem_offset)) is .Some(gift) {
-            hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), gift)
+            hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, place, gift)
         }
     }
     host.watched.steps[step].left = move left

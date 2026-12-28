@@ -71,6 +71,22 @@ test "A2S_INFO, A2S_PLAYER, and A2S_RULES with challenge token and Valve split p
     assert saw_mod0 && saw_blood
 }
 
+test "packed coordinates match the low bits of both stock fractional scales" {
+    let w = BitWriter.new()
+    w.write_packed_vec3(Vec3 { x: 0.9f32, y: -1.3f32, z: 0.0f32 }, .Tenth)
+    w.write_packed_vec3(Vec3 { x: 0.0f32, y: 0.009f32, z: -0.005f32 }, .Hundredth)
+    let raw = w.finish_packet()
+    let ok = try {
+        let r = BitReader.from_packet_bytes(raw.view_of())?
+        let a = r.read_packed_vec3(raw.view_of(), .Tenth)?
+        let b = r.read_packed_vec3(raw.view_of(), .Hundredth)?
+        assert a.x.to_bits() == 0x3f666667u32 && a.y.to_bits() == 0xbfa66667u32 && a.z == 0.0f32
+        assert b.x == 0.0f32 && b.y.to_bits() == 0x3c1374bdu32 && b.z.to_bits() == 0xbba3d70bu32
+        r.at_end()
+    } catch { NetError { .. } => false }
+    assert ok
+}
+
 test "UE4 bitstream round-trips WriteIntWrapped, SerializeIntPacked, PackedVec3, and FRepMovement" {
     let w = BitWriter.new()
     w.write_int_wrapped(7u32, 10u32)
