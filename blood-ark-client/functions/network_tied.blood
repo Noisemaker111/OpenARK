@@ -1,0 +1,48 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "network".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn network_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FDinoSetup::NetSerialize" => {
+            let this = FDinoSetup { b_net_info_from_client: f.bool(["this.bNetInfoFromClient"]) }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FDinoSetup.net_serialize(mut this, arg0, arg1, mut arg2)
+            f.put(["this.bNetInfoFromClient"], if this.b_net_info_from_client { "T" } else { "F" })
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UChannel::SetClosingFlag" => {
+            let this = UChannel { closing: f.bool(["this.Closing"]) }
+            UChannel.set_closing_flag(mut this)
+            f.put(["this.Closing"], if this.closing { "T" } else { "F" })
+            f.give("-")
+        }
+        "UIpNetDriver::IsNetResourceValid" => {
+            let this = UIpNetDriver { socket: f.thing(["this.Socket"]) }
+            let given = UIpNetDriver.is_net_resource_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UNetConnection::GetDriver" => {
+            let this = UNetConnection { driver: f.thing(["this.Driver"]) }
+            let given = UNetConnection.get_driver(this)
+            f.give(f.heard.thing(given))
+        }
+        "UNetConnection::IsNetReady" => {
+            let this = UNetConnection { queued_bytes: f.number(["this.QueuedBytes"]).to_i32(), send_buffer_num: f.number(["this.SendBuffer.Num"]).to_i64() }
+            let arg0 = f.bool(["arg0"])
+            let given = UNetConnection.is_net_ready(mut this, arg0)
+            f.put(["this.QueuedBytes"], "${this.queued_bytes}")
+            f.give("${given}")
+        }
+        "UNetDriver::IsServer" => {
+            let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
+            let given = UNetDriver.is_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}
