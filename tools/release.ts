@@ -4,6 +4,7 @@
 //
 //   bun tools/release.ts newest    everything on main now (waits until GitHub has built it)
 //   bun tools/release.ts vX.Y.Z    that build again: the way back to an older one
+//   bun tools/release.ts back      takes the last release back: the server and what players are offered, as before it
 //
 // The server goes first, with everyone playing: its libraries, website, mods and settings, and it answers from the running
 // game (blood/panel/follow.blood). Players get their files and OpenARK.exe only then. When any part fails, all of it goes back:
@@ -55,6 +56,15 @@ export function offersFor(want: string, now: Offer[]): Offer[] {
   });
 }
 
+/** What players are offered once `gone` is taken back and the server runs `now`: that build's, or what was newest before. */
+export function offersWithout(gone: string, now: string, all: Offer[]): Offer[] {
+  if (all.some((o) => o.tag === now)) return offersFor(now, all);
+  const left = all.filter((o) => !o.hidden && !o.tag.endsWith(gone) && /^(?:payload-)?v\d+\.\d+\.\d+$/.test(o.tag));
+  const newest = left.sort((a, b) => versionCode(b.tag.replace("payload-", "")) - versionCode(a.tag.replace("payload-", "")))[0];
+  if (!newest) throw new Error(`nothing else to offer players than ${gone}`);
+  return [{ ...newest, newest: true }, ...all.filter((o) => !o.hidden && [gone, `payload-${gone}`].includes(o.tag)).map((o) => ({ tag: o.tag, hidden: true, newest: false }))];
+}
+
 async function until<T>(w: World, within: number, every: number, look: () => Promise<T | null>): Promise<T | null> {
   for (let gone = 0; ; gone += every) {
     const got = await look();
@@ -66,7 +76,7 @@ async function until<T>(w: World, within: number, every: number, look: () => Pro
 /** Puts `want` on the server and then before players, or leaves everything as it was and fails. */
 export async function release(want: string, w: World): Promise<void> {
   const box = await w.server();
-  if (!box) throw new Error("the server cannot take releases yet: ark-render/crates/panel/deploy/follow-main.sh sets that up once. Nothing changed.");
+  if (!box) throw new Error("the server cannot take releases yet: ark-render/crates/panel/deploy/take-releases.sh sets that up once. Nothing changed.");
   const before = await w.offers();
   const next = offersFor(want, before);
   if (next.filter((o) => !o.hidden).length !== 2) throw new Error(`${want} lacks the players' files or the app on GitHub. Nothing changed.`);
@@ -114,6 +124,26 @@ export async function release(want: string, w: World): Promise<void> {
     }
     throw new Error(`${(e as Error).message}. ${failed.length ? `NOT everything went back: ${failed.join("; ")}` : "Everything is back as it was."}`);
   }
+}
+
+/** Takes the live release back. The server first; players are offered the older ones when it runs what it ran before. */
+export async function takeBack(w: World): Promise<string> {
+  const live = (await w.server())?.live?.version;
+  const all = await w.offers();
+  if (!live || !all.some((o) => o.tag === live)) throw new Error(`the server runs ${live ?? "nothing a release gave it"}: there is no release to take back. Nothing changed.`);
+  await w.giveServer(live, true);
+  const now = await until(w, TAKEN_WITHIN_MS, 10_000, async () => {
+    const v = (await w.server().catch(() => null))?.live?.version;
+    return v && v !== live ? v : null;
+  });
+  if (!now) throw new Error(`the server still runs ${live}; players are offered what they were`);
+  w.say(`the server went back from ${live} to ${now === "before" ? "what it ran before its first release" : now}`);
+  const next = offersWithout(live, now, all);
+  // The one to offer first, so there is never none.
+  for (const o of next.sort((a, b) => Number(a.hidden) - Number(b.hidden))) await w.setOffer(o);
+  const offered = next.find((o) => o.newest)!.tag.replace("payload-", "");
+  w.say(`players are offered ${offered}; a PC that already has ${live} keeps it`);
+  return offered;
 }
 
 async function anonymous(name: string): Promise<Record<string, unknown>> {
@@ -197,7 +227,11 @@ function recordOnMain(version: string): void {
 if (import.meta.main) {
   try {
     const ask = process.argv[2];
-    if (!ask) throw new Error("newest or vX.Y.Z");
+    if (!ask) throw new Error("newest, vX.Y.Z or back");
+    if (ask === "back") {
+      recordOnMain(await takeBack(github));
+      process.exit(0);
+    }
     const want = ask === "newest" ? await newestOfMain() : namedVersion(ask, buildsIn(serverFiles()));
     await release(want, github);
     recordOnMain(want);

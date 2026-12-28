@@ -395,6 +395,15 @@ priv fn umg_read_value(
             for _ in 0..n {
                 items.push(.Int { v: r.i32(data)?.to_i64() })
             }
+        } else if extra == "FloatProperty" {
+            for _ in 0..n {
+                items.push(.Float { v: r.f32(data)? })
+            }
+        } else if extra == "ByteProperty" && n > 0u64 && size == 4u64 + n * 8u64 {
+            // An enum's bytes are saved as its names.
+            for _ in 0..n {
+                items.push(.Name { v: umg_read_fname(pkg, data, mut r)? })
+            }
         } else if extra == "ByteProperty" {
             r.ensure(n)?
             for _ in 0..n {
@@ -2820,6 +2829,17 @@ priv fn umg_resolve_material_texture(content_root: str, pkg: Ue4Package, data: [
     .None
 }
 
+/// An icon, or the picture of an icon's material, from its own file. The free server's files are shells with no pixels: `.None`.
+/// @derived UObject::StaticLoadObject (ShooterGame.pdb)
+priv fn umg_load_loose_icon(content_root: str, vpath: str) -> Option<TextureMip> needs { std.sys.Fs } {
+    let .Some(disk) = umg_resolve_vpath(content_root, vpath) else { return .None }
+    let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
+    let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }
+    if pkg.find_export_of_class("Texture2D").is_none() { return umg_resolve_material_texture(content_root, pkg, raw.view_of(), 2048u64) }
+    let .Ok(dt) = try decode_texture2d(raw.view_of(), 2048u64) else { return .None }
+    if dt.mips.is_empty() { .None } else { .Some(dt.mips[0].clone()) }
+}
+
 /// Loads (or retrieves cached) cooked `UTexture2D` or `UMaterial` brush texture into the bank.
 /// @derived UTexture2D / FSlateBrush::ResourceObject (PrimalEarth/UI/Inventory/Textures/PanelBorderHighlight.uasset)
 pub fn UmgAssetBank.get_or_load_texture(
@@ -2838,23 +2858,8 @@ pub fn UmgAssetBank.get_or_load_texture(
     if bank.next_gpu_slot >= 250u32 {
         return .None
     }
-    let .Some(disk) = umg_resolve_vpath(content_root, vpath) else {
-        return .None
-    }
-    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(disk)?) } catch { std.sys.IoError { .. } => .None }
-    let .Some(raw) = raw_opt else { return .None }
-    let pkg_opt: Option<Ue4Package> = try { .Some(parse_package(raw.view_of())?) } catch { Ue4Error { .. } => .None }
-    let .Some(pkg) = pkg_opt else { return .None }
-    let mip_opt: Option<TextureMip> = if pkg.find_export_of_class("Texture2D") is .Some(_) {
-        let dt_opt: Option<DecodedTexture> = try { .Some(decode_texture2d(raw.view_of(), 2048u64)?) } catch { Ue4Error { .. } => .None }
-        match dt_opt {
-            .Some(dt) => if !dt.mips.is_empty() { .Some(dt.mips[0].clone()) } else { .None }
-            .None => .None
-        }
-    } else {
-        umg_resolve_material_texture(content_root, pkg, raw.view_of(), 2048u64)
-    }
-    let .Some(mip) = mip_opt else { return .None }
+    let loose = umg_load_loose_icon(content_root, vpath)
+    let .Some(mip) = (if loose.is_some() { move loose } else { load_container_icon(content_root, vpath, 2048u64) }) else { return .None }
     let slot = bank.next_gpu_slot
     bank.next_gpu_slot += 1u32
     let idx = bank.textures.len()

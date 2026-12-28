@@ -79,3 +79,18 @@ test "a number that may move a little may not move a lot" {
     assert judge([wait_.clone()], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.is_empty()
     assert judge([Change { after: "65800.0", ..wait_.clone() }], SaidAction { name: "Place", says: [kept.clone()] }).unsaid.len() == 1
 }
+
+test "what turns into something else must come out even" {
+    let berries = stack_of("7", "Narcoberry_C", "250")
+    let says_even: Vec<Said> = [Said { even: "the berries", ..says("gone", "Narcoberry_C", "", "") }, Said { even: "the berries", most: 0, ..says("new", "Narcoberry_US_C", "", "") }]
+    let action = SaidAction { name: "Convert", says: move says_even }
+    let kept = changes_between(WorldView { things: [berries.clone()] }, WorldView { things: [stack_of("8", "Narcoberry_US_C", "200"), stack_of("9", "Narcoberry_US_C", "50")] })
+    assert judge(kept, action).surprises().is_empty()
+    let lost = judge(changes_between(WorldView { things: [berries.clone()] }, WorldView { things: [stack_of("8", "Narcoberry_US_C", "200")] }), action)
+    assert lost.surprises() == ["50 of the berries are lost."]
+    assert lost.report("Convert").starts_with("Convert does 1 thing the mod does not say:")
+}
+
+priv fn stack_of(id: str, class_name: str, count: str) -> Thing {
+    Thing { id: "item $id", kind: .Item, name: "Narcoberry", class_name: class_name.clone(), holder: "", place: "", facts: [fact("ItemQuantity", count)] }
+}

@@ -7,6 +7,7 @@ describe("ship", () => {
   test("releases main or one build, or only looks", () => {
     expect(askedBuild(["--dry-run"])).toBeNull();
     expect(askedBuild([])).toBe("newest");
+    expect(askedBuild(["back"])).toBe("back");
     expect(askedBuild(["v0.1.30"])).toBe("v0.1.30");
     for (const bad of [["--app"], ["--every-merge"], ["latest"], ["v0.1.30", "--dry-run"]]) expect(() => askedBuild(bad)).toThrow("is no release");
   });

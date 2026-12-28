@@ -1,7 +1,7 @@
 /// Pure-Blood offline truth-pack probe for OpenARK client (`truth-probe`).
 /// Exercises real cooked Stock ARK UE4 assets (`DayCycleManager`, `PrimalGameData`, UMG HUD/Inventory,
 /// Obelisks, Supply Drops, Dino ColorSets), UE4 camera projection, underwater/cave EnvironmentFx,
-/// structure snapping, and UE4 C2S RPC wire encodings in < 1 second.
+/// structure snapping, and UE4 C2S RPC wire encodings in < 1 second. `truth-probe <out.json> [<places.txt>]`
 namespace blood_ark_client
 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
@@ -188,6 +188,44 @@ priv fn emit_oa_building_rpcs(mut sb: std.bytes.Bytes) {
     sb.push_str("    \"clear_rider_bits\": ${build_clear_rider_rpc_bunch(-1i32).num_bits}\n  },\n")
 }
 
+/// Every place asked about, one a line: `<name> <hour> <x> <y> <z>`, in the game's own centimetres. For each, what the renderer
+/// hands the graphics card for the sun, the sky's light and the film, worked out by the same functions.
+/// @derived FSceneView::StartFinalPostprocessSettings, FilmPostSetConstants, ULightComponent::GetColoredLightBrightness (ShooterGame.pdb)
+priv fn emit_oa_places(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) needs { std.sys.Fs } {
+    let base = load_map_sky_settings(dirs.seekfree_root)
+    let volumes = load_post_volumes(dirs.seekfree_root)
+    sb.push_str("  \"places\": {")
+    let first = true
+    for line in asked.split("\n") {
+        let words = Vec.new<str>()
+        for w in line.trim().split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        if words.len() != 5u64 { continue }
+        let n = Vec.new<f32>()
+        for i in 1u64..5u64 { n.push(try { std.num.parse_f64(words[i])?.to_f32() } catch { std.Malformed { .. } => std.f32.NAN }) }
+        let ms = base.clone()
+        apply_day_cycle_into(mut ms, dirs.seekfree_root, n[0])
+        load_ark_sky_curves_into(mut ms, dirs.content_root, n[0])
+        let _ = apply_post_volumes(mut ms, volumes.view_of(), math.Vec3.new(n[1], n[2], n[3]))
+        let sky = SkyParams.from_map_settings(ms, n[0], 0.0f32)
+        let packed = pack_ark_post_process_params(ms)
+        let pp = Vec.new<f32>()
+        for i in 0u64..(packed.len() / 4u64) { pp.push(std.f32.from_bits(std.bytes.load_u32_le(packed.view_of(), i * 4u64))) }
+        let film = film_curve(ms.film_contrast)
+        if !first { sb.push_str(",") }
+        first = false
+        sb.push_str("\n    ${oa_tp_str(words[0])}: {\"sun_dir\": [${sky.sun_dir.x}, ${sky.sun_dir.y}, ${sky.sun_dir.z}], \"sun_rgb\": [${sky.sun_r}, ${sky.sun_g}, ${sky.sun_b}], ")
+        sb.push_str("\"saturation\": ${ms.film_saturation}, \"vignette\": ${ms.vignette_intensity}, \"bloom\": ${ms.bloom_intensity}, \"exposure\": ${exposure_scale_value(pp.view_of())}, ")
+        sb.push_str("\"film\": [${film.cm0}, ${film.cd2}, ${film.cm1}, ${film.ch3}], \"film_slope\": ${film.cm2}")
+        if ms.has_cooked_sky_sh {
+            sb.push_str(", \"sky_light\": [")
+            for i in 0u64..12u64 { sb.push_str(if i == 0u64 { "${ms.cooked_sky_sh[i]}" } else { ", ${ms.cooked_sky_sh[i]}" }) }
+            sb.push_str("]")
+        }
+        sb.push_str("}")
+    }
+    sb.push_str("\n  },\n")
+}
+
 /// Runs deterministic offline truth-pack replay against real cooked Stock ARK UE4 assets.
 /// @derived FDeferredShadingSceneRenderer::Render & ADayCycleManager::Tick (ShooterGame.pdb)
 pub fn cmd_truth_probe(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
@@ -203,6 +241,14 @@ pub fn cmd_truth_probe(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     emit_oa_hud_inventory(mut sb, dirs)
     emit_oa_biomes_combat(mut sb, dirs)
     emit_oa_building_rpcs(mut sb)
+    if args.len() >= 3u64 {
+        let read: Option<str> = try { .Some(std.sys.Fs.read_text(args[2])?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None }
+        let .Some(asked) = read else {
+            write_line("error: could not read the places to answer for: ${args[2]}")
+            return 2u8
+        }
+        emit_oa_places(mut sb, dirs, asked)
+    }
     let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
     sb.push_str("  \"elapsed_ms\": $elapsed_ms\n}\n")
     let txt = try { sb.to_str()? } catch { std.Malformed { .. } => "" }
