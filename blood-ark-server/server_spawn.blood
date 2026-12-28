@@ -50,6 +50,8 @@ fn ArkServer.spawn_initial_channels(
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
+    // The controller names where the save left the survivor, before the pawn stands up on the floor.
+    let saved_z = pz
     if returning && srv.map_boot.is_some() {
         let gz = srv.collision.ground_z_at(px, py, pz + SURVIVOR_MAX_STEP_HEIGHT, pz - SURVIVOR_CAPSULE_HALF_HEIGHT)
         let stand_z = gz + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
@@ -64,7 +66,7 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "TargetingTeam", .Int32 { v: target_team })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "PlayerState", .Object { v: ps_guid })
-    let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
+    let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, saved_z) })
     let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, pc_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     pc_spawn.net_player_index = .Some(0u8)
     let paint_guid = srv.guid_cache.get_or_assign_static(pc_guid, "PaintingStreamingComp", .None)
