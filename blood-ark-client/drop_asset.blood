@@ -71,7 +71,9 @@ priv fn drop_object_path(asset: str) -> str {
     if low.ends_with(".uasset") || low.ends_with(".umap") { return s }
     if !last.contains(".") { return s }
     let stem = last.split(".")[0].clone()
-    s[0u64..(s.len() - last.len())].clone() + stem
+    let out = s[0u64..(s.len() - last.len())].clone()
+    out.push(stem)
+    out
 }
 
 priv fn drop_is_file_path(p: str) -> bool {
