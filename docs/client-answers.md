@@ -59,8 +59,12 @@ own code decides everything; only the sound card is made up: a voice ends after 
 
 Family `calls` asks what the game does with sounds (`blood-ark-client/sound_calls.blood`): the functions of `UAudioComponent`,
 `PlaySoundAtLocation` and `PlaySoundAttached`, each in sessions of its own, called in every order on the game's own cues.
-After each frame both sides say which sounds are held and which play, and all a voice is told. What walls and doors do to a
-sound is left out there and is not asked yet.
+After each frame both sides say which sounds are held and which play, and all a voice is told.
+
+Family `rooms` asks what the places of a map do to its sounds (`blood-ark-client/sound_rooms.blood`): who listens walks
+through rooms with a loudness and an echo of their own while scripts switch echoes on and off, and both sides say what is left
+of a sound and what the sound card is told of the echo. Whether a place is inside a room is given, not asked: that is the map's
+geometry. The echo itself is made by a library of Microsoft's.
 
 Family `recordings` asks for every sample of a recording: `FVorbisAudioInfo::ExpandFile` with the three Ogg Vorbis libraries
 the game ships, which `ask` fetches, on streams made for it: every rate and number of channels the game's have, coarse to
