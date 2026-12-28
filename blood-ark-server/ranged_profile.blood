@@ -65,6 +65,8 @@ pub struct RangedProfile {
     pub pierce_radius: f32
     /// The weapon's clients fly its projectile themselves, so no projectile actor is sent.
     pub client_shots: bool
+    /// Who is told of its projectile.
+    pub told: ToldRules
     /// It spends its round when the projectile is fired, not at the trigger, so the server tells clients to show the fire.
     pub spends_on_projectile: bool
     /// The creature throwing it hits as much harder as its melee stat says (`bScaleProjDamageByDinoDamage`).
@@ -103,6 +105,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         family: 0u8,
         pierce_radius: 0.0f32,
         client_shots: false,
+        told: ToldRules {},
         spends_on_projectile: false,
         grows_with_shooter: false,
         clip_told_once: false,
@@ -299,6 +302,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 300.0f32) } else { 0.0f32 }
         s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
         out.projectile_package = projectile.clone()
+        out.told = read_told_rules(roots, projectile.clone())
         out.flight = read_shot_flight(roots, projectile)
         out.rules = read_shot_rules(roots, projectile)
         out.pickup = read_arrow_pickup(body)
@@ -380,6 +384,7 @@ pub fn load_creature_profile(roots: ArkMapRoots, key: u32, projectile: str) -> R
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())
     out.projectile_package = projectile.clone()
+    out.told = read_told_rules(roots, projectile.clone())
     out.client_shots = !(read_cooked_class_bool(roots, projectile.clone(), "bReplicates") ?? false)
     out.stats = s
     out.structure = damage_of_type(roots, type_package.clone(), s.damage)
@@ -440,6 +445,7 @@ pub fn load_turret_profile(roots: ArkMapRoots, key: u32, turret_package: str, in
         let (direct, blast) = read_projectile(roots, projectile.clone(), out.flight, mut s)
         type_package = direct
         blast_type = blast
+        out.told = read_told_rules(roots, projectile.clone())
         out.projectile_package = projectile
     }
     if !s.projectile && (type_package.is_empty() || s.damage <= 0.0f32) { return none }

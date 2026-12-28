@@ -1,5 +1,6 @@
 """Every call ARK's functions make that this program answers itself, by name. Anything not here stops the call."""
 import ctypes
+import itertools
 import math
 import re
 import struct
@@ -74,6 +75,25 @@ def _wcsncpy(a):
     to, source, n = a.arg(0), a.arg(1), a.arg(2)
     a.write(to, a.wide(source).encode("utf-16-le")[:2 * n].ljust(2 * n, b"\0"))
     return to
+
+
+def _digits(text, base):
+    """The number at the start of a text as the C library reads it, and where it ends: nothing of one is zero, and ends where it began."""
+    base = base or (16 if re.match(r"\s*[+-]?0[xX][0-9a-fA-F]", text) else 8 if re.match(r"\s*[+-]?0", text) else 10)
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"[:base]
+    m = re.match(rf"\s*([+-]?)({'(?:0[xX])?' if base == 16 else ''}[{digits}]+)", text, re.I)
+    return (int(m[1] + m[2], base), m.end()) if m else (0, 0)
+
+
+def _whole(text, base, bits):
+    return max(-(1 << bits), min((1 << bits) - 1, _digits(text, base)[0])) & (2**64 - 1)
+
+
+def _whole_and_rest(a, bits):
+    text, rest, base = a.wide(a.arg(0)), a.arg(1), a.arg(2) & 0xFFFFFFFF
+    if rest:
+        a.write(rest, struct.pack("<Q", a.arg(0) + 2 * _digits(text, base)[1]))
+    return _whole(text, base, bits) if bits < 64 else min(2**64 - 1, _digits(text, base)[0]) & (2**64 - 1)
 
 
 def _malloc(a, first=0):
@@ -196,6 +216,8 @@ def class_of(a, name, parent=None):
         a.set(at, "UClass", "ObjectFlags", 0)
         a.set(at, "UClass", "Name", name_bytes(a, name.rsplit("/", 1)[-1] + "_C" if "/" in name else name[1:]))
         a.set(at, "UClass", "Outer", 0)
+        own = "UClass" if "/" not in name else "UBlueprintGeneratedClass"
+        a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{own}@@6B@"]))
         # How many objects were named after it.
         a.set(at, "UClass", "ClassUnique", 0)
         a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
@@ -553,6 +575,11 @@ def install(a):
         a.handlers[f"{c}!{n}"] = _double(n, 2)
     # The program never leaves the C locale, where only these letters have two cases.
     a.handlers[f"{c}!towupper"] = lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0)
+    a.handlers[f"{c}!towlower"] = lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0)
+    a.handlers[f"{c}!_wtoi"] = lambda a: _whole(a.wide(a.arg(0)), 10, 31)
+    a.handlers[f"{c}!_wcstoi64"] = lambda a: _whole_and_rest(a, 63)
+    a.handlers[f"{c}!_wcstoui64"] = lambda a: _whole_and_rest(a, 64)
+    a.handlers[f"{c}!wcsstr"] = lambda a: a.arg(0) + 2 * at if (at := a.wide(a.arg(0)).find(a.wide(a.arg(1)))) >= 0 else 0
     a.handlers[f"{c}!_wcsnicmp"] = _wcsnicmp
     a.handlers[f"{c}!memcpy"] = a.handlers[f"{c}!memmove"] = _memcpy
     a.handlers[f"{c}!strncpy"] = _strncpy
@@ -566,6 +593,12 @@ def install(a):
     a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
     a.handlers[f"{c}!_finite"] = lambda a: int(math.isfinite(a.darg(0)))
     a.handlers["KERNEL32!GetCurrentThreadId"] = lambda a: 1
+    # What the one thread keeps for itself. What is kept there may be gone with a question: whoever starts one empties it.
+    a.kept_by_thread, a.thread_slots = {}, itertools.count(1)
+    a.handlers["KERNEL32!TlsAlloc"] = lambda a: next(a.thread_slots)
+    a.handlers["KERNEL32!TlsGetValue"] = lambda a: a.kept_by_thread.get(a.arg(0) & 0xFFFFFFFF, 0)
+    a.handlers["KERNEL32!TlsSetValue"] = lambda a: a.kept_by_thread.update({a.arg(0) & 0xFFFFFFFF: a.arg(1)}) or 1
+    a.handlers["MSVCR120!iswspace"] = lambda a: int(chr(a.arg(0) & 0xFFFF) in " \t\n\v\f\r")
     # Everything here runs on the game's own thread, as in a server.
     a.set_global("GGameThreadId", struct.pack("<I", 1))
     a.set_global("GIsGameThreadIdInitialized", b"\1")

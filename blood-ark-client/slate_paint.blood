@@ -150,6 +150,8 @@ pub struct SlatePaint {
     pub clips: Vec<SlateClip>
     /// The layer each element started on.
     pub layers: Vec<i32>
+    /// The elements in the order they were painted: the last is on top for the mouse.
+    pub order: Vec<u64>
     /// How large each wants to be, in its own units.
     want: Vec<(f32, f32)>
     /// How wide each text was drawn last: a text that wraps goes by that.
@@ -161,7 +163,7 @@ pub struct SlatePaint {
 /// @derived SWidget::SlatePrepass, SWidget::Paint (ShooterGame.pdb)
 pub fn slate_paint(doc: UmgDocument, root: u64, rect: UmgRect, clip: UmgRect, scale: f32, tint: UmgColor, layer: i32, bank: UmgAssetBank) -> SlatePaint {
     let count = doc.nodes.len()
-    let p = SlatePaint { drawn: [], places: [], clips: [], layers: [], want: Vec.filled(count, (0.0f32, 0.0f32)), wide: Vec.filled(count, 0.0f32) }
+    let p = SlatePaint { drawn: [], places: [], clips: [], layers: [], order: [], want: Vec.filled(count, (0.0f32, 0.0f32)), wide: Vec.filled(count, 0.0f32) }
     let wraps = false
     for i in 0u64..count { if doc.nodes[i].auto_wrap { wraps = true; break } }
     let everything = SlateClip { left: clip.x, top: clip.y, right: clip.x + clip.w, bottom: clip.y + clip.h }
@@ -351,6 +353,7 @@ fn SlatePaint.element(mut p: SlatePaint, doc: UmgDocument, id: u64, g: SlateGeo,
     p.places[id] = .Some(g)
     p.clips[id] = clip
     p.layers[id] = layer
+    p.order.push(id)
     let on = slate_enabled(n, enabled)
     let style = SlateStyle { tint: UmgColor.rgba(around.tint.r, around.tint.g, around.tint.b, around.tint.a * n.render_opacity), foreground: around.foreground }
     if cls == "Image" {
@@ -639,6 +642,7 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
             kind: .Text, layer: up + 2i32, at: at.part(0.0f32, 0.0f32, if n.text.is_empty() { 0.0f32 } else { wide }, line / at.scale), clip: cut, tint: UmgColor.mul(n.color_and_opacity, style.tint), disabled: !on, brush: UmgBrush.empty(),
             text: n.text.clone(), font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
         })
+        if n.live.typed_in { p.caret(n, id, at.part(if n.text.is_empty() { 0.0f32 } else { wide }, 0.0f32, std.num.max(1.0f32, line * 0.08f32) / at.scale, line / at.scale), cut, up + 2i32, style, on) }
         return up + 2i32
     }
     let hint = n.text.is_empty()
@@ -648,7 +652,17 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
         kind: .Text, layer: up + 1i32, at: at.part(0.0f32, (at.h * at.scale - high) * 0.5f32 / at.scale, at.w, at.h), clip: cut, tint: color, disabled: !on, brush: UmgBrush.empty(),
         text: if hint { n.hint_text.clone() } else if n.live.is_password { "*".repeat(codes_in(n.text)) } else { n.text.clone() }, font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
     })
+    if n.live.typed_in {
+        p.caret(n, id, at.part(n.live.caret.at, ((at.h * at.scale - high) * 0.5f32 + 1.0f32) / at.scale, std.num.max(1.0f32, high * 0.08f32) / at.scale, high * 0.95f32 / at.scale), cut, up + 1i32, style, on)
+    }
     up + (if n.live.told_error { 2i32 } else { 1i32 })
+}
+
+/// Where the next letter goes. It is bright right after it moved.
+/// @derived SEditableText::OnPaint, SMultiLineEditableText::OnPaint (ShooterGame.pdb)
+fn SlatePaint.caret(mut p: SlatePaint, n: UmgWidgetNode, id: u64, at: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool) {
+    let b = if n.class_name == "MultiLineEditableTextBox" { UmgBrush.engine_back("EditableTextSelectionBackground", 0.25f32) } else { UmgBrush.engine_white() }
+    p.add(id, layer, at, clip, b, UmgColor.mul(n.color_and_opacity, style.tint), on)
 }
 
 /// The room a box to type in keeps beside its text once it was told of a mistake, or of there being none.

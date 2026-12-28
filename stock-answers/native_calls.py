@@ -1,7 +1,7 @@
 """Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
 from functools import lru_cache
 
-from iced_x86 import Decoder, FlowControl
+from iced_x86 import Decoder, FlowControl, InstructionInfoFactory, OpAccess, Register, RegisterExt
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
 from native_ranges import forwarding_slots
@@ -21,6 +21,41 @@ class Calls:
         self.names = {}
         self.entered = []
         self.parent = None
+        self.service_reads = set()
+        self.pending = {}
+
+    @lru_cache(maxsize=16)
+    def service_method(self, name):
+        possible = [(slot, sig) for (kind, slot), entries in self.p.virtual_slots.items()
+                    if kind == "FMalloc" for method, sig in entries if method == name]
+        if len(possible) != 1:
+            raise Unanswered("ambiguous allocator method " + name)
+        return possible[0]
+
+    def allocator(self, address, label):
+        """Observe the emulator's existing heap service using the executable's FMalloc declaration."""
+        from native_program import Signature
+        a = self.a
+        obj = a.u64(BASE + a.rva("GMalloc"))
+        if not obj or a.arg(0) != obj:
+            raise Unanswered("allocator receiver mismatch")
+        table = a.u64(obj)
+        name = label.split("->", 1)[1]
+        slot, sig = self.service_method(name)
+        if a.u64(table+slot) != address:
+            raise Unanswered("allocator slot mismatch " + name)
+        if name in ("Malloc", "Realloc"):
+            alignment = a.arg(len(sig[2])) & 0xffffffff
+            if alignment and (alignment > 16 or alignment & (alignment-1)):
+                raise Unanswered(f"unsupported heap alignment {alignment}")
+        if name in ("Realloc", "Free") and a.arg(1):
+            old = a.arg(1)
+            if not any(start == old for start, *_ in reversed(a.objects)):
+                raise Unanswered("unowned allocator input")
+        self.service_reads.update(((obj, 8), (table+slot, 8)))
+        self.frame.labels[obj] = "GMalloc"
+        args = list(self.arguments(Signature(*sig), 4))
+        self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -44,19 +79,56 @@ class Calls:
         delta = self.a.u64(op.ip_rel_memory_address) - TRAPS
         return 0 <= delta < 16*len(self.a.traps) and delta % 16 == 0 and "!" in self.a.traps[delta//16]
 
+    @lru_cache(maxsize=8192)
+    def use(self, address, length, slot):
+        """Does this executed block read the incoming register before replacing it?"""
+        if address >= TRAPS or not length:
+            return "unknown"
+        reg = (Register.RCX, Register.RDX, Register.R8, Register.R9)[slot]
+        factory = InstructionInfoFactory()
+        for op in Decoder(64, self.a.read(address, length), ip=address):
+            if op.is_invalid:
+                return "unknown"
+            uses = [r for r in factory.info(op).used_registers() if RegisterExt.full_register(r.register) == reg]
+            if any(r.access != OpAccess.WRITE for r in uses):
+                return "read"
+            if any(r.register == reg for r in uses) or op.flow_control == FlowControl.RETURN:
+                return "dead"
+            # No inference through calls, tail jumps, or a transfer to a handler.
+            if op.flow_control not in (FlowControl.NEXT, FlowControl.CONDITIONAL_BRANCH):
+                return "unknown"
+        return "later"
+
     def block(self, address, length):
+        self.enter(address, length)
+        if not self.pending:
+            return
+        for slot in list(self.pending):
+            state = self.use(address, length, slot)
+            if state == "dead":
+                del self.pending[slot]
+            elif state != "later":
+                raise Unanswered(self.pending[slot])
+
+    def enter(self, address, length):
         last, self.last = self.last, (address, length)
         if last is None or last[0] >= TRAPS:
             return
         how = self.transfer(*last)
         dest = self.p.names.get(address-BASE)
         if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
-            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH) or not dest:
+            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH):
+                return
+            if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
+                                 and self.a.traps[(address-TRAPS)//16].startswith("GMalloc->")):
                 return
         if len(self.heard) >= 128:
             raise Unanswered("more than 128 calls")
         if not dest:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if self.a.traps[i].startswith("GMalloc->"):
+                    self.allocator(address, self.a.traps[i])
+                    return
                 if "!" in self.a.traps[i]:
                     # The trap records the arguments and response in order.
                     return
@@ -105,7 +177,7 @@ class Calls:
         except Unanswered as error:
             raise Unanswered(f"no call signature for {name}: {error}") from None
         self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
-        args = self.arguments(sig, self.forwarded(*last))
+        args = self.arguments(sig, self.forwarded(*last), watched=True)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=8192)
@@ -156,7 +228,7 @@ class Calls:
         self.heard.append(f">folded-{kind}({arg})")
         return True
 
-    def arguments(self, sig, forwarded):
+    def arguments(self, sig, forwarded, *, watched=False):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
         if self.frame.storage(sig):
@@ -172,10 +244,17 @@ class Calls:
                 t, n = t + " &", 8
             value &= (1 << (8*n))-1
             # Optimisation can leave an old pointer in the register of an
-            # unused scalar. Reject that input instead of recording an address.
+            # unused scalar. Never publish the address as an integer.
             if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
                 if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
-                    raise Unanswered(f"heap address in scalar call argument {i} of {self.a.where()}")
+                    why = f"heap address in scalar call argument {i} of {self.a.where()}"
+                    if i >= 4 or not watched:
+                        raise Unanswered(why)
+                    # The trace is provisional until the executed instructions prove
+                    # this slot was overwritten or returned past without a read.
+                    self.pending[i] = why
+                    yield "~"
+                    continue
             if t.startswith("enum "):
                 members = self.a.layouts.enum(t[5:]).values()
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):

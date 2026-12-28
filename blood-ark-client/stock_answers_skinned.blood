@@ -1,0 +1,146 @@
+/// Our skinned and breakable meshes, read from a player's file as ARK read them (`docs/client-answers/meshes.md`).
+namespace blood_ark_client
+
+/// The sums over every level, in the order ARK is asked for them.
+priv struct SkinnedSums {
+    sections: std.bytes.Bytes
+    lists: std.bytes.Bytes
+    chunks: std.bytes.Bytes
+    positions: std.bytes.Bytes
+    tangents: std.bytes.Bytes
+    weights: std.bytes.Bytes
+    uvs: std.bytes.Bytes
+    colours: std.bytes.Bytes
+    corners: std.bytes.Bytes
+    origins: std.bytes.Bytes
+    cloth: std.bytes.Bytes
+}
+
+priv fn push_run(mut out: std.bytes.Bytes, data: [u8], run: SkelRun, each: u64) {
+    out.push_u32_le(run.count.to_u32())
+    out.push_bytes(data[run.from..run.from + run.count * each])
+}
+
+priv fn push_bits(mut out: std.bytes.Bytes, x: f32) { out.push_u32_le(std.f32.to_bits(x)) }
+
+/// Every number of one level, packed again as the graphics card gets it.
+priv fn SkelLevel.says(l: SkelLevel, data: [u8], mut to: SkinnedSums) fails { Ue4Error } {
+    to.sections.push_u32_le(l.sections.len().to_u32())
+    for i in 0..l.sections.len() {
+        let s = l.sections[i]
+        to.sections.push_u16_le(s.material)
+        to.sections.push_u16_le(s.chunk)
+        to.sections.push_u32_le(s.first_index)
+        to.sections.push_u32_le(s.triangles)
+        to.sections.push_byte(s.sorting)
+        to.sections.push_byte(if s.disabled { 1u8 } else { 0u8 })
+        to.sections.push_u16_le(s.cloth_section)
+    }
+    push_run(mut to.lists, data, l.used_bones, 2u64)
+    push_run(mut to.lists, data, l.required_bones, 2u64)
+    to.chunks.push_u32_le(l.chunks.len().to_u32())
+    for i in 0..l.chunks.len() {
+        let c = l.chunks[i]
+        to.chunks.push_u32_le(c.base)
+        to.chunks.push_u32_le(c.bone_map.len().to_u32())
+        for k in 0..c.bone_map.len() { to.chunks.push_u16_le(c.bone_map[k]) }
+        push_run(mut to.chunks, data, c.cloth_map, 56u64)
+        push_run(mut to.chunks, data, c.cloth_points, 12u64)
+        push_run(mut to.chunks, data, c.cloth_normals, 12u64)
+        to.chunks.push_u32_le(c.rigid)
+        to.chunks.push_u32_le(c.soft)
+        to.chunks.push_u32_le(c.influences)
+        to.chunks.push_u16_le(c.cloth_asset)
+        to.chunks.push_u16_le(c.cloth_submesh)
+    }
+    let points = l.all_points(data)?
+    to.positions.push_u32_le(points.len().to_u32())
+    to.weights.push_u32_le(if l.influences == 8u64 { 1u32 } else { 0u32 })
+    to.uvs.push_u32_le(l.uv_sets)
+    to.uvs.push_u32_le(if l.full_uvs { 1u32 } else { 0u32 })
+    for i in 0..points.len() {
+        let v = points[i]
+        push_bits(mut to.positions, v.px); push_bits(mut to.positions, v.py); push_bits(mut to.positions, v.pz)
+        to.tangents.push_byte(mesh_byte(v.tx, 1.0f32, 127.5f32)); to.tangents.push_byte(mesh_byte(v.ty, 1.0f32, 127.5f32)); to.tangents.push_byte(mesh_byte(v.tz, 1.0f32, 127.5f32))
+        to.tangents.push_byte(data[l.points.from + i * l.stride + 3u64])
+        to.tangents.push_byte(mesh_byte(v.nx, 1.0f32, 127.5f32)); to.tangents.push_byte(mesh_byte(v.ny, 1.0f32, 127.5f32)); to.tangents.push_byte(mesh_byte(v.nz, 1.0f32, 127.5f32))
+        to.tangents.push_byte(mesh_byte(v.tangent_sign, 1.0f32, 127.5f32))
+        for k in 0..l.influences { to.weights.push_byte(l.pull(data, i, k).0) }
+        for k in 0..l.influences { to.weights.push_byte(l.pull(data, i, k).1) }
+        for k in 0..l.uv_sets.to_u64() {
+            let (u, w) = l.uv(data, i, k)
+            if l.full_uvs { push_bits(mut to.uvs, u); push_bits(mut to.uvs, w) } else { to.uvs.push_u16_le(encode_half_f16(u)); to.uvs.push_u16_le(encode_half_f16(w)) }
+        }
+    }
+    // The file has the size of the box before its middle; ARK keeps the middle first.
+    to.positions.push_bytes(data[l.box_at + 12u64..l.box_at + 24u64])
+    to.positions.push_bytes(data[l.box_at..l.box_at + 12u64])
+    push_run(mut to.colours, data, l.colours, 4u64)
+    to.corners.push_u32_le(l.corners.count.to_u32())
+    for i in 0..l.corners.count { to.corners.push_u32_le(l.corner(data, i)) }
+    push_run(mut to.origins, data, l.origins, 4u64)
+    to.origins.push_u32_le(l.last_origin)
+    to.origins.push_u32_le(l.size)
+    to.origins.push_u32_le(l.declared_points)
+    to.origins.push_u32_le(l.uv_sets)
+    push_run(mut to.cloth, data, l.cloth, 64u64)
+}
+
+/// What a skinned mesh says, in the order ARK is asked (`client-answers/skinned_questions.py`). `end` is where its object ends.
+fn SkelFile.says(f: SkelFile, data: [u8], end: u64) -> Vec<f32> fails { Ue4Error } {
+    let out = Vec.new<f32>()
+    let b = f.bounds
+    out.push(b.origin_x); out.push(b.origin_y); out.push(b.origin_z)
+    out.push(b.extent_x); out.push(b.extent_y); out.push(b.extent_z); out.push(b.sphere_radius)
+    let slots = std.bytes.Bytes.new()
+    for i in 0..f.materials.len() { push_i32(mut slots, f.materials[i].0); slots.push_u32_le(if f.materials[i].1 { 1u32 } else { 0u32 }) }
+    out.push(f.materials.len().to_f32())
+    mesh_sum(mut out, slots)
+    let names = std.bytes.Bytes.new()
+    let rest = std.bytes.Bytes.new()
+    for i in 0..f.bones.len() {
+        let bone = f.bones[i]
+        names.push_str(bone.name)
+        names.push_byte(0u8)
+        push_i32(mut names, match bone.parent { .Some(p) => p.to_i32(), .None => -1i32 })
+        let t = bone.local
+        for x in [t.rot_x, t.rot_y, t.rot_z, t.rot_w, t.pos_x, t.pos_y, t.pos_z, t.scale_x, t.scale_y, t.scale_z] { push_bits(mut rest, x) }
+    }
+    out.push(f.bones.len().to_f32())
+    mesh_sum(mut out, names)
+    mesh_sum(mut out, rest)
+    let sums = SkinnedSums {
+        sections: std.bytes.Bytes.new(), lists: std.bytes.Bytes.new(), chunks: std.bytes.Bytes.new(), positions: std.bytes.Bytes.new(),
+        tangents: std.bytes.Bytes.new(), weights: std.bytes.Bytes.new(), uvs: std.bytes.Bytes.new(), colours: std.bytes.Bytes.new(),
+        corners: std.bytes.Bytes.new(), origins: std.bytes.Bytes.new(), cloth: std.bytes.Bytes.new(),
+    }
+    let (sections, lists, chunks, points, sets, coloured, corners, cloth) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+    for i in 0..f.levels.len() {
+        let l = f.levels[i]
+        l.says(data, mut sums)?
+        sections += l.sections.len()
+        lists += l.used_bones.count + l.required_bones.count
+        chunks += l.chunks.len()
+        points += l.points.count
+        sets += l.uv_sets.to_u64()
+        coloured += l.colours.count
+        corners += l.corners.count
+        cloth += l.cloth.count
+    }
+    out.push(f.levels.len().to_f32())
+    out.push(sections.to_f32()); mesh_sum(mut out, sums.sections)
+    out.push(lists.to_f32()); mesh_sum(mut out, sums.lists)
+    out.push(chunks.to_f32()); mesh_sum(mut out, sums.chunks)
+    out.push(points.to_f32()); mesh_sum(mut out, sums.positions); mesh_sum(mut out, sums.tangents); mesh_sum(mut out, sums.weights)
+    out.push(sets.to_f32()); mesh_sum(mut out, sums.uvs)
+    out.push(coloured.to_f32()); mesh_sum(mut out, sums.colours)
+    out.push(corners.to_f32()); mesh_sum(mut out, sums.corners)
+    mesh_sum(mut out, sums.origins)
+    out.push(cloth.to_f32()); mesh_sum(mut out, sums.cloth)
+    let factors = std.bytes.Bytes.new()
+    factors.push_bytes(data[f.factors.from..f.factors.from + f.factors.count * 4u64])
+    out.push(f.factors.count.to_f32())
+    mesh_sum(mut out, factors)
+    out.push((end - f.end).to_f32())
+    out
+}

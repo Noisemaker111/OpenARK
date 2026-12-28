@@ -20,6 +20,21 @@ ONTO_FLAGS = ("bIsBlueprint", "bIsMapOverrideItemSkin", "bSupportDragOntoOtherIt
 COLOUR_FLAGS = ("bUseItemColors", "bForceAllowSkinColorization", "bAllowCustomColors")
 
 
+def hosts_of(w, everything):
+    """What each item is made to go on, by its own lists, with those and one more thing read."""
+    def classes(package, name):
+        said = w.cooked.defaults(package).get((name, 0), {"value": None})["value"]
+        return [class_package(c) for c in (said if isinstance(said, list) else [said]) if c and class_package(c)]
+    hosts = {}
+    for p in everything:
+        try:
+            hosts[p] = list(dict.fromkeys(h for name in LISTS for h in classes(p, name)[:4]))
+        except Unanswered:
+            hosts[p] = []  # Asking about the item itself then says what is missing.
+    w.cooked.read(sorted({h for each in hosts.values() for h in each} | {OTHER}))
+    return hosts
+
+
 @family("item_onto", ONTO, DYES, DYED, STARTS)
 def item_onto(w, rows):
     a = w.ark
@@ -45,23 +60,14 @@ def item_onto(w, rows):
     a.set(starts, BAG, "DefaultInventoryItems", struct.pack("<Qii", one_class, 1, 1))
     shared = a.keep(bag)
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
 
-    def classes(package, name):
-        said = w.cooked.defaults(package).get((name, 0), {"value": None})["value"]
-        return [class_package(c) for c in (said if isinstance(said, list) else [said]) if c and class_package(c)]
-    hosts = {}
-    for p in everything:
-        try:
-            hosts[p] = list(dict.fromkeys(h for name in LISTS for h in classes(p, name)[:4]))
-        except Unanswered:
-            hosts[p] = []  # Asking about the item itself then says what is missing.
-    w.cooked.read(sorted({h for each in hosts.values() for h in each} | {OTHER}))
+    hosts = hosts_of(w, everything)
 
     def one(package):
         first = w.default_item(package)
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         a.set(item, ITEM, "OwnerInventory", weak(a, bag))
         again = a.between_questions(item, shared)

@@ -31,9 +31,11 @@ pub struct Watched {
     /// branch goes the first time it is reached.
     pub gifts: Map<str, Value>
     pub turns: Map<str, bool>
+    /// An object for where the variable a branch asks a flag of leads to none.
+    pub holds: Map<str, Value>
 }
 
-pub fn Watched.new(on: bool) -> Watched { Watched { on, native: false, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new() } }
+pub fn Watched.new(on: bool) -> Watched { Watched { on, native: false, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new(), holds: Map.new() } }
 
 fn place_key(function: str, at: u32) -> str { "${ascii_lower(function)}:$at" }
 
@@ -53,6 +55,13 @@ fn turn_branch(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
     let node = func.nodes[stmt.to_u64()]
     if node.child0 < 0i32 { return }
     if host.watched.turns.remove(place_key(func.name, node.mem_offset)) is .Some(way) {
+        if host.watched.holds.lookup(place_key(func.name, node.mem_offset)) is .Some(thing) {
+            let of = func.nodes[node.child0.to_u64()].child0
+            if of >= 0i32 {
+                let now = eval_node(vm, mut host, mut frames, mut steps, depth, object, func, of.to_u32()) catch { _ => .None }
+                if is_nothing(now) { hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, of.to_u32(), thing) }
+            }
+        }
         hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), .Bool(way))
     }
 }

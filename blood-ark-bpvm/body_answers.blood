@@ -66,9 +66,21 @@ fn ArkNativeHost.set_instance_parameter(mut host: ArkNativeHost, part: ObjectId,
     if !found {
         let fields: Vec<StructFieldEntry> = [StructFieldEntry { name: key.clone(), val: name.clone() }, StructFieldEntry { name: field.clone(), val: value.clone() }]
         if typed >= 0i32 { fields.push(StructFieldEntry { name: "ParamType", val: .Byte(typed.to_u8()) }) }
+        if kind == "ParticleSysParam" { fill_effect_setting(mut fields) }
         list.push(.Struct { type_name: kind.clone(), fields: move fields })
     }
     host.keep(part, "InstanceParameters", .Array(move list))
+}
+
+/// A new setting of an effect holds nothing in every field it was not given.
+/// @derived ShooterGame.pdb UParticleSystemComponent::SetFloatParameter FParticleSysParam
+priv fn fill_effect_setting(mut fields: Vec<StructFieldEntry>) {
+    let empty: Vec<(str, Value)> = [("Scalar", .Float(0.0f32)), ("Scalar_Low", .Float(0.0f32)), ("Vector", .Vector(Vec3.zero())), ("Vector_Low", .Vector(Vec3.zero())),
+        ("Color", make_color_u8(0u8, 0u8, 0u8, 0u8)), ("Actor", .Object(.None)), ("Material", .Object(.None))]
+    for i in 0..empty.len() {
+        let name = empty[i].0
+        if !fields.any({ f => f.name == name }) { fields.push(StructFieldEntry { name: name.clone(), val: empty[i].1.clone() }) }
+    }
 }
 
 /// Everything a structure is built together with, itself first.
@@ -192,7 +204,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Bool((stands && !host.held_flag(id, "bPreventJump")) || host.held_flag(id, "bAllowAirJump")))
         }
         // @derived ShooterGameServer.pdb ACharacter::Jump
-        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); .None }
+        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); host.leap(id); .None }
         // Its rider makes it land, or take off with strength enough left.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestToggleFlight_Implementation bRiderJumpTogglesFlight, bIsLanding, MinStaminaForRider
         "serverrequesttoggleflight" => {

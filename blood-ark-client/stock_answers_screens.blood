@@ -8,6 +8,15 @@ const SCREEN_FILES: str = ".cache/openark/screens/files/ShooterGame/Content"
 struct AskedScreen {
     package: str
     rows: Vec<Vec<f32>>
+    /// The screen the mouse goes over, as it was painted before that, what is drawn after each step and what was heard at it.
+    doc: Option<UmgDocument>
+    pointed_at: Option<SlatePaint>
+    told: Vec<Vec<Vec<f32>>>
+    heard: Vec<Vec<(UmgHeard, u64)>>
+}
+
+fn AskedScreen.of(package: str, move rows: Vec<Vec<f32>>) -> AskedScreen {
+    AskedScreen { package: package.clone(), rows: move rows, doc: .None, pointed_at: .None, told: [], heard: [] }
 }
 
 /// How many numbers a row has.
@@ -38,6 +47,7 @@ fn screens_here() -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoEr
 /// The numbers of one thing a screen draws. Without the screens' files, which are too much to fetch for whoever only wants the
 /// other functions, nothing answers it; a thing ARK draws and we do not is no number at all.
 fn AskedScreen.answer(mut s: AskedScreen, function: str, package: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if moves_the_mouse(function) { return if screens_here()? { s.pointed(function, package, n)? } else { .None } }
     if changes_a_screen(function) { return if screens_here()? { s.change(function, package, n)? } else { .None } }
     if function != "SWidget::Paint" || !screens_here()? { return .None }
     if s.package != package { s = asked_screen(package)? }
@@ -58,8 +68,8 @@ fn screen_as_it_opens(package: str) -> Option<(UmgDocument, UmgAssetBank)> needs
 }
 
 priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let .Some((doc, bank)) = screen_as_it_opens(package)? else { return AskedScreen { package: package.clone(), rows: [] } }
-    AskedScreen { package: package.clone(), rows: told_screen(doc, mut bank) }
+    let .Some((doc, bank)) = screen_as_it_opens(package)? else { return AskedScreen.of(package, []) }
+    AskedScreen.of(package, told_screen(doc, mut bank))
 }
 
 /// A screen painted on the glass ARK was asked with.

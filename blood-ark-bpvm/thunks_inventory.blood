@@ -8,7 +8,7 @@ pub fn has_inventory_thunk(lower_name: str) -> bool {
         // PrimalInventoryComponent
         "getitemtemplatequantity" | "bpincrementitemtemplatequantity" | "removeitem"
         | "getequippeditemoftype" | "getequippeditemofclass" | "finditem"
-        | "finditemoftemplate" | "findallitemsoftype" | "bpgetitemoftemplate"
+        | "finditemoftemplate" | "findallitemsoftype" | "bpgetitemoftemplate" | "getitemoftemplate"
         | "bpfinditemwithid" | "additem" | "additemobject" | "additemobjectex"
         | "bpadditem" | "bpadditemwithinfo" | "inventoryrefresh" | "bpremoveitemoftemplate"
         | "bpdropinventorydeposit" | "hasitemsequipped" | "gettotalweight"
@@ -306,7 +306,7 @@ pub fn call_inventory_thunk(
             // Asked for all of none, it has them; asked for one of them, it does.
             .Some(.Bool(if args.len() > 3u64 && args[3].as_bool() { classes.is_empty() || has_all } else { has_any }))
         }
-        "finditemoftemplate" | "bpgetitemoftemplate" => {
+        "finditemoftemplate" | "bpgetitemoftemplate" | "getitemoftemplate" => {
             let cls = class_arg_name(arg_at(args, 0))
             let found: Option<ObjectId> = match target {
                 .Some(inv_id) => {
