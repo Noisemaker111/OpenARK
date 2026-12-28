@@ -1,0 +1,1338 @@
+namespace openark_ui
+
+// What each click and key does.
+
+pub fn status_text(s: AppState) -> str {
+    if s.status_kind == 10u64 && !s.banner_text.is_empty() {
+        return s.banner_text.clone()
+    }
+    if s.status_kind == 1u64 && s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        return "Joining ${sv.name} (${sv.host}:${sv.game_port}) via Steam..."
+    }
+    if s.status_kind == 2u64 && s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        return "Copied invite link to clipboard: ${format_invite_string(sv)}"
+    }
+    if s.status_kind == 3u64 {
+        return match s.release {
+            .Some(r) => "Running ${APP_VERSION} · Latest published release on ${r.source}: ${r.tag}"
+            .None => "Running ${APP_VERSION} · Checking GitHub Releases..."
+        }
+    }
+    if s.status_kind == 4u64 {
+        return "Refreshing live public ARK servers, UDP A2S pings, and Steam Workshop metadata..."
+    }
+    ""
+}
+
+priv fn record_joined_server(mut s: AppState, idx: u64) {
+    if idx >= s.servers.len() { return }
+    let sv = s.servers[idx]
+    let key = s.server_key_at(idx)
+    s.config.record_recent_key(key.clone())
+    s.user_servers.record_recent(RecentServerEntry {
+        host: sv.host.clone()
+        game_port: sv.game_port
+        query_port: sv.query_port
+        name: sv.name.clone()
+        map: sv.map.clone()
+        joined_unix_ms: if s.now_ms > 0u64 { s.now_ms } else { s.join_count + 1u64 }
+    })
+    if s.now_ms > 0u64 { s.played.insert(key.clone(), s.now_ms / 1000u64) }
+    s.config_dirty = true
+    s.user_servers_dirty = true
+}
+
+priv fn submit_add_server_modal(mut s: AppState, join_after_probe: bool) {
+    if !s.add_modal_open { return }
+    let trimmed = s.add_input.trim()
+    let low = ascii_lower(trimmed)
+    if low.starts_with("openark://cluster/") || trimmed.starts_with("{") || trimmed.starts_with("[") {
+        match parse_cluster_import_input(trimmed) {
+            .Ok(bundle) => {
+                let _ = import_cluster_bundle(mut s, bundle)
+                s.add_modal_open = false
+                s.add_input = ""
+                s.add_error = ""
+                s.add_probing = false
+            }
+            .Err(e) => { s.add_error = e }
+        }
+        return
+    }
+    match parse_server_address_input(s.add_input) {
+        .Err(e) => { s.add_error = e }
+        .Ok(parsed) => {
+            if parsed.password is .Some(pw) {
+                let k = server_key(parsed.host, parsed.game_port, parsed.query_port)
+                s.session_passwords.insert(move k, pw.clone())
+            }
+            s.add_probing = true
+            s.add_error = ""
+            s.pending_add_probe = .Some(PendingAddProbe { addr: move parsed, join_after_probe })
+        }
+    }
+}
+
+priv fn join_selected(mut s: AppState) {
+    s.tiny.open = false
+    if s.steam.ark_dir.is_none() && s.steam.steam_root.is_some() && s.tiny.step != .Ready && s.servers.len() > 0u64 {
+        // No ARK on this PC: set Tiny up first, then carry on into this server.
+        s.pending_tiny_join = .Some(s.server_key_at(s.selected_server))
+        update_tiny(mut s, .Open)
+    } else if s.servers.len() == 0u64 {
+        s.add_modal_open = true
+        s.add_error = ""
+    } else {
+        let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+        let sv = s.servers[idx]
+        let cached = s.known_password(idx)
+        if is_local_server_host(sv.host) && s.client_tool.found && !needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+            match build_blood_client_launch_plan(sv, s.client_tool, s.steam.ark_dir) {
+                .Ok(plan) => {
+                    record_joined_server(mut s, idx)
+                    s.join_count += 1u64
+                    s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                    s.pending_blood_client_launch = .Some(move plan)
+                }
+                .Err(e) => {
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+            }
+        } else if needs_password_prompt(sv, s.friends_status, cached.is_some()) {
+            s.pw_modal_open = true
+            s.pw_modal_server = idx
+            s.pw_input = ""
+            s.pw_reveal = false
+            s.pw_error = ""
+        } else {
+            queue_join(mut s, idx, cached)
+        }
+    }
+}
+
+/// Goes into the server the player picked before Tiny setup, once ARK is there. True when it did.
+pub fn resume_pending_join(mut s: AppState) -> bool {
+    if s.pending_tiny_join.is_none() || s.tiny.step != .Ready || s.tiny.installing || s.steam.ark_dir.is_none() { return false }
+    let .Some(key) = std.mem.replace(mut s.pending_tiny_join, .None) else { return false }
+    let .Some(idx) = s.find_server_by_key(key) else { return false }
+    s.selected_server = idx
+    s.user_selected_server = true
+    s.page = .Play
+    join_selected(mut s)
+    true
+}
+
+/// Scrolls the server list by `rows`, keeping the window full.
+priv fn scroll_servers(mut s: AppState, down: bool, rows: u64) {
+    let total = s.filtered_sorted_server_indices().len()
+    let per_page = s.servers_per_page()
+    let last_top = if total > per_page { total - per_page } else { 0u64 }
+    let top = std.num.min<u64>(s.server_top, last_top)
+    s.server_top = if down { std.num.min<u64>(top + rows, last_top) } else if top > rows { top - rows } else { 0u64 }
+}
+
+/// Arrows, PageUp/Down and Home/End move the selected server; the list follows it.
+priv fn move_server_selection(mut s: AppState, key: ListKey) {
+    let rows = s.filtered_sorted_server_indices()
+    if rows.is_empty() { return }
+    let per_page = s.servers_per_page()
+    let last = rows.len() - 1u64
+    let at: Option<u64> = .None
+    for i in 0..rows.len() {
+        if rows[i] == s.selected_server { at = .Some(i) }
+    }
+    let cur = at ?? std.num.min<u64>(s.server_top, last)
+    let step = match key {
+        .Up => 1u64
+        .Down => 1u64
+        .Left => 5u64
+        .Right => 5u64
+        .PageUp => per_page
+        .PageDown => per_page
+        .Home => last
+        .End => last
+    }
+    let back = key == .Up || key == .Left || key == .PageUp || key == .Home
+    let moved = if back { if cur > step { cur - step } else { 0u64 } } else { std.num.min<u64>(cur + step, last) }
+    // With nothing of the list selected, an arrow first takes the top row.
+    let next = if at.is_none() && (key == .Up || key == .Down) { cur } else { moved }
+    let idx = rows[next]
+    s.selected_server = idx
+    s.user_selected_server = true
+    s.copied_invite_server = .None
+    s.config.last_selected_server = .Some(s.server_key_at(idx))
+    s.config_dirty = true
+    if !s.servers[idx].a2s_verified {
+        let sv = s.servers[idx]
+        s.pending_probe_server = .Some(ServerTarget { host: sv.host.clone(), game_port: sv.game_port, query_port: sv.query_port })
+    }
+    if next < s.server_top {
+        s.server_top = next
+    } else if next >= s.server_top + per_page {
+        s.server_top = next + 1u64 - per_page
+    }
+}
+
+/// "Played 2d ago" for a server this player has been on, "Recent" when the time is unknown.
+pub fn AppState.played_label(s: AppState, idx: u64) -> Option<str> {
+    if idx >= s.servers.len() { return .None }
+    let when: Option<u64> = match s.played.lookup(s.server_key_at(idx)) {
+        .Some(t) => Option.Some(t)
+        .None => s.played.lookup(server_key(s.servers[idx].host, 0u16, s.servers[idx].query_port))
+    }
+    if when is .Some(t) {
+        let now = s.now_ms / 1000u64
+        if now > 0u64 && t > 0u64 && t <= now + 60u64 { return .Some("Played ${played_age(now, t)}") }
+    }
+    if s.is_recent_server(idx) { .Some("Recent") } else { .None }
+}
+
+pub fn played_age(now: u64, when: u64) -> str {
+    let t = if now > when { now - when } else { 0u64 }
+    if t < 60u64 { "just now" }
+    else if t < 3600u64 { "${t / 60u64}m ago" }
+    else if t < 86400u64 { "${t / 3600u64}h ago" }
+    else { "${t / 86400u64}d ago" }
+}
+
+pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let label = msg_label(msg)
+    if !label.is_empty() && s.trail.len() < 200u64 { s.trail.push("click ${label}") }
+    match msg {
+        .ToggleDiagnostics => { s.pending_diag_toggle = true }
+        .ToggleLiveUpdates => {
+            s.live_updates = !s.live_updates
+            s.pending_live_updates = .Some(s.live_updates)
+        }
+        .DismissGameStatus => {
+            if std.mem.replace(mut s.game, .None) is .Some(watch) {
+                watch.dismissed = true
+                s.game = .Some(move watch)
+            }
+        }
+        .OpenPage(p) => {
+            if p == .Studio { s.request_studio_scan() }
+            s.page = p
+            s.search_focused = false
+            s.host_focus = .None
+            s.uninstall_confirm_armed = false
+            s.copied_invite_server = .None
+            s.host_copied_kind = 0u8
+            s.workshop.focused = false
+            s.workshop.detail = .None
+            if p == .Mods { s.enter_mod_tab() }
+        }
+        .SelectServer(i) => {
+            if i < s.servers.len() {
+                s.selected_server = i
+                s.user_selected_server = true
+                s.search_focused = false
+                s.copied_invite_server = .None
+                s.config.last_selected_server = .Some(s.server_key_at(i))
+                s.config_dirty = true
+                // Trigger on-demand live A2S ping & rules probe if not yet verified
+                if !s.servers[i].a2s_verified {
+                    let sv = s.servers[i]
+                    s.pending_probe_server = .Some(ServerTarget {
+                        host: sv.host.clone()
+                        game_port: sv.game_port
+                        query_port: sv.query_port
+                    })
+                }
+            }
+        }
+        .ToggleFavorite(i) => {
+            if i < s.servers.len() {
+                let k = s.server_key_at(i)
+                let sv = s.servers[i]
+                let now_fav = s.config.toggle_favorite_key(k)
+                if now_fav {
+                    s.user_servers.upsert_favorite(SavedServerConfig {
+                        host: sv.host.clone()
+                        game_port: sv.game_port
+                        query_port: sv.query_port
+                        name: sv.name.clone()
+                        map: sv.map.clone()
+                    })
+                } else {
+                    let _ = s.user_servers.remove_favorite_key(k)
+                }
+                s.config_dirty = true
+                s.user_servers_dirty = true
+            }
+        }
+        .ToggleSaveServer(i) => {
+            if i < s.servers.len() {
+                let k = s.server_key_at(i)
+                if s.is_saved_server(i) {
+                    let _ = s.config.remove_saved_key(k)
+                    let _ = s.user_servers.remove_saved_key(k)
+                    s.servers[i].is_saved = false
+                    s.banner_text = "Removed ${s.servers[i].name} from Your Servers."
+                } else {
+                    let sv_host = s.servers[i].host.clone()
+                    let sv_gp = s.servers[i].game_port
+                    let sv_qp = s.servers[i].query_port
+                    let sv_name = s.servers[i].name.clone()
+                    let sv_map = s.servers[i].map.clone()
+                    let entry = SavedServerConfig {
+                        host: sv_host
+                        game_port: sv_gp
+                        query_port: sv_qp
+                        name: sv_name.clone()
+                        map: sv_map
+                    }
+                    s.config.upsert_saved_server(entry.clone_entry())
+                    s.user_servers.upsert_saved(move entry)
+                    s.servers[i].is_saved = true
+                    s.banner_text = "Saved ${sv_name} to Your Servers."
+                }
+                s.banner_is_error = false
+                s.status_kind = 10u64
+                s.config_dirty = true
+                s.user_servers_dirty = true
+            }
+        }
+        .JoinSelected => join_selected(mut s)
+        .ModInstall(m) => apply_mod_install_msg(mut s, m)
+        .JoinWithBloodClient => {
+            if s.servers.len() == 0u64 {
+                s.add_modal_open = true
+                s.add_error = ""
+            } else {
+                let idx = if s.selected_server < s.servers.len() { s.selected_server } else { 0u64 }
+                let sv = s.servers[idx]
+                if !s.client_tool.found {
+                    s.banner_text = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                } else {
+                    match build_blood_client_launch_plan(sv, s.client_tool, s.steam.ark_dir) {
+                        .Ok(plan) => {
+                            record_joined_server(mut s, idx)
+                            s.join_count += 1u64
+                            s.banner_text = "Launching Blood ARK Client -> ${plan.host}:${plan.game_port} (${plan.map_id})..."
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                            s.pending_blood_client_launch = .Some(move plan)
+                        }
+                        .Err(e) => {
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
+        .PasswordChar(ch) => {
+            if s.pw_modal_open {
+                if ch == 124u32 {
+                    s.pw_error = "Server passwords cannot contain '|'."
+                } else {
+                    if std.mem.replace(mut s.pw_selected, false) { s.pw_input = "" }
+                    s.pw_input = append_pw_scalar(s.pw_input, ch)
+                    s.pw_error = ""
+                }
+            }
+        }
+        .PasswordBackspace => {
+            if s.pw_modal_open {
+                s.pw_input = if std.mem.replace(mut s.pw_selected, false) { "" } else { pop_last_byte(s.pw_input) }
+                s.pw_error = ""
+            }
+        }
+        .PasswordToggleReveal => {
+            if s.pw_modal_open { s.pw_reveal = !s.pw_reveal }
+        }
+        .PasswordToggleRemember => {
+            if s.pw_modal_open { s.pw_remember_session = !s.pw_remember_session }
+        }
+        .PasswordPaste => {
+            if s.pw_modal_open { s.pw_paste_requested = true }
+        }
+        .PasswordSubmit => {
+            if s.pw_modal_open && s.servers.len() > 0u64 {
+                let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
+                s.pw_selected = false
+                if s.pw_input.is_empty() && s.servers[idx].a2s_verified {
+                    s.pw_error = "Enter the server password."
+                } else if s.pw_input.is_empty() {
+                    // The server has not answered, so it may need none: join without one.
+                    s.pending_password_save = .Some(PasswordSave { key: s.server_key_at(idx), password: "" })
+                    s.pw_modal_open = false
+                    s.pw_error = ""
+                    queue_join(mut s, idx, .None)
+                } else {
+                    match validate_server_password(s.pw_input) {
+                        .Err(e) => { s.pw_error = e }
+                        .Ok(_) => {
+                            let pw = s.pw_input.clone()
+                            let k = s.server_key_at(idx)
+                            s.session_passwords.insert(k.clone(), pw.clone())
+                            s.pending_password_save = .Some(PasswordSave { key: k.clone(), password: if s.pw_remember_session { pw.clone() } else { "" } })
+                            s.pw_modal_open = false
+                            s.pw_input = ""
+                            s.pw_error = ""
+                            s.pw_reveal = false
+                            queue_join(mut s, idx, .Some(pw))
+                        }
+                    }
+                }
+            }
+        }
+        .ForgetPassword => {
+            let idx = if s.pw_modal_open { s.pw_modal_server } else { s.selected_server }
+            if idx < s.servers.len() {
+                forget_server_password(mut s, s.server_key_at(idx))
+                s.pending_password_save = .None
+                s.pw_input = ""
+                s.pw_error = ""
+                s.banner_text = "Forgot the saved password for ${s.servers[idx].name}."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .LaunchArk => {
+            if s.steam.ark_dir.is_some() {
+                s.pending_ark_launch = true
+                s.banner_text = "Launching ARK..."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            } else if s.steam.steam_root.is_some() {
+                s.pending_tiny_join = .None
+                update_tiny(mut s, .Open)
+            } else {
+                s.banner_text = "Steam and ARK were not found. Install Steam, or pick your ARK folder in Settings."
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            }
+        }
+        .PasswordCancel => {
+            s.pw_modal_open = false
+            s.pw_selected = false
+            s.pw_input = ""
+            s.pw_error = ""
+            s.pw_reveal = false
+        }
+        .CopyInvite => {
+            if s.selected_server < s.servers.len() {
+                let idx = s.selected_server
+                let sv = s.servers[idx]
+                let invite = format_invite_string(sv)
+                s.invite_copies += 1u64
+                s.copied_invite_server = .Some(idx)
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: invite.clone()
+                    confirm_banner: "Copied invite link: ${invite}"
+                })
+                s.status_kind = 2u64
+                s.banner_is_error = false
+            }
+        }
+        .SetModeFilter(m) => {
+            s.mode_filter = if s.mode_filter == m { .All } else { m }
+            s.server_top = 0u64
+        }
+        .SetSortBy(sb) => {
+            s.sort_by = sb
+            s.server_top = 0u64
+        }
+        .ToggleNoPass => { s.only_no_pass = !s.only_no_pass; s.server_top = 0u64 }
+        .ToggleFavFilter => {
+            s.only_favorites = !s.only_favorites
+            if s.only_favorites { s.only_recent = false }
+            s.server_top = 0u64
+        }
+        .ToggleRecentFilter => {
+            s.only_recent = !s.only_recent
+            if s.only_recent { s.only_favorites = false }
+            s.server_top = 0u64
+        }
+        .ToggleOpenArkFilter => { s.only_openark = !s.only_openark; s.server_top = 0u64 }
+        .SearchFocus => { s.search_focused = true }
+        .SearchBlur => { s.search_focused = false }
+        .SearchChar(ch) => {
+            if s.search_focused {
+                s.search_query = append_text_scalar(s.search_query, ch, 64u64)
+                s.server_top = 0u64
+            }
+        }
+        .SearchBackspace => {
+            if s.search_focused {
+                s.search_query = pop_last_byte(s.search_query)
+                s.server_top = 0u64
+            }
+        }
+        .SearchClear => {
+            s.search_query = ""
+            s.search_focused = false
+            s.server_top = 0u64
+        }
+        .ListWheel(down) => {
+            if s.page == .Servers { scroll_servers(mut s, down, 2u64) }
+            else if s.page == .Mods { scroll_mods(mut s, down, 2u64) }
+        }
+        .ListKey(key) => {
+            if s.page == .Servers { move_server_selection(mut s, key) }
+            else if s.page == .Mods { move_mod_list(mut s, key) }
+        }
+        .ShowServer(i) => {
+            let next = update_state(mut s, .SelectServer(i), move cmds)
+            s.page = .Play
+            return next
+        }
+        .JoinRow(i) => {
+            if i < s.servers.len() {
+                s.selected_server = i
+                s.user_selected_server = true
+                join_selected(mut s)
+            }
+        }
+        .ModListEnter => {
+            if s.workshop.detail.is_some() {
+                s.workshop.detail = .None
+            } else if !s.workshop.loading {
+                let rows = s.browser_rows()
+                if !rows.is_empty() {
+                    s.workshop.detail = .Some(rows[s.clamped_mod_top(rows.len())].id)
+                }
+            }
+        }
+        .SearchPaste => {
+            if s.search_focused { s.search_paste_requested = true }
+        }
+        .PasswordSelectAll => {
+            if s.pw_modal_open { s.pw_selected = !s.pw_input.is_empty() }
+        }
+        .SyncGameFiles => {
+            s.sync_requested = true
+            s.banner_text = "Syncing game files…"
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .OpenAddServerModal => {
+            s.add_modal_open = true
+            s.add_error = ""
+            s.add_probing = false
+            s.search_focused = false
+        }
+        .CloseAddServerModal => {
+            s.add_modal_open = false
+            s.add_input = ""
+            s.add_error = ""
+            s.add_probing = false
+        }
+        .AddServerChar(ch) => {
+            if s.add_modal_open {
+                s.add_input = append_text_scalar(s.add_input, ch, 180u64)
+                s.add_error = ""
+            }
+        }
+        .AddServerBackspace => {
+            if s.add_modal_open {
+                s.add_input = pop_last_byte(s.add_input)
+                s.add_error = ""
+            }
+        }
+        .AddServerPaste => {
+            if s.add_modal_open { s.add_paste_requested = true }
+        }
+        .AddServerSubmit => {
+            submit_add_server_modal(mut s, false)
+        }
+        .AddServerJoinSubmit => {
+            submit_add_server_modal(mut s, true)
+        }
+        .OpenClusterModal => {
+            s.cluster_modal_open = true
+            s.cluster_error = ""
+            s.cluster_copied_kind = 0u8
+            s.search_focused = false
+        }
+        .CloseClusterModal => {
+            s.cluster_modal_open = false
+            s.cluster_input = ""
+            s.cluster_error = ""
+            s.cluster_copied_kind = 0u8
+        }
+        .CopyClusterShareLink => {
+            let bundle = s.build_export_cluster_bundle()
+            if bundle.servers.len() == 0u64 {
+                s.cluster_error = "Add or select at least one server before copying a share link."
+            } else {
+                let uri = encode_cluster_share_uri(bundle)
+                let cnt = bundle.servers.len()
+                s.cluster_copied_kind = 1u8
+                s.cluster_error = ""
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: uri
+                    confirm_banner: "Copied openark://cluster/ share link for ${cnt} server(s)."
+                })
+                s.banner_text = "Copied openark://cluster/ share link for ${cnt} server(s)."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .CopyClusterJson => {
+            let bundle = s.build_export_cluster_bundle()
+            if bundle.servers.len() == 0u64 {
+                s.cluster_error = "Add or select at least one server before copying Cluster JSON."
+            } else {
+                let json = encode_cluster_json(bundle)
+                let cnt = bundle.servers.len()
+                s.cluster_copied_kind = 2u8
+                s.cluster_error = ""
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: json
+                    confirm_banner: "Copied Cluster JSON for ${cnt} server(s)."
+                })
+                s.banner_text = "Copied Cluster JSON for ${cnt} server(s)."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .ClusterImportChar(ch) => {
+            if s.cluster_modal_open {
+                s.cluster_input = append_text_scalar(s.cluster_input, ch, 16384u64)
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportBackspace => {
+            if s.cluster_modal_open {
+                s.cluster_input = pop_last_byte(s.cluster_input)
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportPaste => {
+            if s.cluster_modal_open {
+                s.cluster_paste_requested = true
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportClear => {
+            if s.cluster_modal_open {
+                s.cluster_input = ""
+                s.cluster_error = ""
+            }
+        }
+        .ClusterImportSubmit => {
+            if s.cluster_modal_open {
+                match parse_cluster_import_input(s.cluster_input) {
+                    .Ok(bundle) => {
+                        let _ = import_cluster_bundle(mut s, bundle)
+                        s.cluster_modal_open = false
+                        s.cluster_input = ""
+                        s.cluster_error = ""
+                        s.cluster_copied_kind = 0u8
+                    }
+                    .Err(e) => {
+                        s.cluster_error = e
+                    }
+                }
+            }
+        }
+        .SetModTab(t) => {
+            s.mod_tab = t
+            s.mod_top = 0u64
+            s.copied_mod_ids = false
+            s.copied_single_mod = .None
+            s.workshop.detail = .None
+            s.workshop.focused = false
+            s.enter_mod_tab()
+        }
+        .SetModSort(sort) => { s.workshop.sort = sort; s.mod_top = 0 }
+        .SetModFilter(filter) => { s.workshop.filter = filter; s.mod_top = 0 }
+        .ModSearchFocus => { s.workshop.focused = true }
+        .ModSearchBlur => { s.workshop.focused = false }
+        .ModSearchChar(ch) => {
+            if s.workshop.focused {
+                s.workshop.query = append_text_scalar(s.workshop.query, ch, 64u64)
+                s.workshop.typed = true
+                s.mod_top = 0
+            }
+        }
+        .ModSearchBackspace => {
+            if s.workshop.focused {
+                s.workshop.query = pop_last_byte(s.workshop.query)
+                s.workshop.typed = true
+                s.mod_top = 0
+            }
+        }
+        .ModSearchClear => {
+            s.workshop.query = ""
+            s.workshop.typed = false
+            s.workshop.focused = false
+            s.mod_top = 0
+            if s.mod_tab == .Workshop && !s.workshop.loaded_query.is_empty() { s.workshop.search() }
+        }
+        .ModSearchSubmit => {
+            s.workshop.focused = false
+            s.mod_top = 0
+            if s.mod_tab == .Workshop {
+                s.workshop.search()
+                s.workshop.rescan = true
+            }
+        }
+        .ModSearchPaste => { s.workshop.paste_requested = true }
+        .OpenModDetail(mod_id) => {
+            s.workshop.detail = .Some(mod_id)
+            s.workshop.focused = false
+        }
+        .CloseModDetail => { s.workshop.detail = .None }
+        .OpenWorkshopMod(mod_id) => {
+            if mod_id > 0u64 {
+                s.pending_open_url = .Some(format_workshop_mod_url(mod_id))
+            }
+        }
+        .InspectModInStudio(mod_id) => open_studio_for_mod(mut s, mod_id)
+        .Studio(m) => update_studio(mut s, m)
+        .AuditModPack => {
+            if !s.mod_audit_running {
+                let ids = s.mod_ids_for_audit_pack()
+                match build_audit_pack_plan(ids, s.studio_tool, s.steam.ark_dir) {
+                    .Ok(plan) => {
+                        let n = plan.mod_ids.len()
+                        s.mod_audit_running = true
+                        s.banner_text = "Auditing ${n} installed Workshop mod(s)..."
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                        s.pending_mod_audit = .Some(move plan)
+                    }
+                    .Err(e) => {
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                }
+            }
+        }
+        .DismissAuditPack => {
+            s.mod_audit_report = .None
+        }
+        .CopyModIds => {
+            let ids: Vec<u64> = []
+            for m in s.browser_rows() { ids.push(m.id) }
+            if ids.is_empty() {
+                s.banner_text = "No mod IDs here to copy."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            } else {
+                let csv = format_mod_ids_csv(ids)
+                let label = "${ids.len()} mod ${if ids.len() == 1u64 { "ID" } else { "IDs" }}"
+                s.copied_mod_ids = true
+                s.copied_single_mod = .None
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: csv.clone()
+                    confirm_banner: "Copied ${label}"
+                })
+                s.banner_text = "Copied ${label}"
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .CopySingleModId(mod_id) => {
+            if mod_id > 0u64 {
+                let id_txt = "${mod_id}"
+                s.copied_single_mod = .Some(mod_id)
+                s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                    text: id_txt
+                    confirm_banner: "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                })
+                s.banner_text = "Copied Steam Workshop Mod ID ${mod_id} to clipboard."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .InspectServerMods => {
+            s.workshop.focused = false
+            s.workshop.detail = .None
+            s.page = .Mods
+            s.mod_tab = .SelectedServer
+            s.mod_top = 0u64
+            s.copied_mod_ids = false
+            s.copied_single_mod = .None
+            s.search_focused = false
+        }
+        .OpenDocs => {
+            s.pending_open_url = .Some(OPENARK_DOCS_URL)
+        }
+        .OpenConfiguredPanel => {
+            if s.config.host_panel_url is .Some(u) {
+                s.pending_open_url = .Some(u.clone())
+            }
+        }
+        .OpenPanelModal => {
+            s.panel_modal_open = true
+            s.panel_input = s.config.host_panel_url.clone() ?? "https://"
+            s.panel_error = ""
+            s.search_focused = false
+        }
+        .ClosePanelModal => {
+            s.panel_modal_open = false
+            s.panel_error = ""
+        }
+        .PanelChar(ch) => {
+            if s.panel_modal_open {
+                s.panel_input = append_text_scalar(s.panel_input, ch, 180u64)
+                s.panel_error = ""
+            }
+        }
+        .PanelBackspace => {
+            if s.panel_modal_open {
+                s.panel_input = pop_last_byte(s.panel_input)
+                s.panel_error = ""
+            }
+        }
+        .PanelPaste => {
+            if s.panel_modal_open { s.panel_paste_requested = true }
+        }
+        .PanelSubmit => {
+            if s.panel_modal_open {
+                match validate_remote_panel_url(s.panel_input) {
+                    .Err(e) => {
+                        s.panel_error = e
+                    }
+                    .Ok(clean) => {
+                        s.config.host_panel_url = .Some(clean.clone())
+                        s.config_dirty = true
+                        s.hosts_store.remote_panel_url = .Some(clean.clone())
+                        s.hosts_dirty = true
+                        s.panel_modal_open = false
+                        s.panel_error = ""
+                        s.banner_text = "Saved remote panel URL: ${clean}"
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                    }
+                }
+            }
+        }
+        .ClearPanelUrl => {
+            s.config.host_panel_url = .None
+            s.config_dirty = true
+            s.hosts_store.remote_panel_url = .None
+            s.hosts_dirty = true
+            s.banner_text = "Cleared remote panel URL."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .HostSelectMap(idx) => {
+            if idx < 8u64 {
+                s.host_map_idx = idx
+                s.host_error = ""
+                s.host_copied_kind = 0u8
+                if idx == 7u64 {
+                    s.host_focus = .CustomMap
+                } else if s.host_focus == .CustomMap {
+                    s.host_focus = .None
+                }
+            }
+        }
+        .HostSelectPreset(idx) => {
+            if idx < s.hosts_store.presets.len() {
+                s.hosts_store.active_preset = idx
+                s.hosts_dirty = true
+                s.host_focus = .None
+                s.host_copied_kind = 0u8
+                let p = s.hosts_store.presets[idx].clone_preset()
+                load_host_form_from_preset(mut s, p)
+            }
+        }
+        .HostNewPreset => {
+            if s.hosts_store.presets.len() >= 12u64 {
+                s.host_error = "Preset limit reached (max 12 saved presets)."
+            } else {
+                let n = s.hosts_store.presets.len() + 1u64
+                let offset = ((n - 1u64) * 2u64).to_u16()
+                let np = HostPreset {
+                    id: "preset-${n}"
+                    server_name: "OpenARK Server #${n}"
+                    map: "Ragnarok"
+                    game_port: 7777u16 + offset
+                    query_port: 27015u16 + (n - 1u64).to_u16()
+                    rcon_port: 27020u16 + (n - 1u64).to_u16()
+                    max_players: 70u64
+                    mod_ids: []
+                    save_dir: ""
+                    rcon_command: "ListPlayers"
+                }
+                let new_idx = s.hosts_store.presets.len()
+                s.hosts_store.presets.push(np.clone_preset())
+                s.hosts_store.active_preset = new_idx
+                s.hosts_dirty = true
+                load_host_form_from_preset(mut s, np)
+                s.banner_text = "Created host preset #${n} — edit fields and click Save Preset."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostSavePreset => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    s.host_error = ""
+                    if s.hosts_store.presets.len() == 0u64 {
+                        s.hosts_store.presets.push(preset.clone_preset())
+                        s.hosts_store.active_preset = 0u64
+                    } else {
+                        let idx = if s.hosts_store.active_preset < s.hosts_store.presets.len() { s.hosts_store.active_preset } else { 0u64 }
+                        s.hosts_store.presets[idx] = preset.clone_preset()
+                    }
+                    s.hosts_store.remote_panel_url = s.config.host_panel_url.clone()
+                    s.hosts_dirty = true
+                    s.banner_text = "Saved host preset \"${preset.server_name}\" (${preset.map}) to %APPDATA%\\OpenARK\\hosts.json."
+                    s.banner_is_error = false
+                    s.status_kind = 10u64
+                }
+            }
+        }
+        .HostDeletePreset => {
+            if s.hosts_store.presets.len() <= 1u64 {
+                s.host_error = "Keep at least one host preset."
+            } else {
+                let del_idx = s.hosts_store.active_preset
+                let next: Vec<HostPreset> = []
+                for i in 0..s.hosts_store.presets.len() {
+                    if i != del_idx {
+                        next.push(s.hosts_store.presets[i].clone_preset())
+                    }
+                }
+                s.hosts_store.presets = move next
+                s.hosts_store.active_preset = 0u64
+                s.hosts_dirty = true
+                let p = s.hosts_store.presets[0].clone_preset()
+                load_host_form_from_preset(mut s, p)
+                s.banner_text = "Removed host preset and saved hosts.json."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostFocusField(f) => {
+            s.host_focus = f
+            s.search_focused = false
+            s.host_error = ""
+        }
+        .HostBlurFields => {
+            s.host_focus = .None
+        }
+        .HostFieldChar(ch) => {
+            match s.host_focus {
+                .None => {}
+                .ServerName => { s.host_name_input = append_text_scalar(s.host_name_input, ch, 80u64) }
+                .CustomMap => { s.host_custom_map_input = append_text_scalar(s.host_custom_map_input, ch, 64u64) }
+                .GamePort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_game_port_input = append_text_scalar(s.host_game_port_input, ch, 5u64)
+                    }
+                }
+                .QueryPort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_query_port_input = append_text_scalar(s.host_query_port_input, ch, 5u64)
+                    }
+                }
+                .RconPort => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_rcon_port_input = append_text_scalar(s.host_rcon_port_input, ch, 5u64)
+                    }
+                }
+                .MaxPlayers => {
+                    if ch >= 48u32 && ch <= 57u32 {
+                        s.host_max_players_input = append_text_scalar(s.host_max_players_input, ch, 3u64)
+                    }
+                }
+                .ModIds => {
+                    if (ch >= 48u32 && ch <= 57u32) || ch == 44u32 || ch == 32u32 {
+                        s.host_mods_input = append_text_scalar(s.host_mods_input, ch, 240u64)
+                    }
+                }
+                .SaveDir => { s.host_save_dir_input = append_text_scalar(s.host_save_dir_input, ch, 240u64) }
+                .RconHost => {
+                    let is_host_ch = (ch >= 48u32 && ch <= 57u32)
+                        || (ch >= 65u32 && ch <= 90u32)
+                        || (ch >= 97u32 && ch <= 122u32)
+                        || ch == 46u32
+                        || ch == 45u32
+                    if is_host_ch {
+                        s.host_rcon_host_input = append_text_scalar(s.host_rcon_host_input, ch, 128u64)
+                    }
+                }
+                .RconPassword => {
+                    if ch >= 32u32 && ch < 127u32 {
+                        s.host_rcon_pw_input = append_text_scalar(s.host_rcon_pw_input, ch, 128u64)
+                    }
+                }
+                .RconCmd => { s.host_rcon_cmd_input = append_text_scalar(s.host_rcon_cmd_input, ch, 160u64) }
+            }
+            s.host_error = ""
+            s.host_copied_kind = 0u8
+        }
+        .HostFieldBackspace => {
+            match s.host_focus {
+                .None => {}
+                .ServerName => { s.host_name_input = pop_last_byte(s.host_name_input) }
+                .CustomMap => { s.host_custom_map_input = pop_last_byte(s.host_custom_map_input) }
+                .GamePort => { s.host_game_port_input = pop_last_byte(s.host_game_port_input) }
+                .QueryPort => { s.host_query_port_input = pop_last_byte(s.host_query_port_input) }
+                .RconPort => { s.host_rcon_port_input = pop_last_byte(s.host_rcon_port_input) }
+                .MaxPlayers => { s.host_max_players_input = pop_last_byte(s.host_max_players_input) }
+                .ModIds => { s.host_mods_input = pop_last_byte(s.host_mods_input) }
+                .SaveDir => { s.host_save_dir_input = pop_last_byte(s.host_save_dir_input) }
+                .RconHost => { s.host_rcon_host_input = pop_last_byte(s.host_rcon_host_input) }
+                .RconPassword => { s.host_rcon_pw_input = pop_last_byte(s.host_rcon_pw_input) }
+                .RconCmd => { s.host_rcon_cmd_input = pop_last_byte(s.host_rcon_cmd_input) }
+            }
+            s.host_error = ""
+            s.host_copied_kind = 0u8
+        }
+        .HostFieldPaste => {
+            if s.host_focus != .None {
+                s.host_paste_requested = true
+            }
+        }
+        .HostBrowseSaveDir => {
+            s.browse_host_save_dir_requested = true
+        }
+        .HostStartServer => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                        .Ok(plan) => {
+                            s.host_error = ""
+                            if !plan.server_bin_found {
+                                s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
+                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to start live."
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            } else {
+                                s.host_status_text = "Starting local Blood ARK Server..."
+                                s.banner_text = "Starting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                s.pending_host_start = .Some(move plan)
+                                s.pending_host_start_rcon_pw = if s.host_rcon_pw_input.is_empty() {
+                                    .None
+                                } else {
+                                    .Some(s.host_rcon_pw_input.clone())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .HostStopServer => {
+            if s.host_pid is .Some(pid) {
+                s.host_status_text = "Stopping local server (PID ${pid})..."
+                s.pending_host_stop_pid = .Some(pid)
+            } else {
+                s.host_running = false
+                s.host_status_text = "Stopped — no active local server process"
+            }
+        }
+        .HostRestartServer => {
+            match s.build_current_host_preset() {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(preset) => {
+                    match build_host_launch_plan(preset, s.server_tool, s.config.host_panel_url) {
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                        .Ok(plan) => {
+                            s.host_error = ""
+                            if !plan.server_bin_found {
+                                s.host_status_text = "blood-ark-server.exe not detected — dry-run preview ready"
+                                s.banner_text = "Place blood-ark-server.exe in app dir, ~/.cache/blood-bins/, or PATH to restart."
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            } else {
+                                s.host_status_text = "Restarting local Blood ARK Server..."
+                                s.banner_text = "Restarting local Blood ARK Server (${plan.preset.map} on UDP ${plan.preset.game_port})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                let rpw: Option<str> = if s.host_rcon_pw_input.is_empty() {
+                                    .None
+                                } else {
+                                    .Some(s.host_rcon_pw_input.clone())
+                                }
+                                s.pending_host_restart = .Some(PendingHostRestart {
+                                    old_pid: s.host_pid
+                                    plan: move plan
+                                    rcon_password: rpw
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .HostJoinLocal => {
+            match parse_host_port_str("A2S Query Port", s.host_query_port_input) {
+                .Err(e) => {
+                    s.host_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                }
+                .Ok(qp) => {
+                    match build_local_join_uri(qp) {
+                        .Ok(uri) => {
+                            s.host_error = ""
+                            s.pending_open_url = .Some(uri.clone())
+                            s.banner_text = "Joining local server via Steam (${uri})"
+                            s.banner_is_error = false
+                            s.status_kind = 10u64
+                        }
+                        .Err(e) => {
+                            s.host_error = e.clone()
+                            s.banner_text = e
+                            s.banner_is_error = true
+                            s.status_kind = 10u64
+                        }
+                    }
+                }
+            }
+        }
+        .HostJoinBloodClient => {
+            if !s.client_tool.found {
+                let err = "blood-ark-client.exe not found in app folder, ~/.cache/blood-bins/, PATH, or OPENARK_CLIENT_BIN."
+                s.host_error = err.clone()
+                s.banner_text = err
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            } else {
+                match s.build_current_host_preset() {
+                    .Err(e) => {
+                        s.host_error = e.clone()
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                    .Ok(preset) => {
+                        let local_sv = server_from_saved_config(SavedServerConfig {
+                            host: "127.0.0.1"
+                            game_port: preset.game_port
+                            query_port: preset.query_port
+                            name: preset.server_name.clone()
+                            map: preset.map.clone()
+                        })
+                        match build_blood_client_launch_plan(local_sv, s.client_tool, s.steam.ark_dir) {
+                            .Ok(plan) => {
+                                s.host_error = ""
+                                s.banner_text = "Launching Blood ARK Client -> 127.0.0.1:${plan.game_port} (${plan.map_id})..."
+                                s.banner_is_error = false
+                                s.status_kind = 10u64
+                                s.pending_blood_client_launch = .Some(move plan)
+                            }
+                            .Err(e) => {
+                                s.host_error = e.clone()
+                                s.banner_text = e
+                                s.banner_is_error = true
+                                s.status_kind = 10u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .HostCopyCommand => {
+            let cmd = s.current_host_preview_command()
+            s.host_copied_kind = 1u8
+            s.pending_clipboard_copy = .Some(PendingClipboardCopy {
+                text: cmd.clone()
+                confirm_banner: "Copied host launch command to clipboard."
+            })
+            s.banner_text = "Copied host launch command to clipboard."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .HostSelectRconQuick(idx) => {
+            if idx < 4u64 {
+                s.host_rcon_cmd_input = RCON_QUICK_COMMANDS[idx]
+                s.host_error = ""
+                s.host_copied_kind = 0u8
+            }
+        }
+        .HostRconToggleReveal => {
+            s.host_rcon_pw_reveal = !s.host_rcon_pw_reveal
+        }
+        .HostSendRcon => {
+            let host = match validate_rcon_host(s.host_rcon_host_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            let port = match parse_host_port_str("RCON Port", s.host_rcon_port_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            let cmd = match validate_rcon_command(s.host_rcon_cmd_input) {
+                .Ok(v) => v
+                .Err(e) => {
+                    s.host_rcon_last_error = e.clone()
+                    s.banner_text = e
+                    s.banner_is_error = true
+                    s.status_kind = 10u64
+                    return move cmds
+                }
+            }
+            if s.host_rcon_pw_input.is_empty() {
+                let pw_err = "Enter RCON admin password first (kept strictly in memory, never saved to disk)."
+                s.host_rcon_last_error = pw_err.clone()
+                s.host_focus = .RconPassword
+                s.banner_text = pw_err
+                s.banner_is_error = true
+                s.status_kind = 10u64
+            } else {
+                s.host_rcon_last_error = ""
+                s.host_rcon_sending = true
+                s.host_rcon_scroll = 0u64
+                s.push_rcon_log("SEND", 0u8, "${host}:${port} > ${cmd}")
+                s.pending_rcon_exec = .Some(PendingRconExec {
+                    host: host.clone()
+                    port
+                    password: s.host_rcon_pw_input.clone()
+                    command: cmd.clone()
+                })
+                s.banner_text = "Sending RCON '${cmd}' to ${host}:${port}..."
+                s.banner_is_error = false
+                s.status_kind = 10u64
+            }
+        }
+        .HostRconScrollUp => {
+            if s.host_rcon_log.len() > 4u64 {
+                let max_sc = s.host_rcon_log.len() - 4u64
+                if s.host_rcon_scroll < max_sc {
+                    s.host_rcon_scroll += 1u64
+                }
+            }
+        }
+        .HostRconScrollDown => {
+            if s.host_rcon_scroll > 0u64 {
+                s.host_rcon_scroll -= 1u64
+            }
+        }
+        .HostRconClearLog => {
+            s.host_rcon_log.clear()
+            s.host_rcon_scroll = 0u64
+            s.host_rcon_last_error = ""
+        }
+        .HostLogScrollUp => {
+            if s.host_log_buf.lines.len() > 4u64 {
+                let max_sc = s.host_log_buf.lines.len() - 4u64
+                if s.host_log_scroll < max_sc {
+                    s.host_log_scroll += 1u64
+                }
+            }
+        }
+        .HostLogScrollDown => {
+            if s.host_log_scroll > 0u64 {
+                s.host_log_scroll -= 1u64
+            }
+        }
+        .HostLogClear => {
+            s.host_log_buf.clear()
+            s.host_log_scroll = 0u64
+        }
+        .ToggleSetting(i) => {
+            if i < 9u64 {
+                s.toggles[i] = !s.toggles[i]
+                s.config.toggles[i] = s.toggles[i]
+                s.config_dirty = true
+                s.game_options_dirty = true
+            }
+        }
+        .CheckUpdates => {
+            s.update_checked = true
+            s.release_check_requested = true
+            s.status_kind = 3u64
+            s.banner_is_error = false
+        }
+        .InstallSelfUpdate => {
+            s.self_update_requested = true
+            s.banner_text = "Downloading verified OpenARK update via WinHTTP..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .RefreshLive => {
+            s.refresh_requested = true
+            s.status_kind = 4u64
+            s.banner_is_error = false
+        }
+        .BrowseArkFolder => { s.browse_folder_requested = true }
+        .Tiny(m) => update_tiny(mut s, m)
+        .BattlEyeJoin(join) => answer_battleye(mut s, join)
+        .InstallOrRepairPatch => {
+            s.uninstall_confirm_armed = false
+            s.patch_install_requested = true
+            s.banner_text = "Checking and installing OpenARK's game files..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .VerifyPatchFiles => {
+            s.uninstall_confirm_armed = false
+            s.patch_verify_requested = true
+            s.banner_text = "Checking OpenARK's game files..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .RequestUninstallPatch => {
+            s.uninstall_confirm_armed = true
+        }
+        .CancelUninstallPatch => { s.uninstall_confirm_armed = false }
+        .ConfirmUninstallPatch => {
+            s.uninstall_confirm_armed = false
+            s.patch_uninstall_requested = true
+            s.banner_text = "Removing OpenARK and restoring your Steam launch options..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .DismissBanner => {
+            s.status_kind = 0u64
+            s.banner_text = ""
+            s.banner_is_error = false
+        }
+    }
+    move cmds
+}

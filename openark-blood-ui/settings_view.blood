@@ -98,7 +98,7 @@ priv fn draw_tiny_setting(s: AppState, mut v: ui.View<Msg>, cols: u64) {
             .None => "ARK in its own 0.4 GB folder. The rest streams while you play."
         }
     }
-    setting(mut v, "pc_tiny", "Small ARK", line, if s.tiny.remove_armed { c_warn() } else { c_ink3() }) { mut v =>
+    setting(mut v, "pc_tiny", "Tiny ARK", line, if s.tiny.remove_armed { c_warn() } else { c_ink3() }) { mut v =>
         if s.tiny.remove_armed {
             draw_small_btn(mut v, "btn_tiny_rm_no", "Keep", false, false, .Tiny(.KeepInstall))
             draw_small_btn(mut v, "btn_tiny_rm_ok", "Remove", false, true, .Tiny(.Remove))

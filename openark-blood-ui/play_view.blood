@@ -46,7 +46,7 @@ priv fn draw_hero(s: AppState, mut v: ui.View<Msg>) {
                     draw_hero_words(mut v, "Where is ARK installed?", "ARK: Survival Evolved is not in your Steam library folders.")
                     v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                         draw_btn(mut v, "go", "Choose ARK folder", .Primary, .Some(.Folder), .BrowseArkFolder)
-                        if s.steam.steam_root.is_some() { draw_btn(mut v, "tiny", "Install the small ARK (0.4 GB)", .Neutral, .None, .Tiny(.Open)) }
+                        if s.steam.steam_root.is_some() { draw_btn(mut v, "tiny", "Install Tiny ARK (0.4 GB)", .Neutral, .None, .Tiny(.Open)) }
                     }
                 }
                 .NeedsServer => {
