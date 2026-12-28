@@ -508,7 +508,8 @@ class Asker:
                 for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
                     if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
                         a.unfill(at + place, size)
-        except (Unanswered, KeyError):
+        except (Unanswered, KeyError) as e:
+            a.why = repr(e)[:170]
             return 0
         finally:
             a.keeping, a.assets = keeping, before
@@ -685,6 +686,9 @@ class Asker:
         if blueprint:
             self.b.fill(made, blueprint, {**self.w.cooked.defaults(blueprint), **{(p["name"], p["index"]): p for p in e["props"]}})
         a.set(made, kind, "Outer", outer)
+        if "UActorComponent" in self.b.native_chain(kind):
+            a.set(made, "UActorComponent", "CachedOwner", outer)
+            a.set(made, "UActorComponent", "bHasCachedOwner", 1)
         return made
 
     def forget_defaults(self, since=0):

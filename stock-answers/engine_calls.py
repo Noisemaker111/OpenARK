@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Context, Decimal
 
 from unicorn import x86_const as X
 
-from ark_image import BASE, Double, GoOn, Unanswered
+from ark_image import BASE, HEAP, Double, GoOn, Unanswered
 
 M = ctypes.CDLL("libm.so.6")
 # FMalloc's virtual functions, from the jumps of FMemory::Malloc, Realloc and Free.
@@ -187,8 +187,13 @@ def _bounds(a, kind, field):
 
 
 def _measured(a):
-    a.sizeless.discard(a.arg(0))
-    return a.arg(0)
+    thing = a.arg(0)
+    a.sizeless.discard(thing)
+    # The size it had, which this replaces, may be one nobody knows.
+    at, size = thing + a.layouts.field("USceneComponent", "Bounds")[0], a.layouts.size("FBoxSphereBounds")
+    if 0 in a.filled[at - HEAP:at - HEAP + size]:
+        a.write(at, bytes(size))
+    return thing
 
 
 def _unknown_size(a):
@@ -197,6 +202,16 @@ def _unknown_size(a):
         if thing in a.sizeless:
             a.unfill(thing + a.layouts.field("USceneComponent", "Bounds")[0], a.layouts.size("FBoxSphereBounds"))
     return heard
+
+
+def _mesh_registers(a):
+    """`UStaticMeshComponent::OnRegister`: before what every part does, it only trims colours painted on a mesh's levels of
+    detail and lists itself with its mesh for the editor. No script sees either."""
+    mesh = a.get(a.arg(0), "UStaticMeshComponent", "StaticMesh")
+    if not a.noted.get(mesh, "").startswith("asset "):
+        return GoOn(a.mesh_registers)
+    a.call("UPrimitiveComponent::OnRegister", a.arg(0))
+    return 0
 
 
 def _copy_of_template(a):
@@ -461,7 +476,11 @@ def _part_function(a):
 def _asset(m):
     """An asset a constructor names: something to point at. A Blueprint has no class yet, which a constructor looks for."""
     # A constructor looks an asset up once and keeps it in a static for every object after.
-    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
+    def found(a):
+        at = a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
+        a.set(at, "UObject", "ObjectFlags", 0)
+        return at
+    return found
 
 
 def _find_function(of_class):
@@ -577,6 +596,26 @@ def install(a):
         _bounds(a, kind, field)
     a.hear("USceneComponent::UpdateBounds", _measured, _unknown_size(a))
     a.answer("StaticDuplicateObject", _copy_of_template)
+    a.answer("UStaticMeshComponent::OnRegister", _mesh_registers)
+    a.mesh_registers = a.original("UStaticMeshComponent::OnRegister")
+
+    def ticks(a):
+        """What moves on by itself is on the level's list, which the game walks between scripts."""
+        if a.get(a.arg(0), "FTickFunction", "bAllowTickOnDedicatedServer"):
+            a.set(a.arg(0), "FTickFunction", "bRegistered", 1)
+        return 0
+    a.answer("FTickFunction::RegisterTickFunction", ticks)
+    for change in ("AddTickFunction", "RemoveTickFunction"):
+        a.answer(f"FTickTaskLevel::{change}", lambda a: 0)
+    # The server was started, with none of the switches that ARK's own makers have.
+    a.set_global("FCommandLine::bIsInitialized", b"\1")
+    a.set_global("FCommandLine::CmdLine", bytes(2))
+
+    def depends(a):
+        """A material somebody cooked was there first: it is made from nothing a script makes."""
+        return 0 if a.noted.get(a.arg(0), "").startswith("asset ") and a.arg(0) != a.arg(1) else GoOn(of_its_parent)
+    a.answer("UMaterialInstance::IsDependent", depends)
+    of_its_parent = a.original("UMaterialInstance::IsDependent")
     a.answer("?SpawnActor@UWorld@@QEAAPEAVAActor@@PEAVUClass@@PEBVFVector@@PEBVFRotator@@AEBUFActorSpawnParameters@@@Z", _spawn)
     a.answer("AActor::ExecuteConstruction", lambda a: None)
     a.answer("AActor::PostActorConstruction", lambda a: None)

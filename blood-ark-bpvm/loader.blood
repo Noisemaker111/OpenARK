@@ -1379,6 +1379,14 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         fail lerr("UE4 version ${pkg.file_version_ue4}/${pkg.file_version_licensee} too old for bytecode")
     }
 
+    if pkg.names.contains("ComponentTemplates") {
+        for i in 0..pkg.exports.len() {
+            if !is_made_class(pkg_class_of(pkg, pkg.exports[i])) { continue }
+            let listed = added_parts(data, i) catch { LoaderError { detail } => fail lerr("what ${pkg_name(pkg, pkg.exports[i].object_name)} makes parts of: $detail") }
+            if !listed.is_empty() { host.templates.insert(ascii_lower(pkg_name(pkg, pkg.exports[i].object_name)), move listed) }
+        }
+    }
+
     let fields: Map<i32, DecodedField> = Map.new()
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]

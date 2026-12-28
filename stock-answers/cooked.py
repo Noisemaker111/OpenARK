@@ -121,7 +121,7 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *ANIMATIONS) or "Component" in e["class"]]
+            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith("Interp") or "Component" in e["class"]]
             # What its scripts make parts of: the class lists each by its name.
             made_of = {n.split(" ")[0] for e in r["exports"] if e["class"] == "BlueprintGeneratedClass" for q in e["props"] if q["name"] == "ComponentTemplates" for n in q["value"] if isinstance(n, str)}
             named = set()
@@ -333,6 +333,9 @@ def asset(a, reference):
                 a.write(at, struct.pack("<Q", BASE + table))
             a.set(at, "UObject", "ObjectFlags", 0)
             a.set(at, "UObject", "Class", a.blueprint_class("/Script/Engine." + kind))
+            if kind == "StaticMesh":
+                # Nothing that was made yet wears it.
+                a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
     return a.assets[reference]
 
 

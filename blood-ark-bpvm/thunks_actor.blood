@@ -482,11 +482,10 @@ pub fn call_actor_thunk(
             .Some(.Object(found))
         }
         "addcomponent" => {
-            let name = arg_at(args, 0).as_str_value()
-            let tf = arg_at(args, 2).as_transform()
-            let cls = if name.is_empty() { "ActorComponent" } else { name }
-            let comp = host.spawn_actor_with_transform(cls, tf, target)
-            .Some(.Object(.Some(comp)))
+            let .Some(id) = target else { return .Some(.Some(.Object(.None))) }
+            let by = arg_at(args, 3).as_object() ?? id
+            let class = host.memory.get_class_name(by) ?? ""
+            .Some(.Object(host.add_part(id, class, arg_at(args, 0).as_str_value(), arg_at(args, 1).as_bool(), arg_at(args, 2).as_transform())))
         }
         "setactorhiddeningame" | "sethiddeningame" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "bHidden", .Bool(arg_at(args, 0).as_bool())) }
