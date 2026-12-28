@@ -127,7 +127,10 @@ if [ -d "$named" ]; then
   }
   server=" $home/server:ro"
 fi
-export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $far:ro$server"
+# The far server is asked once a day which maps it has. The joined folder sees links to them, so opening anything else asks
+# nobody; it used to ask for every folder, six seconds of every start.
+maps=$home/maps
+export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $maps:ro$server"
 mounts=()
 trap 'fusermount3 -uz "$ark" 2>/dev/null || true; fusermount3 -uz "$far" 2>/dev/null || true; kill "${mounts[@]}" 2>/dev/null || true' EXIT
 rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" \
@@ -135,7 +138,13 @@ rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --l
   --vfs-read-chunk-size 4M --vfs-read-chunk-size-limit 64M --vfs-read-ahead 32M --buffer-size 4M &
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$far/shootergame" ] || break; sleep 0.2; done
-rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" &
+if [ -z "$(find "$maps/done" -mmin -1440 2>/dev/null)" ]; then
+  rm -rf "$maps"
+  mkdir -p "$maps"
+  cp -rs "$far/." "$maps/"
+  touch "$maps/done"
+fi
+rclone mount ark: "$ark" --copy-links --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" &
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
 [ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
