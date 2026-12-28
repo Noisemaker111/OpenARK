@@ -736,16 +736,34 @@ class Function:
                 return f'"@stack{0x10000 - v.a[1]};"'
             return f"heard.thing({w.u(v)})"
         leaves = self.made.places.of(t)
-        if len(leaves) != 1 or not simple(leaves[0]):
+        if len(leaves) == 1 and simple(leaves[0]):
+            return self.shown_leaf(w, leaves[0], v)
+        # Small aggregates travel in one ABI slot. Rebuild only a complete set of scalar fields.
+        from native_meaning import ext
+        size, fields, _ = self.made.places.layouts.of(t)
+        direct = {leaf.paths[0]: leaf for leaf in leaves if len(leaf.paths) == 1}
+        if not fields or size * 8 != v.w or len(direct) != len(fields):
             raise NotPlain("hands on a small struct")
-        k = leaves[0].kind
+        parts = []
+        for name in fields:
+            leaf = direct.get("." + name)
+            if not leaf or leaf.kind in ("clash", "data") or not leaf.width or leaf.at + leaf.width > v.w:
+                raise NotPlain("hands on a small struct")
+            value = self.shown_leaf(w, leaf, ext(v, leaf.at, leaf.width))
+            parts.append(name + "=${" + value + "}")
+        return '"(' + t.removeprefix("F") + " " + ",".join(parts) + ')"'
+
+    def shown_leaf(self, w, leaf, v):
+        k = leaf.kind
+        if k == "obj":
+            return self.shown(w, "void *", v)
         if k == "name":
             return f"heard.name({w.name(v)})"
         if k in ("f32", "f64"):
             return f"heard.{k}({w.f(v)})"
         if k == "bool":
-            return f'(if {w.as_kind(v, leaves[0])} {{ "T" }} else {{ "F" }})'
-        return f'"${{{w.as_kind(v, leaves[0])}}}"'
+            return f'(if {w.as_kind(v, leaf)} {{ "T" }} else {{ "F" }})'
+        return f'"${{{w.as_kind(v, leaf)}}}"'
 
 
 def node_leaf(width):
