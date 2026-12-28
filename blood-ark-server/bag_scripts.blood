@@ -1,0 +1,343 @@
+/// Inventories whose class has scripts of its own: who may look in, what they take and give up, what may be used there, and
+/// what they do when something comes, goes or time passes. Each inventory gets the script object of its own cooked class, and
+/// keeps it, since those scripts remember things between one call and the next.
+namespace blood_ark_server
+
+/// What a script is given, after ARK's own order of arguments.
+enum BagWord { Player, Item, Is { yes: bool }, Many { n: i32 } }
+
+pub struct BagScripts {
+    /// The script object of each inventory that has one, by `bag_key`.
+    kept: Map<u64, blood_ark_bpvm.ObjectId> = Map.new<u64, blood_ark_bpvm.ObjectId>()
+    /// Those whose class wants to be told of a refresh.
+    refreshing: Set<u64> = Set.new<u64>()
+    /// Whether what carries it, by its class, has an inventory that listens.
+    carriers: Map<str, bool> = Map.new<str, bool>()
+    /// The inventories that listen, and when they were last looked for.
+    ears: Vec<(u64, InventoryRef)> = []
+    pieces: u64 = 0u64
+    others: u64 = 0u64
+    looked: u64 = 0u64
+    /// What each has been told is in it.
+    known: Map<u64, Vec<InventoryItem>> = Map.new<u64, Vec<InventoryItem>>()
+}
+
+/// Whether an inventory's class wants to hear of what is in it or of time passing.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent bBPNotifyItemAdded, bBPNotifyItemRemoved, bBPNotifyItemQuantityUpdated, bUseBPInventoryRefresh, bUseBPInitializeInventory
+fn bag_class_listens(s: ClassSettings) -> bool {
+    for flag in ["bBPNotifyItemAdded", "bBPNotifyItemRemoved", "bBPNotifyItemQuantityUpdated", "bUseBPInventoryRefresh", "bUseBPInitializeInventory"] { if s.on(flag) { return true } }
+    false
+}
+
+/// What tells one inventory from all others for as long as it exists.
+fn ArkServer.bag_key(srv: ArkServer, at: InventoryRef) -> u64 {
+    match at {
+        .Actor { i } => (1u64 << 60u32) | srv.script_key(i)
+        .Structure { i } => (2u64 << 60u32) | srv.structures.structures[i].structure_id.to_u64()
+        _ => (3u64 << 60u32) | srv.inventory_guid(at).val.to_u64()
+    }
+}
+
+/// What an inventory holds, as scripts see it. Recipes and blueprints are not things carried.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems, UPrimalItem bIsEngram bIsBlueprint
+fn ArkServer.entries_of(srv: ArkServer, inv: ActorInventory) -> (Vec<blood_ark_bpvm.PrimalItemEntry>, Vec<blood_ark_bpvm.PrimalItemEntry>) {
+    let (loose, worn) = (Vec.new<blood_ark_bpvm.PrimalItemEntry>(), Vec.new<blood_ark_bpvm.PrimalItemEntry>())
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.is_engram || it.is_blueprint { continue }
+        let class = class_name_of(package_of_class_path(srv.item_guids.class_path_of(it.kind)))
+        let e = blood_ark_bpvm.PrimalItemEntry.resource(blood_ark_bpvm.combine_item_id(it.id.item_id1, it.id.item_id2), class, it.quantity, srv.workshop_mods.effective_max_stack(it.kind), item_spec(it.kind).weight_each)
+        e.durability = it.durability
+        e.max_durability = srv.item_guids.full_durability(it.kind, it.roll)
+        if it.equipped { e.equip_slot = worn_slot(it.kind); worn.push(move e) } else { loose.push(move e) }
+    }
+    (move loose, move worn)
+}
+
+/// The thing that carries the inventory at `at`, as scripts hold it. One nothing else has a script object of gets one for the asking.
+/// @derived ShooterGameServer.pdb UActorComponent::GetOwner
+priv fn ArkServer.bag_carrier_object(mut srv: ArkServer, mut rt: ServerBpRuntime, at: InventoryRef) -> Option<(blood_ark_bpvm.ObjectId, bool)> needs { std.sys.Fs } {
+    match at {
+        .Actor { i } => { let k = srv.script_body(mut rt, i); .Some((srv.creature_scripts.bodies[k].object, false)) }
+        .Structure { i } => match srv.structure_body(mut rt, i) { .Some(k) => .Some((srv.structure_scripts.bodies[k].object, false)), .None => .None }
+        _ => {
+            let (place, _) = srv.bag_place(at)
+            .Some((rt.spawn_bp_actor(class_name_of(srv.bag_carrier(at)), place, .None), true))
+        }
+    }
+}
+
+/// Loads the class of the inventory at `at`, and of what carries it, for scripts to run; whether it could be.
+/// @derived ShooterGameServer.pdb UActorComponent::GetOwner
+priv fn ArkServer.load_bag_class(mut srv: ArkServer, at: InventoryRef, s: ClassSettings) -> bool needs { std.sys.Fs } {
+    if s.package.is_empty() { return false }
+    let roots = srv.dino_registry.roots.clone()
+    let carrier = srv.bag_carrier(at)
+    let rt = srv.script_runtime()
+    rt.take_settings(srv.script_settings)
+    let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_with_needs(roots, s.package)?; if !carrier.is_empty() { rt.load_with_needs(roots, carrier)? }; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    srv.creature_scripts.rt = .Some(move rt)
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(s.package)}", detail); return false }
+    true
+}
+
+/// Lets go of what carries the inventory at `at` once its scripts are done, and does to the world what they did.
+/// @derived ShooterGameServer.pdb UActorComponent::GetOwner
+priv fn ArkServer.end_bag_talk(mut srv: ArkServer, move rt: ServerBpRuntime, at: InventoryRef, owner: blood_ark_bpvm.ObjectId, lent: bool) {
+    if at is .Structure { i } { let _ = srv.close_structure(mut rt, i) } else if lent { rt.host.destroy_actor(owner) }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Makes the script object of an inventory that just appeared.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitializeInventory (0x00762f20)
+priv fn ArkServer.begin_bag(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
+    let s = srv.bag_settings(at)
+    if !srv.load_bag_class(at, s) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.tell_script_faults(mut rt)
+    let .Some((owner, lent)) = srv.bag_carrier_object(mut rt, at) else { srv.creature_scripts.rt = .Some(move rt); return }
+    let _ = srv.own_bag_object(mut rt, at, s, class_name_of(s.package), owner)
+    srv.end_bag_talk(move rt, at, owner, lent)
+}
+
+/// Runs the script for `event` of the class of the inventory at `at`, when that class sets `flag` (empty for one without), for
+/// survivor `who` and about item `it`, and does to the world what it did. What it said; none when there is none to run.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent
+fn ArkServer.bag_says(mut srv: ArkServer, at: InventoryRef, who: Option<u64>, it: Option<InventoryItem>, flag: str, event: str, words: Vec<BagWord>) -> Option<blood_ark_bpvm.Value> needs { std.sys.Fs } {
+    let s = srv.bag_settings(at)
+    if !flag.is_empty() && !s.on(flag) || !srv.load_bag_class(at, s) { return .None }
+    let class = class_name_of(s.package)
+    let has = match srv.creature_scripts.rt { .Some(rt) => rt.host.class_has_script(class, event), .None => false }
+    if !has { return .None }
+    let item_class = match it { .Some(one) => match srv.item_mind(one.kind) { .Some((package, _)) => class_name_of(package), .None => return .None }, .None => "" }
+    let player: Option<blood_ark_bpvm.ObjectId> = if who is .Some(ai) { srv.script_controller(ai) } else { .None }
+    let .Some(inv) = srv.copy_inventory(at) else { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    srv.tell_script_faults(mut rt)
+    let .Some((owner, lent)) = srv.bag_carrier_object(mut rt, at) else { srv.creature_scripts.rt = .Some(move rt); return .None }
+    let bag = srv.own_bag_object(mut rt, at, s, class, owner)
+    let (loose, worn) = srv.entries_of(inv)
+    let before = rt.host.wear_bag(bag, owner, move loose, move worn)
+    let given = Vec.new<blood_ark_bpvm.Value>()
+    for i in 0..words.len() {
+        given.push(match words[i] {
+            .Player => .Object(player)
+            .Item => match it { .Some(one) => .Object(.Some(rt.host.item_of_bag(bag, item_class, (one.id.item_id1, one.id.item_id2), item_facts(one)))), .None => .Object(.None) }
+            .Is { yes } => .Bool(yes)
+            .Many { n } => .Int(n)
+        })
+    }
+    let said = rt.host.raise(bag, event, move given)
+    let stopped = !rt.host.script_faults.is_empty()
+    srv.tell_script_faults(mut rt)
+    let left = rt.host.shed_bag(bag, owner, before)
+    srv.end_bag_talk(move rt, at, owner, lent)
+    // One that stopped halfway has said nothing and done nothing.
+    if stopped { return .None }
+    srv.take_carried(at, inv, left)
+    said
+}
+
+/// The script object of the inventory at `at`: made the first time, with its class's own say in how it begins.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitializeInventory (0x00762f20) bUseBPInitializeInventory
+/// @runs UPrimalInventoryComponent::BPInitializeInventory
+priv fn ArkServer.own_bag_object(mut srv: ArkServer, mut rt: ServerBpRuntime, at: InventoryRef, s: ClassSettings, class: str, owner: blood_ark_bpvm.ObjectId) -> blood_ark_bpvm.ObjectId {
+    let key = srv.bag_key(at)
+    if srv.bag_scripts.kept.lookup(key) is .Some(known) && rt.host.is_valid_object(known) { rt.host.set_owner(known, owner); return known }
+    let bag = rt.host.spawn_actor_at(class, rt.host.get_actor_location(owner), .Some(owner))
+    srv.bag_scripts.kept.insert(key, bag)
+    if s.on("bUseBPInventoryRefresh") { let _ = srv.bag_scripts.refreshing.insert(key) }
+    let (loose, worn) = match srv.copy_inventory(at) { .Some(inv) => srv.entries_of(inv), .None => (Vec.new<blood_ark_bpvm.PrimalItemEntry>(), Vec.new<blood_ark_bpvm.PrimalItemEntry>()) }
+    let before = rt.host.wear_bag(bag, owner, move loose, move worn)
+    let _ = rt.host.raise_if(bag, "bUseBPInitializeInventory", "BPInitializeInventory", [])
+    let _ = rt.host.shed_bag(bag, owner, before)
+    bag
+}
+
+/// Does to the inventory at `at` what a script did to it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem, IncrementItemTemplateQuantity, UPrimalItem::AddNewItem
+priv fn ArkServer.take_carried(mut srv: ArkServer, at: InventoryRef, had: ActorInventory, left: Vec<blood_ark_bpvm.PrimalItemEntry>) needs { std.sys.Fs } {
+    let same = for i in 0..had.items.len() {
+        if had.items[i].is_engram || had.items[i].is_blueprint { continue }
+        let key = blood_ark_bpvm.combine_item_id(had.items[i].id.item_id1, had.items[i].id.item_id2)
+        let now = for n in 0..left.len() { if left[n].id == key { break left[n].quantity } } else { 0u32 }
+        if now != had.items[i].quantity { break false }
+    } else { true }
+    let made = for n in 0..left.len() { if left[n].id >= blood_ark_bpvm.FIRST_NEW_ITEM { break true } } else { false }
+    if same && !made { return }
+    if at is .Actor { i } { srv.take_bag_changes(i, left); return }
+    let inv = had.clone()
+    for i in 0..had.items.len() {
+        if had.items[i].is_engram || had.items[i].is_blueprint { continue }
+        let key = blood_ark_bpvm.combine_item_id(had.items[i].id.item_id1, had.items[i].id.item_id2)
+        let now = for n in 0..left.len() { if left[n].id == key { break left[n].quantity } } else { 0u32 }
+        if now > had.items[i].quantity { let _ = inv.add_item_modded(had.items[i].kind, now - had.items[i].quantity, -1i32, srv.workshop_mods) }
+        if now < had.items[i].quantity { let _ = inv.remove_by_id(had.items[i].id, had.items[i].quantity - now) }
+    }
+    for n in 0..left.len() {
+        if left[n].id < blood_ark_bpvm.FIRST_NEW_ITEM { continue }
+        let kind = srv.load_item_class(left[n].class_name)
+        if kind == ITEM_NONE { srv.not_1to1("bp:item", "a script made ${left[n].class_name}, which is no item here") } else { let _ = inv.add_item_modded(kind, left[n].quantity, -1i32, srv.workshop_mods) }
+    }
+    srv.commit_inventory(at, move inv, .None, false)
+}
+
+/// How often creatures and what falls from the sky are looked over for inventories that listen.
+priv const EARS_TICKS: u64 = 90u64
+
+/// Finds the inventories whose class listens, begins those that are new, and lets go of what was kept for those that are no more.
+/// Structures are only gone through when there are more or fewer of them.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitializeInventory (0x00762f20), UObject::ConditionalBeginDestroy
+priv fn ArkServer.find_bag_ears(mut srv: ArkServer, pieces: bool) needs { std.sys.Fs } {
+    let all = Vec.new<InventoryRef>()
+    let ears = Vec.new<(u64, InventoryRef)>()
+    if pieces {
+        for i in 0..srv.structures.structures.len() { if !srv.structures.structures[i].destroyed && srv.structures.structures[i].inventory.is_some() { all.push(.Structure { i }) } }
+    } else {
+        for n in 0..srv.bag_scripts.ears.len() { if srv.bag_scripts.ears[n].1 is .Structure { i } && i < srv.structures.structures.len() && !srv.structures.structures[i].destroyed { ears.push(srv.bag_scripts.ears[n]) } }
+    }
+    for i in 0..std.num.min(srv.inventories.len(), std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())) { all.push(.Actor { i }) }
+    for i in 0..srv.structures.death_bags.len() { all.push(.Bag { i }) }
+    for i in 0..srv.world_events.crates.len() { all.push(.Crate { i }) }
+    for i in 0..srv.bosses.terminals.len() { all.push(.Terminal { i }) }
+    for n in 0..all.len() {
+        let carrier = srv.bag_carrier(all[n])
+        let listens = match srv.bag_scripts.carriers.lookup(carrier) {
+            .Some(known) => known
+            .None => { let yes = bag_class_listens(srv.bag_settings(all[n])); srv.bag_scripts.carriers.insert(carrier.clone(), yes); yes }
+        }
+        if listens { ears.push((srv.bag_key(all[n]), all[n])) }
+    }
+    srv.bag_scripts.ears = move ears
+    for n in 0..srv.bag_scripts.ears.len() { let (key, at) = srv.bag_scripts.ears[n]; if !srv.bag_scripts.kept.contains(key) { srv.begin_bag(at) } }
+    srv.forget_gone_bags(all)
+}
+
+/// Lets go of what was kept for inventories that are no more. `there` names every one but structures', which are looked up.
+/// @derived ShooterGameServer.pdb UObject::ConditionalBeginDestroy
+priv fn ArkServer.forget_gone_bags(mut srv: ArkServer, there: Vec<InventoryRef>) {
+    let keys = srv.bag_scripts.kept.keys()
+    if keys.is_empty() { return }
+    let live: Set<u64> = Set.new()
+    for n in 0..there.len() { let _ = live.insert(srv.bag_key(there[n])) }
+    for n in 0..keys.len() {
+        if live.contains(keys[n]) { continue }
+        if keys[n] >> 60u32 == 2u64 && (for i in 0..srv.structures.structures.len() { let s = srv.structures.structures[i]; if s.structure_id.to_u64() == keys[n] & 0xFFFF_FFFFu64 { break !s.destroyed } } else { false }) { continue }
+        let bag = srv.bag_scripts.kept.remove(keys[n])
+        let _ = srv.bag_scripts.refreshing.remove(keys[n])
+        let _ = srv.bag_scripts.known.remove(keys[n])
+        if bag is .Some(object) && std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) { rt.host.destroy_actor(object); srv.creature_scripts.rt = .Some(move rt) }
+    }
+}
+
+/// Tells every inventory whose class listens what changed in it since it was last told.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyItemAdded (0x007555d0), NotifyItemRemoved (0x00756320), NotifyItemQuantityUpdated (0x00792fe0) GWorldIsSaveGame
+fn ArkServer.step_bag_scripts(mut srv: ArkServer) needs { std.sys.Fs } {
+    let pieces = srv.structures.structures.len()
+    // One number for how many there are of each other sort.
+    let others = ((srv.inventories.len() * 1021u64 + srv.structures.death_bags.len()) * 1021u64 + srv.world_events.crates.len()) * 1021u64 + srv.bosses.terminals.len()
+    if srv.bag_scripts.pieces != pieces || srv.bag_scripts.others != others || srv.tick_count >= srv.bag_scripts.looked + EARS_TICKS {
+        let more = srv.bag_scripts.pieces != pieces
+        srv.bag_scripts.pieces = pieces
+        srv.bag_scripts.others = others
+        srv.bag_scripts.looked = srv.tick_count
+        srv.find_bag_ears(more)
+    }
+    let ears = srv.bag_scripts.ears.clone()
+    for n in 0..ears.len() {
+        let (key, at) = ears[n]
+        let .Some(inv) = srv.copy_inventory(at) else { continue }
+        if srv.bag_key(at) != key { continue }
+        if srv.bag_scripts.known.get_view(key) is .Some(was) && same_things(was, inv.items) { continue }
+        // What a save already had in it is no news.
+        let was = srv.bag_scripts.known.remove(key)
+        srv.bag_scripts.known.insert(key, inv.items.clone())
+        if was is .Some(had) { let changes = bag_changes(had, inv.items); srv.tell_bag_itself(at, had, changes) }
+    }
+}
+
+// ---- what is asked ----
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650) bUseBPRemoteInventoryAllowViewing
+/// @runs UPrimalInventoryComponent::BPRemoteInventoryAllowViewing
+fn ArkServer.bag_lets_look(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .Some(ai), .None, "bUseBPRemoteInventoryAllowViewing", "BPRemoteInventoryAllowViewing", [.Player]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// The class's say in place of the rules' first question, on something going out.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems (0x00767c30) bBPForceCustomRemoteInventoryAllowRemoveItems
+/// @runs UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems
+fn ArkServer.bag_parts_first(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem, want: u32) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .Some(ai), .Some(it), "bBPForceCustomRemoteInventoryAllowRemoveItems", "BPCustomRemoteInventoryAllowRemoveItems", [.Player, .Item, .Many { n: want.to_i32() }, .Is { yes: false }, .Is { yes: false }]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Its last word on that.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems (0x00767c30) bBPRemoteInventoryAllowRemoveItems
+/// @runs UPrimalInventoryComponent::BPRemoteInventoryAllowRemoveItems
+fn ArkServer.bag_parts_with(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .Some(ai), .Some(it), "bBPRemoteInventoryAllowRemoveItems", "BPRemoteInventoryAllowRemoveItems", [.Player, .Item]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether it takes `want` of `it` at all, whoever brings them.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AllowAddInventoryItem (0x00754580) bUseBPAllowAddInventoryItem
+/// @runs UPrimalInventoryComponent::BPAllowAddInventoryItem
+fn ArkServer.bag_takes(mut srv: ArkServer, at: InventoryRef, it: InventoryItem, want: u32) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .None, .Some(it), "bUseBPAllowAddInventoryItem", "BPAllowAddInventoryItem", [.Item, .Many { n: want.to_i32() }, .Is { yes: false }]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether it takes them from survivor `ai`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80) bBPForceCustomRemoteInventoryAllowAddItems
+/// @runs UPrimalInventoryComponent::BPCustomRemoteInventoryAllowAddItems
+fn ArkServer.bag_takes_from(mut srv: ArkServer, ai: u64, at: InventoryRef, it: InventoryItem, want: u32) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .Some(ai), .Some(it), "bBPForceCustomRemoteInventoryAllowAddItems", "BPCustomRemoteInventoryAllowAddItems", [.Player, .Item, .Many { n: want.to_i32() }, .Is { yes: false }]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether survivor `ai` may use `it` where it lies.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowUseInInventory (0x00819e00) bBPAllowUseInInventory
+/// @runs UPrimalInventoryComponent::BPAllowUseInInventory
+fn ArkServer.bag_lets_use(mut srv: ArkServer, ai: Option<u64>, at: InventoryRef, it: InventoryItem, from_outside: bool) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, ai, .Some(it), "bBPAllowUseInInventory", "BPAllowUseInInventory", [.Item, .Is { yes: from_outside }, .Player]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Whether the inventory's own class does something else with a used item, and then nothing more comes of the use.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UPrimalInventoryComponent::OverrideUseItem
+/// @runs UPrimalInventoryComponent::OverrideUseItem
+fn ArkServer.bag_uses_itself(mut srv: ArkServer, at: InventoryRef, it: InventoryItem) -> bool needs { std.sys.Fs } {
+    match srv.bag_says(at, .None, .Some(it), "", "OverrideUseItem", [.Item]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// How long to wait between two uses of `it` in there; `usual` where the class has no say.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::OverrideItemMinimumUseInterval (0x00796280) bBPOverrideItemMinimumUseInterval
+/// @runs UPrimalInventoryComponent::BPOverrideItemMinimumUseInterval
+fn ArkServer.bag_use_wait(mut srv: ArkServer, at: InventoryRef, it: InventoryItem, usual: f32) -> f32 needs { std.sys.Fs } {
+    match srv.bag_says(at, .None, .Some(it), "bBPOverrideItemMinimumUseInterval", "BPOverrideItemMinimumUseInterval", [.Item]) { .Some(v) => v.as_f32(), .None => usual }
+}
+
+// ---- what is told ----
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TryMultiUse (0x0077e4e0) bBPHandleAccessInventory
+/// @runs UPrimalInventoryComponent::BPAccessedInventory
+fn ArkServer.tell_bag_opened(mut srv: ArkServer, ai: u64, at: InventoryRef) needs { std.sys.Fs } { let _ = srv.bag_says(at, .Some(ai), .None, "bBPHandleAccessInventory", "BPAccessedInventory", [.Player]) }
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0) bUseBPInventoryRefresh
+/// @runs UPrimalInventoryComponent::BPInventoryRefresh
+fn ArkServer.tell_bag_refreshed(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
+    if srv.bag_scripts.refreshing.is_empty() || !srv.bag_scripts.refreshing.contains(srv.bag_key(at)) { return }
+    let _ = srv.bag_says(at, .None, .None, "bUseBPInventoryRefresh", "BPInventoryRefresh", [])
+}
+
+/// Tells the inventory's own class what came, what went and what there is more or less of.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyItemAdded (0x007555d0), NotifyItemRemoved (0x00756320), NotifyItemQuantityUpdated (0x00792fe0)
+/// @runs UPrimalInventoryComponent::BPNotifyItemAdded UPrimalInventoryComponent::BPNotifyItemRemoved UPrimalInventoryComponent::BPNotifyItemQuantityUpdated
+fn ArkServer.tell_bag_itself(mut srv: ArkServer, at: InventoryRef, was: Vec<InventoryItem>, changes: Vec<BagChange>) needs { std.sys.Fs } {
+    for i in 0..changes.len() {
+        let c = changes[i]
+        if c.flag == "bServerBPNotifyInventoryItemChanges" {
+            if c.came { let _ = srv.bag_says(at, .None, .Some(c.item), "bBPNotifyItemAdded", "BPNotifyItemAdded", [.Item, .Is { yes: c.worn }]) } else { let _ = srv.bag_says(at, .None, .Some(c.item), "bBPNotifyItemRemoved", "BPNotifyItemRemoved", [.Item]) }
+        } else if c.flag == "bServerBPNotifyInventoryItemChangesUseQuantity" {
+            let had = for n in 0..was.len() { if was[n].id == c.item.id { break was[n].quantity.to_i32() } } else { 0i32 }
+            let _ = srv.bag_says(at, .None, .Some(c.item), "bBPNotifyItemQuantityUpdated", "BPNotifyItemQuantityUpdated", [.Item, .Many { n: c.item.quantity.to_i32() - had }])
+        }
+    }
+}

@@ -141,7 +141,7 @@ fn ArkServer.step_creature_bags(mut srv: ArkServer) needs { std.sys.Fs } {
     for at in 0..srv.creature_scripts.bodies.len() {
         let (i, key) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].key)
         if i >= srv.inventories.len() || i >= srv.gameplay.is_dead.len() || !srv.creature_hears(i, "BPNotifyInventoryItemChange") || srv.script_key(i) != key { continue }
-        let same = match srv.bag_news.carried.get_view(key) { .Some(was) => same_bag(was, srv.inventories[i].items), .None => false }
+        let same = match srv.bag_news.carried.get_view(key) { .Some(was) => same_things(was, srv.inventories[i].items), .None => false }
         if same { continue }
         let now = srv.inventories[i].items.clone()
         let changes = match srv.bag_news.carried.remove(key) { .Some(was) => bag_changes(was, now), .None => Vec.new<BagChange>() }
