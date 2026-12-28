@@ -301,6 +301,9 @@ pub struct ActorGameplay {
     /// Cooked riding numbers of a class beyond the built-in mounts, and its saddle tag.
     pub ride: MountProfile
     pub alt_attack_cooldown: f32
+    /// Seconds since it last took damage.
+    /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage LastTookDamageTime
+    pub since_hurt: f32
     /// The imprint of a tame while its imprinter rides it, else 0.
     pub imprint_ride: f32
     /// A chosen attack state waiting to start (its `AttackSpec` index plus one), and how long the
@@ -428,6 +431,7 @@ pub fn make_actor_gameplay_row(
         saddle_item_id2: 0u32,
         ride: MountProfile.unread(),
         alt_attack_cooldown: 0.0f32,
+        since_hurt: 1000.0f32,
         imprint_ride: 0.0f32,
         cast_slot: 0u8,
         cast_left: 0.0f32,
@@ -574,6 +578,7 @@ pub fn apply_final_damage(
     dmg: f32,
     torp: f32,
 ) -> CombatHitOutcome {
+    if dmg > 0.0f32 { gp.since_hurt[victim_idx] = 0.0f32 }
     let held = gp.bp_hooked[victim_idx] != 0u8 && dmg > 0.0f32
     if held {
         gp.bp_pending[victim_idx] = gp.bp_pending[victim_idx] + dmg
@@ -902,6 +907,7 @@ pub fn step_ai_and_status_tick(
         share_when_due(actors, mut gp, i, status_dt)
 
         // Tick timers
+        gp.since_hurt[i] = gp.since_hurt[i] + dt
         if gp.attack_cooldown[i] > 0.0f32 {
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
