@@ -213,7 +213,7 @@ def prepare_creation(world):
     return ground, starts, counts, writes, calls
 
 
-def create(world, pc, ps, request, draws, writes, calls):
+def create(world, pc, ps, request, draws, writes, calls, observe=None):
     """Continue the same controller and state from Join through the stock restart."""
     a = world.ark
     if a.get(pc, 'AController', 'Pawn') or a.get(ps, 'AShooterPlayerState', 'MyPlayerData'):
@@ -221,7 +221,18 @@ def create(world, pc, ps, request, draws, writes, calls):
     a.set_global('GConstructedObject', bytes(8))
     a.set_global('GIsInConstructor', bytes(4))
     a.rolls = list(draws)
-    a.call('AShooterPlayerState::ServerRequestCreateNewPlayer_Implementation', ps, request)
+
+    def inspect(_):
+        return observe(*possession(a, pc, ps, writes, calls))
+
+    # The replicated config has no hair-style indices. A reused stack carries the bytes
+    # of earlier RPCs in those slots through the native conversion to the full config.
+    result = a.call('AShooterPlayerState::ServerRequestCreateNewPlayer_Implementation', ps, request,
+                    observe=inspect if observe else None, fresh_stack=True)
+    return result if observe else possession(a, pc, ps, writes, calls)
+
+
+def possession(a, pc, ps, writes, calls):
     pawn = a.get(pc, 'AController', 'Pawn')
     if not pawn or not writes or not a.get(ps, 'AShooterPlayerState', 'MyPlayerData'):
         raise Unanswered('stock did not create a survivor and save its profile')

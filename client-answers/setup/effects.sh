@@ -1,7 +1,7 @@
 if [[ $phase == ask ]]; then
-  [[ ! " ${*:-effects} " =~ " "(effects|drawn)" " ]] || bash tools/effect-files.sh
+  [[ ! " ${*:-effects} " =~ " "(effects|drawn|steps)" " ]] || bash tools/effect-files.sh
 else
-  if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles FParticleSystemSceneProxy::GetDynamicMeshElements FParticleSystemSceneProxy::GatherSimpleLights" == *"${1:-}"* ]]; then
+  if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles FParticleSystemSceneProxy::GetDynamicMeshElements FParticleSystemSceneProxy::GatherSimpleLights" == *"${1:-}"* || "${1:-}" =~ ^(UParticleModule|FParticle(Mesh)?EmitterInstance) ]]; then
     how=--release && bash tools/effect-files.sh
     # The card's particles are moved by the shaders in the game's own file, which GitHub may not have: there the numbers count that
     # this checkout's code gave on a T3 box, and none once that code is another.

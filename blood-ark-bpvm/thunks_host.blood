@@ -1429,7 +1429,7 @@ pub fn ArkNativeHost.eval_float_curve(host: ArkNativeHost, curve_id: ObjectId, t
 
 // --- Named Timer Bridge ---
 
-priv fn timer_key(owner: ObjectId, func_name: str) -> str {
+fn timer_key(owner: ObjectId, func_name: str) -> str {
     "${owner.id}:${ascii_lower(func_name)}"
 }
 

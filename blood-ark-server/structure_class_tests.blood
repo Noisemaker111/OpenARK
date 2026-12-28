@@ -1,0 +1,39 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60), BeginPlay (0x008e81d0), GetStructureDemolishTime (0x00969100)
+@tag("game-files")
+test "a structure outside the built-in list takes paint, decays by the server's setting, and is gone when the game retired it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Pieces")
+        let kinds = Vec.new<u16>()
+        for class in ["Fireplace_C", "Structure_Scarecrow_C"] {
+            srv.load_structure_class(class)
+            let kind = srv.structures.loaded_kind(class)
+            assert kind != STRUCT_NONE
+            let _ = srv.structures.place_structure(PlaceStructureRequest {
+                kind, build_location: Vec3.new(srv.actors.px[0] + 900.0f32 * kinds.len().to_f32(), srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+            }, "Builder", "", srv.collision, mut srv.guid_cache)
+            kinds.push(kind)
+        }
+        assert srv.structures.structures.len() == 2u64
+        assert srv.stand_up(0u64) && !srv.stand_up(1u64)
+        assert !srv.structures.structures[0].destroyed && srv.structures.structures[1].destroyed
+        // Its brush colours the first part, as ARK's own answer for the fireplace says.
+        srv.structures.structures[0].x = srv.actors.px[0]
+        srv.structures.structures[0].y = srv.actors.py[0]
+        srv.structures.structures[0].z = srv.actors.pz[0]
+        let brush = srv.load_item_class("PrimalItem_WeaponPaintbrush_C")
+        let _ = srv.inventories[0].add_item(brush, 1u32, -1i32)
+        srv.paint_structure(0u64, 0u64, 0u64, srv.inventories[0].items.len() - 1u64, 11i16, 0i32)
+        assert srv.structures.structures[0].colors.at(0i32) == 11i16
+        // Left alone for half as long again as its class allows, it stays while the server gives it twice the time.
+        let period = match srv.structure_profiles[kinds[0].to_u64()] { .Some(p) => p.decay_secs, .None => 0.0 }
+        assert period > 0.0
+        srv.structures.structures[0].last_ally_secs = 1.0
+        srv.world_time_offset = period * 1.5
+        assert srv.structure_decayed(0u64)
+        for r in 0..srv.game_rules.len() { if srv.game_rules[r].key == "PvEStructureDecayPeriodMultiplier" { srv.game_rules[r].held = 2.0f32 } }
+        assert !srv.structure_decayed(0u64)
+    }
+}

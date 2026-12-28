@@ -394,7 +394,7 @@ test "a tame keeps its owner, its size, its own levels and all its stats in a re
     srv.metadata[0].owning_player_id = 7i32
     srv.metadata[0].owning_player_name = "Bob"
     srv.metadata[0].wild_random_scale = 1.1f32
-    srv.metadata[0].tamed_points = [3u16, 0u16, 0u16, 0u16, 9u16, 0u16, 1u16]
+    srv.metadata[0].tamed_points = [3u16, 0u16, 0u16, 0u16, 9u16, 0u16, 1u16, 0u16]
     let rec = srv.dino_record(0u64, 1u64, 0.0)
     let back = decode_dino_transfer(encode_dino_transfer(rec).view_of()) catch { ClusterError { .. } => { assert false; return } }
     assert back == rec
