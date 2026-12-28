@@ -141,6 +141,27 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.NumNaks"], "${arg0_at.num_naks}")
             f.give("-")
         }
+        "FRepMovement::CopyTo" => {
+            let this = FRepMovement { linear_velocity_x: f.f32(["this.LinearVelocity.X"]), linear_velocity_y: f.f32(["this.LinearVelocity.Y"]), linear_velocity_z: f.f32(["this.LinearVelocity.Z"]), angular_velocity_x: f.f32(["this.AngularVelocity.X"]), angular_velocity_y: f.f32(["this.AngularVelocity.Y"]), angular_velocity_z: f.f32(["this.AngularVelocity.Z"]), location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), b_simulated_physic_sleep: f.bool(["this.bSimulatedPhysicSleep"]) }
+            let arg0 = FRigidBodyState { position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), position_z: f.f32(["arg0.Position.Z"]), quaternion_x: f.f32(["arg0.Quaternion.X"]), quaternion_y: f.f32(["arg0.Quaternion.Y"]), quaternion_z: f.f32(["arg0.Quaternion.Z"]), quaternion_w: f.f32(["arg0.Quaternion.W"]), lin_vel_x: f.f32(["arg0.LinVel.X"]), lin_vel_y: f.f32(["arg0.LinVel.Y"]), lin_vel_z: f.f32(["arg0.LinVel.Z"]), ang_vel_x: f.f32(["arg0.AngVel.X"]), ang_vel_y: f.f32(["arg0.AngVel.Y"]), ang_vel_z: f.f32(["arg0.AngVel.Z"]), flags: f.number(["arg0.Flags"]).to_u8() }
+            let program = ArkProgram {}
+            FRepMovement.copy_to(this, mut arg0, program, mut f.heard)
+            f.put(["arg0.Position.X"], f.heard.f32(arg0.position_x))
+            f.put(["arg0.Position.Y"], f.heard.f32(arg0.position_y))
+            f.put(["arg0.Position.Z"], f.heard.f32(arg0.position_z))
+            f.put(["arg0.Quaternion.X"], f.heard.f32(arg0.quaternion_x))
+            f.put(["arg0.Quaternion.Y"], f.heard.f32(arg0.quaternion_y))
+            f.put(["arg0.Quaternion.Z"], f.heard.f32(arg0.quaternion_z))
+            f.put(["arg0.Quaternion.W"], f.heard.f32(arg0.quaternion_w))
+            f.put(["arg0.LinVel.X"], f.heard.f32(arg0.lin_vel_x))
+            f.put(["arg0.LinVel.Y"], f.heard.f32(arg0.lin_vel_y))
+            f.put(["arg0.LinVel.Z"], f.heard.f32(arg0.lin_vel_z))
+            f.put(["arg0.AngVel.X"], f.heard.f32(arg0.ang_vel_x))
+            f.put(["arg0.AngVel.Y"], f.heard.f32(arg0.ang_vel_y))
+            f.put(["arg0.AngVel.Z"], f.heard.f32(arg0.ang_vel_z))
+            f.put(["arg0.Flags"], "${arg0.flags}")
+            f.give("-")
+        }
         "FRotator::SerializeCompressedShort" => {
             let this = FRotator { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }

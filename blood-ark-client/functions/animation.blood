@@ -123,6 +123,46 @@ pub fn FAnimNode_ConvertComponentToLocalSpace.cache_bones(this: FAnimNode_Conver
     }
 }
 
+/// @derived ShooterGame.exe FAnimNode_LookAt::GetAlignVector
+pub fn FAnimNode_LookAt.get_align_vector(this: FAnimNode_LookAt, arg0: FTransform, arg1: u32, program: ArkProgram) -> FVector {
+    let v1 = 5u32 < arg1
+    let v2 = (arg1 == 0u32) || (arg1 == 3u32)
+    let v3 = arg0.rotation_x * 0.0f32
+    let v4 = v3 * program.qmulti_sign_mask0_m128_f32_0
+    let v5 = arg0.rotation_y * 0.0f32
+    let v6 = v5 * program.qmulti_sign_mask1_m128_f32_0
+    let v7 = arg0.rotation_z * 0.0f32
+    let v8 = ((v4 + (arg0.rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32)))) + v6) + (v7 * program.qmulti_sign_mask2_m128_f32_0)
+    let v9 = arg0.rotation_w * program.qinv_sign_mask_m128_f32_3
+    let v10 = arg0.rotation_w * 0.0f32
+    let v11 = v7 * program.qmulti_sign_mask2_m128_f32_3
+    let v12 = ((((arg0.rotation_x * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask0_m128_f32_3) + v10) + (v5 * program.qmulti_sign_mask1_m128_f32_3)) + v11
+    let v13 = arg0.rotation_x * program.qinv_sign_mask_m128_f32_0
+    let v14 = v3 * program.qmulti_sign_mask0_m128_f32_1
+    let v15 = v5 * program.qmulti_sign_mask1_m128_f32_1
+    let v16 = ((v14 + v10) + v15) + ((arg0.rotation_z * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask2_m128_f32_1)
+    let v17 = arg0.rotation_z * program.qinv_sign_mask_m128_f32_2
+    let v18 = v7 * program.qmulti_sign_mask2_m128_f32_2
+    let v19 = (((v3 * program.qmulti_sign_mask0_m128_f32_2) + v10) + ((arg0.rotation_y * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0) & 0x3f800000u32))) * program.qmulti_sign_mask1_m128_f32_2)) + v18
+    let v20 = arg0.rotation_y * program.qinv_sign_mask_m128_f32_1
+    let v21 = 0.0f32 * arg0.translation_x
+    let v22 = (arg1 == 1u32) || (arg1 == 4u32)
+    let v23 = ((v4 + v10) + v6) + ((arg0.rotation_z * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32))) * program.qmulti_sign_mask2_m128_f32_0)
+    let v24 = (((v3 * program.qmulti_sign_mask0_m128_f32_3) + v10) + ((arg0.rotation_y * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32))) * program.qmulti_sign_mask1_m128_f32_3)) + v11
+    let v25 = ((v14 + (arg0.rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32)))) + v15) + (v7 * program.qmulti_sign_mask2_m128_f32_1)
+    let v26 = ((((arg0.rotation_x * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1) & 0x3f800000u32))) * program.qmulti_sign_mask0_m128_f32_2) + v10) + (v5 * program.qmulti_sign_mask1_m128_f32_2)) + v18
+    let v27 = 0.0f32 * arg0.rotation_x
+    let v28 = 0.0f32 * arg0.rotation_z
+    let v29 = (((v27 * program.qmulti_sign_mask0_m128_f32_0) + v10) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * arg0.rotation_y) * program.qmulti_sign_mask1_m128_f32_0)) + (v28 * program.qmulti_sign_mask2_m128_f32_0)
+    let v30 = 0.0f32 * arg0.rotation_y
+    let v31 = (((v27 * program.qmulti_sign_mask0_m128_f32_3) + v10) + (v30 * program.qmulti_sign_mask1_m128_f32_3)) + ((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * arg0.rotation_z) * program.qmulti_sign_mask2_m128_f32_3)
+    let v32 = ((((std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)) * arg0.rotation_x) * program.qmulti_sign_mask0_m128_f32_1) + v10) + (v30 * program.qmulti_sign_mask1_m128_f32_1)) + (v28 * program.qmulti_sign_mask2_m128_f32_1)
+    let v33 = (((v27 * program.qmulti_sign_mask0_m128_f32_2) + (arg0.rotation_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2) & 0x3f800000u32)))) + (v30 * program.qmulti_sign_mask1_m128_f32_2)) + (v28 * program.qmulti_sign_mask2_m128_f32_2)
+    let v34 = 0.0f32 * arg0.translation_y
+    let v35 = 0.0f32 * arg0.translation_z
+    FVector { x: (if v1 { 1.0f32 } else { (if v2 { ((((((v8 * v9) * program.qmulti_sign_mask0_m128_f32_0) + (v12 * v13)) + ((v16 * v17) * program.qmulti_sign_mask1_m128_f32_0)) + ((v19 * v20) * program.qmulti_sign_mask2_m128_f32_0)) + v21) } else { (if v22 { ((((((v23 * v9) * program.qmulti_sign_mask0_m128_f32_0) + (v24 * v13)) + ((v25 * v17) * program.qmulti_sign_mask1_m128_f32_0)) + ((v26 * v20) * program.qmulti_sign_mask2_m128_f32_0)) + v21) } else { ((((((v29 * v9) * program.qmulti_sign_mask0_m128_f32_0) + (v31 * v13)) + ((v32 * v17) * program.qmulti_sign_mask1_m128_f32_0)) + ((v33 * v20) * program.qmulti_sign_mask2_m128_f32_0)) + v21) }) }) }), y: (if v1 { 0.0f32 } else { (if v2 { ((((((v8 * v17) * program.qmulti_sign_mask0_m128_f32_1) + (v12 * v20)) + ((v16 * v9) * program.qmulti_sign_mask1_m128_f32_1)) + ((v19 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + v34) } else { (if v22 { ((((((v23 * v17) * program.qmulti_sign_mask0_m128_f32_1) + (v24 * v20)) + ((v25 * v9) * program.qmulti_sign_mask1_m128_f32_1)) + ((v26 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + v34) } else { ((((((v29 * v17) * program.qmulti_sign_mask0_m128_f32_1) + (v31 * v20)) + ((v32 * v9) * program.qmulti_sign_mask1_m128_f32_1)) + ((v33 * v13) * program.qmulti_sign_mask2_m128_f32_1)) + v34) }) }) }), z: (if v1 { 0.0f32 } else { (if v2 { ((((((v8 * v20) * program.qmulti_sign_mask0_m128_f32_2) + (v12 * v17)) + ((v16 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v19 * v9) * program.qmulti_sign_mask2_m128_f32_2)) + v35) } else { (if v22 { ((((((v23 * v20) * program.qmulti_sign_mask0_m128_f32_2) + (v24 * v17)) + ((v25 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v26 * v9) * program.qmulti_sign_mask2_m128_f32_2)) + v35) } else { ((((((v29 * v20) * program.qmulti_sign_mask0_m128_f32_2) + (v31 * v17)) + ((v32 * v13) * program.qmulti_sign_mask1_m128_f32_2)) + ((v33 * v9) * program.qmulti_sign_mask2_m128_f32_2)) + v35) }) }) }) }
+}
+
 /// @derived ShooterGame.exe FAnimNode_RotationOffsetBlendSpace::CacheBones
 /// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimNode_RotationOffsetBlendSpace.cache_bones(this: FAnimNode_RotationOffsetBlendSpace, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
