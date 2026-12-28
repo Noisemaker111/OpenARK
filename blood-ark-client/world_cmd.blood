@@ -796,7 +796,7 @@ fn cmd_world(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, 
         cfg: move cfg, sc: move sc,
     }
     w.stand = w.at.z - w.ground_at(w.at.x, w.at.y)
-    write_line("WORLD-READY after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms: the patch took ${(t_scene - t0) / 1_000_000u64} ms, survivor at ${w.at.x},${w.at.y},${w.at.z}")
+    write_line("WORLD-READY after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms: the patch took ${(t_scene - t0) / 1_000_000u64} ms (renderer ${w.sc.init_ns / 1_000_000u64}, sky ${w.sc.sky_ns / 1_000_000u64}, ground and things ${w.sc.load_ns / 1_000_000u64}), survivor at ${w.at.x},${w.at.y},${w.at.z}")
     w.serve(mut sess, listener)
     0u8
 }

@@ -20,7 +20,7 @@ second copy for a preview, so what works in Mod Studio's local world is the code
 - `mod_keep(me, mut kept) -> size`: what the next build should know.
 - `mod_close(me)`.
 
-A saved change is a new build of the library: the host sees the newer file within 200 ms and goes on with it, in a running
+A saved change is a new build of the library: the host sees the newer file within 50 ms and goes on with it, in a running
 world. Words between the two are a `u32` count, then for each a `u32` length and its bytes.
 
 Events: `tick`, and `say <player> <line>` for each line a survivor's game sends the mod (`arkmods ...` on ARK's console
@@ -55,5 +55,7 @@ Try any of them on the running world: `bash tools/world.sh do "server:get|creatu
 ## A mod in the local world
 
 Its `mod.json` names the package (`"library": "blood-mods/dino-books"`). The world builds it, starts the server with it
-and gives it the settings in its `actions.json`. `bash blood-mods/dino-books/world_test.sh` is the example: it stores and
+and gives it the settings in its `actions.json`. Started without steps it stays up: save a file of the
+mod and the world runs it, about a second later (0.8 s of that is the build). A change that does not build is explained and
+the last build goes on. What the mod held in memory goes over through `mod_keep`. `bash blood-mods/dino-books/world_test.sh` is the example: it stores and
 places a dino as a survivor would and checks that nothing was lost.
