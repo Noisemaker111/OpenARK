@@ -434,6 +434,29 @@ priv fn IslandClient.walk(mut c: IslandClient) fails { NetError } {
         c.velocity = Vec3.new(vx, vy, vz)
     }
     c.position = c.position.add(c.velocity.scale(dt))
+    c.send_step(stamp, accel)?
+    c.moves = frame
+}
+
+/// Leave the patch on foot, sending one move for three 30 Hz frames.
+priv fn IslandClient.leave_patch(mut c: IslandClient, step: u32, direction: f32, speed: f32) fails { NetError } {
+    let frame = 8u32 + 3u32 * step
+    let stamp = frame.to_f32() / 30.0f32
+    let remaining = stamp - (frame - 3u32).to_f32() / 30.0f32
+    let accel = if step <= 220u32 { Vec3.new(direction * MAX_ACCELERATION, 0.0f32, 0.0f32) } else { Vec3.zero() }
+    let iteration = 0u32
+    while remaining > MIN_TICK_TIME {
+        iteration += 1u32
+        let dt = walk_slice(remaining, iteration)
+        remaining -= dt
+        let (vx, vy) = walking_velocity(c.velocity.x, c.velocity.y, accel.x, accel.y, speed, dt)
+        c.velocity = Vec3.new(vx, vy, 0.0f32)
+        c.position = c.position.add(c.velocity.scale(dt))
+    }
+    c.send_step(stamp, accel)?
+}
+
+priv fn IslandClient.send_step(mut c: IslandClient, stamp: f32, accel: Vec3) fails { NetError } {
     let args = ServerMoveArgs {
         timestamp: stamp, in_accel: accel, client_loc: c.position, compressed_move_flags: 0u8, client_roll: 0u8,
         view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
@@ -457,7 +480,6 @@ priv fn IslandClient.walk(mut c: IslandClient) fails { NetError } {
     let (move_call, _) = finalize_actor_bunch(CH_IDX_SHOOTER_CHARACTER, reliable, false, Vec.new<NetworkGuid>(), move body, mut c.pm, c.cache)
     c.payload("move", move_call)
     c.conn.send_bunch(move move_call)?
-    c.moves = frame
 }
 
 priv fn IslandClient.experience(mut c: IslandClient, label: str) fails { NetError } {
@@ -676,7 +698,7 @@ priv fn IslandObserver.motion(o: IslandObserver) -> str fails { NetError } {
     "seen\t${p.x.to_bits()}\t${p.y.to_bits()}\t${p.z.to_bits()}\t${v.x.to_bits()}\t${v.y.to_bits()}\t${v.z.to_bits()}"
 }
 
-/// Supply the draw for the closest distinct start in the same region.
+/// The observer watches from a real start beyond the resource patch but still in view.
 priv fn nearby_draw(starts: Vec<PlayerStart>, zone: i32, at: Vec3) -> u32 fails { NetError } {
     let best = std.f32.INFINITY
     let pick = 0u64
@@ -685,7 +707,7 @@ priv fn nearby_draw(starts: Vec<PlayerStart>, zone: i32, at: Vec3) -> u32 fails 
         if !starts[i].matches(zone) { continue }
         let other = starts[i].position
         let d = other.sub(at).len_sq()
-        if d > 1.0f32 && d < best && in_view_box(at, other, Vec3.zero(), 0.0f32) {
+        if std.f32.max(std.f32.abs(other.x - at.x), std.f32.abs(other.y - at.y)) > 11000.0f32 && d < best && in_view_box(at, other, Vec3.zero(), 0.0f32) {
             best = d
             pick = count
         }
@@ -766,7 +788,11 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let giving_choice = false
     let elapsed = 0u64
     let idle = 0u64
-    for turn in 1u64..=360u64 {
+    let .Some(walk_speed) = read_cooked_subobject_f32(roots, SURVIVOR_PAWN, "CharMoveComp", "MaxWalkSpeed") else { fail nerr("missing pawn speed") }
+    let away = 0u32
+    let direction = 0.0f32
+    let waiting = 0u32
+    for turn in 1u64..=720u64 {
         let packets = c.conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
         if c.stage >= 4u8 {
@@ -781,7 +807,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         let now = std.sys.Clock.wall().ns
         let utc = (now / 1_000_000_000i64).to_u32()
         // Advance idle time in seconds. No XP grants or inventory edits.
-        let frames = if c.stage == 7u8 || c.stage == 8u8 { 30u64 } else { 1u64 }
+        let frames = if c.stage == 11u8 { 3u64 } else if c.stage == 12u8 || c.stage == 13u8 || c.stage == 7u8 || c.stage == 8u8 { 30u64 } else { 1u64 }
         idle += frames - 1u64
         let ms = (turn + idle) * 1000u64 / 30u64
         if giving_choice {
@@ -820,9 +846,27 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
                 srv.wild.given.push(nearby_draw(srv.player_starts, c.zone, c.position)?)
             }
         }
-        if c.stage == 9u8 {
+        if c.stage == 12u8 {
+            waiting += 1u32
+            c.experience("waiting")?
+            if waiting >= 180u32 { return }
+        } else if c.stage == 11u8 {
+            c.events.push(observer.motion()?)
+            if away >= 225u32 { c.stage = 12u8 } else {
+                away += 1u32
+                c.leave_patch(away, direction, walk_speed)?
+            }
+        } else if c.stage == 9u8 {
             c.experience("harvest")?
-            return
+            c.stage = 13u8
+        } else if c.stage == 13u8 {
+            c.experience("pause")?
+            let other_at = observer.client.position
+            c.events.push("observer\t${other_at.x.to_bits()}\t${other_at.y.to_bits()}\t${other_at.z.to_bits()}")
+            direction = if other_at.x > c.position.x { 1.0f32 } else { -1.0f32 }
+            c.stage = 11u8
+            away = 1u32
+            c.leave_patch(away, direction, walk_speed)?
         }
         if c.stage == 8u8 {
             c.after_level()?
@@ -864,7 +908,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             giving_choice = true
         }
     }
-    fail nerr("Island client stopped at stage ${c.stage} after 360 network turns")
+    fail nerr("Island client stopped at stage ${c.stage} after 720 network turns")
 }
 
 fn island_evening() -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } {
