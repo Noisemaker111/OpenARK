@@ -586,7 +586,7 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
         }
         if seen {
             let text = parts[0][eq + 1u64..parts[0].len()].clone()
-            match k.cast.same(k.host, told_in(text), o.left ?? .None) {
+            match if text == "-" && o.nowhere { Same.Yes } else { k.cast.same(k.host, told_in(text), o.left ?? .None) } {
                 .No => return .Some(("differs", last, "$where:${o.at}: ${k.cast.where_differs(k.host, told_in(text), o.left ?? .None)}ARK $text, ours ${k.cast.shown(k.host, o.left ?? .None)}"))
                 .Unseen => { unseen += 1u64; k.hide("$where:${o.at} $last: $text") }
                 .Yes => {}
@@ -688,6 +688,14 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "animation" => {
                 let of = k.cast.value(mut k.host, .Thing("asset ${c[1]}"))
                 if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
+            }
+            // A class somebody speaks of, with its parents: enough to tell what kind of thing it is.
+            "line" => {
+                let line = c[1].split("|")
+                for i in 0..line.len() - 1u64 {
+                    let name = class_text(line[i])
+                    if !k.host.memory.classes.contains(ascii_lower(name)) { k.host.memory.register_class(ClassDef.new(name, .Some(class_text(line[i + 1u64])))) }
+                }
             }
             // Classes a script makes something of.
             "makes" => k.load_files(c[1].split("|"))

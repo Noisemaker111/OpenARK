@@ -2622,6 +2622,15 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             AShooterWeapon_Melee.fire_weapon(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "AShooterWeapon_MeleeLock::PreMeleeAttackCheck" => {
+            let this = AShooterWeapon_MeleeLock { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_attack_time: f.f64(["this.LastAttackTime"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
+            let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), network_time: f.f64(["this.Outer.OwningWorld.GameState.NetworkTime"]) }
+            AShooterWeapon_MeleeLock.pre_melee_attack_check(mut this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            f.put(["this.LastAttackTime"], f.heard.f64(this.last_attack_time))
+            f.give("-")
+        }
         "AShooterWeapon_MeleeLock::SetMeleeHitActor" => {
             let this = AShooterWeapon_MeleeLock { last_hit_actor_object_index: f.number(["this.LastHitActor.ObjectIndex"]).to_i32(), last_hit_actor_object_serial_number: f.number(["this.LastHitActor.ObjectSerialNumber"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -3225,13 +3234,6 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
             let given = UPrimalCharacterStatusComponent.get_extra_character_level(this)
             f.give("${given}")
         }
-        "UPrimalCharacterStatusComponent::GetLevelUpPoints" => {
-            let this = UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
-            let arg0 = f.number(["arg0"]).to_u32()
-            let arg1 = f.bool(["arg1"])
-            let given = UPrimalCharacterStatusComponent.get_level_up_points(this, arg0, arg1)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -3239,6 +3241,13 @@ priv fn player_tied_5(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_6(function: str, mut f: Frame) -> bool {
     match function {
+        "UPrimalCharacterStatusComponent::GetLevelUpPoints" => {
+            let this = UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.bool(["arg1"])
+            let given = UPrimalCharacterStatusComponent.get_level_up_points(this, arg0, arg1)
+            f.give("${given}")
+        }
         "UPrimalCharacterStatusComponent::GetPrimalCharacter" => {
             let this = UPrimalCharacterStatusComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -3899,6 +3908,13 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.get_inventory_updated_frame(this)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::GetItemWeightMultiplier" => {
             let row1: Vec<FItemMultiplier> = []
             for i in 0..f.count("this.ItemClassWeightMultipliers") {
@@ -3919,13 +3935,6 @@ priv fn player_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.f32(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::GetLatestItemClassUseTime" => {
             let row1: Vec<TSubclassOf_UPrimalItem> = []
             for i in 0..f.count("this.LastUsedItemClasses") {
@@ -3962,6 +3971,28 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let arg0 = f.bool(["arg0"])
             let given = UPrimalInventoryComponent.get_max_inventory_items(this, arg0)
             f.give("${given}")
+        }
+        "UPrimalInventoryComponent::GetMultiUseEntries" => {
+            let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = TArray_FMultiUseEntry_TSizedDefaultAllocator_32 {  }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let arg0_at = APlayerController { class: f.thing(["arg0*.Class"]) }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_cached_owner_outer_owning_world = UWorld { game_state: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState"]) }
+            let this_cached_owner_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.CachedOwner.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
+            let this_outer = UWorld { game_state: f.thing(["this.Outer.GameState"]) }
+            let this_outer_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.GameState.PrimaryActorTick.Target"]) }
+            let this_world = UWorld { game_state: f.thing(["this.World.GameState"]) }
+            let this_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.World.GameState.PrimaryActorTick.Target"]) }
+            UPrimalInventoryComponent.get_multi_use_entries(mut this, arg0, arg1, arg2, every_u_object, arg0_at, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_cached_owner_outer_owning_world_game_state, this_outer, this_outer_game_state, this_world, this_world_game_state, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
         }
         "UPrimalInventoryComponent::GetOwnerController" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
@@ -4549,6 +4580,13 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_get_item_icon(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::BPGetItemNetInfo" => {
             let this = UPrimalItem {  }
             UPrimalItem.bp_get_item_net_info(this, mut f.heard)
@@ -4559,13 +4597,6 @@ priv fn player_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.bp_get_max_ammo(this, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::BPInitFromItemNetInfo" => {
             let this = UPrimalItem {  }
             UPrimalItem.bp_init_from_item_net_info(this, mut f.heard)
@@ -5268,6 +5299,13 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             }
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_9(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalItem::GetSpoilingTime" => {
             let this = UPrimalItem { class: f.thing(["this.Class"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), spoiling_time: f.f32(["this.SpoilingTime"]) }
             let every_a_actor: Map<u64, AActor> = Map.new()
@@ -5313,13 +5351,6 @@ priv fn player_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_structure_to_build(this, this_my_map_override_item_skin, mut f.heard)
             f.give("(TSubclassOf<APrimalStructure> Class=${f.heard.thing(given.class)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_9(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalItem::GetTimeUntilUploadAllowed" => {
             let this = UPrimalItem { b_allow_removal_from_inventory: f.bool(["this.bAllowRemovalFromInventory"]), owner_inventory_object_index: f.number(["this.OwnerInventory.ObjectIndex"]).to_i32(), owner_inventory_object_serial_number: f.number(["this.OwnerInventory.ObjectSerialNumber"]).to_i32(), creation_time: f.f64(["this.CreationTime"]), upload_earliest_valid_time: f.f64(["this.UploadEarliestValidTime"]) }
             let arg0 = f.thing(["arg0"])
@@ -5585,6 +5616,55 @@ priv fn player_tied_9(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Color.G"], f.heard.f32(arg0_at.color_g))
             f.put(["arg0*.Color.B"], f.heard.f32(arg0_at.color_b))
             f.put(["arg0*.Color.A"], f.heard.f32(arg0_at.color_a))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAvailableMission>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAvailableMission {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAvailableMission { mission_class_class: f.thing(["arg0*.MissionClass.Class"]) }
+            UScriptStruct_TCppStructOps_FAvailableMission.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.MissionClass.Class"], f.heard.thing(arg0_at.mission_class_class))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FClimbingTransitionParams>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FClimbingTransitionParams {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FClimbingTransitionParams { location_interp_speed: f.f32(["arg0*.LocationInterpSpeed"]), rotation_interp_speed: f.f32(["arg0*.RotationInterpSpeed"]), overshoot_duration: f.f32(["arg0*.OvershootDuration"]), overshoot_curve_exp: f.f32(["arg0*.OvershootCurveExp"]), overshoot_curve_start_offset: f.f32(["arg0*.OvershootCurveStartOffset"]), overshoot_curve_direction_bias: f.f32(["arg0*.OvershootCurveDirectionBias"]), overshoot_curve_start_bias: f.f32(["arg0*.OvershootCurveStartBias"]), overshoot_curve_end_offset: f.f32(["arg0*.OvershootCurveEndOffset"]), overshoot_curve_end_bias: f.f32(["arg0*.OvershootCurveEndBias"]), camera_location_interp_speed: f.f32(["arg0*.CameraLocationInterpSpeed"]), camera_rotation_interp_speed: f.f32(["arg0*.CameraRotationInterpSpeed"]), b_camera_switch: f.bool(["arg0*.bCameraSwitch"]), camera_transition_duration: f.f32(["arg0*.CameraTransitionDuration"]), camera_switch_strength_x: f.f32(["arg0*.CameraSwitchStrength.X"]), camera_switch_strength_y: f.f32(["arg0*.CameraSwitchStrength.Y"]), camera_switch_strength_z: f.f32(["arg0*.CameraSwitchStrength.Z"]), camera_switch_location_interp_speed: f.f32(["arg0*.CameraSwitchLocationInterpSpeed"]), camera_switch_rotation_interp_speed: f.f32(["arg0*.CameraSwitchRotationInterpSpeed"]), camera_switch_offset_pitch: f.f32(["arg0*.CameraSwitchOffset.Pitch"]), camera_switch_offset_yaw: f.f32(["arg0*.CameraSwitchOffset.Yaw"]), camera_switch_offset_roll: f.f32(["arg0*.CameraSwitchOffset.Roll"]) }
+            UScriptStruct_TCppStructOps_FClimbingTransitionParams.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.LocationInterpSpeed"], f.heard.f32(arg0_at.location_interp_speed))
+            f.put(["arg0*.RotationInterpSpeed"], f.heard.f32(arg0_at.rotation_interp_speed))
+            f.put(["arg0*.OvershootDuration"], f.heard.f32(arg0_at.overshoot_duration))
+            f.put(["arg0*.OvershootCurveExp"], f.heard.f32(arg0_at.overshoot_curve_exp))
+            f.put(["arg0*.OvershootCurveStartOffset"], f.heard.f32(arg0_at.overshoot_curve_start_offset))
+            f.put(["arg0*.OvershootCurveDirectionBias"], f.heard.f32(arg0_at.overshoot_curve_direction_bias))
+            f.put(["arg0*.OvershootCurveStartBias"], f.heard.f32(arg0_at.overshoot_curve_start_bias))
+            f.put(["arg0*.OvershootCurveEndOffset"], f.heard.f32(arg0_at.overshoot_curve_end_offset))
+            f.put(["arg0*.OvershootCurveEndBias"], f.heard.f32(arg0_at.overshoot_curve_end_bias))
+            f.put(["arg0*.CameraLocationInterpSpeed"], f.heard.f32(arg0_at.camera_location_interp_speed))
+            f.put(["arg0*.CameraRotationInterpSpeed"], f.heard.f32(arg0_at.camera_rotation_interp_speed))
+            f.put(["arg0*.bCameraSwitch"], if arg0_at.b_camera_switch { "T" } else { "F" })
+            f.put(["arg0*.CameraTransitionDuration"], f.heard.f32(arg0_at.camera_transition_duration))
+            f.put(["arg0*.CameraSwitchStrength.X"], f.heard.f32(arg0_at.camera_switch_strength_x))
+            f.put(["arg0*.CameraSwitchStrength.Y"], f.heard.f32(arg0_at.camera_switch_strength_y))
+            f.put(["arg0*.CameraSwitchStrength.Z"], f.heard.f32(arg0_at.camera_switch_strength_z))
+            f.put(["arg0*.CameraSwitchLocationInterpSpeed"], f.heard.f32(arg0_at.camera_switch_location_interp_speed))
+            f.put(["arg0*.CameraSwitchRotationInterpSpeed"], f.heard.f32(arg0_at.camera_switch_rotation_interp_speed))
+            f.put(["arg0*.CameraSwitchOffset.Pitch"], f.heard.f32(arg0_at.camera_switch_offset_pitch))
+            f.put(["arg0*.CameraSwitchOffset.Yaw"], f.heard.f32(arg0_at.camera_switch_offset_yaw))
+            f.put(["arg0*.CameraSwitchOffset.Roll"], f.heard.f32(arg0_at.camera_switch_offset_roll))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FClimbingTypeSettings>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FClimbingTypeSettings {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FClimbingTypeSettings { wait_time: f.f32(["arg0*.WaitTime"]), stamina_consumption: f.f32(["arg0*.StaminaConsumption"]), consume_durability_multiplier: f.f32(["arg0*.ConsumeDurabilityMultiplier"]), attach_move_trace_distance: f.f32(["arg0*.AttachMoveTraceDistance"]), attach_back_trace_distance: f.f32(["arg0*.AttachBackTraceDistance"]), attach_forward_trace_distance: f.f32(["arg0*.AttachForwardTraceDistance"]) }
+            UScriptStruct_TCppStructOps_FClimbingTypeSettings.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.WaitTime"], f.heard.f32(arg0_at.wait_time))
+            f.put(["arg0*.StaminaConsumption"], f.heard.f32(arg0_at.stamina_consumption))
+            f.put(["arg0*.ConsumeDurabilityMultiplier"], f.heard.f32(arg0_at.consume_durability_multiplier))
+            f.put(["arg0*.AttachMoveTraceDistance"], f.heard.f32(arg0_at.attach_move_trace_distance))
+            f.put(["arg0*.AttachBackTraceDistance"], f.heard.f32(arg0_at.attach_back_trace_distance))
+            f.put(["arg0*.AttachForwardTraceDistance"], f.heard.f32(arg0_at.attach_forward_trace_distance))
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FSlateBrush>::Construct" => {

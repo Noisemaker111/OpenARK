@@ -2521,9 +2521,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                     if arg0_at.class != 0u64 {
                         x2 = arg0_at.class
                         loop {
-                            let v6 = x2 == ark_place(5, 53)
+                            let v6 = x2 == ark_place(5, 54)
                             let v7 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 53)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 54)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v7
                         }
@@ -2557,9 +2557,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                     if (arg0_at.class != 0u64) && (if (way1 == 1u8) { v5 } else { ((arg0_at.class != 0u64) && (way3 == 1u8)) }) {
                         x2 = arg0_at.class
                         loop {
-                            let v14 = x2 == ark_place(5, 53)
+                            let v14 = x2 == ark_place(5, 54)
                             let v15 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v14 { 1u8 } else if (x2 != ark_place(5, 53)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v14 { 1u8 } else if (x2 != ark_place(5, 54)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v15
                         }
@@ -2578,9 +2578,9 @@ pub fn FMatineeUtils.property_matches_class_requirements(arg0: u64, arg1: u64, a
                         if arg0_at.class != 0u64 {
                             x2 = arg0_at.class
                             loop {
-                                let v19 = x2 == ark_place(5, 53)
+                                let v19 = x2 == ark_place(5, 54)
                                 let v20 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 53)) && (v20 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v19 { 1u8 } else if (x2 != ark_place(5, 54)) && (v20 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v20
                             }
@@ -5229,6 +5229,57 @@ pub fn FSubsurfaceProfileTexture.find_allocation_id(this: FSubsurfaceProfileText
         }
     }
     (if v1 { (if (way1 == 1u8) { x1.to_i32() } else { (-1i32) }) } else { (-1i32) })
+}
+
+/// @derived ShooterGame.exe FSurfelBufferAllocator::FindAllocation
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FSurfelBufferAllocator.find_allocation(this: FSurfelBufferAllocator, arg0: u64, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = this.allocations_pairs_hash_size == 0i32
+    let v2 = 0x9e3779b9u32.wrapping_sub((arg0 >> 4u64).to_u32())
+    let v3 = ((arg0 >> 4u64).to_u32() & 0xffffffu32) ^ (v2 >> 8u32)
+    let v4 = 0u32.wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32)).wrapping_add((arg0 >> 4u64).to_u32()))
+    let v5 = (v3 >> 5u32) ^ (v4 & 0x7ffffu32)
+    let v6 = (arg0 >> 4u64).to_u32().wrapping_sub(((v2 & 0xffu32) | (v3 << 8u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v7 = (v5 >> 12u32).to_u8() ^ (v6.to_u8() & 0x7fu8)
+    let v8 = (v4 >> 19u32).to_u16() ^ ((v6 >> 7u32).to_u16() & 0x1fffu16)
+    let v9 = ((v2 & 0xffu32) | (v3 << 8u32)).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32))).wrapping_sub((v5 | (v4 & 0xfff80000u32)))
+    let v10 = v7 ^ ((v9 >> 16u32).to_u8() & 0x7fu8)
+    let v11 = (v8 & 0x1ffu16) ^ (v9 >> 23u32).to_u16()
+    let v12 = (v5 | (v4 & 0xfff80000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)))
+    let v13 = ((v9 >> 5u32).to_u16() & 0x7ffu16) ^ (v12.to_u16() & 0x7ffu16)
+    let v14 = v10 ^ ((v12 >> 11u32).to_u8() & 0x7fu8)
+    let v15 = v11 ^ ((v12 >> 18u32).to_u16() & 0x1ffu16)
+    let v16 = (v7.to_u32() | (v8.to_u32() << 7u32) | (v6 & 0xfff00000u32)).wrapping_sub(((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v17 = (v13 >> 3u16).to_u8() ^ v16.to_u8()
+    let v18 = v14 ^ ((v16 >> 8u32).to_u8() & 0x7fu8)
+    let v19 = v15 ^ ((v16 >> 15u32).to_u16() & 0x1ffu16)
+    let v20 = ((v9 & 0xffffu32) | (v10.to_u32() << 16u32) | (v11.to_u32() << 23u32)).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32))).wrapping_sub((v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)))
+    let v21 = v17 ^ (v20 >> 10u32).to_u8()
+    let v22 = v18 ^ ((v20 >> 18u32).to_u8() & 0x7fu8)
+    let v23 = (v19.to_u8() & 0x7fu8) ^ (v20 >> 25u32).to_u8()
+    let v24 = (v13.to_u32() | (v14.to_u32() << 11u32) | (v15.to_u32() << 18u32) | (v12 & 0xf8000000u32)).wrapping_sub(((v20 & 0x3ffu32) | (v21.to_u32() << 10u32) | (v22.to_u32() << 18u32) | (v23.to_u32() << 25u32))).wrapping_sub((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 15u32) | (((v12 >> 27u32).to_u8() ^ ((v16 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v16 & 0xe0000000u32)))
+    let v25 = this.allocations_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)
+    let v26 = if (this.allocations_pairs_hash_secondary_data_data == 0u64) { this.allocations_pairs_hash_inline_data_0.to_u32() } else { (this.allocations_pairs_hash_secondary_data_data_.get_cloned(((((v21 >> 5u8) ^ (v24.to_u8() & 0x7u8)) & (v25.to_u8() & 0x7u8)).to_u64() | (((v22 ^ ((v24 >> 3u32).to_u8() & 0x7fu8)) & ((v25 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 3u64) | (((v23 ^ ((v24 >> 10u32).to_u8() & 0x7fu8)) & ((v25 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 10u64) | ((((((v24 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v25 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
+    let v27 = v26 == 0xffffffffu32
+    heard.call(">one of several functions with the same code()")
+    if this.allocations_pairs_hash_size != 0i32 {
+        if v26 != 0xffffffffu32 {
+            x1 = v26
+            loop {
+                let v28 = (this.allocations_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation {}).value_key == arg0
+                let v29 = (this.allocations_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation {}).hash_next_id_index.to_u32()
+                way1 = if v28 { 1u8 } else if ((this.allocations_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FPrimitiveSceneInfo_const_FPrimitiveSurfelAllocation {}).value_key != arg0) && (v29 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v29
+            }
+        }
+    }
+    let v30 = way1 == 1u8
+    let v31 = v27 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+    let v32 = ((if v1 { (-1i32) } else { (if v27 { (-1i32) } else { (if v30 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 5u64).wrapping_add(this.allocations_pairs_elements_data_data)
+    (if (v1 || v31) { 0u64 } else { (if (v32 == 0u64) { 0u64 } else { v32.wrapping_add(8u64) }) })
 }
 
 /// @derived ShooterGame.exe FTextRenderSceneProxy::CanBeOccluded
@@ -21995,6 +22046,14 @@ pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_object
     }
     this.b_has_cached_owner = true
     !((v7 || (((v8 & 0x1u8) != 0u8) || ((v8 >> 2u8) != 0u8))) || ((was_b_has_cached_owner && (this.cached_owner != 0u64)) && this_cached_owner.b_hidden))
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetAllSocketNames
+pub fn USceneComponent.get_all_socket_names(this: USceneComponent, mut heard: Heard) -> TArray_FName_TSizedDefaultAllocator_32 {
+    heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(ark_place(2, 0))})")
+    heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${heard.thing(ark_place(2, 0))})")
+    heard.call(">one of several functions with the same code()")
+    TArray_FName_TSizedDefaultAllocator_32 { data: 0u64, count: 0i32, room: 0i32 }
 }
 
 /// @derived ShooterGame.exe USceneComponent::GetAttachParent

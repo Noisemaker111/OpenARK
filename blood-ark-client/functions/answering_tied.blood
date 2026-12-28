@@ -2649,6 +2649,57 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FCableParticle>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCableParticle {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCableParticle { b_free: f.bool(["arg0*.bFree"]), position_x: f.f32(["arg0*.Position.X"]), position_y: f.f32(["arg0*.Position.Y"]), position_z: f.f32(["arg0*.Position.Z"]), old_position_x: f.f32(["arg0*.OldPosition.X"]), old_position_y: f.f32(["arg0*.OldPosition.Y"]), old_position_z: f.f32(["arg0*.OldPosition.Z"]) }
+            UScriptStruct_TCppStructOps_FCableParticle.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.bFree"], if arg0_at.b_free { "T" } else { "F" })
+            f.put(["arg0*.Position.X"], f.heard.f32(arg0_at.position_x))
+            f.put(["arg0*.Position.Y"], f.heard.f32(arg0_at.position_y))
+            f.put(["arg0*.Position.Z"], f.heard.f32(arg0_at.position_z))
+            f.put(["arg0*.OldPosition.X"], f.heard.f32(arg0_at.old_position_x))
+            f.put(["arg0*.OldPosition.Y"], f.heard.f32(arg0_at.old_position_y))
+            f.put(["arg0*.OldPosition.Z"], f.heard.f32(arg0_at.old_position_z))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FOriginalMeshData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FOriginalMeshData { original_anim_bp_class: f.thing(["arg0*.OriginalAnimBP.Class"]), original_materials_data: f.thing(["arg0*.OriginalMaterials#data"]), original_materials_count: f.number(["arg0*.OriginalMaterials#num"]).to_i32(), original_materials_room: f.number(["arg0*.OriginalMaterials#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FOriginalMeshData.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.OriginalAnimBP.Class"], f.heard.thing(arg0_at.original_anim_bp_class))
+            f.put(["arg0*.OriginalMaterials#data"], f.heard.thing(arg0_at.original_materials_data))
+            f.put(["arg0*.OriginalMaterials#num"], "${arg0_at.original_materials_count}")
+            f.put(["arg0*.OriginalMaterials#max"], "${arg0_at.original_materials_room}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
+        "UScriptStruct::TCppStructOps<FPaintingStreamingJob>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPaintingStreamingJob {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FPaintingStreamingJob { color_buffer_data: f.thing(["arg0*.ColorBuffer#data"]), color_buffer_count: f.number(["arg0*.ColorBuffer#num"]).to_i32(), color_buffer_room: f.number(["arg0*.ColorBuffer#max"]).to_i32(), structure_object_index: f.number(["arg0*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["arg0*.Structure.ObjectSerialNumber"]).to_i32(), offset: f.number(["arg0*.Offset"]).to_i32(), revision: f.number(["arg0*.Revision"]).to_i32(), state: f.number(["arg0*.State"]).to_u32(), last_access_time: f.f64(["arg0*.LastAccessTime"]), streamer_object_index: f.number(["arg0*.Streamer.ObjectIndex"]).to_i32(), streamer_object_serial_number: f.number(["arg0*.Streamer.ObjectSerialNumber"]).to_i32(), b_awaiting_chunk: f.bool(["arg0*.bAwaitingChunk"]) }
+            UScriptStruct_TCppStructOps_FPaintingStreamingJob.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ColorBuffer#data"], f.heard.thing(arg0_at.color_buffer_data))
+            f.put(["arg0*.ColorBuffer#num"], "${arg0_at.color_buffer_count}")
+            f.put(["arg0*.ColorBuffer#max"], "${arg0_at.color_buffer_room}")
+            f.put(["arg0*.Structure.ObjectIndex"], "${arg0_at.structure_object_index}")
+            f.put(["arg0*.Structure.ObjectSerialNumber"], "${arg0_at.structure_object_serial_number}")
+            f.put(["arg0*.Offset"], "${arg0_at.offset}")
+            f.put(["arg0*.Revision"], "${arg0_at.revision}")
+            f.put(["arg0*.State"], "${arg0_at.state}")
+            f.put(["arg0*.LastAccessTime"], f.heard.f64(arg0_at.last_access_time))
+            f.put(["arg0*.Streamer.ObjectIndex"], "${arg0_at.streamer_object_index}")
+            f.put(["arg0*.Streamer.ObjectSerialNumber"], "${arg0_at.streamer_object_serial_number}")
+            f.put(["arg0*.bAwaitingChunk"], if arg0_at.b_awaiting_chunk { "T" } else { "F" })
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FPartyReservation>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPartyReservation {  }
             let arg0 = f.thing(["arg0"])
@@ -2661,6 +2712,29 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.PartyMembers#max"], "${arg0_at.party_members_room}")
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FSlideData>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FSlideData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FSlideData { spline_component_object_index: f.number(["arg0*.SplineComponent.ObjectIndex"]).to_i32(), spline_component_object_serial_number: f.number(["arg0*.SplineComponent.ObjectSerialNumber"]).to_i32(), emitter: f.thing(["arg0*.Emitter"]), duration: f.f32(["arg0*.Duration"]), points_data: f.thing(["arg0*.Points#data"]), points_count: f.number(["arg0*.Points#num"]).to_i32(), points_room: f.number(["arg0*.Points#max"]).to_i32(), tangents_data: f.thing(["arg0*.Tangents#data"]), tangents_count: f.number(["arg0*.Tangents#num"]).to_i32(), tangents_room: f.number(["arg0*.Tangents#max"]).to_i32(), location_x: f.f32(["arg0*.Location.X"]), location_y: f.f32(["arg0*.Location.Y"]), location_z: f.f32(["arg0*.Location.Z"]), tangent_x: f.f32(["arg0*.Tangent.X"]), tangent_y: f.f32(["arg0*.Tangent.Y"]), tangent_z: f.f32(["arg0*.Tangent.Z"]) }
+            UScriptStruct_TCppStructOps_FSlideData.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.SplineComponent.ObjectIndex"], "${arg0_at.spline_component_object_index}")
+            f.put(["arg0*.SplineComponent.ObjectSerialNumber"], "${arg0_at.spline_component_object_serial_number}")
+            f.put(["arg0*.Emitter"], f.heard.thing(arg0_at.emitter))
+            f.put(["arg0*.Duration"], f.heard.f32(arg0_at.duration))
+            f.put(["arg0*.Points#data"], f.heard.thing(arg0_at.points_data))
+            f.put(["arg0*.Points#num"], "${arg0_at.points_count}")
+            f.put(["arg0*.Points#max"], "${arg0_at.points_room}")
+            f.put(["arg0*.Tangents#data"], f.heard.thing(arg0_at.tangents_data))
+            f.put(["arg0*.Tangents#num"], "${arg0_at.tangents_count}")
+            f.put(["arg0*.Tangents#max"], "${arg0_at.tangents_room}")
+            f.put(["arg0*.Location.X"], f.heard.f32(arg0_at.location_x))
+            f.put(["arg0*.Location.Y"], f.heard.f32(arg0_at.location_y))
+            f.put(["arg0*.Location.Z"], f.heard.f32(arg0_at.location_z))
+            f.put(["arg0*.Tangent.X"], f.heard.f32(arg0_at.tangent_x))
+            f.put(["arg0*.Tangent.Y"], f.heard.f32(arg0_at.tangent_y))
+            f.put(["arg0*.Tangent.Z"], f.heard.f32(arg0_at.tangent_z))
+            f.give("-")
+        }
         "UStructurePaintingComponent::InitForDinos" => {
             let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -2671,13 +2745,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UTickingHelperComponent::SetComponentTickGroup" => {
             let this = UTickingHelperComponent { primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8(), init_with_tick_group: f.number(["this.InitWithTickGroup"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -2735,6 +2802,12 @@ priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
             UWheeledVehicleMovementComponent.set_steering_input(mut this, arg0)
             f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
             f.give("-")
+        }
+        "UWorld::GetGameState<AGameState>" => {
+            let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let given = UWorld.get_game_state_a_game_state(this, this_game_state, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         _ => return false
     }

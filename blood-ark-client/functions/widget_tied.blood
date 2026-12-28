@@ -1234,6 +1234,11 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" })
             f.give("-")
         }
+        "UObjectBaseUtility::IsA<UMaterialInterface>" => {
+            let this = UObjectBaseUtility { class: f.thing(["this.Class"]) }
+            let given = UObjectBaseUtility.is_a_u_material_interface(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UScaleBox::GetSWidget" => {
             let this = UScaleBox { my_scale_box_object: f.thing(["this.MyScaleBox.Object"]), my_scale_box_shared_reference_count_reference_controller: f.thing(["this.MyScaleBox.SharedReferenceCount.ReferenceController"]) }
             let this_my_scale_box_shared_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyScaleBox.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
@@ -1300,6 +1305,64 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let given = UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        "UUserWidget::GetOwningLocalPlayer" => {
+            let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUserWidget.get_owning_local_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UUserWidget::GetOwningPlayer" => {
+            let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUserWidget.get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UUserWidget::GetOwningPlayerPawn" => {
+            let this = UUserWidget { player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), APlayerController { pawn: f.thing(["$who.Pawn"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let given = UUserWidget.get_owning_player_pawn(this, every_a_player_controller, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UUserWidget::GetPlayerContext" => {
             let this = UUserWidget {  }
             let given = UUserWidget.get_player_context(this)
@@ -1318,6 +1381,26 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let this = UUserWidget { viewport_anchors_minimum_x: f.f32(["this.ViewportAnchors.Minimum.X"]), viewport_anchors_minimum_y: f.f32(["this.ViewportAnchors.Minimum.Y"]), viewport_anchors_maximum_x: f.f32(["this.ViewportAnchors.Maximum.X"]), viewport_anchors_maximum_y: f.f32(["this.ViewportAnchors.Maximum.Y"]) }
             let given = UUserWidget.get_viewport_anchors(this)
             f.give("(Anchors Minimum=(Vector2D X=${f.heard.f32(given.minimum_x)},Y=${f.heard.f32(given.minimum_y)}),Maximum=(Vector2D X=${f.heard.f32(given.maximum_x)},Y=${f.heard.f32(given.maximum_y)}))")
+        }
+        "UUserWidget::GetWorld" => {
+            let this = UUserWidget { outer: f.thing(["this.Outer"]), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            for who in f.holders() {
+                every_u_game_viewport_client.insert(f.holder(who), UGameViewportClient { world: f.thing(["$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            for who in f.holders() {
+                every_u_local_player.insert(f.holder(who), ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = UGameInstance { class: f.thing(["this.Outer.Class"]), world_context: f.thing(["this.Outer.WorldContext"]) }
+            let this_outer_world_context = FWorldContext { this_current_world: f.thing(["this.Outer.WorldContext.ThisCurrentWorld"]) }
+            let given = UUserWidget.get_world(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, this_outer, this_outer_world_context, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UUserWidget::IsAddedToViewport" => {
             let this = UUserWidget { full_screen_widget_object: f.thing(["this.FullScreenWidget.Object"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]) }

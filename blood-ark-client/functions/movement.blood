@@ -12,7 +12,7 @@ pub fn ACharacter.on_walking_off_ledge(this: ACharacter, program: ArkProgram, th
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 54))},${heard.name(0x80000080u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000080u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nOnWalkingOffLedge;)")
     heard.call(">folded-low32(nOnWalkingOffLedge;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -71,7 +71,7 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 54))},${heard.name(0x80000081u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000081u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nReplicateMovementToSimulatedClients;)")
     heard.call(">folded-low32(nReplicateMovementToSimulatedClients;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
@@ -124,6 +124,49 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
 /// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics
 pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool {
     (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
+}
+
+/// @derived ShooterGame.exe FFindFloorResult::SetFromSweep
+pub fn FFindFloorResult.set_from_sweep(mut this: FFindFloorResult, arg0: FHitResult, arg1: f32, arg2: bool, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    this.b_blocking_hit = (arg0.b_blocking_hit && !arg0.b_start_penetrating)
+    this.b_walkable_floor = arg2
+    this.b_line_trace = false
+    this.floor_dist = arg1
+    this.line_dist = 0.0f32
+    this.hit_result_b_blocking_hit = arg0.b_blocking_hit
+    this.hit_result_b_start_penetrating = arg0.b_start_penetrating
+    this.hit_result_b_volatile_collision = arg0.b_volatile_collision
+    this.hit_result_time = arg0.time
+    this.hit_result_location_x = arg0.location_x
+    this.hit_result_location_y = arg0.location_y
+    this.hit_result_location_z = arg0.location_z
+    this.hit_result_normal_x = arg0.normal_x
+    this.hit_result_normal_y = arg0.normal_y
+    this.hit_result_normal_z = arg0.normal_z
+    this.hit_result_impact_point_x = arg0.impact_point_x
+    this.hit_result_impact_point_y = arg0.impact_point_y
+    this.hit_result_impact_point_z = arg0.impact_point_z
+    this.hit_result_impact_normal_x = arg0.impact_normal_x
+    this.hit_result_impact_normal_y = arg0.impact_normal_y
+    this.hit_result_impact_normal_z = arg0.impact_normal_z
+    this.hit_result_trace_start_x = arg0.trace_start_x
+    this.hit_result_trace_start_y = arg0.trace_start_y
+    this.hit_result_trace_start_z = arg0.trace_start_z
+    this.hit_result_trace_end_x = arg0.trace_end_x
+    this.hit_result_trace_end_y = arg0.trace_end_y
+    this.hit_result_trace_end_z = arg0.trace_end_z
+    this.hit_result_penetration_depth = arg0.penetration_depth
+    this.hit_result_item = arg0.item
+    this.hit_result_phys_material_object_index = arg0.phys_material_object_index
+    this.hit_result_phys_material_object_serial_number = arg0.phys_material_object_serial_number
+    this.hit_result_actor_object_index = arg0.actor_object_index
+    this.hit_result_actor_object_serial_number = arg0.actor_object_serial_number
+    this.hit_result_component_object_index = arg0.component_object_index
+    this.hit_result_component_object_serial_number = arg0.component_object_serial_number
+    this.hit_result_body_instance = arg0.body_instance
+    this.hit_result_bone_name = arg0.bone_name
+    this.hit_result_face_index = arg0.face_index
 }
 
 /// @derived ShooterGame.exe FMath::FixedTurn
@@ -203,6 +246,108 @@ pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetwo
         }
     }
     (if v1 { (if v2 { (if v1 { (if (way1 == 1u8) { round1.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if this_last_acked_move_object.b_old_time_stamp_before_reset { (if v1 { (if (way2 == 1u8) { round2.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if v3 { (if v1 { (if (way3 == 1u8) { round3.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (-1i32) }) }) }) } else { (-1i32) })
+}
+
+/// @derived ShooterGame.exe FSavedMove_Character::Clear
+pub fn FSavedMove_Character.clear(mut this: FSavedMove_Character, mut heard: Heard) {
+    heard.call(">MSVCR120%21memset(${"@stack65688;"},${"${0i32}"},${"${136u64}"})")
+    heard.call(">one of several functions with the same code()")
+    this.b_pressed_jump = false
+    this.b_wants_to_crouch = false
+    this.b_wants_to_prone = false
+    this.b_force_max_accel = false
+    this.b_force_no_combine = false
+    this.b_old_time_stamp_before_reset = false
+    this.time_stamp = 0.0f32
+    this.delta_time = 0.0f32
+    this.custom_time_dilation = 1.0f32
+    this.jump_key_hold_time = 0.0f32
+    this.movement_mode = 0u8
+    this.start_location_x = 0.0f32
+    this.start_location_y = 0.0f32
+    this.start_location_z = 0.0f32
+    this.start_relative_location_x = 0.0f32
+    this.start_relative_location_y = 0.0f32
+    this.start_relative_location_z = 0.0f32
+    this.start_velocity_x = 0.0f32
+    this.start_velocity_y = 0.0f32
+    this.start_velocity_z = 0.0f32
+    this.start_floor_b_blocking_hit = false
+    this.start_floor_b_should_slide = false
+    this.start_floor_b_walkable_floor = false
+    this.start_floor_b_line_trace = false
+    this.start_floor_floor_dist = 0.0f32
+    this.start_floor_line_dist = 0.0f32
+    this.start_floor_hit_result_b_blocking_hit = false
+    this.start_floor_hit_result_b_start_penetrating = false
+    this.start_floor_hit_result_b_volatile_collision = false
+    this.start_floor_hit_result_time = 1.0f32
+    this.start_floor_hit_result_location_x = 0.0f32
+    this.start_floor_hit_result_location_y = 0.0f32
+    this.start_floor_hit_result_location_z = 0.0f32
+    this.start_floor_hit_result_normal_x = 0.0f32
+    this.start_floor_hit_result_normal_y = 0.0f32
+    this.start_floor_hit_result_normal_z = 0.0f32
+    this.start_floor_hit_result_impact_point_x = 0.0f32
+    this.start_floor_hit_result_impact_point_y = 0.0f32
+    this.start_floor_hit_result_impact_point_z = 0.0f32
+    this.start_floor_hit_result_impact_normal_x = 0.0f32
+    this.start_floor_hit_result_impact_normal_y = 0.0f32
+    this.start_floor_hit_result_impact_normal_z = 0.0f32
+    this.start_floor_hit_result_trace_start_x = 0.0f32
+    this.start_floor_hit_result_trace_start_y = 0.0f32
+    this.start_floor_hit_result_trace_start_z = 0.0f32
+    this.start_floor_hit_result_trace_end_x = 0.0f32
+    this.start_floor_hit_result_trace_end_y = 0.0f32
+    this.start_floor_hit_result_trace_end_z = 0.0f32
+    this.start_floor_hit_result_penetration_depth = 0.0f32
+    this.start_floor_hit_result_item = 0i32
+    this.start_floor_hit_result_phys_material_object_index = 0i32
+    this.start_floor_hit_result_phys_material_object_serial_number = 0i32
+    this.start_floor_hit_result_actor_object_index = 0i32
+    this.start_floor_hit_result_actor_object_serial_number = 0i32
+    this.start_floor_hit_result_component_object_index = 0i32
+    this.start_floor_hit_result_component_object_serial_number = 0i32
+    this.start_floor_hit_result_body_instance = 0u64
+    this.start_floor_hit_result_bone_name = 0u64
+    this.start_floor_hit_result_face_index = 0i32
+    this.start_rotation_pitch = 0.0f32
+    this.start_rotation_yaw = 0.0f32
+    this.start_rotation_roll = 0.0f32
+    this.start_control_rotation_pitch = 0.0f32
+    this.start_control_rotation_yaw = 0.0f32
+    this.start_control_rotation_roll = 0.0f32
+    this.start_base_rotation_x = 0.0f32
+    this.start_base_rotation_y = 0.0f32
+    this.start_base_rotation_z = 0.0f32
+    this.start_base_rotation_w = 1.0f32
+    this.start_capsule_radius = 0.0f32
+    this.start_capsule_half_height = 0.0f32
+    this.start_base_object_index = (-1i32)
+    this.start_base_object_serial_number = 0i32
+    this.start_bone_name = 0u64
+    this.saved_location_x = 0.0f32
+    this.saved_location_y = 0.0f32
+    this.saved_location_z = 0.0f32
+    this.saved_rotation_pitch = 0.0f32
+    this.saved_rotation_yaw = 0.0f32
+    this.saved_rotation_roll = 0.0f32
+    this.saved_relative_location_x = 0.0f32
+    this.saved_relative_location_y = 0.0f32
+    this.saved_relative_location_z = 0.0f32
+    this.saved_control_rotation_pitch = 0.0f32
+    this.saved_control_rotation_yaw = 0.0f32
+    this.saved_control_rotation_roll = 0.0f32
+    this.end_base_object_index = (-1i32)
+    this.end_base_object_serial_number = 0i32
+    this.end_bone_name = 0u64
+    this.acceleration_x = 0.0f32
+    this.acceleration_y = 0.0f32
+    this.acceleration_z = 0.0f32
+    this.root_motion_montage_object_index = (-1i32)
+    this.root_motion_montage_object_serial_number = 0i32
+    this.root_motion_track_position = 0.0f32
+    this.root_motion_movement_b_has_root_motion = false
 }
 
 /// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
@@ -673,6 +818,22 @@ pub fn UCharacterMovementComponent.get_max_acceleration(this: UCharacterMovement
     (if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxSpeed
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.get_max_speed(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.movement_mode == 1u8
+    let v2 = this.character_owner == 0u64
+    let v3 = v2 || !this_character_owner.b_is_prone
+    heard.call(">one of several functions with the same code()")
+    if v1 {
+        heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
+        if v3 {
+            heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+        }
+    }
+    (if v1 { (if v3 { (if (v2 || !this_character_owner.b_is_crouched) { this.max_walk_speed } else { this.max_walk_speed_crouched }) } else { this.max_walk_speed_prone }) } else { (if (this.movement_mode == 2u8) { this.max_walk_speed } else { (if (this.movement_mode == 3u8) { this.max_swim_speed } else { (if (this.movement_mode == 4u8) { this.max_fly_speed } else { (if (this.movement_mode == 5u8) { this.max_custom_movement_speed } else { 1.0f32 }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.get_modified_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
@@ -924,6 +1085,16 @@ pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComp
     }
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
+pub fn UCharacterMovementComponent.pack_network_movement_mode(this: UCharacterMovementComponent, mut heard: Heard) -> u8 {
+    let v1 = this.movement_mode == 5u8
+    heard.call(">one of several functions with the same code()")
+    if this.movement_mode != 5u8 {
+        heard.call(">one of several functions with the same code()")
+    }
+    (if v1 { this.custom_movement_mode.to_u32().wrapping_add(6u32).to_u8() } else { this.movement_mode })
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::PhysCustom
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent, arg0: f32, arg1: i32, program: ArkProgram, this_character_owner: ACharacter, this_character_owner_outer: ULevel, this_character_owner_outer_owning_world: UWorld, this_character_owner_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
@@ -932,7 +1103,7 @@ pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 54))},${heard.name(0x80000082u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 55))},${heard.name(0x80000082u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
         heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")

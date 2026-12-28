@@ -36,6 +36,8 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
 it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
+A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
+addresses is still read as a choice. A function with no returning path is left out.
 
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
@@ -48,6 +50,11 @@ What a function reads beyond its own fields comes in as arguments:
   file and function statics by address in the PDB's data records. The type must cover the entire read without crossing
   another declaration. Two statics with the same spelling at different addresses have separate fields.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
+- What it writes into a thing some pointer leads to goes into that same `Vec` or `Map`, which is then handed in `mut`.
+
+A function that only starts one of the game's script events is read through `ProcessEvent`: the words the event is handed are laid
+out as ARK lays them out, and what the event hands back is a new unknown each time. A native event runs the function behind it.
+What a function can only tell at start-up (a static it sets the first time) is found by running the code that sets it.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
 (a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
@@ -133,14 +140,20 @@ Private PDB signatures can also identify a single matching method when the publi
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
-References to different types can share a slot because the trace records that storage identity.
-By-value types, pointer types and the return convention must still agree. A leaf that only copies
+For signatures with only addresses in their x64 input slots, the trace compares storage identities.
+A hidden result pointer can occupy the same slot as a constructor's receiver. Every alias must
+have a known signature. Calls with event parameters or frame results still require their exact types.
+When only some aliases have a trailing argument, the executed path must overwrite its register or
+return without reading it. An uncertain stack argument always stops the question.
+A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
-A shared body that only loads an immediate into the return register and returns has no live inputs.
+A shared body that only returns, clears the result or loads an immediate has no live inputs.
 Its trace names the folded group with empty parentheses. That says nothing about the formal argument
-counts of its aliases. A callback parameter retains its return and argument types from CodeView.
+counts of its aliases. A leaf copying only the second register into the result records a skipped
+first slot followed by the pointer identity or the 32 bits read. A callback parameter retains its
+return and argument types from CodeView.
 
 Only a default allocator on the outer array qualifies it for the short array header. An inline
 allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.

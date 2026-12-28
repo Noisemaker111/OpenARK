@@ -1973,6 +1973,91 @@ pub fn URadialSelectorHUD_PlayerAction.get_selected_action(this: URadialSelector
     (if (this.current_selection < 0i32) { 0i32 } else { (if (this.current_selection < this.int_action_bindings_count) { (this.int_action_bindings_.get_cloned(this.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) })
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBoneModifierSlider>::Construct
+pub fn UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this: UScriptStruct_TCppStructOps_FBoneModifierSlider, arg0: u64, mut arg0_at: FBoneModifierSlider, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(8u64)
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
+    }
+    if arg0 != 0u64 {
+        arg0_at.slider_widget_name = 0u64
+        arg0_at.bone_modifier_ranges_data = 0u64
+        arg0_at.bone_modifier_ranges_count = 0i32
+        arg0_at.bone_modifier_ranges_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCharacterPreset>::Construct
+pub fn UScriptStruct_TCppStructOps_FCharacterPreset.construct(this: UScriptStruct_TCppStructOps_FCharacterPreset, arg0: u64, mut arg0_at: FCharacterPreset, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(arg0.wrapping_add(16u64))})")
+    }
+    if arg0 != 0u64 {
+        arg0_at.bone_modifier_slider_values_data = 0u64
+        arg0_at.bone_modifier_slider_values_count = 0i32
+        arg0_at.bone_modifier_slider_values_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCustomWheelEntry>::Construct
+pub fn UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this: UScriptStruct_TCppStructOps_FCustomWheelEntry, arg0: u64, mut arg0_at: FCustomWheelEntry, mut heard: Heard) {
+    let was_b_persist_wheel_on_activation = arg0_at.b_persist_wheel_on_activation
+    let was_b_is_enabled = arg0_at.b_is_enabled
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">FCustomWheelEntry::FCustomWheelEntry(${heard.thing(arg0)})")
+    }
+    arg0_at.b_persist_wheel_on_activation = (v1 && was_b_persist_wheel_on_activation)
+    arg0_at.b_is_enabled = ((arg0 != 0u64) || was_b_is_enabled)
+    if arg0 != 0u64 {
+        arg0_at.target_object_index = (-1i32)
+        arg0_at.target_object_serial_number = 0i32
+        arg0_at.target_function_name_data = 0u64
+        arg0_at.target_function_name_count = 0i32
+        arg0_at.target_function_name_room = 0i32
+        arg0_at.label_data = 0u64
+        arg0_at.label_count = 0i32
+        arg0_at.label_room = 0i32
+        arg0_at.priority = 0i32
+        arg0_at.activation_time = 0.0f32
+        arg0_at.activation_sound = 0u64
+        arg0_at.custom_data_name = 0u64
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct
+pub fn UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this: UScriptStruct_TCppStructOps_FCustomWheelSettings, arg0: u64, mut arg0_at: FCustomWheelSettings, mut heard: Heard) {
+    let was_b_use_center_text_color_override = arg0_at.b_use_center_text_color_override
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">FCustomWheelSettings::FCustomWheelSettings(${heard.thing(arg0)})")
+    }
+    arg0_at.b_use_center_text_color_override = (v1 && was_b_use_center_text_color_override)
+    if arg0 != 0u64 {
+        arg0_at.center_text_data = 0u64
+        arg0_at.center_text_count = 0i32
+        arg0_at.center_text_room = 0i32
+        arg0_at.center_text_color_override_r = 1.0f32
+        arg0_at.center_text_color_override_g = 1.0f32
+        arg0_at.center_text_color_override_b = 1.0f32
+        arg0_at.center_text_color_override_a = 1.0f32
+        arg0_at.center_image_size_x = 0.0f32
+        arg0_at.center_image_size_y = 0.0f32
+        arg0_at.center_image = 0u64
+        arg0_at.min_num_divisions = 4i32
+        arg0_at.inner_distance = 90.0f32
+        arg0_at.outer_distance = 210.0f32
+    }
+}
+
 /// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>
 pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state: AGameState, mut heard: Heard) -> u64 {
     let v1 = this.game_state == 0u64
