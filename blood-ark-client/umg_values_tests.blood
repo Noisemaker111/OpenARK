@@ -1,0 +1,121 @@
+/// What a screen element does with the values its asset writes, and with those it leaves out.
+namespace blood_ark_client
+
+/// @derived UWidget (ShooterGame.pdb)
+priv fn uv_node(cls: str, values: [(str, UmgPropVal)]) -> UmgWidgetNode {
+    let props = UmgProps.empty()
+    for i in 0..values.len() {
+        let (name, value) = values[i]
+        props.entries.push(UmgPropEntry { name: name.clone(), slot: 0u32, value: value.clone() })
+    }
+    let fonts = Vec.new<str>()
+    umg_build_widget_node_from_props(0u64, 0u64, "N", "N", cls, .None, UmgSlotData.default_canvas(), props, mut fonts)
+}
+
+test "a size that is switched on counts whatever its value" {
+    let on: [(str, UmgPropVal)] = [
+        ("bOverride_WidthOverride", UmgPropVal.Bool { v: true }), ("WidthOverride", UmgPropVal.Float { v: 0.0f32 }),
+        ("bOverride_HeightOverride", UmgPropVal.Bool { v: true }), ("MinDesiredWidth", UmgPropVal.Float { v: 5.0f32 }),
+    ]
+    let n = uv_node("SizeBox", on)
+    assert (n.width_override ?? -1.0f32) == 0.0f32
+    assert (n.height_override ?? -1.0f32) == 0.0f32
+    assert n.min_desired_w.is_none()
+}
+
+test "a text takes its shadow from itself, never from its style" {
+    let style = UmgProps { entries: [
+        UmgPropEntry { name: "ShadowOffset", slot: 0u32, value: UmgPropVal.Vec { x: 3.0f32, y: 3.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "ShadowColorAndOpacity", slot: 0u32, value: UmgPropVal.Color { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 } },
+    ] }
+    let black = UmgPropVal.Color { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 }
+    let styled: [(str, UmgPropVal)] = [("WidgetStyle", UmgPropVal.Struct { props: style.clone() })]
+    let plain = uv_node("TextBlock", styled)
+    assert plain.shadow_off_x == 1.0f32 && plain.shadow_off_y == 1.0f32
+    assert !plain.has_shadow
+    let rich = uv_node("PrimalRichTextBlock", styled)
+    assert rich.shadow_off_x == 3.0f32 && rich.has_shadow
+    // An offset written as 0, 0 stays, and a colour cannot make a shadow of it.
+    let flat: [(str, UmgPropVal)] = [("ShadowOffset", UmgPropVal.Vec { x: 0.0f32, y: 0.0f32, z: 0.0f32 }), ("ShadowColorAndOpacity", black.clone())]
+    let none = uv_node("TextBlock", flat)
+    assert none.shadow_off_x == 0.0f32 && none.shadow_off_y == 0.0f32 && !none.has_shadow
+    let coloured: [(str, UmgPropVal)] = [("ShadowColorAndOpacity", black.clone())]
+    assert uv_node("TextBlock", coloured).has_shadow
+}
+
+test "every widget clips its children unless the asset says not to" {
+    let nothing: [(str, UmgPropVal)] = []
+    let off: [(str, UmgPropVal)] = [("ClipChildren", UmgPropVal.Bool { v: false })]
+    assert uv_node("CanvasPanel", nothing).clip_children
+    assert !uv_node("CanvasPanel", off).clip_children
+    assert uv_node("TextBlock", nothing).text_unclipped
+    assert !uv_node("Image", nothing).text_unclipped
+
+    let screen = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 100.0f32)
+    let place = UmgRect.new(80.0f32, 10.0f32, 40.0f32, 40.0f32)
+    let child = uv_node("Image", nothing)
+    // A panel cuts a child to its own place, and with the value off lets it out of the panel.
+    assert umg_child_clip(uv_node("CanvasPanel", nothing), child, screen, place, 1.0f32).w == 20.0f32
+    assert umg_child_clip(uv_node("CanvasPanel", off), child, screen, place, 1.0f32).w == 40.0f32
+    assert umg_child_clip(uv_node("Overlay", off), child, screen, place, 1.0f32).w == 20.0f32
+    // One that holds a single child cuts to its inside; a border and a size box in any case to themselves.
+    let inside = UmgRect.new(90.0f32, 20.0f32, 20.0f32, 20.0f32)
+    assert umg_inside_clip(uv_node("Border", nothing), false, screen, place, inside).w == 10.0f32
+    assert umg_inside_clip(uv_node("Border", off), false, screen, place, inside).w == 20.0f32
+    assert umg_inside_clip(uv_node("SizeBox", off), false, screen, place, inside).w == 10.0f32
+    assert umg_inside_clip(uv_node("ScaleBox", off), false, screen, place, inside).w == 100.0f32
+}
+
+test "a place an asset says nothing about is where its panel's constructor puts it" {
+    let overlay = UmgSlotData.default_panel(UMG_SLOT_OVERLAY)
+    assert overlay.h_align == .Left && overlay.v_align == .Top
+    let scale = UmgSlotData.default_panel(UMG_SLOT_SCALEBOX)
+    assert scale.h_align == .Center && scale.v_align == .Center
+    let border = UmgSlotData.default_panel(UMG_SLOT_BORDER)
+    assert border.h_align == .Fill && border.padding.left == 4.0f32 && border.padding.top == 2.0f32
+    // Of a padding only the top is written: the other three stay the constructor's.
+    let top = UmgProps { entries: [UmgPropEntry { name: "Top", slot: 0u32, value: UmgPropVal.Float { v: -1.0f32 } }] }
+    let some = UmgProps { entries: [UmgPropEntry { name: "Padding", slot: 0u32, value: UmgPropVal.Struct { props: top } }] }
+    let (button, _) = umg_decode_slot_props("ButtonSlot", some)
+    assert button.padding.left == 4.0f32 && button.padding.top == -1.0f32 && button.padding.bottom == 2.0f32
+    assert button.h_align == .Center
+}
+
+test "a border keeps nothing free of its own, a button what it is told for up and for down" {
+    let ten = UmgProps { entries: [UmgPropEntry { name: "Left", slot: 0u32, value: UmgPropVal.Float { v: 10.0f32 } }] }
+    let padded: [(str, UmgPropVal)] = [("Padding", UmgPropVal.Struct { props: ten.clone() })]
+    let border = uv_node("Border", padded)
+    assert border.content_padding.left == 10.0f32 && umg_inner_padding(border).left == 0.0f32
+    let style = UmgProps { entries: [UmgPropEntry { name: "NormalPadding", slot: 0u32, value: UmgPropVal.Struct { props: ten } }] }
+    let styled: [(str, UmgPropVal)] = [("WidgetStyle", UmgPropVal.Struct { props: style })]
+    let button = uv_node("Button", styled)
+    assert umg_inner_padding(button).left == 10.0f32 && umg_inner_padding(button).top == 2.0f32
+    button.is_pressed = true
+    assert umg_inner_padding(button).left == 2.0f32 && umg_inner_padding(button).top == 3.0f32
+}
+
+test "a brush keeps what its asset leaves out" {
+    let nothing: [(str, UmgPropVal)] = []
+    let plain = uv_node("Image", nothing).brush
+    assert plain.present && plain.draw_as == .Image && plain.resource_path.is_empty() && plain.tint.a == 1.0f32
+    let button = uv_node("Button", nothing)
+    assert button.brush.draw_as == .Box && button.brush.margin.left == 0.25f32 && button.brush.tint.a == 0.5f32
+    assert button.brush_hovered.tint.a == 0.7f32 && button.brush_pressed.tint.a == 0.85f32
+    let none = UmgProps { entries: [UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::NoDrawType" } }] }
+    let hidden: [(str, UmgPropVal)] = [("Brush", UmgPropVal.Struct { props: none })]
+    assert uv_node("Image", hidden).brush.draw_as == .None
+    assert uv_node("ProgressBar", nothing).percent == 0.0f32
+}
+
+test "a turned picture turns around its pivot and is cut to what is around it" {
+    let quads = Vec.new<UmgDrawQuad>()
+    let screen = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 200.0f32)
+    umg_push_quad_clipped(mut quads, 0i32, 0u32, 0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 50.0f32, 60.0f32, 90.0f32, 80.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.white(), screen)
+    umg_turn_quads(mut quads, 0u64, 90.0f32, 70.0f32, 70.0f32, screen)
+    // The top left goes to the top right: a quarter turn clockwise.
+    assert std.f32.abs(quads[0].turned_x[0] - 80.0f32) < 0.01f32 && std.f32.abs(quads[0].turned_y[0] - 50.0f32) < 0.01f32
+    assert std.f32.abs(quads[0].turned_x[2] - 60.0f32) < 0.01f32 && std.f32.abs(quads[0].turned_y[2] - 90.0f32) < 0.01f32
+    assert quads[0].clip_x0 >= 0.0f32 && quads[0].clip_x1 <= 200.0f32
+    let bounds = umg_turned_bounds(UmgRect.new(50.0f32, 60.0f32, 40.0f32, 20.0f32), 90.0f32, 70.0f32, 70.0f32)
+    assert std.f32.abs(bounds.x - 60.0f32) < 0.01f32 && std.f32.abs(bounds.h - 40.0f32) < 0.01f32
+}

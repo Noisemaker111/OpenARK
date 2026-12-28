@@ -12,8 +12,6 @@
 //       (test modules/comments stripped, path/char/punctuation contains excluded; ceilings only shrink).
 //   (f) No hand-built FString over Rust memory: an `FString { data: <non-null>, .. }` literal outside
 //       ark-render's `ue/` fails (the game frees by-value FStrings with FMemory::Free; see ue/fstring.rs).
-//   (f) README.md "What OpenARK does" map: every Code path exists and every `openark`/`vps`/`ark`/
-//       `OpenARK.exe`/`bun run` command in How is a real command (CAPABILITY_COMMAND_SOURCES).
 //   (g) Doc freshness: every backticked repo path, relative markdown link, and documented `openark`/
 //       `bun` command in README.md and AGENTS.md exists (plus relative markdown links in docs/*.md).
 import { spawnSync } from "node:child_process";
@@ -379,7 +377,7 @@ export function findHandBuiltFStrings(text: string): { line: number; data: strin
 /**
  * Pure-ish fail-closed lint: injectable exists/readFile/walk for tests.
  * Enforces clean root markdown (README.md, AGENTS.md; research lives in docs/),
- * banned stale phrase detection, rails/FString/offset patterns and the README capability map.
+ * banned stale phrase detection, and rails/FString/offset patterns.
  */
 export function checkHygiene(root: string, opts: {
   exists?: (p: string) => boolean;
@@ -502,16 +500,10 @@ export function checkHygiene(root: string, opts: {
     }
   }
   add("fstring:scan", true, `${fstringFiles} .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs`);
-  // 6. README "What OpenARK does" map + doc freshness + have-map share one command-set scan.
+  // 6. Doc freshness and have-map share one command-set scan.
   const commandSets = loadCommandSets(root, { exists, readFile, walk });
-  const mapProblems = checkCapabilityMap(root, { exists, readFile, walk, sets: commandSets });
-  add(
-    "capability-map",
-    mapProblems.length === 0,
-    mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
-  );
 
-  // 6b. Doc freshness: backticked repo paths, relative markdown links, and openark/bun commands in
+  // Doc freshness: backticked repo paths, relative markdown links, and openark/bun commands in
   // README.md + AGENTS.md (plus relative markdown links in docs/**/*.md) must exist.
   const docFiles = allMd.filter((f) => f.startsWith("docs/"));
   const freshnessProblems = checkDocFreshness(root, { exists, readFile, walk, sets: commandSets, docsFiles: docFiles });
@@ -568,13 +560,10 @@ export function checkHygiene(root: string, opts: {
   return { ok: violations.length === 0, checks, violations };
 }
 
-// ---------- README capability map ----------
+// ---------- the real commands a doc may name ----------
 
-export const CAPABILITY_MAP_HEADING = "## What OpenARK does";
-export const CAPABILITY_SIDES = ["Client", "Server", "Both"] as const;
-
-/** Where each CLI named in the map keeps its real command list (read as text, so fixtures work). */
-export const CAPABILITY_COMMAND_SOURCES = {
+/** Where each CLI keeps its real command list (read as text, so fixtures work). */
+export const COMMAND_SOURCES = {
   openark: "tools/openark.ts", // REGISTRY `{ name: "x"` + INTERNAL `x: { blurb:`
   vps: "ark-render/tools/vps.ts", // dispatch `case "x":`
   ark: "ark-render/crates/panel/src/api", // command table rows: `const NAME: &'static str = "x"` and `sh("x"` / `terminal("x"`
@@ -582,40 +571,9 @@ export const CAPABILITY_COMMAND_SOURCES = {
   exeFlags: "installer/src/cli.rs", // `"--x"` global flags
   scripts: "package.json", // `bun run <script>`
 } as const;
-type CommandKind = keyof typeof CAPABILITY_COMMAND_SOURCES;
+type CommandKind = keyof typeof COMMAND_SOURCES;
 
-export interface CapabilityRow {
-  line: number;
-  side: string;
-  task: string;
-  how: string;
-  code: string;
-}
-
-/** Rows of the `| Side | Task | How | Code |` table under CAPABILITY_MAP_HEADING (header + separator skipped). */
-export function parseCapabilityMap(readme: string): { rows: CapabilityRow[]; error?: string } {
-  const lines = readme.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === CAPABILITY_MAP_HEADING);
-  if (start < 0) return { rows: [], error: `README.md has no "${CAPABILITY_MAP_HEADING}" section` };
-  const rows: CapabilityRow[] = [];
-  let tableLine = 0;
-  for (let i = start + 1; i < lines.length && !lines[i]!.startsWith("## "); i++) {
-    const l = lines[i]!.trim();
-    if (!l.startsWith("|")) continue;
-    tableLine++;
-    if (tableLine <= 2) continue; // header + |---|
-    const cells = l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
-    if (cells.length !== 4) return { rows, error: `README.md:${i + 1} map row needs 4 cells (Side | Task | How | Code), got ${cells.length}` };
-    const [side, task, how, code] = cells as [string, string, string, string];
-    rows.push({ line: i + 1, side, task, how, code });
-  }
-  if (!rows.length) return { rows, error: `README.md "${CAPABILITY_MAP_HEADING}" has no table rows` };
-  return { rows };
-}
-
-export const backticked = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
-
-/** Real command names per CLI, parsed from the source files named in CAPABILITY_COMMAND_SOURCES. */
+/** Real command names per CLI, parsed from the source files named in COMMAND_SOURCES. */
 export function loadCommandSets(root: string, opts: {
   exists?: (p: string) => boolean;
   readFile?: (p: string) => string;
@@ -630,7 +588,7 @@ export function loadCommandSets(root: string, opts: {
     try { return readFile(p); } catch { return null; }
   };
   const grab = (text: string | null, re: RegExp): Set<string> | null => (text === null ? null : new Set([...text.matchAll(re)].map((m) => m[1]!)));
-  const S = CAPABILITY_COMMAND_SOURCES;
+  const S = COMMAND_SOURCES;
   const openarkText = read(S.openark);
   const openark = grab(openarkText, /\{ name: "([a-z0-9-]+)"/g);
   for (const n of grab(openarkText, /^\s+"?([a-z0-9-]+)"?: \{ blurb:/gm) ?? []) openark?.add(n);
@@ -667,12 +625,12 @@ export function loadCommandSets(root: string, opts: {
 }
 
 /** Error for one backticked How token, or null when it is real or not a command (e.g. `PUT /api/settings`). */
-export function checkCapabilityCommand(cmd: string, sets: Record<CommandKind, Set<string> | null>): string | null {
+export function checkCommand(cmd: string, sets: Record<CommandKind, Set<string> | null>): string | null {
   const w = cmd.split(/\s+/);
   const need = (kind: CommandKind, name: string | undefined, label: string): string | null => {
     const set = sets[kind];
-    if (set === null) return `\`${cmd}\`: ${CAPABILITY_COMMAND_SOURCES[kind]} is missing`;
-    if (!name || !set.has(name)) return `\`${cmd}\`: ${label} "${name ?? ""}" is not a command in ${CAPABILITY_COMMAND_SOURCES[kind]}`;
+    if (set === null) return `\`${cmd}\`: ${COMMAND_SOURCES[kind]} is missing`;
+    if (!name || !set.has(name)) return `\`${cmd}\`: ${label} "${name ?? ""}" is not a command in ${COMMAND_SOURCES[kind]}`;
     return null;
   };
   switch (w[0]) {
@@ -694,36 +652,6 @@ export function checkCapabilityCommand(cmd: string, sets: Record<CommandKind, Se
     default:
       return null;
   }
-}
-
-/** Problems in the README map: bad side, a Code cell without an existing repo path, or a How command that isn't real. */
-export function checkCapabilityMap(root: string, opts: {
-  exists?: (p: string) => boolean;
-  readFile?: (p: string) => string;
-  walk?: (dir: string) => string[];
-  sets?: Record<CommandKind, Set<string> | null>;
-} = {}): string[] {
-  const exists = opts.exists ?? existsSync;
-  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
-  let readme = "";
-  try { readme = readFile(path.join(root, "README.md")); } catch { return ["README.md unreadable"]; }
-  const { rows, error } = parseCapabilityMap(readme);
-  if (error) return [error];
-  const sets = opts.sets ?? loadCommandSets(root, opts);
-  const problems: string[] = [];
-  for (const r of rows) {
-    const at = `README.md:${r.line}`;
-    if (!(CAPABILITY_SIDES as readonly string[]).includes(r.side)) problems.push(`${at} side "${r.side}" must be ${CAPABILITY_SIDES.join("|")}`);
-    if (!r.task || !r.how) problems.push(`${at} needs a task and a how`);
-    const paths = backticked(r.code);
-    if (!paths.length) problems.push(`${at} Code cell names no \`path\``);
-    for (const p of paths) if (!exists(path.join(root, p))) problems.push(`${at} path \`${p}\` does not exist`);
-    for (const cmd of backticked(r.how)) {
-      const e = checkCapabilityCommand(cmd, sets);
-      if (e) problems.push(`${at} ${e}`);
-    }
-  }
-  return problems;
 }
 
 // ---------- doc freshness check (README.md, AGENTS.md, docs/*.md links) ----------
@@ -749,18 +677,18 @@ function checkDocCommand(
     const script = mBun[1]!.replace(/^\.\//, "");
     if (!exists(path.join(root, script))) return `script \`${script}\` does not exist`;
     if (script === "tools/openark.ts" && mBun[2] && !mBun[2].startsWith("-")) {
-      return checkCapabilityCommand(`openark ${mBun[2]}`, sets);
+      return checkCommand(`openark ${mBun[2]}`, sets);
     }
     return null;
   }
   const mRun = /^bun\s+run\s+([a-z0-9:_-]+)/.exec(cmd);
-  if (mRun) return checkCapabilityCommand(`bun run ${mRun[1]}`, sets);
+  if (mRun) return checkCommand(`bun run ${mRun[1]}`, sets);
   const mOpenark = /^openark\s+([a-z0-9-]+)(?:\s+([a-z0-9_-]+))?/.exec(cmd);
   if (mOpenark) {
     const verb = mOpenark[1]!;
     const sub = mOpenark[2];
     const normalized = verb === "vps" && sub && !sub.startsWith("-") ? `openark vps ${sub}` : `openark ${verb}`;
-    return checkCapabilityCommand(normalized, sets);
+    return checkCommand(normalized, sets);
   }
   return null;
 }
@@ -939,7 +867,7 @@ export function checkHaveMap(root: string, opts: {
     const at = `${HAVE_MAP_FILE} domain:${d.id ?? "?"}`;
     if (!d.title || !d.summary || !d.keywords?.length) problems.push(`${at} needs title, summary, and keywords`);
     for (const cmd of d.startWith ?? []) {
-      const err = checkCapabilityCommand(cmd, sets);
+      const err = checkCommand(cmd, sets);
       if (err) problems.push(`${at} ${err}`);
     }
     for (const c of d.crates ?? []) {
@@ -1114,15 +1042,6 @@ export function hygieneActions(report: HygieneReport): HygieneAction[] {
       });
       continue;
     }
-    if (check.id === "capability-map") {
-      for (const problem of check.detail.split("; ")) {
-        actions.push({
-          fix: `[capability-map] ${problem}`,
-          how: `Edit README.md "${CAPABILITY_MAP_HEADING.slice(3)}" -> point the row at a real path/command (sources: ${Object.values(CAPABILITY_COMMAND_SOURCES).join(", ")})`,
-        });
-      }
-      continue;
-    }
     if (check.id === "doc-freshness") {
       for (const problem of check.detail.split("; ")) {
         const doc = problem.split(":")[0] ?? "README.md";
@@ -1217,13 +1136,6 @@ export async function cmdMapsCheck(args: string[]): Promise<number> {
 
   const checks: HygieneCheck[] = [];
   const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
-
-  const mapProblems = checkCapabilityMap(root);
-  add(
-    "capability-map",
-    mapProblems.length === 0,
-    mapProblems.length === 0 ? `README.md "${CAPABILITY_MAP_HEADING.slice(3)}" paths and commands are real` : mapProblems.join("; "),
-  );
 
   if (existsSync(path.join(root, HAVE_MAP_FILE))) {
     const haveProblems = checkHaveMap(root);

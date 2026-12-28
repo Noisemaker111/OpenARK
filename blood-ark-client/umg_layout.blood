@@ -187,7 +187,7 @@ priv fn umg_compute_desired_size(
             return (0.0f32, 0.0f32)
         }
         let (cw, ch) = umg_compute_desired_size(doc, cid, bank, ui_scale, depth + 1u32)
-        let pad = n.content_padding
+        let pad = umg_inner_padding(n)
         let spad = cn.slot.padding
         return (cw + (pad.left + pad.right + spad.left + spad.right) * ui_scale, ch + (pad.top + pad.bottom + spad.top + spad.bottom) * ui_scale)
     }
@@ -278,7 +278,7 @@ priv fn umg_emit_item_slot_label(
                 justify, center_vertically: false, auto_wrap: false,
                 line_height_pct: 1.0f32, has_shadow: true,
                 shadow_off_x: ui_scale, shadow_off_y: ui_scale,
-                shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32),
+                shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32 * color.a),
             },
             clip,
         )
@@ -373,6 +373,112 @@ priv fn umg_emit_primal_item_slot_overlay(
     }
 }
 
+/// Farther than any screen reaches, in pixels.
+/// @derived FSlateRHIRenderingPolicy::GetTexturePixelShader (ShooterGame.pdb)
+priv const UMG_UNCLIPPED: f32 = 1000000.0f32
+
+/// @derived FSlateRenderTransform (ShooterGame.pdb)
+priv fn umg_render_scale(n: UmgWidgetNode) -> (f32, f32) {
+    (
+        if std.f32.abs(n.render_sx) > 0.001f32 { n.render_sx } else { 1.0f32 },
+        if std.f32.abs(n.render_sy) > 0.001f32 { n.render_sy } else { 1.0f32 },
+    )
+}
+
+/// Where a widget given `rect_in` is drawn: its render transform around its pivot, half way by default.
+/// @derived FGeometry::MakeChild, FSlateRenderTransform (ShooterGame.pdb)
+priv fn umg_render_rect(n: UmgWidgetNode, rect_in: UmgRect, ui_scale: f32) -> UmgRect {
+    let (sx, sy) = umg_render_scale(n)
+    UmgRect.new(
+        rect_in.x + rect_in.w * n.render_pivot_x * (1.0f32 - sx) + n.render_tx * ui_scale,
+        rect_in.y + rect_in.h * n.render_pivot_y * (1.0f32 - sy) + n.render_ty * ui_scale,
+        rect_in.w * sx,
+        rect_in.h * sy,
+    )
+}
+
+/// What a widget clips its children to before it looks at any one of them. A size box always clips to
+/// its inside; a border or button always to itself, and to its inside unless `ClipChildren` is off; a
+/// panel of many children does nothing here; any other widget holds one child and clips to its inside
+/// unless `ClipChildren` is off.
+/// @derived SBox::OnPaint, SBorder::OnPaint, SCompoundWidget::OnPaint (ShooterGame.pdb)
+pub fn umg_inside_clip(n: UmgWidgetNode, is_btn: bool, clip: UmgRect, rect: UmgRect, inside: UmgRect) -> UmgRect {
+    let cls = n.class_name
+    if umg_is_many_panel(cls) { return clip }
+    if cls == "SizeBox" { return clip.intersect(inside) }
+    let own = if is_btn || cls == "Border" { clip.intersect(rect) } else { clip }
+    if n.clip_children { own.intersect(inside) } else { own }
+}
+
+/// @derived SPanel (ShooterGame.pdb)
+priv fn umg_is_many_panel(cls: str) -> bool {
+    cls == "CanvasPanel" || cls == "VerticalBox" || cls == "HorizontalBox" || cls == "GridPanel" || cls == "UniformGridPanel"
+        || cls == "WidgetSwitcher" || cls == "Overlay" || cls == "DataListPanel"
+}
+
+/// The clip one child is painted with. A panel of many children gives each its own place cut by the
+/// panel's clip, and with `ClipChildren` off the place alone, so the child may leave the panel; an
+/// overlay never reads the value. A scroll box holds its children in a panel of its own.
+/// @derived SPanel::PaintArrangedChildren, SConstraintCanvas::OnPaint, SGridPanel::OnPaint, SOverlay::OnPaint (ShooterGame.pdb)
+pub fn umg_child_clip(n: UmgWidgetNode, child: UmgWidgetNode, clip: UmgRect, child_rect: UmgRect, ui_scale: f32) -> UmgRect {
+    let cls = n.class_name
+    if !umg_is_many_panel(cls) && cls != "ScrollBox" { return clip }
+    let straight = umg_render_rect(child, child_rect, ui_scale)
+    let place = if child.render_angle == 0.0f32 { straight } else {
+        umg_turned_bounds(straight, child.render_angle, child_rect.x + child_rect.w * child.render_pivot_x + child.render_tx * ui_scale, child_rect.y + child_rect.h * child.render_pivot_y + child.render_ty * ui_scale)
+    }
+    if n.clip_children || cls == "Overlay" || cls == "ScrollBox" { clip.intersect(place) } else { place }
+}
+
+/// What an element keeps free around its content, beside what the content's own place keeps. A button has one padding for when
+/// it is up and one for when it is held down; a border has none, for it only shows its editor the padding of the content's place.
+/// @derived SButton::GetCombinedPadding, UBorderSlot::BuildSlot (ShooterGame.pdb)
+pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
+    if n.class_name == "Border" || n.class_name == "InventoryPanelContainerWidget" { return UmgMargin.zero() }
+    if n.is_interactive && n.is_pressed && !umg_is_edit(n.class_name) { return n.pressed_padding }
+    n.content_padding
+}
+
+/// @derived UEditableTextBox, UMultiLineEditableTextBox (ShooterGame.pdb)
+priv fn umg_is_edit(cls: str) -> bool { cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" }
+
+/// Draws one element and all it holds. An element whose asset turns it is laid out straight and then turned as one picture
+/// around its pivot, with everything inside it.
+/// @derived UWidget::UpdateRenderTransform, FGeometry::MakeChild (ShooterGame.pdb)
+pub fn umg_layout_and_emit_clipped(
+    doc: UmgDocument,
+    node_id: u64,
+    rect_in: UmgRect,
+    clip_in: UmgRect,
+    inherited_tint: UmgColor,
+    foreground_col: UmgColor,
+    base_z: i32,
+    ui_scale: f32,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    mut out_rects: Map<str, UmgRect>,
+    mut out_hits: Vec<UmgHitEntry>,
+    depth: u32,
+) needs { std.sys.Fs } {
+    if node_id >= doc.nodes.len() { return }
+    let angle = doc.nodes[node_id].render_angle
+    if angle == 0.0f32 {
+        umg_emit_straight(doc, node_id, rect_in, clip_in, inherited_tint, foreground_col, base_z, ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth)
+        return
+    }
+    let n = doc.nodes[node_id]
+    let from = quads.len()
+    let everywhere = UmgRect.new(-UMG_UNCLIPPED, -UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED)
+    umg_emit_straight(doc, node_id, rect_in, everywhere, inherited_tint, foreground_col, base_z, ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth)
+    umg_turn_quads(
+        mut quads, from, angle,
+        rect_in.x + rect_in.w * n.render_pivot_x + n.render_tx * ui_scale,
+        rect_in.y + rect_in.h * n.render_pivot_y + n.render_ty * ui_scale,
+        clip_in,
+    )
+}
+
 /// Core recursive UE 4.5 Slate layout, scissor clipping, and paint pass porting verbatim:
 /// `SConstraintCanvas::OnArrangeChildren @ 0x14287bda0`, `SBoxPanel::OnArrangeChildren @ 0x1423c7a10`
 /// (`ArrangeChildrenAlong<0/1> @ 0x1423d5f00 / 0x1423d6520`), `SOverlay::OnArrangeChildren @ 0x1423c8610`,
@@ -382,7 +488,7 @@ priv fn umg_emit_primal_item_slot_overlay(
 /// `SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0`, and `SScrollPanel::OnArrangeChildren @ 0x1424d4d10`
 /// (`CalculateWrappingAlignment @ 0x1424d55a0`, `CalculateItemPosition @ 0x1424d4b70`).
 /// @derived SConstraintCanvas::OnArrangeChildren @ 0x14287bda0, SBoxPanel::OnArrangeChildren @ 0x1423c7a10, SOverlay::OnArrangeChildren @ 0x1423c8610, SBox::OnArrangeChildren @ 0x1424cc850, SScaleBox::OnArrangeChildren @ 0x142884fa0, SBorder::OnPaint @ 0x1424cb9e0, SProgressBar::OnPaint @ 0x1424f57c0, SGridPanel::OnArrangeChildren @ 0x1424cf9c0, SUniformGridPanel::OnArrangeChildren @ 0x1424ef4a0, SScrollPanel::OnArrangeChildren @ 0x1424d4d10 (ShooterGame.pdb)
-pub fn umg_layout_and_emit_clipped(
+priv fn umg_emit_straight(
     doc: UmgDocument,
     node_id: u64,
     rect_in: UmgRect,
@@ -409,16 +515,8 @@ pub fn umg_layout_and_emit_clipped(
     if eff_opacity <= 0.002f32 {
         return
     }
-    // Exact UE 4.5 FSlateRenderTransform around RenderTransformPivot (default 0.5, 0.5)
-    // and FGeometry::MakeChild accumulated Scale propagation to descendants!
-    let eff_sx = if std.f32.abs(n.render_sx) > 0.001f32 { n.render_sx } else { 1.0f32 }
-    let eff_sy = if std.f32.abs(n.render_sy) > 0.001f32 { n.render_sy } else { 1.0f32 }
-    let rect = UmgRect.new(
-        rect_in.x + rect_in.w * n.render_pivot_x * (1.0f32 - eff_sx) + n.render_tx * ui_scale,
-        rect_in.y + rect_in.h * n.render_pivot_y * (1.0f32 - eff_sy) + n.render_ty * ui_scale,
-        rect_in.w * eff_sx,
-        rect_in.h * eff_sy,
-    )
+    let rect = umg_render_rect(n, rect_in, ui_scale)
+    let (eff_sx, eff_sy) = umg_render_scale(n)
     let child_ui_scale = ui_scale * std.f32.min(std.f32.abs(eff_sx), std.f32.abs(eff_sy))
     let child_scale_x = ui_scale * std.f32.abs(eff_sx)
     let child_scale_y = ui_scale * std.f32.abs(eff_sy)
@@ -499,56 +597,15 @@ pub fn umg_layout_and_emit_clipped(
             let use_ct = n.has_color_and_opacity && cls != "EditableTextBox" && cls != "MultiLineEditableTextBox" && cls != "DataListEntryButton_PrimalItem"
             let ct = if use_ct { n.color_and_opacity } else { UmgColor.white() }
             let final_tint = UmgColor.mul(UmgColor.mul(bt, ct), node_tint)
-            if slot != bank.white_tex_slot || active_brush.draw_as == .Border || use_ct || active_brush.has_tint || active_brush.use_foreground {
-                let bz = if cls == "InventoryPanelContainerWidget" && active_brush.draw_as == .Border { z + 8i32 } else { z }
-                umg_emit_brush_quads_clipped(mut quads, bz, rect, active_brush, slot, tw, th, ui_scale, final_tint, clip_in)
-            }
+            let bz = if cls == "InventoryPanelContainerWidget" && active_brush.draw_as == .Border { z + 8i32 } else { z }
+            umg_emit_brush_quads_clipped(mut quads, bz, rect, active_brush, slot, tw, th, ui_scale, final_tint, clip_in)
         }
         if cls == "DataListEntryButton_PrimalItem" {
             let item_clip = clip_in.intersect(rect)
             umg_emit_primal_item_slot_overlay(n, rect, z, ui_scale, node_tint, content_root, mut bank, mut quads, item_clip)
         }
     } else if cls == "ProgressBarWidget" {
-        // Exact ARK UProgressBarWidget::DrawWidget @ 0x140ceef80 -> FCanvas::DrawTile @ 0x143065c80 (ShooterGame.pdb):
-        //   1. Optional outline drop shadow: ProgressBarBackground at (+1.5, +1.5) tinted (0, 0, 0, 0.4)
-        //   2. ProgressBarBackground at (0, 0, w, h) tinted by BarBackgroundColor (raw linear FCanvas)
-        //   3. ProgressBarForeground bottom-up vertical fill at (0, (1-pct)*h, w, pct*h), UV (0, 1-pct, 1, 1) tinted by BarForegroundColor (raw linear FCanvas)
-        let rx0 = umg_snap_px(rect.x)
-        let ry0 = umg_snap_px(rect.y)
-        let rx1 = umg_snap_px(rect.x + rect.w)
-        let ry1 = umg_snap_px(rect.y + rect.h)
-        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((bg_slot, _, _)) {
-            if n.has_shadow {
-                let sh_off = 1.5f32 * child_ui_scale
-                let sh_col = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32 * node_tint.a)
-                umg_push_quad_clipped(
-                    mut quads, z, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                    umg_snap_px(rect.x + sh_off), umg_snap_px(rect.y + sh_off),
-                    umg_snap_px(rect.x + rect.w + sh_off), umg_snap_px(rect.y + rect.h + sh_off),
-                    0.0f32, 0.0f32, 1.0f32, 1.0f32, sh_col, clip_in,
-                )
-            }
-            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
-            umg_push_quad_clipped(
-                mut quads, z + 1i32, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                rx0, ry0, rx1, ry1,
-                0.0f32, 0.0f32, 1.0f32, 1.0f32,
-                umg_color_linear_to_srgb(UmgColor.mul(bt, node_tint)), clip_in,
-            )
-        }
-        let pct = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
-        if pct > 0.001f32 {
-            if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((fg_slot, _, _)) {
-                let ft = if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
-                let fy0 = rect.y + (1.0f32 - pct) * rect.h
-                umg_push_quad_clipped(
-                    mut quads, z + 2i32, fg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                    rx0, umg_snap_px(fy0), rx1, ry1,
-                    0.0f32, 1.0f32 - pct, 1.0f32, 1.0f32,
-                    umg_color_linear_to_srgb(UmgColor.mul(ft, node_tint)), clip_in,
-                )
-            }
-        }
+        umg_draw_bar(n, rect, z, node_tint, content_root, mut bank, mut quads, clip_in)
     } else if cls == "ProgressBar" {
         // Exact UE 4.5 SProgressBar::OnPaint @ 0x1424f57c0:
         // BackgroundImage drawn across full rect; FillImage drawn at FULL rect size and SCISSOR-CLIPPED
@@ -616,7 +673,8 @@ pub fn umg_layout_and_emit_clipped(
                 } else {
                     rect
                 }
-                let text_clip = if is_edit { clip_in.intersect(trect) } else { clip_in }
+                // Unclipped text has a shader of its own that never looks at the clip.
+                let text_clip = if n.text_unclipped { UmgRect.new(-UMG_UNCLIPPED, -UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED, 2.0f32 * UMG_UNCLIPPED) } else { clip_in.intersect(trect) }
                 umg_emit_text_quads_clipped(
                     mut quads,
                     z + 1i32,
@@ -635,7 +693,7 @@ pub fn umg_layout_and_emit_clipped(
                         has_shadow: n.has_shadow
                         shadow_off_x: n.shadow_off_x * ui_scale
                         shadow_off_y: n.shadow_off_y * ui_scale
-                        shadow_color: n.shadow_color
+                        shadow_color: UmgColor.mul(n.shadow_color, node_tint)
                     },
                     text_clip,
                 )
@@ -647,9 +705,8 @@ pub fn umg_layout_and_emit_clipped(
         return
     }
 
-    // SBorder::OnPaint @ 0x1424cb9e0 & SCompoundWidget::OnPaint @ 0x1423c7ba0:
-    // Intersect ClippingRect for clipping containers (Border, ScrollBox, DataListPanel, InventoryPanelContainerWidget)
-    let child_clip = if n.clip_children { clip_in.intersect(rect) } else { clip_in }
+    let inside = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale)).inset(umg_scale_margin(doc.nodes[n.children[0]].slot.padding, child_ui_scale))
+    let child_clip = umg_inside_clip(n, is_btn, clip_in, rect, inside)
     if child_clip.w <= 0.5f32 || child_clip.h <= 0.5f32 {
         return
     }
@@ -684,7 +741,7 @@ priv fn umg_layout_panel_children(
 ) needs { std.sys.Fs } {
     let child_base_tint = UmgColor.mul(node_tint, active_child_tint)
     let child_fg = if cls == "Border" || is_btn { UmgColor.mul(foreground_col, active_child_tint) } else { foreground_col }
-    let inner_rect = rect.inset(umg_scale_margin(n.content_padding, child_ui_scale))
+    let inner_rect = rect.inset(umg_scale_margin(umg_inner_padding(n), child_ui_scale))
     if cls == "CanvasPanel" {
         // Exact SConstraintCanvas::OnArrangeChildren @ 0x14287bda0:
         // Stable-sort children by Slot.ZOrder before arranging!
@@ -724,7 +781,7 @@ priv fn umg_layout_panel_children(
                 (0.0f32, 0.0f32)
             }
             let crect = umg_compute_canvas_slot_rect(inner_rect, scaled_slot, dw, dh)
-            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, cur_z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, cur_z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }
@@ -767,7 +824,7 @@ priv fn umg_layout_panel_children(
             let slot_allotted = UmgRect.new(inner_rect.x, cur_y, inner_rect.w, slot_span_h)
             if cn.visibility.is_drawn() {
                 let crect = umg_align_rect_in_slot_padded(slot_allotted, child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
-                umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+                umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
             }
             cur_y += slot_span_h
         }
@@ -812,7 +869,7 @@ priv fn umg_layout_panel_children(
             let slot_allotted = UmgRect.new(cur_x, inner_rect.y, slot_span_w, inner_rect.h)
             if cn.visibility.is_drawn() {
                 let crect = umg_align_rect_in_slot_padded(slot_allotted, child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
-                umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+                umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
             }
             cur_x += slot_span_w
         }
@@ -874,7 +931,7 @@ priv fn umg_layout_panel_children(
             }
             if cn.visibility.is_drawn() {
                 let cell = UmgRect.new(cx, cy, iw, ih)
-                umg_layout_and_emit_clipped(doc, cid, cell, dl_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+                umg_layout_and_emit_clipped(doc, cid, cell, umg_child_clip(n, cn, dl_clip, cell, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
             }
         }
         return
@@ -994,7 +1051,7 @@ priv fn umg_layout_other_panels(
             let sy = if r0 < num_rows { row_y[r0] } else { inner_rect.y }
             let pad = umg_scale_margin(cn.slot.padding, child_ui_scale)
             let crect = umg_align_rect_in_slot_padded(UmgRect.new(sx, sy, span_w, span_h), child_des_w[i], child_des_h[i], pad, cn.slot.h_align, cn.slot.v_align)
-            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }
@@ -1025,7 +1082,7 @@ priv fn umg_layout_other_panels(
             )
             let (dw, dh) = umg_compute_desired_size(doc, cid, bank, child_ui_scale, depth + 1u32)
             let crect = umg_align_rect_in_slot_padded(cell, dw, dh, spad, cn.slot.h_align, cn.slot.v_align)
-            umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+            umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         }
         return
     }
@@ -1074,7 +1131,7 @@ priv fn umg_layout_other_panels(
         let fw = if cn.slot.h_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.w - pad.left - pad.right } else { scaled_w }
         let fh = if cn.slot.v_align == .Fill && n.scale_stretch == UMG_STRETCH_NONE { inner_rect.h - pad.top - pad.bottom } else { scaled_h }
         let crect = UmgRect.new(inner_rect.x + ox, inner_rect.y + oy, fw, fh)
-        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale * content_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+        umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale * content_scale), child_base_tint, child_fg, z, child_ui_scale * content_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         return
     }
 
@@ -1094,7 +1151,7 @@ priv fn umg_layout_other_panels(
             (inner_rect.w - pad.left - pad.right, inner_rect.h - pad.top - pad.bottom)
         }
         let crect = umg_align_rect_in_slot_padded(inner_rect, dw, dh, pad, cn.slot.h_align, cn.slot.v_align)
-        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+        umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
         return
     }
 
@@ -1111,7 +1168,7 @@ priv fn umg_layout_other_panels(
             (inner_rect.w - pad.left - pad.right, inner_rect.h - pad.top - pad.bottom)
         }
         let crect = umg_align_rect_in_slot_padded(inner_rect, dw, dh, pad, cn.slot.h_align, cn.slot.v_align)
-        umg_layout_and_emit_clipped(doc, cid, crect, child_clip, child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
+        umg_layout_and_emit_clipped(doc, cid, crect, umg_child_clip(n, cn, child_clip, crect, child_ui_scale), child_base_tint, child_fg, z, child_ui_scale, content_root, mut bank, mut quads, mut out_rects, mut out_hits, depth + 1u32)
     }
 }
 

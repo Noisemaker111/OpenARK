@@ -47,6 +47,14 @@ pub fn main() -> u8 {
             say(text)
             return 0
         }
+        // the crate a mod's actions run in; whatever else stands in its way or is worth knowing goes beside it
+        if args.len() == 2 && args[0] == "runs" {
+            let runs = blood_ark_core.what_a_mod_runs(args[1])
+            let held = runs.held_because()
+            if !held.is_empty() { std.sys.Stdio.eprintln(held.trim()); return 1 }
+            if runs.only_values() { std.sys.Stdio.eprintln(runs.values_only_words().trim()) } else { say(runs.code) }
+            return 0
+        }
         if args.len() == 5 && args[0] == "mod" { return check_mod(args[1], args[2], args[3], args[4]) }
         if args.len() == 7 && args[0] == "case" {
             let actions = std.json.decode<ModActions>(file(args[3])) catch { std.json.Bad { .. } => { say("not a list of actions"); return 1 } }
@@ -87,6 +95,9 @@ fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u
     let habits = std.json.decode<GameHabits>(file_in(data, "game_habits.json")) catch { std.json.Bad { .. } => { say("the game's habits cannot be read"); return 1 } }
     let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER) catch { StageError { why } => { say(why); return 1 } }
     for r in s.play_case(actions.cases[case_], actions.always, habits) { say("$RESULT${std.json.encode(r)}") }
+    for name in (s.with { g => g.taken_over() }) { say("$HOOKED$name") }
+    for name in (s.with { g => [n.clone() for n in g.called.items_view()] }) { say("$CALLED$name") }
+    for line in (s.with { g => g.sent.clone() }) { if verb_in(line) is .Some(v) { say("$TOLD$v") } }
     if std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for line in (s.with { g => g.sent.clone() }) { std.sys.Stdio.eprintln("sent: $line") }
         for name in (s.with { g => [n.clone() for n in g.called.items_view()] }) { std.sys.Stdio.eprintln("called: $name") } }
     0
@@ -98,6 +109,63 @@ const PLAYER: u64 = 2821
 const RESULT: str = "result "
 
 priv const LIVE_SERVER: str = "/srv/ark"
+
+/// Before each of the game's functions the library took over, each one that was called, and each word the server sent.
+const HOOKED: str = "hooked "
+const CALLED: str = "called "
+const TOLD: str = "told "
+
+/// `ping` of `arkmods ping 1 2 3`.
+fn verb_in(line: str) -> Option<str> {
+    let w = line.split(" ")
+    if w.len() < 2 || w[0] != "arkmods" { return .None }
+    let word = w[1].clone()
+    for i in 0..word.len() { let c = word.byte(i); if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') { return .None } }
+    if word.is_empty() || word == "arkmods" || word.ends_with("_") { .None } else { .Some(word) }
+}
+
+/// Every word a mod's sources know for `arkmods`, tests left out.
+fn words_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Set<str> = Set.new()
+    let todo: Vec<str> = [folder.clone()]
+    while !todo.is_empty() {
+        let dir = todo.pop() catch { NotFound => break }
+        for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue } {
+            let path = "$dir/${e.name}"
+            if !e.name.contains(".") { todo.push(path); continue }
+            if !e.name.ends_with(".rs") || e.name == "tests.rs" { continue }
+            let text = file(path)
+            let end = text.find("#[cfg(test)]") ?? text.len()
+            let known = text[0..end].clone()
+            for part in known.split("\"") { if verb_in(part) is .Some(v) { let _ = out.insert(v) } }
+            // the functions that take a line apart name the words by themselves
+            for part in known.split("fn parse_") {
+                let name_end = part.find("(") ?? 0
+                if !part[0..name_end].ends_with("_command") { continue }
+                let body = part[0..part.find("\n}") ?? part.len()].clone()
+                let pieces = body.split("\"")
+                for k in 0..pieces.len() { if k % 2 == 1 { if verb_in("arkmods ${pieces[k].trim()}") is .Some(v) { let _ = out.insert(v) } } }
+            }
+        }
+    }
+    [w.clone() for w in out.items_view()]
+}
+
+/// What the mod answers to, by its sources and by what it took over as it ran, that no case asks for.
+fn never_asked(actions: ModActions, words: Vec<str>, hooked: Set<str>, called: Set<str>, told: Set<str>) -> Vec<str> {
+    // `arkmods vigil list` says both words
+    let said: Set<str> = Set.new()
+    for c in actions.cases { for a in c.actions { for step in a.does {
+        if !step.starts_with("say ") { continue }
+        for word in step.split(" ") { let _ = said.insert(word.clone()) }
+    } } }
+    let excused: Set<str> = Set.new()
+    for n in actions.not_asked { let _ = excused.insert(n.what.clone()) }
+    let out: Vec<str> = []
+    for w in words { if !said.contains(w) && !told.contains(w) && !excused.contains(w) { out.push("arkmods $w") } }
+    for h in hooked.items_view() { if !called.contains(h) && !excused.contains(h) { out.push(h.clone()) } }
+    out
+}
 
 /// Every case of a mod, each in a process of its own, several at once.
 fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 needs { std.sys.Host } {
@@ -113,7 +181,10 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
     let runs: Vec<std.sys.Command> = []
     let folders: Vec<str> = []
     for i in 0..actions.cases.len() {
-        let folder = std.path.join(std.sys.temp_dir(), "openark-mod-check-${std.sys.Clock.now()}-$i")
+        // as on a server: a folder for each map, and one beside them that all maps share
+        let server = std.path.join(std.sys.temp_dir(), "openark-mod-check-${std.sys.Clock.now()}-$i")
+        let folder = std.path.join(server, "maps/TheIsland")
+        std.sys.Fs.make_dir_all(std.path.join(server, "cluster")) catch { std.sys.IoError { .. } => {} }
         std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => { say("no room for a case"); return 1 } }
         let run = std.sys.command(me)
         run.args = ["case", library.clone(), sources.clone(), actions_file.clone(), data.clone(), "$i", folder.clone()]
@@ -124,20 +195,29 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
     }
     let done = std.sys.run_batch(runs, 4) catch { std.sys.IoError { .. } => { say("a case could not be started"); return 1 } }
     let bad = faults.len()
+    let (hooked, called, told): (Set<str>, Set<str>, Set<str>) = (Set.new(), Set.new(), Set.new())
     for i in 0..done.len() {
         let results: Vec<ActionResult> = []
         for line in done[i].stdout.lines() {
+            if line.starts_with(HOOKED) { let _ = hooked.insert(line[HOOKED.len()..line.len()].clone()) }
+            if line.starts_with(CALLED) { let _ = called.insert(line[CALLED.len()..line.len()].clone()) }
+            if line.starts_with(TOLD) { let _ = told.insert(line[TOLD.len()..line.len()].clone()) }
             if !line.starts_with(RESULT) { continue }
             results.push(std.json.decode<ActionResult>(line[RESULT.len()..line.len()]) catch { std.json.Bad { .. } => continue })
         }
         for k in 0..actions.cases[i].actions.len() {
             // a case that broke off says nothing about the actions it never reached
-            let r = if k < results.len() { results[k].clone() } else { ActionResult { name: actions.cases[i].actions[k].name.clone(), surprises: [], doubts: ["The mod stopped before this was done.${last_words(done[i].stderr)}"] } }
+            let r = if k < results.len() { results[k].clone() } else { ActionResult { name: actions.cases[i].actions[k].name.clone(), surprises: [], doubts: [if done[i].timed_out { "The mod did not come back within a minute." } else { "The mod stopped before this was done.${last_words(done[i].stderr)}" }] } }
             if !r.is_fine() { bad += 1 }
             std.sys.Stdio.write_out("${actions.cases[i].name}. ${r.report()}") catch { std.sys.IoError { .. } => {} }
         }
     }
-    if bad == 0 { say("Everything ${actions.mod_} does is accounted for.") } else { say("${actions.mod_} cannot be packed or released until this is put right.") }
+    for what in never_asked(actions, words_in(std.path.join(std.path.parent(actions_file) ?? ".", "src")), hooked, called, told) {
+        bad += 1
+        say("Nothing here asks for \"$what\", which the mod answers to: what it does is not checked.")
+    }
+    for n in actions.not_asked { say("Not checked: ${n.what}. ${n.because}") }
+    if bad == 0 { say("Everything ${if actions.not_asked.is_empty() { "" } else { "else " }}${actions.mod_} does is accounted for.") } else { say("${actions.mod_} cannot be packed or released until this is put right.") }
     if bad == 0 { 0 } else { 1 }
 }
 

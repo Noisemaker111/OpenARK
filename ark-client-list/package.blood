@@ -1,0 +1,10 @@
+/// `ark-client-list`: the list of everything ARK's own client does, made from its program, its decompiled code and its
+/// cooked content, and for each entry whether the Blood client has it. It reads them with `ark-server-list`'s readers.
+Package {
+    name: "ark_client_list"
+    entry: "ark_client_list.main"
+    deps: [
+        Dep { name: "ark_server_list", source: .Path { path: "../ark-server-list" } }
+        Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
+    ]
+}

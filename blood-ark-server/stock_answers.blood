@@ -16,7 +16,7 @@ struct AnswerSheet {
     function: str
     outputs: Vec<str>
     same: Vec<u64>
-    /// Equal to a millionth of the largest number in the question: the same sum in another order.
+    /// Equal to a millionth of the largest place or size in the question, or of the answer itself: the same sum in another order.
     rounded: Vec<u64>
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
@@ -75,7 +75,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
 priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
-    for i in 0..q.inputs.len() { n.push(answer_f32(q.inputs[i])) }
+    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { 0.0f32 }) }
     let seed = answer_int(q.inputs[0])
     if function == "APrimalCharacter::DoFindGoodSpot" {
         let w = sloping_ground(n[3], n[4], n[6], n[7], n[8])
@@ -89,12 +89,12 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let found = w.body_floor_gap(Vec3.new(n[4], n[5], n[6]), shape, n[3])
         if floor {
             return match found {
-                .Some((_, _, gap)) => .Some([1.0f32, gap])
+                .Some((_, _, gap, _)) => .Some([1.0f32, gap])
                 .None => .Some([0.0f32, 0.0f32])
             }
         }
         return match found {
-            .Some((_, _, gap)) => .Some([settled_height(n[6], gap)])
+            .Some((_, _, gap, from_line)) => .Some([settled_height(n[6], gap, from_line)])
             .None => .Some([n[6]])
         }
     }
@@ -104,19 +104,42 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let goal = wander_place(n[4], n[5], n[1], n[2], dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32)
         return .Some([goal.x, goal.y, w.ground_z_at(goal.x, goal.y, n[6] + 500.0f32, n[7])])
     }
+    if function == "APrimalDinoAIController::GetTargetingDesire" {
+        // Its own kind it never attacks; the teams say the rest.
+        let kind = q.inputs[0]
+        let hunter = TargetTraits {
+            desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
+            marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
+                | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
+        }
+        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32,
+            marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
+        let player = kind == "Player" || kind == "Away"
+        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], hunter, prey, player, false)])
+    }
     .None
 }
+
+/// The mark a question's column of 0 or 1 stands for.
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS
+priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
+
+/// Whether a column is a word or a whole number and not one of ARK's floats.
+priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" }
+
+/// Whether a column is a place or a size: what a sum of places can be off by grows with these.
+priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
 
 priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>, ours: Vec<f32>) {
     let wrong = 0u64
     let line = std.bytes.Bytes.new()
     let differs = false
     let largest = 0.0f32
-    for i in 0..q.inputs.len() { if inputs[i] != "seed" { largest = f32_max(largest, f32_abs(answer_f32(q.inputs[i]))) } }
+    for i in 0..q.inputs.len() { if is_place(inputs[i]) { largest = f32_max(largest, f32_abs(answer_f32(q.inputs[i]))) } }
     for i in 0..s.outputs.len() {
         let ark = answer_f32(q.outputs[i])
         if std.f32.to_bits(ark) == std.f32.to_bits(ours[i]) || ark == ours[i] { s.same[i] += 1u64; continue }
-        if f32_abs(ark - ours[i]) <= largest * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        if f32_abs(ark - ours[i]) <= f32_max(largest, f32_abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
         wrong += 1u64
         differs = true
@@ -126,7 +149,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>
     s.subjects.insert(q.subject.clone(), (right_before + s.outputs.len() - wrong, wrong_before + wrong))
     if !differs { return }
     let asked = std.bytes.Bytes.new()
-    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if inputs[i] == "seed" { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
+    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if is_plain(inputs[i]) { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
     s.lines.push("${q.subject}\t${asked.to_str() catch { std.Malformed { .. } => "" }}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 

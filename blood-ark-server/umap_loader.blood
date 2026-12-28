@@ -1228,7 +1228,8 @@ pub fn resolve_game_uasset_path(roots: ArkMapRoots, ue_pkg_path: str) -> Option<
     if !low.starts_with("/game/") || ue_pkg_path.len() <= 6u64 {
         return .None
     }
-    let rel = roots.on_disk(ue_pkg_path[6u64..ue_pkg_path.len()].clone())
+    let (own, rel) = roots.on_disk(ue_pkg_path[6u64..ue_pkg_path.len()].clone())
+    if !own.is_empty() { return path_any_case(own, "$rel.uasset") }
     let bases = [roots.seekfree_root.clone(), roots.content_root.clone()]
     for bi in 0..2 {
         let base = bases[bi]

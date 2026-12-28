@@ -7,6 +7,8 @@ pub struct ModPackSummary {
     pub raw_bytes: u64,
     pub zip_bytes: u64,
     pub output: str,
+    /// What the mod check says about it, for its maker.
+    pub check: str,
 }
 
 @derive(Eq, Show)
@@ -14,10 +16,15 @@ pub enum ModPackError {
     Io { detail: str },
     Zip { detail: str },
     EmptyDir,
+    /// It loses, changes or copies something it does not say, or nobody could look.
+    Held { why: str },
 }
 
-/// Deterministically packs all files in `input_dir` into a single `.zip` using `pkg/walk` + `pkg/zip`.
-pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { std.sys.Fs } fails { ModPackError } {
+/// Deterministically packs all files in `input_dir` into a single `.zip` using `pkg/walk` + `pkg/zip`,
+/// and only once the mod check has nothing against it.
+pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { std.sys.Fs, std.sys.Process } fails { ModPackError } {
+    let verdict = blood_ark_core.judge_mod(input_dir)
+    if !verdict.may_pack { fail ModPackError.Held { why: verdict.words } }
     let opts = walk.Options.new([input_dir.clone()])
     opts.sorted = true
     opts.no_ignore = true
@@ -76,5 +83,6 @@ pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { s
         raw_bytes: raw_bytes,
         zip_bytes: zip_len,
         output: output_zip.clone(),
+        check: verdict.words,
     }
 }

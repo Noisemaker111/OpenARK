@@ -1,0 +1,305 @@
+/// The list's cooked half: every creature, item, structure, buff and so on with the values it sets, every such value
+/// the server's code reads, and every Blueprint function the server runs. What no player can reach is left out by a
+/// rule read from the code, with its reason.
+namespace ark_server_list
+
+/// One Blueprint class, or one Blueprint function.
+pub struct ContentEntry {
+    /// `creature`, `item`, ..., or `script`.
+    pub kind: str
+    /// The package's `/Game` path; for a script, `::Function` follows.
+    pub key: str
+    /// The native class it descends from.
+    pub native: str
+    /// `ARK`, or the mod it comes with.
+    pub from: str
+    pub left_out: str
+    /// What it sets (`Class::Value`), or what its script calls.
+    pub names: Vec<str>
+    /// A script ARK's own code starts, not only another script.
+    pub is_event: bool
+}
+
+/// The kinds of content, by the native class each descends from. The first that fits counts.
+fn content_kinds() -> Vec<(str, str)> {
+    [
+        ("APrimalDinoCharacter", "creature"), ("AController", "creature mind"), ("UPrimalCharacterStatusComponent", "creature stats"),
+        ("UPrimalDinoEntry", "creature settings"), ("UPrimalDinoSettings", "creature settings"), ("UPrimalColorSet", "creature settings"),
+        ("UPrimalItem", "item"), ("APrimalStructure", "structure"), ("UPrimalStructureSettings", "structure"), ("APrimalBuff", "buff"),
+        ("UPrimalEngramEntry", "engram"), ("AShooterWeapon", "weapon"), ("AShooterProjectile", "projectile"), ("UDamageType", "damage type"),
+        ("UPrimalInventoryComponent", "inventory"), ("UNPCSpawnEntriesContainer", "spawn list"), ("ANPCZoneManager", "spawn list"),
+        ("AOceanDinoManager", "spawn list"), ("UPrimalHarvestingComponent", "harvest"), ("UPrimalSupplyCrateItemSet", "loot"),
+        ("UPrimalSupplyCrateItemSets", "loot"), ("ASupplyCrateSpawningVolume", "loot"), ("UHexagonTradableOption", "loot"),
+        ("ADayCycleManager", "weather"), ("ABiomeZoneSettings", "weather"), ("ABiomeZoneVolume", "weather"),
+        ("UPrimalWorldSettingsEventOverrides", "event"), ("UPrimalWorldBuffCustomImplement", "event"), ("UPrimalWorldBuffData", "event"),
+        ("AMissionType", "mission"), ("UNewMissionModuleBase", "mission"), ("AMissionServerSidePoint", "mission"), ("AMissionTrigger", "mission"),
+        ("UBTNode", "creature behaviour"), ("UPrimalAIState", "creature behaviour"), ("ALevelScriptActor", "map script"),
+    ]
+}
+
+/// A native class only a player's own game makes, why, and the stock function that shows it: it must hold `proof`.
+struct ScreenClass {
+    base: str
+    why: str
+    function: str
+    proof: str
+}
+
+fn screen_classes() -> Vec<ScreenClass> {
+    [
+        ScreenClass { base: "UVisual", why: "a menu: only a game window shows one", function: "UUserWidget::AddToViewport", proof: "UGameViewportClient" },
+        ScreenClass { base: "UCameraShake", why: "a shake of the player's view: the server only tells the player's game to play it", function: "APlayerController::ClientPlayCameraShake", proof: "ENGINE_ClientPlayCameraShake" },
+        drawn("UAtmosphericFogComponent"), drawn("UDecalComponent"), drawn("UEQSRenderingComponent"), drawn("UExponentialHeightFogComponent"),
+        drawn("ULightComponent"), drawn("UReflectionCaptureComponent"), drawn("USkyLightComponent"), drawn("UWindDirectionalSourceComponent"),
+        silent("UAudioComponent"), silent("AAmbientSound"), silent("ADayCycleAmbientSound"),
+        ScreenClass { base: "AHUD", why: "the player's screen: made for a local player only", function: "APlayerController::SpawnDefaultHUD", proof: "Cast<ULocalPlayer>" },
+    ]
+}
+
+/// A part that is only drawn: all it does is give itself to the world's scene, and a server's scene is an empty one.
+fn drawn(base: str) -> ScreenClass {
+    ScreenClass { base: base.clone(), why: "light, fog or the like: it is only drawn, and a server has nothing to draw with", function: "FRendererModule::AllocateScene", proof: "FNULLSceneInterface" }
+}
+
+/// A sound: ARK's server turns its own sound off as it starts, whatever it is told.
+fn silent(base: str) -> ScreenClass {
+    ScreenClass { base: base.clone(), why: "a sound: a server starts with its sound off", function: "UEngine::ParseCommandline", proof: "bUseSound = 0;" }
+}
+
+const DRAWS: str = "::CreateRenderState_Concurrent"
+
+/// The parts that give themselves to the scene. Those with a body (`UPrimitiveComponent`) are walked into and hit too.
+fn drawn_in_code(functions: Vec<StockFunction>, bases: Map<str, str>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..functions.len() {
+        let name = functions[i].name
+        if !name.ends_with(DRAWS) { continue }
+        let owner = name[0u64..name.len() - DRAWS.len()].clone()
+        if owner != "UActorComponent" && !descends(bases, owner, "UPrimitiveComponent") { out.push(move owner) }
+    }
+    out
+}
+
+pub struct Content {
+    pub classes: Vec<ClassFacts>
+    pub mods: Vec<str>
+    pub reached: Vec<bool>
+    /// The class each descends from, native ones by their full name; empty when its parent is nowhere.
+    pub native: Vec<str>
+    pub bases: Map<str, str>
+    pub faults: Vec<str>
+}
+
+fn descends(bases: Map<str, str>, native: str, base: str) -> bool {
+    let at = native.clone()
+    for _ in 0..64u64 {
+        if at == base { return true }
+        at = bases.lookup(at) ?? return false
+    }
+    false
+}
+
+/// Every package a map, the server's default settings or a mod's game data leads to.
+fn reached_packages(all: Vec<PackageFacts>, natives: Map<str, str>, settings: str) -> Set<str> {
+    let index: Map<str, u64> = Map.new()
+    let todo = Vec.new<u64>()
+    for i in 0..all.len() { index.insert(lower_text(all[i].package), i) }
+    for i in 0..all.len() {
+        let is_data = for k in 0..all[i].classes.len() {
+            if natives.lookup(class_key(all[i].classes[k])) == .Some("UPrimalGameData") { break true }
+        } else { false }
+        if all[i].is_map || is_data { todo.push(i) }
+    }
+    let from = 0u64
+    loop {
+        let at = settings.find_from("/Game/", from) catch { NotFound => break }
+        let end = at + 1u64
+        while end < settings.len() && (is_word(settings.byte(end)) || settings.byte(end) == '/' || settings.byte(end) == '-') { end += 1u64 }
+        if index.lookup(lower_text(settings[at..end].clone())) is .Some(i) { todo.push(i) }
+        from = end
+    }
+    let seen: Set<str> = Set.new()
+    while !todo.is_empty() {
+        let i = todo.pop() catch { NotFound => break }
+        if !seen.insert(all[i].package.clone()) { continue }
+        for k in 0..all[i].uses.len() { if index.lookup(lower_text(all[i].uses[k])) is .Some(n) { if !seen.contains(all[n].package) { todo.push(n) } } }
+    }
+    seen
+}
+
+fn lower_text(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c })
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn class_key(c: ClassFacts) -> str { "${c.package}.${c.name}" }
+
+/// The native ancestor of every Blueprint class, by `package.Class`.
+fn native_ancestors(all: Vec<PackageFacts>, bases: Map<str, str>) -> Map<str, str> {
+    let short: Map<str, str> = Map.new()
+    let names = bases.keys_view()
+    for i in 0..names.len() { short.insert(names[i][1u64..names[i].len()].clone(), names[i].clone()) }
+    let parents: Map<str, str> = Map.new()
+    for i in 0..all.len() { for k in 0..all[i].classes.len() { parents.insert(all[i].classes[k].name.clone(), all[i].classes[k].parent.clone()) } }
+    let out: Map<str, str> = Map.new()
+    for i in 0..all.len() {
+        for k in 0..all[i].classes.len() {
+            let at = all[i].classes[k].parent.clone()
+            for _ in 0..64u64 { at = parents.lookup(at) ?? break }
+            out.insert(class_key(all[i].classes[k]), short.lookup(at) ?? "")
+        }
+    }
+    out
+}
+
+pub fn gather(move all: Vec<PackageFacts>, move bases: Map<str, str>, settings: str) -> Content {
+    let natives = native_ancestors(all, bases)
+    let reached = reached_packages(all, natives, settings)
+    let out = Content { classes: [], mods: [], reached: [], native: [], bases: move bases, faults: [] }
+    for p in all {
+        if !p.fault.is_empty() { out.faults.push("${p.package}: ${p.fault}") }
+        for k in 0..p.classes.len() {
+            out.native.push(natives.lookup(class_key(p.classes[k])) ?? "")
+            out.mods.push(if p.mod_name.is_empty() { "ARK" } else { p.mod_name.clone() })
+            out.reached.push(reached.contains(p.package))
+            out.classes.push(p.classes[k].clone())
+        }
+    }
+    out
+}
+
+/// Why no player meets anything of this native class, or empty.
+pub fn screen_reason(bases: Map<str, str>, native: str) -> str {
+    let all = screen_classes()
+    for i in 0..all.len() { if descends(bases, native, all[i].base) { return all[i].why.clone() } }
+    ""
+}
+
+/// Fails when a stock function no longer shows what a rule rests on, or draws something no rule names.
+pub fn check_screen_rules(dir: str, functions: Vec<StockFunction>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
+    let all = screen_classes()
+    for i in 0..all.len() {
+        let body = body_named(dir, functions, all[i].function)?
+        if !body.contains(all[i].proof) { fail ReadFault { what: "${all[i].function} does not hold ${all[i].proof}: the rule for ${all[i].base} has no ground" } }
+    }
+    let parts = drawn_in_code(functions, bases)
+    for i in 0..parts.len() { if screen_reason(bases, parts[i]).is_empty() { fail ReadFault { what: "${parts[i]} is only drawn and no rule names it" } } }
+}
+
+const FUNC_COSMETIC: u32 = 0x8u32
+const FUNC_NET_CLIENT: u32 = 0x100_0000u32
+
+/// Every function a script anywhere names, one naming only itself (its parent's version) left out.
+fn named_by_scripts(c: Content) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..c.classes.len() {
+        for k in 0..c.classes[i].scripts.len() {
+            let s = c.classes[i].scripts[k]
+            for n in 0..s.names.len() { if s.names[n] != s.name && !out.contains(s.names[n]) { let _ = out.insert(s.names[n].clone()) } }
+        }
+    }
+    out
+}
+
+fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, silent: Set<str>, called: Set<str>) -> str {
+    if !class_reason.is_empty() { return class_reason.clone() }
+    if !s.does_something { return "its graph is empty" }
+    if s.name.starts_with("ExecuteUbergraph_") { return "the shared body of the class's events, each listed itself" }
+    if s.names.len() == 1u64 && s.names[0] == s.name { return "it only calls its parent's" }
+    if (s.flags & FUNC_NET_CLIENT) != 0u32 { return "it runs in the game of the client it is sent to" }
+    if (s.flags & FUNC_COSMETIC) != 0u32 { return "it is marked cosmetic, which a dedicated server skips" }
+    if s.name.starts_with("InpActEvt_") || s.name.starts_with("InpAxisEvt_") { return "a key press, which only a player's own game has" }
+    if silent.contains(s.name) && !called.contains(s.name) { return "only the player's own game calls it: the server's code never does" }
+    if native_names.contains(s.name) || called.contains(s.name) || s.name.starts_with("BndEvt__") { return "" }
+    "nothing calls it"
+}
+
+/// Why a value of this declared type decides nothing on a server, or empty.
+pub fn type_reason(ty: str) -> str {
+    let shown = ["USound", "UTexture", "UMaterial", "UParticleSystem", "USlate", "UFont", "FDecalData", "UDmgFeedback", "UForceFeedback"]
+    for i in 0..shown.len() { if ty.contains(shown[i]) { return "a picture or a sound: a server shows and plays none" } }
+    if ty.contains("Component*") || ty.contains("TSubobjectPtr<") || ty.contains("USCS_Node*") { return "which part is which: every one is listed with its own values" }
+    ""
+}
+
+/// The values some server code or script reads: the rest decide nothing.
+fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields: Map<str, str>, set: str) -> Option<str> {
+    let dot = set.find(".") catch { NotFound => return .None }
+    let name = set[dot + 1u64..set.len()].clone()
+    if !code.contains(name) && !called.contains(name) { return .None }
+    let at = set[0u64..dot].clone()
+    for _ in 0..64u64 {
+        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
+        at = c.bases.lookup(at) ?? return .None
+    }
+    .None
+}
+
+/// Every value name some class sets, to look for in the code.
+pub fn value_names(c: Content) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..c.classes.len() {
+        for k in 0..c.classes[i].sets.len() {
+            let s = c.classes[i].sets[k]
+            let dot = s.find(".") catch { NotFound => continue }
+            let _ = out.insert(s[dot + 1u64..s.len()].clone())
+        }
+    }
+    out
+}
+
+pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
+    let kinds = content_kinds()
+    let called = named_by_scripts(c)
+    let script_names: Set<str> = Set.new()
+    let full: Map<str, str> = Map.new()
+    let natives = c.bases.keys_view()
+    for i in 0..natives.len() { full.insert(natives[i][1u64..natives[i].len()].clone(), natives[i].clone()) }
+    for i in 0..c.classes.len() { for k in 0..c.classes[i].scripts.len() { let _ = script_names.insert(c.classes[i].scripts[k].name.clone()) } }
+    let known: Map<str, str> = Map.new()
+    let out = Vec.new<ContentEntry>()
+    for i in 0..c.classes.len() {
+        let cl = c.classes[i]
+        let native = c.native[i]
+        let why = if !c.reached[i] { "no map, setting or game data leads to it" } else { screen_reason(c.bases, native) }
+        let kind = for k in 0..kinds.len() { if descends(c.bases, native, kinds[k].0) { break kinds[k].1.clone() } } else { "other thing" }
+        let names = Vec.new<str>()
+        for k in 0..cl.sets.len() {
+            let s = cl.sets[k]
+            let dot = s.find(".") catch { NotFound => continue }
+            // The class's own defaults belong to its native ancestor; a part's belong to the part's class.
+            let part = s[0u64..dot].clone()
+            let owner = if part == cl.name { native.clone() } else { full.lookup(part) ?? continue }
+            let look = "$owner.${s[dot + 1u64..s.len()]}"
+            let found = known.lookup(look) ?? {
+                let f = if screen_reason(c.bases, owner).is_empty() { read_values_of(c, code, called, fields, look) ?? "" } else { "" }
+                known.insert(look.clone(), f.clone())
+                f
+            }
+            if !found.is_empty() && !names.contains(found) { names.push(move found) }
+        }
+        let reason = if why.is_empty() && names.is_empty() { "it sets nothing the server reads: all it has is its parent's" } else { why }
+        out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names, is_event: false })
+        let shared = Vec.new<str>()
+        for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].names.len() { shared.push(cl.scripts[k].names[n].clone()) } } }
+        for k in 0..cl.scripts.len() {
+            let s = cl.scripts[k]
+            let reason = script_reason(s, why, native_names, silent, called)
+            let calls: Set<str> = Set.new()
+            let runs_shared = false
+            for n in 0..s.names.len() {
+                if s.names[n].starts_with("ExecuteUbergraph_") { runs_shared = true } else if native_names.contains(s.names[n]) || script_names.contains(s.names[n]) { let _ = calls.insert(s.names[n].clone()) }
+            }
+            if runs_shared { for n in 0..shared.len() { if native_names.contains(shared[n]) || script_names.contains(shared[n]) { let _ = calls.insert(shared[n].clone()) } } }
+            let list = Vec.new<str>()
+            let seen = calls.items_view()
+            for n in 0..seen.len() { list.push(seen[n].clone()) }
+            out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
+        }
+    }
+    out
+}

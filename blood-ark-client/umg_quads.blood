@@ -36,6 +36,54 @@ pub struct UmgDrawQuad {
     pub clip_y0: f32
     pub clip_x1: f32
     pub clip_y1: f32
+    /// Where its corners are when it is turned, from the top left on and clockwise before turning.
+    pub turned: bool
+    pub turned_x: [f32; 4]
+    pub turned_y: [f32; 4]
+}
+
+/// A point turned by `angle` degrees around (cx, cy), clockwise on the screen.
+/// @derived UWidget::UpdateRenderTransform (ShooterGame.pdb)
+priv fn umg_turn_point(x: f32, y: f32, c: f32, s: f32, cx: f32, cy: f32) -> (f32, f32) {
+    let (dx, dy) = (x - cx, y - cy)
+    (cx + dx * c - dy * s, cy + dx * s + dy * c)
+}
+
+/// The upright rectangle around `r` once it is turned.
+/// @derived FSlateRect, FGeometry::GetRenderBoundingRect (ShooterGame.pdb)
+pub fn umg_turned_bounds(r: UmgRect, angle: f32, cx: f32, cy: f32) -> UmgRect {
+    let a = angle * std.f32.PI / 180.0f32
+    let (c, s) = (std.f32.cos(a), std.f32.sin(a))
+    let (x0, y0) = umg_turn_point(r.x, r.y, c, s, cx, cy)
+    let (x1, y1) = umg_turn_point(r.x + r.w, r.y, c, s, cx, cy)
+    let (x2, y2) = umg_turn_point(r.x + r.w, r.y + r.h, c, s, cx, cy)
+    let (x3, y3) = umg_turn_point(r.x, r.y + r.h, c, s, cx, cy)
+    let left = std.f32.min(std.f32.min(x0, x1), std.f32.min(x2, x3))
+    let top = std.f32.min(std.f32.min(y0, y1), std.f32.min(y2, y3))
+    UmgRect.new(left, top, std.f32.max(std.f32.max(x0, x1), std.f32.max(x2, x3)) - left, std.f32.max(std.f32.max(y0, y1), std.f32.max(y2, y3)) - top)
+}
+
+/// Turns every quad from `from` on around one point, and cuts it to `clip` and to what it was cut to, turned along.
+/// @derived UWidget::UpdateRenderTransform, FSlateElementBatcher::AddBoxElement (ShooterGame.pdb)
+pub fn umg_turn_quads(mut quads: Vec<UmgDrawQuad>, from: u64, angle: f32, cx: f32, cy: f32, clip: UmgRect) {
+    let a = angle * std.f32.PI / 180.0f32
+    let (c, s) = (std.f32.cos(a), std.f32.sin(a))
+    for i in from..quads.len() {
+        let q = quads[i]
+        let xs: [f32; 4] = if q.turned { q.turned_x } else { [q.x0, q.x1, q.x1, q.x0] }
+        let ys: [f32; 4] = if q.turned { q.turned_y } else { [q.y0, q.y0, q.y1, q.y1] }
+        let own = umg_turned_bounds(UmgRect.new(q.clip_x0, q.clip_y0, q.clip_x1 - q.clip_x0, q.clip_y1 - q.clip_y0), angle, cx, cy).intersect(clip)
+        for k in 0u64..4u64 {
+            let (x, y) = umg_turn_point(xs[k], ys[k], c, s, cx, cy)
+            quads[i].turned_x[k] = x
+            quads[i].turned_y[k] = y
+        }
+        quads[i].turned = true
+        quads[i].clip_x0 = own.x
+        quads[i].clip_y0 = own.y
+        quads[i].clip_x1 = own.x + own.w
+        quads[i].clip_y1 = own.y + own.h
+    }
 }
 
 /// Packed GPU draw batch sharing one cooked texture slot, shader pipeline, and hardware scissor rect.
@@ -139,6 +187,9 @@ pub fn umg_push_quad_clipped(
         clip_y0: cy0
         clip_x1: cx1
         clip_y1: cy1
+        turned: false
+        turned_x: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+        turned_y: [0.0f32, 0.0f32, 0.0f32, 0.0f32]
     })
 }
 
@@ -325,6 +376,7 @@ pub struct UmgTextStyleOpts {
     pub has_shadow: bool
     pub shadow_off_x: f32
     pub shadow_off_y: f32
+    /// Already tinted as the widget is: the text's own colour does not touch it.
     pub shadow_color: UmgColor
 }
 
@@ -430,11 +482,7 @@ pub fn umg_emit_text_quads_clipped(
             let is_sh = opts.has_shadow && pass == 0u64
             let ox = if is_sh { opts.shadow_off_x } else { 0.0f32 }
             let oy = if is_sh { opts.shadow_off_y } else { 0.0f32 }
-            let col = if is_sh {
-                UmgColor.rgba(opts.shadow_color.r, opts.shadow_color.g, opts.shadow_color.b, opts.shadow_color.a * color_linear.a)
-            } else {
-                color_linear
-            }
+            let col = if is_sh { opts.shadow_color } else { color_linear }
             let cx = lx
             for code in line.chars() {
                 if font.glyph_for_char(code) is .Some(g) {
@@ -590,18 +638,13 @@ pub fn umg_build_gpu_batches(mut quads: Vec<UmgDrawQuad>, width: u32, height: u3
             cur_cw = sw
             cur_ch = sh
         }
-        let ndc_x0 = q.x0 * inv_w - 1.0f32
-        let ndc_x1 = q.x1 * inv_w - 1.0f32
-        let ndc_y0 = 1.0f32 - q.y0 * inv_h
-        let ndc_y1 = 1.0f32 - q.y1 * inv_h
-
-        let xs: [f32; 4] = [ndc_x0, ndc_x1, ndc_x1, ndc_x0]
-        let ys: [f32; 4] = [ndc_y0, ndc_y0, ndc_y1, ndc_y1]
+        let xs: [f32; 4] = if q.turned { q.turned_x } else { [q.x0, q.x1, q.x1, q.x0] }
+        let ys: [f32; 4] = if q.turned { q.turned_y } else { [q.y0, q.y0, q.y1, q.y1] }
         let us: [f32; 4] = [q.u0, q.u1, q.u1, q.u0]
         let vs: [f32; 4] = [q.v0, q.v0, q.v1, q.v1]
         for vi in 0..4u64 {
-            umg_push_f32_le(mut vbuf, xs[vi])
-            umg_push_f32_le(mut vbuf, ys[vi])
+            umg_push_f32_le(mut vbuf, xs[vi] * inv_w - 1.0f32)
+            umg_push_f32_le(mut vbuf, 1.0f32 - ys[vi] * inv_h)
             umg_push_f32_le(mut vbuf, us[vi])
             umg_push_f32_le(mut vbuf, vs[vi])
             umg_push_f32_le(mut vbuf, q.r)

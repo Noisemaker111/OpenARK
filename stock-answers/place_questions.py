@@ -23,7 +23,7 @@ class Body:
     """A survivor or creature on the plane `(x, y, z, rise along X, rise along Y)`, with its capsule's middle at a place."""
 
     def __init__(self, w, ground, kind, package):
-        self.a, self.ground, self.kind = w.ark, ground, kind
+        self.w, self.a, self.ground, self.kind = w, w.ark, ground, kind
         self.who, self.capsule, self.moves, self.moves_kind = w.standing(kind, package)
         a = self.a
         self.place = self.capsule + a.layouts.field("USceneComponent", "ComponentToWorld")[0] + 0x10
@@ -47,15 +47,32 @@ class Body:
         return 1
 
     def _swept(self, a):
-        """Moves the capsule by a step until something is in its way."""
+        """Moves the capsule by a step until something is in its way. What it is sunk in does not stop it on the way out, as
+        ARK's `ShouldIgnoreHitResult` (0x02640c30) has it."""
         start = self.at()
         end = tuple(s + d for s, d in zip(start, struct.unpack("<3f", a.read(a.arg(1), 12))))
         stem = self.half - self.radius
         hit = self.ground.sweep(start, end, lambda n: (-self.radius * n[0], -self.radius * n[1], -self.radius * n[2] - math.copysign(stem, n[2])))
+        if hit and hit[3] and sum(n * (e - s) for n, s, e in zip(hit[1], start, end)) > 0:
+            hit = None
         self.ground.answer(a.arg(4), start, end, hit)
         t = hit[0] if hit else 1.0
         self.put(*(s + (e - s) * t for s, e in zip(start, end)))
         return 1
+
+
+def brain_of(body, package):
+    """The AI controller a creature starts with."""
+    w, a = body.w, body.a
+    brain = class_package(w.cooked.defaults(package).get(("AIControllerClass", 0), {"value": ""})["value"])
+    if not brain:
+        raise Unanswered("no AIControllerClass in its Blueprint")
+    w.cooked.read([brain])
+    controller = w.made(CONTROLLER, w.cooked.defaults(brain))
+    a.set(controller, CONTROLLER, "Class", w.blueprint_class(brain))
+    a.set(controller, CONTROLLER, "Pawn", body.who)
+    a.set(body.who, DINO, "Controller", controller)
+    return controller
 
 
 def everybody(w):
@@ -129,21 +146,15 @@ def wander(w, rows):
     """The next place an idle walking creature sets off for: on level ground, on slopes, and on one too steep to walk.
     ARK's behaviour trees ask for it as here: the whole distance, either way along X, not turned with the creature."""
     a = w.ark
-    rows.head(WANDERS, ["seed", "fixed_distance", "random_distance", "half_height", *AT, *GROUND], ["x", "y", "z"])
+    rows.head(WANDERS, ["seed", "fixed_distance", "random_distance", "half_height", *AT, *GROUND, "dont_wander"], ["x", "y", "z"])
     ground = Ground(w)
 
     def one(package):
         body = Body(w, ground, DINO, package)
         swimmer_left_out(body)
-        brain = class_package(w.cooked.defaults(package).get(("AIControllerClass", 0), {"value": ""})["value"])
-        if not brain:
-            raise Unanswered("no AIControllerClass in its Blueprint")
-        w.cooked.read([brain])
-        controller = w.made(CONTROLLER, w.cooked.defaults(brain))
-        a.set(controller, CONTROLLER, "Class", w.blueprint_class(brain))
-        a.set(controller, CONTROLLER, "Pawn", body.who)
-        a.set(body.who, DINO, "Controller", controller)
+        controller = brain_of(body, package)
         a.set(body.moves, body.moves_kind, "MovementMode", 1)
+        stays = float(a.get(controller, CONTROLLER, "bDontWander"))
         distances = [a.get(controller, CONTROLLER, f"Wander{f}DistanceAmount") for f in ("Fixed", "Random")]
         for seed, (rise_x, rise_y) in enumerate(WALKED * 2, 1):
             at = (1000.0, 2000.0, 400.0 + body.half + 2.15)
@@ -152,6 +163,6 @@ def wander(w, rows):
             a.rolls[:] = dice(seed, 200)
             out, nowhere = body.vector(0.0, 0.0, 0.0), body.vector(0.0, 0.0, 0.0)
             a.call(ASKED_BY_TREE, controller, out, nowhere, 1.0, 1, 0, nowhere)
-            rows.add(WANDERS, package, [seed, *distances, body.half, *at, 400.0, rise_x, rise_y], [*struct.unpack("<3f", a.read(out, 12))])
+            rows.add(WANDERS, package, [seed, *distances, body.half, *at, 400.0, rise_x, rise_y, stays], [*struct.unpack("<3f", a.read(out, 12))])
 
     rows.each(w.creatures(), one)

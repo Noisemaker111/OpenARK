@@ -72,19 +72,75 @@ fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
     let .Some(floor) = w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, -fall), narrow, PAWN_HALF_HEIGHT - shrink - narrow, 1.0f32) else { return 0.0f32 }
     if floor.start_penetrating || floor.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return 0.0f32 }
     let gap = std.f32.max(floor.t * fall - shrink, -PAWN_RADIUS)
-    settled_height(0.0f32, gap)
+    settled_height(0.0f32, gap, false)
 }
 
-/// Where a body of this capsule stands up whose feet lie at `feet`: a little over the ground below them.
+/// How many rings of places are looked at around a spot the body does not fit in, each one body radius further out.
+/// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) FindGoodSpot param 14, UCharacterMovementComponent::FindGoodSpot (0x024c8790) one more than that
+const SPOT_RINGS: u64 = 15u64
+const SPOTS_IN_RING: u64 = 12u64
+
+/// Whether a body of this capsule would be inside something at `at`.
+/// @derived ShooterGameServer.pdb EncroachingFast
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.is_inside(w: CollisionWorld, at: Vec3, half_height: f32, radius: f32) -> bool {
+    let barrel = f32_max(half_height - radius, 0.0f32)
+    let nudge = 1.0e-4f32
+    for side in [-nudge, nudge] {
+        if w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, side), radius, barrel, 1.0f32) is .Some(hit) && hit.start_penetrating { return true }
+    }
+    false
+}
+
+/// Whether nothing stands between the two points.
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.sees(w: CollisionWorld, from: Vec3, to: Vec3) -> bool { w.raycast(from, to.sub(from), 1.0f32).is_none() }
+
+/// Where a body whose feet lie at `feet` can stand up: over the ground just below them, or else the first place around
+/// that it fits in and can be seen from its feet. None when there is no such place, and it gets up where it lies.
+/// `dice` are results of C's `rand`, one for each time it has to look around: which side it looks at first.
 /// `bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot` compares it with ARK's own.
-/// ARK also tries places around it, picked by `_dice`, when the capsule does not fit there: ours does not yet.
-/// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) ground + 1, half height, SetActorLocation Z + 1
-fn CollisionWorld.good_spot(w: CollisionWorld, feet: Vec3, half_height: f32, _radius: f32, _dice: Vec<u32>) -> Vec3 {
+/// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) ground + 1, half height, along X then Y, twice, SetActorLocation Z + 1; UCharacterMovementComponent::FindGoodSpot (0x024c8790)
+fn CollisionWorld.clear_spot(w: CollisionWorld, feet: Vec3, half_height: f32, radius: f32, dice: Vec<u32>) -> Option<Vec3> {
     let ground = match w.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) {
         .Some(hit) => hit.impact_point.z
         .None => feet.z
     }
-    Vec3.new(feet.x, feet.y, ground + 1.0f32 + half_height + 1.0f32)
+    let from = Vec3.new(feet.x, feet.y, ground + 1.0f32)
+    let spot = Vec3.new(from.x, from.y, from.z + half_height)
+    let rolled = 0u64
+    for turn in 0..4u64 {
+        let base = if turn % 2u64 == 0u64 { 0.0f32 } else { 90.0f32 }
+        let found = !w.is_inside(spot, half_height, radius) && w.sees(from, spot)
+        if !found {
+            let left = rolled < dice.len() && dice[rolled].to_f32() * 3.051851e-5f32 > 0.5f32
+            rolled += 1u64
+            let out = radius
+            for _ in 0..SPOT_RINGS {
+                let off = 0.0f32
+                for k in 0..SPOTS_IN_RING {
+                    if k % 2u64 == 0u64 { off += 30.0f32 }
+                    let angle = (if left { base + off } else { base - off }) * 0.017453292f32
+                    let try_at = Vec3.new(spot.x + std.f32.cos(angle) * out, spot.y + std.f32.sin(angle) * out, spot.z)
+                    if !w.is_inside(try_at, half_height, radius) && w.sees(from, try_at) {
+                        spot = try_at
+                        found = true
+                        break
+                    }
+                    left = !left
+                }
+                if found { break }
+                out += radius
+            }
+        }
+        if found && w.sees(spot, from) { return .Some(Vec3.new(spot.x, spot.y, spot.z + 1.0f32)) }
+    }
+    .None
+}
+
+/// The same, with where the body lies when there is no better place.
+fn CollisionWorld.good_spot(w: CollisionWorld, feet: Vec3, half_height: f32, radius: f32, dice: Vec<u32>) -> Vec3 {
+    w.clear_spot(feet, half_height, radius, dice) ?? feet
 }
 
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
@@ -106,22 +162,22 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.actors.py[ai] + back * std.f32.sin(yaw),
         srv.actors.pz[ai] - PAWN_MESH_DROP * std.f32.cos(lean),
     )
-    // With the feet under the ground no spot will do: a clear one above it does not see the body. They get up where they lie.
+    let dice = Vec.with_capacity<u32>(4u64)
+    for _ in 0..4u64 { dice.push((srv.wild.roll() * 32767.0f32).to_u32()) }
+    // With no place to stand, as with the feet under the ground, they get up where they lie.
     // @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) LineTraceSingle from the spot to the mesh
-    let above = Vec3.new(feet.x, feet.y, feet.z + 2.0f32 * PAWN_HALF_HEIGHT)
-    if srv.collision.raycast(above, Vec3.new(0.0f32, 0.0f32, -2.0f32 * PAWN_HALF_HEIGHT), 1.0f32) is .Some(_) {
+    let .Some(spot) = srv.collision.clear_spot(feet, PAWN_HALF_HEIGHT, PAWN_RADIUS, dice) else {
         srv.actors.pz[ai] += srv.collision.lift_from_ground(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
         return
     }
-    let spot = srv.collision.good_spot(feet, PAWN_HALF_HEIGHT, PAWN_RADIUS, Vec.new<u32>())
     srv.actors.px[ai] = spot.x
     srv.actors.py[ai] = spot.y
     srv.actors.pz[ai] = spot.z
-    let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else { return }
+    let .Some(hit) = srv.collision.raycast(spot, Vec3.new(0.0f32, 0.0f32, -(PAWN_HALF_HEIGHT + WAKE_TRACE)), 1.0f32) else { return }
     // The capsule's round end meets a slope before its lowest point would.
     let touching = hit.impact_point.z + PAWN_HALF_HEIGHT + PAWN_RADIUS * (1.0f32 / std.f32.max(hit.normal.z, 0.01f32) - 1.0f32)
     let gap = spot.z - touching
-    srv.actors.pz[ai] = settled_height(touching + gap, gap)
+    srv.actors.pz[ai] = settled_height(touching + gap, gap, false)
 }
 
 /// Whether actor `ai` is a living survivor nobody is playing.

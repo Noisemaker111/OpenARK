@@ -1,7 +1,7 @@
 /// Pure-Blood offline truth-pack probe for OpenARK client (`truth-probe`).
 /// Exercises real cooked Stock ARK UE4 assets (`DayCycleManager`, `PrimalGameData`, UMG HUD/Inventory,
 /// Obelisks, Supply Drops, Dino ColorSets), UE4 camera projection, underwater/cave EnvironmentFx,
-/// structure snapping, and UE4 C2S RPC wire encodings in < 1 second. `truth-probe <out.json> [<places.txt>]`
+/// structure snapping, and UE4 C2S RPC wire encodings in < 1 second. `truth-probe <out.json> [<places.txt> [<screens.txt>]]`
 namespace blood_ark_client
 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
@@ -19,6 +19,8 @@ priv fn oa_tp_str(s: str) -> str {
         else if b == 92u8 { out.push_str("\\\\") }
         else if b == 10u8 { out.push_str("\\n") }
         else if b == 13u8 { out.push_str("\\r") }
+        else if b == 9u8 { out.push_str("\\t") }
+        else if b < 32u8 { out.push_str(" ") }
         else { out.push_byte(b) }
     }
     out.push_byte(34u8)
@@ -248,6 +250,14 @@ pub fn cmd_truth_probe(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             return 2u8
         }
         emit_oa_places(mut sb, dirs, asked)
+    }
+    if args.len() >= 4u64 {
+        let read: Option<str> = try { .Some(std.sys.Fs.read_text(args[3])?) } catch { std.sys.IoError { .. } => .None, std.Malformed { .. } => .None }
+        let .Some(asked) = read else {
+            write_line("error: could not read the screens to answer for: ${args[3]}")
+            return 2u8
+        }
+        emit_oa_screens(mut sb, dirs, asked)
     }
     let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
     sb.push_str("  \"elapsed_ms\": $elapsed_ms\n}\n")

@@ -20,6 +20,16 @@ function run(...cmd: string[]): string {
 
 const globs = (patterns: string[] = []) => (file: string) => patterns.some((p) => new Bun.Glob(p.replace(/^\//, "")).match(file));
 
+/** The commit everything was last judged at: the newest score that names what matched. One without was of the client alone, and
+ *  what the server took before it still waits. */
+export function lastJudged(scores: string[], read: (at: string) => { commit: string; passed?: string[] }): string {
+  for (const at of scores) {
+    const { commit, passed } = read(at);
+    if (passed?.length) return commit;
+  }
+  throw new Error("no score kept on the `score` branch names what matched");
+}
+
 function list(): void {
   const door = JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8"));
   const [rustCheck, ...others] = door.queue.check as { when: string[] }[];
@@ -33,7 +43,7 @@ function list(): void {
   const packs = new Set([refOf(JSON.parse(readFileSync(join(ROOT, "truth", "pack.json"), "utf8")))]);
   // What merged since main was last judged, and what is judged before it merges: a change of a scorer or its recordings.
   run("git", "fetch", "-q", "origin", "refs/heads/score");
-  const { commit } = JSON.parse(run("git", "show", "FETCH_HEAD:score.json")) as { commit: string };
+  const commit = lastJudged(run("git", "log", "--format=%H", "-200", "FETCH_HEAD").split("\n").filter(Boolean), (at) => JSON.parse(run("git", "show", `${at}:score.json`)));
   const files = run("git", "diff", "--name-only", commit, "HEAD").split("\n").filter(Boolean);
   const open = JSON.parse(run("gh", "pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,isCrossRepository,files")) as { number: number; isDraft: boolean; isCrossRepository: boolean; files: { path: string }[] }[];
   for (const pr of open) {
