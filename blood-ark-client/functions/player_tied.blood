@@ -461,6 +461,19 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.is_playing_camera_anim_fpv(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterWeapon::ServerSetColorizeRegion_Implementation" => {
+            let this = AShooterWeapon { b_colorize_regions_0: f.bool(["this.bColorizeRegions.0"]), b_colorize_regions_1: f.bool(["this.bColorizeRegions.1"]), b_colorize_regions_2: f.bool(["this.bColorizeRegions.2"]), b_colorize_regions_3: f.bool(["this.bColorizeRegions.3"]), b_colorize_regions_4: f.bool(["this.bColorizeRegions.4"]), b_colorize_regions_5: f.bool(["this.bColorizeRegions.5"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            AShooterWeapon.server_set_colorize_region_implementation(mut this, arg0, arg1)
+            f.put(["this.bColorizeRegions.0"], if this.b_colorize_regions_0 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.1"], if this.b_colorize_regions_1 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.2"], if this.b_colorize_regions_2 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.3"], if this.b_colorize_regions_3 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.4"], if this.b_colorize_regions_4 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.5"], if this.b_colorize_regions_5 { "T" } else { "F" })
+            f.give("-")
+        }
         "AShooterWeapon::SetAmmoInClip" => {
             let this = AShooterWeapon { current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -483,11 +496,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Activated.can_play_fire_effects(this)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterWeapon_Climb::AllowStatusRecovery" => {
-            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
-            let given = AShooterWeapon_Climb.allow_status_recovery(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -495,6 +503,11 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn player_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterWeapon_Climb::AllowStatusRecovery" => {
+            let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
+            let given = AShooterWeapon_Climb.allow_status_recovery(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "AShooterWeapon_Climb::AllowUnequip_Implementation" => {
             let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
             let given = AShooterWeapon_Climb.allow_unequip_implementation(this)
@@ -651,11 +664,86 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalCharacterStatusComponent.allow_taming(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.f32(["arg1"])
+            UPrimalCharacterStatusComponent.bp_direct_set_current_status_value(mut this, arg0, arg1)
+            f.put(["this.CurrentStatusValues.0"], f.heard.f32(this.current_status_values_0))
+            f.put(["this.CurrentStatusValues.1"], f.heard.f32(this.current_status_values_1))
+            f.put(["this.CurrentStatusValues.2"], f.heard.f32(this.current_status_values_2))
+            f.put(["this.CurrentStatusValues.3"], f.heard.f32(this.current_status_values_3))
+            f.put(["this.CurrentStatusValues.4"], f.heard.f32(this.current_status_values_4))
+            f.put(["this.CurrentStatusValues.5"], f.heard.f32(this.current_status_values_5))
+            f.put(["this.CurrentStatusValues.6"], f.heard.f32(this.current_status_values_6))
+            f.put(["this.CurrentStatusValues.7"], f.heard.f32(this.current_status_values_7))
+            f.put(["this.CurrentStatusValues.8"], f.heard.f32(this.current_status_values_8))
+            f.put(["this.CurrentStatusValues.9"], f.heard.f32(this.current_status_values_9))
+            f.put(["this.CurrentStatusValues.10"], f.heard.f32(this.current_status_values_10))
+            f.put(["this.CurrentStatusValues.11"], f.heard.f32(this.current_status_values_11))
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::BPDirectSetMaxStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.f32(["arg1"])
+            UPrimalCharacterStatusComponent.bp_direct_set_max_status_value(mut this, arg0, arg1)
+            f.put(["this.MaxStatusValues.0"], f.heard.f32(this.max_status_values_0))
+            f.put(["this.MaxStatusValues.1"], f.heard.f32(this.max_status_values_1))
+            f.put(["this.MaxStatusValues.2"], f.heard.f32(this.max_status_values_2))
+            f.put(["this.MaxStatusValues.3"], f.heard.f32(this.max_status_values_3))
+            f.put(["this.MaxStatusValues.4"], f.heard.f32(this.max_status_values_4))
+            f.put(["this.MaxStatusValues.5"], f.heard.f32(this.max_status_values_5))
+            f.put(["this.MaxStatusValues.6"], f.heard.f32(this.max_status_values_6))
+            f.put(["this.MaxStatusValues.7"], f.heard.f32(this.max_status_values_7))
+            f.put(["this.MaxStatusValues.8"], f.heard.f32(this.max_status_values_8))
+            f.put(["this.MaxStatusValues.9"], f.heard.f32(this.max_status_values_9))
+            f.put(["this.MaxStatusValues.10"], f.heard.f32(this.max_status_values_10))
+            f.put(["this.MaxStatusValues.11"], f.heard.f32(this.max_status_values_11))
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::BPGetCurrentStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), additional_status_values_0: f.f32(["this.AdditionalStatusValues.0"]), additional_status_values_1: f.f32(["this.AdditionalStatusValues.1"]), additional_status_values_2: f.f32(["this.AdditionalStatusValues.2"]), additional_status_values_3: f.f32(["this.AdditionalStatusValues.3"]), additional_status_values_4: f.f32(["this.AdditionalStatusValues.4"]), additional_status_values_5: f.f32(["this.AdditionalStatusValues.5"]), additional_status_values_6: f.f32(["this.AdditionalStatusValues.6"]), additional_status_values_7: f.f32(["this.AdditionalStatusValues.7"]), additional_status_values_8: f.f32(["this.AdditionalStatusValues.8"]), additional_status_values_9: f.f32(["this.AdditionalStatusValues.9"]), additional_status_values_10: f.f32(["this.AdditionalStatusValues.10"]), additional_status_values_11: f.f32(["this.AdditionalStatusValues.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UPrimalCharacterStatusComponent.bp_get_current_status_value(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::BPGetMaxStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UPrimalCharacterStatusComponent.bp_get_max_status_value(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::BPGetPercentStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]), current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UPrimalCharacterStatusComponent.bp_get_percent_status_value(this, arg0)
+            f.give(f.heard.f32(given))
+        }
         "UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation" => {
             let this = UPrimalCharacterStatusComponent {  }
             let arg0 = f.f32(["arg0"])
             let given = UPrimalCharacterStatusComponent.bp_modify_max_experience_points_implementation(this, arg0)
             f.give(f.heard.f32(given))
+        }
+        "UPrimalCharacterStatusComponent::BPSetRecoveryRateStatusValue" => {
+            let this = UPrimalCharacterStatusComponent { recovery_rate_status_value_0: f.f32(["this.RecoveryRateStatusValue.0"]), recovery_rate_status_value_1: f.f32(["this.RecoveryRateStatusValue.1"]), recovery_rate_status_value_2: f.f32(["this.RecoveryRateStatusValue.2"]), recovery_rate_status_value_3: f.f32(["this.RecoveryRateStatusValue.3"]), recovery_rate_status_value_4: f.f32(["this.RecoveryRateStatusValue.4"]), recovery_rate_status_value_5: f.f32(["this.RecoveryRateStatusValue.5"]), recovery_rate_status_value_6: f.f32(["this.RecoveryRateStatusValue.6"]), recovery_rate_status_value_7: f.f32(["this.RecoveryRateStatusValue.7"]), recovery_rate_status_value_8: f.f32(["this.RecoveryRateStatusValue.8"]), recovery_rate_status_value_9: f.f32(["this.RecoveryRateStatusValue.9"]), recovery_rate_status_value_10: f.f32(["this.RecoveryRateStatusValue.10"]), recovery_rate_status_value_11: f.f32(["this.RecoveryRateStatusValue.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.f32(["arg1"])
+            UPrimalCharacterStatusComponent.bp_set_recovery_rate_status_value(mut this, arg0, arg1)
+            f.put(["this.RecoveryRateStatusValue.0"], f.heard.f32(this.recovery_rate_status_value_0))
+            f.put(["this.RecoveryRateStatusValue.1"], f.heard.f32(this.recovery_rate_status_value_1))
+            f.put(["this.RecoveryRateStatusValue.2"], f.heard.f32(this.recovery_rate_status_value_2))
+            f.put(["this.RecoveryRateStatusValue.3"], f.heard.f32(this.recovery_rate_status_value_3))
+            f.put(["this.RecoveryRateStatusValue.4"], f.heard.f32(this.recovery_rate_status_value_4))
+            f.put(["this.RecoveryRateStatusValue.5"], f.heard.f32(this.recovery_rate_status_value_5))
+            f.put(["this.RecoveryRateStatusValue.6"], f.heard.f32(this.recovery_rate_status_value_6))
+            f.put(["this.RecoveryRateStatusValue.7"], f.heard.f32(this.recovery_rate_status_value_7))
+            f.put(["this.RecoveryRateStatusValue.8"], f.heard.f32(this.recovery_rate_status_value_8))
+            f.put(["this.RecoveryRateStatusValue.9"], f.heard.f32(this.recovery_rate_status_value_9))
+            f.put(["this.RecoveryRateStatusValue.10"], f.heard.f32(this.recovery_rate_status_value_10))
+            f.put(["this.RecoveryRateStatusValue.11"], f.heard.f32(this.recovery_rate_status_value_11))
+            f.give("-")
         }
         "UPrimalCharacterStatusComponent::CanGainLevel" => {
             let this = UPrimalCharacterStatusComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
@@ -739,6 +827,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalCharacterStatusComponent.get_extra_character_level(this)
             f.give("${given}")
         }
+        "UPrimalCharacterStatusComponent::GetLevelUpPoints" => {
+            let this = UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.bool(["arg1"])
+            let given = UPrimalCharacterStatusComponent.get_level_up_points(this, arg0, arg1)
+            f.give("${given}")
+        }
         "UPrimalCharacterStatusComponent::GetPrimalCharacter" => {
             let this = UPrimalCharacterStatusComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let every_u_object: Map<u64, UObject> = Map.new()
@@ -750,6 +845,12 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalCharacterStatusComponent.get_primal_character(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
+        }
+        "UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate" => {
+            let this = UPrimalCharacterStatusComponent { recovery_rate_status_value_0: f.f32(["this.RecoveryRateStatusValue.0"]), recovery_rate_status_value_1: f.f32(["this.RecoveryRateStatusValue.1"]), recovery_rate_status_value_2: f.f32(["this.RecoveryRateStatusValue.2"]), recovery_rate_status_value_3: f.f32(["this.RecoveryRateStatusValue.3"]), recovery_rate_status_value_4: f.f32(["this.RecoveryRateStatusValue.4"]), recovery_rate_status_value_5: f.f32(["this.RecoveryRateStatusValue.5"]), recovery_rate_status_value_6: f.f32(["this.RecoveryRateStatusValue.6"]), recovery_rate_status_value_7: f.f32(["this.RecoveryRateStatusValue.7"]), recovery_rate_status_value_8: f.f32(["this.RecoveryRateStatusValue.8"]), recovery_rate_status_value_9: f.f32(["this.RecoveryRateStatusValue.9"]), recovery_rate_status_value_10: f.f32(["this.RecoveryRateStatusValue.10"]), recovery_rate_status_value_11: f.f32(["this.RecoveryRateStatusValue.11"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UPrimalCharacterStatusComponent.get_raw_status_value_recovery_rate(this, arg0)
+            f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::GetTotalStatusModifierDescriptionIndex" => {
             let row1: Vec<FPrimalCharacterStatusValueModifier> = []
@@ -819,6 +920,38 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             UPrimalCharacterStatusComponent.set_extra_character_level(mut this, arg0)
             f.put(["this.ExtraCharacterLevel"], "${this.extra_character_level}")
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::SetLevelUpPoints" => {
+            let this = UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            UPrimalCharacterStatusComponent.set_level_up_points(mut this, arg0, arg1, arg2)
+            f.put(["this.NumberOfLevelUpPointsApplied.0"], "${this.number_of_level_up_points_applied_0}")
+            f.put(["this.NumberOfLevelUpPointsApplied.1"], "${this.number_of_level_up_points_applied_1}")
+            f.put(["this.NumberOfLevelUpPointsApplied.2"], "${this.number_of_level_up_points_applied_2}")
+            f.put(["this.NumberOfLevelUpPointsApplied.3"], "${this.number_of_level_up_points_applied_3}")
+            f.put(["this.NumberOfLevelUpPointsApplied.4"], "${this.number_of_level_up_points_applied_4}")
+            f.put(["this.NumberOfLevelUpPointsApplied.5"], "${this.number_of_level_up_points_applied_5}")
+            f.put(["this.NumberOfLevelUpPointsApplied.6"], "${this.number_of_level_up_points_applied_6}")
+            f.put(["this.NumberOfLevelUpPointsApplied.7"], "${this.number_of_level_up_points_applied_7}")
+            f.put(["this.NumberOfLevelUpPointsApplied.8"], "${this.number_of_level_up_points_applied_8}")
+            f.put(["this.NumberOfLevelUpPointsApplied.9"], "${this.number_of_level_up_points_applied_9}")
+            f.put(["this.NumberOfLevelUpPointsApplied.10"], "${this.number_of_level_up_points_applied_10}")
+            f.put(["this.NumberOfLevelUpPointsApplied.11"], "${this.number_of_level_up_points_applied_11}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.0"], "${this.number_of_level_up_points_applied_tamed_0}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.1"], "${this.number_of_level_up_points_applied_tamed_1}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.2"], "${this.number_of_level_up_points_applied_tamed_2}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.3"], "${this.number_of_level_up_points_applied_tamed_3}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.4"], "${this.number_of_level_up_points_applied_tamed_4}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.5"], "${this.number_of_level_up_points_applied_tamed_5}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.6"], "${this.number_of_level_up_points_applied_tamed_6}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.7"], "${this.number_of_level_up_points_applied_tamed_7}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.8"], "${this.number_of_level_up_points_applied_tamed_8}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.9"], "${this.number_of_level_up_points_applied_tamed_9}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.10"], "${this.number_of_level_up_points_applied_tamed_10}")
+            f.put(["this.NumberOfLevelUpPointsAppliedTamed.11"], "${this.number_of_level_up_points_applied_tamed_11}")
             f.give("-")
         }
         "UPrimalInventoryComponent::AllowAddingToArkTribute" => {
@@ -1026,6 +1159,32 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, every_u_class, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalInventoryComponent::GetFirstUnoccupiedSlot" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ItemSlots") {
+                row1.push(f.thing(["this.ItemSlots.$i"]))
+            }
+            let this = UPrimalInventoryComponent { item_slots: row1, item_slots_count: f.number(["this.ItemSlots#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = AShooterPlayerState { default_item_slot_classes_0_class: f.thing(["arg0*.DefaultItemSlotClasses.0.Class"]), default_item_slot_classes_1_class: f.thing(["arg0*.DefaultItemSlotClasses.1.Class"]), default_item_slot_classes_2_class: f.thing(["arg0*.DefaultItemSlotClasses.2.Class"]), default_item_slot_classes_3_class: f.thing(["arg0*.DefaultItemSlotClasses.3.Class"]), default_item_slot_classes_4_class: f.thing(["arg0*.DefaultItemSlotClasses.4.Class"]), default_item_slot_classes_5_class: f.thing(["arg0*.DefaultItemSlotClasses.5.Class"]), default_item_slot_classes_6_class: f.thing(["arg0*.DefaultItemSlotClasses.6.Class"]), default_item_slot_classes_7_class: f.thing(["arg0*.DefaultItemSlotClasses.7.Class"]), default_item_slot_classes_8_class: f.thing(["arg0*.DefaultItemSlotClasses.8.Class"]), default_item_slot_classes_9_class: f.thing(["arg0*.DefaultItemSlotClasses.9.Class"]) }
+            let arg1_at = UPrimalItem { class: f.thing(["arg1*.Class"]) }
+            let given = UPrimalInventoryComponent.get_first_unoccupied_slot(this, arg0, arg1, every_u_class, arg0_at, arg1_at, mut f.heard)
+            f.give("${given}")
+        }
         "UPrimalInventoryComponent::GetGrinderSettings_Implementation" => {
             let this = UPrimalInventoryComponent {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -1201,13 +1360,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.inventory_custom_sort_predicate_implementation(this, arg0, arg1)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::IsAtMaxInventoryItems" => {
             let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), b_ignore_max_inventory_items: f.bool(["this.bIgnoreMaxInventoryItems"]), max_inventory_items: f.number(["this.MaxInventoryItems"]).to_i32(), default_inventory_items_count: f.number(["this.DefaultInventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32() }
             let given = UPrimalInventoryComponent.is_at_max_inventory_items(this, mut f.heard)
@@ -1430,6 +1582,12 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.HUDIconMaterial"], f.heard.thing(this.hud_icon_material))
             f.give("-")
         }
+        "UPrimalItem::DoesItemUseColorRegion" => {
+            let this = UPrimalItem { b_use_item_color_0: f.number(["this.bUseItemColor.0"]).to_u8(), b_use_item_color_1: f.number(["this.bUseItemColor.1"]).to_u8(), b_use_item_color_2: f.number(["this.bUseItemColor.2"]).to_u8(), b_use_item_color_3: f.number(["this.bUseItemColor.3"]).to_u8(), b_use_item_color_4: f.number(["this.bUseItemColor.4"]).to_u8(), b_use_item_color_5: f.number(["this.bUseItemColor.5"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimalItem.does_item_use_color_region(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalItem::GetActualEquipmentType" => {
             let this = UPrimalItem { my_equipment_type: f.number(["this.MyEquipmentType"]).to_u8(), weapon_template_class: f.thing(["this.WeaponTemplate.Class"]) }
             let arg0 = f.bool(["arg0"])
@@ -1473,9 +1631,21 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.get_initialize_item_owner_inventory(this, program)
             f.give(f.heard.thing(given))
         }
+        "UPrimalItem::GetItemColorID" => {
+            let this = UPrimalItem { item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimalItem.get_item_color_id(this, arg0)
+            f.give("${given}")
+        }
         "UPrimalItem::GetItemQuantity" => {
             let this = UPrimalItem { item_quantity: f.number(["this.ItemQuantity"]).to_i32() }
             let given = UPrimalItem.get_item_quantity(this)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetItemStatValues" => {
+            let this = UPrimalItem { item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_values_3: f.number(["this.ItemStatValues.3"]).to_u16(), item_stat_values_4: f.number(["this.ItemStatValues.4"]).to_u16(), item_stat_values_5: f.number(["this.ItemStatValues.5"]).to_u16(), item_stat_values_6: f.number(["this.ItemStatValues.6"]).to_u16(), item_stat_values_7: f.number(["this.ItemStatValues.7"]).to_u16() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UPrimalItem.get_item_stat_values(this, arg0)
             f.give("${given}")
         }
         "UPrimalItem::GetKeybindForContextMenuItem" => {
@@ -1536,6 +1706,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             let given = UPrimalItem.is_broken(this, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "UPrimalItem::IsDyed" => {
+            let this = UPrimalItem { b_use_item_colors: f.bool(["this.bUseItemColors"]), b_allow_custom_colors: f.bool(["this.bAllowCustomColors"]), item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), my_item_skin: f.thing(["this.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]), b_force_allow_skin_colorization: f.bool(["this.bForceAllowSkinColorization"]) }
+            let this_my_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyItemSkin.bUseItemColors"]) }
+            let this_my_map_override_item_skin = UPrimalItem { b_use_item_colors: f.bool(["this.MyMapOverrideItemSkin.bUseItemColors"]) }
+            let given = UPrimalItem.is_dyed(this, this_my_item_skin, this_my_map_override_item_skin, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UPrimalItem::OverrideCrouchingSound_Implementation" => {
             let this = UPrimalItem {  }
             let arg0 = f.thing(["arg0"])
@@ -1553,6 +1730,21 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsEngram"], if this.b_is_engram { "T" } else { "F" })
             f.put(["this.bAllowRemovalFromInventory"], if this.b_allow_removal_from_inventory { "T" } else { "F" })
             f.put(["this.bHideFromRemoteInventoryDisplay"], if this.b_hide_from_remote_inventory_display { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalItem::SetItemStatValues" => {
+            let this = UPrimalItem { item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_values_3: f.number(["this.ItemStatValues.3"]).to_u16(), item_stat_values_4: f.number(["this.ItemStatValues.4"]).to_u16(), item_stat_values_5: f.number(["this.ItemStatValues.5"]).to_u16(), item_stat_values_6: f.number(["this.ItemStatValues.6"]).to_u16(), item_stat_values_7: f.number(["this.ItemStatValues.7"]).to_u16() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            UPrimalItem.set_item_stat_values(mut this, arg0, arg1)
+            f.put(["this.ItemStatValues.0"], "${this.item_stat_values_0}")
+            f.put(["this.ItemStatValues.1"], "${this.item_stat_values_1}")
+            f.put(["this.ItemStatValues.2"], "${this.item_stat_values_2}")
+            f.put(["this.ItemStatValues.3"], "${this.item_stat_values_3}")
+            f.put(["this.ItemStatValues.4"], "${this.item_stat_values_4}")
+            f.put(["this.ItemStatValues.5"], "${this.item_stat_values_5}")
+            f.put(["this.ItemStatValues.6"], "${this.item_stat_values_6}")
+            f.put(["this.ItemStatValues.7"], "${this.item_stat_values_7}")
             f.give("-")
         }
         "UPrimalItem::SetSkinTemplate" => {

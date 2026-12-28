@@ -32,6 +32,12 @@ pub fn FDynamicSpriteEmitterData.get_dynamic_vertex_stride(this: FDynamicSpriteE
     (if (arg0.to_i32() < 2i32) { 72i32 } else { 64i32 })
 }
 
+/// @derived ShooterGame.exe FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FDynamicSpriteEmitterDataBase.get_material_render_proxy(this: FDynamicSpriteEmitterDataBase, arg0: bool) -> u64 {
+    (if arg0 { this.material_resource_1 } else { this.material_resource_0 })
+}
+
 /// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::Eval
 pub fn FInterpCurve_FTwoVectors.eval(this: FInterpCurve_FTwoVectors, arg0: f32, arg1: FTwoVectors, mut heard: Heard) -> FTwoVectors {
     let x1: u32 = 0
