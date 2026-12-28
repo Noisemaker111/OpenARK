@@ -7,6 +7,8 @@ pub struct UmgTextFlow {
     pub wide: f32
     pub high: f32
     pub lines: Vec<(u64, u64)>
+    /// How wide each line is.
+    pub wides: Vec<f32>
 }
 
 /// What is blank at the end of a line. A no-break space is not.
@@ -16,13 +18,13 @@ priv fn flow_is_blank(code: u32) -> bool {
         || code == 0x2028u32 || code == 0x2029u32 || code == 0x205Fu32 || code == 0x3000u32
 }
 
-/// How wide the characters `from` up to `to` are. The shadow sticks out behind the last one of a line of the text.
+/// How wide the characters `from` up to `to` are, of a text from `start` to `end`. The shadow sticks out behind the last one of a line of the text.
 /// @derived FSlateTextRun::Measure, FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
-priv fn flow_measure(font: UmgFont, codes: [u32], from: u64, to: u64, end: u64, scale: f32, shadow_x: f32) -> f32 {
+priv fn flow_measure(font: UmgFont, codes: [u32], start: u64, from: u64, to: u64, end: u64, scale: f32, shadow_x: f32) -> f32 {
     let shadow_x = std.f32.abs(shadow_x)
     let wide = 0.0f32
     for i in from..to {
-        if font.glyph_for_char(codes[i]) is .Some(g) { wide += font.char_advance_texels(g) * scale }
+        if font.glyph_for_char(codes[i]) is .Some(g) { wide += font.letter_advance(g, codes[i], i == start) * scale }
     }
     if to == end { shadow_x + wide } else { wide }
 }
@@ -35,12 +37,13 @@ pub fn umg_line_height(font: UmgFont, info: UmgFontInfo, ui_scale: f32, shadow_y
     std.f32.trunc(std.f32.trunc(high * umg_compute_font_scale(font, info, 1.0f32)) + std.f32.abs(shadow_y))
 }
 
+/// `scale` is the font's, with the screen's `ui_scale` in it.
 /// Lays a text out in a box of `box_w` pixels, or in one line for each of its own when that is 0. `breaks` are the places a line
 /// may break at. A part of the text goes on the next line when it does not fit without the spaces behind it, and one too wide
 /// for any line has one to itself. A line is `line_h` high, and the text's shadow falls `shadow_x` to the side, in pixels.
 /// @derived FTextLayout::FlowLineLayout, FTextLayout::CreateBreakCandidate, FTextLayout::CreateLineViewBlocks (ShooterGame.pdb)
-pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, box_w: f32, line_h: f32, shadow_x: f32) -> UmgTextFlow {
-    let flow = UmgTextFlow { wide: 0.0f32, high: 0.0f32, lines: [] }
+pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, ui_scale: f32, box_w: f32, line_h: f32, shadow_x: f32) -> UmgTextFlow {
+    let flow = UmgTextFlow { wide: 0.0f32, high: 0.0f32, lines: [], wides: [] }
     let start = 0u64
     let next = 0u64
     while start <= codes.len() {
@@ -55,14 +58,14 @@ pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, box
             if to <= from { continue }
             let trimmed = to
             while trimmed > from && flow_is_blank(codes[trimmed - 1u64]) { trimmed -= 1u64 }
-            let text = if trimmed > from { flow_measure(font, codes, from, trimmed, end, scale, shadow_x) } else { 0.0f32 }
-            let all = if trimmed < to { text + flow_measure(font, codes, trimmed, to, end, scale, shadow_x) } else { text }
+            let text = if trimmed > from { flow_measure(font, codes, start, from, trimmed, end, scale, shadow_x) } else { 0.0f32 }
+            let all = if trimmed < to { text + flow_measure(font, codes, start, trimmed, to, end, scale, shadow_x) } else { text }
             parts.push((to, text, all))
             from = to
         }
         if box_w <= 0.0f32 || parts.is_empty() {
             // A line without a letter is as wide as its shadow, which ARK scales twice there.
-            let wide = if end == start { std.f32.abs(shadow_x) * scale } else { flow_measure(font, codes, start, end, end, scale, shadow_x) }
+            let wide = if end == start { std.f32.abs(shadow_x) * ui_scale } else { flow_measure(font, codes, start, start, end, end, scale, shadow_x) }
             flow.add((start, end), wide, line_h)
         } else {
             let first = start
@@ -92,4 +95,5 @@ fn UmgTextFlow.add(mut flow: UmgTextFlow, line: (u64, u64), wide: f32, high: f32
     flow.wide = std.f32.max(flow.wide, wide)
     flow.high += high
     flow.lines.push(line)
+    flow.wides.push(wide)
 }

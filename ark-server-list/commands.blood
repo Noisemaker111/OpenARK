@@ -55,6 +55,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let packages = read_content("${from.game}/Content")
     if packages.is_empty() { fail ReadFault { what: "no cooked content in ${from.game}/Content" } }
     let settings = "${text_or_empty("${from.game}/Config/DefaultGame.ini")}${text_or_empty("${from.game}/Config/DefaultEngine.ini")}"
+    let trees = trees_of(packages)
     let content = gather(move packages, types.bases.clone(), settings)
     for i in 0..content.faults.len() { say("could not read ${content.faults[i]}") }
 
@@ -74,6 +75,16 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let unrun: Set<str> = Set.new()
     let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
     let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server), idle, mut unrun)
+    let creatures = Vec.new<str>()
+    for i in 0..cooked.len() { if cooked[i].kind == "creature" && cooked[i].left_out.is_empty() { creatures.push(cooked[i].key.clone()) } }
+    let (nodes, with_tree) = node_classes(content.classes, trees, creatures)
+    let used = std.bytes.Bytes.new()
+    used.push_str("# node class\tcreatures that run a tree with it (of ${creatures.len()}; $with_tree run a tree)\n")
+    for i in 0..nodes.len() {
+        used.push_str("${nodes[i].key}\t${nodes[i].creatures}\n")
+        cooked.push(ContentEntry { kind: "tree node", key: nodes[i].key.clone(), native: nodes[i].native.clone(), from: "ARK", left_out: "", names: [], is_event: false })
+    }
+    save("$FOLDER/tree-nodes.tsv", move used)?
     let entries = list_code(functions, facts, program, senders, types.bases, cooked, runs, unrun)
     write_list(LIST, entries)?
     let order = deciding_functions(entries, cooked, senders.server, types.bases)
@@ -150,6 +161,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")
     let marks = kept.marks(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)), proven)
+    kept.mark_nodes(ours, exact, mut marks)
     if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }

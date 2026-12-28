@@ -185,51 +185,31 @@ pub fn UmgBarLive.step(mut b: UmgBarLive, s: UmgBarStyle, now: f32, dt: f32) {
 }
 
 /// A bar's picture, filled from below, and its text.
-/// @derived UProgressBarWidget::DrawWidget, FCanvas::DrawTile (ShooterGame.pdb)
-pub fn umg_draw_bar(
-    n: UmgWidgetNode,
-    rect: UmgRect,
-    z: i32,
-    tint: UmgColor,
-    scale: f32,
-    content_root: str,
-    mut bank: UmgAssetBank,
-    mut quads: Vec<UmgDrawQuad>,
-    clip: UmgRect,
-) needs { std.sys.Fs } {
-    let .Some(style) = n.bar else { return }
-    let .Some((back, _, _)) = umg_resolve_brush_slot(mut bank, content_root, n.brush) else { return }
-    let .Some((front, _, _)) = umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) else { return }
-    let (x0, y0) = (umg_snap_px(rect.x), umg_snap_px(rect.y))
-    let (x1, y1) = (umg_snap_px(rect.x + rect.w), umg_snap_px(rect.y + rect.h))
-    if n.has_shadow {
-        umg_push_quad_clipped(
-            mut quads, z, back, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0 + 1.5f32, y0 + 1.5f32, x1 + 1.5f32, y1 + 1.5f32,
-            0.0f32, 0.0f32, 1.0f32, 1.0f32, UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32 * tint.a), clip,
-        )
-    }
-    umg_push_quad_clipped(
-        mut quads, z + 1i32, back, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, y0, x1, y1,
-        0.0f32, 0.0f32, 1.0f32, 1.0f32, umg_color_linear_to_srgb(UmgColor.mul(n.brush.tint, tint)), clip,
-    )
+/// @derived UProgressBarWidget::DrawWidget (ShooterGame.pdb)
+fn umg_bar_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_root: str, mut bank: UmgAssetBank) -> Vec<UmgCanvasPart> needs { std.sys.Fs } {
+    let parts = Vec.new<UmgCanvasPart>()
+    let .Some(style) = n.bar else { return parts }
+    if n.brush.resource_path.is_empty() || n.fill_brush.resource_path.is_empty() { return parts }
+    if n.has_shadow { parts.push(umg_canvas_picture(n.brush.resource_path, 1.5f32, 1.5f32, c.w, c.h, UmgColor.mul(tint, UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32)))) }
+    parts.push(umg_canvas_picture(n.brush.resource_path, 0.0f32, 0.0f32, c.w, c.h, UmgColor.mul(tint, n.brush.tint)))
     let (full, flash) = if n.bar_live is .Some(b) { (b.current, b.flash) } else { (n.percent, 0.0f32) }
-    let (c, f) = (n.fill_brush.tint, style.flash_color)
+    let (from, to) = (n.fill_brush.tint, style.flash_color)
     let mixed = UmgColor.rgba(
-        c.r + (f.r - c.r) * flash, c.g + (f.g - c.g) * flash, c.b + (f.b - c.b) * flash, c.a + (f.a - c.a) * flash,
+        from.r + (to.r - from.r) * flash, from.g + (to.g - from.g) * flash, from.b + (to.b - from.b) * flash, from.a + (to.a - from.a) * flash,
     )
-    umg_push_quad_clipped(
-        mut quads, z + 2i32, front, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32, x0, umg_snap_px(rect.y + (1.0f32 - full) * rect.h), x1, y1,
-        0.0f32, 1.0f32 - full, 1.0f32, 1.0f32, umg_color_linear_to_srgb(UmgColor.mul(mixed, tint)), clip,
-    )
-    if !style.use_text || !(style.always_text || n.bar_shows_numbers) { return }
+    parts.push(UmgCanvasPart.Tile {
+        picture: n.fill_brush.resource_path.clone(), color: UmgColor.mul(tint, mixed),
+        at: UmgRect { x: 0.0f32, y: (1.0f32 - full) * c.h, w: c.w, h: full * c.h }, of: UmgRect { x: 0.0f32, y: 1.0f32 - full, w: 1.0f32, h: full },
+    })
+    if !style.use_text || !(style.always_text || n.bar_shows_numbers) { return parts }
     let text = if style.print_numbers && n.bar_live is .Some(b) { b.text.clone() } else { style.text.clone() }
-    if text.is_empty() { return }
-    let .Some(fi) = bank.get_or_load_font(content_root, style.text_font.package) else { return }
-    let c = umg_canvas(rect, scale, clip)
+    if text.is_empty() { return parts }
+    let .Some(font) = bank.get_or_load_font(content_root, style.text_font.package) else { return parts }
     let at = UmgCanvasText {
         x: style.text_x, y: style.text_y, width: .Some(c.w * 3.0f32),
         scale_x: style.text_scale_x, scale_y: style.text_scale_y,
         center_x: style.text_center_x, center_y: style.text_center_y, line_spacing: -7.0f32,
     }
-    umg_canvas_text(mut quads, z + 2i32, c, text, bank.fonts[fi], fi, bank, at, UmgColor.mul(style.text_color, tint))
+    parts.push(UmgCanvasPart.Words { text, font, at, color: UmgColor.mul(style.text_color, tint) })
+    parts
 }
