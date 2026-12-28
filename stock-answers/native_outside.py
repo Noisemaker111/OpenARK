@@ -8,7 +8,7 @@ import json
 import os
 from pathlib import Path
 
-from ark_image import BASE, KEEP, STACK, STACK_SIZE, Unanswered, XMM
+from ark_image import BASE, HEAP, HEAP_SIZE, KEEP, STACK, STACK_SIZE, Unanswered, XMM
 from questions import dice
 from script_questions import quoted
 
@@ -17,6 +17,7 @@ class Outside:
     def __init__(self, ark, path=KEEP / "outside.json"):
         self.ark = ark
         self.rows = {}
+        self.transfers = {}
         self.reset()
         if not path.exists():
             # The existing item questions supply the roll seed for the shared world.
@@ -81,6 +82,41 @@ class Outside:
             return None
         return value
 
+    def transfer(self, frame, name, handler):
+        """Record a pure CRT transfer in the shared offline world. Replay by source bytes, never by address."""
+        a = self.ark
+        dst, src, n = (a.arg(i) for i in range(3))
+        fill = name.endswith("!memset")
+        if n > 65536:
+            raise Unanswered("large CRT transfer " + name)
+
+        def check(at, read):
+            if not n or STACK <= at <= STACK + STACK_SIZE - n:
+                return
+            if not HEAP <= at <= HEAP + HEAP_SIZE - n or not any(
+                    p <= at and at+n <= p+size for p, size, *_ in reversed(a.objects)):
+                raise Unanswered("CRT transfer outside stack or objects " + name)
+            if read:
+                if not all(a.filled[at-HEAP:at-HEAP+n]):
+                    raise Unanswered("CRT read of uninitialized memory " + name)
+                frame.reads.add((at, n))
+
+        check(dst, False)
+        if not fill:
+            check(src, True)
+        arg = str(src & 255) if fill else frame.describe("void *", src)
+        label = quoted(name) + f"({frame.describe('void *', dst)},{arg},{n})"
+        frame.trace.heard.append(">" + label)
+        key = name, n, src & 255 if fill else a.read(src, n) if n else b""
+        if key not in self.transfers:
+            result = handler(a)
+            if result != dst:
+                raise Unanswered("unexpected CRT return " + name)
+            self.transfers[key] = a.read(dst, n) if n else b""
+        elif n:
+            a.write(dst, self.transfers[key])
+        return dst
+
     def install(self, frame):
         # Constructors keep the world's own services. During an actual question every
         # import goes through the table, even if a constructor has used it before.
@@ -91,6 +127,8 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
+                    if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset"):
+                        return self.transfer(frame, name, old)
                     return self.reply(frame, name)
                 if old is None:
                     raise Unanswered("external during construction " + name)

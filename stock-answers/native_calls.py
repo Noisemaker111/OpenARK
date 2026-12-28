@@ -27,6 +27,17 @@ class Calls:
             end = op.flow_control
         return end
 
+    @lru_cache(maxsize=8192)
+    def imported(self, address, length):
+        # A call through the import jump must be observed once, at the resolved trap.
+        if length != 6:
+            return False
+        op = next(iter(Decoder(64, self.a.read(address, length), ip=address)))
+        if op.flow_control != FlowControl.INDIRECT_BRANCH or not op.is_ip_rel_memory_operand:
+            return False
+        delta = self.a.u64(op.ip_rel_memory_address) - TRAPS
+        return 0 <= delta < 16*len(self.a.traps) and delta % 16 == 0 and "!" in self.a.traps[delta//16]
+
     def block(self, address, length):
         last, self.last = self.last, (address, length)
         if last is None or last[0] >= TRAPS:
@@ -44,6 +55,8 @@ class Calls:
                     # The trap records the arguments and response in order.
                     return
                 raise Unanswered("external " + self.a.traps[i])
+            if self.imported(address, length):
+                return
             raise Unanswered("no call signature for " + self.a.name_of(address))
         # The compiler's own checks have no C++ type records. They still run
         # inside the image. Keep their actual arguments without publishing the
@@ -120,7 +133,9 @@ class Calls:
                 if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
                     raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
             arg = self.frame.describe(t, value)
-            if self.frame.registry and t == "void *" and i and kinds[i-1] == "UFunction *":
+            # Event dispatch takes the function and its parameter block first.
+            # A frame constructor instead takes an owner, a function and fresh local storage.
+            if self.frame.registry and i == int(sig.member) + 1 and sig.params[:2] == ("UFunction *", "void *"):
                 arg += self.frame.registry.arguments(self.frame, self.a.arg(i-1), value)
             if t == "FName":
                 self.names[value] = arg
