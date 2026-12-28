@@ -46,7 +46,7 @@ A program makes it, never a hand: calls both ways by the flags they are register
 What no player can reach is left out by a rule read from the code (`content.blood`, `list.blood`), printed with its count and reason.
 An entry is *missing*, *present but unproven*, or *exact*. A call or value is present when our code compares, sends or fills that name; a timed update when a `@derived` line cites the stock function; a creature or item when we read every value it sets; a script when a `/// @runs Class::Event` line where our server starts it says so (`@runs mods ...` when only a mod's) and we have each native function it calls.
 Write that line when you start another event.
-Only the answers of ARK's own functions make an entry exact (`verdicts.tsv`, written by `bash tools/stock-answers.sh`).
+Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, both written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
 Present is never done.
 `match --families` groups what is missing into families a builder can take, those that touch the most of the base game first;
 `functions.tsv` orders ARK's functions by how many entries each decides.
