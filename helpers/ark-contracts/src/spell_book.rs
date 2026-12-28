@@ -183,6 +183,9 @@ pub struct RulesSettings {
     /// The first discovery of a dino takes between these, longer for a higher level and a bigger body.
     pub discover_min_secs: f32,
     pub discover_max_secs: f32,
+    /// A kind once learned by a survivor or their tribe is learned at once on the next dino of it;
+    /// `false` makes every dino its own discovery.
+    pub learn_by_kind: bool,
     /// How long a hit holds a discovery up.
     pub discover_hit_pause_secs: f32,
     /// Only the survivor's own tames, not the whole tribe's.
@@ -217,6 +220,7 @@ impl Default for RulesSettings {
             book_slots: [3, 5, 7],
             discover_min_secs: 2.0,
             discover_max_secs: 12.0,
+            learn_by_kind: true,
             discover_hit_pause_secs: 0.6,
             own_dinos_only: false,
             allow_capture_ridden: false,
