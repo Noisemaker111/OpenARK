@@ -149,6 +149,8 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         assert srv.structures.structures.len() == 2u64 && srv.structures.structures[1].kind == charge_kind
+        // Out of the charge's 700 units: who stands in them dies with the wall, and the dead raise no GPS.
+        srv.actors.px[ai] = home.x + 1000.0f32
 
         let remote: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
             if is_detonator_item(k) { break k }
@@ -170,6 +172,7 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         srv.poll_udp(qfd, gfd, polls)
         assert srv.structures.structures[1].destroyed
         assert srv.structures.structures[0].health < wall_health
+        assert srv.gameplay.is_dead[ai] == 0u8
 
         // A GPS is held as its own weapon, and raising it shows the other player the stock pose.
         let gps_kind: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST {
