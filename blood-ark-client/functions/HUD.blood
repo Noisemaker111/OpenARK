@@ -112,13 +112,13 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, every_u
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 51))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 54))})")
         if this_current_radial_selector.class != 0u64 {
             x1 = this_current_radial_selector.class
             loop {
-                let v3 = x1 == ark_place(5, 51)
+                let v3 = x1 == ark_place(5, 54)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 51)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 54)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -157,13 +157,13 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 51))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 54))})")
         if this_current_radial_selector.class != 0u64 {
             x1 = this_current_radial_selector.class
             loop {
-                let v3 = x1 == ark_place(5, 51)
+                let v3 = x1 == ark_place(5, 54)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 51)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 54)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -292,13 +292,13 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, every_u_clas
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 52))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 55))})")
             if arg0_at_my_hud.class != 0u64 {
                 x1 = arg0_at_my_hud.class
                 loop {
-                    let v4 = x1 == ark_place(5, 52)
+                    let v4 = x1 == ark_place(5, 55)
                     let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 52)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 55)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v5
                 }
@@ -326,13 +326,13 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, every_u_cla
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 52))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 55))})")
             if arg0_at_my_hud.class != 0u64 {
                 x1 = arg0_at_my_hud.class
                 loop {
-                    let v4 = x1 == ark_place(5, 52)
+                    let v4 = x1 == ark_place(5, 55)
                     let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 52)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 55)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v5
                 }
@@ -451,13 +451,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 56))})")
         if v6 != 0u64 {
             x2 = v6
             loop {
-                let v9 = x2 == ark_place(5, 53)
+                let v9 = x2 == ark_place(5, 56)
                 let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v9 { 1u8 } else if (x2 != ark_place(5, 53)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v9 { 1u8 } else if (x2 != ark_place(5, 56)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v10
             }
@@ -484,13 +484,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v15 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 56))})")
         if v16 != 0u64 {
             x4 = v16
             loop {
-                let v21 = x4 == ark_place(5, 53)
+                let v21 = x4 == ark_place(5, 56)
                 let v22 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                way4 = if v21 { 1u8 } else if (x4 != ark_place(5, 53)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                way4 = if v21 { 1u8 } else if (x4 != ark_place(5, 56)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                 if way4 != 0u8 { break }
                 x4 = v22
             }
@@ -517,13 +517,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v29 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 56))})")
         if v30 != 0u64 {
             x6 = v30
             loop {
-                let v33 = x6 == ark_place(5, 53)
+                let v33 = x6 == ark_place(5, 56)
                 let v34 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                way6 = if v33 { 1u8 } else if (x6 != ark_place(5, 53)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                way6 = if v33 { 1u8 } else if (x6 != ark_place(5, 56)) && (v34 == 0u64) { 2u8 } else { 0u8 }
                 if way6 != 0u8 { break }
                 x6 = v34
             }
@@ -548,13 +548,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v42)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v42)},${heard.thing(ark_place(5, 56))})")
         if v40 != 0u64 {
             x8 = v40
             loop {
-                let v43 = x8 == ark_place(5, 53)
+                let v43 = x8 == ark_place(5, 56)
                 let v44 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                way8 = if v43 { 1u8 } else if (x8 != ark_place(5, 53)) && (v44 == 0u64) { 2u8 } else { 0u8 }
+                way8 = if v43 { 1u8 } else if (x8 != ark_place(5, 56)) && (v44 == 0u64) { 2u8 } else { 0u8 }
                 if way8 != 0u8 { break }
                 x8 = v44
             }
@@ -579,13 +579,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v49 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v52)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v52)},${heard.thing(ark_place(5, 56))})")
         if v50 != 0u64 {
             x10 = v50
             loop {
-                let v53 = x10 == ark_place(5, 53)
+                let v53 = x10 == ark_place(5, 56)
                 let v54 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                way10 = if v53 { 1u8 } else if (x10 != ark_place(5, 53)) && (v54 == 0u64) { 2u8 } else { 0u8 }
+                way10 = if v53 { 1u8 } else if (x10 != ark_place(5, 56)) && (v54 == 0u64) { 2u8 } else { 0u8 }
                 if way10 != 0u8 { break }
                 x10 = v54
             }
@@ -610,13 +610,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v59 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v62)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v62)},${heard.thing(ark_place(5, 56))})")
         if v60 != 0u64 {
             x12 = v60
             loop {
-                let v63 = x12 == ark_place(5, 53)
+                let v63 = x12 == ark_place(5, 56)
                 let v64 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                way12 = if v63 { 1u8 } else if (x12 != ark_place(5, 53)) && (v64 == 0u64) { 2u8 } else { 0u8 }
+                way12 = if v63 { 1u8 } else if (x12 != ark_place(5, 56)) && (v64 == 0u64) { 2u8 } else { 0u8 }
                 if way12 != 0u8 { break }
                 x12 = v64
             }
@@ -642,13 +642,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v72)})")
     if !v69 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v72)},${heard.thing(ark_place(5, 54))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v72)},${heard.thing(ark_place(5, 57))})")
         if v70 != 0u64 {
             x14 = v70
             loop {
-                let v75 = x14 == ark_place(5, 54)
+                let v75 = x14 == ark_place(5, 57)
                 let v76 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                way14 = if v75 { 1u8 } else if (x14 != ark_place(5, 54)) && (v76 == 0u64) { 2u8 } else { 0u8 }
+                way14 = if v75 { 1u8 } else if (x14 != ark_place(5, 57)) && (v76 == 0u64) { 2u8 } else { 0u8 }
                 if way14 != 0u8 { break }
                 x14 = v76
             }

@@ -3884,6 +3884,46 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = UShooterGameInstance.get_is_online(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UShooterGameViewportClient::IsAnyUIConsumingInput" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                row1.push(f.thing(["this.ViewPortWidgets.$i"]))
+            }
+            let this = UShooterGameViewportClient { view_port_widgets: row1, view_port_widgets_count: f.number(["this.ViewPortWidgets#num"]).to_i32() }
+            let arg0 = TSubclassOf_UPrimalUI { class: f.thing(["arg0.Class"]) }
+            let arg1 = f.thing(["arg1"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_game_viewport_client: Map<u64, UGameViewportClient> = Map.new()
+            every_u_game_viewport_client.insert(ark_place(1u64, 0i64), UGameViewportClient { world: f.thing(["this.World"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_game_viewport_client.insert(f.thing(["$who"]), UGameViewportClient { world: f.thing(["this.$who.World"]) })
+            }
+            let every_u_local_player: Map<u64, ULocalPlayer> = Map.new()
+            every_u_local_player.insert(ark_place(1u64, 0i64), ULocalPlayer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.PlayerController"]), viewport_client: f.thing(["this.ViewportClient"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_local_player.insert(f.thing(["$who"]), ULocalPlayer { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["this.$who.PlayerController"]), viewport_client: f.thing(["this.$who.ViewportClient"]) })
+            }
+            let program = ArkProgram {}
+            let this_view_port_widgets_each_at: Vec<UPrimalUI> = []
+            for i in 0..f.count("this.ViewPortWidgets") {
+                this_view_port_widgets_each_at.push(UPrimalUI { class: f.thing(["this.ViewPortWidgets.$i*.Class"]), player_context_local_player_object_index: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.ViewPortWidgets.$i*.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.ViewPortWidgets.$i*.bCaptureMouseInput"]) })
+            }
+            let given = UShooterGameViewportClient.is_any_ui_consuming_input(this, arg0, arg1, every_fu_object_item, every_u_class, every_u_game_viewport_client, every_u_local_player, program, this_view_port_widgets_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UShooterGameViewportClient::IsTakingPNTScreenshot" => {
             let this = UShooterGameViewportClient { requested_pnt_screenshot_count: f.number(["this.RequestedPNTScreenshot#num"]).to_i32() }
             let given = UShooterGameViewportClient.is_taking_pnt_screenshot(this)
