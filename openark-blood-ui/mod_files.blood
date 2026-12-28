@@ -37,7 +37,7 @@ priv fn mod_rename(from: str, to: str) -> bool needs { std.sys.Fs } {
 priv fn mod_write(path: str, data: [u8]) -> bool needs { std.sys.Fs } {
     let owned: Vec<u8> = Vec.with_capacity(data.len())
     for b in data { owned.push(b) }
-    try { std.sys.Fs.write(path, move owned)?; true } catch { std.sys.IoError { .. } => false }
+    try { std.sys.Fs.write(path, owned)?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// Copies one file and keeps its modification time.
