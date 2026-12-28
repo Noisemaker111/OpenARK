@@ -1374,7 +1374,6 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z,
             slice.world_scale, job.width, job.height, 2750.0f32,
         )
-        if job.show_hud { write_line("eye_above_ground_m=${cam.position.y - slice.sample_y_m(cam.position.x, cam.position.z)} above_sea_m=${cam.position.y - slice.sea_y_m}") }
         if job.show_hud && !survivor_is_falling(slice, cam) {
             upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, cam.position.y < slice.sea_y_m)
         } else {

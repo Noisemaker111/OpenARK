@@ -2226,7 +2226,7 @@ pub fn upload_unarmed_viewmodel(
     let sequence = if swimming { "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Swim.uasset" } else { "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Move.uasset" }
     let .Some(idle) = load_fpv_anim_opt(content_root, sequence, bnames.view_of()) else { return }
     let posed = evaluate_anim_pose_cs(rig.mesh.bones.view_of(), idle, time_sec)
-    let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), posed.view_of())
+    let cam_tf = SkelTransform.identity()
     // The held weapon places `Mesh1P` (UE X forward, Y right, Z up, cm).
     let place = load_weapon_fpv_blueprint(content_root, "PrimalEarth/CoreBlueprints/Weapons/WeapFists.uasset")
     // The implant only glows while it is the thing being looked at; at rest it is lit like the arm around it.
