@@ -21,6 +21,107 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Rotation.Roll"], f.heard.f32(arg1.rotation_roll))
             f.give("-")
         }
+        "APrimalBuff::AllowPostProcessEffect" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalBuff.allow_post_process_effect(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPOverrideCameraViewTarget" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FRotator { pitch: f.f32(["arg2.Pitch"]), yaw: f.f32(["arg2.Yaw"]), roll: f.f32(["arg2.Roll"]) }
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            let arg5 = FVector { x: f.f32(["arg5.X"]), y: f.f32(["arg5.Y"]), z: f.f32(["arg5.Z"]) }
+            let arg6 = f.bool(["arg6"])
+            let arg7 = FRotator { pitch: f.f32(["arg7.Pitch"]), yaw: f.f32(["arg7.Yaw"]), roll: f.f32(["arg7.Roll"]) }
+            let arg8 = f.bool(["arg8"])
+            let arg9 = f.f32(["arg9"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalBuff.bp_override_camera_view_target(this, arg0, arg1, arg2, arg3, mut arg4, arg5, mut arg6, arg7, mut arg8, arg9, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["arg4"], if arg4 { "T" } else { "F" })
+            f.put(["arg6"], if arg6 { "T" } else { "F" })
+            f.put(["arg8"], if arg8 { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBuff::GetBuffPostprocessIntensity" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalBuff.get_buff_postprocess_intensity(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalCharacter::BPCameraBaseOrientation" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalCharacter.bp_camera_base_orientation(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
+        }
+        "APrimalCharacter::BPCameraRotationFinal" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalCharacter.bp_camera_rotation_final(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
+        }
+        "APrimalCharacter::BPModifyFOV" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Buffs") {
+                row1.push(f.thing(["this.Buffs.$i"]))
+            }
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), buffs: row1, buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let program = ArkProgram {}
+            let this_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.Buffs.$i*.ObjectFlags"]).to_u32(), b_bp_modify_character_fov: f.bool(["this.Buffs.$i*.bBPModifyCharacterFOV"]) })
+            }
+            let this_buffs_each_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at_outer_at.push(ULevel { object_flags: f.number(["this.Buffs.$i*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Buffs.$i*.Outer*.OwningWorld"]) })
+            }
+            let this_buffs_each_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at_outer_at_owning_world_at.push(UWorld { persistent_level: f.thing(["this.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel"]), b_actors_initialized: f.bool(["this.Buffs.$i*.Outer*.OwningWorld*.bActorsInitialized"]) })
+            }
+            let this_buffs_each_at_outer_at_owning_world_at_persistent_level_at: Vec<ULevel> = []
+            for i in 0..f.count("this.Buffs") {
+                this_buffs_each_at_outer_at_owning_world_at_persistent_level_at.push(ULevel { actors_items_data_count: f.number(["this.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel*.Actors.Items.Data#num"]).to_i32() })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalCharacter.bp_modify_fov(this, arg0, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalCharacter::BPModifyFOVInterpSpeed" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.f32(["arg0"])
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = APrimalCharacter.bp_modify_fov_interp_speed(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "APrimalCharacter::GetBuffForPostEffect" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Buffs") {
@@ -34,6 +135,59 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             }
             let given = APrimalCharacter.get_buff_for_post_effect(this, arg0, this_buffs_each_at, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "AShooterCharacter::ServerSetBallistaNewRotation" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32(), server_seated_view_rotation_yaw: f.f32(["this.ServerSeatedViewRotationYaw"]), server_seated_view_rotation_pitch: f.f32(["this.ServerSeatedViewRotationPitch"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let every_a_actor: Map<u64, AActor> = Map.new()
+            every_a_actor.insert(ark_place(1u64, 0i64), AActor { owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_actor.insert(f.thing(["$who"]), AActor { owner: f.thing(["this.$who.Owner"]), role: f.number(["this.$who.Role"]).to_u8() })
+            }
+            let every_a_player_controller: Map<u64, APlayerController> = Map.new()
+            every_a_player_controller.insert(ark_place(1u64, 0i64), APlayerController { player: f.thing(["this.Player"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_player_controller.insert(f.thing(["$who"]), APlayerController { player: f.thing(["this.$who.Player"]) })
+            }
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            every_a_primal_dino_character.insert(ark_place(1u64, 0i64), APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_primal_dino_character.insert(f.thing(["$who"]), APrimalDinoCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            every_a_primal_structure_seating.insert(ark_place(1u64, 0i64), APrimalStructureSeating { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_primal_structure_seating.insert(f.thing(["$who"]), APrimalStructureSeating { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_player: Map<u64, UPlayer> = Map.new()
+            every_u_player.insert(ark_place(1u64, 0i64), UPlayer { class: f.thing(["this.Class"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_player.insert(f.thing(["$who"]), UPlayer { class: f.thing(["this.$who.Class"]) })
+            }
+            let program = ArkProgram {}
+            let this_controller = AController { class: f.thing(["this.Controller.Class"]), owner: f.thing(["this.Controller.Owner"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]), role: f.number(["this.Owner.Role"]).to_u8() }
+            let this_owner_owner = AActor { owner: f.thing(["this.Owner.Owner.Owner"]) }
+            AShooterCharacter.server_set_ballista_new_rotation(mut this, arg0, arg1, every_a_actor, every_a_player_controller, every_a_primal_dino_character, every_a_primal_structure_seating, every_fu_object_item, every_u_player, program, this_controller, this_outer, this_outer_owning_world, this_outer_owning_world_net_driver, this_outer_owning_world_persistent_level, this_owner, this_owner_owner, mut f.heard)
+            f.put(["this.ServerSeatedViewRotationYaw"], f.heard.f32(this.server_seated_view_rotation_yaw))
+            f.put(["this.ServerSeatedViewRotationPitch"], f.heard.f32(this.server_seated_view_rotation_pitch))
+            f.give("-")
         }
         "FMinimalViewInfo::Equals" => {
             let this = FMinimalViewInfo { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), fov: f.f32(["this.FOV"]), ortho_width: f.f32(["this.OrthoWidth"]), aspect_ratio: f.f32(["this.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["this.bConstrainAspectRatio"]), projection_mode: f.number(["this.ProjectionMode"]).to_u8() }

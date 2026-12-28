@@ -7,6 +7,61 @@ pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool
     (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
 }
 
+/// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
+pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let round3: u64 = 0
+    let way3: u8 = 0
+    let v1 = 0i32 < this.saved_moves_count
+    let v2 = this.last_acked_move_object == 0u64
+    let v3 = this_last_acked_move_object.time_stamp < arg0
+    let v4 = std.f32.is_nan(arg0)
+    if v1 {
+        if v2 {
+            if v1 {
+                round1 = 0u64
+                loop {
+                    let v5 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp)
+                    let v6 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp))
+                    way1 = if v6 { 1u8 } else if !v6 && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    round1 = round1.wrapping_add(1u64)
+                }
+            }
+        } else {
+            if this_last_acked_move_object.b_old_time_stamp_before_reset {
+                if v1 {
+                    round2 = 0u64
+                    loop {
+                        let v7 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp)
+                        let v8 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp))
+                        way2 = if v8 { 1u8 } else if !v8 && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        round2 = round2.wrapping_add(1u64)
+                    }
+                }
+            } else {
+                if v3 {
+                    if v1 {
+                        round3 = 0u64
+                        loop {
+                            let v9 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp)
+                            let v10 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp))
+                            way3 = if v10 { 1u8 } else if !v10 && !(round3.to_u32().to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                            if way3 != 0u8 { break }
+                            round3 = round3.wrapping_add(1u64)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (if v1 { (if v2 { (if v1 { (if (way1 == 1u8) { round1.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if this_last_acked_move_object.b_old_time_stamp_before_reset { (if v1 { (if (way2 == 1u8) { round2.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if v3 { (if v1 { (if (way3 == 1u8) { round3.to_u32().to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (-1i32) }) }) }) } else { (-1i32) })
+}
+
 /// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
 pub fn FSavedMove_Character.get_compressed_flags(this: FSavedMove_Character) -> u8 {
     ((if this.b_pressed_jump { 1u8 } else { 0u8 }) | ((if this.b_wants_to_crouch { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_wants_to_prone { 1u8 } else { 0u8 }) << 5u8))
@@ -131,6 +186,20 @@ pub fn UCharacterMovementComponent.get_movement_base(this: UCharacterMovementCom
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
 pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMovementComponent) -> f32 {
     (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetValidPerchRadius
+pub fn UCharacterMovementComponent.get_valid_perch_radius(this: UCharacterMovementComponent, this_character_owner_capsule_component_object: UCapsuleComponent) -> f32 {
+    let v1 = this.character_owner == 0u64
+    let v2 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_x) & 0x7fffffffu32)
+    let v3 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_y) & 0x7fffffffu32)
+    let v4 = if (v2 < v3) { v2 } else { v3 }
+    let v5 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_z) & 0x7fffffffu32)
+    let v6 = (if (v4 < v5) { v4 } else { v5 }) * this_character_owner_capsule_component_object.capsule_radius
+    let v7 = v6 - (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
+    let v8 = 0.1f32 <= v7
+    let v9 = v6 <= v7
+    std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v8 || (if v9 { ((std.f32.to_bits(v6) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v8 && (if v9 { ((std.f32.to_bits(v6) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v1 { 0u32 } else { (if v8 { (if v9 { ((std.f32.to_bits(v6) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v7) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v8 && (if v9 { ((std.f32.to_bits(v6) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v7) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v1 { 0u8 } else { (if v8 { (if v9 { (std.f32.to_bits(v6) >> 26u32).to_u8() } else { (std.f32.to_bits(v7) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32)))
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
@@ -294,6 +363,89 @@ pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComp
     }
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::PhysCustom
+/// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.phys_custom(this: UCharacterMovementComponent, arg0: f32, arg1: i32, program: ArkProgram, this_character_owner: ACharacter, this_character_owner_outer: ULevel, this_character_owner_outer_owning_world: UWorld, this_character_owner_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let v1 = ((this_character_owner.object_flags & 0x10u32) != 0u32) || ((((this_character_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_character_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_character_owner_outer.owning_world == 0u64))
+    let v2 = ((this_character_owner.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
+    if this.character_owner != 0u64 {
+        heard.call(">ACharacter::K2_UpdateCustomMovement(${heard.thing(this.character_owner)},${heard.f32(arg0)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 76))},${heard.name(0x800001d8u64)},${"${arg1.to_u32()}"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ACharacter;,@stack65560;,nK2_UpdateCustomMovement;)")
+        heard.call(">folded-low32(nK2_UpdateCustomMovement;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ACharacter+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map ACharacter;,20)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.character_owner)},${"@function ACharacter::K2_UpdateCustomMovement;"},${"@stack65520;{DeltaTime=${heard.f32(arg0)}}"})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.character_owner)})")
+        if !v1 {
+            heard.call(">AActor::GetWorld(${heard.thing(this.character_owner)})")
+        }
+        if if v1 { v2 } else { (if (this_character_owner_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_character_owner_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_character_owner_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+            heard.call(">UObject::ProcessEvent(${heard.thing(this.character_owner)},${"@function ACharacter::K2_UpdateCustomMovement;"},${"@stack65520;{DeltaTime=${heard.f32(arg0)}}"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::RequestDirectMove
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.request_direct_move(mut this: UCharacterMovementComponent, arg0: FVector, arg1: bool, mut heard: Heard) {
+    let was_b_has_requested_velocity = this.b_has_requested_velocity
+    let v1 = 0.0001f32 <= (((arg0.x * arg0.x) + (arg0.y * arg0.y)) + (arg0.z * arg0.z))
+    let v2 = this.character_owner == 0u64
+    let v3 = this.updated_component == 0u64
+    let v4 = v2 || (v3 || (this.movement_mode != 2u8))
+    let v5 = arg0.x.to_f64()
+    let v6 = arg0.y.to_f64()
+    let v7 = arg0.z.to_f64()
+    if v1 {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(v5)})")
+        if !std.f64.is_nan(v5) {
+            heard.call(">MSVCR120%21_finite(${heard.f64(v5)})")
+            if ((std.f64.to_bits(v5) >> 52u64).to_u16() & 0x7ffu16) != 2047u16 {
+                heard.call(">MSVCR120%21_isnan(${heard.f64(v6)})")
+                if !std.f64.is_nan(v6) {
+                    heard.call(">MSVCR120%21_finite(${heard.f64(v6)})")
+                    if ((std.f64.to_bits(v6) >> 52u64).to_u16() & 0x7ffu16) != 2047u16 {
+                        heard.call(">MSVCR120%21_isnan(${heard.f64(v7)})")
+                        if !std.f64.is_nan(v7) {
+                            heard.call(">MSVCR120%21_finite(${heard.f64(v7)})")
+                        }
+                    }
+                }
+            }
+        }
+        heard.call(">UCharacterMovementComponent::IsFalling(${heard.thing(ark_place(1, 0))})")
+        if this.character_owner != 0u64 {
+            if this.updated_component != 0u64 {
+                heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${2u32}"})")
+            }
+        }
+        if v4 {
+            heard.call(">UCharacterMovementComponent::IsMovingOnGround(${heard.thing(ark_place(1, 0))})")
+            if this.character_owner != 0u64 {
+                if this.updated_component != 0u64 {
+                    heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(ark_place(1, 384))},${"${1u32}"})")
+                }
+            }
+        }
+    }
+    if v1 {
+        this.b_has_requested_velocity = (v4 || was_b_has_requested_velocity)
+        if v4 {
+            this.b_requested_move_with_max_speed = arg1
+            this.requested_velocity_x = arg0.x
+            this.requested_velocity_y = arg0.y
+            if v2 || (v3 || (this.movement_mode != 1u8)) {
+                this.requested_velocity_z = arg0.z
+            } else {
+                this.requested_velocity_z = 0.0f32
+            }
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::ScaleInputAcceleration
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.scale_input_acceleration(this: UCharacterMovementComponent, arg0: FVector, this_character_owner: ACharacter, mut heard: Heard) -> FVector {
@@ -303,6 +455,35 @@ pub fn UCharacterMovementComponent.scale_input_acceleration(this: UCharacterMove
     let v4 = if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }
     heard.call(">UCharacterMovementComponent::GetMaxAcceleration(${heard.thing(ark_place(1, 0))})")
     FVector { x: (v4 * (if v2 { (arg0.x * v3) } else { arg0.x })), y: ((if v2 { (arg0.y * v3) } else { arg0.y }) * v4), z: ((if v2 { (arg0.z * v3) } else { arg0.z }) * v4) }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::ShouldComputePerchResult
+pub fn UCharacterMovementComponent.should_compute_perch_result(this: UCharacterMovementComponent, arg0: FHitResult, arg1: bool, this_character_owner_capsule_component_object: UCapsuleComponent, mut heard: Heard) -> bool {
+    let v1 = 0.0f32 < this.perch_radius_threshold
+    let v2 = 0.15f32 < this.perch_radius_threshold
+    let v3 = this.character_owner == 0u64
+    let v4 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_x) & 0x7fffffffu32)
+    let v5 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_y) & 0x7fffffffu32)
+    let v6 = if (v4 < v5) { v4 } else { v5 }
+    let v7 = std.f32.from_bits(std.f32.to_bits(this_character_owner_capsule_component_object.component_to_world_scale3_d_z) & 0x7fffffffu32)
+    let v8 = (if (v6 < v7) { v6 } else { v7 }) * this_character_owner_capsule_component_object.capsule_radius
+    let v9 = v8 - (if v1 { this.perch_radius_threshold } else { 0.0f32 })
+    let v10 = 0.1f32 <= v9
+    let v11 = v8 <= v9
+    let v12 = arg0.impact_point_y - arg0.location_y
+    let v13 = arg0.impact_point_x - arg0.location_x
+    if arg0.b_blocking_hit {
+        if !arg0.b_start_penetrating {
+            if v1 {
+                if v2 {
+                    if arg1 {
+                        heard.call(">UCharacterMovementComponent::GetValidPerchRadius(${heard.thing(ark_place(1, 0))})")
+                    }
+                }
+            }
+        }
+    }
+    (arg0.b_blocking_hit && !(arg0.b_start_penetrating || (!v1 || (!v2 || (arg1 && !((std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v10 || (if v11 { ((std.f32.to_bits(v8) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v3 { 0u32 } else { (if v10 { (if v11 { ((std.f32.to_bits(v8) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v9) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v3 { 0u8 } else { (if v10 { (if v11 { (std.f32.to_bits(v8) >> 26u32).to_u8() } else { (std.f32.to_bits(v9) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32))) * std.f32.from_bits(((if ((this.character_owner != 0u64) && (!v10 || (if v11 { ((std.f32.to_bits(v8) & 0x1u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x1u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v3 { 0u32 } else { (if v10 { (if v11 { ((std.f32.to_bits(v8) >> 2u32) & 0x7fffffu32) } else { ((std.f32.to_bits(v9) >> 2u32) & 0x7fffffu32) }) } else { 0x733333u32 }) }) << 2u32) | ((if ((this.character_owner != 0u64) && (v10 && (if v11 { ((std.f32.to_bits(v8) & 0x2000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x2000000u32) != 0u32) }))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v3 { 0u8 } else { (if v10 { (if v11 { (std.f32.to_bits(v8) >> 26u32).to_u8() } else { (std.f32.to_bits(v9) >> 26u32).to_u8() }) } else { 15u8 }) }).to_u32() << 26u32)))) < ((v12 * v12) + (v13 * v13))))))))
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame

@@ -39,8 +39,22 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
     let off = v.to_i64() - (who << 32u64).to_i64()
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
     if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }
+    // A place in something nobody made is nowhere, and never what ARK gives.
+    if who == 0u64 || who == 4u64 || who > 5u64 && who < 16u64 { return "@nowhere+$off;" }
     let name = if who == 1u64 { "this" } else if who == 2u64 { "result" } else { "arg${who - 16u64}" }
     if off == 0i64 { "@$name;" } else { "@$name+$off;" }
+}
+
+/// Whether a class is another or made from it, however far up. Nothing is of no class.
+pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
+    let text = h.thing(class)
+    if !text.starts_with("@class ") { return false }
+    let of = text[7u64..text.len() - 1u64].clone()
+    while !of.is_empty() {
+        if of == kind { return true }
+        of = ark_parent(of)
+    }
+    false
 }
 
 pub fn Heard.name(h: Heard, v: u64) -> str {
@@ -197,10 +211,32 @@ fn Frame.count(f: Frame, path: str) -> u64 {
     std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
 }
 
+/// The place an argument points at: `arg1`, or `arg1+8` inside it.
+fn Frame.argument(mut f: Frame, text: str) -> u64 {
+    let parts = text[3u64..text.len()].split("+")
+    let which = std.num.parse_u64(parts[0]) catch { _ => { f.odd = true; 0u64 } }
+    let off = if parts.len() > 1u64 { std.num.parse_i64(parts[1]) catch { _ => { f.odd = true; 0i64 } } } else { 0i64 }
+    ark_place(16u64 + which, off)
+}
+
+/// The things the frame shows the inside of, each by where its fields are found: `this`, `this.level`, `arg0`.
+fn Frame.holders(f: Frame) -> Vec<str> {
+    let out: Vec<str> = ["this"]
+    for i in 0..f.named.len() { out.push("this.${f.named[i]}") }
+    for i in 0..f.parts.len() {
+        if f.parts[i].label.starts_with("arg") && f.parts[i].was.contains("=(@") { out.push(f.parts[i].label.replace("=", "")) }
+    }
+    out
+}
+
+fn Frame.holder(mut f: Frame, who: str) -> u64 {
+    if who == "this" { ark_place(1u64, 0i64) } else if who.starts_with("this.") { f.thing([who[5u64..who.len()].clone()]) } else { f.thing([who.clone()]) }
+}
+
 fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
     let text = f.find(paths) ?? {
         // A struct handed by pointer has no address in the frame, only what it holds.
-        for i in 0..f.parts.len() { if f.parts[i].label == "${paths[0]}=" { return ark_place(16u64, 0i64) } }
+        for i in 0..f.parts.len() { if f.parts[i].label == "${paths[0]}=" { return f.argument(paths[0]) } }
         return 0u64
     }
     if text == "@;" { return 0u64 }
@@ -208,6 +244,7 @@ fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
     if text.starts_with("@this+") {
         return ark_place(1u64, std.num.parse_i64(text[6u64..text.len() - 1u64].clone()) catch { _ => { f.odd = true; 0i64 } })
     }
+    if text.starts_with("@arg") { return f.argument(text[1u64..text.len() - 1u64].clone()) }
     if text.starts_with("@class ") {
         let classes = ark_classes()
         for i in 0..classes.len() { if text == "@class ${classes[i]};" { return ark_place(5u64, i.to_i64()) } }
@@ -276,7 +313,9 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let n = 0u64
     for i in 1..parts.len() {
-        // The frame answers for the world outside the program: none of these functions asks it.
+        // The frame answers for the world outside the program. What only repeats what is known here needs no telling: which
+        // thread it is on, and what the C library says of a number.
+        if parts[i].starts_with("!KERNEL32%21GetCurrentThreadId()=") || parts[i].starts_with("!MSVCR120%21_isnan(") || parts[i].starts_with("!MSVCR120%21_finite(") { continue }
         if parts[i].starts_with("!") { return .None }
         if i == 1u64 && picked { continue }
         let label = "arg$n="

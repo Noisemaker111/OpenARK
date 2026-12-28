@@ -9,6 +9,17 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let given = FBodyInstance.is_instance_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FNetworkPredictionData_Client_Character::GetSavedMoveIndex" => {
+            let this = FNetworkPredictionData_Client_Character { saved_moves_count: f.number(["this.SavedMoves#num"]).to_i32(), last_acked_move_object: f.thing(["this.LastAckedMove.Object"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_last_acked_move_object = FSavedMove_Character { b_old_time_stamp_before_reset: f.bool(["this.LastAckedMove.Object.bOldTimeStampBeforeReset"]), time_stamp: f.f32(["this.LastAckedMove.Object.TimeStamp"]) }
+            let this_saved_moves_each_object_at: Vec<FSavedMove_Character> = []
+            for i in 0..f.count("this.SavedMoves") {
+                this_saved_moves_each_object_at.push(FSavedMove_Character { time_stamp: f.f32(["this.SavedMoves.$i.Object*.TimeStamp"]) })
+            }
+            let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
+            f.give("${given}")
+        }
         "FSavedMove_Character::GetCompressedFlags" => {
             let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
             let given = FSavedMove_Character.get_compressed_flags(this)
@@ -89,6 +100,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
         "UCharacterMovementComponent::GetPerchRadiusThreshold" => {
             let this = UCharacterMovementComponent { perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
             let given = UCharacterMovementComponent.get_perch_radius_threshold(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetValidPerchRadius" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.get_valid_perch_radius(this, this_character_owner_capsule_component_object)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::HasPredictionData_Client" => {
@@ -200,12 +217,44 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             UCharacterMovementComponent.notify_jump_apex(this, mut f.heard)
             f.give("-")
         }
+        "UCharacterMovementComponent::PhysCustom" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let program = ArkProgram {}
+            let this_character_owner = ACharacter { object_flags: f.number(["this.CharacterOwner.ObjectFlags"]).to_u32() }
+            let this_character_owner_outer = ULevel { object_flags: f.number(["this.CharacterOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CharacterOwner.Outer.OwningWorld"]) }
+            let this_character_owner_outer_owning_world = UWorld { persistent_level: f.thing(["this.CharacterOwner.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.CharacterOwner.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_character_owner_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.CharacterOwner.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            UCharacterMovementComponent.phys_custom(this, arg0, arg1, program, this_character_owner, this_character_owner_outer, this_character_owner_outer_owning_world, this_character_owner_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::RequestDirectMove" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), b_requested_move_with_max_speed: f.bool(["this.bRequestedMoveWithMaxSpeed"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.bool(["arg1"])
+            UCharacterMovementComponent.request_direct_move(mut this, arg0, arg1, mut f.heard)
+            f.put(["this.bHasRequestedVelocity"], if this.b_has_requested_velocity { "T" } else { "F" })
+            f.put(["this.bRequestedMoveWithMaxSpeed"], if this.b_requested_move_with_max_speed { "T" } else { "F" })
+            f.put(["this.RequestedVelocity.X"], f.heard.f32(this.requested_velocity_x))
+            f.put(["this.RequestedVelocity.Y"], f.heard.f32(this.requested_velocity_y))
+            f.put(["this.RequestedVelocity.Z"], f.heard.f32(this.requested_velocity_z))
+            f.give("-")
+        }
         "UCharacterMovementComponent::ScaleInputAcceleration" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.scale_input_acceleration(this, arg0, this_character_owner, mut f.heard)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::ShouldComputePerchResult" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]) }
+            let arg1 = f.bool(["arg1"])
+            let this_character_owner_capsule_component_object = UCapsuleComponent { component_to_world_scale3_d_x: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.CharacterOwner.CapsuleComponent.Object.ComponentToWorld.Scale3D.Z"]), capsule_radius: f.f32(["this.CharacterOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let given = UCharacterMovementComponent.should_compute_perch_result(this, arg0, arg1, this_character_owner_capsule_component_object, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame" => {
             let this = UCharacterMovementComponent { b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), character_owner: f.thing(["this.CharacterOwner"]) }

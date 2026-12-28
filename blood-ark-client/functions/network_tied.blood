@@ -21,11 +21,46 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "FNetGUIDCache::IsGUIDBroken" => {
+            let row1: Vec<TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject> = []
+            for i in 0..f.count("this.ObjectLookup.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject { value_key_value: f.number(["this.ObjectLookup.Pairs.Elements.Data.$i.Value.Key.Value"]).to_u32(), value_value_b_is_broken: f.bool(["this.ObjectLookup.Pairs.Elements.Data.$i.Value.Value.bIsBroken"]), hash_next_id_index: f.number(["this.ObjectLookup.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ObjectLookup.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FNetGUIDCache { object_lookup_pairs_elements_data: row1, object_lookup_pairs_elements_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.Data#data"]), object_lookup_pairs_hash_inline_data_0: f.number(["this.ObjectLookup.Pairs.Hash.InlineData.0"]).to_i32(), object_lookup_pairs_hash_secondary_data_data_: row2, object_lookup_pairs_hash_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32() }
+            let arg0 = FNetworkGUID { value: f.number(["arg0.Value"]).to_u32() }
+            let arg1 = f.bool(["arg1"])
+            let given = FNetGUIDCache.is_guid_broken(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FNetGUIDCache::IsNetGUIDAuthority" => {
             let this = FNetGUIDCache { driver: f.thing(["this.Driver"]) }
             let this_driver = UNetDriver { server_connection: f.thing(["this.Driver.ServerConnection"]) }
             let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "FRepMovement::CopyTo" => {
+            let this = FRepMovement { linear_velocity_x: f.f32(["this.LinearVelocity.X"]), linear_velocity_y: f.f32(["this.LinearVelocity.Y"]), linear_velocity_z: f.f32(["this.LinearVelocity.Z"]), angular_velocity_x: f.f32(["this.AngularVelocity.X"]), angular_velocity_y: f.f32(["this.AngularVelocity.Y"]), angular_velocity_z: f.f32(["this.AngularVelocity.Z"]), location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), b_simulated_physic_sleep: f.bool(["this.bSimulatedPhysicSleep"]) }
+            let arg0 = FRigidBodyState { position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), position_z: f.f32(["arg0.Position.Z"]), quaternion_x: f.f32(["arg0.Quaternion.X"]), quaternion_y: f.f32(["arg0.Quaternion.Y"]), quaternion_z: f.f32(["arg0.Quaternion.Z"]), quaternion_w: f.f32(["arg0.Quaternion.W"]), lin_vel_x: f.f32(["arg0.LinVel.X"]), lin_vel_y: f.f32(["arg0.LinVel.Y"]), lin_vel_z: f.f32(["arg0.LinVel.Z"]), ang_vel_x: f.f32(["arg0.AngVel.X"]), ang_vel_y: f.f32(["arg0.AngVel.Y"]), ang_vel_z: f.f32(["arg0.AngVel.Z"]), flags: f.number(["arg0.Flags"]).to_u8() }
+            FRepMovement.copy_to(this, mut arg0, mut f.heard)
+            f.put(["arg0.Position.X"], f.heard.f32(arg0.position_x))
+            f.put(["arg0.Position.Y"], f.heard.f32(arg0.position_y))
+            f.put(["arg0.Position.Z"], f.heard.f32(arg0.position_z))
+            f.put(["arg0.Quaternion.X"], f.heard.f32(arg0.quaternion_x))
+            f.put(["arg0.Quaternion.Y"], f.heard.f32(arg0.quaternion_y))
+            f.put(["arg0.Quaternion.Z"], f.heard.f32(arg0.quaternion_z))
+            f.put(["arg0.Quaternion.W"], f.heard.f32(arg0.quaternion_w))
+            f.put(["arg0.LinVel.X"], f.heard.f32(arg0.lin_vel_x))
+            f.put(["arg0.LinVel.Y"], f.heard.f32(arg0.lin_vel_y))
+            f.put(["arg0.LinVel.Z"], f.heard.f32(arg0.lin_vel_z))
+            f.put(["arg0.AngVel.X"], f.heard.f32(arg0.ang_vel_x))
+            f.put(["arg0.AngVel.Y"], f.heard.f32(arg0.ang_vel_y))
+            f.put(["arg0.AngVel.Z"], f.heard.f32(arg0.ang_vel_z))
+            f.put(["arg0.Flags"], "${arg0.flags}")
+            f.give("-")
         }
         "UActorChannel::ReadyForDormancy" => {
             let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
@@ -43,6 +78,22 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
             f.give("-")
         }
+        "UChannel::Init" => {
+            let this = UChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.give("-")
+        }
         "UChannel::SetClosingFlag" => {
             let this = UChannel { closing: f.bool(["this.Closing"]) }
             UChannel.set_closing_flag(mut this)
@@ -53,6 +104,37 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
             UChannel.tick(this, mut f.heard)
             f.give("-")
+        }
+        "UControlChannel::Init" => {
+            let this = UControlChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32(), b_needs_endian_inspection: f.bool(["this.bNeedsEndianInspection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UControlChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.put(["this.bNeedsEndianInspection"], if this.b_needs_endian_inspection { "T" } else { "F" })
+            f.give("-")
+        }
+        "UEngine::GetWorldContextFromPendingNetGame" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.WorldList.Array") {
+                row1.push(f.thing(["this.WorldList.Array.$i"]))
+            }
+            let this = UEngine { world_list_array: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.WorldList.Array") {
+                this_world_list_array_each_at.push(FWorldContext { pending_net_game: f.thing(["this.WorldList.Array.$i*.PendingNetGame"]) })
+            }
+            let given = UEngine.get_world_context_from_pending_net_game(this, arg0, this_world_list_array_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UIpNetDriver::IsNetResourceValid" => {
             let this = UIpNetDriver { socket: f.thing(["this.Socket"]) }
@@ -76,10 +158,61 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.QueuedBytes"], "${this.queued_bytes}")
             f.give("${given}")
         }
+        "UNetConnection::ValidateSendBuffer" => {
+            let this = UNetConnection {  }
+            UNetConnection.validate_send_buffer(this)
+            f.give("-")
+        }
         "UNetDriver::IsServer" => {
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
             let given = UNetDriver.is_server(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UNetDriver::UpdateStandbyCheatStatus" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ClientConnections") {
+                row1.push(f.thing(["this.ClientConnections.$i"]))
+            }
+            let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]), client_connections: row1, client_connections_count: f.number(["this.ClientConnections#num"]).to_i32(), time: f.f64(["this.Time"]), b_is_standby_checking_enabled: f.bool(["this.bIsStandbyCheckingEnabled"]), b_has_standby_cheat_triggered: f.bool(["this.bHasStandbyCheatTriggered"]), standby_rx_cheat_time: f.f32(["this.StandbyRxCheatTime"]), standby_tx_cheat_time: f.f32(["this.StandbyTxCheatTime"]), bad_ping_threshold: f.number(["this.BadPingThreshold"]).to_i32(), percent_missing_for_rx_standby: f.f32(["this.PercentMissingForRxStandby"]), percent_missing_for_tx_standby: f.f32(["this.PercentMissingForTxStandby"]), percent_for_bad_ping: f.f32(["this.PercentForBadPing"]), join_in_progress_standby_wait_time: f.f32(["this.JoinInProgressStandbyWaitTime"]) }
+            let every_a_game_mode: Map<u64, AGameMode> = Map.new()
+            every_a_game_mode.insert(ark_place(1u64, 0i64), AGameMode { match_state: f.name(["this.MatchState"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_game_mode.insert(f.thing(["$who"]), AGameMode { match_state: f.name(["this.$who.MatchState"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { network_manager: f.thing(["this.NetworkManager"]), authority_game_mode: f.thing(["this.AuthorityGameMode"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { network_manager: f.thing(["this.$who.NetworkManager"]), authority_game_mode: f.thing(["this.$who.AuthorityGameMode"]) })
+            }
+            let this_client_connections_each_at: Vec<UNetConnection> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at.push(UNetConnection { player_controller: f.thing(["this.ClientConnections.$i*.PlayerController"]), last_receive_time: f.f64(["this.ClientConnections.$i*.LastReceiveTime"]), last_recv_ack_time: f.f32(["this.ClientConnections.$i*.LastRecvAckTime"]) })
+            }
+            let this_client_connections_each_at_player_controller_at: Vec<APlayerController> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at.push(APlayerController { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.ClientConnections.$i*.PlayerController*.bPendingKillPending"]), creation_time: f.f64(["this.ClientConnections.$i*.PlayerController*.CreationTime"]), player_state: f.thing(["this.ClientConnections.$i*.PlayerController*.PlayerState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at.push(ULevel { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.push(UWorld { network_manager: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.NetworkManager"]), authority_game_mode: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode"]), time_seconds: f.f64(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.TimeSeconds"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at: Vec<AGameMode> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.push(AGameMode { match_state: f.name(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode*.MatchState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_player_state_at: Vec<APlayerState> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_player_state_at.push(APlayerState { ping: f.number(["this.ClientConnections.$i*.PlayerController*.PlayerState*.Ping"]).to_u8() })
+            }
+            UNetDriver.update_standby_cheat_status(mut this, every_a_game_mode, every_u_world, this_client_connections_each_at, this_client_connections_each_at_player_controller_at, this_client_connections_each_at_player_controller_at_outer_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at, this_client_connections_each_at_player_controller_at_player_state_at, mut f.heard)
+            f.put(["this.bHasStandbyCheatTriggered"], if this.b_has_standby_cheat_triggered { "T" } else { "F" })
+            f.give("-")
         }
         "UPackageMapClient::InternalLoadObject" => {
             let this = UPackageMapClient {  }
@@ -90,6 +223,27 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0.ArIsError"], if arg0.ar_is_error { "T" } else { "F" })
             f.put(["arg1"], f.heard.thing(arg1))
             f.give("(NetworkGUID Value=${given.value})")
+        }
+        "UPackageMapClient::ObjectLevelHasFinishedLoading" => {
+            let this = UPackageMapClient { connection: f.thing(["this.Connection"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            every_u_level.insert(ark_place(1u64, 0i64), ULevel { b_is_visible: f.bool(["this.bIsVisible"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_level.insert(f.thing(["$who"]), ULevel { b_is_visible: f.bool(["this.$who.bIsVisible"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { world: f.thing(["this.Connection.Driver.World"]) }
+            let this_connection_driver_world = UWorld { persistent_level: f.thing(["this.Connection.Driver.World.PersistentLevel"]) }
+            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize" => {
             let this = UScriptStruct_TCppStructOps_FDinoSetup {  }
