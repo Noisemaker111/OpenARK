@@ -1,8 +1,8 @@
 # OpenARK server: 731 of 811 recorded features match
 
-# OpenARK client: 2049 of 9580 recorded features match
+# OpenARK client: 2245 of 9858 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`8bc1f4329`](https://github.com/Noisemaker111/OpenARK/commit/8bc1f432910b22c861f7dac2f4999286114be61f), 2026-12-28 19:09 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`8bc1f4329`](https://github.com/Noisemaker111/OpenARK/commit/8bc1f432910b22c861f7dac2f4999286114be61f), 2026-12-28 19:16 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -27,4 +27,3 @@ Trunk is missing, and still expected to have:
 - joining PlayerControllerBlueprint_C.ClientAddActorItem, walks (crafting), walks (crossbow), walks (mods), walks (storage), walks (tribe), since a merge that is being looked for
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge that is being looked for
 - truth-pack/score.ts: functions.AActor::ActorHasTag, truth-pack/score.ts: functions.UActorComponent::ComponentHasTag, since #868
-- a build that plays, since a merge that is being looked for
