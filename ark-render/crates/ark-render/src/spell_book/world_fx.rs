@@ -3,12 +3,13 @@
 
 use super::seals::{SIGILS, Seal};
 use ::ark_ui::color::Color;
+use ::ark_ui::spell_book::motes::{LANDING_S, MoteStage, Motes};
 use ::ark_ui::spell_book::{DinoGlyphSpec, glyph_spec_for};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent};
 use ark_contracts::spell_book::{SoundSettings, WireAimRune, WireCastFx, stage_for_level, variant_code_for_class};
 use crate::ue::{sym, wide};
 use core::ffi::c_void;
-use dino_motion::fx_timeline::{ArkEmitterCue, ArkSoundCue, sample_species_fx};
+use dino_motion::fx_timeline::{ArkSoundCue, sample_species_fx};
 use game_toolkit::call::GameFn;
 use game_toolkit::ptr::{DefaultUserAddr, Validity};
 use std::collections::HashSet;
@@ -18,6 +19,8 @@ pub const MAX_ACTIVE_CASTS: usize = 16;
 /// The light of a seal around a dino not yet learned.
 const UNLEARNED: [f32; 3] = [0.3, 0.2, 1.0];
 const SHINY: [f32; 3] = [1.0, 0.72, 0.18];
+/// Stock's large ground impact, for the real dust under a landing dino.
+const FX_LANDING_DUST: &str = "/Game/PrimalEarth/Effects/Particles/dust/ps_groundimpactlarge.ps_groundimpactlarge";
 
 // On Win64 MSVC ABI, 12-byte FVector / FRotator are passed by pointer (`*const [f32; 3]`).
 const SYM_PLAY_SOUND_AT_LOC: &str =
@@ -82,7 +85,7 @@ pub struct ActiveCastFx {
     pub started_ms: u64,
     pub discover_progress: Option<f32>,
     pub paused: bool,
-    spawned_emitters: HashSet<u32>,
+    landed: bool,
     played_sounds: HashSet<u32>,
 }
 
@@ -99,8 +102,14 @@ impl ActiveCastFx {
             ev.radius_uu = 340.0;
         }
         ev.radius_uu = ev.radius_uu.clamp(80.0, 1_400.0);
+        // The server's cast ends as the dino appears; its landing and the dust settling outlast it.
         if ev.action != CastAction::DiscoverStart {
-            ev.duration_ms = ev.duration_ms.clamp(600, 12_000);
+            let shown = match ev.action {
+                CastAction::Deploy => 2_600,
+                CastAction::Reclaim => 1_500,
+                _ => 1_200,
+            };
+            ev.duration_ms = ev.duration_ms.clamp(shown, 12_000);
         }
         Self {
             spec: glyph_spec_for(&ev.dino_class, None),
@@ -108,7 +117,7 @@ impl ActiveCastFx {
             started_ms: now_ms,
             discover_progress: None,
             paused: false,
-            spawned_emitters: HashSet::new(),
+            landed: false,
             played_sounds: HashSet::new(),
         }
     }
@@ -139,6 +148,10 @@ impl ActiveCastFx {
         Self::from_show(&ev, now_ms)
     }
 
+    pub fn elapsed_s(&self, now_ms: u64) -> f32 {
+        now_ms.saturating_sub(self.started_ms) as f32 * 0.001
+    }
+
     pub fn progress(&self, now_ms: u64) -> f32 {
         if let Some(p) = self.discover_progress {
             return p.clamp(0.0, 1.0);
@@ -156,18 +169,16 @@ impl ActiveCastFx {
     }
 }
 
-fn collect_cues(cast: &mut ActiveCastFx, emitters: &[ArkEmitterCue], sounds: &[ArkSoundCue], out: &mut Vec<TriggeredCue>) {
+fn collect_cues(cast: &mut ActiveCastFx, now_ms: u64, sounds: &[ArkSoundCue], out: &mut Vec<TriggeredCue>) {
     let ev = &cast.show;
-    for em in emitters {
-        if em.spawn_once_id != 0 && cast.spawned_emitters.insert(em.spawn_once_id) {
-            let pos = local_to_world(ev.target_pos, ev.target_normal, ev.caster_yaw_deg, em.local_offset_uu);
-            out.push(TriggeredCue::Emitter {
-                pos,
-                rot: [0.0, ev.caster_yaw_deg + em.rotation_yaw_deg, 0.0],
-                path: em.asset_path,
-                scale: em.scale.clamp(0.15, 5.0),
-            });
-        }
+    if ev.action == CastAction::Deploy && !cast.landed && cast.elapsed_s(now_ms) >= LANDING_S {
+        cast.landed = true;
+        out.push(TriggeredCue::Emitter {
+            pos: ev.target_pos,
+            rot: [0.0, ev.caster_yaw_deg, 0.0],
+            path: FX_LANDING_DUST,
+            scale: (ev.radius_uu / 260.0).clamp(0.6, 3.0),
+        });
     }
     for sfx in sounds {
         if sfx.trigger_id != 0 && cast.played_sounds.insert(sfx.trigger_id) {
@@ -180,6 +191,38 @@ fn collect_cues(cast: &mut ActiveCastFx, emitters: &[ArkEmitterCue], sounds: &[A
             });
         }
     }
+}
+
+/// The species' seal light in sRGB, for the motes over it.
+fn species_light(spec: &DinoGlyphSpec, shiny: bool) -> [f32; 3] {
+    if shiny { SHINY } else { [spec.glow.r, spec.glow.g, spec.glow.b] }
+}
+
+/// The wisps, embers, sparks and dust of every live cast. A dino being taken back streams into the
+/// holder's own book at `book`, or up and away when someone else holds it.
+pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Option<[f32; 3]>) -> Vec<Motes> {
+    let mult = scale_mult.clamp(0.4, 3.0);
+    casts
+        .iter()
+        .map(|cast| {
+            let ev = &cast.show;
+            let into = book.filter(|_| ev.is_local_player).unwrap_or([ev.caster_pos[0], ev.caster_pos[1], ev.caster_pos[2] + 60.0]);
+            let stage = match ev.action {
+                CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms) },
+                CastAction::Deploy => MoteStage::Arrive,
+                _ => MoteStage::Store { into },
+            };
+            let learning = ev.action == CastAction::DiscoverStart;
+            Motes {
+                stage,
+                pos: ev.target_pos,
+                radius_uu: ev.radius_uu * mult,
+                color: if learning { [0.6, 0.5, 1.0] } else { species_light(&cast.spec, ev.is_shiny) },
+                seed: ev.show_id,
+                time_s: cast.elapsed_s(now_ms),
+            }
+        })
+        .collect()
 }
 
 fn linear(c: Color) -> [f32; 3] {
@@ -200,7 +243,7 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
     for cast in casts.iter_mut() {
         let p = cast.progress(now_ms);
         let fx = sample_species_fx(&cast.show, p);
-        collect_cues(cast, &fx.emitters, &fx.sounds, &mut cues);
+        collect_cues(cast, now_ms, &fx.sounds, &mut cues);
         let ev = &cast.show;
         let learning = ev.action == CastAction::DiscoverStart;
         // A cast burns in fast and dies down slowly; learning grows brighter the further it is.
@@ -208,7 +251,9 @@ pub fn cast_seals(casts: &mut Vec<ActiveCastFx>, now_ms: u64, scale_mult: f32, s
         let strength = if learning {
             if cast.paused { 0.25 } else { 0.35 + 0.9 * p }
         } else {
-            env * (0.75 + 0.6 * fx.rune_build.pulse)
+            let since = cast.elapsed_s(now_ms) - LANDING_S;
+            let flare = if ev.action == CastAction::Deploy && since >= 0.0 { 2.0 * (-since * 5.0).exp() } else { 0.0 };
+            env * (0.75 + 0.6 * fx.rune_build.pulse + flare)
         };
         let (sigil, color) = if learning { (None, UNLEARNED) } else { species_seal(&cast.spec, ev.is_shiny) };
         seals.push(Seal {
@@ -366,7 +411,8 @@ mod tests {
             .collect();
         let mut seals = Vec::new();
         let cues = cast_seals(&mut casts, 1200, 1.0, &mut seals);
-        assert!(!cues.is_empty(), "fx_timeline cues must fire during cast");
+        assert!(cues.iter().any(|c| matches!(c, TriggeredCue::Emitter { path, .. } if *path == FX_LANDING_DUST)), "a landing raises dust");
+        assert_eq!(cast_motes(&casts, 1200, 1.0, None).len(), 2);
         assert_eq!(seals.len(), 2);
         assert!(seals.iter().all(|s| s.ring >= 1 && s.sigil.is_some() && s.light > 0.5 && s.cut > 0.9));
         assert_ne!(seals[0].key, seals[1].key);
