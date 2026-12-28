@@ -260,6 +260,8 @@ pub struct ActorGameplay {
     pub swing: u32
     /// It just noticed something while it had no target; the animation step shows it starting.
     pub startled: u8
+    /// Seconds an animation still keeps it from moving, turning and attacking (`AnimationsPreventInput`).
+    pub anim_holds: f32
     /// Seconds until a wild creature next leaves dung.
     pub poop_in: f32
     /// `TamedAggressionLevel`.
@@ -439,6 +441,7 @@ pub fn make_actor_gameplay_row(
         attack_weight: OWN_WEIGHTS,
         swing: 0u32,
         startled: 0u8,
+        anim_holds: 0.0f32,
         poop_in: 0.0f32,
         stance: STANCE_NEUTRAL,
         posture: POSTURE_STANDING,
@@ -1030,6 +1033,7 @@ pub fn step_ai_and_status_tick(
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
         }
+        gp.anim_holds[i] = std.f32.max(gp.anim_holds[i] - dt, 0.0f32)
         let angry = gp.aggro[i]
         angry.fade(dt, gp.ai[i].aggro_fade, gp.ai[i].aggro_grace)
         gp.aggro[i] = angry
@@ -1402,6 +1406,13 @@ pub fn step_world_tick_grounded_ai(
         // centre: integrating them here would sink them to foot level between moves.
         if actors.kind[i] == KIND_PLAYER {
             continue
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::ModifyInputAcceleration AnimationPreventsInput
+        if gp.anim_holds[i] > 0.0f32 {
+            actors.ax[i] = 0.0f32
+            actors.ay[i] = 0.0f32
+            actors.az[i] = 0.0f32
+            actors.flags[i] = FLAG_NONE
         }
 
         let solids = collision.static_bvh.placed.changed

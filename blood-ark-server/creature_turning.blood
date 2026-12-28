@@ -173,6 +173,8 @@ fn turn_toward(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, di
     let goal = if dir_x == 0.0f32 && dir_y == 0.0f32 { actors.yaw[i] } else { std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI) }
     gp.to_turn[i] = way_round(actors.yaw[i], goal)
     if r.fixed || (dir_x == 0.0f32 && dir_y == 0.0f32) { return }
+    // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsRotation (0x024cd950) AnimationPreventsInput
+    if gp.anim_holds[i] > 0.0f32 { return }
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ShouldDisableControllerDesiredRotation (0x006d1710)
     if gp.attack_cooldown[i] > 0.0f32 && gp.faces_held[i] != 0u8 { return }
     let p = gp.ai[i].speeds

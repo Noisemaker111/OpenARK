@@ -46,6 +46,8 @@ pub const ATTACK_SPARES_WILD: u32 = 16384
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::CanUseState bCanAttackWhileFlying
 pub const ATTACK_NOT_FLYING: u32 = 131072u32
 pub const ATTACK_HOLDS_FACING: u32 = 65536
+/// `bAllowWhenAnimationPreventsInput`: begins even while an animation holds its creature in place.
+pub const ATTACK_THROUGH_ANIMS: u32 = 262144
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -348,6 +350,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
                 a.special = special_of(state_class)
             }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
+            else if name == "bAllowWhenAnimationPreventsInput" && on { a.flags = a.flags | ATTACK_THROUGH_ANIMS }
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
             else if name == "bAttackStopsMovementAllowFalling" && on { a.flags = a.flags | ATTACK_HOLDS_FALLING }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
@@ -474,12 +477,19 @@ pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
         let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u32
-        if a.special == SPECIAL_NONE || distance > a.start_within || flown || gp.attack_weight[i][k] == 0.0f32 { ready[k] = 1.0f32 }
+        if a.special == SPECIAL_NONE || distance > a.start_within || flown || held_from(gp, i, k) || gp.attack_weight[i][k] == 0.0f32 { ready[k] = 1.0f32 }
     }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
     let .Some(k) = choose_attack(ai.weighing(gp.attack_weight[i]), ready, AttackScene { distance, mode, facing, tamed: gp.is_tamed[i] != 0u8, at_player: target_kind == KIND_PLAYER, at_sleeper, at_wild, female: gp.is_female[i] != 0u8 }, roll) else { return false }
     start_special(mut gp, i, k, mode, tick_num)
     true
+}
+
+/// Whether an animation keeps `i` from beginning attack `k` now.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack (0x0060cc40) AnimationPreventsInput, FDinoAttackInfo bAllowWhenAnimationPreventsInput
+@budget(max_heap_allocs: 0)
+fn held_from(gp: ActorGameplay.SoA, i: u64, k: u64) -> bool {
+    gp.anim_holds[i] > 0.0f32 && (gp.ai[i].attacks[k].flags & ATTACK_THROUGH_ANIMS) == 0u32
 }
 
 /// Turns `i` on `target`, feeding the aggro list the way taking and dropping a target does.
@@ -594,7 +604,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         let ready = gp.attack_ready[i]
         for n in 0..gp.ai[i].attack_count.to_u64() {
             let flown = actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u32
-            if flown || gp.attack_weight[i][n] == 0.0f32 { ready[n] = 1.0f32 }
+            if flown || held_from(gp, i, n) || gp.attack_weight[i][n] == 0.0f32 { ready[n] = 1.0f32 }
         }
         let .Some(k) = choose_attack(gp.ai[i].weighing(gp.attack_weight[i]), ready, AttackScene { distance, mode: actors.mode[i], facing: facing_cos(actors, i, target), tamed: gp.is_tamed[i] != 0u8, at_player: actors.kind[target] == KIND_PLAYER, at_sleeper: actors.kind[target] == KIND_PLAYER && gp.unconscious[target] != 0u8, at_wild: actors.kind[target] != KIND_PLAYER && gp.is_tamed[target] == 0u8, female: gp.is_female[i] != 0u8 }, roll) else { return false }
         if distance >= gp.ai[i].attacks[k].start_within { return false }
@@ -602,7 +612,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         return false
     }
     let k = gp.picked[i].to_u64() - 1u64
-    if !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
+    if held_from(gp, i, k) || !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
     gp.picked[i] = 0u8
     if gp.ai[i].attacks[k].special != SPECIAL_NONE {
         start_special(mut gp, i, k, actors.mode[i], tick_num)
