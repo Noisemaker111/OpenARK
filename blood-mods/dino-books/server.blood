@@ -1,0 +1,647 @@
+/// The server's half: who holds which book, what a click on a dino does, and everything the survivors are told of it.
+/// What it needs of the game it asks for by ARK's own names (docs/blood-mods.md).
+namespace dino_books
+
+pub const SETTINGS_FILE: str = "spell-book.json"
+priv const FOLDER: str = "spell-book-vault"
+
+/// How far off others see a cast.
+priv const SEEN_FROM: f64 = 25000.0
+priv const DISCOVER_STEP_MS: u64 = 200
+priv const DISCOVER_SEND_MS: u64 = 500
+priv const AIM_MS: u64 = 120
+/// When in its show a dino placed appears, and one taken goes.
+priv const APPEAR_MS: u64 = 820
+priv const VANISH_MS: u64 = 760
+priv const DEPLOY_SEAL_RADIUS: f64 = 380.0
+
+/// A discovery in progress, and the show that goes with it.
+priv struct Finding { clock: Discovery, creature: str, paused: bool, stepped: u64, sent: u64, show: Cast }
+
+priv enum Doing { Reading, Taking { slots: u64, tier: u8 }, Placing { at: [f64; 3], yaw: f64 } }
+/// Something a survivor has begun that happens once its show has come that far.
+priv struct Due { ms: u64, dino: u64, show: Cast, what: Doing }
+
+pub struct Server {
+    settings: Settings
+    settings_text: str
+    read_at: u64
+    vault: Option<Vault>
+    /// Records waiting for the world to be saved.
+    waiting: Vec<u64>
+    settled_at: u64
+    shows: u64
+    placed_at: Map<u64, u64>
+    aimed_at: Map<u64, u64>
+    finding: Map<u64, Finding>
+    due: Map<u64, Due>
+    kinds_at: u64
+    held_at: u64
+    engrams_at: u64
+}
+
+pub fn Server.new() -> Server {
+    Server {
+        settings: read_settings("").0, settings_text: "", read_at: 0, vault: .None, waiting: Vec.new<u64>(), settled_at: 0, shows: 0, placed_at: Map.new<u64, u64>(), aimed_at: Map.new<u64, u64>(),
+        finding: Map.new<u64, Finding>(), due: Map.new<u64, Due>(), kinds_at: 0, held_at: 0, engrams_at: 0,
+    }
+}
+
+/// What the clocks say now.
+@derive(Copy)
+priv struct Now { unix: u64, world: f64, network: f64, ms: u64 }
+
+priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 } }
+priv fn whole(text: str) -> u64 { std.num.parse_u64(text.trim()) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 } }
+
+priv fn now_of(g: blood_mod.Game) -> Now needs { blood_mod.Door } fails { blood_mod.No } {
+    let c = g.ask(["clock"])?
+    if c.len() != 4 { fail blood_mod.No { why: "the game's clock has ${c.len()} hands" } }
+    Now { unix: whole(c[0]), world: number(c[1]), network: number(c[2]), ms: whole(c[3]) }
+}
+
+priv fn send(g: blood_mod.Game, player: u64, text: str) needs { blood_mod.Door } { g.tell(["tell", "$player", "arkmods $text"]) }
+
+/// Puts back everything of a dino the mod may ask the game to hold.
+pub layer GamePack(g: blood_mod.Game): Pack needs { blood_mod.Door } {
+    fn all(who: str) -> Vec<Held> fails { blood_mod.No } { held_by(g, who)? }
+    fn bytes(_who: str, item: str) -> str fails { blood_mod.No } { one(g.ask(["item_bytes", item.clone()])?)? }
+    fn take(_who: str, item: str) fails { blood_mod.No } { let _ = g.ask(["item_take", item.clone()])? }
+    fn drop_bag(who: str) fails { blood_mod.No } { bag_of(g, who)? }
+    fn give(who: str, bytes: str, worn: bool) fails { blood_mod.No } { let _ = g.ask(["item_give", who.clone(), bytes.clone(), if worn { "worn" } else { "carried" }])? }
+}
+
+priv fn one(said: Vec<str>) -> str fails { blood_mod.No } { if said.len() > 0 { said[0].clone() } else { fail blood_mod.No { why: "the game said nothing" } } }
+
+priv fn held_by(g: blood_mod.Game, who: str) -> Vec<Held> needs { blood_mod.Door } fails { blood_mod.No } {
+    let out = Vec.new<Held>()
+    let items = g.each("items $who", ["@worn", "@can_drop", "@path", "MyEquipmentType", "CustomItemName", "ItemQuantity", "ItemQualityIndex", "ItemDurability", "ItemSkinTemplate.@path", "ItemColorID"])?
+    for i in 0..items.len() {
+        let f = items[i]
+        let worn = f.yes("@worn")
+        // ARK's equipment types: 8 a saddle, 0 a hat, 9 a costume.
+        let kind = f.whole("MyEquipmentType")
+        let colors = Vec.new<u8>()
+        for c in f.numbers("ItemColorID") { colors.push(std.f64.clamp(c, 0.0, 255.0).to_u8()) }
+        while colors.len() < 6 { colors.push(0) }
+        out.push(Held { id: f.object(), worn, can_drop: f.yes("@can_drop"), stored: StoredItem {
+            class_path: f.text("@path"), custom_name: f.text("CustomItemName"), quantity: std.num.max(f.whole("ItemQuantity"), 1).to_u32(), quality: f.whole("ItemQualityIndex").to_u8(),
+            durability: f.number("ItemDurability", 0.0), armor: 0.0, damage: 0.0,
+            slot_kind: if !worn { .Inventory } else if kind == 8 { .Saddle } else if kind == 0 { .Helmet } else if kind == 9 { .Costume } else { .Weapon },
+            skin_class: if f.has("ItemSkinTemplate.@path") { .Some(f.text("ItemSkinTemplate.@path")) } else { .None }, color_ids: move colors, raw_b64: "",
+        } })
+    }
+    out
+}
+
+/// A bag lasts as long as the one ARK drops when a dino is uploaded.
+priv fn bag_of(g: blood_mod.Game, who: str) needs { blood_mod.Door } fails { blood_mod.No } {
+    let lasts = 1800.0 * g.read("rules", ["UseCorpseLifeSpanMultiplier"])?.number("UseCorpseLifeSpanMultiplier", 0.0)
+    if lasts <= 0.0 { fail blood_mod.No { why: "this server's bags do not last; take its items out first" } }
+    let _ = g.ask(["drop_bag", who.clone(), "$lasts"])?
+}
+
+priv fn vec3(f: blood_mod.Facts, name: str) -> [f64; 3] {
+    let v = f.numbers(name)
+    if v.len() == 3 { [v[0], v[1], v[2]] } else { [0.0, 0.0, 0.0] }
+}
+
+priv const SURVIVOR: [str; 6] = ["@id", "@team", "bIsDead", "@at", "@yaw", "MyCharacterStatusComponent.CurrentStatusValues"]
+priv fn sender_of(f: blood_mod.Facts) -> Sender {
+    Sender { id: f.id("@id"), team: f.whole("@team"), alive: f.has("@at") && !f.yes("bIsDead"), at: vec3(f, "@at"), yaw: f.number("@yaw", 0.0), health: nth(f.numbers("MyCharacterStatusComponent.CurrentStatusValues"), 0) }
+}
+priv fn survivor(g: blood_mod.Game, player: u64) -> Sender needs { blood_mod.Door } fails { blood_mod.No } { sender_of(g.read("player:$player", SURVIVOR)?) }
+priv fn survivors(g: blood_mod.Game) -> Vec<Sender> needs { blood_mod.Door } {
+    let out = Vec.new<Sender>()
+    let all = g.each("players", SURVIVOR) catch { blood_mod.No { .. } => return out }
+    for i in 0..all.len() { out.push(sender_of(all[i])) }
+    out
+}
+
+/// The best book the survivor has on them, and how many dinos it carries.
+priv fn best_book(g: blood_mod.Game, s: Settings, player: u64) -> Option<(u8, u64)> needs { blood_mod.Door } {
+    let items = g.each("items player:$player", ["@class", "bIsBlueprint"]) catch { blood_mod.No { .. } => return .None }
+    let best = 0u8
+    for i in 0..items.len() {
+        if items[i].yes("bIsBlueprint") { continue }
+        let class = items[i].text("@class")
+        best = std.num.max(best, if class == s.item_class { 1u8 } else { book_tier(class) })
+    }
+    if best == 0 { .None } else { .Some((best, s.rules.book_slots[(best - 1).to_u64()])) }
+}
+/// The tier of the book in the survivor's hand, 0 when it is something else.
+priv fn book_in_hand(g: blood_mod.Game, player: u64) -> u8 needs { blood_mod.Door } {
+    let f = g.read("player:$player", ["CurrentWeapon.AssociatedPrimalItem.@class"]) catch { blood_mod.No { .. } => return 0 }
+    book_tier(f.text("CurrentWeapon.AssociatedPrimalItem.@class"))
+}
+
+/// What the shows and the rules need of a living dino.
+priv struct Beast { id: u64, class: str, path: str, team: i64, at: [f64; 3], level: u32, shiny: bool, radius: f64, c: Candidate }
+
+priv fn beast(g: blood_mod.Game, id: u64, who: Sender) -> Beast needs { blood_mod.Door } fails { blood_mod.No } {
+    let f = g.read("creature:$id", [
+        "@class", "@path", "@at", "TargetingTeam", "OwningPlayerID", "bIsDead", "bIsBaby", "Rider", "MountedDino", "bIsCarried", "CarriedCharacter", "PassengerPerSeat", "@built_on",
+        "MyCharacterStatusComponent.BaseCharacterLevel", "MyCharacterStatusComponent.ExtraCharacterLevel", "Buffs.@class", "DescriptiveName",
+    ]) catch { blood_mod.No { .. } => fail blood_mod.No { why: "dino not found" } }
+    let class = f.text("@class")
+    let path = f.text("@path")
+    let ridden = f.refers("Rider") || f.refers("MountedDino") || f.yes("bIsCarried") || f.refers("CarriedCharacter") || f.refers("PassengerPerSeat")
+    let c = Candidate { class: class.clone(), team: f.whole("TargetingTeam"), dead: f.yes("bIsDead"), ridden, baby: f.yes("bIsBaby"), built_on: f.yes("@built_on"), own: who.id != 0 && f.id("OwningPlayerID") == who.id, at: vec3(f, "@at") }
+    Beast {
+        id, class: class.clone(), team: c.team, at: c.at, level: level_of(f), shiny: is_shiny(class, f.texts("Buffs.@class"), f.text("DescriptiveName")),
+        radius: std.f64.max(size_of(g, path).0, 45.0), path, c,
+    }
+}
+priv fn level_of(f: blood_mod.Facts) -> u32 { (std.num.max(f.whole("MyCharacterStatusComponent.BaseCharacterLevel"), 1) + f.whole("MyCharacterStatusComponent.ExtraCharacterLevel")).to_u32() }
+
+/// The radius and half height of the class's body.
+priv fn size_of(g: blood_mod.Game, path: str) -> (f64, f64) needs { blood_mod.Door } {
+    let f = g.read("class:$path", ["CapsuleComponent.CapsuleRadius", "CapsuleComponent.CapsuleHalfHeight"]) catch { blood_mod.No { .. } => return (0.0, 0.0) }
+    (std.f64.max(f.number("CapsuleComponent.CapsuleRadius", 0.0), 0.0), std.f64.max(f.number("CapsuleComponent.CapsuleHalfHeight", 0.0), 0.0))
+}
+
+priv fn numbers12(f: blood_mod.Facts, name: str) -> Vec<f64> {
+    let v = f.numbers("MyCharacterStatusComponent.$name")
+    while v.len() < 12 { v.push(0.0) }
+    v
+}
+priv fn points12(f: blood_mod.Facts, name: str) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    for v in numbers12(f, name) { out.push(std.f64.max(v, 0.0).to_u32()) }
+    out
+}
+
+/// A species ARK gives no name, by its class.
+priv fn short_name(class: str) -> str {
+    let base = class.split("_Character")[0].clone()
+    for tail in ["_C", "_BP"] { if base.ends_with(tail) { base = base[0..base.len() - tail.len()].clone() } }
+    base.replace("_", " ")
+}
+
+/// Everything the book writes about a living dino.
+priv fn snapshot(g: blood_mod.Game, id: u64, t: Now) -> DinoSnapshot needs { blood_mod.Door } fails { blood_mod.No } {
+    let f = g.read("creature:$id", [
+        "@class", "@path", "DinoID1", "DinoID2", "DescriptiveName", "TamedName", "OwningPlayerName", "TargetingTeam", "TribeName", "ImprinterName", "ImprinterPlayerDataID", "bIsFemale", "bNeutered", "bIsBaby",
+        "BabyAge", "BabyNextCuddleTime", "BabyCuddleFood.@path", "NextAllowedMatingTime", "TamedAtTime", "UploadedFromServerName", "ColorSetIndices", "Buffs.@class",
+        "TamedAggressionLevel", "FollowStoppingDistance", "TamedAITargetingRange", "bCollectVictimItems", "bTamedWanderHarvest", "bEnableTamedMating", "bEnableTamedWandering", "bIsInTurretMode",
+        "bIgnoreAllWhistles", "bIgnoreAllyLook", "bTamedAIAllowSpecialAttacks", "TribeGroupInventoryRank",
+        "MyCharacterStatusComponent.BaseCharacterLevel", "MyCharacterStatusComponent.ExtraCharacterLevel", "MyCharacterStatusComponent.ExperiencePoints", "MyCharacterStatusComponent.DinoImprintingQuality",
+        "MyCharacterStatusComponent.NumberOfLevelUpPointsApplied", "MyCharacterStatusComponent.NumberOfLevelUpPointsAppliedTamed", "MyCharacterStatusComponent.CurrentStatusValues", "MyCharacterStatusComponent.MaxStatusValues",
+    ]) catch { blood_mod.No { .. } => fail blood_mod.No { why: "dino not found" } }
+    let class = f.text("@class")
+    let species = f.text("DescriptiveName")
+    let colors = Vec.new<u8>()
+    for c in f.numbers("ColorSetIndices") { colors.push(std.f64.clamp(c, 0.0, 255.0).to_u8()) }
+    while colors.len() < 6 { colors.push(0) }
+    let cuddle = f.number("BabyNextCuddleTime", 0.0) - t.network
+    // Mating and taming run on the world's clock, not the game state's.
+    let mating = f.number("NextAllowedMatingTime", 0.0) - t.world
+    let tamed = f.number("TamedAtTime", 0.0)
+    DinoSnapshot {
+        dino_id1: f.id("DinoID1").to_u32(), dino_id2: f.id("DinoID2").to_u32(), species_class: class.clone(), species_path: f.text("@path"),
+        species_name: if species.trim().is_empty() { short_name(class) } else { species.clone() },
+        tamed_name: f.text("TamedName"), owner_name: f.text("OwningPlayerName"), tribe_id: f.whole("TargetingTeam").to_i32(), tribe_name: f.text("TribeName"),
+        imprinter_name: f.text("ImprinterName"), imprinter_id: f.id("ImprinterPlayerDataID"), is_female: f.yes("bIsFemale"), is_neutered: f.yes("bNeutered"), is_baby: f.yes("bIsBaby"),
+        is_shiny: is_shiny(class, f.texts("Buffs.@class"), species), baby_age: f.number("BabyAge", 1.0), next_cuddle_secs: std.f64.max(cuddle, 0.0), cuddle_food_class: f.text("BabyCuddleFood.@path"),
+        imprint_quality: f.number("MyCharacterStatusComponent.DinoImprintingQuality", 0.0), base_level: std.num.max(f.whole("MyCharacterStatusComponent.BaseCharacterLevel"), 1).to_u32(),
+        extra_level: f.whole("MyCharacterStatusComponent.ExtraCharacterLevel").to_u32(), xp: f.number("MyCharacterStatusComponent.ExperiencePoints", 0.0),
+        wild_points: points12(f, "NumberOfLevelUpPointsApplied"), tamed_points: points12(f, "NumberOfLevelUpPointsAppliedTamed"),
+        current_stats: numbers12(f, "CurrentStatusValues"), max_stats: numbers12(f, "MaxStatusValues"), color_ids: move colors,
+        mating_ready_unix_s: if mating > 0.0 { t.unix + std.f64.ceil(mating).to_u64() } else { 0 },
+        tamed_unix_s: if tamed > 0.0 && tamed <= t.world { t.unix - std.num.min(t.unix, (t.world - tamed).to_u64()) } else { 0 },
+        uploaded_from: f.text("UploadedFromServerName"), light_pet_charge: 0.0, sheep_wool: 0.0,
+        behavior: DinoBehavior {
+            aggression_level: f.number("TamedAggressionLevel", 1.0).to_i32(), follow_distance: f.number("FollowStoppingDistance", 1.0).to_i32(), target_range: f.number("TamedAITargetingRange", 1.0).to_i32(),
+            victim_item_collection: f.yes("bCollectVictimItems"), harvest_resources: f.yes("bTamedWanderHarvest"), enable_mating: f.yes("bEnableTamedMating"), enable_wandering: f.yes("bEnableTamedWandering"),
+            turret_mode: f.yes("bIsInTurretMode"), ignore_whistles: f.yes("bIgnoreAllWhistles"), ally_looking: !f.yes("bIgnoreAllyLook"), ai_special_attacks: f.yes("bTamedAIAllowSpecialAttacks"),
+            tribe_rank_group: f.whole("TribeGroupInventoryRank").to_u8(),
+        },
+        buffs: Vec.new<str>(), items: Vec.new<StoredItem>(), dino_name: "", name_in_map: "", captured_unix_s: t.unix,
+    }
+}
+
+priv fn put(g: blood_mod.Game, id: u64, what: str, value: str) needs { blood_mod.Door, std.sys.Stdio } {
+    let _ = g.ask(["set", "creature:$id", what.clone(), value.clone()]) catch { blood_mod.No { why } => { std.sys.Stdio.eprintln("dino books: $what of dino $id did not come back: $why"); Vec.new<str>() } }
+}
+
+/// Puts back what the game changes on a dino as it places one, then the rules' extras. ARK starts a new mating wait and
+/// rewrites where it was uploaded from, and the save bytes do not hold when it was tamed.
+priv fn put_back(g: blood_mod.Game, id: u64, stored: DinoSnapshot, t: Now, r: Rules) needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
+    let rest = rested(stored, t.unix, r)
+    if stored.is_baby && stored.next_cuddle_secs > 0.0 { put(g, id, "BabyNextCuddleTime", "${t.network + stored.next_cuddle_secs}") }
+    put(g, id, "NextAllowedMatingTime", "${mating_time(rest.mating_ready_unix_s, t.unix, t.world)}")
+    // A world younger than the taming has it tamed as it began.
+    if stored.tamed_unix_s != 0 { put(g, id, "TamedAtTime", "${std.f64.max(t.world - (t.unix - std.num.min(t.unix, stored.tamed_unix_s)).to_f64(), 1.0)}") }
+    let f = g.read("creature:$id", ["UploadedFromServerName", "MyCharacterStatusComponent.CurrentStatusValues"])?
+    // Text the game wrote itself, on arriving from another server, stands.
+    if !stored.uploaded_from.trim().is_empty() && f.has("UploadedFromServerName") && f.text("UploadedFromServerName").trim().is_empty() { put(g, id, "UploadedFromServerName", std.json.encode(stored.uploaded_from)) }
+    if rest.xp != stored.xp { put(g, id, "MyCharacterStatusComponent.ExperiencePoints", "${rest.xp}") }
+    let values = f.numbers("MyCharacterStatusComponent.CurrentStatusValues")
+    if values.len() > 2 {
+        let moved = false
+        // Health, stamina, torpor.
+        for i in 0..3u64 {
+            let by = nth(rest.current_stats, i) - nth(stored.current_stats, i)
+            if by != 0.0 { values[i] += by; moved = true }
+        }
+        if moved { put(g, id, "MyCharacterStatusComponent.CurrentStatusValues", std.json.encode(values)) }
+    }
+}
+
+/// Where the dino's centre goes for a ground point the player picked: lifted by its own height, and pushed out far enough
+/// that a big one does not appear on top of them.
+priv fn spot(size: (f64, f64), ground: [f64; 3], who: [f64; 3]) -> [f64; 3] {
+    let clear = size.0 + 150.0
+    let (dx, dy) = (ground[0] - who[0], ground[1] - who[1])
+    let away = std.f64.sqrt(dx * dx + dy * dy)
+    let out = if away > 1.0 && away < clear { clear / away } else { 1.0 }
+    [who[0] + dx * out, who[1] + dy * out, ground[2] + size.1 + 20.0]
+}
+
+priv fn page(d: DinoSnapshot, favorite: bool, in_book: bool, tier: u8, study: Option<Study>, own_shot: Option<f64>) -> Page {
+    let flags = 0u8
+    for (on, flag) in [(d.is_female, FLAG_FEMALE), (d.is_baby, FLAG_BABY), (favorite, FLAG_FAVORITE), (in_book, FLAG_IN_BOOK), (d.is_shiny, FLAG_SHINY)] { if on { flags = flags | flag } }
+    let colors: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    for i in 0..6u64 { colors[i] = d.color_ids.get_cloned(i) ?? 0 }
+    Page { id: d.key(), species_class: d.species_class.clone(), species_name: d.species_name.clone(), custom_name: d.tamed_name.clone(), level: d.level(), base_level: d.base_level, flags, colors, lines: page_lines(tier, facts_of(d, study, own_shot)), species_path: d.species_path.clone() }
+}
+/// Carried first, then favourites, then the highest level.
+priv fn rank(p: Page) -> u64 {
+    let carried = if p.flags & FLAG_IN_BOOK != 0 { 0u64 } else { 1u64 }
+    let favorite = if p.flags & FLAG_FAVORITE != 0 { 0u64 } else { 1u64 }
+    (carried << 41) | (favorite << 40) | (0xFFFFFFFFu64 - p.level.to_u64())
+}
+
+/// The most torpor one shot from a tranquilliser weapon the survivor carries would give.
+priv fn own_shot(g: blood_mod.Game, player: u64) -> Option<f64> needs { blood_mod.Door } {
+    let items = g.each("items player:$player", ["@class", "@weapon_damage"]) catch { blood_mod.No { .. } => return .None }
+    let best = 0.0f64
+    for i in 0..items.len() { for (class, torpor) in TRANQ_WEAPONS { if items[i].text("@class") == class { best = std.f64.max(best, torpor * items[i].number("@weapon_damage", 1.0)) } } }
+    if best > 0.0 { .Some(best) } else { .None }
+}
+
+/// Every page: what is carried, then every other dino discovered.
+priv fn send_pages(g: blood_mod.Game, v: Vault, who: Sender, slots: u64, tier: u8) needs { blood_mod.Door, Shelf, std.sys.Stdio } {
+    let shot = own_shot(g, who.id)
+    let carried = v.book(who.id)
+    let known = v.learned_all(who.id, who.team)
+    let loved = Set.new<u64>()
+    for i in 0..known.len() { if known[i].favorite { let _ = loved.insert(known[i].dino.key()) } }
+    let pages = Vec.new<Page>()
+    let seen = Set.new<u64>()
+    for i in 0..carried.len() {
+        let id = carried[i].spell_id
+        let _ = seen.insert(id)
+        pages.push(page(carried[i].dino, loved.contains(id), true, tier, v.study(id), shot))
+    }
+    for i in 0..known.len() {
+        let id = known[i].dino.key()
+        if !seen.contains(id) { pages.push(page(known[i].dino, known[i].favorite, false, tier, v.study(id), shot)) }
+    }
+    pages.sort_by { (a: Page, b: Page) -> std.Ordering => rank(a).cmp(rank(b)) }
+    send(g, who.id, encode_reset(slots, tier))
+    for line in encode_pages(pages) { send(g, who.id, line) }
+}
+
+priv fn send_show(g: blood_mod.Game, caster: u64, show: Cast) needs { blood_mod.Door } {
+    let all = survivors(g)
+    for i in 0..all.len() {
+        // The caster watches their own cast however far it lands, as the Tek book's ping can.
+        if all[i].id != caster && distance(all[i].at, show.at) > SEEN_FROM { continue }
+        let one = show.clone()
+        one.mine = all[i].id == caster
+        send(g, all[i].id, encode_show(one))
+    }
+}
+
+priv fn Server.next_show(mut s: Server, t: Now) -> u64 {
+    // Ids go on from the clock, so a new build of the mod never uses one that is on a screen.
+    s.shows = std.num.max(s.shows + 1, t.unix * 1000)
+    s.shows
+}
+priv fn seed_of(show: u64, dino: u64, t: Now) -> u64 { std.u64.wrapping_mul(show, 0x9E3779B97F4A7C15) ^ std.u64.wrapping_mul(dino, 0xBF58476D1CE4E5B9) ^ t.unix }
+priv fn Server.scale(s: Server) -> f64 { std.f64.clamp(s.settings.glyph_scale, 0.4, 3.0) }
+
+priv fn Server.show_of(mut s: Server, t: Now, who: Sender, b: Beast, action: u8, tier: u8, ms: u32, appear_ms: u64) -> Cast {
+    let id = s.next_show(t)
+    Cast {
+        id, seed: seed_of(id, b.id, t), action, caster: who.id, caster_at: who.at, caster_yaw: who.yaw, mine: false, dino_class: b.class.clone(), dino: b.id, dino_radius: b.radius, variant: variant_of(b.class),
+        level: b.level, stage: stage_of(b.level), shiny: b.shiny, tier, at: b.at, normal: [0.0, 0.0, 1.0], radius: std.f64.clamp(b.radius * 1.45, 110.0, 520.0) * s.scale(), ms, appear_ms: appear_ms.to_u32(),
+    }
+}
+
+priv const WAKING: str = "Your dino book is still waking up"
+
+/// Sends what the best book they carry shows about a dino, and keeps what was seen.
+priv fn Server.send_card(s: Server, g: blood_mod.Game, t: Now, who: Sender, id: u64, tier: u8) -> str needs { blood_mod.Door, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let .Some(v) = s.vault else { fail blood_mod.No { why: WAKING } }
+    let d = snapshot(g, id, t)?
+    v.learn(who.id, who.team, d, t.unix)?
+    let study = read_creature(g, d, v)?
+    let f = facts_of(d, study, own_shot(g, who.id))
+    let sub = "${d.species_name}  -  ${if d.is_female { "Female" } else { "Male" }}  -  Level ${d.level()}  -  ${if f.wild { "Wild" } else { "Tamed" }}"
+    send(g, who.id, encode_card(id, d.title(), sub, page_lines(tier, f)))
+    d.title()
+}
+
+/// Reads what a living dino says beyond its save, and keeps it with what was learned.
+priv fn read_creature(g: blood_mod.Game, d: DinoSnapshot, v: Vault) -> Option<Study> needs { blood_mod.Door, Shelf } fails { blood_mod.No } {
+    let study = study_of(g, d)?
+    if study is .Some(read) { v.keep_study(d.key(), read)? }
+    study
+}
+
+/// A dino was pinged. A learned one, or one of the survivor's own tames, is answered with its card. With a book in hand
+/// another of a known kind is learned at once, and a kind never seen is discovered. Otherwise the ping only marks it.
+priv fn Server.ping(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, id: u64) needs { blood_mod.Door, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    if !who.alive { return }
+    let .Some((tier, slots)) = best_book(g, s.settings, who.id) else { return }
+    let b = beast(g, id, who)?
+    let .Some(v) = s.vault.clone() else { fail blood_mod.No { why: WAKING } }
+    if v.learned(who.id, who.team, id).is_some() || (b.team >= WILD_TEAMS_END && (b.team == who.team || b.c.own)) {
+        let _ = s.send_card(g, t, who, id, tier)?
+        send_pages(g, v, who, slots, tier)
+        return
+    }
+    let held = book_in_hand(g, who.id)
+    if held == 0 || s.due.contains(who.id) { return }
+    if !(s.settings.rules.learn_by_kind && v.kind_known(who.id, who.team, b.class)) { s.discover(g, t, who, b, held); return }
+    let show = s.show_of(t, who, b, SHOW_SCAN, held, (KNOWN_KIND_SECS * 1000.0).to_u32(), 0)
+    show.radius = b.radius * 1.45
+    send_show(g, who.id, show)
+    s.due.insert(who.id, Due { ms: t.ms + (KNOWN_KIND_SECS * 1000.0).to_u64(), dino: id, show, what: .Reading })
+}
+
+/// The first discovery of a kind: its symbol gathers round the dino the longer it is read, less long with a better book.
+priv fn Server.discover(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, b: Beast, held: u8) needs { blood_mod.Door } {
+    if s.finding.get_view(who.id) is .Some(f) { if f.clock.dino == b.id { return } }
+    let need = discover_secs(b.id, b.level, b.radius, s.settings.rules) * discover_time(held)
+    let show = s.show_of(t, who, b, SHOW_DISCOVER, held, std.f64.round(need * 1000.0).to_u32(), 0)
+    send_show(g, who.id, show)
+    if s.finding.lookup(who.id) is .Some(before) { send_show(g, who.id, Cast.cancelled(before.show.id)) }
+    send(g, who.id, encode_discover(b.id, 0.0, false, show.id))
+    s.finding.insert(who.id, Finding { clock: Discovery.new(b.id, need, who.health), creature: "creature:${b.id}", paused: false, stepped: t.ms, sent: t.ms, show })
+}
+
+/// Left click on a tame with a book: it is learned on the spot, the reclaim cast plays and it is pulled into a free slot
+/// when the cast has come that far.
+priv fn Server.take(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, id: u64) needs { blood_mod.Door, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    if s.due.contains(who.id) { return }
+    let .Some((tier, slots)) = best_book(g, s.settings, who.id) else { fail blood_mod.No { why: "You need a dino book" } }
+    let b = beast(g, id, who)?
+    let why = why_not_take(s.settings, who, b.c)
+    if !why.is_empty() { fail blood_mod.No { why } }
+    let .Some(v) = s.vault.clone() else { fail blood_mod.No { why: WAKING } }
+    if v.book(who.id).len() >= slots { fail blood_mod.No { why: FULL } }
+    if v.learned(who.id, who.team, id).is_none() {
+        let d = snapshot(g, id, t)?
+        v.learn(who.id, who.team, d, t.unix)?
+        let _ = read_creature(g, d, v)?
+    }
+    let show = s.show_of(t, who, b, SHOW_RECLAIM, tier, 1500, VANISH_MS)
+    send_show(g, who.id, show)
+    s.due.insert(who.id, Due { ms: t.ms + VANISH_MS, dino: id, show, what: .Taking { slots, tier } })
+}
+
+priv fn Server.put_in_book(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, id: u64, slots: u64, tier: u8) -> str needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let creature = "creature:$id"
+    let why = why_not_take(s.settings, who, beast(g, id, who)?.c)
+    if !why.is_empty() { fail blood_mod.No { why } }
+    let .Some(v) = s.vault.clone() else { fail blood_mod.No { why: WAKING } }
+    if v.book(who.id).len() >= slots { fail blood_mod.No { why: FULL } }
+    let d = snapshot(g, id, t)?
+    let taken = g.ask(["capture", creature.clone()]) catch { blood_mod.No { why } => fail blood_mod.No { why: "could not read the dino: $why" } }
+    if taken.len() != 3 { fail blood_mod.No { why: "could not read the dino" } }
+    d.dino_name = taken[1].clone()
+    d.name_in_map = taken[2].clone()
+    let plan = plan_pack(creature)?
+    d.items = plan.keep.clone()
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(taken[0]), .Standard) catch { std.Malformed { .. } => fail blood_mod.No { why: "could not read the dino" } }
+    let change = v.store(who.id, d, bytes, t.unix, slots, s.next_show(t))?
+    try {
+        strip(creature, plan)?
+        let _ = g.ask(["destroy", creature.clone()]) catch { blood_mod.No { why } => {
+            // Dress it again: it is staying.
+            dress(creature, plan.keep) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: $why") }
+            fail blood_mod.No { why: why.clone() }
+        } }
+    } catch { blood_mod.No { why } => { v.undo(change); fail blood_mod.No { why: "Dino Book: $why" } } }
+    s.waiting.push(id)
+    send_pages(g, v, who, slots, tier)
+    "${d.title()} is in your dino book${if plan.makes_bag() { "; its inventory is in a bag where it stood" } else { "" }}"
+}
+
+priv fn Server.place(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, rest: str) needs { blood_mod.Door, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let p = rest.split("|")
+    if p.len() < 4 { fail blood_mod.No { why: "usage: cast <dino>|<x,y,z>|<nx,ny,nz>|<yaw>" } }
+    let id = whole(p[0])
+    let (.Some(at), .Some(normal)) = (parse_vec3(p[1]), parse_vec3(p[2])) else { fail blood_mod.No { why: "usage: cast <dino>|<x,y,z>|<nx,ny,nz>|<yaw>" } }
+    let yaw = std.num.parse_f64(p[3].trim()) catch { std.Malformed { .. } => fail blood_mod.No { why: "usage: cast <dino>|<x,y,z>|<nx,ny,nz>|<yaw>" } }
+    if s.due.contains(who.id) { return }
+    for player in s.due.keys_view() { if s.due.get_view(player) is .Some(d) { if d.dino == id && d.what is .Placing { .. } { return } } }
+    let .Some((tier, _)) = best_book(g, s.settings, who.id) else { fail blood_mod.No { why: "You need a dino book" } }
+    let .Some(v) = s.vault else { fail blood_mod.No { why: WAKING } }
+    let .Some(spell) = v.get(who.id, id) else { fail blood_mod.No { why: "That dino is not in your book" } }
+    let ready = if s.placed_at.lookup(who.id) is .Some(last) { last + (std.f64.max(s.settings.rules.cast_cooldown_secs, 0.0) * 1000.0).to_u64() } else { 0u64 }
+    let why = why_not_place(s.settings, who, spell.dino.species_class, at, if ready > t.ms { (ready - t.ms).to_f64() / 1000.0 } else { 0.0 })
+    if !why.is_empty() { fail blood_mod.No { why } }
+    let show = Cast.cancelled(s.next_show(t))
+    let level = spell.dino.level()
+    show = Cast {
+        seed: seed_of(show.id, id, t), action: SHOW_DEPLOY, caster: who.id, caster_at: who.at, caster_yaw: who.yaw, dino_class: spell.dino.species_class.clone(), dino: id, variant: variant_of(spell.dino.species_class),
+        level, stage: stage_of(level), shiny: spell.dino.is_shiny, tier, at, normal, radius: DEPLOY_SEAL_RADIUS * s.scale(),
+        ms: std.f64.max(std.f64.round((s.settings.rise_secs + s.settings.linger_secs) * 1000.0), 1400.0).to_u32(), appear_ms: APPEAR_MS.to_u32(), ..show
+    }
+    send_show(g, who.id, show)
+    s.due.insert(who.id, Due { ms: t.ms + APPEAR_MS, dino: id, show, what: .Placing { at, yaw } })
+}
+
+priv fn Server.bring_out(mut s: Server, g: blood_mod.Game, t: Now, who: Sender, id: u64, at: [f64; 3], yaw: f64) -> str needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    if best_book(g, s.settings, who.id).is_none() { fail blood_mod.No { why: "You need a dino book" } }
+    if !who.alive { fail blood_mod.No { why: "Cannot cast while dead" } }
+    let .Some(v) = s.vault.clone() else { fail blood_mod.No { why: WAKING } }
+    let change = v.summon(who.id, id, t.unix)?
+    let d = change.spell.dino.clone()
+    try {
+        let to = spot(size_of(g, d.species_path), at, who.at)
+        let _ = g.ask(["spawn", d.species_path.clone(), vec3_text(to, 3), "$yaw", "${who.id}", std.enc.base64_str(change.data, .Standard), d.dino_name.clone(), d.name_in_map.clone()])?
+        dress("creature:$id", d.items) catch { blood_mod.No { why } => {
+            // The record still holds the dino and its items.
+            g.tell(["destroy", "creature:$id"])
+            fail blood_mod.No { why: why.clone() }
+        } }
+    } catch { blood_mod.No { why } => { v.undo(change); fail blood_mod.No { why: "Dino Book: $why" } } }
+    put_back(g, id, d, t, s.settings.rules) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: ${d.title()}: $why") }
+    s.waiting.push(id)
+    s.placed_at.insert(who.id, t.ms)
+    send(g, who.id, encode_gone(id))
+    "Deployed ${d.title()}"
+}
+
+priv fn Server.finish_due(mut s: Server, g: blood_mod.Game, t: Now) needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } {
+    let ready = Vec.new<u64>()
+    for player in s.due.keys_view() { if s.due.get_view(player) is .Some(d) { if t.ms >= d.ms { ready.push(player) } } }
+    for player in ready {
+        let .Some(d) = s.due.remove(player) else { continue }
+        let who = survivor(g, player) catch { blood_mod.No { .. } => continue }
+        try {
+            let text = match d.what {
+                .Reading => {
+                    let .Some((tier, slots)) = best_book(g, s.settings, player) else { fail blood_mod.No { why: "You need a dino book" } }
+                    let _ = s.send_card(g, t, who, d.dino, tier)?
+                    if s.vault is .Some(v) { send_pages(g, v, who, slots, tier) }
+                    ""
+                }
+                .Taking { slots, tier } => s.put_in_book(g, t, who, d.dino, slots, tier)?
+                .Placing { at, yaw } => s.bring_out(g, t, who, d.dino, at, yaw)?
+            }
+            send(g, player, encode_result(true, text))
+        } catch { blood_mod.No { why } => {
+            send_show(g, player, Cast { action: SHOW_CANCEL, ..d.show.clone() })
+            send(g, player, encode_result(false, why))
+        } }
+    }
+}
+
+priv fn Server.step_findings(mut s: Server, g: blood_mod.Game, t: Now) needs { blood_mod.Door, Shelf, std.sys.Stdio } {
+    let players = s.finding.keys_view().to_vec()
+    for player in players {
+        let .Some(f) = s.finding.lookup(player) else { continue }
+        if t.ms < f.stepped + DISCOVER_STEP_MS { continue }
+        let dt = (t.ms - f.stepped).to_f64() / 1000.0
+        f.stepped = t.ms
+        let who = survivor(g, player) catch { blood_mod.No { .. } => { let _ = s.finding.remove(player); continue } }
+        let there = try { !g.read(f.creature, ["bIsDead"])?.yes("bIsDead") } catch { blood_mod.No { .. } => false }
+        if !who.alive || !there {
+            let _ = s.finding.remove(player)
+            send(g, player, encode_result(false, "Discovery lost"))
+            send_show(g, player, Cast.cancelled(f.show.id))
+            continue
+        }
+        let paused = f.clock.step(dt, who.health, s.settings.rules.discover_hit_pause_secs)
+        let finished = f.clock.finished()
+        if finished || paused != f.paused || t.ms >= f.sent + DISCOVER_SEND_MS {
+            send(g, player, encode_discover(f.clock.dino, f.clock.progress(), paused, f.show.id))
+            f.paused = paused
+            f.sent = t.ms
+        }
+        if !finished { s.finding.insert(player, f); continue }
+        let _ = s.finding.remove(player)
+        try {
+            let .Some((tier, slots)) = best_book(g, s.settings, player) else { fail blood_mod.No { why: "You need a dino book" } }
+            send_show(g, player, Cast { action: SHOW_DISCOVERED, caster_at: who.at, caster_yaw: who.yaw, ms: 1200, ..f.show.clone() })
+            let title = s.send_card(g, t, who, f.clock.dino, tier)?
+            if s.vault is .Some(v) { send_pages(g, v, who, slots, tier) }
+            send(g, player, encode_result(true, "Learned $title"))
+        } catch { blood_mod.No { why } => send(g, player, encode_result(false, why)) }
+    }
+}
+
+/// Taming a dino is learning its kind: every tame in the world is remembered for its tribe.
+priv fn learn_tamed_kinds(g: blood_mod.Game, v: Vault) needs { blood_mod.Door, Shelf, std.sys.Stdio } {
+    try {
+        let all = g.each("creatures", ["TargetingTeam", "@class"])?
+        for i in 0..all.len() { if all[i].whole("TargetingTeam") >= WILD_TEAMS_END { v.keep_kind("t${all[i].whole("TargetingTeam")}", all[i].text("@class"))? } }
+    } catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: $why") }
+}
+
+/// Tells everyone nearby who holds which book, so their game can show it in that survivor's hand.
+priv fn relay_held(g: blood_mod.Game) needs { blood_mod.Door } {
+    let all = survivors(g)
+    if all.len() < 2 { return }
+    for i in 0..all.len() {
+        let text = encode_held(all[i].id, book_in_hand(g, all[i].id))
+        for k in 0..all.len() { if k != i && distance(all[k].at, all[i].at) <= SEEN_FROM { send(g, all[k].id, text) } }
+    }
+}
+
+priv fn relay_aim(g: blood_mod.Game, who: Sender, text: str) needs { blood_mod.Door } {
+    let .Some(.Aiming { aim }) = read_said("aim $text") else { return }
+    let one = aim.clone()
+    one.caster = who.id
+    let all = survivors(g)
+    for i in 0..all.len() { if all[i].id != who.id && distance(all[i].at, one.at) <= SEEN_FROM { send(g, all[i].id, encode_aim(one)) } }
+}
+
+/// Everything the mod keeps lives where the settings say: with the server, or shared by the maps of its cluster.
+pub fn shelf_root(own: str, shared: str, s: Settings) -> str { if s.rules.share_across_cluster && !shared.is_empty() { "$shared/$FOLDER" } else { "$own/$FOLDER" } }
+
+/// The settings as they are on disk now, when they changed.
+pub fn Server.reread(mut s: Server, g: blood_mod.Game, own: str) needs { blood_mod.Door, std.sys.Fs, std.sys.Stdio } fails { blood_mod.No } {
+    let t_ms = now_of(g)?.ms
+    if s.read_at != 0 && t_ms < s.read_at + 1000 { return }
+    let first = s.read_at == 0
+    s.read_at = std.num.max(t_ms, 1)
+    let text = std.sys.Fs.read_text("$own/$SETTINGS_FILE") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "?" }
+    if !first && text == s.settings_text { return }
+    let shared = s.settings.rules.share_across_cluster
+    let (next, wrong) = read_settings(text)
+    s.settings = next
+    s.settings_text = text
+    if s.settings.rules.share_across_cluster != shared { s.vault = .None }
+    std.sys.Stdio.eprintln("dino books: ${if s.settings.enabled { "on" } else { "off" }}, called '${s.settings.book_name}'${if wrong.is_empty() { "" } else { "; $SETTINGS_FILE $wrong" }}")
+    let all = survivors(g)
+    for i in 0..all.len() { send(g, all[i].id, encode_config(s.settings)) }
+}
+
+/// One step of the server's clock. `place` names the map and this process.
+pub fn Server.tick(mut s: Server, g: blood_mod.Game, map: str, boot: str) needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let t = now_of(g)?
+    if !s.settings.enabled {
+        s.finding.clear()
+        s.due.clear()
+        return
+    }
+    if s.vault.is_none() {
+        let alive = Set.new<u64>()
+        let all = g.each("creatures", ["@id", "bIsDead"])?
+        for i in 0..all.len() { if !all[i].yes("bIsDead") { let _ = alive.insert(all[i].id("@id")) } }
+        let v = Vault { map: map.clone(), boot: boot.clone() }
+        s.waiting = v.recover(alive)
+        s.vault = .Some(v)
+    }
+    let .Some(v) = s.vault.clone() else { return }
+    if !s.waiting.is_empty() && t.ms >= s.settled_at + 10000 {
+        s.settled_at = t.ms
+        let saved = whole(one(g.ask(["saved"])?)?)
+        let still = Vec.new<u64>()
+        for id in s.waiting { if v.settle(id, saved) { still.push(id) } }
+        s.waiting = still
+    }
+    s.step_findings(g, t)
+    s.finish_due(g, t)
+    if t.ms >= s.kinds_at + 60000 { s.kinds_at = t.ms; learn_tamed_kinds(g, v) }
+    if t.ms >= s.held_at + 1000 { s.held_at = t.ms; relay_held(g) }
+    if t.ms >= s.engrams_at + 5000 {
+        s.engrams_at = t.ms
+        for i in 0..3u64 { g.tell(["engram", BOOK_ENGRAMS[i].clone(), "${BOOK_ENGRAM_LEVELS[i]}", "${BOOK_ENGRAM_POINTS[i]}", BOOK_ITEMS[i].clone(), BOOK_NAMES[i].clone()]) }
+        g.tell(["engram", s.settings.engram_class.clone(), "${s.settings.engram_level}", "${s.settings.engram_points}", "", ""])
+    }
+}
+
+/// A line one survivor's game sent: `arkmods spellbook <verb> ...`, or `arkmods hello ...` as it joins.
+pub fn Server.said(mut s: Server, g: blood_mod.Game, player: u64, line: str) needs { blood_mod.Door, Pack, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    if line.starts_with("arkmods hello") { send(g, player, encode_config(s.settings)); return }
+    if !line.starts_with("arkmods $VERB ") { return }
+    let arg = line[9 + VERB.len()..line.len()].trim()
+    let space = arg.find(" ") catch { std.NotFound { .. } => arg.len() }
+    let verb = arg[0..space].clone()
+    let rest = arg[space..arg.len()].trim()
+    let t = now_of(g)?
+    let who = survivor(g, player)?
+    try {
+        if verb == "list" || verb == "fav" {
+            let .Some(v) = s.vault else { return }
+            if verb == "fav" { v.toggle_favorite(player, whole(rest))? }
+            let (tier, slots) = best_book(g, s.settings, player) ?? (1u8, 0u64)
+            send_pages(g, v, who, slots, tier)
+        } else if verb == "ping" { if s.settings.enabled { s.ping(g, t, who, whole(rest))? } }
+        else if verb == "take" { s.take(g, t, who, whole(rest))? }
+        else if verb == "cast" { s.place(g, t, who, rest)? }
+        else if verb == "aim" {
+            if !s.settings.enabled || t.ms < (s.aimed_at.lookup(player) ?? 0) + AIM_MS { return }
+            s.aimed_at.insert(player, t.ms)
+            relay_aim(g, who, rest)
+        } else { fail blood_mod.No { why: "unknown spellbook verb '$verb'" } }
+    } catch { blood_mod.No { why } => send(g, player, encode_result(false, why)) }
+}

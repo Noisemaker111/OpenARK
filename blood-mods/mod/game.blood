@@ -51,6 +51,26 @@ pub fn Game.read(g: Game, object: str, names: [str]) -> Facts needs { Door } fai
     Facts { object: object.clone(), names: names.to_vec(), values }
 }
 
+/// Every one of `what` there is, each with the same properties: `creatures`, `players`, or `items <object>`.
+pub fn Game.each(g: Game, what: str, names: [str]) -> Vec<Facts> needs { Door } fails { No } {
+    let words = ["each", what.clone()].to_vec()
+    for i in 0..names.len() { words.push(names[i].clone()) }
+    let said = g.ask(words)?
+    let wide = names.len() + 1
+    if said.len() % wide != 0 { fail No { why: "the game's answer about $what is cut" } }
+    let out = Vec.with_capacity<Facts>(said.len() / wide)
+    for row in 0..said.len() / wide {
+        let object = said[row * wide]
+        let values = Vec.with_capacity<std.json.Value>(names.len())
+        for i in 0..names.len() { values.push(std.json.Value.parse(said[row * wide + 1 + i]) catch { std.json.Bad { .. } => fail No { why: "$object ${names[i]} is not JSON" } }) }
+        out.push(Facts { object: object.clone(), names: names.to_vec(), values: move values })
+    }
+    out
+}
+
+/// The name the game knows it by, for another question.
+pub fn Facts.object(f: Facts) -> str { f.object.clone() }
+
 priv fn Facts.at(f: Facts, name: str) -> Option<view std.json.Value> {
     for i in 0..f.names.len() { if f.names[i] == name { return f.values.get_view(i) } }
     .None
@@ -64,6 +84,14 @@ pub fn Facts.whole(f: Facts, name: str) -> i64 { f.number(name, 0.0).to_i64() }
 /// Numbers no double holds, such as a player's id.
 pub fn Facts.id(f: Facts, name: str) -> u64 { if f.at(name) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }
 pub fn Facts.yes(f: Facts, name: str) -> bool { if f.at(name) is .Some(v) { v.as_bool() ?? false } else { false } }
+/// Whether this names another object of the game, or is a list that names one.
+pub fn Facts.refers(f: Facts, name: str) -> bool {
+    let .Some(v) = f.at(name) else { return false }
+    if v.is_null() { return false }
+    if !v.is_array() { return true }
+    for i in 0..v.len() { if v.at_view(i) is .Some(one) { if !one.is_null() { return true } } }
+    false
+}
 pub fn Facts.numbers(f: Facts, name: str) -> Vec<f64> {
     let out = Vec.new<f64>()
     if f.at(name) is .Some(v) { for i in 0..v.len() { if v.at_view(i) is .Some(one) { out.push(one.as_f64() ?? 0.0) } } }
