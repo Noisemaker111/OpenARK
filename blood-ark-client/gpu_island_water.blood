@@ -158,7 +158,7 @@ priv fn sea_material(content_root: str) -> Option<(str, str, Vec<f32>)> needs { 
     let vbm = DxbcBindMap {
         cb_group: 1u32, cb_binding_base: 0u32, tex_group: 1u32, tex_binding_base: 32u32,
         samp_group: 1u32, samp_binding_base: 16u32, entry_name: "vs_sea",
-        use_explicit_bindings: false, preserve_cb_layout: true,
+        use_explicit_bindings: true, preserve_cb_layout: true,
     }
     let pbm = DxbcBindMap {
         cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
