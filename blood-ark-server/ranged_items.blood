@@ -22,6 +22,8 @@ pub struct InventoryItem {
     pub slot_index: i32
     pub durability: f32
     pub equipped: bool
+    /// Equipped by being held, not worn. The catalog knows this of its own kinds; a mod's item is told when it is taken up.
+    pub in_hand: bool
     pub is_blueprint: bool
     pub is_engram: bool
     pub allow_removal: bool

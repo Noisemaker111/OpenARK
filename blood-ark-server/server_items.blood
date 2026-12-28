@@ -12,7 +12,7 @@ fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs }
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
         // What is worn stays on.
         for item_ref in mut srv.inventories[ai].items {
-            if held_in_hand(item_ref.kind) { item_ref.equipped = false }
+            if item_ref.is_held() { item_ref.equipped = false; item_ref.in_hand = false }
         }
         srv.inventories[ai].equipped_item_id = .None
     }
@@ -187,7 +187,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
 /// Held weapons stay in `InventoryItems` (hotbar or bag); worn armor and saddles are `EquippedItems`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems
 fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
-    it.equipped && !held_in_hand(it.kind)
+    it.equipped && !it.is_held()
 }
 
 /// Stock fills the creation time only for a class that uses it, so within one list every other item goes

@@ -650,6 +650,13 @@ pub fn ArkServer.load_workshop_mods(
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
     let mod_roots = resolve_ark_map_roots(map_dir)
+    for m in 0..srv.workshop_mods.mods.len() {
+        let dir = srv.workshop_mods.mods[m].disk_dir.clone()
+        if dir.is_empty() { continue }
+        mod_roots.add_mod_folder(dir)
+        srv.dino_registry.roots.add_mod_folder(dir)
+        srv.dino_registry.index_mod(dir)
+    }
     srv.load_mod_actors(mod_roots)
     srv.use_remapped_items(mod_roots)
     srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)

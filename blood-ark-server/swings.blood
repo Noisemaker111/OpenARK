@@ -292,13 +292,14 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
 pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Option<u16> {
     let .Some(idx) = inv.find_by_id(id) else { return .None }
     let kind = inv.items[idx].kind
-    if !item_spec(kind).equippable {
+    // Whether one past the catalog has a weapon is for the caller to know (`ArkServer.goes_in_hand`).
+    if kind <= MAX_ITEM_KIND && !item_spec(kind).equippable {
         return .None
     }
     // A broken tool cannot be taken up again until it is repaired.
     if item_uses_stats(kind) && item_max_durability(kind) > 0.0f32 && !(inv.items[idx].durability > 0.0f32) { return .None }
     for it in mut inv.items {
-        if held_in_hand(it.kind) { it.equipped = it.id == id }
+        if it.is_held() || it.id == id { it.equipped = it.id == id; it.in_hand = it.equipped }
     }
     inv.equipped_item_id = .Some(id)
     .Some(kind)
