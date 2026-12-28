@@ -861,3 +861,30 @@ test "a rope is laid out between its ends, and a bot reaches as far as its furth
     let (last, _) = call_thunk(mut host, .Some(bot), .Some("PrimalBotCharacter"), "GetMaxAttackRange", [])?
     assert last == .Some(.Float(500.0f32))
 }
+
+test "a level is gained at its own step, and a shot goes where its pawn is turned" {
+    let host = ArkNativeHost.new()
+    let status = host.memory.spawn_object("Status", "PrimalCharacterStatusComponent")
+    let ramp: Vec<StructFieldEntry> = [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([.Float(5.0f32), .Float(20.0f32), .Float(50.0f32)]) }]
+    host.keep(host.singleton_game_data, "LevelExperienceRamps", .Array([.Struct { type_name: "LevelExperienceRamp", fields: move ramp }]))
+    host.keep(status, "bAllowLevelUps", .Bool(true))
+    host.keep(status, "ExtraCharacterLevel", .Int(1i32))
+    for (has, may) in [(19.0f32, false), (20.0f32, true)] {
+        host.keep(status, "ExperiencePoints", .Float(has))
+        let (up, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "HasExperienceForLevelUp", [])?
+        assert up == .Some(.Bool(may))
+    }
+    let (before, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetExperienceRequiredForPreviousLevelUp", [])?
+    assert before == .Some(.Float(5.0f32))
+    host.keep(status, "ExtraCharacterLevel", .Int(3i32))
+    let (top, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "IsAtMaxLevel", [])?
+    assert top == .Some(.Bool(true))
+
+    let pawn = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    host.keep(gun, "Instigator", .Object(.Some(pawn)))
+    host.set_actor_rotation(pawn, Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 })
+    let (aim, _) = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "GetAdjustedAim", [])?
+    let .Some(.Vector(v)) = aim else { assert false; return }
+    assert v.y > 0.999f32 && std.f32.abs(v.x) < 0.001f32
+}
