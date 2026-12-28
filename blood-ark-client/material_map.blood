@@ -75,6 +75,8 @@ pub struct MaterialMap {
     pub vectors: Vec<u32>
     pub scalars: Vec<u32>
     pub textures: Vec<MatTexture>
+    /// The parameter collections it reads, by the `StateId` each has in its own file, in the order its shaders have slots for them.
+    pub collections: Vec<Vec<u8>>
     pub shaders: Vec<MatShader>
     /// Set when it is drawn with a copy of the picture so far, or moves its mesh's points.
     pub reads_scene_color: bool
@@ -278,7 +280,12 @@ priv fn mat_read_map(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64) -> Mate
         for _ in 0..nt { textures.push(mat_read_texture(pkg, d, mut r, cube)?) }
     }
     let nc = r.count(d, 16u64)?
-    r.skip(nc * 16u64)?
+    let collections = Vec.with_capacity<Vec<u8>>(nc)
+    for _ in 0..nc {
+        let at = r.pos
+        r.skip(16u64)?
+        collections.push(d[at..r.pos].to_vec())
+    }
     let reads_scene_color = r.i32(d)? != 0i32
     r.skip(8u64)?
     let moves_points = r.i32(d)? != 0i32
@@ -293,7 +300,7 @@ priv fn mat_read_map(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64) -> Mate
     }
     MaterialMap {
         quality, feature, name: move name, steps: move steps, vectors: move vectors, scalars: move scalars, textures: move textures,
-        shaders: move shaders, reads_scene_color, moves_points,
+        collections: move collections, shaders: move shaders, reads_scene_color, moves_points,
     }
 }
 
