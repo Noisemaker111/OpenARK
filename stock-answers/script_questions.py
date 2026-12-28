@@ -1070,7 +1070,7 @@ class Asker:
         a, f = self.a, self.f
         function = self.b.named(start)
         mark, noted, known = a.mark(), [len(n) for n in a.notes], len(self.defaults)
-        a.journal, a.began = {}, a.top
+        a.journal, a.began = {}, (a.top, HEAP + HEAP_SIZE)
         f.fresh()
         f.gifts = {(of, at): v for what, of, at, v in given if what == "g"}
         f.turns = {(of, at): v for what, of, at, v in given if what == "t"}

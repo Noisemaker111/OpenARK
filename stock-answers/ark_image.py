@@ -260,7 +260,7 @@ class Ark:
         uc.mem_write(THREAD + 0x30, struct.pack("<Q", THREAD))
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
-        self.journal, self.began, self.rolls = None, 0, []
+        self.journal, self.began, self.rolls = None, (0, HEAP + HEAP_SIZE), []
         # Lists that handlers write down what ARK does in: taken back too when a call starts over.
         self.notes = []
         self.handlers, self.first_bytes, self.replaced = {}, {}, []
@@ -645,7 +645,7 @@ class Ark:
                 if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
                     return
                 # Nothing was here when the call began, so there is nothing to note.
-                if not reads and address >= self.began:
+                if not reads and self.began[0] <= address < self.began[1]:
                     filled[address - HEAP:address - HEAP + size] = b"\1" * size
                     return
                 handler(uc, access, address, size, value, None)
@@ -693,8 +693,9 @@ class Ark:
 
     def _keep(self, address, size):
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
-        # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
-        if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
+        # What a place held before the call is what counts: later writes there need no note, nor does memory given out since,
+        # which lies between the two ends as they were then: what lasts is given out from the far one down.
+        if self.journal is not None and not self.began[0] <= address < self.began[1] and (address, size) not in self.journal:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.data_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
@@ -905,7 +906,7 @@ class Ark:
                 self.uc.mem_write(STACK, stack)
             start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
             waiting, self.journal = (self.journal, self.began), {}
-            self.began = self.top
+            self.began = self.top, self.kept
             try:
                 result = self._call(address, args, returns)
             except UnsetGlobal as e:

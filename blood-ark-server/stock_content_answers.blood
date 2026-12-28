@@ -42,6 +42,7 @@ priv fn AskedContent.available(mut c: AskedContent) -> bool {
 fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mission: bool, of_settings: bool, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> needs { std.sys.Fs } {
     if function == "UBTNode::GetNodeName" { return if c.available() { .Some(c.tree_classes.answer_node_name(c.roots, q)) } else { .None } }
     if function.starts_with("APrimalBuff::") { return if c.available() { .Some(c.buffs.answer(c.roots, q)) } else { .None } }
+    if c.of_kinds { return if c.available() { .Some(c.hit.answer(c.roots, function, q)) } else { .None } }
     if asks_who_is_told(function) { return if c.available() { .Some(c.answer_told(function, q)) } else { .None } }
     if function.starts_with("USceneComponent::") { return if c.available() { .Some(c.answer_parts(q)) } else { .None } }
     if function == "UPrimalColorSet::GetRandomColorDefinitionIndex" { return if c.available() { .Some(c.answer_colours(q)) } else { .None } }

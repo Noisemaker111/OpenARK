@@ -525,7 +525,7 @@ class Ask:
         if string:
             before.append(".Data=" + self.aggregate("FString", a.read(self.obj, 16)))
         # Capture writes to persistent allocations above the temporary arena as well.
-        a.journal, a.began = {}, HEAP+HEAP_SIZE
+        a.journal, a.began = {}, (HEAP+HEAP_SIZE, HEAP+HEAP_SIZE)
         self.active = True
         try:
             raw = a._call(self.start, given, "int")
@@ -562,7 +562,7 @@ class Ask:
         finally:
             self.active = False
             a._start_over(mark, [], [])
-            a.began = 0
+            a.began = 0, HEAP+HEAP_SIZE
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         self.containers = {key: (self.container_value(*key), end) for key, end in containers.items()}
         payloads, self.payloads = self.payloads, None

@@ -1,0 +1,36 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a rider shrugs off a bleeding bite, a ridden dodo a sting, and turrets hurt a dodo as much as the server says" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Rider")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.actors.max_health[dodo] = 1000.0f32
+        srv.actors.health[dodo] = 1000.0f32
+        let types = "/Game/PrimalEarth/CoreBlueprints/DamageTypes/"
+        let bleed = "${types}DmgType_Melee_Dino_Carnivore_Medium_Bleed"
+        let sting = "${types}DmgType_Melee_Dino_Carnivore_Small_Flyer_Sting"
+        let turret = "${types}DmgType_Instant_HurtDinos"
+        for mounted in [true, false] {
+            srv.gameplay.mounted_dino_idx[0] = if mounted { dodo.to_i32() } else { -1i32 }
+            srv.gameplay.rider_actor_idx[dodo] = if mounted { 0i32 } else { -1i32 }
+            let bitten = srv.take_blow(0u64, -1i32, 1.0f32, 0.0f32, 0.0f32, bleed, .None)
+            assert (bitten.damage_dealt == 0.0f32) == mounted
+            assert srv.script_buff_packages(0u64).is_empty() == mounted
+            let stung = srv.take_blow(dodo, -1i32, 1.0f32, 0.0f32, 0.0f32, sting, .None)
+            assert (stung.damage_dealt == 0.0f32) == mounted
+        }
+        let (as_ever, _) = srv.share_of_hit(dodo, -1i32, turret)
+        assert as_ever > 0.0f32
+        for k in 0..srv.game_rules.len() { if srv.game_rules[k].key == "DinoTurretDamageMultiplier" { srv.game_rules[k].held = 2.0f32 } }
+        let (doubled, _) = srv.share_of_hit(dodo, -1i32, turret)
+        assert doubled == as_ever * 2.0f32
+        // An electric prod needs a rest before it hurts the same body again.
+        let prod = "${types}DmgType_Melee_Human_ElectricStun"
+        assert srv.take_blow(dodo, -1i32, 1.0f32, 0.0f32, 0.0f32, prod, .None).damage_dealt > 0.0f32
+        assert srv.take_blow(dodo, -1i32, 1.0f32, 0.0f32, 0.0f32, prod, .None).damage_dealt == 0.0f32
+        srv.world_time_offset += 1000.0
+        assert srv.take_blow(dodo, -1i32, 1.0f32, 0.0f32, 0.0f32, prod, .None).damage_dealt > 0.0f32
+    }
+}
