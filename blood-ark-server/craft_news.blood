@@ -132,9 +132,8 @@ fn ArkServer.creature_queues_crafts(mut srv: ArkServer, i: u64) -> bool needs { 
     let species = srv.gameplay.species_id[i]
     if srv.creature_queues.lookup(species) is .Some(known) { return known }
     let .Some(asset) = srv.dino_asset(species) else { return false }
-    if asset.inventory_class.is_empty() { return false }
-    let package = if srv.dino_registry.find(species) is .Some(at) { srv.dino_registry.species[at].inventory_package.clone() } else { "/Game/PrimalEarth/CoreBlueprints/Inventories/${asset.inventory_class}" }
-    let queues = read_cooked_class_bool(srv.dino_registry.roots, package, "bUseCraftQueue") ?? false
+    let at = srv.class_book.find_bag(srv.dino_registry.roots, asset.bp_package)
+    let queues = srv.class_book.classes[at].on("bUseCraftQueue")
     srv.creature_queues.insert(species, queues)
     queues
 }

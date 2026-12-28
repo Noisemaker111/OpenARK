@@ -332,15 +332,45 @@ def loot(w, rows):
                         a.set(box, INVENTORY, name, value)
                     a.rolls[:] = dice(seed, 30000)
                     a.call(function, box, worst, best, 1, amount, even, 0.0)
-                    # Every item counts, by its place and its class; eight of them are looked at whole.
-                    order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
-                    for nth in sorted({k * max(len(given) - 1, 0) // 7 for k in range(8)}):
-                        rows.add(function, package, [seed, count, worst, best, amount, even, nth], [float(len(given)), order, *(given[nth] if given else [0.0] * len(GIVEN))])
+                    tell(package, [seed, count, worst, best, amount, even])
         return ask
+
+    def tell(package, inputs):
+        """Every item counts, by its place and its class; eight of them are looked at whole."""
+        order = float(sum((n + 1) * int(one[1]) for n, one in enumerate(given)) % 1000003)
+        for nth in sorted({k * max(len(given) - 1, 0) // 7 for k in range(8)}):
+            rows.add(function, package, [*inputs, nth], [float(len(given)), order, *(given[nth] if given else [0.0] * len(GIVEN))])
+
+    def bag_of(package):
+        """An inventory that fills itself, by the sets and the numbers of its own class."""
+        ready.clear()
+        props = w.cooked.defaults(package)
+        names = [class_package(props.get((f"{n}Override", 0), {"value": None})["value"]) for n in ("ItemSets", "AdditionalItemSets")]
+        lists = [one for n in ("ItemSets", "AdditionalItemSets") for one in sets_of(props, n)]
+        if not lists and not any(names):
+            return
+        prepare(lists)
+        for listed_in in filter(None, names):
+            w.cooked.all_here(listed_in)
+            prepare(sets_of(w.cooked.defaults(listed_in), "ItemSets"))
+            default_object(w, "UPrimalSupplyCrateItemSets", listed_in)
+        box = default_object(w, INVENTORY, package)
+        again = a.between_questions(box)
+        with rows.reading(function, package, box, INVENTORY, marks=("bSetsRandomWithoutReplacement",)):
+            for seed in range(1, 13):
+                again()
+                given.clear()
+                made.clear()
+                few = dice(seed * 7919, 4)
+                worst, best = [1.0, 0.5, 2.5][few[1] % 3], [1.0, 3.0, 0.75][few[2] % 3]
+                a.rolls[:] = dice(seed, 30000)
+                a.call(function, box, worst, best, 1, 1.0, 1.0, 0.0)
+                tell(package, [seed, "own", worst, best, 1.0, 1.0])
 
     try:
         rows.each(listed("loot", "UPrimalSupplyCrateItemSet"), ask_of("UPrimalSupplyCrateItemSet", "ItemSet"))
         rows.each(listed("loot", "UPrimalSupplyCrateItemSets"), ask_of("UPrimalSupplyCrateItemSets", "ItemSets"))
+        rows.each(listed("inventory", INVENTORY, mods=True), bag_of)
     finally:
         a.answer("UVictoryCore::RandInt", lambda a: a.rolls.pop(0))
 

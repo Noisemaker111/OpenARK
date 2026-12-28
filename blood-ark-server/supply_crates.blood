@@ -158,7 +158,7 @@ priv fn sets_of_class(roots: ArkMapRoots, package: str, chain: Vec<ChainLink>, n
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate constructor defaults and LoseHealth (first call at `InitialTimeToLoseHealth`, then every interval)
-priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
+fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut chain)
     if chain.is_empty() { return .None }

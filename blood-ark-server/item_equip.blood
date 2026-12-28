@@ -27,11 +27,13 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
     let queue = srv.inventories[owner].craft_queue.clone()
     for j in 0..queue.len() { if queue[j].repair == .Some(it.id) { return false } }
     let who = Wearer { survivor, awake: srv.gameplay.unconscious[owner] == 0u8, tag: "" }
-    if survivor { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who) }
-    let .Some(found) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return can_be_worn(s, ClassSettings.known_by(Vec.new<str>()), who) }
+    let bag = srv.bag_settings(.Actor { i: owner })
+    let weapon = if s.text("WeaponTemplate").is_empty() { ClassSettings.known_by(Vec.new<str>()) } else { srv.settings_of(package_of_class_path(s.text("WeaponTemplate"))) }
+    if survivor { return wears(bag, s, weapon, ClassSettings.known_by(Vec.new<str>()), who) }
+    let .Some(found) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return wears(bag, s, weapon, ClassSettings.known_by(Vec.new<str>()), who) }
     let wearer = srv.settings_of(found.bp_package)
     who.tag = wearer.text("CustomTag")
-    can_be_worn(s, wearer, who)
+    wears(bag, s, weapon, wearer, who)
 }
 
 /// Whether a weapon comes to survivor `ai`'s hand: it asks for its engrams too.

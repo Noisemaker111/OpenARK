@@ -56,6 +56,8 @@ fn ClassBook.first_listed_item(mut b: ClassBook, roots: ArkMapRoots) -> str need
 struct StartsInBag {
     blueprint: bool
     hidden: bool
+    /// It cannot be taken out.
+    fixed: bool = false
 }
 
 /// How one of class `c` starts in a bag that turns what it starts with into blueprints, or hides it from sight.
@@ -120,23 +122,24 @@ pub struct Wearer {
     pub tag: str
 }
 
-/// Whether it can be worn, and by this one: a saddle, a costume and an augment go only on what they name, and what names
+/// Whether it can be worn in inventory `bag`, and by this one: a saddle, a costume and an augment go only on what they name, and what names
 /// its wearers goes on them or on any survivor.
-/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bOnlyEquipWhenUnconscious, bEquipRequiresDLC_ScorchedEarth, EquippingRequiresEngrams, EquippingCosmeticRequiresUnlockedEmoteName, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
-fn can_be_worn(c: ClassSettings, class: ClassSettings, who: Wearer) -> bool {
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bOnlyEquipWhenUnconscious, bEquipRequiresDLC_ScorchedEarth, EquippingRequiresEngrams, EquippingCosmeticRequiresUnlockedEmoteName, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags, UPrimalInventoryComponent bIgnoreDLCEquipRestrictions, bIgnoreEngramEquipRestrictions, bEquipmentMustRequireExplicitOwnerClass, bEquipmentForceIgnoreExplicitOwnerClass, bEquipmentPlayerForceRequireExplicitOwnerClass
+fn can_be_worn(c: ClassSettings, bag: ClassSettings, class: ClassSettings, who: Wearer) -> bool {
     if c.on("bOnlyEquipWhenUnconscious") && who.awake { return false }
-    if !c.on("bAllowEquppingItem") || c.text("MyItemType") != "Equipment" { return false }
     if !who.survivor {
         // Only a survivor owns an expansion, learns an engram or unlocks an emote.
-        for i in 0..EXPANSIONS.len() { if c.on(EXPANSIONS[i]) { return false } }
+        for i in 0..EXPANSIONS.len() { if c.on(EXPANSIONS[i]) && !bag.on("bIgnoreDLCEquipRestrictions") { return false } }
         let emote = c.text("EquippingCosmeticRequiresUnlockedEmoteName")
-        if !c.list("EquippingRequiresEngrams").is_empty() || !emote.is_empty() && emote != "None" { return false }
+        if (!c.list("EquippingRequiresEngrams").is_empty() || !emote.is_empty() && emote != "None") && !bag.on("bIgnoreEngramEquipRestrictions") { return false }
     }
+    if !c.on("bAllowEquppingItem") || c.text("MyItemType") != "Equipment" { return false }
     let kinds = c.list("EquipRequiresExplicitOwnerClasses")
     let tags = c.list("EquipRequiresExplicitOwnerTags")
     let place = c.text("MyEquipmentType")
-    let fitted = place == "DinoSaddle" && c.text("WeaponTemplate").is_empty() || place == "Costume" || place == "Augment"
-    if !fitted { return kinds.is_empty() && tags.is_empty() || who.survivor }
+    let ignored = bag.on("bEquipmentForceIgnoreExplicitOwnerClass")
+    let fitted = bag.on("bEquipmentMustRequireExplicitOwnerClass") || place == "DinoSaddle" && c.text("WeaponTemplate").is_empty() || place == "Costume" || place == "Augment"
+    if !fitted { return kinds.is_empty() && tags.is_empty() || ignored || who.survivor && !bag.on("bEquipmentPlayerForceRequireExplicitOwnerClass") }
     if class.is_listed(kinds) { return true }
     for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(who.tag) { return true } }
     false

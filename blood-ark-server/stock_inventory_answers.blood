@@ -1,0 +1,91 @@
+/// What each inventory class lets in and out, makes, keeps and starts with (`stock-answers/inventory_questions.py`), read
+/// from its cooked file and answered by the rules the server itself asks.
+namespace blood_ark_server
+
+struct AskedInventories {
+    subject: str = ""
+    bag: ClassSettings = ClassSettings.known_by(Vec.new<str>())
+}
+
+const BAG: str = "UPrimalInventoryComponent::"
+/// How much one of what is offered weighs, how many are offered and how many a stack of it holds.
+/// @derived stock-answers/inventory_questions.py EACH
+const OFFERED_EACH: f32 = 0.5f32
+const OFFERED: u32 = 3u32
+
+/// Whether a question is about an inventory class: how an item lies in one is asked of the item.
+fn asks_an_inventory(function: str, q: StockAnswer) -> bool {
+    function.starts_with(BAG) && function != "UPrimalInventoryComponent::GenerateCrateItems" && function != "UPrimalInventoryComponent::GetItemTemplateQuantity" && (function != "UPrimalInventoryComponent::GiveInitialItems" || q.inputs[0] == "bag")
+}
+
+fn AskedContent.answer_inventories(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.inventories.subject != q.subject {
+        c.inventories.subject = q.subject.clone()
+        c.inventories.bag = read_class_settings(c.roots, q.subject)
+    }
+    let s = c.inventories.bag
+    let first = q.inputs[0]
+    let item = if first.starts_with("/Game/") || first.starts_with("/Script/") { let at = c.book.find(c.roots, first); c.book.classes[at].clone() } else { ClassSettings.known_by(Vec.new<str>()) }
+    match function[BAG.len()..function.len()].clone() {
+        "GetMaxInventoryItems" => [stacks_that_fill(s, s.whole("MaxInventoryItems"), starts_with(s).len().to_i32()).to_f32()]
+        "RemoteInventoryAllowAddItems" => {
+            let stacks = answer_int(q.inputs[2]).to_i32()
+            let blueprint = q.inputs[1] == "blueprint"
+            let offered = Offered { held: OFFERED, each: OFFERED_EACH, blueprint, joins: stacks > 0i32 }
+            let there = Within { stacks, weight: answer_f32(q.inputs[3]), limit: s.number("MaxInventoryWeight") }
+            let some = if !shows_and_leaves(item, item.on("bAllowRemovalFromInventory")) { 0u32 } else { lets_in(s, item, offered, there, stacks_that_fill(s, s.whole("MaxInventoryItems"), starts_with(s).len().to_i32()), limited_to(s, item, stacks, blueprint), OFFERED) }
+            [one_if(some > 0u32), some.to_f32()]
+        }
+        "AllowAddInventoryItem" => {
+            let stacks = answer_int(q.inputs[1]).to_i32()
+            let there = Within { stacks, weight: answer_f32(q.inputs[2]), limit: s.number("MaxInventoryWeight") }
+            let some = takes_in(s, Offered { held: OFFERED, each: OFFERED_EACH, blueprint: false, joins: false }, there, limited_to(s, item, stacks, false), OFFERED)
+            [one_if(some > 0u32), some.to_f32()]
+        }
+        "RemoteInventoryAllowRemoveItems" => [one_if(s.on("bRemoteInventoryAllowRemoveItems"))]
+        "RemoteInventoryAllowViewing" => [one_if(opens_to(s, first == "tribe", answer_f32(q.inputs[1]), 0.0f32))]
+        "ServerRequestItems" => [one_if(shows_past(s, first == "wall"))]
+        "IsCraftingAllowed" => [one_if(makes(s, item, s.on("bCraftingEnabled")))]
+        "RemoteInventoryAllowCraftingItems" => [one_if(s.on("bAllowRemoteCrafting") && s.on("bCraftingEnabled"))]
+        "IsRepairingAllowed" => [one_if(mends(s, first == "survivor"))]
+        "RemoteInventoryAllowRepairingItems" => [one_if(s.on("bAllowRemoteRepairing") && mends(s, first == "survivor"))]
+        "GetCraftingSpeed" => [s.number("CraftingItemSpeed")]
+        "ServerCraftItem" => { let order = takes_order(s, answer_int(first).to_u64()); [one_if(order == .Queued), one_if(order == .AtOnce)] }
+        "GetItemWeightMultiplier" => [first_that_covers(item_multipliers(s, WEIGHT_MULTIPLIERS), item.line)]
+        "GetSpoilingTimeMultiplier" => [all_that_cover(item_multipliers(s, "ItemSpoilingTimeMultipliers"), item.line)]
+        "AllowEquippingItemType" => {
+            let out = Vec.with_capacity<f32>(WORN_PLACES.len())
+            for i in 0..WORN_PLACES.len() { out.push(one_if(has_place(s, WORN_PLACES[i]))) }
+            out
+        }
+        "CanEquipItem" => {
+            let weapon = c.book.find(c.roots, package_of_class_path(item.text("WeaponTemplate")))
+            [one_if(wears(s, item, c.book.classes[weapon], ClassSettings.known_by(Vec.new<str>()), Wearer { survivor: q.inputs[1] == "survivor", awake: true, tag: "" }))]
+        }
+        "GiveInitialItems" => {
+            let given = starts_with(s)
+            let (order, engrams, blueprints, hidden, fixed) = (0u64, 0u32, 0u32, 0u32, 0u32)
+            for i in 0..given.len() {
+                let package = package_of_class_path(given[i].class)
+                order = (order + (i + 1u64) * name_number(package).to_u64()) % 1000003u64
+                let at = c.book.find(c.roots, package)
+                let how = given[i].lies(c.book.classes[at], s)
+                if given[i].engram { engrams += 1u32 }
+                if how.blueprint { blueprints += 1u32 }
+                if how.hidden { hidden += 1u32 }
+                if how.fixed { fixed += 1u32 }
+            }
+            [given.len().to_f32(), order.to_f32(), engrams.to_f32(), blueprints.to_f32(), hidden.to_f32(), fixed.to_f32()]
+        }
+        "NotifyCraftingItemConsumption" => {
+            let back = gives_back(s, item)
+            if back.is_empty() { [0.0f32, 0.0f32] } else { [name_number(package_of_class_path(back)), OFFERED.to_f32()] }
+        }
+        _ => [std.f32.NAN]
+    }
+}
+
+/// The most of the item's class the inventory holds, and what is there when every stack in it is of that item.
+priv fn limited_to(s: ClassSettings, item: ClassSettings, stacks: i32, blueprint: bool) -> Option<(u32, u32)> {
+    if most_of_class(s, item) is .Some((_, most)) { .Some((most, if blueprint { 0u32 } else { stacks.to_u32() * OFFERED })) } else { .None }
+}

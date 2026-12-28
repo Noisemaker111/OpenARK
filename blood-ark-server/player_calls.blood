@@ -387,7 +387,8 @@ priv fn ArkServer.grind_in_station(mut srv: ArkServer, pi: u64, ai: u64, args: V
     if !srv.may_open_structure(si, ai) { return }
     let .Some(station) = cooked_station(srv.structures.structures[si].kind) else { return }
     let roots = srv.dino_registry.roots.clone()
-    if !(read_cooked_container_bool(roots.clone(), station.blueprint_path, "bUseBPCanGrindItems") ?? false) { return }
+    let bag = srv.class_book.find_bag(roots, package_of_class_path(station.blueprint_path))
+    if !srv.class_book.classes[bag].on("bUseBPCanGrindItems") { return }
     let .Some(settings) = read_grinder_settings(roots, package_of_class_path(station.blueprint_path)) else { return }
     let at: InventoryRef = .Structure { i: si }
     srv.refresh_inventory(at, .Some(pi))

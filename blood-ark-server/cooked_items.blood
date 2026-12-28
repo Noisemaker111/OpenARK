@@ -530,19 +530,6 @@ fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool need
     false
 }
 
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts (0x009c7d30), UPrimalInventoryComponent::UPrimalInventoryComponent (0x00752610)
-pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Option<i32> needs { std.sys.Fs } {
-    let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return .None }
-    if override_props is .Some(props) {
-        for j in 0..props.props.len() {
-            let p = props.props[j]
-            if pkg.name_is(p.name, "MaxInventoryItems") { return cooked_i32(p.value) }
-        }
-    }
-    // Native constructor: -1 (no class slot limit). RefreshInventoryItemCounts maps it to zero.
-    .Some(read_cooked_class_i32(roots, path, "MaxInventoryItems") ?? -1i32)
-}
-
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
 fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> {
     try {
@@ -642,73 +629,27 @@ pub fn cooked_class_ancestry(roots: ArkMapRoots, package_path: str) -> Vec<str> 
     out
 }
 
-/// The spoil multipliers of the inventory component owned by `class_path` (structure, creature
-/// or survivor) and whether the owner only applies them while activated.
+/// What the inventory of the thing in `class_path`, a structure, creature or survivor, does to how long items keep, and
+/// whether its owner only does so while activated.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0), APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers (0x009be8a0)
 pub fn read_cooked_spoil_profile(roots: ArkMapRoots, class_path: str) -> SpoilProfile needs { std.sys.Fs } {
+    let package = package_of_class_path(class_path)
     SpoilProfile {
-        multipliers: read_item_multipliers(roots, class_path, "ItemSpoilingTimeMultipliers"),
-        only_when_active: read_cooked_class_bool(roots, package_of_class_path(class_path), "bOnlyUseSpoilingMultipliersIfActivated") ?? false,
+        multipliers: if read_bag_settings(roots, package) is .Some(s) { item_multipliers(s, "ItemSpoilingTimeMultipliers") } else { Vec.new<SpoilMultiplier>() },
+        only_when_active: read_cooked_class_bool(roots, package, "bOnlyUseSpoilingMultipliersIfActivated") ?? false,
     }
 }
 
-/// The list of item classes and factors called `prop` on the inventory component owned by `class_path`.
-/// @derived UE4.5 UBlueprintGeneratedClass component templates over the component class's own defaults
-fn read_item_multipliers(roots: ArkMapRoots, class_path: str, prop: str) -> Vec<SpoilMultiplier> needs { std.sys.Fs } {
-    let out = Vec.new<SpoilMultiplier>()
-    let pkg_path = package_of_class_path(class_path)
-    // Tamed dinos name their inventory component class on `TamedInventoryComponentTemplate`
-    // (inheriting e.g. `DinoTamedInventoryComponent_BP_Base`'s 4x eatable spoil multiplier).
-    let tamed_inv = read_cooked_class_reference(roots, pkg_path, "TamedInventoryComponentTemplate")
-    let cur = if !tamed_inv.is_empty() {
-        package_of_class_path(tamed_inv)
-    } else {
-        let .Some((pkg, override_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
-        if override_props is .Some(props) {
-            if push_item_multipliers(pkg, props, prop, mut out) { return out }
-        }
-        path
-    }
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some((raw, cdo)) = open_cooked_package(roots, cur) else { break }
-        if default_object_props(cdo, raw.view_of()) is .Some(props) {
-            if push_item_multipliers(cdo, props, prop, mut out) { break }
-        }
-        cur = parent_blueprint_package(cdo)
+/// The items an inventory's list called `name` names, and by how much each counts.
+/// @derived ShooterGameServer.pdb FItemMultiplier ItemClass, ItemMultiplier
+fn item_multipliers(s: ClassSettings, name: str) -> Vec<SpoilMultiplier> {
+    let rows = s.list(name)
+    let out = Vec.with_capacity<SpoilMultiplier>(rows.len())
+    for i in 0..rows.len() {
+        let item_package = ascii_lower_str(package_of_class_path(rows[i].field("ItemClass").as_text()))
+        if !item_package.is_empty() && item_package != "none" { out.push(SpoilMultiplier { item_package, multiplier: rows[i].field("ItemMultiplier").as_number() }) }
     }
     out
-}
-
-/// @derived UE4.5 cooked FItemMultiplier array (PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_PreservingBin.uasset)
-priv fn push_item_multipliers(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, prop: str, mut out: Vec<SpoilMultiplier>) -> bool {
-    let found = false
-    for i in 0..props.props.len() {
-        if !pkg.name_is(props.props[i].name, prop) { continue }
-        found = true
-        if props.props[i].value is .Array { items } {
-            for k in 0..items.len() {
-                if items[k] is .Struct { props: fields } {
-                    let item_package = ""
-                    let multiplier = 1.0f32
-                    for j in 0..fields.props.len() {
-                        let name = pkg.name(fields.props[j].name)
-                        if name == "ItemClass" {
-                            if fields.props[j].value is .Object { index } {
-                                let path = import_package_path(pkg, index)
-                                // A native class has no package of its own.
-                                item_package = ascii_lower_str(if path.starts_with("/Script/") { import_object_name(pkg, index) } else { path })
-                            }
-                        } else if name == "ItemMultiplier" {
-                            multiplier = cooked_f32(fields.props[j].value) ?? 1.0f32
-                        }
-                    }
-                    if !item_package.is_empty() { out.push(SpoilMultiplier { item_package: move item_package, multiplier }) }
-                }
-            }
-        }
-    }
-    found
 }
 
 /// Effective default of `prop` on a cooked Blueprint, or `.None` when nothing in the chain
@@ -911,70 +852,20 @@ priv fn merge_cooked_item_refs(pkg: blood_ark_core.UassetPackage, props: blood_a
     }
 }
 
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), UPrimalInventoryComponent::OnComponentCreated DefaultInventoryItems2 to 4 and DefaultEngrams2 to 4, InitDefaultInventory (0x00762010) DefaultInventoryItemsClasses, UPrimalItem::InitNewItem NewItemDurabilityOverride, FItemNetInfo bIsBlueprint/bIsEngram/bHideFromInventoryDisplay
+/// What the inventory of the thing in `class_path` lists from the start.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), UPrimalItem::InitNewItem NewItemDurabilityOverride, FItemNetInfo bIsBlueprint, bIsEngram, bHideFromInventoryDisplay
 pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> Vec<CookedInventoryBlueprint> needs { std.sys.Fs } {
     let out = Vec.new<CookedInventoryBlueprint>()
-    let .Some((tpl, template_props, path)) = cooked_inventory_template(roots, class_path) else { return out }
-    let refs = Vec.new<Option<str>>()
-    let more = [Vec.new<Option<str>>(), Vec.new<Option<str>>(), Vec.new<Option<str>>()].to_vec()
-    let more_engrams = Vec.new<Option<Vec<blood_ark_core.PropertyValue>>>()
-    for _ in 0..more.len() { more_engrams.push(.None) }
-    let named = Vec.new<Option<str>>()
-    let all_engrams: Option<bool> = .None
-    let force_bp: Option<bool> = .None
-    let hide: Option<bool> = .None
-    let engrams: Option<Vec<blood_ark_core.PropertyValue>> = .None
-    let cur = path
-    for depth in 0..=12 {
-        let row: Option<(blood_ark_core.UassetPackage, Option<blood_ark_core.PropertyList>)> = if depth == 0 {
-            .Some((tpl.clone(), template_props.clone()))
-        } else {
-            let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-            cur = parent_blueprint_package(pkg)
-            let props = default_object_props(pkg, raw.view_of())
-            .Some((move pkg, move props))
-        }
-        if row is .Some((pkg, .Some(props))) {
-            merge_cooked_item_refs(pkg, props, "DefaultInventoryItems", mut refs)
-            for n in 0..more.len() { merge_cooked_item_refs(pkg, props, "DefaultInventoryItems${n + 2u64}", mut more[n]) }
-            merge_cooked_item_refs(pkg, props, "DefaultInventoryItemsClasses", mut named)
-            for i in 0..props.props.len() {
-                let p = props.props[i]
-                let name = pkg.name(p.name)
-                if name == "bAllDefaultInventoryIsEngrams" && all_engrams.is_none() && p.tag is .Bool { value } { all_engrams = .Some(value != 0u8) }
-                else if name == "bForceInventoryBlueprints" && force_bp.is_none() && p.tag is .Bool { value } { force_bp = .Some(value != 0u8) }
-                else if name == "bHideDefaultInventoryItemsFromDisplay" && hide.is_none() && p.tag is .Bool { value } { hide = .Some(value != 0u8) }
-                else if name == "DefaultEngrams" && engrams.is_none() && p.value is .Array { items } { engrams = .Some(items.clone()) }
-                else if name.starts_with("DefaultEngrams") && p.value is .Array { items } {
-                    for n in 0..more_engrams.len() { if name == "DefaultEngrams${n + 2u64}" && more_engrams[n].is_none() { more_engrams[n] = .Some(items.clone()) } }
-                }
-            }
-        }
-        if cur.is_empty() { break }
-    }
-    let choices = engrams ?? Vec.new<blood_ark_core.PropertyValue>()
-    // Stock joins the further lists on only when the second has something, then the ones named by path.
-    if !more[0].is_empty() {
-        for n in 0..more.len() {
-            for i in 0..more[n].len() { refs.push(more[n][i].clone()) }
-            if more_engrams[n] is .Some(flags) { for i in 0..flags.len() { choices.push(flags[i].clone()) } }
-        }
-    }
-    for i in 0..named.len() { refs.push(named[i].clone()) }
-    for i in 0..refs.len() {
-        let .Some(path) = refs[i] else { continue }
-        if path.is_empty() { continue }
-        let engram = (all_engrams ?? false) || (i < choices.len() && match choices[i] {
-            .BoolItem { v } => v == 1u8, .Byte { v } => v == 1u8, _ => false,
-        })
-        let package = package_of_class_path(path)
-        let c = read_class_settings(roots, package)
-        let start = starts_in_bag(c, force_bp ?? false, hide ?? false)
-        if !engram && !start.blueprint { continue }
-        let flags = (if engram { 3u32 } else { 1u32 }) | (if start.hidden { 64u32 } else { 0u32 }) | (if c.on("bUseItemStats") { 65536u32 } else { 0u32 })
+    let .Some(bag) = read_bag_settings(roots, package_of_class_path(class_path)) else { return out }
+    let first = starts_with(bag)
+    for i in 0..first.len() {
+        let c = read_class_settings(roots, package_of_class_path(first[i].class))
+        let start = first[i].lies(c, bag)
+        if !start.blueprint { continue }
+        let flags = (if first[i].engram { 3u32 } else { 1u32 }) | (if start.hidden { 64u32 } else { 0u32 }) | (if c.on("bUseItemStats") { 65536u32 } else { 0u32 })
         let starts = c.number_or("NewItemDurabilityOverride", -1.0f32)
         let wears = starts > 0.0f32 && c.on("bUseItemDurability")
-        out.push(CookedInventoryBlueprint { blueprint_path: path.clone(), flags, durability: if wears { starts } else { 0.0f32 } })
+        out.push(CookedInventoryBlueprint { blueprint_path: first[i].class.clone(), flags, durability: if wears { starts } else { 0.0f32 } })
     }
     out
 }

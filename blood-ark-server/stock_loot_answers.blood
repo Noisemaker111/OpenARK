@@ -5,6 +5,8 @@ priv fn unrolled() -> (str, Vec<LootPick>) { ("", Vec.new<LootPick>()) }
 struct AskedLoot {
     subject: str = ""
     rules: LootRules = LootRules.new()
+    /// What an inventory that fills itself says of that, for the questions that change none of it.
+    own: LootRules = LootRules.new()
     /// Later questions can ask for other items of the same crate.
     rolled: (str, Vec<LootPick>) = unrolled()
 }
@@ -14,13 +16,24 @@ fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { s
     if c.loot.subject != q.subject {
         c.loot.subject = q.subject.clone()
         let s = read_class_settings(c.roots, q.subject)
-        c.loot.rules.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
+        c.loot.own = LootRules.new()
+        if s.value("ItemSet") is .Some(one) { c.loot.rules.sets = [read_set(one)].to_vec() } else if is_native_inventory(s.native) {
+            if read_crate_rules(c.roots, q.subject.clone()) is .Some(all) { c.loot.own = all.loot.clone() }
+            c.loot.rules.sets = c.loot.own.sets.clone()
+        } else { c.loot.rules.sets = read_sets(c.roots, s.list("ItemSets")) }
     }
     let asked = "${q.subject} ${q.inputs[0]}"
     if c.loot.rolled.0 != asked {
-        c.loot.rules.min_sets = answer_int(q.inputs[1]).to_f32()
+        c.loot.rules.min_sets = (if q.inputs[1] == "own" { 0i64 } else { answer_int(q.inputs[1]) }).to_f32()
         c.loot.rules.max_sets = c.loot.rules.min_sets
         c.loot.rules.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
+        c.loot.rules.sets_power = 1.0f32
+        if q.inputs[1] == "own" {
+            c.loot.rules.min_sets = c.loot.own.min_sets
+            c.loot.rules.max_sets = c.loot.own.max_sets
+            c.loot.rules.sets_power = c.loot.own.sets_power
+            c.loot.rules.sets_without_replacement = c.loot.own.sets_without_replacement
+        }
         c.loot.rules.min_quality = answer_f32(q.inputs[2])
         c.loot.rules.max_quality = answer_f32(q.inputs[3])
         c.loot.rules.amount = answer_f32(q.inputs[4])

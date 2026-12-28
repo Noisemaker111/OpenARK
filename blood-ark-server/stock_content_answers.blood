@@ -46,6 +46,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function == "UPrimalEngramEntry::MeetsEngramRequirements" || function == ENGRAM_ASKED_FOR || function == ENGRAM_GIVEN { return if c.available() { .Some(c.answer_engrams(function, q)) } else { .None } }
     if asks_an_item_rule(function) { return if c.available() { .Some(c.answer_item_rules(function, q)) } else { .None } }
     if asks_item_setup(function) { return if c.available() { .Some(c.answer_item_setup(function, q)) } else { .None } }
+    if asks_an_inventory(function, q) { return if c.available() { .Some(c.answer_inventories(function, q)) } else { .None } }
     if asks_a_use(function) { return if c.available() { .Some(c.answer_item_use(function, q)) } else { .None } }
     if function == "UPrimalInventoryComponent::GenerateCrateItems" { return if c.available() { .Some(c.given(q)) } else { .None } }
     if of_mission || asks_mission(function) { return if c.available() { .Some(c.answer_missions(function, q)) } else { .None } }
