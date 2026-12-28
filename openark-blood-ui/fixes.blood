@@ -629,7 +629,7 @@ pub fn check_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) ->
     .Ok(LaunchReady { note: "OpenARK ${version_label(read_loader_versions(win64).1)} installed.${restart}", offline })
 }
 
-/// Startup and the five-minute check: fetch a newer payload, swap it into a running ARK, or bring
+/// Startup and the sync button: fetch a newer payload, swap it into a running ARK, or bring
 /// the patched installs up to what this PC holds. `.Some` = something to tell the player.
 pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> Result<Option<str>, str>
     needs { std.sys.Fs, std.sys.Clock, WinHostSys }
@@ -695,4 +695,32 @@ pub fn sync_this_pc(custom_ark_dir: Option<str>, local_app_data: Option<str>) ->
     let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
     let installs = patched_installs(det.ark_dir, det.tiny_dir)
     sync_fixes(live_fix_env(local_app_data), installs, det.steam_root)
+}
+
+/// The timed look while the app is open: asks the feed for something newer than what is installed
+/// and cached, known from file names alone, and reads the files only when there is.
+pub fn look_for_newer(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> Result<Option<str>, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    if installs.is_empty() { return .Ok(.None) }
+    let floor = 0u64
+    for name in dir_names("${env.cache_dir}\\ark-payload") {
+        if manifest_code_of(name) is .Some(code) { floor = std.num.max(floor, code) }
+    }
+    for dir in installs {
+        floor = std.num.max(floor, read_loader_versions("${dir}\\ShooterGame\\Binaries\\Win64").0)
+    }
+    match refresh_payload(env, floor) {
+        .Ok(.Some(_)) => sync_fixes(env, installs, steam_root)
+        // Offline, or nothing new: the next look or the next Join finds out.
+        _ => .Ok(.None)
+    }
+}
+
+/// [`look_for_newer`] on this PC's installs.
+pub fn look_for_fixes(custom_ark_dir: Option<str>, local_app_data: Option<str>) -> Result<Option<str>, str>
+    needs { std.sys.Fs, std.sys.Clock, WinHostSys }
+{
+    let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
+    look_for_newer(live_fix_env(local_app_data), patched_installs(det.ark_dir, det.tiny_dir), det.steam_root)
 }

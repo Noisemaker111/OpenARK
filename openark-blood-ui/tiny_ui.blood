@@ -259,6 +259,17 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
 
 /// Hands the walkthrough's requests to its worker; Steam is looked at once a second while the
 /// player is in Steam's windows.
+/// The player is doing something in Steam's own window, which tells nobody when it is done.
+priv fn waits_on_steam(s: AppState) -> bool {
+    s.tiny.loaded && (s.tiny.step == .Unlock || s.tiny.step == .StopDownload || s.tiny.step == .FreeSpace)
+}
+
+/// When the walkthrough looks at Steam's files again, while it is open and waiting.
+pub fn next_tiny_look(s: AppState) -> Option<u64> {
+    if !s.tiny.open || s.tiny.installing || s.tiny.looking || !waits_on_steam(s) { return .None }
+    .Some(s.tiny.looked_ns + LOOK_EVERY_NS)
+}
+
 pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.sync.Atomic<bool>, local_app_data: Option<str>, now_ns: u64) {
     if s.tiny.cancel_wanted { cancel.store(true, std.sync.Ordering.Relaxed) }
     let .Some(steam_root) = s.steam.steam_root else { return }
@@ -291,8 +302,7 @@ pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.
         return
     }
     if !s.tiny.open || s.tiny.installing || s.tiny.looking { return }
-    let waiting = s.tiny.loaded && (s.tiny.step == .Unlock || s.tiny.step == .StopDownload || s.tiny.step == .FreeSpace)
-    if s.tiny.look_wanted || (waiting && now_ns >= s.tiny.looked_ns + LOOK_EVERY_NS) {
+    if s.tiny.look_wanted || (waits_on_steam(s) && now_ns >= s.tiny.looked_ns + LOOK_EVERY_NS) {
         s.tiny.look_wanted = false
         s.tiny.looking = true
         s.tiny.looked_ns = now_ns

@@ -1,0 +1,36 @@
+name: app-measure
+on:
+  push:
+    branches: ["t3/blood-ui-idle-overhead"]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUNDLE_URL: ${{ vars.OPENARK_BUNDLE_URL }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/app-blood
+      - shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri $env:BUNDLE_URL -OutFile bundle.zip
+          git worktree add -q "$env:RUNNER_TEMP/old" origin/main
+          function Build($dir, $out) {
+            Push-Location "$dir/openark-blood-ui"
+            blood pkg fetch; blood build --release -o $out
+            if ($LASTEXITCODE) { throw 'build' }
+            Pop-Location
+            $zip = [IO.File]::ReadAllBytes("$PWD/bundle.zip"); $f = [IO.File]::Open($out, 'Append')
+            $f.Write($zip, 0, $zip.Length); $f.Write([BitConverter]::GetBytes([uint64]$zip.Length), 0, 8)
+            $f.Write([BitConverter]::GetBytes([uint64]1026), 0, 8); $f.Write([Text.Encoding]::ASCII.GetBytes('OARKBNDL'), 0, 8); $f.Dispose()
+          }
+          Build $PWD.Path "$env:RUNNER_TEMP\new.exe"
+          Build "$env:RUNNER_TEMP/old" "$env:RUNNER_TEMP\old-blood.exe"
+          ./openark-blood-ui/measure-idle.ps1 -Exe "$env:RUNNER_TEMP\new.exe" | Tee-Object idle.jsonl
+          ./openark-blood-ui/measure-idle.ps1 -Exe "$env:RUNNER_TEMP\old-blood.exe" -Install "--install-fixes --ark-dir {game} --steam-root {steam}" | Tee-Object idle.jsonl -Append
+          Get-Content idle.jsonl | Select-String '"exe"'

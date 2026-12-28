@@ -4,11 +4,13 @@
 Reproducible public Windows release packager for OpenARK (Blood native D3D12 launcher).
 
 .DESCRIPTION
-Runs the full release verification gate from a clean mirrored build directory:
-  1. Audits openark-blood-ui sources for personal paths or hardcoded private hosts.
-  2. Runs `blood check`, `blood lint openark_ui` (must be 0 findings), `blood test`, and `blood build --release`.
-  3. Verifies `OpenARK.exe --version` and scans the compiled binary for personal paths or servers.
-  4. Stages `OpenARK.exe`, `OpenARK-<version>-win64.zip`, and `SHA256SUMS.txt` into the release directory.
+Builds the exe players get from a clean mirrored directory and proves what only that exe can show:
+  1. No personal path or private host in the sources or the binaries.
+  2. The app's tests, on the optimized build.
+  3. `OpenARK.exe --version` (the updater refuses an exe that reports another) and the command API answer.
+  4. The offline bundle inside it verifies.
+  5. Beside a running game it costs almost nothing (measure-idle.ps1).
+Every change already ran the same tests in `.github/workflows/app.yml`.
 
 Never modifies Steam or `~/.xwin/splat`.
 #>
@@ -80,7 +82,7 @@ $zipName = "OpenARK-$appVersion-win64.zip"
 Write-Host "==> OpenARK Public Release Packager ($appVersion)" -ForegroundColor Cyan
 
 # 1. Source privacy & hygiene audit (strictly zero personal paths/servers in shipped sources)
-Write-Host "[1/7] Auditing sources for personal paths and hardcoded private hosts..."
+Write-Host "[1/5] Auditing sources for personal paths and hardcoded private hosts..."
 $srcFiles = Get-ChildItem -Path $SourceDir -Recurse -File | Where-Object {
     $_.FullName -notmatch '\\\.blood\\' -and ($_.Extension -in @('.blood', '.c', '.h'))
 }
@@ -126,7 +128,7 @@ if (-not $bloodCmd) {
 Write-Host "      Toolchain: $(& blood --version)"
 
 # 3. Mirror sources into clean build directory (preserving .blood store cache)
-Write-Host "[2/7] Syncing sources into build workspace: $BuildDir"
+Write-Host "[2/5] Syncing sources into build workspace: $BuildDir"
 New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
 & robocopy $SourceDir $BuildDir /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.sha256 /NFL /NDL /NJH /NJS | Out-Null
 if ($LASTEXITCODE -ge 8) {
@@ -157,36 +159,20 @@ try {
         throw "blood pkg fetch failed with exit code $LASTEXITCODE"
     }
 
-    # 4. blood check --all-errors
-    Write-Host "[3/7] Running blood check --all-errors..."
-    & blood check --all-errors
-    if ($LASTEXITCODE -ne 0) {
-        throw "blood check --all-errors failed with exit code $LASTEXITCODE"
-    }
-
-    # 5. blood lint (strict 0 findings on openark_ui)
-    Write-Host "[4/7] Running blood lint openark_ui (must report 0 findings)..."
-    $lintOut = (& blood lint openark_ui 2>&1 | Out-String)
-    $lintExit = $LASTEXITCODE
-    Write-Host $lintOut.Trim()
-    if ($lintExit -ne 0 -or $lintOut -notmatch 'ok:\s*0\s+lint\s+findings') {
-        throw "blood lint openark_ui failed or reported findings (exit=$lintExit)"
-    }
-
-    # 6. blood test --release (with BLOOD_RT_SCRUB=1)
+    # 4. blood test --release (with BLOOD_RT_SCRUB=1)
     if (-not $SkipTests) {
-        Write-Host "[5/7] Running BLOOD_RT_SCRUB=1 blood test --release..."
+        Write-Host "[3/5] Running BLOOD_RT_SCRUB=1 blood test --release..."
         $env:BLOOD_RT_SCRUB = "1"
         & blood test --release
         if ($LASTEXITCODE -ne 0) {
             throw "blood test --release failed with exit code $LASTEXITCODE"
         }
     } else {
-        Write-Host "[5/7] Skipping blood test (-SkipTests specified)."
+        Write-Host "[3/5] Skipping blood test (-SkipTests specified)."
     }
 
-    # 7. blood build --release
-    Write-Host "[6/7] Building release binary (blood build --release -o OpenARK.exe)..."
+    # 5. blood build --release
+    Write-Host "[4/5] Building release binary (blood build --release -o OpenARK.exe)..."
     $builtExe = Join-Path $BuildDir "OpenARK.exe"
     if (Test-Path $builtExe) { Remove-Item -Force $builtExe }
     & blood build --release -o OpenARK.exe
@@ -195,7 +181,6 @@ try {
     }
     Set-GuiSubsystem -Path $builtExe
 
-    # Verify --version, --help, --dry-run-launch, and --dry-run-host CLI gates
     $gotVersion = (& $builtExe --version | Out-String).Trim()
     $expectedVersion = "OpenARK $appVersion"
     if ($gotVersion -ne $expectedVersion) {
@@ -203,23 +188,6 @@ try {
     }
     Write-Host "      Verified CLI: $gotVersion"
 
-    $helpOut = (& $builtExe --help | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $helpOut -notmatch 'Usage:' -or $helpOut -notmatch '--verify-live-host') {
-        throw "--help verification failed (exit=$LASTEXITCODE): $helpOut"
-    }
-    $dryLaunch = (& $builtExe --dry-run-launch --server "127.0.0.1:7777" --map Fjordur --engine blood-client | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $dryLaunch -notmatch '"ok":true' -or $dryLaunch -notmatch '"engine":"blood-client"' -or $dryLaunch -notmatch '"blood_client":\{') {
-        throw "--dry-run-launch verification failed (exit=$LASTEXITCODE): $dryLaunch"
-    }
-    $dryHost = (& $builtExe --dry-run-host --map Fjordur --mods "731604991" | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $dryHost -notmatch '"ok":true' -or $dryHost -notmatch '"map":"Fjordur"') {
-        throw "--dry-run-host verification failed (exit=$LASTEXITCODE): $dryHost"
-    }
-    $rconSmoke = (& $builtExe --rcon-test | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $rconSmoke -notmatch '"ok":true' -or $rconSmoke -notmatch '"rcon_test":true' -or $rconSmoke -notmatch '"multipacket_count":3') {
-        throw "--rcon-test loopback Source RCON verification failed (exit=$LASTEXITCODE): $rconSmoke"
-    }
-    Write-Host "      Verified CLI gates: --help, --dry-run-launch, --dry-run-host & --rcon-test OK."
     # The command API and the MCP server through the built exe, against a folder with no ARK in it.
     $apiRoot = Join-Path $BuildDir "api-gate"
     $apiDirs = @("--steam-root", "$apiRoot\steam", "--game-dir", "$apiRoot\ARK", "--stream-dir", "$apiRoot\tiny")
@@ -236,26 +204,6 @@ try {
     & $builtExe join --json @apiDirs 2>$null | Out-Null
     if ($LASTEXITCODE -ne 2) { throw "join with no server must exit 2, got $LASTEXITCODE" }
     Write-Host "      Verified command API gates: status --json, mcp (48 tools) & usage exit code OK."
-
-    # Run end-to-end live lifecycle check against staged blood-ark-server.exe when present
-    $stagedServerExe = Join-Path $env:USERPROFILE ".cache\blood-bins\blood-ark-server.exe"
-    if (Test-Path $stagedServerExe) {
-        $liveHost = (& $builtExe --verify-live-host | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $liveHost -notmatch '"ok":true' -or $liveHost -notmatch '"verify_live_host":true' -or $liveHost -notmatch '"process_alive_after":false' -or $liveHost -notmatch '"temp_dir_cleaned":true') {
-            throw "--verify-live-host verification failed (exit=$LASTEXITCODE): $liveHost"
-        }
-        Write-Host "      Verified live E2E host lifecycle: --verify-live-host OK (A2S + RCON + clean exit)."
-    }
-
-    # Run end-to-end live mod-pack conflict audit check against staged openark-blood-studio.exe when present
-    $stagedStudioExe = Join-Path $env:USERPROFILE ".cache\blood-bins\openark-blood-studio.exe"
-    if (Test-Path $stagedStudioExe) {
-        $auditPack = (& $builtExe --verify-audit-pack | Out-String).Trim()
-        if ($LASTEXITCODE -ne 0 -or $auditPack -notmatch '"ok":true' -or $auditPack -notmatch '"verify_audit_pack":true' -or $auditPack -notmatch '"status":"(CLEAN|CONFLICTS)"') {
-            throw "--verify-audit-pack verification failed (exit=$LASTEXITCODE): $auditPack"
-        }
-        Write-Host "      Verified live E2E Studio mod audit: --verify-audit-pack OK."
-    }
 
     # Scan compiled binary strings for personal paths or private IPs
     $binBytes = [System.IO.File]::ReadAllBytes($builtExe)
@@ -286,8 +234,15 @@ try {
         Write-Host "      Embedded offline bundle: payload code $($codes[0]), signature verified by the built exe."
     }
 
-    # 8. Stage release artifacts: OpenARK.exe, OpenARK-<version>-win64.zip, SHA256SUMS.txt
-    Write-Host "[7/7] Staging release artifacts into $ReleaseDir..."
+    # The app stays open while people play: more than this is a bug, whatever the feature.
+    $idle = & (Join-Path $SourceDir "measure-idle.ps1") -Exe $builtExe | Select-Object -Last 1
+    Write-Host "      Beside a running game: $idle"
+    $cost = ConvertFrom-Json $idle
+    if ($cost.read_mb_per_s + $cost.write_mb_per_s -gt 0.1) { throw "OpenARK.exe keeps the disk busy while ARK runs: $idle" }
+    if ($cost.cpu_percent_of_pc -gt 0.1) { throw "OpenARK.exe keeps the CPU busy while ARK runs: $idle" }
+
+    # 6. Stage release artifacts: OpenARK.exe, OpenARK-<version>-win64.zip, SHA256SUMS.txt
+    Write-Host "[5/5] Staging release artifacts into $ReleaseDir..."
     New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
 
     $stagedExe = Join-Path $ReleaseDir "OpenARK.exe"

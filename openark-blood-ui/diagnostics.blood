@@ -441,19 +441,30 @@ pub fn diag_send_queued(mut st: DiagState, now: u64, url: str) -> Result<u64, st
     .Ok(sent)
 }
 
-/// One collect-and-send pass while opted in. Writes nothing when there is nothing to do.
-pub fn diag_run_once(ctx: DiagContext, url: str) needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+/// One collect-and-send pass while opted in. `.Some` = seconds until the reports still waiting may go.
+pub fn diag_run_once(ctx: DiagContext, url: str) -> Option<u64> needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
     let st = load_diag_state(ctx.dir)
-    if !st.enabled { return }
+    if !st.enabled { return .None }
     let now = unix_now_ms() / 1000u64
+    let read_before = st.bytes_read()
     let built = diag_collect_all(mut st, ctx, now, win_process_running("ShooterGame.exe"))
     let collected = built.len() > 0u64
     for r in built { st.enqueue(copy_report(r)) }
     let will_send = st.send_budget(now) > 0u64
     if will_send { let _ = diag_send_queued(mut st, now, url) }
-    if (collected || will_send) && load_diag_state(ctx.dir).enabled {
+    // Where reading stopped is kept too, or the next pass reads the same lines again.
+    if (collected || will_send || st.bytes_read() != read_before) && load_diag_state(ctx.dir).enabled {
         let _ = save_diag_state(ctx.dir, st)
     }
+    if st.queue.is_empty() { return .None }
+    .Some(std.num.max(st.wait_secs(now), DIAG_MIN_URGENT_GAP_SECS))
+}
+
+/// Every read position together: changes when a log was read further.
+priv fn DiagState.bytes_read(st: DiagState) -> u64 {
+    let sum = st.app_log_cursor ?? 0u64
+    for k in st.cursors.keys_view() { sum = sum.wrapping_add(st.cursors.lookup(k) ?? 0u64) }
+    sum
 }
 
 priv fn copy_report(r: DiagReport) -> DiagReport {

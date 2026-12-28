@@ -51,25 +51,62 @@ pub fn ProcHold.release(mut p: ProcHold) needs { WinHostSys } {
     p.pid = 0u64
 }
 
-/// Looks at the watched join once a second. True when the screen changed.
-pub fn poll_game_watch(mut s: AppState, mut hold: ProcHold, now_ns: u64, running: bool) -> bool needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+/// What the app watches about ARK: the state file the game writes, and the process.
+pub struct GameEye {
+    pub hold: ProcHold = ProcHold {}
+    pub next_ns: u64 = 0u64
+    /// When the state file was last written, as last seen. It is read only when this changes.
+    pub written: i64 = 0i64
+}
+
+priv const LOOK_JOINING_NS: u64 = 1_000_000_000
+priv const LOOK_QUIET_NS: u64 = 2_000_000_000
+
+priv fn written_ns(path: str) -> i64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+}
+
+/// ARK in the background costs one file date every two seconds; a join that is loading is looked at
+/// every second. True when the screen changed.
+pub fn look_at_game(mut s: AppState, mut eye: GameEye, now_ns: u64) -> bool needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+    if now_ns < eye.next_ns { return false }
+    eye.next_ns = now_ns + LOOK_QUIET_NS
+    let following = if s.game is .Some(w) { !w.finished() } else { false }
+    if following { return follow_game(mut s, mut eye, now_ns) }
+    let .Some(ark_dir) = s.steam.ark_dir else { return false }
+    // A game that was already open, or a join made inside it.
+    let win64 = "${ark_dir}\\ShooterGame\\Binaries\\Win64"
+    let path = "${win64}\\${JOIN_STATE_FILENAME}"
+    let written = written_ns(path)
+    if written == eye.written { return false }
+    eye.written = written
+    let .Some(raw) = fs_try_read_text(path) else { return false }
+    let .Some(snap) = parse_join_snapshot(raw) else { return false }
+    let shown = if s.game is .Some(w) { w.snap.join_id == snap.join_id } else { false }
+    if shown || (stage_is_terminal(snap.stage) && snap.stage != "in_world") || !win_process_running("ShooterGame.exe") { return false }
+    s.game = .Some(GameWatch { win64, join_id: snap.join_id.clone(), started_ms: if snap.started_unix_ms > 0u64 { snap.started_unix_ms } else { unix_now_ms() }, snap: move snap, seen_running: true })
+    true
+}
+
+priv fn follow_game(mut s: AppState, mut eye: GameEye, now_ns: u64) -> bool needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
     let .Some(watch) = std.mem.replace(mut s.game, .None) else { return false }
-    if now_ns < watch.next_ns || watch.finished() {
-        s.game = .Some(move watch)
-        return false
-    }
-    watch.next_ns = now_ns + 1000000000u64
     let before = join_line(watch.snap)
-    let raw = fs_try_read_text("${watch.win64}\\${JOIN_STATE_FILENAME}")
-    if watch.snap.pid is .Some(pid) { hold.follow(pid) }
-    let exit = hold.ended_with()
+    let path = "${watch.win64}\\${JOIN_STATE_FILENAME}"
+    let written = written_ns(path)
+    let raw: Option<str> = if written == eye.written { .None } else { fs_try_read_text(path) }
+    eye.written = written
+    if watch.snap.pid is .Some(pid) { eye.hold.follow(pid) }
+    let exit = eye.hold.ended_with()
+    // The held process answers by itself; the list of every process is only for one not known yet.
+    let running = if eye.hold.handle != 0u64 { exit.is_none() } else { win_process_running("ShooterGame.exe") }
     let now_ms = unix_now_ms()
     let crash: Option<GameCrash> = if running { .None } else { read_game_crash(crash_logs_dir(watch.win64), if watch.started_ms > 5000u64 { watch.started_ms - 5000u64 } else { 0u64 }, now_ms) }
     if watch.observe(raw, running, exit, crash, now_ms) is .Some(line) {
         s.trail.push(line)
         watch.dismissed = false
     }
-    if watch.finished() { hold.release() }
+    if watch.finished() { eye.hold.release() }
+    if watch.snap.stage != "in_world" { eye.next_ns = now_ns + LOOK_JOINING_NS }
     let changed = before != join_line(watch.snap)
     s.game = .Some(move watch)
     changed
@@ -120,10 +157,21 @@ pub enum DiagCmd {
     Toggle(DiagSettings)
     /// Where ARK is now, for the next collection pass.
     Paths(DiagSettings)
+    /// Something worth reporting was written: a join stage, a stall, an error, the game's end.
+    Look
 }
 
-/// Collects and sends every 5 s while the switch is on, and at once when it is turned on. Runs off
-/// the UI thread; a send gives up after its own timeout.
+/// Whether an `app.log` line is something diagnostics reports.
+pub fn trail_line_is_news(line: str) -> bool {
+    line.starts_with("JOIN_STAGE ") || line.starts_with("ERROR ") || line.starts_with("FREEZE ") || line.starts_with("tiny step failed")
+}
+
+/// The log line and a crash's files are still being written when the news arrives.
+priv const DIAG_SECOND_LOOK_SECS: u64 = 5u64
+
+/// Collects and sends when there is news, and at once when the switch is turned on. Sleeps the rest
+/// of the time, a report waiting for its turn aside. Runs off the UI thread; a send gives up after
+/// its own timeout.
 pub fn run_diag_worker(
     cmds: std.sync.Channel<DiagCmd>,
     events: std.sync.Sink<BackendEvent>,
@@ -133,8 +181,14 @@ pub fn run_diag_worker(
 ) needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
     let paths = DiagSettings {}
     let known = false
+    let again: Option<u64> = .None
     loop {
-        match cmds.recv_timeout(5000000000u64) {
+        let cmd: Result<DiagCmd, std.sync.RecvTimeoutError> = match again {
+            .Some(secs) => cmds.recv_timeout(secs * 1_000_000_000u64)
+            .None => try { .Ok(cmds.recv()?) } catch { std.sync.ChannelClosed { .. } => .Err(.Closed) }
+        }
+        let news = false
+        match move cmd {
             .Ok(.Toggle(p)) => {
                 paths = move p
                 known = true
@@ -150,22 +204,25 @@ pub fn run_diag_worker(
                 paths = move p
                 known = true
             }
+            .Ok(.Look) => { news = true }
             .Err(.Timeout) => {}
             .Err(.Closed) => break
         }
+        again = .None
         if !known { continue }
         let ctx = diag_context(dir, paths.full_dir, paths.tiny_dir, paths.steam_root, host)
-        diag_run_once(ctx, url)
+        again = diag_run_once(ctx, url)
+        if news && again.is_none() && load_diag_state(dir).enabled { again = .Some(DIAG_SECOND_LOOK_SECS) }
     }
 }
 
 /// Writes the app trail and reports a UI thread blocked for over 2 s. Never runs on the UI thread,
 /// so neither a slow disk nor a frozen window stops it.
-pub fn run_trail_worker(lines: std.sync.Channel<str>, beat_ms: std.sync.Atomic<u64>, dir: str) needs { std.sys.Fs, std.sys.Clock } {
+pub fn run_trail_worker(lines: std.sync.Channel<str>, beat_ms: std.sync.Atomic<u64>, dir: str, diag: std.sync.Sink<DiagCmd>) needs { std.sys.Fs, std.sys.Clock } {
     let dog = FreezeWatchdog { last_beat_ms: std.sys.Clock.now() / 1000000u64 }
     let last = ""
     loop {
-        match lines.recv_timeout(500000000u64) {
+        match lines.recv_timeout(2_000_000_000u64) {
             .Ok(line) => {
                 app_log_note(dir, line)
                 last = line.clone()
@@ -174,11 +231,13 @@ pub fn run_trail_worker(lines: std.sync.Channel<str>, beat_ms: std.sync.Atomic<u
             .Err(.Closed) => break
         }
         let beat = beat_ms.load(std.sync.Ordering.Relaxed)
-        if beat == 0u64 { continue }
-        if dog.poll(std.sys.Clock.now() / 1000000u64, beat) is .Some(f) {
+        let now = std.sys.Clock.now() / 1000000u64
+        // 0 = the window is asleep, waiting for something to happen.
+        if dog.poll(now, if beat == 0u64 { now } else { beat }) is .Some(f) {
             let flag = if f.ongoing { 1u64 } else { 0u64 }
             let what = if last.len() > 120u64 { last[0u64..last.floor_char_boundary(120u64)].clone() } else { last.clone() }
             app_log_note(dir, if what.is_empty() { "FREEZE blocked_ms=${f.blocked_ms} ongoing=${flag}" } else { "FREEZE blocked_ms=${f.blocked_ms} ongoing=${flag} last=${what}" })
+            let _ = diag.try_send(.Look)
         }
     }
 }

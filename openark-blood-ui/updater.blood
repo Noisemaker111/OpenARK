@@ -143,8 +143,8 @@ pub fn stage_self_update_swap(
     .Ok("Update staged at ${current_exe}. Restart OpenARK to run the new version.")
 }
 
-/// How often the open app looks for an update, as the v0.1.x app did.
-pub const UPDATE_CHECK_EVERY_NS: u64 = 300_000_000_000u64
+/// How often the open app looks for an update.
+pub const UPDATE_CHECK_EVERY_NS: u64 = 900_000_000_000u64
 
 /// True when a `--version` output names a version at least `tag`.
 pub fn version_matches_tag(output: str, tag: str) -> bool {
