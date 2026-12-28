@@ -8,7 +8,7 @@ finds out which, for every kind of thing that is asked whole:
    One without which nothing changes, or ARK's code only stops, is not counted. Functions with the same instructions are one in
    the program, so none of those is either.
 3. `write` puts them in `%=` lines beside the answers: with every screen it runs in that ours draws the same, or with twenty
-   effects spread over all. It stops being proven when one of them differs.
+   effects, calls or values spread over all. It stops being proven when one of them differs.
 
 ```
 python client-answers/reached.py effects ran        # goes on where it stopped; 15 minutes in all, then `without`, 3 minutes

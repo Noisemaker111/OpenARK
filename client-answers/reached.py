@@ -1,8 +1,8 @@
 """Which of ARK's functions the answers about its screens and effects hang on.
 
-    python client-answers/reached.py <screens|effects> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
-    python client-answers/reached.py <screens|effects> without                    does one again with each of them made to do nothing
-    python client-answers/reached.py <screens|effects> write                      writes them down with the answers
+    python client-answers/reached.py <screens|effects|wire> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
+    python client-answers/reached.py <screens|effects|wire> without                    does one again with each of them made to do nothing
+    python client-answers/reached.py <screens|effects|wire> write                      writes them down with the answers
 
 Each goes on where it was stopped, from what it keeps in /var/tmp/stock-answers.
 
@@ -14,6 +14,7 @@ import multiprocessing
 import os
 import re
 import sys
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -106,6 +107,44 @@ class Effects:
         return out
 
 
+class Wire:
+    """Every call and every value that crosses the wire, each by itself."""
+    sheets = {"FRepLayout::SendPropertiesForRPC": "wire.tsv", "FRepLayout::ReceivePropertiesForRPC": "wire.tsv", "FRepLayout::ReceiveProperties": "wire.tsv", "FClassNetCacheMgr::GetClassNetCache": "wire.tsv"}
+    least = 1
+    most = 20
+    # Things get their numbers in the order they are asked about, so what is asked alone has others than on the sheet.
+    alone = True
+
+    def __init__(self):
+        sys.argv = ["ask"]
+        import ask
+        import wire_questions
+        from registry import Registry
+        self.ask, self.wire, self.unread = ask, wire_questions.Wire(Registry()), wire_questions.Unread
+        self.ark = self.wire.a
+        self.every = {q[1]: (one, q) for one, all_of in ((self.wire.call, self.wire.calls), (self.wire.value, self.wire.values)) for q in all_of}
+
+    def subjects(self):
+        return sorted(self.every)
+
+    def told(self, name):
+        one, (c, *q) = self.every[name]
+        sheet, mark = self.ask.Sheet(self.ark), self.ark.mark()
+        self.wire.fresh()
+        self.wire.number(sheet, c, name)
+        try:
+            one(sheet, *q)
+        except self.unread:
+            # That is an answer too, and another one than any on the sheet.
+            pass
+        self.ark.release(mark)
+        out = {}
+        for line in sheet.lines:
+            function, _, _, answer = line.split("\t")
+            out.setdefault(function, []).append(answer)
+        return out
+
+
 def listed():
     """Every function on the client's list, by its name there."""
     rows = [line.split("\t") for line in (HERE.parent / "ark-client-list/stock.tsv").read_text().splitlines() if not line.startswith("#")]
@@ -141,27 +180,37 @@ def ran(package):
         uc.ctl_flush_tb()
         LISTENS.extend(uc.hook_add(U.UC_HOOK_CODE, lambda uc, at, size, _: seen.add(at - BASE), begin=BASE + rva, end=BASE + rva) for rva in PLACES)
     seen.clear()
-    began = time.time()
+    began, told = time.time(), None
     try:
-        KIND.told(package)
+        told = KIND.told(package)
     except (Unanswered, KeyError, RecursionError) as e:
         return package, None, str(e)[:200], time.time() - began
-    return package, sorted(n for rva in seen for n in PLACES[rva]), "", time.time() - began
+    return package, sorted(n for rva in seen for n in PLACES[rva]), "", time.time() - began, *([told] if getattr(KIND, "alone", False) else [])
 
 
 def without(job):
     """Which of ARK's answers about a subject are others when one function does nothing."""
-    name, package, how = job
+    name, package, how, longest = job
     ark, began = KIND.ark, time.time()
     for rva, names in PLACES.items():
         if name in names:
             ark.uc.mem_write(BASE + rva, NOTHING[how])
     ark.uc.ctl_flush_tb()
+    done = threading.Event()
+
+    def end():
+        """Without it ARK may go round for ever."""
+        wait = longest
+        while not done.wait(wait):
+            ark._stop(Unanswered("never ends"))
+            wait = 0.2
+    threading.Thread(target=end, daemon=True).start()
     try:
-        told = KIND.told(package)
-        said = " ".join(f for f, rows in told.items() if package in ANSWERS[f] and rows != ANSWERS[f][package]) or "same"
+        told, right = KIND.told(package), ALONE.get(package) or {f: ANSWERS[f][package] for f in KIND.sheets if package in ANSWERS[f]}
+        said = " ".join(f for f in right if told.get(f) != right[f]) or "same"
     except Exception as e:  # noqa: BLE001 - whatever stops it, ARK's own does this one
         said = "none: " + str(e)[:120]
+    done.set()
     return name, package, how, said, time.time() - began
 
 
@@ -203,6 +252,8 @@ def write():
         for n in names or ():
             if n in by and " " not in n and package in GOOD[by[n]]:
                 runs.setdefault(n, []).append(package)
+    sys.argv = ["ask"]
+    import ask
     proves = {}
     for n, packages in runs.items():
         step = max(1, len(packages) // KIND.most) if KIND.most else 1
@@ -211,10 +262,8 @@ def write():
     for file in set(KIND.sheets.values()):
         rows = [f"%= {f}\t{package}\t{' '.join(sorted(names))}" for (f, package), names in sorted(proves.items()) if KIND.sheets[f] == file]
         sheet = HERE / "answers" / file
-        kept = [line for line in sheet.read_text().splitlines() if not (line.startswith("%= ") and "::" in line.split("\t")[2])]
+        kept = [line for line in sheet.read_text().splitlines() if not (line.startswith("%= ") and ask.names_functions(line))]
         sheet.write_text("\n".join(kept + rows) + "\n")
-    sys.argv = ["ask"]
-    import ask
     ask.leave_generated(HERE / "answers", set(runs))
     print(f"{len(by)} functions asked, {len(runs)} of them where ours answers the same")
 
@@ -222,7 +271,7 @@ def write():
 def try_each():
     good = {p: {f for f in KIND.sheets if p in GOOD[f] and len(ANSWERS[f][p]) >= KIND.least} for p in set().union(*GOOD.values())}
     took, runs = {}, {}
-    for package, names, _, seconds in lines_of(RAN):
+    for package, names, _, seconds, *_ in lines_of(RAN):
         took[package] = seconds
         # All that ARK says of it is right in ours: then whatever changes was asked.
         if good.get(package) and all(package in GOOD[f] for f in KIND.sheets if package in ANSWERS[f]):
@@ -246,11 +295,21 @@ def try_each():
             return None
         return left[0 if not seen else len(left) // 2 if len(seen) == 1 else -1], before[-1][1] if before else 0
     with WITHOUT.open("a") as f:
-        while jobs := [(name, *ask) for name in runs if (ask := next_ask(name))]:
+        while jobs := [(name, *ask, 5 + 10 * took[ask[0]]) for name in runs if (ask := next_ask(name))]:
             jobs.sort(key=lambda j: took[j[1]])
             print(len(jobs), "to ask", flush=True)
             with FORK.Pool(PROCESSES, maxtasksperchild=1) as pool:
-                for r in pool.imap_unordered(without, jobs):
+                results, left = pool.imap_unordered(without, jobs), {j[:3]: j for j in jobs}
+                while left:
+                    try:
+                        r = results.next(timeout=2 * max(j[3] for j in left.values()))
+                    except multiprocessing.TimeoutError:
+                        # What answers ARK here goes round for ever too: those still out are given up.
+                        for name, package, how in left:
+                            print(json.dumps((name, package, how, "none: never ends", 0)), file=f, flush=True)
+                            tried.setdefault(name, []).append((package, how, "none: never ends"))
+                        break
+                    left.pop(r[:3])
                     print(json.dumps(r), file=f, flush=True)
                     tried.setdefault(r[0], []).append(r[1:4])
 
@@ -260,7 +319,7 @@ if __name__ == "__main__":
     KEPT, FORK = Path("/var/tmp/stock-answers"), multiprocessing.get_context("fork")
     RAN, WITHOUT = KEPT / f"reached-{kind}.jsonl", KEPT / f"without-{kind}.jsonl"
     PROCESSES = 2 if kind == "screens" else os.cpu_count()
-    KIND = {"screens": Screens, "effects": Effects}[kind]()
+    KIND = {"screens": Screens, "effects": Effects, "wire": Wire}[kind]()
     from ark_image import Unanswered
     PLACES = places(KIND.ark)
     if mode == "ran":
@@ -276,5 +335,6 @@ if __name__ == "__main__":
                 print(json.dumps(r), file=f, flush=True)
         sys.exit()
     ANSWERS = answers()
+    ALONE = {row[0]: row[4] for row in lines_of(RAN) if len(row) > 4}
     GOOD = {f: same(f) for f in KIND.sheets}
     write() if mode == "write" else try_each()
