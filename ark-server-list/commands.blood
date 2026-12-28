@@ -162,6 +162,8 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let ours = read_our_code(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
     let exact = exact_in(text_or_empty(VERDICTS))
+    let replicated = exact_in(text_or_empty("stock-answers/replication-verdicts.tsv")).items_view()
+    for i in 0..replicated.len() { let _ = exact.insert(replicated[i].clone()) }
     let proven = proven_in(text_or_empty(BY_VALUE), switched_off(text_or_empty(SWITCHES))?)
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
