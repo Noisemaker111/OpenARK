@@ -195,3 +195,109 @@ def buff_hides(w, rows):
         rows.add(HIDDEN, package, ["now"], [float(hides)])
     w.cooked.read(list(natives))
     rows.each(list(natives), one)
+
+
+TICKED = "APrimalBuff::Tick"
+TICKS = ["pace", "push", "turn", "grip", *(f"value_{k}" for k in range(12)), *(f"most_{k}" for k in range(12)), "xp_left", "xp_given", "over", "ends", "weighs", "asks_value", "script"]
+TICKED_BY = {"bUsesInstigator", "bIsHighRiskMissionBuff", "bModifyMaxSpeed", "bModifyMaxAcceleration", "bModifyRotationRate", "bModifyFriction", "bAddCharacterValues", "bOnlyAddCharacterValuesUnderwater", "bUseBPOverrideValuesToAddPerSecond",
+             "bDeactivateAfterAddingXP", "bUseInstigatorItem", "bDisableIfCharacterUnderwater", "bDestroyWhenUnpossessed", "bRequireController", "bAllowBuffWhenInstigatorDead", "bUseBuffTickServer",
+             "bApplyStatModifierToPlayers", "bApplyStatModifierToDinos", "bOverrideInventoryWeightMultipliers", "bOnlyOverrideInventoryWeightMultipliersUnderwater", "bUseInventoryWeightMultipliers", "bOnlyUseInventoryWeightMultipliersUnderwater"}
+# Told by another question, or only by what is around it, which nobody is here.
+NOT_TICKED = ("AOEBuffRange", "AOEBuffIntervalMin", "AOEBuffIntervalMax", "AOEOtherBuffToApply", "AoEApplyDamage", "AoEApplyDamageInterval", "CharacterAOEBuffDamage", "CharacterAOEBuffResistance", "DeactivateAfterTime", "bIsDisease", "Children", "OwnedComponents", "ViewMinExposureMultiplier", "ViewMaxExposureMultiplier",
+              "bEnableStaticPathing", "bFollowTarget", "bOnlyActivateSoundForInstigator", "Maximum2DVelocityForStaminaRecovery", "DepleteInstigatorItemDurabilityPerSecond", "bSlowInstigatorFalling",
+              "MaximumVelocityZForSlowingFall", "SlowInstigatorFallingDampenZVelocity", "SlowInstigatorFallingAddZVelocity", "bDeactivated", "BuffStartTime", "bAllowReceiveTickEventOnDedicatedServer")
+STEP = 0.5
+
+
+@family("buff_ticks", TICKED)
+def buff_ticks(w, rows):
+    """What half a second of a buff does to whoever wears it: on dry land and under water, driven or not, and dead."""
+    a = w.ark
+    rows.head(TICKED, ["who", "wears"], TICKS)
+    a.set_global("GWorldIsSaveGame", b"\0")
+    a.set_global("GIsGenesis2Map", b"\0")
+    body, beast, parts, _, _ = wearers(w)
+    player = construct(a, PLAYER)
+    a.set(player, PLAYER, "Pawn", body)
+    item, under_it, bag = (construct(a, kind) for kind in ("UPrimalItem", "UPrimalItem", "UPrimalInventoryComponent"))
+    a.set(under_it, "UPrimalItem", "OwnerInventory", weak(a, bag))
+    a.set(item, "UPrimalItem", "SkinnedOntoItem", under_it)
+    now, over = {}, set()
+    told = scripts_told(w, now)
+    values = told("BPOverrideValuesToAddPerSecond")
+    a.answer("APrimalBuff::BPOverrideValuesToAddPerSecond", lambda a: values(a) or a.farg(2))
+    a.answer("APrimalBuff::BuffTickServer", told("BuffTickServer"))
+    a.answer("AShooterCharacter::IsInMission", lambda a: int(now["who"] == "on_mission"))
+    # Its script's say in how much a value changes is compared with the scripts.
+    a.answer("APrimalBuff::BPAdjustStatusValueModification", lambda a: a.farg(3))
+    a.answer("AActor::Tick", lambda a: None)
+    # Food that goes comes out: another function's answer.
+    a.answer_all(r"A(?:PrimalCharacter|ShooterCharacter|PrimalDinoCharacter)::Poop", lambda m: lambda a: None)
+
+    def ends(a):
+        over.add(a.arg(0))
+        a.set(a.arg(0), "APrimalBuff", "bDeactivated", 1)
+    a.answer("APrimalBuff::Deactivate", ends)
+    a.answer("AActor::Destroy", lambda a: over.add(a.arg(0)) or 1)
+    a.answer("APrimalBuff::InstigatorDie", lambda a: over.add(a.arg(0)))
+    a.answer("AActor::SetTickFunctionEnabled", lambda a: None)
+    a.answer("UPrimalCharacterStatusComponent::AddExperience", lambda a: now.__setitem__("xp", a.farg(1)))
+    under = lambda a: int(now["who"] == "under_water")
+    for each in parts.values():
+        # What its level gives of each value: as much as it has.
+        a.set(each, STATUS, "bInitializedBaseLevelMaxStatusValues", 1)
+        for k in range(12):
+            a.set(each, STATUS, "BaseLevelMaxStatusValues", 100.0 + 10 * k, k)
+    first = construct(a, STATUS)
+    for k in range(12):
+        a.set(first, STATUS, "MaxStatusValues", 100.0 + 10 * k, k)
+    a.set(a.get(parts[beast], STATUS, "Class"), "UClass", "ClassDefaultObject", first)
+    for name in ("APrimalCharacter::IsSubmerged", "AShooterCharacter::IsSubmerged"):
+        a.answer(name, under)
+    shared = a.keep(body)
+    natives = dict(buffs_listed())
+    w.cooked.read(list(natives))
+
+    def one(package):
+        props = w.cooked.defaults(package)
+        kind = natives[package]
+        stops = [c for c in dict.fromkeys(class_package(c) for c in props.get(("ActivePreventsBuffClasses", 0), {"value": []})["value"]) if c][:4]
+        w.cooked.read(stops)
+        buff = w.thing(kind, package)
+        others = [w.thing("A" + w.cooked.native(c), c) for c in stops]
+        for each in (buff, *others):
+            stands(a, each)
+        a.set(buff, kind, "NextBuffTickTimeServer", 999.0)
+        again = a.between_questions(buff, shared)
+
+        def ask(who):
+            again()
+            over.clear()
+            now.clear()
+            now.update(who=who, xp=0.0, BPOverrideValuesToAddPerSecond=0, BuffTickServer=0)
+            to = beast if who == "creature" else body
+            status = parts[to]
+            a.set(body, BODY, "Controller", 0 if who == "unmanned" else player)
+            a.set(beast, CREATURE, "Controller", player)
+            a.set(body, BODY, "bIsDead", int(who == "dead"))
+            for field in ("Owner", "Instigator"):
+                a.set(buff, "AActor", field, to)
+            a.set(item, "UPrimalItem", "OwnerInventory", weak(a, bag) if who not in ("loose", "skin") else bytes(8))
+            a.set(item, "UPrimalItem", "bIsItemSkin", int(who == "skin"))
+            a.set(buff, kind, "InstigatorItem", weak(a, item) if who != "no_item" else bytes(8))
+            wear(a, to, [buff, *others])
+            for pace in PACES:
+                a.set(to, "APrimalCharacter", pace, 0.5)
+            a.rolls[:] = [0] * 8
+            a.call(TICKED, buff, STEP)
+            a.rolls[:] = []
+            gone = buff in over
+            # One that ends gives back what it took: that is told where it ends.
+            out = [*(0 if gone else a.get(to, "APrimalCharacter", pace) for pace in PACES), *(0 if gone else a.get(status, STATUS, field, i) for field in ("CurrentStatusValues", "MaxStatusValues") for i in range(12)), a.get(buff, kind, "XPtoAdd"), now["xp"], gone, len(over - {buff}), a.get(status, STATUS, "bForceRefreshWeight"),
+                   now["BPOverrideValuesToAddPerSecond"], now["BuffTickServer"]]
+            rows.add(TICKED, package, [who, ",".join(stops) or "-"], [float(v) for v in out])
+
+        with rows.reading(TICKED, package, buff, kind, marks=TICKED_BY, unsaid=NOT_TICKED):
+            for who in ("on_land", "under_water", "creature", "unmanned", "dead", *(("no_item", "loose", "skin") if a.get(buff, kind, "bUseInstigatorItem") else ()), *(("on_mission",) if a.get(buff, kind, "bIsHighRiskMissionBuff") else ())):
+                rows.part(who, lambda: ask(who))
+    rows.each(list(natives), one)

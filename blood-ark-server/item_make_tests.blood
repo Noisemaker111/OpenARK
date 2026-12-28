@@ -99,7 +99,7 @@ test "a player's game is told which ammunition a weapon is loaded with, from the
         let slot = srv.inventories[0].find_by_id(bow.id) ?? 99u64
         srv.inventories[0].items[slot].clip.ammo_kind = tranq
         assert srv.item_guids.chosen_on(srv.inventories[0].items[slot]) == tranq
-        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop_for(slot, srv.item_guids, "") else { assert false; return }
+        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop(slot, srv.item_guids) else { assert false; return }
         assert item_attachment_fields(fields).2 == srv.item_guids.guid_for(tranq)
         assert srv.item_guids.chosen_on(given(mut srv, ITEM_STONE_PICK, 1u32)) == ITEM_NONE
     }

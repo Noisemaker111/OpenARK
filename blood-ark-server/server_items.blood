@@ -153,7 +153,7 @@ fn ArkServer.encode_client_add_item_for_peer(
     if pi < srv.peers.len() && !srv.peers[pi].blood_compat {
         let args = Vec.with_capacity<RepPropValue>(4u64)
         args.push(.Object { v: inv_guid })
-        let prop = inv.to_stock_item_net_info_prop_for(slot, srv.item_guids, srv.peers[pi].handshake.player_name.clone())
+        let prop = inv.to_stock_item_net_info_prop(slot, srv.item_guids)
         args.push(srv.add_pod_data(prop, inv.items[slot].pod))
         args.push(.Bool { v: opts.equip_item })
         args.push(.Bool { v: opts.show_hud })

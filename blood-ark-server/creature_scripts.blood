@@ -109,6 +109,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     rt.take_settings(srv.script_settings)
     let attacks = Vec.new<AskedAttack>()
     let failed: Option<str> = try {
+        rt.know_game_data(roots)?
         rt.load_class_chain(roots, SURVIVOR_PAWN)?
         rt.load_class_chain(roots, package)?
         rt.load_class_chain(roots, mind)?
