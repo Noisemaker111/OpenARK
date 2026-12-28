@@ -152,10 +152,11 @@ keeps both and puts them back (`apply_after_spawn`).
 ### What the save bytes leave out
 
 `GetDinoData` writes only the fields marked for it (`UProperty::ShouldSerializeValue`, flag `CPF_SaveData`). A world
-save writes more (`CPF_SaveGame`): the pregnancy and its egg, the orders, the tribe's ranks, whom it follows, its paint,
-the kind of cuddle a baby asks for. `spell_book/kept.rs` reads every field either of them writes, off the dino's own
-class and its own parts, whatever the species or mod, and puts back what the game does not hold once it has made the
-dino again. What it leaves out is listed there by name with the reason.
+save writes more (`CPF_SaveGame`): the pregnancy and its egg, the orders, the tribe's ranks, whom it follows, its
+paint, the kind of cuddle a baby asks for. `spell_book/kept.rs`, and `kept.blood` in the book our own server runs,
+reads every field either of them writes, off the dino's own class and its own parts, whatever the species or mod, and
+puts back what the game does not hold once it has made the dino again. What it leaves out is listed there by name with
+the reason.
 
 - **Whom it follows, and who follows it**, is found again by dino or survivor id. When the leader is still in a book,
   the follower waits and falls in as the leader is placed.

@@ -58,7 +58,7 @@ priv fn World.save(mut w: World, now: u64) { w.saved = w.live.clone(); w.saved_a
 priv fn World.recover(mut w: World) needs { Shelf, std.sys.Stdio } {
     let alive = Set.new<u64>()
     for id in w.live.keys_view() { let _ = alive.insert(id) }
-    w.waiting = w.vault().recover(alive)
+    w.waiting = w.vault().recover(alive).0
 }
 /// The process dies: the world goes back to its last save, the books stay as written.
 priv fn World.crash(mut w: World) needs { Life, Shelf, std.sys.Stdio } {
@@ -95,7 +95,7 @@ priv fn creature(id: u64) -> DinoSnapshot {
         is_baby: false, is_shiny: false, baby_age: 1.0, next_cuddle_secs: 0.0, cuddle_food_class: "", imprint_quality: 0.5, base_level: 150, extra_level: 3, xp: 5000.0,
         wild_points: none.clone(), tamed_points: none, current_stats: zero.clone(), max_stats: zero, color_ids: [1u8, 2u8, 3u8, 0u8, 5u8, 6u8].to_vec(), mating_ready_unix_s: 0, tamed_unix_s: 0,
         uploaded_from: "", light_pet_charge: 0.0, sheep_wool: 0.0,
-        behavior: DinoBehavior { aggression_level: 2, follow_distance: 1, target_range: 1, victim_item_collection: false, harvest_resources: false, enable_mating: false, enable_wandering: false, turret_mode: false, ignore_whistles: true, ally_looking: true, ai_special_attacks: true, tribe_rank_group: 0 },
+        behavior: DinoBehavior { aggression_level: 2, follow_distance: 1, target_range: 1, victim_item_collection: false, harvest_resources: false, enable_mating: false, enable_wandering: false, turret_mode: false, ignore_whistles: true, ally_looking: true, ai_special_attacks: true, tribe_rank_group: 0 }, saved: .None,
         buffs: Vec.new<str>(), items: Vec.new<StoredItem>(), dino_name: "", name_in_map: "", captured_unix_s: 0,
     }
 }

@@ -48,7 +48,15 @@ server names it as not ARK yet.
 | `item_bytes <item>`, `item_take <item>`, `item_give <object> <bytes> worn` or `carried` | |
 | `drop_bag <object> <seconds>` | What it carries goes in a bag on the ground |
 | `capture <creature>`, `destroy <creature>`, `spawn <class> <x,y,z> <yaw> <player> <bytes> <name> <name in map>` | |
+| `saved_fields <creature>` | All a world save writes of it and of its own parts, four words each: the part (`""` for itself), the field, what it holds, what its class starts it as (`""` when the server does not know) |
+| `put <creature> <part> <field> <value>` | Such a value back. A link to something that is not in this world is refused |
+| `call <creature> <part> <function> <Name=value>...` | One of ARK's own functions, such as `SetFlight` or `RescaleAllStats` |
+| `painting <creature>`, `picture <id>`, `paint <creature> <id> <revision> <picture>` | The number and revision of its paint, or nothing; the picture of that number as the map's last save wrote it, `""` for none; paints it, putting the picture among this map's when one is given |
 | `engram <class> <level> <points> <item class> <item name>` | |
+
+A saved value says what it is: `{"Bool":true}`, `Int`, `UInt`, `Real`, `Text`, `Moment` (a time on the map's clock), `Class`
+(a path), `Dino` or `Survivor` (an id), `Placed` (`name` and `class` of something standing in the world), `List`, `Fields`
+(`[name, value]` each), `"Nothing"`, or `Left` with why it cannot be kept.
 
 Objects: `creature:<id>`, `player:<id>`, `item:<owner>:<id>`, `class:<path>`, `rules` (the server's rates).
 `MyCharacterStatusComponent.` reaches into a creature's stats. In a class, `Name[2]` is one of a fixed list,
