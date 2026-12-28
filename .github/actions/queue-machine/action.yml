@@ -56,9 +56,7 @@ runs:
       run: |
         [ -z "$MEANWHILE" ] || { (cd ~/.queue/OpenARK && bash -c "$MEANWHILE") >"$RUNNER_TEMP/meanwhile.log" 2>&1 & }
         sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
-        # Only what the score plays with and the tests open (21 GB down to 2.8). A test that starts to read another file
-        # needs it listed in tools/ark-test-files.txt.
-        cat .pack-*/game-files.list tools/ark-test-files.txt | sort -u > "$RUNNER_TEMP/ark-files"
+        bash tools/ark-test-files.sh .pack-*/game-files.list > "$RUNNER_TEMP/ark-files"
         ARK_FILES="$RUNNER_TEMP/ark-files" ARK_DOWNLOADS=160 bash tools/runner-content.sh
         for d in .pack-main .pack-new; do
           [ ! -d $d ] || { bun tools/pack-store.ts place $d && bun tools/pack-store.ts game $d /srv/ark/server; }
