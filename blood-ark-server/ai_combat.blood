@@ -550,12 +550,18 @@ pub struct CombatHitOutcome {
     pub victim_new_state: u8
 }
 
+/// What row `i`'s own levels and class make of its hits.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) TargetingTeam < 50000: ExtraWildDinoDamageMultiplier, else ExtraTamedDinoDamageMultiplier
+fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    gp.melee_damage_mult[i] * (if gp.targeting_team[i] < FIRST_OWNED_TEAM { gp.tame[i].wild_hits } else { gp.tame[i].tame_hits })
+}
+
 /// What the attacker's own strength and the server's settings make of a hit.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740)
 fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
     if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
     let ai = attacker_idx.to_u64()
-    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai)
 }
 
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
