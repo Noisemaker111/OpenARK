@@ -890,7 +890,7 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
 
 /// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
 /// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
-priv fn laid_over(under: Value, own: Value) -> Value {
+fn laid_over(under: Value, own: Value) -> Value {
     let .Struct { type_name: _, fields: had } = under else { return own.clone() }
     let .Struct { type_name, fields: given } = own else { return own.clone() }
     let out = had.clone()

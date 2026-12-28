@@ -2,7 +2,7 @@ namespace blood_ark_server
 
 // The server's code names none of these classes: each is heard because its own cooked parents have the script.
 
-priv fn ArkServer.sets_down(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
+fn ArkServer.sets_down(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
     srv.load_structure_class(class)
     let set = srv.structures.place_structure(PlaceStructureRequest {
         kind: srv.structures.loaded_kind(class), build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
@@ -14,13 +14,13 @@ priv fn ArkServer.sets_down(mut srv: ArkServer, class: str) -> u64 needs { std.s
     srv.structures.structures.len() - 1u64
 }
 
-priv fn ArkServer.piece_holds(srv: ArkServer, si: u64, name: str) -> blood_ark_bpvm.Value {
+fn ArkServer.piece_holds(srv: ArkServer, si: u64, name: str) -> blood_ark_bpvm.Value {
     let .Some(rt) = srv.creature_scripts.rt else { return .None }
     for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == srv.structures.structures[si].structure_id { return rt.host.held(srv.structure_scripts.bodies[k].object, name) } }
     .None
 }
 
-priv fn ArkServer.piece_ran(srv: ArkServer, class: str, event: str) -> bool { match srv.creature_scripts.rt { .Some(rt) => rt.host.has_run(class, event), .None => false } }
+fn ArkServer.piece_ran(srv: ArkServer, class: str, event: str) -> bool { match srv.creature_scripts.rt { .Some(rt) => rt.host.has_run(class, event), .None => false } }
 
 @tag("game-files")
 test "structure events: a container's own scripts are told who built it, and keep it" {

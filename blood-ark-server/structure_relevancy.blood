@@ -127,6 +127,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         }
         let si = ordered[i].index
         srv.start_structure(si)
+        srv.feel_with_structure(si)
         let st = srv.structures.structures[si]
         let slot = 0u64
         while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }

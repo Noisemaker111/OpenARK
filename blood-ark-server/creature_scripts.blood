@@ -99,7 +99,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     if body.is_empty() { return }
     let mind = chain_object(body, "AIControllerClass")
     let asks = read_cooked_class_bool(roots, mind, "bUseBPTargetingDesire") ?? false
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let attacks = Vec.new<AskedAttack>()
     let failed: Option<str> = try {

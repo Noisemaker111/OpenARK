@@ -48,6 +48,8 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     let lasts = host.held_num(who, "InitialLifeSpan")
     if lasts > 0.0f32 { let _ = host.set_named_timer(who, "__lifespan_destroy", lasts, false) }
     if host.ticks_by_itself(who) { host.tickers.push(who) }
+    let class = host.memory.get_class_name(who) ?? ""
+    if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
     let _ = host.raise(who, "ReceiveBeginPlay", [])
     host.is_valid_object(who)
 }
