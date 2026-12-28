@@ -38,6 +38,12 @@ fn ArkServer.load_recipe(mut srv: ArkServer, class: NetworkGuid) -> u16 needs { 
     kind
 }
 
+/// Whether a structure runs now: lit, switched on or powered.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480) bContainerActivated, SetCraftingEnabled
+fn ArkServer.station_switched_on(srv: ArkServer, si: u64) -> bool {
+    srv.structures.structures[si].processor.active || (srv.structures.structures[si].kind == STRUCT_TEK_REPLICATOR && srv.structures.structures[si].tek_powered)
+}
+
 /// Stations with an activation toggle only craft while switched on.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x009b6480), UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
@@ -81,6 +87,8 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
         .Err("this station does not craft that item")
     } else if !srv.station_running(si) {
         .Err("station is switched off")
+    } else if !srv.may_make_for(ai, at, recipe_kind) {
+        .Err("not made here")
     } else if !rolled && !srv.inventories[ai].has_engram(recipe_kind) {
         .Err("engram not learned")
     } else if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(sinv) {

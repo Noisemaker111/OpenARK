@@ -55,7 +55,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         }
         if srv.actors.mode[ai] == MODE_FALLING && (!fell_below || gap_ms < 500u64) {
             let step_dt = if fell_below && gap_ms > 50u64 { 2.0f32 * FIXED_DT_30HZ } else { FIXED_DT_30HZ }
-            let vz = srv.actors.vz[ai] - 980.0f32 * step_dt
+            let vz = srv.actors.vz[ai] + GRAVITY_Z * srv.gameplay.gravity[ai] * step_dt
             let nz = srv.actors.pz[ai] + 0.5f32 * (srv.actors.vz[ai] + vz) * step_dt
             let min_z = srv.actors.floor_z[ai] + half_height_in(srv.gameplay.posture[ai]) + CHARACTER_FLOOR_DIST
             if nz <= min_z { srv.actors.pz[ai] = min_z; srv.actors.vz[ai] = 0.0f32; srv.actors.mode[ai] = MODE_WALKING }
@@ -155,14 +155,16 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
                 adjusted = true
             }
         }
-        if swimming_wz is .Some(wz) {
+        if srv.climbs.contains(ai) {
+            srv.actors.mode[ai] = MODE_CLIMBING
+        } else if swimming_wz is .Some(wz) {
             srv.actors.water_z[ai] = wz
             srv.actors.mode[ai] = MODE_SWIMMING
         } else {
             if has_geometry && srv.collision.has_water_plane {
                 srv.actors.water_z[ai] = srv.collision.ocean_water_z
             }
-            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else { mv.client_movement_mode }
+            srv.actors.mode[ai] = if mv.client_movement_mode == MODE_NONE { MODE_WALKING } else if mv.client_movement_mode >= MODE_CLIMBING { MODE_FALLING } else { mv.client_movement_mode }
         }
         let (rp, blk) = (moved, adjusted)
         auth_pos = rp
@@ -219,7 +221,7 @@ pub fn ArkServer.tick_forced_player_falls(mut srv: ArkServer, dt: f32) {
         if srv.actors.mode[ai] != MODE_FALLING { continue }
         let last = srv.peers[pi].last_move_ms
         if last == 0u64 || srv.last_now_ms < last + 500u64 { continue }
-        let vz = srv.actors.vz[ai] - 980.0f32 * dt
+        let vz = srv.actors.vz[ai] + GRAVITY_Z * srv.gameplay.gravity[ai] * dt
         let nz = srv.actors.pz[ai] + vz * dt
         let gz = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.floor_z[ai])
         let min_z = gz + half_height_in(srv.gameplay.posture[ai]) + CHARACTER_FLOOR_DIST

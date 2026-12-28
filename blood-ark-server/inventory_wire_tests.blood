@@ -104,10 +104,9 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         let cost = item_repair_cost(srv.recipes.recipes[ri], ItemRoll.none(), 0.5f32, full * 0.25f32, full)
         assert !cost.is_empty()
         for i in 0..cost.len() {
-            let (kind, qty) = cost[i]
-            let _ = srv.inventories[ai].add_item(kind, qty + 2u32, -1i32)
+            let _ = srv.inventories[ai].add_item(cost[i].0.kind, cost[i].1 + 2u32, -1i32)
         }
-        let (first_kind, first_qty) = cost[0]
+        let (first_kind, first_qty) = (cost[0].0.kind, cost[0].1)
         let stocked = srv.inventories[ai].count_kind(first_kind)
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRepairItem", [RepPropValue.Object { v: own }, pick.to_prop_value()], mut pm, cache)?
         polls += 1u64

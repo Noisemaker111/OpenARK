@@ -237,24 +237,24 @@ fn ArkServer.transfer_item(
     item_id: ItemNetId,
     qty: u32,
     slot_index: i32,
-) -> Option<MovedStack> {
+) -> Option<MovedStack> needs { std.sys.Fs } {
     if from == to { return .None }
     srv.refresh_inventory(from, .Some(pi))
     srv.refresh_inventory(to, .Some(pi))
     let .Some(src) = srv.copy_inventory(from) else { return .None }
     let .Some(dst) = srv.copy_inventory(to) else { return .None }
     let .Some(found) = src.find_by_id(item_id) else { return .None }
-    if to is .Structure { i } {
-        let kind = srv.structures.structures[i].kind.to_u64()
-        let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
-        let have = src.items[found].quantity
-        let want = if qty == 0u32 || qty > have { have } else { qty }
-        if !dst.container_can_add(capacity, src.items[found].kind, want, srv.workshop_mods.effective_max_stack(src.items[found].kind)) { return .None }
-    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return .None }
+    let me: InventoryRef = .Actor { i: ai }
+    let it = src.items[found]
+    let want = if qty == 0u32 || qty > it.quantity { it.quantity } else { qty }
+    if from != me { want = srv.may_take_out(ai, from, it, want) }
+    if to != me && want > 0u32 { want = srv.may_put_in(ai, to, it, want) }
+    if want == 0u32 { return .None }
     if to is .Terminal { .. } && dst.items.len() >= TERMINAL_MAX_ITEMS { return .None }
     if from is .Actor { i } && srv.saddle_in_use(i, item_id) { return .None }
     let .Some(held_before) = srv.copy_inventory(to) else { return .None }
-    let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
+    let .Some(moved) = src.move_stack(mut dst, item_id, want, slot_index, srv.workshop_mods) else { return .None }
     let stands_new = held_before.find_by_id(moved.dst_id).is_none()
     let _ = srv.refresh_copy(from, mut src)
     let _ = srv.refresh_copy(to, mut dst)

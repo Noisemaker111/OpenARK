@@ -30,6 +30,14 @@ pub struct DinoAnimFacts {
     pub level_up_own: str
     pub cuddled: str
     pub cuddled_swimming: str
+    /// Knocked out, coming round wild or tame, an egg laid, and a waking tame won.
+    pub fall_asleep: str
+    pub wake_wild: str
+    pub wake_tamed: str
+    pub lays: str
+    pub won_awake: str
+    /// Tames on its feet, so it comes round as a wild one even when tame.
+    pub tames_awake: bool
     /// It cheers in the air as well, and in the water.
     pub cheers_flying: bool
     pub swims: bool
@@ -43,6 +51,7 @@ pub struct DinoAnimState {
     pub flying: bool
     pub startled_at: f64
     pub graze_in: f32
+    pub asleep: bool
 }
 
 pub struct DinoAnims {
@@ -79,6 +88,12 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
         level_up_own: package_of_class_path(chain_object(body, "DinoLevelUpAnimationOverride")),
         cuddled: package_of_class_path(chain_object(body, "BabyCuddledAnimation")),
         cuddled_swimming: package_of_class_path(chain_object(body, "BabySwimmingCuddledAnimation")),
+        fall_asleep: package_of_class_path(chain_object(body, "FallAsleepAnim")),
+        wake_wild: package_of_class_path(chain_object(body, "WildUnsleepAnim")),
+        wake_tamed: package_of_class_path(chain_object(body, "TamedUnsleepAnim")),
+        lays: package_of_class_path(chain_object(body, "EggLayingAnimation")),
+        won_awake: package_of_class_path(chain_object(body, "WakingTameAnimation")),
+        tames_awake: chain_bool(body, "bSupportWakingTame", false),
         cheers_flying: chain_bool(body, "bIsFlyerDino", false) && !chain_bool(body, "bRiderJumpTogglesFlight", false),
         swims: chain_bool(body, "bIsWaterDino", false),
     })
@@ -141,7 +156,7 @@ priv fn ArkServer.graze_montage(mut srv: ArkServer, i: u64, f: DinoAnimFacts) ->
     ""
 }
 
-/// A creature that notices something starts, at most once per cooldown; one that
+/// A creature that is knocked out or comes round plays that. One that notices something starts, at most once per cooldown; one that
 /// leaves or meets the ground plays that; a conscious wild one with nothing to chase looks for
 /// food each time its timer runs out.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoCharacter::SetFlight (0x0065bfc0), APrimalDinoCharacter::Tick (0x005d6820) WildAmbientHarvestingTimer
@@ -152,7 +167,7 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) needs { std.sys.Fs } {
     srv.dino_anims.at = now
     let n = std.num.min(srv.actors.len(), srv.gameplay.len())
     while srv.dino_anims.rows.len() < n {
-        srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER, graze_in: 0.0f32 })
+        srv.dino_anims.rows.push(DinoAnimState { who: 0u32, flying: false, startled_at: NEVER, graze_in: 0.0f32, asleep: false })
     }
     for i in 0..n {
         if srv.gameplay.stasis[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 { continue }
@@ -160,12 +175,15 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) needs { std.sys.Fs } {
         let target = srv.gameplay.target_actor_idx[i]
         let flying = srv.actors.mode[i] == MODE_FLYING
         if s.who != srv.gameplay.dino_id1[i] {
-            s = DinoAnimState { who: srv.gameplay.dino_id1[i], flying, startled_at: NEVER, graze_in: 0.0f32 }
+            s = DinoAnimState { who: srv.gameplay.dino_id1[i], flying, startled_at: NEVER, graze_in: 0.0f32, asleep: srv.gameplay.unconscious[i] != 0u8 }
         }
         let noticed = srv.gameplay.startled[i] != 0u8 && target >= 0i32
         srv.gameplay.startled[i] = 0u8
         let turned = flying != s.flying
         s.flying = flying
+        let asleep = srv.gameplay.unconscious[i] != 0u8
+        let slept = asleep != s.asleep
+        s.asleep = asleep
         let species = srv.gameplay.species_id[i].to_u64()
         let grazes = false
         if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(f) {
@@ -176,6 +194,8 @@ pub fn ArkServer.step_dino_anims(mut srv: ArkServer) needs { std.sys.Fs } {
                 s.startled_at = now
                 srv.show_dino_anim(i, f.startle_for(srv.on_left_of(i, target.to_u64()), flying, roll), true)
             }
+            // ARK's `OnPrimalCharacterSleeped` and `OnPrimalCharacterUnsleeped`.
+            if slept { srv.show_dino_anim(i, if asleep { f.fall_asleep.clone() } else if srv.gameplay.is_tamed[i] == 0u8 || f.tames_awake { f.wake_wild.clone() } else { f.wake_tamed.clone() }, false) }
             if turned && awake { srv.show_dino_anim(i, if flying { f.take_off.clone() } else { f.land.clone() }, !flying) }
             if f.graze_min > 0.0f32 && awake && !ridden && srv.gameplay.is_tamed[i] == 0u8 {
                 if target >= 0i32 {

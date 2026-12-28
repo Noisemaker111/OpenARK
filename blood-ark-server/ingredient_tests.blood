@@ -1,0 +1,97 @@
+/// What counts as an ingredient, what making something does to it, and what comes back, by what the classes say.
+namespace blood_ark_server
+
+/// Whatever one of `kind` takes, in the survivor's bag, `times` over.
+priv fn stocked_for(mut srv: ArkServer, kind: u16, times: u32) -> CookedRecipe {
+    let recipe = srv.recipes.recipes[srv.recipes.index_of(kind) ?? 0u64].clone()
+    assert recipe.kind == kind
+    for i in 0..recipe.ingredients.len() {
+        let ing = recipe.ingredients[i]
+        let what = if ing.kind != ITEM_NONE { ing.kind } else { ing.subkinds[0] }
+        let _ = srv.inventories[0].add_item(what, ing.qty * times, -1i32)
+    }
+    recipe
+}
+
+@tag("game-files")
+test "a charge battery loses its charge in the making and stays, and an empty one makes nothing" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Lantern")
+        let battery = srv.load_item_class("PrimalItem_ChargeBattery_C")
+        let made: u16 = for r in 0..srv.recipes.recipes.len() {
+            let of = srv.recipes.recipes[r].ingredients
+            let one = for n in 0..of.len() { if of[n].kind == battery { break true } } else { false }
+            if one { break srv.recipes.recipes[r].kind }
+        } else { ITEM_NONE }
+        assert battery != ITEM_NONE && made != ITEM_NONE
+        let _ = stocked_for(mut srv, made, 2u32)
+        let _ = srv.inventories[0].unlock_engram(made)
+        let held = srv.inventories[0].count_kind(battery)
+        assert srv.inventories[0].queue_craft(srv.recipes, made, 1u64) is .Ok(_)
+        let steps = srv.inventories[0].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, 1000.0)
+        let .Started { used, .. } = steps[0].clone() else { assert false; return }
+        assert used.drained.len() > 0u64 && srv.inventories[0].count_kind(battery) == held
+        let empty = 0u64
+        for i in 0..srv.inventories[0].items.len() {
+            let it = srv.inventories[0].items[i]
+            if it.kind == battery && it.durability == 0.0f32 { empty += 1u64 }
+            if it.kind == battery { srv.inventories[0].items[i].durability = 0.0f32 }
+        }
+        assert empty > 0u64
+        assert srv.inventories[0].queue_craft(srv.recipes, made, 1u64) is .Err(_)
+    }
+}
+
+@tag("game-files")
+test "a blueprint and a repair take any variant of what they ask for, and one more of what is being made needs enough for all" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Smith")
+        // A recipe asking for a class that is only ever met by its variants (an egg of a size).
+        let egg = CookedIngredient.of(ITEM_NONE, 1u32)
+        for r in 0..srv.recipes.recipes.len() {
+            for n in 0..srv.recipes.recipes[r].ingredients.len() {
+                if srv.recipes.recipes[r].ingredients[n].subkinds.len() > 10u64 { egg = srv.recipes.recipes[r].ingredients[n].clone() }
+            }
+        }
+        assert egg.subkinds.len() > 10u64
+        let variant = egg.subkinds[5]
+        let _ = srv.inventories[0].add_item(variant, 3u32, -1i32)
+        let cost = [(egg.clone(), 1u32)].to_vec()
+        assert srv.inventories[0].can_make_for(cost, 3u32) && !srv.inventories[0].can_make_for(cost, 4u32)
+        assert srv.inventories[0].can_mend_for(cost)
+        // From the hotbar before the bag.
+        let slotted = srv.inventories[0].add_item(egg.subkinds[6], 1u32, 4i32).0
+        let used = srv.inventories[0].consume_ingredient(egg, 1u32)
+        assert used.len() == 1u64 && used[0].0 == slotted
+        // Two picks' worth of wood and flint: two may be queued and no third.
+        let bag = lone_survivor("Pick")
+        let recipe = stocked_for(mut bag, ITEM_STONE_PICK, 2u32)
+        let _ = bag.inventories[0].unlock_engram(ITEM_STONE_PICK)
+        assert bag.inventories[0].queue_craft(bag.recipes, recipe.kind, 1u64) is .Ok(_)
+        assert bag.inventories[0].queue_craft(bag.recipes, recipe.kind, 1u64) is .Ok(_)
+        let _ = bag.inventories[0].step_craft_queue(bag.recipes, bag.workshop_mods, 1.0f32, 0.01)
+        assert bag.inventories[0].queue_craft(bag.recipes, recipe.kind, 1u64) is .Err(_)
+    }
+}
+
+@tag("game-files")
+test "what is cooked by hand in a pot gives the waterskin back empty" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Pot")
+        let pot = beside(mut srv, "CookingPot_C")
+        srv.set_bench(pot)
+        let .Some(inv) = srv.copy_inventory(pot) else { assert false; return }
+        let gives = inv.bench_terms().gives.clone()
+        assert gives.len() >= 3u64
+        let recipe = srv.recipes.recipes[srv.recipes.index_of(ITEM_MEDICAL_BREW) ?? 0u64].clone()
+        let water = for n in 0..recipe.ingredients.len() { if recipe.ingredients[n].terms.len() > 0u64 { break recipe.ingredients[n].clone() } } else { assert false; return }
+        let (skin, _, _) = inv.add_item(gives[0].kind, 1u32, -1i32)
+        let used = UsedUp.nothing()
+        inv.use_up(water, 1u32, gives, mut used)
+        assert used.spent.len() == 1u64 && used.spent[0].0 == skin && used.gave.len() == 1u64
+        let .Some(at) = inv.find_by_id(used.gave[0]) else { assert false; return }
+        assert inv.items[at].kind == gives[0].back && inv.items[at].durability == gives[0].durability
+        // Empty, it is no water.
+        assert inv.count_ingredient(water) == 0u32
+    }
+}

@@ -26,7 +26,8 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 3. Run it again until no answers differ.
 
 `answers/` is what ARK said: never edit it. An input of eight digits is one of ARK's floats, bit for bit; any other is a
-word or a whole number.
+word or a whole number. A line that starts with `@` is something many questions share, such as a creature's cooked damage
+rows: `answer_like_ark` gets it by its name.
 
 ## To add a function
 
@@ -34,8 +35,11 @@ word or a whole number.
 the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
 `bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
-with its name, never a guess. Asking needs the server program with its symbols and the cooked content: `ARK_DIR` and
-`ARK_CONTENT` say where they are. Those files never go in git.
+with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
+the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
+answer must not depend on that.
 
 ## What the answers stand on
 

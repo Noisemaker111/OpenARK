@@ -89,8 +89,7 @@ fn read_structure_props(roots: ArkMapRoots, package: str, first: u16) -> Vec<Str
     push_class_chain(roots, package, mut chain)
     let handle = first
     for k in 0..line.len() {
-        let .Some(raw) = read_cooked_package(roots, line[line.len() - 1u64 - k]) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, line[line.len() - 1u64 - k]) else { break }
         let own = declared_net_properties(pkg, raw.view_of())
         let once = opening_only(pkg, raw.view_of())
         for i in 0..own.len() {
@@ -228,8 +227,7 @@ priv fn ArkServer.start_station(mut srv: ArkServer, roots: ArkMapRoots, kind: u6
     let named = Vec.new<str>()
     let line = blueprint_line(roots, package)
     for k in 0..line.len() {
-        let .Some(raw) = read_cooked_package(roots, line[k]) else { continue }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+        let .Some((raw, pkg)) = open_cooked_package(roots, line[k]) else { continue }
         // The game's own bases only dress the structure up.
         if !line[k].starts_with("/Game/Mods/") { break }
         let more = named_classes(raw, pkg)

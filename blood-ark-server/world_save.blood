@@ -694,9 +694,10 @@ pub fn sync_live_world_into_save_indexed(
             if !metadata[i].tamed_name.is_empty() || ws_find_prop(save, save.objects[obj_idx], "TamedName", 0i32) is .Some {
                 ws_set_str(mut save, mut idx, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
             }
-            if !metadata[i].tamer_string.is_empty() {
+            if !metadata[i].tamer_string.is_empty() || ws_find_prop(save, save.objects[obj_idx], "TamerString", 0i32) is .Some {
                 ws_set_str(mut save, mut idx, obj_idx, "TamerString", 0i32, metadata[i].tamer_string.clone())
             }
+            save_tame_owner(mut save, mut idx, obj_idx, metadata[i])
             if !metadata[i].tribe_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
             }
@@ -1218,10 +1219,13 @@ pub fn hydrate_full_world_from_save(
             wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 0.0f32,
             owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+            order_rank: (ws_read_u64(save, obj, "TribeGroupPetOrderingRank", 0i32) ?? 0u64).to_u8(),
+            ride_rank: (ws_read_u64(save, obj, "TribeGroupPetRidingRank", 0i32) ?? 0u64).to_u8(),
             tamed_points: tamed_pts,
             base_max_status: [0.0f32; 10],
             unique_painting_id: saved_paint_id,
             saved_targeting_team: team,
+            saved_player_id: if is_player_obj { steam_id } else { 0u64 },
         })
 
         if is_player_obj {

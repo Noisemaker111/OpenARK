@@ -1,0 +1,32 @@
+/// A survivor new in the world lies on the ground and gets up, for them and for everyone near.
+namespace blood_ark_server
+
+/// A survivor getting up, until world time `until`. `first`: the first time ever, which takes them longer.
+@derive(Copy)
+pub struct Rising {
+    until: f64
+    first: bool
+}
+
+/// A client that comes to see them later than this finds them standing.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlaySpawnAnim (0x00b0ab90) InitialRate, AShooterCharacter::ClearSpawnAnim (0x00b0adb0)
+const RISING_SECS: f64 = 0.5
+
+/// Nobody gets up in a world that has only just loaded.
+/// @derived ShooterGameServer.pdb AShooterCharacter::BeginPlay (0x00b08090) TimeSeconds - LoadedAtTimeSeconds
+const WORLD_SETTLED_TICKS: u64 = 60u64
+
+/// Survivor `ai` has just been put into the world. One a save brought back, or who wakes where they slept, does not get up.
+/// @derived ShooterGameServer.pdb AShooterCharacter::BeginPlay bLoadedFromSaveGame, AShooterGameMode::IsFirstPlayerSpawn (0x00ce8070), AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) bForceSpawnedNotification
+fn ArkServer.rise(mut srv: ArkServer, ai: u64, first: bool) {
+    let _ = srv.rising.remove(ai)
+    if srv.tick_count <= WORLD_SETTLED_TICKS || srv.rule_value("PreventSpawnAnimations") > 0.0f32 { return }
+    let _ = srv.rising.insert(ai, Rising { until: srv.world_time_secs() + RISING_SECS, first })
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps bPlaySpawnAnim, bPlayFirstSpawnAnim
+fn ArkServer.show_rising(srv: ArkServer, ai: u64, mut vals: Vec<RepPropValue>) {
+    let .Some(r) = srv.rising.lookup(ai) else { return }
+    if srv.world_time_secs() > r.until { return }
+    let _ = srv.layout_char.set_by_name(mut vals, if r.first { "bPlayFirstSpawnAnim" } else { "bPlaySpawnAnim" }, .Bool { v: true })
+}

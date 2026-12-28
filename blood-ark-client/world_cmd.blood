@@ -12,7 +12,8 @@ const WORLD_EYE_UU: f32 = 64.0f32
 const WORLD_WALK_UU_S: f32 = 492.8f32
 /// How often a walking client sends its place.
 const WORLD_MOVE_NS: u64 = 33_000_000u64
-const WORLD_JOIN_NS: u64 = 60_000_000_000u64
+/// A server that reads its map from far away takes minutes the first time. One that stops ends this client with it.
+const WORLD_JOIN_NS: u64 = 270_000_000_000u64
 /// How long the server may take to answer a step before it counts as not having happened.
 const WORLD_ANSWER_NS: u64 = 5_000_000_000u64
 /// How long something the server has just made may take to reach this client.
@@ -234,11 +235,16 @@ priv fn LocalWorld.ask_server(mut w: LocalWorld, mut sess: LiveUdpSession, quest
     said
 }
 
-/// `line` with the ids of the creatures it names in braces.
+/// `line` with the ids of the creatures it names in braces. A brace with a quote after it is a value's own.
 priv fn LocalWorld.with_ids(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
     let out = line.clone()
+    let past = 0u64
     loop () {
-        let from = out.find("{") catch { std.NotFound { .. } => break }
+        let from = out.find_from("{", past) catch { std.NotFound { .. } => break }
+        if out[from..out.len()].starts_with("{\"") {
+            past = from + 1u64
+            continue()
+        }
         let to = out.find_from("}", from) catch { std.NotFound { .. } => break }
         let name = out[(from + 1u64)..to].lower()
         if name.starts_with("at ") {

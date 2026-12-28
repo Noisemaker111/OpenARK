@@ -1,0 +1,117 @@
+/// What inventories take, give and make, by what the classes of the things that carry them say.
+namespace blood_ark_server
+
+/// A structure of a class beside the survivor.
+fn beside(mut srv: ArkServer, class_name: str) -> InventoryRef {
+    let kind: u16 = for k in 1u16..=MAX_STRUCT_KIND { if structure_spec(k).class_name == class_name { break k } } else { STRUCT_NONE }
+    assert kind != STRUCT_NONE
+    let req = PlaceStructureRequest {
+        kind, build_location: Vec3.new(srv.actors.px[0] + 200.0f32, srv.actors.py[0] + 60.0f32, srv.actors.pz[0]), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: srv.metadata[0].steam_id,
+    }
+    if srv.structures.place_structure(req, "Ember", "Ember", srv.collision, mut srv.guid_cache) is .Rejected { reason } { dbg("$class_name: $reason") }
+    let s = srv.structures.structures[srv.structures.structures.len() - 1u64]
+    assert s.kind == kind
+    srv.actors.px[0] = s.x + 100.0f32
+    srv.actors.py[0] = s.y
+    srv.actors.pz[0] = s.z
+    .Structure { i: srv.structures.structures.len() - 1u64 }
+}
+
+priv fn stock_with(mut srv: ArkServer, at: InventoryRef, kind: u16, qty: u32) {
+    let .Structure { i } = at else { return }
+    if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
+        let _ = inv.add_item(kind, qty, -1i32)
+        srv.structures.structures[i].inventory = .Some(move inv)
+    }
+}
+
+@tag("game-files")
+test "an inventory takes only what its class allows, as much as it allows, and only from near by" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Bags")
+        let wood = given(mut srv, ITEM_WOOD, 40u32)
+        let meat = given(mut srv, ITEM_RAW_MEAT, 5u32)
+        let metal = given(mut srv, ITEM_METAL, 20u32)
+        // A box takes anything; a forge what it burns and smelts.
+        let box = beside(mut srv, "StorageBox_Small_C")
+        let forge = beside(mut srv, "Forge_C")
+        for it in [wood, meat, metal] { assert srv.may_put_in(0u64, box, it, it.quantity) == it.quantity }
+        assert srv.may_put_in(0u64, forge, wood, 40u32) == 40u32 && srv.may_put_in(0u64, forge, metal, 7u32) == 7u32
+        assert srv.may_put_in(0u64, forge, meat, 5u32) == 0u32
+        // A crop plot holds one seed at a time.
+        let plot = beside(mut srv, "CropPlotSmall_SM_C")
+        let seed = srv.load_item_class("PrimalItemConsumable_Seed_Amarberry_C")
+        let seeds = given(mut srv, seed, 10u32)
+        assert srv.may_put_in(0u64, plot, seeds, 10u32) == 1u32
+        stock_with(mut srv, plot, seed, 1u32)
+        assert srv.may_put_in(0u64, plot, seeds, 10u32) == 0u32
+        // Full, a box takes only what still goes on a stack.
+        let .Some(room) = srv.stacks_allowed(srv.bag_settings(box), box) else { assert false; return }
+        for _ in 0..room - 1i32 { stock_with(mut srv, box, ITEM_STONE_PICK, 1u32) }
+        stock_with(mut srv, box, ITEM_WOOD, 5u32)
+        assert srv.may_put_in(0u64, box, metal, 20u32) == 0u32 && srv.may_put_in(0u64, box, wood, 40u32) == 40u32
+        // A survivor carries one of each artifact.
+        let artifact = srv.load_item_class("PrimalItemArtifact_01_C")
+        let found = given(mut srv, artifact, 1u32)
+        assert srv.may_take_out(0u64, box, found, 1u32) == 0u32
+        assert srv.may_take_out(0u64, box, wood, 40u32) == 40u32
+        // From across the field nobody reaches in.
+        srv.actors.px[0] += 5000.0f32
+        assert !srv.may_look_into(0u64, box) && srv.may_put_in(0u64, box, wood, 40u32) == 0u32 && srv.may_take_out(0u64, box, wood, 40u32) == 0u32
+    }
+}
+
+@tag("game-files")
+test "a bench makes its own list at its own price, and what needs a bench is not made by hand" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Bench")
+        let mine: InventoryRef = .Actor { i: 0u64 }
+        assert srv.may_make_for(0u64, mine, ITEM_STONE_PICK)
+        let smithy = beside(mut srv, "StorageBox_AnvilBench_C")
+        let metal_pick = item_kind_from_blueprint_name("PrimalItem_WeaponMetalPick_C")
+        assert !srv.may_make_for(0u64, mine, metal_pick)
+        assert srv.may_make_for(0u64, smithy, metal_pick)
+        // A storage box makes nothing at all.
+        let box = beside(mut srv, "StorageBox_Small_C")
+        assert !srv.may_make_for(0u64, box, ITEM_STONE_PICK)
+        // The chemistry bench asks four times as much and gives six times as many.
+        let bench = beside(mut srv, "StorageBox_ChemBench_C")
+        let .Structure { i } = bench else { return }
+        srv.structures.structures[i].processor.active = true
+        assert srv.may_make_for(0u64, bench, ITEM_SPARKPOWDER)
+        let terms = BenchTerms.of(srv.bag_settings(bench))
+        assert terms.cost == 4.0f32 && terms.count == 6u32
+        let .Some(ri) = srv.recipes.index_of(ITEM_SPARKPOWDER) else { assert false; return }
+        let recipe = srv.recipes.recipes[ri]
+        let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        inv.bench = .Some(terms)
+        let _ = inv.unlock_engram(ITEM_SPARKPOWDER)
+        for k in 0..recipe.ingredients.len() { let _ = inv.add_item(recipe.ingredients[k].kind, recipe.ingredients[k].qty * 4u32 - 1u32, -1i32) }
+        assert inv.queue_craft(srv.recipes, ITEM_SPARKPOWDER, 1u64) is .Err(_)
+        for k in 0..recipe.ingredients.len() { let _ = inv.add_item(recipe.ingredients[k].kind, 1u32, -1i32) }
+        assert inv.queue_craft(srv.recipes, ITEM_SPARKPOWDER, 1u64) is .Ok(_)
+        let _ = inv.step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, 1000.0)
+        assert inv.count_kind(ITEM_SPARKPOWDER) == recipe.output_qty * 6u32
+        for k in 0..recipe.ingredients.len() { assert inv.count_kind(recipe.ingredients[k].kind) == 0u32 }
+    }
+}
+
+@tag("game-files")
+test "a mod's own bench opens, takes, makes and gives by what its class says" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mod bench")
+        srv.load_structure_class("BP_SPlusCraftingStation_C")
+        let kind = srv.structures.loaded_kind("BP_SPlusCraftingStation_C")
+        assert kind != STRUCT_NONE
+        let bench = beside(mut srv, "StorageBox_Small_C")
+        let .Structure { i } = bench else { assert false; return }
+        srv.structures.structures[i].kind = kind
+        assert srv.bag_carrier(bench).contains("SPlusCraftingStation")
+        let wood = given(mut srv, ITEM_WOOD, 40u32)
+        assert srv.may_look_into(0u64, bench)
+        assert srv.may_put_in(0u64, bench, wood, 40u32) == 40u32 && srv.may_take_out(0u64, bench, wood, 40u32) == 40u32
+        let door = srv.load_item_class("PrimalItemStructure_Door_Thatch_C")
+        assert door != ITEM_NONE && srv.may_make_for(0u64, bench, door)
+    }
+}

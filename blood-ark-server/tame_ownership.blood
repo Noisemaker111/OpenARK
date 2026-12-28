@@ -1,0 +1,154 @@
+/// Whose a tame is: the names on it, the player who owns it, the ranks it asks for, and telling every client that sees it.
+namespace blood_ark_server
+
+/// `UseIndex` of the ranks a member needs to ride a tame, and to order it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) 0x15b4e..0x15b58 riding, 0x15b76..0x15b80 ordering
+priv const RIDE_RANK_FIRST: i32 = 0x15b4ei32
+const ORDER_RANK_FIRST: i32 = 0x15b76i32
+priv const RANK_PICKS: i32 = 11i32
+
+/// Where `ArkTribe.government` keeps who owns what a member tames.
+/// @derived ShooterGameServer.pdb FTribeGovernment::TribeGovern_DinoTaming
+priv const GOVERN_DINO_TAMING: u64 = 3u64
+
+/// The player a new tame of survivor `pi` belongs to: nobody where their tribe owns what its members tame.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::SetTribeTamingDinoSettings (0x00f0c3b0) IsInTribe, TribeGovern_DinoTaming
+priv fn ArkServer.new_tame_owner(srv: ArkServer, pi: u64) -> (str, i32) {
+    if srv.my_tribe(pi) is .Some((_, ti)) && srv.tribes.tribes[ti].ark_tribe.government()[GOVERN_DINO_TAMING] != 1i32 { return ("", 0i32) }
+    (srv.peers[pi].handshake.player_name.clone(), srv.player_id(pi).to_i32())
+}
+
+/// Makes creature `di` survivor `pi`'s, or their tribe's.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) SetTribeTamingDinoSettings, OwningPlayerName or GetPlayerOrTribeName, NetUpdateDinoNameStrings
+fn ArkServer.give_tame_to(mut srv: ArkServer, di: u64, pi: u64) {
+    let (owner, id) = srv.new_tame_owner(pi)
+    let tribe = if srv.my_tribe(pi) is .Some((_, ti)) { srv.tribes.tribes[ti].tribe_name.clone() } else { "" }
+    srv.metadata[di].tamer_string = if !owner.is_empty() { owner.clone() } else { tribe }
+    srv.set_tame_owner(di, owner, id)
+    srv.tell_tame_names(di)
+}
+
+/// Writes on `di` whoever tames it, as far as they are here.
+fn ArkServer.write_tamer_of(mut srv: ArkServer, di: u64) {
+    let owner = srv.gameplay.owner_actor_idx[di]
+    if owner < 0i32 || owner.to_u64() >= srv.metadata.len() { return }
+    // A tame that knocked it out did so for whoever rides it.
+    let by = if srv.actors.kind[owner.to_u64()] != KIND_PLAYER && srv.gameplay.rider_actor_idx[owner.to_u64()] >= 0i32 { srv.gameplay.rider_actor_idx[owner.to_u64()].to_u64() } else { owner.to_u64() }
+    if srv.peer_playing(by) is .Some(pi) { srv.give_tame_to(di, pi) }
+    else if by < srv.metadata.len() { srv.metadata[di].tamer_string = srv.metadata[by].player_name.clone() }
+}
+
+/// Everyone who sees a creature reads on it who is taming it from the moment it falls asleep; one that wakes wild is nobody's again.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterSleeped (0x0063d980), SetCharacterStatusTameable (0x00663170) NetUpdateDinoNameStrings, NetUpdateDinoOwnerData
+fn ArkServer.step_tamers(mut srv: ArkServer) {
+    for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) {
+        if srv.gameplay.unconscious[i] == 0u8 || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.taming_team_id[i] < TEAM_KEPT_IN_LOGS { continue }
+        if srv.being_tamed.contains(i) { continue }
+        srv.being_tamed.push(i)
+        srv.write_tamer_of(i)
+    }
+    if srv.being_tamed.is_empty() { return }
+    let kept = Vec.new<u64>()
+    for k in 0..srv.being_tamed.len() {
+        let i = srv.being_tamed[k]
+        if i >= srv.gameplay.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if srv.gameplay.unconscious[i] != 0u8 { kept.push(i); continue }
+        srv.metadata[i].tamer_string = ""
+        srv.set_tame_owner(i, "", 0i32)
+        srv.tell_tame_names(i)
+    }
+    srv.being_tamed = move kept
+}
+
+/// Calls `name` on creature `di` for everyone who sees it.
+priv fn ArkServer.say_of_tame(mut srv: ArkServer, di: u64, name: str, args: Vec<RepPropValue>) {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].blood_compat { continue }
+        let _ = srv.send_dino_rpc(q, di, name, args.clone())
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NetUpdateDinoNameStrings
+fn ArkServer.tell_tame_names(mut srv: ArkServer, di: u64) {
+    srv.say_of_tame(di, "NetUpdateDinoNameStrings", [RepPropValue.Str { v: srv.metadata[di].tamer_string.clone() }, .Str { v: srv.metadata[di].tamed_name.clone() }].to_vec())
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::NetUpdateDinoOwnerData
+fn ArkServer.set_tame_owner(mut srv: ArkServer, di: u64, name: str, id: i32) {
+    srv.metadata[di].owning_player_name = name.clone()
+    srv.metadata[di].owning_player_id = id
+    srv.say_of_tame(di, "NetUpdateDinoOwnerData", [RepPropValue.Str { v: name.clone() }, .Int32 { v: id }].to_vec())
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateTribeGroupRanks
+fn ArkServer.set_tame_ranks(mut srv: ArkServer, di: u64, order: u8, ride: u8) {
+    srv.metadata[di].order_rank = order
+    srv.metadata[di].ride_rank = ride
+    srv.say_of_tame(di, "UpdateTribeGroupRanks", [RepPropValue.Byte { v: order }, .Byte { v: ride }].to_vec())
+}
+
+/// Takes a pick of the rank a tame asks for. A rider whose own is too low gets off. False when the pick is none of these.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) UpdateTribeGroupRanks, AllowTribeGroupPermission PET_RIDE, ClearRider
+fn ArkServer.pick_tame_rank(mut srv: ArkServer, pi: u64, di: u64, pick: i32) -> bool {
+    let riding = pick >= RIDE_RANK_FIRST && pick < RIDE_RANK_FIRST + RANK_PICKS
+    let ordering = pick >= ORDER_RANK_FIRST && pick < ORDER_RANK_FIRST + RANK_PICKS
+    if !riding && !ordering { return false }
+    if di >= srv.metadata.len() || !srv.may_set_ranks(pi) { return true }
+    if ordering {
+        srv.set_tame_ranks(di, (pick - ORDER_RANK_FIRST).to_u8(), srv.metadata[di].ride_rank)
+        return true
+    }
+    srv.set_tame_ranks(di, srv.metadata[di].order_rank, (pick - RIDE_RANK_FIRST).to_u8())
+    let rider = srv.gameplay.rider_actor_idx[di]
+    if rider >= 0i32 && srv.peer_playing(rider.to_u64()) is .Some(q) && !srv.rank_allows_tame(q, di, true) {
+        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, rider.to_u64(), 1i32)
+    }
+    true
+}
+
+/// Whether a tribe member's rank lets them order a tame, or ride it.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::AllowTribeGroupPermission (0x00f10d80) PET_ORDER, PET_RIDE; APrimalDinoCharacter::CanOrder (0x0062ea70)
+fn ArkServer.rank_allows_tame(srv: ArkServer, pi: u64, di: u64, riding: bool) -> bool {
+    if di >= srv.metadata.len() { return true }
+    let asked = if riding { srv.metadata[di].ride_rank } else { srv.metadata[di].order_rank }
+    if asked == 0u8 { return true }
+    let .Some(g) = srv.limiting_rank(pi) else { return true }
+    asked <= g.values[if riding { RANK_PET_RIDE } else { RANK_PET_ORDER }]
+}
+
+/// Answers a whistle on the body it was given from: the survivor's own, or the mount's.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallMoveTo_Implementation (0x00b90e60), ServerCallAttackTarget_Implementation (0x00b907d0), APrimalDinoCharacter::ServerCallMoveTo_Implementation
+fn ArkServer.answer_whistle(mut srv: ArkServer, pi: u64, me: u64, name: str, args: Vec<RepPropValue>) {
+    if srv.peers[pi].blood_compat { return }
+    let mount = srv.gameplay.mounted_dino_idx[me]
+    let _ = if mount >= 0i32 { srv.send_dino_rpc(pi, mount.to_u64(), name, args) } else { srv.send_char_rpc(pi, name, args) }
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::TickActor TimeSince(LastRPCStayAliveTime) > 20.0
+priv const STAY_ALIVE_MS: u64 = 20000u64
+
+/// What a player's connection hears while nothing happens: whether they are still there, and how many tames their side has
+/// where the server limits that.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::TickActor RPCStayAlive, MaxPersonalTamedDinos, ClientSetPersonalDinoTameCount
+fn ArkServer.keep_in_touch(mut srv: ArkServer, pi: u64) {
+    if srv.peers[pi].blood_compat { return }
+    if srv.peers[pi].view.stay_alive_ms == 0u64 { srv.peers[pi].view.stay_alive_ms = srv.last_now_ms }
+    if srv.last_now_ms > srv.peers[pi].view.stay_alive_ms + STAY_ALIVE_MS {
+        srv.peers[pi].view.stay_alive_ms = srv.last_now_ms
+        let _ = srv.send_pc_rpc(pi, "RPCStayAlive", Vec.new<RepPropValue>())
+    }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || !(srv.rule_value("MaxPersonalTamedDinos") > 0.0f32) { return }
+    let tames = srv.tames_of_team(srv.gameplay.targeting_team[ai])
+    if tames == srv.peers[pi].view.tames_told { return }
+    srv.peers[pi].view.tames_told = tames
+    let _ = srv.send_pc_rpc(pi, "ClientSetPersonalDinoTameCount", [RepPropValue.Int32 { v: tames }].to_vec())
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter OwningPlayerID, OwningPlayerName, TribeGroupPetOrderingRank, TribeGroupPetRidingRank SaveGame
+fn save_tame_owner(mut save: ArkSave, mut idx: SavePatchIndex, obj: u64, m: ActorMetadata) {
+    if m.owning_player_id != 0i32 || ws_find_prop(save, save.objects[obj], "OwningPlayerID", 0i32).is_some() { ws_set_i32(mut save, mut idx, obj, "OwningPlayerID", 0i32, m.owning_player_id) }
+    if !m.owning_player_name.is_empty() || ws_find_prop(save, save.objects[obj], "OwningPlayerName", 0i32).is_some() { ws_set_str(mut save, mut idx, obj, "OwningPlayerName", 0i32, m.owning_player_name.clone()) }
+    if m.order_rank != 0u8 || ws_find_prop(save, save.objects[obj], "TribeGroupPetOrderingRank", 0i32).is_some() { ws_set_u8_at(mut save, mut idx, obj, "TribeGroupPetOrderingRank", 0i32, m.order_rank) }
+    if m.ride_rank != 0u8 || ws_find_prop(save, save.objects[obj], "TribeGroupPetRidingRank", 0i32).is_some() { ws_set_u8_at(mut save, mut idx, obj, "TribeGroupPetRidingRank", 0i32, m.ride_rank) }
+}

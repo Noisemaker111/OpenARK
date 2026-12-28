@@ -40,7 +40,7 @@ fn setting_key(name: str, index: i32) -> str { if index == 0i32 { name.clone() }
 // ---- what the constructors set ----
 
 /// Reads one value of the constructor table from `at` on.
-priv fn native_value(text: str, mut at: u64) -> Setting {
+fn native_value(text: str, mut at: u64) -> Setting {
     if at >= text.len() { return .Text { v: "" } }
     let c = text.byte(at)
     if c == '{' {
@@ -223,6 +223,77 @@ fn ClassBook.find(mut b: ClassBook, roots: ArkMapRoots, package: str) -> u64 nee
     i
 }
 
+/// Reads the inventory a class carries: its component's own class first, then what each Blueprint of
+/// the owner, from the oldest on, changes on that component. Nothing when it carries none. One marked
+/// as a second inventory is not the one the owner answers with.
+/// @derived UE4.5 UBlueprintGeneratedClass component templates; ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UPrimalInventoryComponent::OnRegister bIsSecondaryInventory
+fn read_bag_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> needs { std.sys.Fs } {
+    let links = blueprint_line(roots, owner)
+    let parts = Vec.new<(str, ClassSettings)>()
+    for k in 0..links.len() {
+        let from = links[links.len() - 1u64 - k]
+        let .Some((raw, pkg)) = open_cooked_package(roots, from) else { continue }
+        for i in 0..pkg.exports.len() {
+            let ci = pkg.exports[i].class_index
+            if ci >= 0i32 || pkg.exports[i].outer <= 0i32 { continue }
+            let path = import_package_path(pkg, ci)
+            let native = path == "/Script/ShooterGame" && is_native_inventory(import_object_name(pkg, ci))
+            if !native && !is_cooked_inventory_class(roots, path) { continue }
+            let name = pkg.name(pkg.exports[i].object_name)
+            let at: u64 = for n in 0..parts.len() { if parts[n].0 == name { break n } } else { parts.len() }
+            if at == parts.len() {
+                let own = if native { ClassSettings { package: "", native: import_object_name(pkg, ci), line: Vec.new<str>(), values: Map.new() } } else { read_class_settings(roots, path) }
+                if native { own.add_native(own.native.clone()) }
+                parts.push((name, move own))
+            }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for n in 0..props.props.len() {
+                let p = props.props[n]
+                parts[at].1.write(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+            }
+        }
+    }
+    for n in 0..parts.len() { if !parts[n].1.on("bIsSecondaryInventory") { return .Some(parts[n].1.clone()) } }
+    .None
+}
+
+/// What each Blueprint of the class in `package`, from the oldest on, sets on its part called `part`.
+/// @derived UE4.5 UBlueprintGeneratedClass default subobjects
+fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSettings needs { std.sys.Fs } {
+    let s = ClassSettings { package: package.clone(), native: "", line: Vec.new<str>(), values: Map.new() }
+    let links = blueprint_line(roots, package)
+    for k in 0..links.len() {
+        let from = links[links.len() - 1u64 - k]
+        let .Some(raw) = read_cooked_package(roots, from) else { continue }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+        for i in 0..pkg.exports.len() {
+            if !pkg.name_is(pkg.exports[i].object_name, part) { continue }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            for n in 0..props.props.len() {
+                let p = props.props[n]
+                s.write(setting_key(pkg.name(p.name), p.array_index), cooked_setting(pkg, from, p.tag, p.value))
+            }
+        }
+    }
+    s
+}
+
+/// The place in the book of the inventory that things of the class in `owner` carry.
+/// @derived ShooterGameServer.pdb AActor::MyInventoryComponent
+fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 needs { std.sys.Fs } {
+    let key = "${ascii_lower_str(owner)}#inventory"
+    if b.by_package.lookup(key) is .Some(i) { return i }
+    let i = b.classes.len()
+    let own: Option<ClassSettings> = read_bag_settings(roots, owner)
+    if own is .Some(s) { b.classes.push(s.clone()) } else {
+        let plain = ClassSettings { package: "", native: "PrimalInventoryComponent", line: Vec.new<str>(), values: Map.new() }
+        plain.add_native(plain.native.clone())
+        b.classes.push(move plain)
+    }
+    b.by_package.insert(key, i)
+    i
+}
+
 // ---- asking ----
 
 /// What the class has of a setting; nothing is what the game's cleared memory holds: off, zero or empty.
@@ -231,6 +302,8 @@ fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> { s.
 
 fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { false } }
 fn ClassSettings.number(s: ClassSettings, name: str) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { 0.0f32 } }
+fn ClassSettings.number_or(s: ClassSettings, name: str, native: f32) -> f32 { if s.values.get_view(name) is .Some(v) { v.as_number() } else { native } }
+fn ClassSettings.flag_or(s: ClassSettings, name: str, native: bool) -> bool { if s.values.get_view(name) is .Some(v) { v.as_flag() } else { native } }
 fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.values.get_view(name) is .Some(v) { v.as_whole() } else { 0i32 } }
 fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
 fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values.get_view(name) is .Some(v) { v.as_list() } else { Vec.new<Setting>() } }
@@ -239,6 +312,13 @@ fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values
 /// @derived UE4.5 UStruct::IsChildOf
 fn ClassSettings.is_a(s: ClassSettings, reference: str) -> bool {
     !reference.is_empty() && s.line.contains(ascii_lower_str(package_of_class_path(reference)))
+}
+
+/// Whether the class is one a list names, or descends from one.
+/// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA against each class of a TArray
+fn ClassSettings.is_listed(s: ClassSettings, classes: Vec<Setting>) -> bool {
+    for i in 0..classes.len() { if s.is_a(classes[i].as_text()) { return true } }
+    false
 }
 
 fn Setting.as_flag(v: Setting) -> bool { if v is .Flag { v: on } { on } else { false } }

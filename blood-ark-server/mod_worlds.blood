@@ -40,8 +40,7 @@ fn ArkServer.item_swaps(srv: ArkServer, roots: ArkMapRoots) -> ItemSwaps needs {
         for i in 0..items.len() {
             let cur = items[i].1.clone()
             while !cur.is_empty() && !out.parents.contains(class_name_of(cur)) {
-                let .Some(raw) = read_cooked_package(roots, cur) else { break }
-                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
                 let parent = parent_blueprint_package(pkg)
                 out.parents.insert(class_name_of(cur), if parent.is_empty() { native_class_of(roots, cur) } else { class_name_of(parent) })
                 cur = parent
@@ -77,8 +76,7 @@ fn ServerBpRuntime.take_item_swaps(mut rt: ServerBpRuntime, swaps: ItemSwaps, mu
 /// Loads every class a buff's script names, and what the function libraries among them name in turn.
 /// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
 fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {
-    let .Some(raw) = read_cooked_package(roots, package) else { return }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return }
     let named = named_classes(raw, pkg)
     for i in 0..named.len() {
         note_class_package(mut packages, named[i])

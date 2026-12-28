@@ -37,6 +37,7 @@ def reader():
     if not at.exists():
         KEEP.mkdir(parents=True, exist_ok=True)
         part = at.with_suffix(f".{os.getpid()}")
+        subprocess.run(["blood", "pkg", "fetch"], cwd=BPVM, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, check=True, stdout=subprocess.DEVNULL)
         part.replace(at)
     return at
@@ -55,7 +56,7 @@ class Package:
         for line in lines:
             what, *f = line.split("\t")
             if what == "class":
-                self.classes[full(f[0])] = full(f[1]), int(f[2])
+                self.classes[full(f[0])] = full(f[1]), int(f[2]), [full(i) for i in f[3].split("|") if i]
             elif what == "function":
                 places = [p.split(" ", 2) for p in f[5].split("|")] if f[5] else []
                 places = [(int(at), full(rest[0] if len(rest) == 1 else " ".join(rest))) if of == "object" else (int(at), (int(rest[0]), " ".join(rest[1:]))) for at, of, *rest in
@@ -112,6 +113,10 @@ class Blueprints:
     def class_flags(self, package):
         return self.of(package).classes[self.class_path(package)][1]
 
+    def interfaces(self, package):
+        """The interface classes its Blueprint says it has."""
+        return [self.named(i) for i in self.of(package).classes[self.class_path(package)][2]]
+
     # ---- what a script names -----------------------------------------------------------------------------------------
 
     def named(self, path):
@@ -138,6 +143,8 @@ class Blueprints:
                 a.set(at, "UObject", "ObjectFlags", 0)
                 a.set(at, "UObject", "Class", class_of(a, kind))
                 return at
+            if len(inside) == 1 and not self.is_class(inside[0]) and a.layouts.known("F" + inside[0]):
+                return self.named(f"/Script/CoreUObject.Object.{inside[0]}")
             if len(inside) == 1:
                 return class_of(a, self.native_class(inside[0]))
             *owner, name = inside
@@ -145,7 +152,7 @@ class Blueprints:
                 # A struct is one, whichever class's header it stands in.
                 return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
-            return self.native_function(kind, name) or self.member(kind, name)
+            return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
         cooked = self.of(package)
         if path in cooked.classes:
             return self.w.blueprint_class(package)
@@ -203,6 +210,21 @@ class Blueprints:
             at = self.things[key] = self._function(name, class_of(a, kind), f"function {kind}::{name}")
             a.set(at, "UFunction", "FunctionFlags", NATIVE)
             a.set(at, "UFunction", "Func", BASE + self.native[kind, name.lower()])
+            self._native_parameters(at, kind, name)
+        return self.things[key]
+
+    def event_without_body(self, kind, name):
+        """An event of a C++ class that only Blueprints give a body. A script may call its parent's: it has no script, so
+        `CallFunction` reads the arguments and runs nothing."""
+        kind = next((k for k in self.native_chain(kind) if self.a.layouts.known(f"{k[1:]}_event{name}_Parms")), None)
+        if not kind:
+            return 0
+        key = f"{kind}::event{name.lower()}"
+        if key not in self.things:
+            at = self.things[key] = self._function(name, class_of(self.a, kind), f"event {kind}::{name}")
+            for field in ("FunctionFlags", "FirstPropertyToInit"):
+                self.a.set(at, "UFunction", field, 0)
+            self.a.set(at, "UFunction", "Script", bytes(16))
             self._native_parameters(at, kind, name)
         return self.things[key]
 

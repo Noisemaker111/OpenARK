@@ -30,6 +30,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
         let _ = srv.layout_char.set_by_name(mut vals, "bIsDead", .Bool { v: srv.gameplay.is_dead[actor_idx] != 0u8 })
         let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedWeight", .Float { v: srv.gameplay.weight[actor_idx] })
     }
+    srv.show_rising(actor_idx, mut vals)
     if actor_idx < srv.inventories.len() && !srv.inventories[actor_idx].craft_queue.is_empty() {
         let _ = srv.layout_char.set_by_name(mut vals, "bIsCrafting", .Bool { v: true })
     }
@@ -214,6 +215,12 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         }
         if srv.metadata[actor_idx].owning_player_id != 0i32 {
             let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: srv.metadata[actor_idx].owning_player_id })
+        }
+        if srv.metadata[actor_idx].order_rank != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TribeGroupPetOrderingRank", .Byte { v: srv.metadata[actor_idx].order_rank })
+        }
+        if srv.metadata[actor_idx].ride_rank != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TribeGroupPetRidingRank", .Byte { v: srv.metadata[actor_idx].ride_rank })
         }
         if !srv.metadata[actor_idx].owning_player_name.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerName", .Str { v: srv.metadata[actor_idx].owning_player_name.clone() })
