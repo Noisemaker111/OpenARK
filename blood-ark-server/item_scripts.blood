@@ -27,7 +27,7 @@ priv fn ArkServer.item_mind(mut srv: ArkServer, kind: u16) -> Option<(str, bool)
     if srv.item_scripts.known.lookup(package) is .Some(runs) { return .Some((package, runs)) }
     let class = class_name_of(package)
     let roots = srv.dino_registry.roots.clone()
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }

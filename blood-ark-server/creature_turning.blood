@@ -20,11 +20,14 @@ pub struct TurnRules {
     pub pushes_ahead: bool
     pub unscaled: bool
     pub scale: f32
-    /// Its pace to this power is part of how fast it turns.
+    pub scale_ridden: f32
+    /// Its pace to this power is part of how fast it turns, times the last with somebody on it.
     pub pace_power: f32
+    pub pace_power_ridden: f32
     /// 0 for one without: its own whole scale in the air.
     pub air_only: f32
     pub air: f32
+    pub air_ridden: f32
     pub water: f32
     pub water_wild: f32
     pub water_tamed: f32
@@ -32,17 +35,17 @@ pub struct TurnRules {
     pub running_wild: f32
     pub running_tamed: f32
     pub fighting: f32
+    /// `ExtraRotationRateModifier`, on all but a charge and its own scale in the air.
+    pub extra: f32
+    /// Its whole scale in a charge.
+    pub charging: f32
+    /// While an attack keeps it from running.
+    pub held: f32
 }
 
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent RotationRate 360, RotationAcceleration 1000, RotationBraking 2000, AngleToStartRotationBraking 30; APrimalDinoCharacter::APrimalDinoCharacter MovementSpeedScalingRotationRatePower 0.6
+/// One whose class was not read.
 pub fn TurnRules.native() -> TurnRules {
-    TurnRules { fixed: false, rate: 360.0f32, builds_up: false, gain: 1000.0f32, braking: 2000.0f32, brakes_within: 30.0f32, at_once_in_water: false, pushes_ahead: false, unscaled: false, scale: 1.0f32, pace_power: 0.6f32, air_only: 0.0f32, air: 1.0f32, water: 0.0f32, water_wild: 1.0f32, water_tamed: 1.0f32, walking: 0.0f32, running_wild: 1.0f32, running_tamed: 1.0f32, fighting: 1.0f32 }
-}
-
-/// A yes or no of a creature's movement component.
-priv fn move_mark(roots: ArkMapRoots, dino: str, prop: str, native: bool) -> bool needs { std.sys.Fs } {
-    let .Some(p) = read_cooked_subobject_property(roots, dino, "CharMoveComp", prop) else { return native }
-    if p.tag is .Bool { value } { value != 0u8 } else { native }
+    TurnRules { fixed: false, rate: 360.0f32, builds_up: false, gain: 1000.0f32, braking: 2000.0f32, brakes_within: 30.0f32, at_once_in_water: false, pushes_ahead: false, unscaled: false, scale: 1.0f32, scale_ridden: 1.0f32, pace_power: 0.6f32, pace_power_ridden: 1.0f32, air_only: 0.0f32, air: 1.0f32, air_ridden: 1.0f32, water: 0.0f32, water_wild: 1.0f32, water_tamed: 1.0f32, walking: 0.0f32, running_wild: 1.0f32, running_tamed: 1.0f32, fighting: 1.0f32, charging: 1.0f32, extra: 1.0f32, held: 1.0f32 }
 }
 
 /// The yaw of a cooked rotator.
@@ -52,31 +55,35 @@ fn cooked_yaw(v: blood_ark_core.PropertyValue) -> Option<f32> {
     .Some(r.y)
 }
 
-fn read_turning(roots: ArkMapRoots, dino: str, body: Vec<ChainLink>) -> TurnRules needs { std.sys.Fs } {
-    let native = TurnRules.native()
-    let rate = native.rate
-    if read_cooked_subobject_property(roots, dino, "CharMoveComp", "RotationRate") is .Some(p) { rate = cooked_yaw(p.value) ?? native.rate }
+/// @derived ShooterGameServer.pdb UShooterCharacterMovement::UShooterCharacterMovement, APrimalDinoCharacter::APrimalDinoCharacter and each Blueprint over them
+fn TurnRules.of(body: ClassSettings, movement: ClassSettings) -> TurnRules {
     TurnRules {
-        fixed: !move_mark(roots, dino, "bUseControllerDesiredRotation", false) && !move_mark(roots, dino, "bOrientRotationToMovement", false),
-        rate,
-        builds_up: move_mark(roots, dino, "bUseRotationAcceleration", false),
-        gain: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "RotationAcceleration") ?? native.gain,
-        braking: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "RotationBraking") ?? native.braking,
-        brakes_within: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "AngleToStartRotationBraking") ?? native.brakes_within,
-        at_once_in_water: move_mark(roots, dino, "bIgnoreRotationAccelerationWhenSwimming", false),
-        pushes_ahead: move_mark(roots, dino, "bAccelerationFollowsRotation", false),
-        unscaled: chain_mark(body, "bPreventRotationRateModifier", false),
-        scale: chain_f32(body, "NoRiderRotationModifier", 0i32, native.scale),
-        pace_power: chain_f32(body, "MovementSpeedScalingRotationRatePower", 0i32, native.pace_power),
-        air_only: chain_f32(body, "FlyingForceRotationRateModifier", 0i32, native.air_only),
-        air: chain_f32(body, "NoRiderFlyingRotationRateModifier", 0i32, native.air),
-        water: chain_f32(body, "SwimmingRotationRateModifier", 0i32, native.water),
-        water_wild: chain_f32(body, "WildSwimmingRotationRateModifier", 0i32, native.water_wild),
-        water_tamed: chain_f32(body, "TamedSwimmingRotationRateModifier", 0i32, native.water_tamed),
-        walking: chain_f32(body, "WalkingRotationRateModifier", 0i32, native.walking),
-        running_wild: chain_f32(body, "WildRunningRotationRateModifier", 0i32, native.running_wild),
-        running_tamed: chain_f32(body, "TamedRunningRotationRateModifier", 0i32, native.running_tamed),
-        fighting: chain_f32(body, "AICombatRotationRateModifier", 0i32, native.fighting),
+        fixed: !movement.on("bUseControllerDesiredRotation") && !movement.on("bOrientRotationToMovement"),
+        rate: movement.vector("RotationRate").y,
+        builds_up: movement.on("bUseRotationAcceleration"),
+        gain: movement.number("RotationAcceleration"),
+        braking: movement.number("RotationBraking"),
+        brakes_within: movement.number("AngleToStartRotationBraking"),
+        at_once_in_water: movement.on("bIgnoreRotationAccelerationWhenSwimming"),
+        pushes_ahead: movement.on("bAccelerationFollowsRotation"),
+        unscaled: body.on("bPreventRotationRateModifier"),
+        scale: body.number("NoRiderRotationModifier"),
+        scale_ridden: body.number("RiderRotationRateModifier"),
+        pace_power: body.number("MovementSpeedScalingRotationRatePower"),
+        pace_power_ridden: body.number("RiderMovementSpeedScalingRotationRatePowerMultiplier"),
+        air_only: body.number("FlyingForceRotationRateModifier"),
+        air: body.number("NoRiderFlyingRotationRateModifier"),
+        air_ridden: body.number("RiderFlyingRotationRateModifier"),
+        water: body.number("SwimmingRotationRateModifier"),
+        water_wild: body.number("WildSwimmingRotationRateModifier"),
+        water_tamed: body.number("TamedSwimmingRotationRateModifier"),
+        walking: body.number("WalkingRotationRateModifier"),
+        running_wild: body.number("WildRunningRotationRateModifier"),
+        running_tamed: body.number("TamedRunningRotationRateModifier"),
+        fighting: body.number("AICombatRotationRateModifier"),
+        charging: body.number("chargingRotationRateModifier"),
+        extra: body.number("ExtraRotationRateModifier"),
+        held: body.number("AttackForceWalkRotationRateMultiplier"),
     }
 }
 
@@ -87,23 +94,30 @@ pub struct TurnScene {
     pub tamed: bool
     pub runs: bool
     pub fights: bool
+    pub ridden: bool
+    pub charges: bool
+    /// Its attack keeps it from running.
+    pub held: bool
     /// The most it can go now over its class's own speed.
     pub pace: f32
 }
 
-/// What a creature without a rider makes of its turning rate.
+/// What a creature makes of its turning rate.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00)
 @budget(max_heap_allocs: 0)
 pub fn TurnRules.modifier(r: TurnRules, s: TurnScene) -> f32 {
     if r.unscaled { return 1.0f32 }
+    if s.charges { return r.charging }
     let fighting = if s.fights { r.fighting } else { 1.0f32 }
-    if r.air_only > 0.0f32 && s.mode == MODE_FLYING { return r.air_only * r.air * fighting }
-    let m = r.scale * std.f32.pow(std.f32.max(s.pace, 0.0f32), r.pace_power)
-    if r.water > 0.0f32 && s.mode == MODE_SWIMMING { m = m * r.water * (if s.tamed { r.water_tamed } else { r.water_wild }) }
+    let air = if s.ridden { r.air_ridden } else { r.air }
+    if r.air_only > 0.0f32 && s.mode == MODE_FLYING { return r.air_only * air * fighting }
+    let m = (if s.ridden { r.scale_ridden } else { r.scale }) * std.f32.pow(s.pace, r.pace_power * (if s.ridden { r.pace_power_ridden } else { 1.0f32 }))
+    if r.water > 0.0f32 && s.mode == MODE_SWIMMING { m = m * (r.water / (if s.ridden { r.scale_ridden } else { 1.0f32 })) * (if s.tamed { r.water_tamed } else { r.water_wild }) }
     if r.walking > 0.0f32 && s.mode == MODE_WALKING { m = m * r.walking }
-    if s.mode == MODE_FLYING { m = m * r.air }
+    if s.mode == MODE_FLYING { m = m * air }
     if s.runs { m = m * (if s.tamed { r.running_tamed } else { r.running_wild }) }
-    m * fighting
+    m = m * fighting * r.extra
+    if s.held { m * r.held } else { m }
 }
 
 /// Degrees off at which a turn is finished.
@@ -137,8 +151,9 @@ pub fn TurnRules.turned(r: TurnRules, rate: f32, builds_up: bool, modifier: f32,
             now = side * clamp_f32(left, top * 0.25f32, top)
         }
     }
-    let step = std.f32.min(std.f32.abs(now) * dt, std.f32.abs(off))
-    let kept = if builds_up { now } else { 0.0f32 }
+    // A creature whose own speed is 0 has no pace to speak of (0/0): it comes round at once.
+    let step = if std.f32.abs(now) * dt < std.f32.abs(off) { std.f32.abs(now) * dt } else { std.f32.abs(off) }
+    let kept = if builds_up && std.f32.is_finite(now) { now } else { 0.0f32 }
     (std.f32.rem_euclid(heading + (if off > 0.0f32 { step } else { 0.0f32 - step }), 360.0f32), kept)
 }
 
@@ -146,8 +161,9 @@ pub fn TurnRules.turned(r: TurnRules, rate: f32, builds_up: bool, modifier: f32,
 /// @derived cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset BTComposite_Sequence_174 (RotateToTarget_SRV over Rotate To Target)
 @budget(max_heap_allocs: 0)
 fn takes_aim(gp: ActorGameplay.SoA, i: u64) -> Option<AttackSpec> {
-    if gp.ai_state[i] != AI_STATE_MELEE_ATTACK || gp.picked[i] == 0u8 { return .None }
-    .Some(gp.ai[i].attacks[gp.picked[i].to_u64() - 1u64])
+    if gp.picked[i] == 0u8 { return .None }
+    let a = gp.ai[i].attacks[gp.picked[i].to_u64() - 1u64]
+    if gp.ai_state[i] == AI_STATE_MELEE_ATTACK || (gp.ai_state[i] == AI_STATE_AGGRO_CHASE && a.special != SPECIAL_NONE) { .Some(a) } else { .None }
 }
 
 /// Turns creature `i` towards `(dir_x, dir_y)` for one tick.
@@ -155,24 +171,25 @@ fn takes_aim(gp: ActorGameplay.SoA, i: u64) -> Option<AttackSpec> {
 @budget(max_heap_allocs: 0)
 fn turn_toward(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dir_x: f32, dir_y: f32, dt: f32) {
     let r = gp.ai[i].turning
+    let goal = if dir_x == 0.0f32 && dir_y == 0.0f32 { actors.yaw[i] } else { std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI) }
+    gp.to_turn[i] = way_round(actors.yaw[i], goal)
     if r.fixed || (dir_x == 0.0f32 && dir_y == 0.0f32) { return }
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ShouldDisableControllerDesiredRotation (0x006d1710)
     if gp.attack_cooldown[i] > 0.0f32 && gp.faces_held[i] != 0u8 { return }
-    let runs = (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
-    let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
-    let tamed = gp.is_tamed[i] != 0u8
-    let (walk, run) = gp.ai[i].speeds.walk_and_run(running, tamed, gp.is_female[i] != 0u8, actors.mode[i] == MODE_SWIMMING)
-    let pace = gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i] * (if runs { run } else { walk })
+    let p = gp.ai[i].speeds
+    let scene = pace_scene(actors, gp, i)
     let enemy = gp.target_actor_idx[i]
     let fights = enemy >= 0i32 && enemy.to_u64() < gp.targeting_team.len() && gp.targeting_team[enemy.to_u64()] != gp.targeting_team[i]
-    let modifier = r.modifier(TurnScene { mode: actors.mode[i], tamed, runs: runs && is_under_way(actors, i), fights, pace })
+    let modifier = r.modifier(TurnScene {
+        mode: scene.mode, tamed: scene.tamed, runs: scene.runs, fights, ridden: scene.ridden, charges: scene.charges,
+        held: (gp.held_back[i] & HOLDS_RUN) != 0u8, pace: p.pace(scene),
+    })
     let rate = r.rate
     let builds_up = r.builds_up && !(r.at_once_in_water && actors.mode[i] == MODE_SWIMMING)
     if takes_aim(gp, i) is .Some(a) && a.turn_rate > 0.0f32 {
         rate = a.turn_rate
         builds_up = false
     }
-    let goal = std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI)
     let (yaw, speed) = r.turned(rate, builds_up, modifier, actors.yaw[i], goal, gp.turn_speed[i], dt)
     actors.yaw[i] = yaw
     gp.turn_speed[i] = speed

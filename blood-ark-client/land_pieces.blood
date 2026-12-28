@@ -124,21 +124,21 @@ pub fn land_pieces(w: WornFiles) -> (Vec<LandPiece>, LandLevels) needs { std.sys
     for i in 0..pkg.exports.len() {
         let class = pkg.class_of(pkg.exports[i])
         if class != "Landscape" && class != "LandscapeProxy" { continue }
-        let (p, _) = w.props(0u64, i + 1u64)?
+        let p = w.props(0u64, i + 1u64)?
         levels.by_root = umg_ascii_lower(p.text_opt("LODFalloff") ?? "").contains("squareroot")
         levels.factor = p.float_opt("LODDistanceFactor") ?? 1.0f32
         levels.deepest = p.int_opt("MaxLODLevel") ?? -1i64
         if p.obj_opt("RootComponent") is .Some(o) { root = o.export_idx }
     }
     if root == 0u64 { fail uerr("the map has no land") }
-    let (rp, _) = w.props(0u64, root)?
+    let rp = w.props(0u64, root)?
     let (rx, ry, rz) = rp.vec_opt("RelativeLocation") ?? (0.0f32, 0.0f32, 0.0f32)
     let (sx, sy, sz) = rp.vec_opt("RelativeScale3D") ?? (1.0f32, 1.0f32, 1.0f32)
     let out = Vec.new<LandPiece>()
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "LandscapeComponent" { continue }
         let name = pkg.exports[i].object_name
-        let (p, _) = w.props(0u64, i + 1u64)?
+        let p = w.props(0u64, i + 1u64)?
         let .Some(material) = p.obj_opt("MaterialInstance") else { fail uerr("$name wears nothing") }
         let .Some(heights) = p.obj_opt("HeightmapTexture") else { fail uerr("$name has no heights") }
         let .Some(height_uv) = land_four(p, "HeightmapScaleBias") else { fail uerr("$name does not say where its heights are") }

@@ -1,6 +1,9 @@
 /// Hermetic unit tests for UE 4.5 / ARK UDP client framing, pre-connect, and A2S parser.
 namespace blood_ark_client
 
+/// The number of a call among all its class sends.
+fn wire_number_of(class: str, call: str) -> u32 { if wire_class(class).call(call) is .Some(c) { c.field } else { 9999u32 } }
+
 test "ARK pre-connect packet embeds magic at 0x40 and BuildId 361 at 0x50" {
     let pkt = build_client_ark_preconnect(ARK_NET_BUILD_ID)
     assert pkt.len() == 0x9Cu64
@@ -195,7 +198,7 @@ test "build_place_structure_rpc_bunch encodes UE4.5 RPC 314 wire payload cleanly
         let rpc_bits = r.read_int_packed(buf)?.to_u64()
         assert rpc_bits > 32u64
         let field_idx = r.read_int_wrapped(buf, PC_CLASS_NET_CACHE_MAX_INDEX)?
-        assert field_idx == RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE
+        assert field_idx == wire_number_of("AShooterPlayerController", "ServerRequestPlaceStructure")
         let param_bits = r.read_int_packed(buf)?.to_u64()
         assert param_bits > 32u64
         // Param 0: StructureIndex = 3 (StoneFoundation)
@@ -220,7 +223,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let b1 = harv_b.buf.view_of()
     assert !r1.read_bit(b1)? && r1.read_bit(b1)?
     let _ = r1.read_int_packed(b1)?
-    assert r1.read_int_wrapped(b1, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_START_WEAPON_ALT_FIRE
+    assert r1.read_int_wrapped(b1, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerStartWeaponAltFire")
     assert r1.read_int_packed(b1)? == 1u32
     assert !r1.read_bit(b1)?
 
@@ -230,7 +233,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let b2 = mnt_b.buf.view_of()
     assert !r2.read_bit(b2)? && r2.read_bit(b2)?
     let _ = r2.read_int_packed(b2)?
-    assert r2.read_int_wrapped(b2, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_MULTI_USE
+    assert r2.read_int_wrapped(b2, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerMultiUse")
     let _ = r2.read_int_packed(b2)?
     assert r2.read_bit(b2)? && r2.read_u32(b2)? == 42u32
     assert r2.read_bit(b2)? && r2.read_i32(b2)? == MULTI_USE_RIDE
@@ -240,7 +243,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let b3 = clr_b.buf.view_of()
     assert !r3.read_bit(b3)? && r3.read_bit(b3)?
     let _ = r3.read_int_packed(b3)?
-    assert r3.read_int_wrapped(b3, DINO_CLASS_NET_CACHE_MAX_INDEX)? == RPC_DINO_SERVER_CLEAR_RIDER
+    assert r3.read_int_wrapped(b3, 243u32)? == wire_number_of("APrimalDinoCharacter", "ServerClearRider")
     let _ = r3.read_int_packed(b3)?
     assert r3.read_bit(b3)? && r3.read_i32(b3)? == 1i32
 
@@ -250,7 +253,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let b4 = chat_b.buf.view_of()
     assert !r4.read_bit(b4)? && r4.read_bit(b4)?
     let _ = r4.read_int_packed(b4)?
-    assert r4.read_int_wrapped(b4, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_SEND_CHAT_MESSAGE
+    assert r4.read_int_wrapped(b4, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerSendChatMessage")
     let _ = r4.read_int_packed(b4)?
     assert r4.read_bit(b4)? && r4.read_fstring(b4)? == "Hello Island!"
     assert r4.read_bit(b4)? && r4.read_u64_bits(b4, 3u64)?.to_u8() == CHAT_MODE_TRIBE
@@ -261,7 +264,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
 
     // 4a. ClientPlayHarvestAnim on ShooterCharacter channel (7)
     let h_rpc = ClientBitWriter.new()
-    h_rpc.write_int_wrapped(RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM, CHAR_CLASS_NET_CACHE_MAX_INDEX)
+    h_rpc.write_int_wrapped(wire_number_of("AShooterCharacter", "ClientPlayHarvestAnim"), CHAR_CLASS_NET_CACHE_MAX_INDEX)
     h_rpc.write_int_packed(0u32)
     let hr = ClientBitReader.new(h_rpc.num_bits)
     assert decode_server_client_rpc_block_with_cache(CLIENT_CH_SHOOTER_CHARACTER, mut hr, h_rpc.buf.view_of(), empty_cache, mut ev)? == 1u64
@@ -271,8 +274,9 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let vt_p = ClientBitWriter.new()
     vt_p.write_bit(true)
     vt_p.write_u32(88u32)
+    vt_p.write_bit(false) // no way of getting there
     let vt_rpc = ClientBitWriter.new()
-    vt_rpc.write_int_wrapped(RPC_PC_CLIENT_SET_VIEW_TARGET, PC_CLASS_NET_CACHE_MAX_INDEX)
+    vt_rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientSetViewTarget"), PC_CLASS_NET_CACHE_MAX_INDEX)
     vt_rpc.write_int_packed(vt_p.num_bits.to_u32())
     vt_rpc.write_bits(vt_p.buf.view_of(), vt_p.num_bits)
     let vr = ClientBitReader.new(vt_rpc.num_bits)
@@ -296,7 +300,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     cm_p.write_u32(0u32)
     cm_p.write_fstring("")
     let cm_rpc = ClientBitWriter.new()
-    cm_rpc.write_int_wrapped(RPC_PC_CLIENT_CHAT_MESSAGE, PC_CLASS_NET_CACHE_MAX_INDEX)
+    cm_rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientChatMessage"), PC_CLASS_NET_CACHE_MAX_INDEX)
     cm_rpc.write_int_packed(cm_p.num_bits.to_u32())
     cm_rpc.write_bits(cm_p.buf.view_of(), cm_p.num_bits)
     let cr = ClientBitReader.new(cm_rpc.num_bits)
@@ -313,7 +317,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert !cr_r.read_bit(cr_buf)?
     assert cr_r.read_bit(cr_buf)?
     let _c_blk = cr_r.read_int_packed(cr_buf)?
-    assert cr_r.read_int_wrapped(cr_buf, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_CRAFT_ITEM
+    assert cr_r.read_int_wrapped(cr_buf, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerCraftItem")
     let _c_pbits = cr_r.read_int_packed(cr_buf)?
     assert cr_r.read_bit(cr_buf)?
     assert cr_r.read_u32(cr_buf)? == 901u32
@@ -323,18 +327,19 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
 
     let gcache = ClientNetGuidCache.new()
     gcache.paths.insert(777u32, "PrimalItem_WeaponStonePick_C")
+    let add = wire_class("AShooterPlayerController").call("ClientAddActorItem") ?? return
+    let t = add.words[1].ty.clone()
+    let item = t.nothing()
+    item.parts[0] = wire_object(777u32)
+    item.parts[t.at("ItemID")] = wire_pair(42u32, 1u32)
+    item.parts[t.at("ItemQuantity")] = wire_whole(1i32)
+    item.parts[t.at("ItemRating")] = wire_float(1.5f32)
+    item.parts[t.at("ItemStatValues") + 2u64] = wire_whole(300i32)
     let add_p = ClientBitWriter.new()
-    add_p.write_bit(true); add_p.write_u32(901u32) // ForInventoryComp
-    add_p.write_bit(true) // ItemNetInfo present
-    add_p.write_u32(777u32) // archetype
-    add_p.write_u32(42u32); add_p.write_u32(1u32) // item_id1, item_id2
-    add_p.write_u32(1u32) // qty
-    add_p.write_i32(0i32) // slot
-    add_p.write_i32(1000i32) // rating
-    add_p.write_bit(true) // equip
-    add_p.write_bit(true) // show_hud
+    // A stone pick has scores, which nothing in the call says by itself.
+    add.write(mut add_p, [wire_object(901u32), item, wire_bit(true), wire_bit(true)], WireItems { known: [WireItem { object: 777u32, rounds: 0u32, hardness: 40.0f32, scores: true }] })?
     let add_rpc = ClientBitWriter.new()
-    add_rpc.write_int_wrapped(RPC_PC_CLIENT_ADD_ACTOR_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX)
+    add_rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientAddActorItem"), PC_CLASS_NET_CACHE_MAX_INDEX)
     add_rpc.write_int_packed(add_p.num_bits.to_u32())
     add_rpc.write_bits(add_p.buf.view_of(), add_p.num_bits)
     let ar = ClientBitReader.new(add_rpc.num_bits)
@@ -342,13 +347,14 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].class_name == "PrimalItem_WeaponStonePick_C"
     assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].equipped
+    assert ev.items_known.known.len() == 1u64 && ev.items_known.known[0].scores
 
     let qty_p = ClientBitWriter.new()
     qty_p.write_bit(true); qty_p.write_u32(901u32)
     qty_p.write_bit(true); qty_p.write_u32(42u32); qty_p.write_u32(1u32)
     qty_p.write_bit(true); qty_p.write_i32(5i32)
     let qty_rpc = ClientBitWriter.new()
-    qty_rpc.write_int_wrapped(RPC_PC_CLIENT_UPDATE_ITEM_QTY, PC_CLASS_NET_CACHE_MAX_INDEX)
+    qty_rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientUpdateItemQuantity"), PC_CLASS_NET_CACHE_MAX_INDEX)
     qty_rpc.write_int_packed(qty_p.num_bits.to_u32())
     qty_rpc.write_bits(qty_p.buf.view_of(), qty_p.num_bits)
     let qr = ClientBitReader.new(qty_rpc.num_bits)
@@ -367,7 +373,7 @@ test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire
     assert !mr.read_bit(mb)? // is_actor = false (subobject)
     assert mr.read_u32(mb)? == 55u32
     let _ = mr.read_int_packed(mb)?
-    assert mr.read_int_wrapped(mb, MOV_CLASS_NET_CACHE_MAX_INDEX)? == RPC_MOV_SERVER_MOVE
+    assert mr.read_int_wrapped(mb, 16u32)? == wire_number_of("UCharacterMovementComponent", "ServerMove")
     let _ = mr.read_int_packed(mb)?
     assert mr.read_bit(mb)?
     assert std.f32.abs(mr.read_f32(mb)? - 1.25f32) < 0.001f32
@@ -378,7 +384,7 @@ test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire
     let wb = wf_b.buf.view_of()
     assert !wr.read_bit(wb)? && wr.read_bit(wb)?
     let _ = wr.read_int_packed(wb)?
-    assert wr.read_int_wrapped(wb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_START_WEAPON_FIRE
+    assert wr.read_int_wrapped(wb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerStartWeaponFire")
     assert wr.read_int_packed(wb)? == 1u32
     assert !wr.read_bit(wb)?
 
@@ -387,7 +393,7 @@ test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire
     let ack_p = ClientBitWriter.new()
     ack_p.write_bit(true); ack_p.write_f32(2.5f32)
     let ack_rpc = ClientBitWriter.new()
-    ack_rpc.write_int_wrapped(RPC_MOV_CLIENT_ACK_GOOD_MOVE, MOV_CLASS_NET_CACHE_MAX_INDEX)
+    ack_rpc.write_int_wrapped(wire_number_of("UCharacterMovementComponent", "ClientAckGoodMove"), 16u32)
     ack_rpc.write_int_packed(ack_p.num_bits.to_u32())
     ack_rpc.write_bits(ack_p.buf.view_of(), ack_p.num_bits)
     let ar = ClientBitReader.new(ack_rpc.num_bits)
@@ -397,8 +403,10 @@ test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire
     let adj_p = ClientBitWriter.new()
     adj_p.write_bit(true); adj_p.write_f32(3.0f32)
     adj_p.write_bit(true); adj_p.write_f32(100.0f32); adj_p.write_f32(200.0f32); adj_p.write_f32(300.0f32)
+    // No speed, nothing stood on, its bone, two bits and the way of moving.
+    for _ in 0u64..6u64 { adj_p.write_bit(false) }
     let adj_rpc = ClientBitWriter.new()
-    adj_rpc.write_int_wrapped(RPC_MOV_CLIENT_ADJUST_POSITION, MOV_CLASS_NET_CACHE_MAX_INDEX)
+    adj_rpc.write_int_wrapped(wire_number_of("UCharacterMovementComponent", "ClientAdjustPosition"), 16u32)
     adj_rpc.write_int_packed(adj_p.num_bits.to_u32())
     adj_rpc.write_bits(adj_p.buf.view_of(), adj_p.num_bits)
     let jr = ClientBitReader.new(adj_rpc.num_bits)
@@ -430,7 +438,7 @@ test "infer_dino_species_kind and ServerRequestRespawnAtPoint RPC 321 encode acc
     let rpc_bytes = br.read_bits(buf, rpc_bits)?
     let rr = ClientBitReader.new(rpc_bits)
     let rbuf = rpc_bytes.view_of()
-    assert rr.read_int_wrapped(rbuf, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT
+    assert rr.read_int_wrapped(rbuf, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerRequestRespawnAtPoint")
     let pbits = rr.read_int_packed(rbuf)?.to_u64()
     let pbytes = rr.read_bits(rbuf, pbits)?
     let pr = ClientBitReader.new(pbits)
@@ -455,7 +463,7 @@ test "ClientRemoveActorItem RPC 190 removes matching item from live inventory" {
     params.write_bit(false)  // showHUDMessage
 
     let rpc = ClientBitWriter.new()
-    rpc.write_int_wrapped(RPC_PC_CLIENT_REMOVE_ACTOR_ITEM, PC_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientRemoveActorItem"), PC_CLASS_NET_CACHE_MAX_INDEX)
     rpc.write_int_packed(params.num_bits.to_u32())
     rpc.write_bits(params.buf.view_of(), params.num_bits)
 
@@ -474,7 +482,7 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     let vb = v_b.buf.view_of()
     assert !vr.read_bit(vb)? && vr.read_bit(vb)?
     let _ = vr.read_int_packed(vb)?
-    assert vr.read_int_wrapped(vb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_ACTOR_VIEW_REMOTE_INVENTORY
+    assert vr.read_int_wrapped(vb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerActorViewRemoteInventory")
     let _ = vr.read_int_packed(vb)?
     assert vr.read_bit(vb)? && vr.read_u32(vb)? == 901u32
 
@@ -483,7 +491,7 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     let cb = c_b.buf.view_of()
     assert !cr.read_bit(cb)? && cr.read_bit(cb)?
     let _ = cr.read_int_packed(cb)?
-    assert cr.read_int_wrapped(cb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_ACTOR_CLOSE_REMOTE_INVENTORY
+    assert cr.read_int_wrapped(cb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerActorCloseRemoteInventory")
 
     // 2. ServerRequestActorItems (299)
     let rq_b = build_server_request_actor_items_rpc_bunch(901u32, true, false)
@@ -491,7 +499,7 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     let rqb = rq_b.buf.view_of()
     assert !rqr.read_bit(rqb)? && rqr.read_bit(rqb)?
     let _ = rqr.read_int_packed(rqb)?
-    assert rqr.read_int_wrapped(rqb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_REQUEST_ACTOR_ITEMS
+    assert rqr.read_int_wrapped(rqb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerRequestActorItems")
 
     // 3. ServerTransferToRemoteInventory (354) & ServerTransferFromRemoteInventory (352)
     let t_b = build_server_transfer_to_remote_rpc_bunch(901u32, 7u32, 42u32, false, 5i32)
@@ -499,14 +507,14 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     let tb = t_b.buf.view_of()
     assert !tr.read_bit(tb)? && tr.read_bit(tb)?
     let _ = tr.read_int_packed(tb)?
-    assert tr.read_int_wrapped(tb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_TRANSFER_TO_REMOTE_INVENTORY
+    assert tr.read_int_wrapped(tb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerTransferToRemoteInventory")
 
     let f_b = build_server_transfer_from_remote_rpc_bunch(901u32, 7u32, 42u32, 2i32, -1i32, false)
     let fr = ClientBitReader.new(f_b.num_bits)
     let fb = f_b.buf.view_of()
     assert !fr.read_bit(fb)? && fr.read_bit(fb)?
     let _ = fr.read_int_packed(fb)?
-    assert fr.read_int_wrapped(fb, PC_CLASS_NET_CACHE_MAX_INDEX)? == RPC_PC_SERVER_TRANSFER_FROM_REMOTE_INVENTORY
+    assert fr.read_int_wrapped(fb, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerTransferFromRemoteInventory")
 
     // 4. Route ClientUpdateItemQuantity & ClientRemoveActorItem into remote_inventory_items when inv_guid matches
     let ev = LiveRpcEvents.empty()
@@ -517,7 +525,7 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     qp.write_bit(true); qp.write_u32(7u32); qp.write_u32(42u32)
     qp.write_bit(true); qp.write_i32(3i32)
     let qrpc = ClientBitWriter.new()
-    qrpc.write_int_wrapped(RPC_PC_CLIENT_UPDATE_ITEM_QTY, PC_CLASS_NET_CACHE_MAX_INDEX)
+    qrpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientUpdateItemQuantity"), PC_CLASS_NET_CACHE_MAX_INDEX)
     qrpc.write_int_packed(qp.num_bits.to_u32())
     qrpc.write_bits(qp.buf.view_of(), qp.num_bits)
     let qr = ClientBitReader.new(qrpc.num_bits)

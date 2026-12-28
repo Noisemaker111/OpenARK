@@ -26,11 +26,12 @@ fn ShotScripts.none() -> ShotScripts { ShotScripts { live: Vec.new<ShotScript>()
 /// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport of FProjectileWeaponData ProjectileClass
 fn ArkServer.keep_ranged_profile(mut srv: ArkServer, move profile: RangedProfile) needs { std.sys.Fs } {
     let package = profile.projectile_package.clone()
+    if !profile.rules.leaves.package.is_empty() && srv.buff_of_class(profile.rules.leaves.package).is_none() { profile.rules.leaves.package = "" }
     srv.ranged.profiles.push(move profile)
     if package.is_empty() || srv.shot_scripts.known.contains(package) { return }
     let class = class_name_of(package)
     let roots = srv.dino_registry.roots.clone()
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
@@ -176,8 +177,41 @@ fn ArkServer.do_asked_blasts(mut srv: ArkServer) needs { std.sys.Fs } {
     for n in 0..asked.len() {
         let from: Option<ShotScript> = for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].object.id == asked[n].shot.id { break .Some(srv.shot_scripts.live[i]) } } else { .None }
         let .Some(shot) = from else { continue }
-        srv.explode(shot.owner, shot.profile, Vec3.new(asked[n].at.x, asked[n].at.y, asked[n].at.z), .Some(shot.object), ShotVictim { actor: .None, structure: .None })
+        let (at, normal) = (Vec3.new(asked[n].at.x, asked[n].at.y, asked[n].at.z), Vec3.new(asked[n].normal.x, asked[n].normal.y, asked[n].normal.z))
+        srv.explode(shot.owner, shot.profile, at, .Some(shot.object), ShotVictim { actor: .None, structure: .None })
+        srv.leave_after_blast(BlastEnd { owner: shot.owner, profile: shot.profile, script: .Some(shot.object), always: asked[n].always_leaves, at, normal, way: Vec3.zero() })
     }
+}
+
+/// How a projectile burst.
+@derive(Copy)
+struct BlastEnd {
+    owner: u64
+    profile: u64
+    script: Option<blood_ark_bpvm.ObjectId>
+    /// Its script asked for this whatever the class says.
+    always: bool
+    at: Vec3
+    normal: Vec3
+    /// The way it flew.
+    way: Vec3
+}
+
+/// Puts what the projectile's class has come out of its blast in the world: a poison grenade's gas, a wyvern's breath on the ground.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0) ExplosionEmitter
+fn ArkServer.leave_after_blast(mut srv: ArkServer, end: BlastEnd) {
+    let package = srv.ranged.profiles[end.profile].rules.leaves.package.clone()
+    let (ends, upright) = (srv.ranged.profiles[end.profile].rules.leaves.ends, srv.ranged.profiles[end.profile].rules.leaves.upright)
+    if package.is_empty() || (!ends && !end.always) { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let kept = match end.script { .Some(shot) => !end.always && rt.host.shot_keeps_back(shot, met_there(end.at, end.normal, 1.0f32, 0.0f32), .None), .None => false }
+    if !kept {
+        let by: Option<blood_ark_bpvm.ObjectId> = if end.owner < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, end.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+        let along = if upright { Vec3.new(end.way.x, end.way.y, 0.0f32) } else { end.normal }
+        if rt.host.leave_after_blast(class_name_of(package), script_vec(end.at), script_vec(along), by) is .Some(left) { srv.script_buffs.clouds.push(left) }
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
 }
 
 /// Whether the projectile's script keeps its blast from `victim`.

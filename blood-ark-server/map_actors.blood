@@ -23,9 +23,10 @@ fn read_map_actors(roots: ArkMapRoots) -> Vec<MapLevel> needs { std.sys.Fs } {
 /// Puts them in the world and starts them, those of the map before gone.
 /// @derived ShooterGameServer.pdb UWorld::InitializeActorsForPlay, ULevel::RouteActorInitialize (0x025c73e0)
 fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Vec<MapLevel>) needs { std.sys.Fs } {
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     let old = std.mem.take(mut srv.creature_scripts.placed_actors)
     for i in 0..old.len() { rt.host.destroy_actor(old[i]) }
+    srv.touches.all.retain { t => !(t.owner is .Placed { .. }) }
     for l in 0..levels.len() {
         let level = levels[l].actors
         for i in 0..level.len() {
@@ -39,6 +40,10 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
         let here = rt.host.place_actors(level)
         rt.host.begin_level(here)
         for i in 0..here.len() { if rt.host.is_valid_object(here[i]) { srv.creature_scripts.placed_actors.push(here[i]) } }
+        for i in 0..level.len() {
+            if level[i].package.is_empty() || level[i].package == "." || !rt.host.class_feels(level[i].class) { continue }
+            for k in 0..here.len() { if rt.host.memory.objects.get_view(here[k].id) is .Some(o) { if o.name == level[i].name { srv.feel_with_placed(here[k], level[i].package, level[i].parts); break } } }
+        }
     }
     let _ = rt.host.flush_pending_kill()
     srv.tell_script_faults(mut rt)

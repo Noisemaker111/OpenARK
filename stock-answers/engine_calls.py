@@ -87,10 +87,14 @@ def _realloc(a, first=0):
 
 
 def name_index(a, text):
-    """The program's own name table is not loaded: a name is the place it has in this one, above every index the
-    program was built with."""
+    """Tagged properties branch on their EName numbers. Other names occupy the local table."""
     if not hasattr(a, "name_table"):
         a.name_table, a.name_of_index = {"none": 0}, {0: "None"}
+        for label, index in a.layouts.enum("EName").items():
+            if label.startswith("NAME_") and label.endswith("Property"):
+                word = label.removeprefix("NAME_")
+                a.name_table[word.lower()] = index
+                a.name_of_index[index] = word
     key = text.lower()
     if key not in a.name_table:
         a.name_table[key] = 100000 + len(a.name_table)

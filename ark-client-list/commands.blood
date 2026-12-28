@@ -2,14 +2,16 @@
 namespace ark_client_list
 
 const LIST: str = "ark-client-list/stock.tsv"
+const WIRE: str = "ark-client-list/wire.tsv"
 /// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
 const VERDICTS: str = "client-answers/verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
     if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
     if args.len() == 3u64 && args[0u64] == "note" { ark_server_list.say("${note_content(args[1u64], args[2u64])?} packages noted"); return 0u8 }
+    if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | wire | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
@@ -24,14 +26,29 @@ fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std
     let shaders = read_shaders(b, code, functions)
     let graph = read_graph(b, functions, places, tables, shaders)
     let entries = list_functions(functions, graph, tables, shaders)
-    add_all(mut entries, list_wire(ark_server_list.read_registrations(code, functions), functions))
+    add_all(mut entries, list_wire(wire_names()?))
+    add_all(mut entries, list_shown(functions))
     add_all(mut entries, list_sky(sky)?)
-    let content = list_content(read_notes(notes)?, named_by_program(exe)?)
+    let content = list_content(read_notes(notes)?, named_by_program(exe)?, read_rows("ark-client-list/kinds", 2u64)?)
     if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
     add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
     check_cited(entries, functions, read_client(".")?)
     write_list(LIST, move entries)?
+}
+
+fn wire_names() -> Vec<str> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let text = std.sys.Fs.read_text(WIRE) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $WIRE" }, std.Malformed { .. } => fail ark_server_list.ReadFault { what: "$WIRE is not text" } }
+    text.lines()
+}
+
+/// Puts what crosses the wire on the list anew and leaves the rest of it as it is.
+fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
+    let fresh = list_wire(wire_names()?)
+    let kept = read_list(LIST)?.filter { e => e.family != "call it sends" && e.family != "call it answers" && e.family != "value it takes in" }
+    ark_server_list.say("${fresh.len()} calls and values beside ${kept.len()} other entries")
+    add_all(mut kept, fresh)
+    write_list(LIST, move kept)?
 }
 
 /// The list checks itself: a function of ARK's that our code says it is made from has to be on it.
@@ -70,6 +87,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let verdicts = std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let exact = ark_server_list.exact_in(verdicts)
     let proofs = proofs_in(verdicts)
+    let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
     let said: Vec<str> = []
     let done: Map<str, u64> = Map.new()
@@ -88,9 +106,12 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, partly: 0u64, exact: 0u64, left_out: 0u64 }); t.len() - 1u64 }
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
-        if e.key.starts_with("/") {
-            let parts = content_parts(e.key)
-            let yes = compared(parts, proofs.lookup(e.key.split(" (")[0u64]) ?? [])
+        if e.key.starts_with("/") || e.is_call() {
+            let parts = if e.is_call() { call_parts(e.key, e.family == "call it sends") } else { content_parts(rules, e.key) }
+            let by = proofs.lookup(if e.is_call() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
+            // What a call does is a function of its own, asked like any other.
+            if e.is_call() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
+            let yes = compared(parts, by)
             let count = 0u64
             for p in 0..parts.len() {
                 let what = "${e.family}, ${parts[p].name}"
@@ -98,7 +119,9 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
                 of.insert(what.clone(), (of.lookup(what) ?? 0u64) + 1u64)
                 if yes[p] { count += 1u64; done.insert(what.clone(), (done.lookup(what) ?? 0u64) + 1u64) }
             }
+            if count > 0u64 && count == parts.len() && e.is_call() { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
             if count > 0u64 && count == parts.len() { t[k].exact += 1u64; proven.insert(e.family.clone(), (proven.lookup(e.family) ?? 0u64) + 1u64); continue }
+            if count > 0u64 && e.is_call() { t[k].present += 1u64; t[k].partly += 1u64; marks.insert("${e.family}\t${e.key}", "partly"); continue }
             if count > 0u64 {
                 t[k].present += 1u64
                 t[k].partly += 1u64
@@ -107,7 +130,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
             }
         }
         // An exact answer proves it is there, cited or not.
-        if !e.key.starts_with("/") && (exact.contains(e.key.split(" (")[0u64]) || exact.contains(e.key)) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+        if !e.key.starts_with("/") && !e.is_call() && (exact.contains(e.key.split(" (")[0u64]) || exact.contains(e.key)) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
         if ours.place(e) is .Some(_) {
             t[k].present += 1u64
             // Of ARK's packages only how many are there: one more kind read brings hundreds.
@@ -141,7 +164,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         all.left_out += t[k].left_out
     }
     ark_server_list.say(all.line())
-    ark_server_list.say("What was compared of ARK's own files. A file is exact only when every part of it was:")
+    ark_server_list.say("What was compared of ARK's own files and calls. One is exact only when every part of it was:")
     for i in 0..said.len() { ark_server_list.say("  ${said[i]}: ${done.lookup(said[i]) ?? 0u64} of ${of.lookup(said[i]) ?? 0u64}") }
     for i in 0..args.len() {
         if args[i] != "--json" || i + 1u64 >= args.len() { continue }

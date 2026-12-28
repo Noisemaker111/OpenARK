@@ -38,6 +38,7 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
 /// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
 /// @runs UShooterDamageType::BPAdjustDamage APrimalCharacter::BPAdjustDamage
 fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
+    if victim < srv.gameplay.len() { srv.mates_before_blow(victim) }
     let (before, after) = srv.share_of_hit(victim, attacker, kind)
     let (damage, torpor) = (damage * before * after, torpor * before * after)
     let health = if victim < srv.actors.len() { std.num.max(srv.actors.health[victim], 0.0f32) } else { 0.0f32 }
@@ -69,7 +70,7 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
     if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.gameplay.bp_hooked[victim] == 0u8 && !srv.hears_blows(victim) && srv.buffed_body(victim).is_none()) {
         return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, damage, damage * torpor_share + torpor)
     }
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     if !kind.is_empty() {
         let roots = srv.dino_registry.roots.clone()
         let failed: Option<str> = try { rt.load_with_needs(roots, kind)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }

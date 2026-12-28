@@ -238,6 +238,7 @@ fn hydrate_inventory_from_save_object(
             equipped: eq,
             in_hand: false,
             is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
+            never_ground: ws_read_bool(save, item_obj, "bForcePreventGrinding", 0i32) ?? false,
             is_engram: recipe,
             allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT && !recipe && !items.stays.contains(kind_u16) && (ws_read_bool(save, item_obj, "bAllowRemovalFromInventory", 0i32) ?? true),
             created: ws_read_f64(save, item_obj, "CreationTime", 0i32) ?? 0.0,

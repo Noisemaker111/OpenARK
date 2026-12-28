@@ -63,9 +63,13 @@ test "content nothing leads to is left out, and content is there only when every
         Package { name: "/Game/FX/Fire", is_map: false, kinds: ["ParticleSystem", "ParticleModuleSize"], uses: [] },
         Package { name: "/Game/FX/Old", is_map: false, kinds: ["ParticleSystem"], uses: ["/Game/FX/Fire"] },
     ]
-    let e = list_content(all, [])
+    let kinds = provide { std.sys.Host } {
+        let dir = if std.sys.Fs.exists("stock.tsv") catch { std.sys.IoError { .. } => false } { "kinds" } else { "ark-client-list/kinds" }
+        read_rows(dir, 2u64) catch { ark_server_list.ReadFault { .. } => [] }
+    }
+    let e = list_content(all, [], kinds)
     assert(e.len() == 2u64 && e[0u64].left_out.is_empty() && !e[1u64].left_out.is_empty())
-    assert(list_content(all, ["/Game/FX/Old"])[1u64].left_out.is_empty())
+    assert(list_content(all, ["/Game/FX/Old"], kinds)[1u64].left_out.is_empty())
     assert(named_in(std.bytes.of_str("..\"/Game/FX/Old.Old_C\"/Game/FX/Old\"/Game/A_1"), "/Game/", 1u64) == ["/Game/FX/Old", "/Game/A_1"])
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
     read_line("if kind == \"ParticleSystem\" {", "here", mut ours)
@@ -77,11 +81,30 @@ test "content nothing leads to is left out, and content is there only when every
 }
 
 test "a file is exact only when every part of it was compared, and a part that differs is not" {
-    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetAnimationPose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n/Game/D\tUParticleSystemComponent::TickComponent\t1\t0\t0\n/Game/D\tFFXSystem::SimulateGPUParticles\t0\t1\t0\n/Game/D\tFParticleSystemSceneProxy::GetDynamicMeshElements\t1\t0\t0\n"
+    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetAnimationPose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n/Game/D\tUParticleSystemComponent::TickComponent\t1\t0\t0\n/Game/D\tFFXSystem::SimulateGPUParticles\t0\t1\t0\n/Game/D\tFParticleSystemSceneProxy::GetDynamicMeshElements\t1\t0\t0\n/Game/M\tUMaterialInstance::GetScalarParameterValue\t1\t0\t0\n"
     let proofs = proofs_in(text)
-    assert(compared(content_parts("/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
-    assert(compared(content_parts("/Game/B (AnimSequence)"), proofs.lookup("/Game/B") ?? []) == [false, false])
-    assert(compared(content_parts("/Game/D (ParticleSystem)"), proofs.lookup("/Game/D") ?? []) == [false, true])
-    assert(compared(content_parts("/Game/C (SoundCue)"), proofs.lookup("/Game/C") ?? []) == [true])
-    assert(compared(content_parts("/Game/C (SoundWave)"), proofs.lookup("/Game/C") ?? []) == [true, false])
+    let rules = provide { std.sys.Host } {
+        let dir = if std.sys.Fs.exists("stock.tsv") catch { std.sys.IoError { .. } => false } { "parts" } else { "ark-client-list/parts" }
+        read_parts(dir) catch { ark_server_list.ReadFault { .. } => [] }
+    }
+    assert(compared(content_parts(rules, "/Game/E (WidgetBlueprintGeneratedClass SoundCue MovieScene)"), ["SWidget::Paint"]) == [true, false])
+    assert(compared(content_parts(rules, "/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
+    assert(compared(content_parts(rules, "/Game/B (AnimSequence)"), proofs.lookup("/Game/B") ?? []) == [false, false])
+    assert(compared(content_parts(rules, "/Game/D (ParticleSystem)"), proofs.lookup("/Game/D") ?? []) == [false, true])
+    assert(compared(content_parts(rules, "/Game/E (WidgetBlueprintGeneratedClass Image)"), ["SWidget::Paint"]) == [true])
+    assert(compared(content_parts(rules, "/Game/E (WidgetBlueprintGeneratedClass Image MovieScene)"), ["SWidget::Paint"]) == [true, false])
+    assert(compared(content_parts(rules, "/Game/C (SoundCue)"), proofs.lookup("/Game/C") ?? []) == [true])
+    assert(compared(content_parts(rules, "/Game/M (MaterialInstanceConstant)"), proofs.lookup("/Game/M") ?? []) == [true])
+    assert(compared(content_parts(rules, "/Game/C (SoundWave)"), proofs.lookup("/Game/C") ?? []) == [true, false])
+}
+
+test "a call from the server is exact only once what it does is compared too" {
+    let proofs = proofs_in("/AActor::ServerX\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ServerX\tFRepLayout::SendPropertiesForRPC\t1\t0\t0\n/AActor::ClientY\tFClassNetCacheMgr::GetClassNetCache\t1\t0\t0\n/AActor::ClientY\tFRepLayout::ReceivePropertiesForRPC\t0\t1\t0\n")
+    assert(compared(call_parts("AActor::ServerX", true), proofs.lookup("/AActor::ServerX") ?? []) == [true, true])
+    assert(compared(call_parts("AActor::ClientY", false), proofs.lookup("/AActor::ClientY") ?? []) == [true, false, false])
+}
+
+test "what crosses the wire is listed as ARK registers it" {
+    let entries = list_wire(["call it sends\tAActor::ServerX", "value it takes in\tAActor::Role", ""])
+    assert(entries.len() == 2u64 && entries[0].is_call() && entries[1].key == "AActor::Role" && !entries[1].is_call())
 }

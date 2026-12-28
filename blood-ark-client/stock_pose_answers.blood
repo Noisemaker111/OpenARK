@@ -1,0 +1,10 @@
+namespace blood_ark_client
+
+fn PoseFiles.answer(mut poses: PoseFiles, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if poses.from_graphs(function, subject, n)? is .Some(x) { return .Some(x) }
+    if poses.from_nodes(function, subject, n)? is .Some(x) { return .Some(x) }
+    if poses.from_poses(function, subject, n)? is .Some(x) { return .Some(x) }
+    if poses.from_slots(function, subject, n)? is .Some(x) { return .Some(x) }
+    if poses.from_spaces(function, subject, n)? is .Some(x) { return .Some(x) }
+    .None
+}

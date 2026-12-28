@@ -1,5 +1,7 @@
 # Client answers
 
+The launcher sources each family in `client-answers/setup/*.sh` with `phase=ask` or `phase=compare` and the arguments for that phase.
+
 Our client checked against ARK's own functions. The real function of `ShooterGame.exe` is run on an input in an emulator,
 its answer is written down, and the Blood function that does the same job is given the same input. No game, window,
 graphics card or recording is involved.
@@ -9,8 +11,9 @@ bash tools/client-answers.sh                                   # every function
 bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
 ```
 
-It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Only the particle effects
-need game files, which are fetched the first time. After the first build only what you changed is built.
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Family setup fetches the game files a comparison needs. After the first build only what you changed is built.
+
+Run `bash tools/answer-families.sh` for the current table of families, functions and question counts, or `bash tools/answer-families.sh stock` for the server. [Family notes](client-answers/) explain how each comparison works.
 
 ## To close a function
 
@@ -24,8 +27,7 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 ## To add a function
 
 Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
-function to `answer_like_ark`, or a `<subject>_like_ark` in a file of its own that it asks, so that two batches at once do
-not change the same lines. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
+family implementation in its own Blood source file. The dispatcher calls each family in name order. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
 nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
 symbols, which `openark pdb client src <any function>` puts in place. The sky and the clouds are libraries of their
 own (trueSKY, `SimulSky_MD.dll` and `SimulClouds_MD.dll`): their families are in `sky_questions.py` and
@@ -35,168 +37,6 @@ third one is loaded the same way. The game's own sky sequences they are asked wi
 do bytes of the game's animations: `packed_keys` makes tracks up in each of ARK's formats. An input called `track...` is
 all the numbers that follow, the track's own 32-bit words.
 
-## Particle effects
-
-Family `effects` has ARK play every particle effect of the game for thirty ticks, from the effect's own cooked file
-(`bash tools/effect-files.sh`: 290 MB from the free server, seconds, once). The effect is moved, turned and stretched while it
-plays. After some of the ticks both sides say how many particles there are and a sum over every bit of all of them since the
-start, so an effect is the same to the last digit in every tick or it differs. A `%=` line names each effect its answer proves:
-how its particles are born, move, turn, grow, take their colours and die. How they are drawn is family `drawn`. Ours reads the same
-files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
-`particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
-
-A third of the effects have emitters whose particles the graphics card moves. ARK makes those ready when it loads the effect:
-it bakes their settings into tables and packs them in rows of colours (`particle_table.blood`, `particle_card.blood`). From then
-on it only brings new particles into the world and hands the card what changed (`particle_card_flow.blood`). All of that is in
-the sum, number for number as the card is given it.
-
-What the card then does with them is a second function, `FFXSystem::SimulateGPUParticles`: how many particles live, their middle,
-its speed and how far they spread. ARK's compiled shader is run on what ARK hands over, instruction by instruction and without a card
-(`shader.py`, `particle_card.py`); ours runs the same shader on a card in software (`gpu_particles.blood`, `particle_forces.blood`).
-An effect on the card is proven when both functions say the same. Three things a card decides for itself, and both sides have them
-alike: it multiplies and adds in one step, it cuts off what a half float cannot hold (Direct3D's rule), and between two colours
-of eight bits it counts in 256ths. Where a hundred particles are far apart after ten ticks because of one last bit in the
-fourth, the effect counts as different. ARK's shader file may not go to GitHub, so a run on a T3 box writes what our card said
-to `client-answers/card-moves.tsv`, which goes in git. It counts on GitHub as long as the particles' code is what it was: after
-a change there, run the second command below and commit that file.
-
-Family `drawn` has ARK draw each of those effects after ticks 3, 8 and 22, and one that shows nothing at any of them after every
-tick until it does, up to tick 120. ARK's own `FParticleSystemSceneProxy::GetDynamicMeshElements` and `GatherSimpleLights` run on
-the playing effect, seen from one place (`particle_draw.py`), and a sum is taken over all they hand the card: every corner of
-every sprite in the order they are drawn, the place, turn and pictures of every mesh, what the shaders are told of the emitter,
-where the card finds the particles it moves, and every light. Ours is `particle_draw.blood` and `particle_draw_mesh.blood`. Two
-things are given, not asked: every material lets light through (ARK sorts only those), and every mesh has one part. The pixels
-themselves are not in it.
-
-```
-bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
-bash tools/client-answers.sh FFXSystem::SimulateGPUParticles           # those on the card, moved by it, 30 seconds
-bash tools/client-answers.sh FParticleSystemSceneProxy                 # every effect drawn, and its lights, 6 seconds
-bash tools/client-answers.sh ask drawn                                 # asks ARK to draw them again, 4 minutes on 4 cores
-bash tools/client-answers.sh ask effects                               # asks ARK again, 4 and a half minutes on 4 cores
-```
-
-`client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
-every particle class. Run it when a class of ARK's is newly read.
-
-## Animations
-
-`bash tools/animation-files.sh` reads what every sequence and montage of the game says into `~/.cache/openark/animations`
-(five minutes, once; `ask moments montages` needs it): how long it is, what happens when, and how a montage is put
-together. ARK plays one of each different sort with its own numbers, a whole `UAnimInstance::UpdateAnimation` a frame over
-ARK's own nodes, and says where everything is, how much of it is seen, who was told what, and each moment that came, in
-order. Family `moments` has the sequences alone, `montages` the montages: whole ones from beginning to end, and sessions
-in which up to three at once are started, stopped, told to jump, to go on elsewhere and to turn round. A `%=` line names
-the animations one answer proves: when things happen in them, not how their bones move or what a moment then does. Ours
-are `blood-ark-client/anim_moments.blood`, `anim_montage.blood` and `anim_body.blood`; that the client reads the files
-right (`anim_files.blood`) is asked with the files themselves:
-
-```
-client animation-files <Content folder> client-answers/answers/moments.tsv client-answers/answers/montages.tsv
-```
-
-Family `poses` has ARK pose every bone of every sequence at five moments of it, from the sequence's own file
-(`bash tools/pose-files.sh`: 1 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
-skeleton it was made on, at rest where that rests. An answer is three numbers a moment: how the bones are turned, where they are and how large, each number times
-a weight of its own, as a part of all of them together. So a bone that is off by a millionth of all is not seen, and one that is
-off by more is. Sequences that are laid over another pose (`adds`) are asked as what they lay over it. Not asked: bodies with other
-proportions than the skeleton's. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
-which every body in the picture is posed with. Two films of the ending are too large to take apart (`%!`).
-
-```
-bash tools/client-answers.sh UAnimSequence::GetAnimationPose   # every pose, 20 seconds
-bash tools/client-answers.sh ask poses                         # asks ARK again, 90 seconds on 4 cores
-```
-
-Family `slots` has ARK say what every montage makes of its sequences, from the same files: `UAnimInstance::SlotEvaluatePose`
-on a body at rest, with the montage whole, seen by a third, twice at once and more than whole, and where a piece meets the
-next or else at its end. That holds the pieces and their speeds, what is laid over what lies below, and the first bone, which
-a montage that carries whoever plays it holds still. An answer is the same three numbers. Ours is `AnimBody.slot_pose`
-(`blood-ark-client/anim_bones.blood`). Not asked: how two different montages mix, and how far one carries.
-
-In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
-animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
-other survivors still show one of two sequences (`live_creatures.blood`).
-
-Family `spaces` has ARK walk over every blend space, the same way: animations laid out by how fast somebody runs, which way, or
-where they look. Twenty steps each, of different lengths, inside and beyond its edges, forward or backward, sometimes with
-another that leads (`UBlendSpaceBase::TickAssetPlayerInstance`): which animations are seen, how much, at which second of each, and
-which of their moments come. The pose of every fifth step is `FAnimationRuntime::GetPoseFromBlendSpace`. The functions inside are
-asked by themselves too. Ours is `blood-ark-client/anim_space.blood`. No blend space of the game's says how fast single bones follow
-(`PerBoneBlend`), so that is not asked, and ours has no such thing.
-
-```
-bash tools/client-answers.sh BlendSpace        # all but the pose's own files, seconds
-bash tools/client-answers.sh ask spaces        # asks ARK again, 20 seconds
-```
-
-Family `graphs` has ARK play the graph of every animation blueprint, all 612, with its own nodes, animations and skeleton:
-which of its animations are seen, how much and how far on, those that keep step, the states its machines are in, and which moments
-come (`UAnimInstance::UpdateAnimation`, twelve steps of different lengths), then the pose of every fourth step
-(`UAnimInstance::EvaluateAnimation`): poses laid over each other, by layers from a bone down, added, aimed, and single bones moved,
-turned and sized. A blueprint's script does not run: dice set what it would set, in every node it speaks to, so that each choice is
-taken and left again. The dice are in the row (`seed`), and ours roll the same ones. Ours is `anim_graph.blood` (reads the graph),
-`anim_play.blood` (plays it) and `anim_bends.blood` (single bones).
-
-Not asked, and named so in the list: what the scripts themselves set, and what bends legs to the ground or wheels to the road, as
-the body stands in no world (those nodes hand their pose on, as ARK's do then). Two blueprints roll other dice than their own: they
-mixed a bone from two animations half a turn apart to the last bit, where the way round is the rounding of the processor. Nothing in
-the picture uses the graphs yet: creatures and other survivors need their scripts for that.
-
-```
-bash tools/client-answers.sh UAnimInstance::UpdateAnimation      # or EvaluateAnimation
-bash tools/client-answers.sh ask graphs                          # asks ARK again, 30 seconds
-```
-
-In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
-animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
-other survivors still show one of two sequences (`live_creatures.blood`).
-
-## Sounds
-
-`bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
-(three minutes, once; `ask cues` needs it). The game has 5,872 cues but only 493 different trees of sound nodes: ARK plays
-each of those for some seconds, with its own numbers, from another distance each time, with waves that end and a second
-start, and answers with every wave that is heard. The 21,183 waves are asked the same way, each played by itself: those that
-say the same of loudness, pitch, repeating, class and distance share an answer. That proves how a wave is played, not the
-samples of its recording, which the free server's files do not hold (family `recordings` asks our decoder), nor its subtitles or
-how it is streamed. A `%=` line of `answers/cues.tsv` names the sounds one answer is about: a cue is
-exact by it, a wave only compared in part. An answer is asked with the cue's numbers in it; that our client also reads the
-files right is asked with the files themselves:
-
-```
-client cue-files <Content folder> client-answers/answers/cues.tsv
-```
-
-Family `mixes` asks how loud, how high and how filtered every sound class is, and the equaliser, after each step of a
-session in which mixes are pushed, popped, faded and called up by the sounds that play (`blood-ark-client/sound_mixes.blood`):
-the game's own classes and mixes, and made-up ones for what those never do.
-
-Family `player` asks all of it together: `FAudioDevice::Update` over sessions in which the game's own cues start, are
-stopped, are held while the game is paused and push each other off a sound card with few voices
-(`blood-ark-client/sound_player.blood`). After each frame both sides say which voice plays which wave of which sound. ARK's
-own code decides everything; only the sound card is made up: a voice ends after so many frames.
-
-Family `calls` asks what the game does with sounds (`blood-ark-client/sound_calls.blood`): the functions of `UAudioComponent`,
-`PlaySoundAtLocation` and `PlaySoundAttached`, each in sessions of its own, called in every order on the game's own cues.
-After each frame both sides say which sounds are held and which play, and all a voice is told.
-
-Family `rooms` asks what the places of a map do to its sounds (`blood-ark-client/sound_rooms.blood`): who listens walks
-through rooms with a loudness and an echo of their own while scripts switch echoes on and off, and both sides say what is left
-of a sound and what the sound card is told of the echo. Whether a place is inside a room is given, not asked: that is the map's
-geometry. The echo itself is made by a library of Microsoft's.
-
-Family `recordings` asks for every sample of a recording: `FVorbisAudioInfo::ExpandFile` with the three Ogg Vorbis libraries
-the game ships, which `ask` fetches, on streams made for it: every rate and number of channels the game's have, coarse to
-fine (`blood-ark-client/vorbis.blood`). The game's own recordings are not public and not in the free server's files.
-
-Family `speakers` asks how loud each speaker plays each channel of a heard wave, with its pitch and low-pass filter, for
-every set of speakers ARK knows (`blood-ark-client/sound_speakers.blood`). The game leaves where a sound lies between two
-speakers to `X3DAudio1_7.dll`, a library of Microsoft's; `ask` fetches that and runs it beside the game.
-
-The kinds no cue uses (`Switch`, `Mature`, `GroupControl`, `SoundClass`, `WaveParam`, `DialoguePlayer`) are not played: a
-mod's cue with one is an error with its name.
-
 ## What a verdict says
 
 `client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
@@ -204,16 +44,7 @@ differ or could not be asked, and how many of the function's basic blocks the qu
 differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.
 
 A line whose first word is a package (`/Game/...`) is one of the game's own files, and its second the function whose answers
-are about it. That compares one part of the file, not the file: `content_parts` (`ark-client-list/content.blood`) names every
+are about it. That compares one part of the file, not the file: `ark-client-list/parts/` names every
 part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
 when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
-and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function there.
-
-## Texts
-
-Family `texts` asks how large every text of a screen is in its font. Family `wraps` lays every text that goes on the next
-line where it does not fit in seven widths and three screen sizes, and answers with the size and where each line starts and
-ends (`blood-ark-client/umg_text_flow.blood`). Where a line may break at all is part of the question: ARK reads that from a
-rule file of its own (`line.brk`), and so do we (`line_rules.blood`; a test asks it for every one of those texts). The words
-of Thai, Khmer, Lao, Burmese, Chinese and Japanese, which ARK finds in dictionaries, are not looked up yet.
-The room a screen keeps for such a text is still that of one long line.
+and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function to the row there: kind, a second kind or `-`, the part, and the functions that prove it. The first kind that fits wins, in the order of the file names.

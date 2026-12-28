@@ -455,6 +455,10 @@ pub struct ArkNativeHost {
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
     pub blackboards: Map<u64, BlackboardState>
+    /// The controller each behaviour tree node object runs for.
+    pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
+    /// The services a script asked to tick again at once.
+    pub bt_resets: Set<u64> = Set.new<u64>()
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
@@ -487,6 +491,8 @@ pub struct ArkNativeHost {
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
     tickers: Vec<ObjectId> = []
+    /// Actors that began since the server last looked, whose scripts hear who comes into them.
+    pub newly_feeling: Vec<ObjectId> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -766,6 +772,10 @@ pub fn ArkNativeHost.load_package(mut host: ArkNativeHost, data: [u8]) -> Loaded
     load_package_bytes(data, mut host.memory)?
 }
 
+pub fn ArkNativeHost.load_package_named(mut host: ArkNativeHost, data: [u8], package: str) -> LoadedPackage fails { LoaderError } {
+    load_classes_of(data, package, mut host.memory)?
+}
+
 pub fn ArkNativeHost.set_physics_scene(mut host: ArkNativeHost, move scene: PhysicsScene) {
     host.physics = .Some(move scene)
 }
@@ -1006,6 +1016,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.status_extras.remove(id)
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
+        let _ = host.bt_nodes.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
         // Remove destroyed buff actor from any owner's buff_actors list
@@ -1577,6 +1588,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }
 

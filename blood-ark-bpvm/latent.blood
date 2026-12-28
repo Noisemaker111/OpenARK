@@ -67,6 +67,20 @@ pub fn LatentActionManager.pending_count(mgr: LatentActionManager) -> u64 {
     mgr.pending.len()
 }
 
+/// Drops what `target` was waiting for, as when its task is aborted.
+/// @derived ShooterGameServer.pdb FLatentActionManager::RemoveActionsForObject, UBTTask_BlueprintBase::AbortTask
+pub fn LatentActionManager.forget(mut mgr: LatentActionManager, target: ObjectId) {
+    let kept = Vec.new<LatentActionEntry>()
+    while !mgr.pending.is_empty() {
+        let one = mgr.pending.pop() catch { NotFound => break }
+        if one.callback_target != target { kept.push(move one) }
+    }
+    while !kept.is_empty() {
+        let one = kept.pop() catch { NotFound => break }
+        mgr.pending.push(move one)
+    }
+}
+
 pub fn LatentActionManager.has_pending(mgr: LatentActionManager, target: ObjectId, uuid: i32) -> bool {
     for i in 0..mgr.pending.len() {
         if mgr.pending[i].callback_target == target && mgr.pending[i].uuid == uuid {

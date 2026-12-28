@@ -32,8 +32,8 @@ priv fn turned(angle: f32) -> f32 {
     if a > 180.0f32 { a - 360.0f32 } else { a }
 }
 
-priv fn plus(a: Vec3, b: Vec3, by: f32) -> Vec3 { Vec3.new(a.x + b.x * by, a.y + b.y * by, a.z + b.z * by) }
-priv fn minus(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x - b.x, a.y - b.y, a.z - b.z) }
+fn plus(a: Vec3, b: Vec3, by: f32) -> Vec3 { Vec3.new(a.x + b.x * by, a.y + b.y * by, a.z + b.z * by) }
+fn minus(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x - b.x, a.y - b.y, a.z - b.z) }
 
 /// `v` as a length of one, or nothing where it has none.
 /// @derived ShooterGameServer.pdb FVector::SafeNormal

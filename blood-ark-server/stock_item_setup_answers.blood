@@ -1,0 +1,52 @@
+namespace blood_ark_server
+
+fn AskedContent.answer_item_setup(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let class = c.book.find(c.roots, q.subject)
+    // `on:<map>:<item>` is this skin on that item, `map:<map>:<item>` what that map makes of the item with this look.
+    let how = q.inputs[0].split(":")
+    if how.len() == 3u64 {
+        let host = c.book.find(c.roots, how[2])
+        let it = set_up_item(c.book.classes[host], false)
+        let skin = if how[0] == "on" { q.subject.clone() } else { "" }
+        let under = c.book.classes[host].clone()
+        let there = c.roots.clone()
+        there.map_name = how[1].clone()
+        let worn = c.book.worn_on(there, how[2].clone(), skin)
+        worn.dress(mut it, under, "")
+        return item_setup_answer(function, q, worn.priced_by(under), it)
+    }
+    let it = set_up_item(c.book.classes[class], how[0] == "blueprint")
+    return item_setup_answer(function, q, c.book.classes[class], it)
+}
+
+fn asks_item_setup(function: str) -> bool {
+    function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
+}
+
+/// What the server answers about an item set up from class `c`.
+priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings, it: ItemSetup) -> Vec<f32> {
+    if function == "UPrimalItem::GetStructureToBuild" { return [text_number(ascii_lower_str(it.structure))] }
+    if function == "UPrimalItem::GetEngramRequirementLevel" {
+        let asked = answer_int(q.inputs[0]).to_f32()
+        return [if asked < 1.0f32 { it.sort_level.to_f32() } else { asked }]
+    }
+    let parts = 0.0f32
+    let bit = 1.0f32
+    for i in 0..6u64 {
+        if it.coloured[i] { parts += bit }
+        bit = bit * 2.0f32
+    }
+    [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(ascii_lower_str(it.weapon)), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
+}
+
+/// What a new item of class `c` asks for, as the question writes it: `<class>*<how many>` each.
+priv fn recipe_text(c: ClassSettings) -> str {
+    let out = Vec.new<str>()
+    let needs = c.list("BaseCraftingResourceRequirements")
+    for i in 0..needs.len() {
+        let of = needs[i].field("ResourceItemType").as_text()
+        let asked = if of.is_empty() { 0i32 } else { std.num.max(std.f32.floor(needs[i].field("BaseResourceRequirement").as_number()).to_i32(), 1i32) }
+        out.push("${ascii_lower_str(of)}*$asked")
+    }
+    std.text.join(out, "|")
+}

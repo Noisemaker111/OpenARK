@@ -12,10 +12,11 @@ priv struct AnimNow {
     left_s: Vec<f32> = []
     picked: Option<u64> = .None
     states: AnimStates = AnimStates {}
-    /// The frames it last began, moved on and was shown in, and what it showed then.
+    /// The frames it last began, moved on and was shown in; how much of it was seen, and of one that keeps its pose what it was.
     begun: u64 = 0u64
     moved: u64 = 0u64
     shown: u64 = 0u64
+    seen: f32 = 0.0f32
     kept: Vec<SkelTransform> = []
 }
 
@@ -111,7 +112,7 @@ priv fn AnimGraph.shown_space(g: AnimGraph, n: u64) -> Option<u64> {
 
 /// How much of what a node adds is seen.
 /// @derived ShooterGame.pdb FInputScaleBias::ApplyTo
-priv fn PlayingGraph.alpha(p: PlayingGraph, g: AnimGraph, n: u64) -> f32 { std.num.clamp(p.set[n].alpha * g.nodes[n].scale + g.nodes[n].bias, 0.0f32, 1.0f32) }
+fn PlayingGraph.alpha(p: PlayingGraph, g: AnimGraph, n: u64) -> f32 { std.num.clamp(p.set[n].alpha * g.nodes[n].scale + g.nodes[n].bias, 0.0f32, 1.0f32) }
 
 priv fn PlayingGraph.tell(mut p: PlayingGraph, what: Option<u64>) { if what is .Some(m) { p.told.push(m) } }
 
@@ -120,10 +121,8 @@ priv fn PlayingGraph.tell(mut p: PlayingGraph, what: Option<u64>) { if what is .
 priv fn PlayingGraph.begins(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at: Option<u64>) {
     let .Some(n) = at else { return }
     let x = g.nodes[n]
-    if x.does == .Keeps {
-        if p.now[n].begun == p.frame { return }
-        p.now[n].begun = p.frame
-    }
+    if x.does == .Keeps && p.now[n].begun == p.frame { return }
+    p.now[n].begun = p.frame
     if x.does == .PlaysSequence && x.picture is .Some(of) { p.now[n].at = if book.pictures[of].rate * p.set[n].rate < 0.0f32 { book.pictures[of].long } else { 0.0f32 } }
     if x.space is .Some(of) { p.now[n].space = PlayingSpace.of(g.spaces[of], p.set[n].rate, x.repeats) }
     if x.picks() {
@@ -144,12 +143,12 @@ priv fn PlayingGraph.begins(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, a
 }
 
 @budget(max_heap_allocs: 0)
-priv fn AnimNode.picks(n: AnimNode) -> bool { n.does == .PicksByBool || n.does == .PicksByEnum || n.does == .PicksByNumber }
+fn AnimNode.picks(n: AnimNode) -> bool { n.does == .PicksByBool || n.does == .PicksByEnum || n.does == .PicksByNumber }
 
 /// Which pose is picked.
 /// @derived ShooterGame.pdb FAnimNode_BlendListByBool::GetActiveChildIndex, FAnimNode_BlendListByEnum::GetActiveChildIndex, FAnimNode_BlendListByInt::GetActiveChildIndex
 @budget(max_heap_allocs: 0)
-priv fn AnimNode.picked(n: AnimNode, by: i64) -> u64 {
+fn AnimNode.picked(n: AnimNode, by: i64) -> u64 {
     match n.does {
         .PicksByBool => if by != 0i64 { 0u64 } else { 1u64 }
         .PicksByEnum => if by >= 0i64 && by.to_u64() < n.table.len() { n.table[by.to_u64()].to_u64() } else { 0u64 }
@@ -162,12 +161,13 @@ priv fn AnimNode.picked(n: AnimNode, by: i64) -> u64 {
 priv fn PlayingGraph.moves(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at: Option<u64>, seen: f32) {
     let .Some(n) = at else { return }
     let x = g.nodes[n]
+    let again = p.now[n].moved == p.frame
+    if !again {
+        p.now[n].moved = p.frame
+        p.now[n].seen = seen
+    }
     match x.does {
-        .Keeps => {
-            if p.now[n].moved == p.frame { return }
-            p.now[n].moved = p.frame
-            p.moves(g, book, x.from[0], seen)
-        }
+        .Keeps => if !again { p.moves(g, book, x.from[0], seen) }
         .PlaysSequence => if g.shown(book, n) is .Some(_) { p.ticks_later(x, n, seen) }
         .PlaysSpace => if g.shown_space(n) is .Some(_) { p.ticks_later(x, n, seen) }
         .Aims => {
@@ -253,7 +253,7 @@ priv fn PlayingGraph.slides(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n
 
 /// The state that may follow, and the way there: through those that only lead on.
 /// @derived ShooterGame.pdb FAnimNode_StateMachine::FindValidTransition
-priv fn PlayingGraph.follows(p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>) -> Option<(u64, u64)> {
+fn PlayingGraph.follows(p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>) -> Option<(u64, u64)> {
     if been.contains(state) { return .None }
     been.push(state)
     let s = m.states[state]
@@ -318,17 +318,16 @@ priv fn PlayingGraph.goes_on(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, 
 pub fn PlayingGraph.pose(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone]) -> Vec<SkelTransform> { p.shows(g, book, f, bones, g.root) }
 
 /// @derived ShooterGame.pdb FPoseLink::Evaluate
-priv fn PlayingGraph.shows(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> Vec<SkelTransform> {
+fn PlayingGraph.shows(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> Vec<SkelTransform> {
     let .Some(n) = at else { return bones_at_rest(bones) }
     let x = g.nodes[n]
+    let again = p.now[n].shown == p.frame
+    p.now[n].shown = p.frame
     match x.does {
         .HandsOn => p.shows(g, book, f, bones, x.from[0])
         .Slot => p.shows(g, book, f, bones, x.from[0])
         .Keeps => {
-            if p.now[n].shown != p.frame {
-                p.now[n].shown = p.frame
-                p.now[n].kept = p.shows(g, book, f, bones, x.from[0])
-            }
+            if !again { p.now[n].kept = p.shows(g, book, f, bones, x.from[0]) }
             p.now[n].kept.clone()
         }
         .PlaysSequence => p.held(g, book, f, bones, n, p.now[n].at)
@@ -402,36 +401,37 @@ priv fn PlayingGraph.between(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, 
 
 /// The pose as the body sees its bones, some of them bent.
 /// @derived ShooterGame.pdb FComponentSpacePoseLink::EvaluateComponentSpace, FAnimNode_SkeletalControlBase::EvaluateComponentSpace
-priv fn PlayingGraph.bends(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> AnimInBody {
+fn PlayingGraph.bends(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> AnimInBody {
     let .Some(n) = at else { return AnimInBody.of(bones_at_rest(bones)) }
     let x = g.nodes[n]
+    p.now[n].shown = p.frame
     if x.does == .RestsInBody { return AnimInBody.of(bones_at_rest(bones)) }
     if x.does == .ToBody { return AnimInBody.of(p.shows(g, book, f, bones, x.from[0])) }
     let b = p.bends(g, book, f, bones, x.from[0])
     let share = p.alpha(g, n)
     let .Some(i) = x.bone else { return b }
     if share < ANIM_WEIGHT_MIN { return b }
+    if p.bent_to(g, bones, mut b, n, i) is .Some(to) { b.bend(bones, i, to, share) }
+    b
+}
+
+/// Where a node puts the bone it bends; nothing for one that leaves it.
+/// @derived ShooterGame.pdb FAnimNode_ModifyBone::EvaluateBoneTransforms, FAnimNode_CopyBone::EvaluateBoneTransforms, FAnimNode_LookAt::EvaluateBoneTransforms
+fn PlayingGraph.bent_to(p: PlayingGraph, g: AnimGraph, bones: [SkelBone], mut b: AnimInBody, n: u64, i: u64) -> Option<SkelTransform> {
+    let x = g.nodes[n]
     match x.does {
-        .BendsBone => {
-            let to = b.bent(bones, p.stands, i, x.bend, p.set[n])
-            b.bend(bones, i, to, share)
-        }
+        .BendsBone => .Some(b.bent(bones, p.stands, i, x.bend, p.set[n]))
         .CopiesBone => {
-            let .Some(o) = x.other else { return b }
-            if !x.copies[0] && !x.copies[1] && !x.copies[2] { return b }
+            let .Some(o) = x.other else { return .None }
+            if !x.copies[0] && !x.copies[1] && !x.copies[2] { return .None }
             let (from, to) = (b.bone(bones, o), b.bone(bones, i))
             let place = if x.copies[0] { from } else { to }
             let turn = if x.copies[1] { from } else { to }
             let size = if x.copies[2] { from } else { to }
-            b.bend(bones, i, SkelTransform { pos_x: place.pos_x, pos_y: place.pos_y, pos_z: place.pos_z, scale_x: size.scale_x, scale_y: size.scale_y, scale_z: size.scale_z, ..turn }, share)
+            .Some(SkelTransform { pos_x: place.pos_x, pos_y: place.pos_y, pos_z: place.pos_z, scale_x: size.scale_x, scale_y: size.scale_y, scale_z: size.scale_z, ..turn })
         }
-        .LooksAt => {
-            // One that names a bone nobody has looks nowhere.
-            if x.other is .None && x.names_other() { return b }
-            let to = b.looking(bones, p.stands, i, x.other, x.looks_to, x.axis)
-            b.bend(bones, i, to, share)
-        }
-        _ => {}
+        // One that names a bone nobody has looks nowhere.
+        .LooksAt => if x.other is .None && x.names_other() { Option<SkelTransform>.None } else { .Some(b.looking(bones, p.stands, i, x.other, x.looks_to, x.axis)) }
+        _ => .None
     }
-    b
 }

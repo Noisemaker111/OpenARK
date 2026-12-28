@@ -379,6 +379,11 @@ script makes to and from players' games (the Tek bow's choice of arrow, the glow
 what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
 outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
 
+What a creature's, survivor's, structure's or buff's script calls on players' games goes out on that actor's own channel
+(`script_tells.blood`), numbered from its cooked class: a multicast event to everyone who has the actor, a client event to its
+owner. Missing: calls by held weapons, projectiles and clouds, calls about an actor the player is only shown later, and what a
+player's game asks of a creature's or structure's script in return.
+
 A projectile flies by its class's own gravity, drag, top speed, bounce and chase (`shot_flight.blood`), and one whose class has
 scripts gets a script object that flies with it (`script_shots.blood`, `blood-ark-bpvm/shot_life.blood`): its scripts start it,
 turn it, let it pass, bounce, explode and end it. Missing: what those scripts spawn (oil slicks, clusters' fragments) is not in
@@ -595,3 +600,12 @@ and no stock client.
 group names in `dino_order_groups.blood`, the tribe governance names in `tribe_governance.blood` and the folder
 names in `custom_folders.blood`). A name two classes share counts only for the class whose call is
 handled.
+
+## What comes into a part a script listens on
+
+Structures, buffs, the map's own actors and those scripts spawn hear who comes into their balls, boxes and capsules
+(`touches.blood`, `blood-ark-bpvm/touch_parts.blood`): bindings, shapes, places and which bodies count are read from the
+cooked class and, for the map's actors, from the level. Not there yet: parts shaped by a mesh or a brush (each is named in the
+log as `touch:`), parts of creatures and projectiles, things other than survivors and creatures coming in, answers a script
+changes while it runs, and the tilt of a structure set on a slope. Who is where is looked at every fourth tick; ARK looks at
+every move.

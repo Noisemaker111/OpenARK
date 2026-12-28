@@ -52,7 +52,17 @@ pub struct LootRules {
     pub sets_without_replacement: bool
     pub min_quality: f32
     pub max_quality: f32
+    /// What every quantity is multiplied by.
+    pub amount: f32
+    /// The power every weight inside a set is raised to: below 1 the rare come more often.
+    pub even: f32
     pub sets: Vec<LootSet>
+}
+
+/// One set at its own quality, and nothing in it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent MinItemSets, MaxItemSets, NumItemSetsPower
+pub fn LootRules.new() -> LootRules {
+    LootRules { min_sets: 1.0f32, max_sets: 1.0f32, sets_power: 1.0f32, sets_without_replacement: false, min_quality: 1.0f32, max_quality: 1.0f32, amount: 1.0f32, even: 1.0f32, sets: Vec.new<LootSet>() }
 }
 
 /// One item that came out.
@@ -111,39 +121,49 @@ pub fn LootRules.roll(l: LootRules, better: f32, mut rng: u64) -> Vec<LootPick> 
     let sets = Vec.new<u64>()
     for i in 0..l.sets.len() { sets.push(i) }
     let weight = Vec.new<f32>()
-    for i in 0..l.sets.len() { weight.push(l.sets[i].weight) }
+    // What is taken out of a set stays out of it when the set comes again.
+    let entries_left = Vec.new<Vec<u64>>()
+    for i in 0..l.sets.len() {
+        weight.push(l.sets[i].weight)
+        let all = Vec.new<u64>()
+        for k in 0..l.sets[i].entries.len() { all.push(k) }
+        entries_left.push(move all)
+    }
     for _ in 0..roll_count(l.min_sets, l.max_sets, l.sets_power, mut rng) {
         let weights = Vec.new<f32>()
         for i in 0..sets.len() { weights.push(weight[sets[i]]) }
         let .Some(chosen) = crate_pick(weights, mut rng) else { break }
         let set = l.sets[sets[chosen]]
-        weight[sets[chosen]] = set.weight_again
+        let at = sets[chosen]
+        weight[at] = set.weight_again
         if l.sets_without_replacement { sets = without(sets, chosen) }
-        let left = Vec.new<u64>()
-        for i in 0..set.entries.len() { left.push(i) }
+        let left = entries_left[at].clone()
         for _ in 0..roll_count(set.min_items, set.max_items, set.items_power, mut rng) {
             let chances = Vec.new<f32>()
             for i in 0..left.len() {
                 let e = set.entries[left[i]]
-                chances.push(if least < e.needs_quality { 0.0f32 } else { e.weight })
+                chances.push(if least < e.needs_quality { 0.0f32 } else { std.f32.pow(e.weight, l.even) })
             }
             let .Some(pick) = crate_pick(chances, mut rng) else { break }
-            set.entries[left[pick]].roll(least, most, mut rng, mut out)
+            set.entries[left[pick]].roll(l, least, most, mut rng, mut out)
             if set.without_replacement { left = without(left, pick) }
         }
+        entries_left[at] = move left
     }
     out
 }
 
 /// One chosen entry: its quantity, each picking among the entry's items.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0) RandInt, ItemsWeights, ItemQuantityOverrides, bApplyQuantityToSingleItem
-priv fn LootEntry.roll(e: LootEntry, least: f32, most: f32, mut rng: u64, mut out: Vec<LootPick>) {
-    let left = roll_count(e.min_quantity, e.max_quantity, e.quantity_power, mut rng)
+priv fn LootEntry.roll(e: LootEntry, l: LootRules, least: f32, most: f32, mut rng: u64, mut out: Vec<LootPick>) {
+    let left = roll_count(e.min_quantity * l.amount, e.max_quantity * l.amount, e.quantity_power, mut rng)
+    let weights = Vec.new<f32>()
+    for i in 0..e.item_weights.len() { weights.push(std.f32.pow(e.item_weights[i], l.even)) }
     while left > 0u32 {
         left -= 1u32
         if e.items.is_empty() { continue }
         let k = ((we_next_rand(mut rng) >> 33u64) & 0x7FFFu64) % e.items.len()
-        if crate_pick(e.item_weights, mut rng) is .Some(w) { k = w }
+        if crate_pick(weights, mut rng) is .Some(w) { k = w }
         if k >= e.items.len() { continue }
         let count = 1u32
         if e.one_kind {
@@ -154,7 +174,8 @@ priv fn LootEntry.roll(e: LootEntry, least: f32, most: f32, mut rng: u64, mut ou
         for _ in 0..count {
             let low = e.min_quality * least
             let quality = low + std.f32.pow(crate_frand(mut rng), e.quality_power) * (most * e.max_quality - low)
-            if crate_frand(mut rng) > e.give_chance { continue }
+            // An item the game no longer has is made of nothing, and throws no more dice.
+            if e.items[k].is_empty() || crate_frand(mut rng) > e.give_chance { continue }
             let blueprint = e.force_blueprint || crate_frand(mut rng) < e.blueprint_chance
             out.push(LootPick { package: e.items[k].clone(), quality, min_random_quality: e.min_random_quality, blueprint, stat_clamps: e.stat_clamps, never_ground: e.never_ground })
         }
@@ -174,17 +195,23 @@ fn ArkServer.give_loot(mut srv: ArkServer, picks: Vec<LootPick>, mut inv: ActorI
         let quality = quality_for_difficulty(picks[i].quality, srv.multipliers.difficulty, 0.0f32)
         let roll = roll_item(kind, quality, picks[i].min_random_quality, mut rng)
         let c = srv.item_class(kind)
-        if picks[i].blueprint && srv.class_book.classes[c].on("bCanBeBlueprint") && !srv.class_book.classes[c].on("bPreventItemBlueprint") {
+        if picks[i].blueprint && can_be_blueprint(srv.class_book.classes[c]) {
             inv.add_blueprint(kind, roll)
+            inv.items[inv.items.len() - 1u64].never_ground = picks[i].never_ground
             continue
         }
         let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
-        if roll != ItemRoll.none() && inv.find_by_id(id) is .Some(at) {
+        let .Some(at) = inv.find_by_id(id) else { continue }
+        if picks[i].never_ground { inv.items[at].never_ground = true }
+        if roll != ItemRoll.none() {
             inv.items[at].roll = roll
             inv.items[at].durability = item_rolled_durability(kind, roll)
         }
     }
 }
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0) bCanBeBlueprint, bPreventItemBlueprint
+fn can_be_blueprint(item: ClassSettings) -> bool { item.on("bCanBeBlueprint") && !item.on("bPreventItemBlueprint") }
 
 // ---- reading them ----
 

@@ -6,7 +6,7 @@ test "a skin puts its own weapon in the hand, and a map's look changes an item's
     provide { std.sys.Host } {
         let srv = ArkServer.new("Skins", "Aquatica", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
-        let pike = srv.load_item_class("PrimalItem_WeaponPike")
+        let pike = srv.load_item_class("PrimalItem_WeaponPike_C")
         assert pike != ITEM_NONE
         let there = srv.item_as_worn(pike, ITEM_NONE, ITEM_NONE)
         assert there.name == "Trident" && there.weapon.contains("WeapPikeAquatic")
@@ -17,12 +17,12 @@ test "a skin puts its own weapon in the hand, and a map's look changes an item's
 
         let home = ArkServer.new("Skins", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         home.load_cooked_content("")
-        assert home.weapon_of_skin(home.load_item_class("PrimalItem_WeaponPike"), ITEM_NONE, ITEM_NONE) is .None
+        assert home.weapon_of_skin(home.load_item_class("PrimalItem_WeaponPike_C"), ITEM_NONE, ITEM_NONE) is .None
         // A skin with a weapon of its own.
         let dressed = 0i32
         for k in 1u16..=MAX_ITEM_KIND {
             let s = home.item_settings(k)
-            if !s.on("bIsItemSkin") || s.on("bItemSkinKeepOriginalWeaponTemplate") || s.text("WeaponTemplate").is_empty() { continue }
+            if !s.on("bIsItemSkin") || s.on("bIsMapOverrideItemSkin") || s.on("bItemSkinKeepOriginalWeaponTemplate") || s.text("WeaponTemplate").is_empty() { continue }
             let on = s.list("ItemSkinUseOnItemClasses")
             if on.is_empty() { continue }
             let host = home.load_item_class(class_name_of(package_of_class_path(on[0].as_text())))

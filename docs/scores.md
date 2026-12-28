@@ -42,9 +42,10 @@ In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the
 
 Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts each would start.
 `bash tools/ark-server-list.sh` makes the list anew in under a minute from ARK's own program, decompiled code and cooked content (the first run fetches 17 GB).
+Behaviour tree node classes are `tree node` entries, with how many creatures run each in `ark-server-list/tree-nodes.tsv`; a `/// @node BTTask_Wait UBTTask_Wait::ExecuteTask ...` line says our server runs a native class and which of ARK's functions prove it (`@node Blueprint` for the Blueprint ones).
 A program makes it, never a hand: calls both ways by the flags they are registered with, values kept in step with clients (`GetLifetimeReplicatedProps`), timed updates (ticks and the function each timer fires), every creature, item, structure, buff, engram and so on with the values it sets that the server's code reads, each such value once (`setting`), and every Blueprint function the server runs; mods the same way, under `mods:`.
 What no player can reach is left out by a rule read from the code (`content.blood`, `list.blood`), printed with its count and reason.
-After changing such a rule, `blood run ark-server-list -- relist <decompiled server folder> <server-types.txt>` puts the kept list under it in seconds, without ARK's 17 GB; it can only take away, so a rule that was too wide needs the list made anew.
+After changing such a rule, `blood run ark-server-list -- relist <decompiled server folder> <server-types.txt> [<Content folder>]` puts the kept list under it in seconds, without ARK's 17 GB; it can only take away, so a rule that was too wide needs the list made anew. A rule about what a class's parents do leaves alone every class whose parents are not in the content folder it is given.
 An entry is *missing*, *present but unproven*, or *exact*. A call or value is present when our code compares, sends or fills that name; a timed update when a `@derived` line cites the stock function; a creature or item when we read every value it sets; a script when a `/// @runs Class::Event` line where our server starts it says so (`@runs mods ...` when only a mod's, `... except AClass` for a class our server never puts in the world or starts on a line of its own) and we have each native function it calls.
 Write that line when you start another event.
 Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, both written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
@@ -67,12 +68,12 @@ It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free d
 Everything the real client does, and which of it the Blood client has: `blood run ark-client-list -- match [--missing [family]]`, from this checkout's source in under a second.
 `bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program, code and content; the first run reads all of ARK's content (16 GB, free with its server) and takes about a quarter of an hour, in steps it carries on from when stopped.
 A family (`families.blood`) is what the functions the engine starts every frame lead to in the machine code: camera, sky, clouds (trueSKY's own library), animation, particles, sound, HUD, widgets, screens, movement, player, network, reading files, drawing, and the shaders they ask for; calls and values on the wire come from their registrations.
-The content families (`content.blood`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
+The content families (`ark-client-list/kinds/`, their parts in `ark-client-list/parts/`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
 `bash tools/client-list.sh` does both and names only the entries your change moved against trunk: newly there, newly exact or lost.
-Trunk is marked after every merge (`server-list.yml`): the totals and the marks are on the `client-list` branch.
+The newest trunk is marked at most every ten minutes (`server-list.yml`): the totals and the marks are on the `client-list` branch.
 `build` names every function our code cites that the list lacks: then the list is too short.
 
 ## Recording the real game
