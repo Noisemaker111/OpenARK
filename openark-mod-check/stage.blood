@@ -19,6 +19,10 @@ pub extern service Answers {
     @c_symbol("omc_load") fn load_() -> std.ffi.CFn<Code>
     @c_symbol("omc_destroy") fn destroy_() -> std.ffi.CFn<Code>
     @c_symbol("omc_remove_item") fn remove_item_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_new_item") fn new_item_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_count_kind") fn count_kind_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_give_to") fn give_to_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_take_from") fn take_from_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
@@ -187,6 +191,51 @@ pub fn omc_remove_item(inventory: u64, id: u64, _drop: u64, _second: u64, force:
     }
 }
 
+/// UPrimalItem::AddNewItem.
+@c_fn("omc_new_item")
+pub fn omc_new_item(kind: u64, inventory: u64, worn: u32, dont_stack: u32, quality: f32, no_blueprint: u32, quantity: i32, force_blueprint: u32, _clamp: f32, _client: u32, _skin: u64, _luck: f32, _limit: u32, _past_most: u32) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let how = NewItem { quantity: quantity.to_i64(), worn: worn & 255 != 0, stack: dont_stack & 255 == 0, quality: quality.to_f64(), no_blueprint: no_blueprint & 255 != 0, force_blueprint: force_blueprint & 255 != 0 }
+        let item = g.new_item(inventory, g.class_named(kind), how)
+        keep(move g)
+        item
+    }
+}
+
+/// UPrimalInventoryComponent::GetItemTemplateQuantity.
+@c_fn("omc_count_kind")
+pub fn omc_count_kind(inventory: u64, kind: u64, but: u64, no_blueprints: u32, _crafting: u32, exact: u32, _dupes: u32) -> i32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let n = g.count_of_kind(inventory, g.class_named(kind), but, no_blueprints & 255 != 0, exact & 255 != 0)
+        keep(move g)
+        n.to_i32()
+    }
+}
+
+/// AShooterPlayerController::ServerTransferToRemoteInventory_Implementation.
+@c_fn("omc_give_to")
+pub fn omc_give_to(controller: u64, inventory: u64, id: u64, worn: u32, count: i32) {
+    provide { std.Unsafe } {
+        let g = game()
+        if worn & 255 != 0 { g.note_unknown("putting something straight on") }
+        g.move_item(controller, inventory, id, count.to_i64(), false)
+        keep(move g)
+    }
+}
+
+/// AShooterPlayerController::ServerTransferFromRemoteInventory_Implementation.
+@c_fn("omc_take_from")
+pub fn omc_take_from(controller: u64, inventory: u64, id: u64, count: i32, slot: i32, worn: u32) {
+    provide { std.Unsafe } {
+        let g = game()
+        if worn & 255 != 0 || slot >= 0 { g.note_unknown("taking something straight to the hotbar or on") }
+        g.move_item(controller, inventory, id, count.to_i64(), true)
+        keep(move g)
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -243,6 +292,10 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("STATIC_LOAD_CLASS", Answers.load_().raw())
     answers.insert("DESTROY_ACTOR", Answers.destroy_().raw())
     answers.insert("PRIMAL_INV_REMOVE_ITEM", Answers.remove_item_().raw())
+    answers.insert("PRIMAL_ITEM_ADD_NEW_ITEM", Answers.new_item_().raw())
+    answers.insert("PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY", Answers.count_kind_().raw())
+    answers.insert("SERVER_TRANSFER_TO_REMOTE_INV_IMPL", Answers.give_to_().raw())
+    answers.insert("SERVER_TRANSFER_FROM_REMOTE_INV_IMPL", Answers.take_from_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
     for turn in 0..3 {
@@ -296,6 +349,11 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
         if made.lookup(o.number) is .Some(at) { actors.push(at) }
     }
     g.put_list(level + LEVEL_ACTORS, actors)
+    // APrimalStructure::PostInitializeComponents: a building's number is its own only while the server runs
+    let numbered = 0u32
+    for actor in actors {
+        if g.is_a(actor, "PrimalStructure") && g.slot(g.class_of(actor), "StructureID") is .Some(s) { numbered += 1; put32(actor + s.at, numbered) }
+    }
     let body = made.lookup(player) ?? 0
     let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
     let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
