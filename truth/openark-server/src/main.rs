@@ -178,7 +178,7 @@ fn chances(sessions: &mut [Session]) -> Vec<String> {
 
 /// A recording with the real server on both sides.
 fn itself(pack: &Path, name: &str) -> Res<Session> {
-    let stock = recorded(pack, name)?;
+    let stock = recorded(pack, name)?.events;
     let mut s = Session::new(name.into(), world_of(pack, name)?.display().to_string(), stock.clone(), stock);
     s.note = "not played".into();
     Ok(s)
@@ -334,7 +334,7 @@ fn over(at: gameplay::clock::Session) {
 /// What the server said for one session, why the replay stopped early, and how it went.
 type Said = (Vec<WireEvent>, Option<String>, String);
 /// A session played, with its recording.
-type Played = (String, Said, Vec<WireEvent>);
+type Played = (String, Said, Recording);
 
 /// A server that ended by itself is named, with how. Killed from outside, as by a machine out of memory, it says nothing of the build and
 /// nothing is scored; one that crashed has lost what its sessions had left to show.
@@ -364,7 +364,7 @@ fn saved(folder: &Path, at: gameplay::clock::Session) -> bool {
 }
 
 /// The session after another whose server was started again: a new one starts from the folder the first has `saved` and nothing else.
-fn restarted(pack: &Path, name: &str, folder: &Path, saved: bool, stock: &[WireEvent], server: &str, content: &str) -> Res<Said> {
+fn restarted(pack: &Path, name: &str, folder: &Path, saved: bool, stock: &Recording, server: &str, content: &str) -> Res<Said> {
     if !saved {
         return Ok((Vec::new(), Some("the server did not save".into()), "the server did not save".into()));
     }
@@ -394,7 +394,7 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
         let boot = t.elapsed();
         let runs: Vec<_> = names.iter().zip(&next).zip(at).zip(stock).enumerate().map(|(k, (((n, next), at), (stock, then)))| {
             let folder = work.join("save").join(format!("session-{k}"));
-            s.spawn(move || -> Res<(Vec<Played>, Option<(&String, PathBuf, bool, Vec<WireEvent>)>)> {
+            s.spawn(move || -> Res<(Vec<Played>, Option<(&String, PathBuf, bool, Recording)>)> {
                 let crashed = |_| "the decoder crashed".to_string();
                 let stock = stock.join().map_err(crashed)??;
                 let long = |n: &str| std::fs::metadata(pack.join("sessions").join(n).join("stock.jsonl")).map_or(0, |m| m.len());
@@ -441,6 +441,7 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
                 std::fs::write(&to, listing(&ours)).map_err(|e| format!("{}: {e}", to.display()))?;
                 eprintln!("what the server said: {}", to.display());
             }
+            let stock = stock.events;
             let unread = stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "raw_undecoded").count();
             let note = if unread > 0 { format!("{note}; {unread} more could not be read and were not made") } else { note };
             let mut s = Session::new(name.clone(), world_of(pack, &name)?.display().to_string(), stock, ours);
@@ -456,9 +457,17 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
     done
 }
 
-fn recorded(pack: &Path, name: &str) -> Res<Vec<WireEvent>> {
+/// What the real server and its player said, and when the player answered each packet.
+struct Recording {
+    events: Vec<WireEvent>,
+    answered: gameplay::Answered,
+}
+
+fn recorded(pack: &Path, name: &str) -> Res<Recording> {
     let dir = pack.join("sessions").join(name);
-    Ok(redecode_with_layout(&read(&dir.join("stock.jsonl"))?, false, Some(&tables(pack, name)?))?.1)
+    let mut events = redecode_with_layout(&read(&dir.join("stock.jsonl"))?, true, Some(&tables(pack, name)?))?.1;
+    let answered = gameplay::Answered::take(&mut events);
+    Ok(Recording { events, answered })
 }
 
 /// The class a path in a class dump is about: `/Game/Dinos/Rex.Rex_C` and a call of it, `/Game/Dinos/Rex.Rex_C.Bite`, are Rex_C's.
@@ -553,7 +562,7 @@ struct Left {
 
 /// What the server under test sent for one recording's requests, and where that left it. `left` is where the session before this one on
 /// the same server did: the world goes on for as long as the recorded player was away.
-fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Session, left: Option<Left>) -> Res<(Said, Left)> {
+fn ours(pack: &Path, name: &str, Recording { events: stock, answered }: &Recording, at: gameplay::clock::Session, left: Option<Left>) -> Res<(Said, Left)> {
     let layout = tables(pack, name)?;
     let t = Instant::now();
     let socket = mailbox().map_err(|e| format!("no socket: {e}"))?;
@@ -570,7 +579,7 @@ fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Sessi
         gameplay::clock::start(at, socket, start)?;
     }
     let sink = VecWireSink::new();
-    let sent = gameplay::replay_events(events, &layout, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink);
+    let sent = gameplay::replay_events(events, &layout, answered.clone(), std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink);
     let left = Left { clock: gameplay::clock::ms(), recorded: start + stock.last().zip(stock.first()).map_or(0, |(l, f)| l.t_ms - f.t_ms) };
     let ticks = gameplay::clock::stop();
     // The end of a session has nothing after it to show a loss by, and the word that a tick is done can be lost too.
