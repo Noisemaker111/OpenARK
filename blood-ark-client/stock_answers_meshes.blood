@@ -5,17 +5,26 @@ namespace blood_ark_client
 const MESH_FILES: str = ".cache/openark/meshes"
 /// The maps as players have them (`tools/world-files.sh --whole`), with a copy of each mesh they place.
 const MESH_MAPS: str = "/var/tmp/openark-client-box/bundle/files"
+/// The player's copy of the game (`tools/player-files.sh`); the answers name its files `player:<path>`.
+const MESH_COPY: str = "/var/tmp/openark-player-copy/files"
 
-/// The players' copies of meshes. A machine that may not have the players' maps (GitHub's) takes the numbers a machine with them
+/// The players' copies of meshes. Where one of their files is not (GitHub may have none) the numbers count that a machine with it
 /// wrote down, for as long as the code that made them is the same.
 struct MeshCopies {
     tried: bool
-    here: bool
     kept: Map<str, str>
-    said: std.bytes.Bytes
+    said: Map<str, str>
 }
 
-fn MeshCopies.none() -> MeshCopies { MeshCopies { tried: false, here: false, kept: Map.new(), said: std.bytes.Bytes.new() } }
+fn MeshCopies.none() -> MeshCopies { MeshCopies { tried: false, kept: Map.new(), said: Map.new() } }
+
+/// The file a shape is read from: `package@file#object`.
+priv fn mesh_place(subject: str) -> (str, u64) {
+    let place = subject.split("@")[1u64].split("#")
+    let at = std.num.parse_u64(place[1u64].clone()) catch { _ => 0u64 }
+    if place[0u64].starts_with("player:") { return ("$MESH_COPY/${place[0u64].replace("player:", "")}", at) }
+    ("$MESH_MAPS/${place[0u64]}", at)
+}
 
 /// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
 priv fn MeshCopies.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("SHAPES_KEPT") ?? "", std.sys.Env.var("SHAPES_CODE") ?? "") }
@@ -23,9 +32,8 @@ priv fn MeshCopies.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var
 priv fn MeshCopies.start(mut c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     if c.tried { return }
     c.tried = true
-    c.here = std.sys.Fs.exists(MESH_MAPS)?
     let (file, code) = MeshCopies.file()
-    if c.here || code == "" || !std.sys.Fs.exists(file)? { return }
+    if code == "" || !std.sys.Fs.exists(file)? { return }
     let lines = (std.sys.Fs.read_text(file) catch { std.Malformed { .. } => "", _ => ? }).lines()
     if lines.len() == 0u64 || lines[0u64] != "# $code" { return }
     for i in 1u64..lines.len() {
@@ -34,17 +42,15 @@ priv fn MeshCopies.start(mut c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fa
     }
 }
 
-/// Whether the shapes can be answered here at all.
-fn MeshCopies.any(mut c: MeshCopies) -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    c.start()?
-    c.here || c.kept.len() > 0u64
-}
-
-/// Writes down what the shapes came to.
+/// Writes down what the shapes came to, and keeps what was written of those whose files are not here.
 fn MeshCopies.keep(c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let (file, code) = MeshCopies.file()
     if c.said.len() == 0u64 || code == "" { return }
-    std.sys.write_text(file, "# $code\n${c.said.to_str() catch { std.Malformed { .. } => "" }}")?
+    let lines = Vec.new<str>()
+    for subject in c.said.keys() { lines.push("$subject\t${c.said.lookup(subject) ?? ""}") }
+    for subject in c.kept.keys() { if c.said.lookup(subject).is_none() { lines.push("$subject\t${c.kept.lookup(subject) ?? ""}") } }
+    lines.sort()
+    std.sys.write_text(file, "# $code\n${std.text.join(lines, "\n")}\n")?
 }
 
 /// A sum over many bytes in two halves, which a float holds whole.
@@ -193,14 +199,17 @@ priv fn packed_mesh_says(map: str, at: u64) -> Vec<f32> needs { std.sys.Fs } fai
     out
 }
 
-/// A mesh with its shape, from the player's copy packed in a map: `package@map#object`.
-fn MeshCopies.like_ark(mut c: MeshCopies, subject: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+/// A mesh with its shape, from the player's copy its question names. Nothing where neither that file is nor what it came to.
+fn MeshCopies.like_ark(mut c: MeshCopies, subject: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     c.start()?
-    if !c.here { return ((c.kept.lookup(subject) ?? "").split(" ")).map { x => answer_number(x) } }
-    let place = subject.split("@")[1u64].split("#")
-    let out = packed_mesh_says("$MESH_MAPS/${place[0u64]}", (std.num.parse_i64(place[1u64]) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_u64()) catch { Ue4Error { .. } => [] }
-    c.said.push_str("$subject\t${std.text.join(out.map { x => answer_cell(x) }, " ")}\n")
-    out
+    let (file, at) = mesh_place(subject)
+    if !std.sys.Fs.exists(file)? {
+        let kept = c.kept.lookup(subject) ?? return .None
+        return .Some(kept.split(" ").map { x => answer_number(x) })
+    }
+    let out = packed_mesh_says(file, at) catch { Ue4Error { .. } => [] }
+    c.said.insert(subject.clone(), std.text.join(out.map { x => answer_cell(x) }, " "))
+    .Some(out)
 }
 
 /// Ours to one question about a mesh. Nothing answers it where its files are not: they are too much to fetch for other questions.
@@ -209,6 +218,6 @@ fn MeshCopies.answer(mut c: MeshCopies, function: str, about: str) -> Option<Vec
         let home = std.sys.Env.var("HOME") ?? ""
         return if std.sys.Fs.exists("$home/$MESH_FILES")? { .Some(mesh_like_ark(home, about)?) } else { .None }
     }
-    if function == "FStaticMeshLODResources::Serialize" && c.any()? { return .Some(c.like_ark(about)?) }
+    if function == "FStaticMeshLODResources::Serialize" { return c.like_ark(about)? }
     .None
 }

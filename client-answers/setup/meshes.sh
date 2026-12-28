@@ -1,11 +1,15 @@
 if [[ $phase == ask ]]; then
   [[ " ${*:-meshes} " != *" meshes "* ]] || { bash tools/mesh-files.sh && bash tools/world-files.sh --whole; }
+  [[ " ${*:-player_meshes} " != *" player_meshes "* ]] || bash tools/player-files.sh
 else
   if [[ "UStaticMesh::Serialize FStaticMeshLODResources::Serialize" == *"${1:-}"* ]]; then
-    how=--release && bash tools/mesh-files.sh
+    how=--release
+    [[ UStaticMesh::Serialize != *"${1:-}"* ]] || bash tools/mesh-files.sh
+    # Asked about these by name, a T3 box fetches the player's copy as well.
+    [ -z "${1:-}" ] || [ -z "$(git config --get-urlmatch http.proxy https://github.com/ || true)" ] || bash tools/player-files.sh
     # The players' copies may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box.
     export SHAPES_KEPT=$PWD/client-answers/mesh-shapes.tsv
-    SHAPES_CODE=$(cat blood-ark-client/{ue4_mesh,stock_answers_meshes}.blood client-answers/answers/meshes.tsv | sha256sum | cut -c1-16)
+    SHAPES_CODE=$(cat blood-ark-client/{ue4_mesh,stock_answers_meshes}.blood | sha256sum | cut -c1-16)
     export SHAPES_CODE
   fi
 fi
