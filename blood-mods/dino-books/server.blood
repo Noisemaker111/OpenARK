@@ -79,7 +79,7 @@ priv fn held_by(g: blood_mod.Game, who: str) -> Vec<Held> needs { blood_mod.Door
     for i in 0..items.len() {
         let f = items[i]
         let worn = f.yes("@worn")
-        // ARK's equipment types: 8 a saddle, 0 a hat, 9 a costume.
+        // ARK's equipment types: 5 a saddle, 0 a hat, 7 a costume.
         let kind = f.whole("MyEquipmentType")
         let colors = Vec.new<u8>()
         for c in f.numbers("ItemColorID") { colors.push(std.f64.clamp(c, 0.0, 255.0).to_u8()) }
@@ -87,7 +87,7 @@ priv fn held_by(g: blood_mod.Game, who: str) -> Vec<Held> needs { blood_mod.Door
         out.push(Held { id: f.object(), worn, can_drop: f.yes("@can_drop"), stored: StoredItem {
             class_path: f.text("@path"), custom_name: f.text("CustomItemName"), quantity: std.num.max(f.whole("ItemQuantity"), 1).to_u32(), quality: f.whole("ItemQualityIndex").to_u8(),
             durability: f.number("ItemDurability", 0.0), armor: 0.0, damage: 0.0,
-            slot_kind: if !worn { .Inventory } else if kind == 8 { .Saddle } else if kind == 0 { .Helmet } else if kind == 9 { .Costume } else { .Weapon },
+            slot_kind: if !worn { .Inventory } else if kind == 5 { .Saddle } else if kind == 0 { .Helmet } else if kind == 7 { .Costume } else { .Weapon },
             skin_class: if f.has("ItemSkinTemplate.@path") { .Some(f.text("ItemSkinTemplate.@path")) } else { .None }, color_ids: move colors, raw_b64: "",
         } })
     }

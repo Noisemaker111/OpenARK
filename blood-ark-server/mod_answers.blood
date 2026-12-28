@@ -1,0 +1,437 @@
+/// What this server tells a mod about itself, by ARK's own names, and what it does when a mod asks. Whatever ARK has and
+/// this server does not is answered as nothing and named as not 1:1, so a mod never takes a made-up value for a real one.
+namespace blood_ark_server
+
+/// One thing in the game a mod can name.
+priv enum Thing { Creature { i: u64 }, Player { pi: u64, ai: u64 }, Item { owner: u64, slot: u64 }, Class { path: str }, Rules }
+
+priv struct Refused { why: str }
+
+priv fn no<T>(why: str) -> T fails { Refused } { fail Refused { why: why.clone() } }
+
+priv fn json_text(s: str) -> str { std.json.encode(s) }
+priv fn json_at(p: Vec3) -> str { "[${p.x},${p.y},${p.z}]" }
+
+/// ARK's order of the twelve stats, and the seven a level can go into as this server keeps them.
+priv const LEVELLED: [u64; 7] = [0u64, 1u64, 4u64, 7u64, 8u64, 3u64, 9u64]
+priv fn json_points(points: [u16; 7]) -> str {
+    let all: [u16; 12] = [0u16; 12]
+    for k in 0u64..7u64 { all[LEVELLED[k]] = points[k] }
+    let out = Vec.new<str>()
+    for k in 0u64..12u64 { out.push("${all[k]}") }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn ArkServer.is_creature(srv: ArkServer, i: u64) -> bool { srv.actors.kind[i] != KIND_PLAYER && srv.actors.mode[i] != MODE_NONE && srv.dino_key(i) != 0u64 }
+priv fn ArkServer.creature_of(srv: ArkServer, key: u64) -> Option<u64> {
+    for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.dino_key(i) == key && srv.is_creature(i) { return .Some(i) } }
+    .None
+}
+priv fn ArkServer.player_of(srv: ArkServer, id: u64) -> Option<(u64, u64)> {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined || srv.player_id(pi).to_u64() != id { continue }
+        if srv.peers[pi].player_actor_idx is .Some(ai) { return .Some((pi, ai)) }
+    }
+    .None
+}
+
+priv fn number_of(text: str) -> u64 { std.num.parse_u64(text) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 } }
+priv fn float_of(text: str) -> f64 { std.num.parse_f64(text.trim()) catch { std.Malformed { .. } => 0.0 } }
+
+priv fn ArkServer.thing(srv: ArkServer, name: str) -> Thing fails { Refused } {
+    if name == "rules" { return .Rules }
+    let p = name.split(":")
+    if p.len() < 2u64 { return no<Thing>("$name is nothing in the game")? }
+    if p[0] == "class" { return .Class { path: p[1].clone() } }
+    if p[0] == "creature" { if srv.creature_of(number_of(p[1])) is .Some(i) { return .Creature { i } } }
+    if p[0] == "player" { if srv.player_of(number_of(p[1])) is .Some((pi, ai)) { return .Player { pi, ai } } }
+    if p[0] == "item" && p.len() == 4u64 {
+        let owner = match srv.thing("${p[1]}:${p[2]}")? { .Creature { i } => i, .Player { ai, .. } => ai, _ => return no<Thing>("$name is no item")? }
+        let id = p[3].split(".")
+        if id.len() == 2u64 {
+            let wanted = ItemNetId { item_id1: number_of(id[0]).to_u32(), item_id2: number_of(id[1]).to_u32() }
+            if srv.inventories[owner].find_by_id(wanted) is .Some(slot) { return .Item { owner, slot } }
+        }
+    }
+    no<Thing>("$name is not in the world")?
+}
+
+/// A value as JSON. An object of the game is the path of its class, where it names one, or just that it is there.
+priv fn ArkServer.json_of(srv: ArkServer, v: RepPropValue) -> str {
+    match v {
+        .Bool { v } => "$v"
+        .Byte { v } => "$v"
+        .Int8 { v } => "$v"
+        .Int16 { v } => "$v"
+        .Int32 { v } => "$v"
+        .Int64 { v } => "$v"
+        .UInt16 { v } => "$v"
+        .UInt32 { v } => "$v"
+        .UInt64 { v } => "$v"
+        .Float { v } => "$v"
+        .Double { v } => "$v"
+        .Str { v } => json_text(v)
+        .Vector { v } => json_at(v)
+        .Object { v } => if v.is_valid() { "\"object\"" } else { "null" }
+        .Array { items } => {
+            let all = Vec.new<str>()
+            for i in 0..items.len() { all.push(srv.json_of(items[i])) }
+            "[${std.text.join(all, ",")}]"
+        }
+        _ => "null"
+    }
+}
+
+/// The value of `name` among a class's replicated properties; an array's parts together.
+priv fn ArkServer.sent_value(srv: ArkServer, layout: RepLayout, vals: Vec<RepPropValue>, name: str) -> Option<str> {
+    let .Some(first) = layout.get_by_name(vals, name) else { return .None }
+    let .Some(_) = layout.property_index("$name[1]") else { return .Some(srv.json_of(first)) }
+    let all = [srv.json_of(first)].to_vec()
+    let k = 1u64
+    while layout.get_by_name(vals, "$name[$k]") is .Some(v) { all.push(srv.json_of(v)); k += 1u64 }
+    .Some("[${std.text.join(all, ",")}]")
+}
+
+priv fn json_stats(v: [f32; 12]) -> str {
+    let out = Vec.new<str>()
+    for k in 0u64..12u64 { out.push("${v[k]}") }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv const STATUS: str = "MyCharacterStatusComponent."
+
+/// A creature's or survivor's status component. Melee and speed are kept there as what they add to 1.
+priv fn ArkServer.status_value(srv: ArkServer, i: u64, name: str) -> Option<str> {
+    let g = srv.gameplay
+    if name == "CurrentStatusValues" {
+        return .Some(json_stats([srv.actors.health[i], srv.actors.stamina[i], g.torpor[i], g.oxygen[i], g.food[i], g.water[i], g.temperature[i], srv.inventories[i].total_weight(), g.melee_damage_mult[i] - 1.0f32, g.speed_mult[i] - 1.0f32, g.fortitude[i], 0.0f32]))
+    }
+    if name == "MaxStatusValues" {
+        return .Some(json_stats([srv.actors.max_health[i], srv.actors.max_stamina[i], g.max_torpor[i], g.max_oxygen[i], g.max_food[i], g.max_water[i], 0.0f32, g.max_weight[i], g.melee_damage_mult[i] - 1.0f32, g.speed_mult[i] - 1.0f32, g.fortitude[i], 0.0f32]))
+    }
+    if name == "ExperiencePoints" { return .Some("${g.xp[i]}") }
+    if name == "NumberOfLevelUpPointsApplied" { return .Some(json_points(g.wild_points[i])) }
+    if name == "NumberOfLevelUpPointsAppliedTamed" { return .Some(json_points(srv.metadata[i].tamed_points)) }
+    srv.sent_value(srv.layout_status, srv.creature_status_values(i, srv.layout_status), name)
+}
+
+priv fn ArkServer.class_path(mut srv: ArkServer, class: str) -> str needs { std.sys.Fs } {
+    let package = srv.dino_registry.package_of(class) ?? ""
+    if package.is_empty() { "" } else { "$package.$class" }
+}
+
+priv fn ArkServer.creature_value(mut srv: ArkServer, i: u64, sent: Vec<RepPropValue>, name: str) -> Option<str> needs { std.sys.Fs } {
+    if name.starts_with(STATUS) { return srv.status_value(i, name[STATUS.len()..name.len()].clone()) }
+    let class = srv.metadata[i].class_name.clone()
+    if name == "@id" { return .Some("${srv.dino_key(i)}") }
+    if name == "@class" { return .Some(json_text(class)) }
+    if name == "@path" { return .Some(json_text(srv.class_path(class))) }
+    if name == "@at" { return .Some(json_at(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))) }
+    if name == "@yaw" { return .Some("${srv.actors.yaw[i]}") }
+    if name == "DescriptiveName" { return .Some(json_text(srv.species_name(class))) }
+    if name == "BabyCuddleFood.@path" { return .Some(if srv.metadata[i].care.food == ITEM_NONE { "null" } else { json_text(srv.item_guids.class_path_of(srv.metadata[i].care.food)) }) }
+    if name == "UploadedFromServerName" { return .Some(json_text(srv.metadata[i].uploaded_from_server_name)) }
+    if srv.sent_value(srv.layout_dino, sent, name) is .Some(v) { return .Some(v.clone()) }
+    // What its own Blueprints add.
+    let .Some((layout, vals, _)) = srv.with_script_values(i, sent) else { return .None }
+    srv.sent_value(layout, vals, name)
+}
+
+priv fn ArkServer.hand_slot(srv: ArkServer, ai: u64) -> Option<u64> {
+    for k in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[k].equipped && srv.inventories[ai].items[k].is_held() { return .Some(k) } }
+    .None
+}
+
+priv const IN_HAND: str = "CurrentWeapon.AssociatedPrimalItem."
+priv fn ArkServer.player_value(srv: ArkServer, pi: u64, ai: u64, name: str) -> Option<str> {
+    if name.starts_with(STATUS) { return srv.status_value(ai, name[STATUS.len()..name.len()].clone()) }
+    if name.starts_with(IN_HAND) {
+        let .Some(slot) = srv.hand_slot(ai) else { return .Some("null") }
+        return srv.item_value(ai, slot, name[IN_HAND.len()..name.len()].clone())
+    }
+    if name == "@id" { return .Some("${srv.player_id(pi)}") }
+    if name == "@team" { return .Some("${srv.gameplay.targeting_team[ai]}") }
+    if name == "@at" { return .Some(json_at(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))) }
+    if name == "@yaw" { return .Some("${srv.actors.yaw[ai]}") }
+    srv.sent_value(srv.layout_char, srv.build_char_props(ai, srv.peers[pi].pc_guid, srv.peers[pi].handshake.player_name), name)
+}
+
+priv fn ArkServer.item_value(srv: ArkServer, owner: u64, slot: u64, name: str) -> Option<str> {
+    let it = srv.inventories[owner].items[slot]
+    let path = srv.item_guids.class_path_of(it.kind)
+    if name == "@class" { return .Some(json_text(after_last_dot(path))) }
+    if name == "@path" { return .Some(json_text(path)) }
+    if name == "@worn" { return .Some("${it.equipped && !it.is_held()}") }
+    if name == "@can_drop" { return .Some("${it.allow_removal && !it.is_engram}") }
+    if name == "@weapon_damage" { return .Some("${item_stat_factor(it.kind, it.roll, ITEM_STAT_DAMAGE)}") }
+    // @derived ShooterGameServer.pdb EPrimalEquipmentType::DinoSaddle 5
+    if name == "MyEquipmentType" { if is_saddle_item(it.kind) { return .Some("5") } else if worn_slot(it.kind) is .Some(s) { return .Some("$s") } }
+    if name == "bIsBlueprint" { return .Some("${it.is_blueprint}") }
+    if name == "ItemQuantity" { return .Some("${it.quantity}") }
+    if name == "ItemQualityIndex" { return .Some("${it.roll.quality}") }
+    if name == "ItemDurability" { return .Some("${it.durability}") }
+    if name == "ItemSkinTemplate.@path" { return .Some(if it.skin == ITEM_NONE { "null" } else { json_text(srv.item_guids.class_path_of(it.skin)) }) }
+    if name == "ItemColorID" {
+        let all = Vec.new<str>()
+        for part in 0i32..6i32 { all.push("${dye_at(it.dyes, part)}") }
+        return .Some("[${std.text.join(all, ",")}]")
+    }
+    .None
+}
+
+/// The class's own default, read from its cooked file. `CapsuleComponent.` reaches into that part of it.
+priv fn ArkServer.class_value(srv: ArkServer, path: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    let package = package_of_class_path(path)
+    if name == "CapsuleComponent.CapsuleRadius" || name == "CapsuleComponent.CapsuleHalfHeight" {
+        let .Some(size) = read_cooked_subobject_f32(srv.dino_registry.roots, package, "CollisionCylinder", name[17u64..name.len()].clone()) else { return .None }
+        return .Some("$size")
+    }
+    let .Some(v) = read_cooked_class_value(srv.dino_registry.roots, package, name) else { return .None }
+    if cooked_f32(v) is .Some(n) { return .Some("$n") }
+    if cooked_i32(v) is .Some(n) { return .Some("$n") }
+    .None
+}
+
+/// `names` of one thing, each as JSON. What this server does not have is null, and named once.
+priv fn ArkServer.values_of(mut srv: ArkServer, it: Thing, names: [str]) -> Vec<str> needs { std.sys.Fs } {
+    let sent = if it is .Creature { i } { srv.build_dino_props(i) } else { Vec.new<RepPropValue>() }
+    let out = Vec.with_capacity<str>(names.len())
+    for k in 0..names.len() {
+        let (kind, value) = match it {
+            .Creature { i } => ("creature", srv.creature_value(i, sent, names[k]))
+            .Player { pi, ai } => ("player", srv.player_value(pi, ai, names[k]))
+            .Item { owner, slot } => ("item", srv.item_value(owner, slot, names[k]))
+            .Class { path } => ("class", srv.class_value(path, names[k]))
+            // @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode UseCorpseLifeSpanMultiplier starts at 1; this server has no setting for it
+            .Rules => ("rules", if names[k] == "UseCorpseLifeSpanMultiplier" { Option.Some("1") } else { Option<str>.None })
+        }
+        if value is .None { srv.not_1to1("mod-asked:$kind.${names[k]}", "a mod asked for ${names[k]}, which this server does not have") }
+        out.push(value ?? "null")
+    }
+    out
+}
+
+priv fn mod_item_name(owner: str, it: InventoryItem) -> str { "item:$owner:${it.id.item_id1}.${it.id.item_id2}" }
+
+/// One item as a mod keeps it: everything a cluster upload carries.
+priv fn ArkServer.item_text(srv: ArkServer, owner: u64, slot: u64) -> str {
+    let one = ActorInventory.new(owner, NetworkGuid.invalid(), 0.0f32)
+    one.items.push(srv.inventories[owner].items[slot])
+    let packed = srv.pack_pods(snapshot_inventory_for_cluster(one, srv.world_events.eggs, srv.world_time_secs(), srv.world_time_secs()))
+    std.enc.base64_str(encode_carried_items(packed).view_of(), .Standard)
+}
+
+/// Who `name` is: its row, and how it is named.
+priv fn ArkServer.owner_of(srv: ArkServer, name: str) -> u64 fails { Refused } {
+    match srv.thing(name)? { .Creature { i } => i, .Player { ai, .. } => ai, _ => no<u64>("$name holds nothing")? }
+}
+
+priv fn ArkServer.take_item(mut srv: ArkServer, name: str) needs { std.sys.Fs } fails { Refused } {
+    let .Item { owner, slot } = srv.thing(name)? else { return no<()>("$name is no item")? }
+    let id = srv.inventories[owner].items[slot].id
+    let left = Vec.with_capacity<InventoryItem>(srv.inventories[owner].items.len())
+    for k in 0..srv.inventories[owner].items.len() { if k != slot { left.push(srv.inventories[owner].items[k]) } }
+    if srv.gameplay.saddle_item_id1[owner] == id.item_id1 && srv.gameplay.saddle_item_id2[owner] == id.item_id2 && unequip_dino_saddle(mut srv.inventories[owner], mut srv.gameplay, owner) is .Some(_) { srv.show_saddle(owner, id, false) }
+    srv.inventories[owner].items = left
+    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    srv.tell_item_gone(owner, id)
+}
+
+/// A survivor's own screen, or anybody's looking into this creature, loses the item.
+priv fn ArkServer.tell_item_gone(mut srv: ArkServer, owner: u64, id: ItemNetId) {
+    let guid = srv.inventories[owner].inv_guid
+    if !guid.is_valid() { return }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined { continue }
+        let sees = srv.peers[pi].player_actor_idx == .Some(owner)
+        for k in 0..srv.peers[pi].dino_actor_indices.len() { sees = sees || srv.peers[pi].dino_actor_indices[k] == owner }
+        if sees { let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, id, false)) }
+    }
+}
+
+priv fn ArkServer.give_item(mut srv: ArkServer, name: str, text: str, worn: bool) needs { std.sys.Fs } fails { Refused } {
+    let owner = srv.owner_of(name)?
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { std.Malformed { .. } => return no<()>("that item cannot be read")? }
+    let items = decode_carried_items(raw.view_of()) catch { ClusterError { .. } => return no<()>("that item cannot be read")? }
+    if items.len() != 1u64 { return no<()>("that item cannot be read")? }
+    let cargo = srv.adopt_eggs(items)
+    cargo[0].equipped = false
+    let now = srv.world_time_secs()
+    let .Some(slot) = insert_transferred_item(mut srv.inventories[owner], cargo[0], now, now) else { return no<()>("there is no room for it")? }
+    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    if !worn { return }
+    let id = srv.inventories[owner].items[slot].id
+    srv.saddle_dino(owner, id)
+    if srv.gameplay.saddle_item_id1[owner] != id.item_id1 || srv.gameplay.saddle_item_id2[owner] != id.item_id2 { return no<()>("it would not go back on")? }
+}
+
+/// Everything not worn goes into a bag where the creature stands.
+/// @derived ShooterGame/Content WeapEmptyCryopod BPDropInventoryDeposit
+priv fn ArkServer.bag_up(mut srv: ArkServer, name: str, lasts: f64) fails { Refused } {
+    let .Creature { i } = srv.thing(name)? else { return no<()>("$name is no creature")? }
+    let worn = Vec.new<InventoryItem>()
+    let carried = ActorInventory.new(i, NetworkGuid.invalid(), srv.gameplay.max_weight[i])
+    for k in 0..srv.inventories[i].items.len() {
+        let it = srv.inventories[i].items[k]
+        if it.equipped { worn.push(it) } else { carried.items.push(it) }
+    }
+    let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    let owner = if srv.metadata[i].tribe_name.is_empty() { srv.metadata[i].tamer_string.clone() } else { srv.metadata[i].tribe_name.clone() }
+    let made = srv.structures.spawn_death_bag(at, srv.collision, srv.metadata[i].steam_id, srv.gameplay.targeting_team[i], owner, mut carried, mut srv.guid_cache)
+    let .Some((bag, _, _, _)) = made else { return no<()>("nothing on it can be dropped")? }
+    srv.structures.death_bags[bag].remaining_lifetime = lasts.to_f32()
+    for k in 0..carried.items.len() { worn.push(carried.items[k]) }
+    srv.inventories[i].items = worn
+    srv.gameplay.weight[i] = srv.inventories[i].total_weight()
+}
+
+/// The creature as a cryopod holds it, without what it carries: that is the mod's to keep or drop.
+priv fn ArkServer.capture_text(mut srv: ArkServer, i: u64) -> str needs { std.sys.Fs } {
+    let now = srv.world_time_secs()
+    let record = srv.dino_record(i, srv.metadata[i].steam_id, now)
+    record.items = Vec.new<TransferredItem>()
+    record.saddle_item_kind = ITEM_NONE
+    record.saddle_armor = 0.0f32
+    let pod = srv.hold_creature(move record, srv.metadata[i].care.duplicate(), now, srv.gameplay.next_allowed_mating_time[i].to_f64(), "", NetworkGuid.invalid())
+    let text = srv.pod_text_of(pod)
+    let _ = srv.cryo.held.pop() catch { std.NotFound { .. } => return "" }
+    text
+}
+
+priv fn ArkServer.place_creature(mut srv: ArkServer, q: [str]) -> str needs { std.sys.Fs } fails { Refused } {
+    let .Some((_, ai)) = srv.player_of(number_of(q[4])) else { return no<str>("that survivor is not here")? }
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(q[5]), .Standard) catch { std.Malformed { .. } => return no<str>("the saved dino cannot be read")? }
+    let pod = srv.adopt_pod(std.text.from_utf8(raw) catch { std.Malformed { .. } => "" })
+    if pod == 0u32 { return no<str>("the saved dino cannot be read")? }
+    let held = try { srv.cryo.held.pop()? } catch { std.NotFound { .. } => return no<str>("the saved dino cannot be read")? }
+    let key = (held.record.dino_id1.to_u64() << 32u64) | held.record.dino_id2.to_u64()
+    if srv.creature_of(key).is_some() { return no<str>("that dino is already out in this world")? }
+    let .Some(species) = srv.ensure_dino_species(held.record.class_name.clone()) else { return no<str>("that dino's mod is not loaded on this map")? }
+    let p = q[2].split(",")
+    if p.len() != 3u64 { return no<str>("${q[2]} is no place")? }
+    let at = Vec3.new(float_of(p[0]).to_f32(), float_of(p[1]).to_f32(), float_of(p[2]).to_f32())
+    let (_, aquatic) = srv.species_stats.locomotion(species)
+    if !aquatic { at.z = srv.collision.ground_z_at(at.x, at.y, at.z + 300.0f32, at.z) }
+    let now = srv.world_time_secs()
+    let i = srv.spawn_dino_record(ai, held.record, species, Vec.new<TransferredItem>(), at, srv.metadata[ai].steam_id, now)
+    srv.metadata[i].care = held.care.duplicate()
+    srv.gameplay.next_allowed_mating_time[i] = held.mating_ready.to_f32()
+    srv.actors.yaw[i] = float_of(q[3]).to_f32()
+    "creature:$key"
+}
+
+priv fn nth_f32(v: std.json.Value, k: u64) -> f32 { if v.at_view(k) is .Some(one) { (one.as_f64() ?? 0.0).to_f32() } else { 0.0f32 } }
+
+/// Changes one property by ARK's own name; `value` is JSON.
+priv fn ArkServer.set_value(mut srv: ArkServer, name: str, what: str, value: str) fails { Refused } {
+    let .Creature { i } = srv.thing(name)? else { return no<()>("only a creature's properties can be set here yet")? }
+    let v = std.json.Value.parse(value) catch { std.json.Bad { .. } => return no<()>("$value is not JSON")? }
+    let n = v.as_f64() ?? 0.0
+    if what == "NextAllowedMatingTime" { srv.gameplay.next_allowed_mating_time[i] = n.to_f32() }
+    else if what == "BabyNextCuddleTime" { srv.metadata[i].care.next_cuddle = n }
+    else if what == "UploadedFromServerName" { srv.metadata[i].uploaded_from_server_name = v.as_str() ?? "" }
+    else if what == "MyCharacterStatusComponent.ExperiencePoints" { srv.gameplay.xp[i] = n.to_f32() }
+    else if what == "MyCharacterStatusComponent.CurrentStatusValues" {
+        srv.actors.health[i] = nth_f32(v, 0u64)
+        srv.actors.stamina[i] = nth_f32(v, 1u64)
+        srv.gameplay.torpor[i] = nth_f32(v, 2u64)
+        srv.gameplay.oxygen[i] = nth_f32(v, 3u64)
+        srv.gameplay.food[i] = nth_f32(v, 4u64)
+        srv.gameplay.water[i] = nth_f32(v, 5u64)
+    } else {
+        srv.not_1to1("mod-set:creature.$what", "a mod set $what, which this server does not have")
+        return no<()>("this server has no $what")?
+    }
+}
+
+/// One line on a survivor's own console, where their game's half of the mod hears it.
+/// @derived ShooterGameServer.pdb APlayerController::ClientRunLocalConsoleCommand
+priv fn ArkServer.tell_player(mut srv: ArkServer, id: u64, text: str) fails { Refused } {
+    let .Some((pi, _)) = srv.player_of(id) else { return no<()>("that survivor is not here")? }
+    if !srv.send_pc_rpc(pi, "ClientRunLocalConsoleCommand", [RepPropValue.Str { v: text.clone() }, RepPropValue.Bool { v: false }].to_vec()) { return no<()>("the line could not be sent")? }
+}
+
+/// What an engram costs, and what its item is called.
+priv fn ArkServer.set_engram(mut srv: ArkServer, q: [str]) fails { Refused } {
+    let kind = if q[4].is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(q[4]) }
+    for k in 0..srv.engrams.entries.len() {
+        if kind != ITEM_NONE && srv.engrams.entries[k].kind == kind {
+            srv.engrams.entries[k].required_level = number_of(q[2]).to_i32()
+            srv.engrams.entries[k].required_points = number_of(q[3]).to_i32()
+            return
+        }
+    }
+    if !q[4].is_empty() { srv.not_1to1("mod-engram:${q[1]}", "a mod priced the engram ${q[1]}, which this server has not loaded") }
+    no<()>("this server has no engram ${q[1]}")?
+}
+
+/// Where this server is and which run of it this is.
+pub struct ModPlace { pub boot: str, pub folder: str }
+
+/// The answer to one question, without its `ok`.
+pub fn ArkServer.answer_mod(mut srv: ArkServer, place: ModPlace, q: [str]) -> Result<Vec<str>, str> needs { std.sys.Fs, std.sys.Clock } {
+    try { .Ok(srv.answered(place, q)?) } catch { Refused { why } => .Err(why.clone()) }
+}
+
+priv fn ArkServer.answered(mut srv: ArkServer, place: ModPlace, q: [str]) -> Vec<str> needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let out = Vec.new<str>()
+    let n = q.len()
+    let ask = if n > 0u64 { q[0].clone() } else { "" }
+    if ask == "clock" {
+        out.push("${std.sys.Clock.wall().ns / 1_000_000_000i64}")
+        out.push("${srv.world_time_secs()}")
+        out.push("${srv.world_time_secs()}")
+        out.push("${std.sys.Clock.now() / 1_000_000u64}")
+    } else if ask == "place" {
+        out.push(srv.a2s_state.map_name.clone())
+        out.push(place.boot.clone())
+        out.push(place.folder.clone())
+        out.push(if srv.cluster_cfg.is_enabled() { srv.cluster_cfg.root_dir() } else { "" })
+    } else if ask == "saved" {
+        let at = if srv.save_file_path.is_empty() { 0i64 } else { try { std.sys.Fs.stat(srv.save_file_path)?.modified.ns / 1_000_000_000i64 } catch { std.sys.IoError { .. } => 0i64 } }
+        out.push("$at")
+    } else if ask == "get" && n > 1u64 { return srv.values_of(srv.thing(q[1])?, q[2u64..n]) }
+    else if ask == "each" && n > 1u64 {
+        let what = q[1].clone()
+        let all = Vec.new<(str, Thing)>()
+        if what == "creatures" { for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.is_creature(i) { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
+        else if what == "players" {
+            for pi in 0..srv.peers.len() {
+                if srv.peers[pi].handshake.state == .Joined && srv.peers[pi].player_actor_idx is .Some(ai) { all.push(("player:${srv.player_id(pi)}", Thing.Player { pi, ai })) }
+            }
+        } else if what.starts_with("items ") {
+            let who = what[6u64..what.len()].clone()
+            let owner = srv.owner_of(who)?
+            for slot in 0..srv.inventories[owner].items.len() {
+                // ARK keeps what is learned in the same list, but it is nothing to carry.
+                if !srv.inventories[owner].items[slot].is_engram { all.push((mod_item_name(who, srv.inventories[owner].items[slot]), Thing.Item { owner, slot })) }
+            }
+        } else { return no<Vec<str>>("there is no list of $what")? }
+        for (name, it) in all {
+            out.push(name.clone())
+            for v in srv.values_of(it, q[2u64..n]) { out.push(v.clone()) }
+        }
+    } else if ask == "set" && n == 4u64 { srv.set_value(q[1], q[2], q[3])? }
+    else if ask == "tell" && n == 3u64 { srv.tell_player(number_of(q[1]), q[2])? }
+    else if ask == "item_bytes" && n == 2u64 {
+        let .Item { owner, slot } = srv.thing(q[1])? else { return no<Vec<str>>("${q[1]} is no item")? }
+        out.push(srv.item_text(owner, slot))
+    } else if ask == "item_take" && n == 2u64 { srv.take_item(q[1])? }
+    else if ask == "item_give" && n == 4u64 { srv.give_item(q[1], q[2], q[3] == "worn")? }
+    else if ask == "drop_bag" && n == 3u64 { srv.bag_up(q[1], float_of(q[2]))? }
+    else if ask == "capture" && n == 2u64 {
+        let .Creature { i } = srv.thing(q[1])? else { return no<Vec<str>>("${q[1]} is no creature")? }
+        out.push(std.enc.base64_str(std.bytes.of_str(srv.capture_text(i)).view_of(), .Standard))
+        out.push(srv.metadata[i].tamed_name.clone())
+        out.push("${srv.metadata[i].class_name}_${srv.actors.actor_id[i]}")
+    } else if ask == "destroy" && n == 2u64 {
+        let .Creature { i } = srv.thing(q[1])? else { return no<Vec<str>>("${q[1]} is no creature")? }
+        srv.despawn_creature(i)
+    } else if ask == "spawn" && n == 8u64 { out.push(srv.place_creature(q)?) }
+    else if ask == "engram" && n == 6u64 { srv.set_engram(q)? }
+    else {
+        srv.not_1to1("mod-asked:$ask", "a mod asked this server to $ask, which it cannot")
+        return no<Vec<str>>("this server cannot $ask")?
+    }
+    out
+}

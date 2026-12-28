@@ -49,7 +49,8 @@ pub fn facts_of(d: DinoSnapshot, study: Option<Study>, own_shot: Option<f64>) ->
     let f = Facts {
         wild, temper: "", health: d.bar(0), stamina: d.bar(1), torpor: d.bar(2), food: d.bar(4),
         oxygen: std.f64.max(nth(d.max_stats, 3), 0.0), weight: std.f64.max(nth(d.max_stats, 7), 0.0),
-        melee_pct: std.f64.max(nth(d.max_stats, 8), 0.0) * 100.0, speed_pct: std.f64.max(nth(d.max_stats, 9), 0.0) * 100.0,
+        // ARK keeps these two as what they add to 100 %.
+        melee_pct: (1.0 + std.f64.max(nth(d.max_stats, 8), 0.0)) * 100.0, speed_pct: (1.0 + std.f64.max(nth(d.max_stats, 9), 0.0)) * 100.0,
         imprint_pct: std.f64.clamp(d.imprint_quality, 0.0, 1.0) * 100.0,
         taming: .None, crossbow: .None, own_shots: .None, breeding: .None, stat_max: .None,
     }

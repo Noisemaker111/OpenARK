@@ -261,6 +261,12 @@ pub fn ArkServer.handle_admin_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     let name = rpc.function_name.clone()
     let first = if rpc.args.len() > 0u64 && rpc.args[0] is .Str { v } { v.clone() } else { "" }
     let second = if rpc.args.len() > 1u64 && rpc.args[1] is .Str { v } { v.clone() } else { "" }
+    // A mod's own words to this server travel as a console command, which anyone may send it.
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ServerGlobalCommand_Implementation, ServerCheat_Implementation
+    if (name == "ServerCheat" || name == "ServerGlobalCommand") && first.starts_with("arkmods ") {
+        srv.mod_lines.push((pi, move first))
+        return true
+    }
     if name == "CheckCheatsPassword" {
         if !srv.admin.password.is_empty() && rcon_password_matches(srv.admin.password, first) {
             if !srv.admin.admins.contains(pi) { srv.admin.admins.push(pi) }

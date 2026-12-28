@@ -289,6 +289,20 @@ fn read_len_str_at(raw: [u8], mut pos: u64) -> str fails { ClusterError } {
     }
 }
 
+/// Items on their own, for whoever keeps them outside an archive.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemBytes
+pub fn encode_carried_items(items: Vec<TransferredItem>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(64u64)
+    push_transferred_items(mut b, items)
+    b
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CreateItemFromBytes
+pub fn decode_carried_items(raw: [u8]) -> Vec<TransferredItem> fails { ClusterError } {
+    let pos = 0u64
+    read_transferred_items_at(raw, mut pos)?
+}
+
 priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredItem> fails { ClusterError } {
     let cnt = read_u32_at(raw, mut pos)?.to_u64()
     if cnt > 4096u64 { fail cerr("too many items in cluster archive") }

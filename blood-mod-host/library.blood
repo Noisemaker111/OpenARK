@@ -3,11 +3,11 @@ namespace blood_mod_host
 
 pub extern service Libraries {
     @target(os = "linux")
-    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlopen(@ptr path: [u8], flags: i32) -> u64 = "dlopen"
     @target(os = "linux")
     fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
     @target(os = "windows")
-    fn load_library(path: std.ffi.CStr) -> u64 = "LoadLibraryA"
+    fn load_library(@ptr path: [u8]) -> u64 = "LoadLibraryA"
     @target(os = "windows")
     fn proc_address(library: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
 }
@@ -38,16 +38,19 @@ pub struct ModLibrary {
 
 pub struct ModLoadError { pub why: str }
 
-priv fn open_library(path: std.ffi.CStr) -> u64 needs { Libraries } {
+/// `path` ends in a zero.
+priv fn open_library(path: [u8]) -> u64 needs { Libraries } {
     match std.os.target() { .Windows => Libraries.load_library(path), _ => Libraries.dlopen(path, 2i32) }
 }
 priv fn find_in(library: u64, name: std.ffi.CStr) -> u64 needs { Libraries } {
     match std.os.target() { .Windows => Libraries.proc_address(library, name), _ => Libraries.dlsym(library, name) }
 }
 
-priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls, std.mem.Arena } fails { ModLoadError } {
-    let name = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => fail ModLoadError { why: "$path has a zero in it" } }
-    let lib = open_library(name)
+priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls } fails { ModLoadError } {
+    let name = std.bytes.Bytes.with_capacity(path.len() + 1)
+    name.push_str(path)
+    name.push_byte(0)
+    let lib = open_library(name.view_of())
     if lib == 0 { fail ModLoadError { why: "$path does not load" } }
     if find_in(lib, c"mod_v1") == 0 { fail ModLoadError { why: "$path is no mod, or one built for another version of the game's side" } }
     let open_at = find_in(lib, c"mod_open")
@@ -58,7 +61,7 @@ priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls, s
     ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0 }
 }
 
-pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls, std.mem.Arena } fails { ModLoadError } { load(path, [])? }
+pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls } fails { ModLoadError } { load(path, [])? }
 
 /// Tells the mod something happened. While it runs it asks `ask`, the host's own function, about `host`.
 pub fn ModLibrary.tell(m: ModLibrary, ask: u64, host: u64, words: [str]) needs { ModCalls } {
@@ -76,7 +79,7 @@ priv fn ModLibrary.state(m: ModLibrary) -> Vec<u8> needs { ModCalls } {
 
 /// Goes on with the build at `path`, which holds what this one held. When that does not load, this one stays.
 /// A library a process has open cannot be loaded again under its own name, so the new build is loaded from a copy.
-pub fn ModLibrary.swap(mut m: ModLibrary, path: str, copy: str) needs { Libraries, ModCalls, std.mem.Arena, std.sys.Fs } fails { ModLoadError } {
+pub fn ModLibrary.swap(mut m: ModLibrary, path: str, copy: str) needs { Libraries, ModCalls, std.sys.Fs } fails { ModLoadError } {
     let named = "$copy.${m.copies + 1}"
     let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
     let kept = m.state()

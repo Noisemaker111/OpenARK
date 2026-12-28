@@ -182,6 +182,8 @@ pub struct ArkServer {
     pub game_facts: GameStateFacts
     pub game_rules: Vec<GameRule>
     pub shutdown_requested: bool
+    /// What survivors' games said to the mods since the last tick, by peer.
+    pub mod_lines: Vec<(u64, str)>
     pub dynamic_config_path: str
     pub world_save: Option<ArkSave>
     pub save_file_path: str
@@ -480,6 +482,7 @@ pub fn ArkServer.new(
         game_facts: GameStateFacts.empty(),
         game_rules: stock_game_rules(),
         shutdown_requested: false,
+        mod_lines: Vec.new<(u64, str)>(),
         dynamic_config_path: "",
         world_save: .None,
         save_file_path: "",
