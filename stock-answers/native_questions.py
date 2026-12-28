@@ -429,6 +429,25 @@ class Ask:
             uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
         uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
 
+    def container_fields(self, targets, accesses):
+        """Read named array payloads before rollback releases their storage."""
+        fields = set()
+        for p, kind, extent in targets:
+            for address, size in accesses:
+                if p <= address < p+extent:
+                    for _, offset, n, _, _, t in self.fields(kind, address-p, size):
+                        if n == 16 and (t == "FString" or t.startswith("TArray<")):
+                            fields.add((p+offset, t))
+        return fields
+
+    def container_value(self, address, kind):
+        data = self.a.read(address, 16)
+        pointer, _, capacity = struct.unpack("<Qii", data)
+        value = self.aggregate(kind, data)
+        if pointer or capacity:
+            return f"(Container Data={value},Capacity={capacity},Storage={self.describe('void *', pointer)})"
+        return value
+
     def observe(self, args):
         a = self.a
         self.budget = 4096
@@ -481,6 +500,11 @@ class Ask:
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
             outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
+            targets = [buffers[i] for i in sparse]
+            if self.obj and not string:
+                targets.append((self.obj, self.kind, self.size(self.kind)))
+            fields = self.container_fields(targets, written) if written else ()
+            containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
@@ -488,6 +512,7 @@ class Ask:
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
+        self.containers = {key: (self.container_value(*key), end) for key, end in containers.items()}
         payloads, self.payloads = self.payloads, None
         if string and ".Data="+after != before[-1]:
             writes.append(".Data="+after)
@@ -505,6 +530,8 @@ class Ask:
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
             if any(p <= at and at+size <= p+n for p, n in payloads):
+                continue
+            if (at, size) in self.trace.service_reads and (at, size) not in written:
                 continue
             if at == self.event_depth and size == 4 and changes.get((at, size)) == bytes(size):
                 # ProcessEvent balances the nesting count, including nested dispatches.
@@ -566,6 +593,8 @@ class Ask:
         """Reconstruct one named field from every overlapping write after rollback."""
         _, at, n, bit, count, t = field
         place = obj + at
+        if (place, t) in self.containers:
+            return self.containers[place, t]
         was = bytearray(self.a.read(place, n))
         now = was.copy()
         for (address, _), data in changes.items():
