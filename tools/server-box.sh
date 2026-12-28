@@ -26,15 +26,7 @@ if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
   sudo sysctl -qw net.core.rmem_max=16777216
   echo "$ref" >"$ready"
 fi
-# The scorer starts a server for every core it is given, and each needs about 2.5 GB.
-gb=$(awk '/MemAvailable/ { print int($2 / 1048576) }' /proc/meminfo)
-# A container shows its host's memory there, and its own limit here.
-limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo max)
-[ "$limit" = max ] || [ "$gb" -le "$((limit >> 30))" ] || gb=$((limit >> 30))
-cores=$((gb / 5 * 2))
-[ "$cores" -ge 1 ] || cores=1
-[ "$cores" -le "$(nproc)" ] || cores=$(nproc)
 # A new box has none of the server's packages, and the build does not fetch them.
 blood pkg fetch >/dev/null
-first=$(taskset -pc $$ | sed 's/.*: //; s/[-,].*//') # the first core this box may use is not always 0
-taskset -c "$first-$((first + cores - 1))" bun truth/score.ts "$@"
+# The scorer plays as many worlds at once as this box has cores and memory for.
+bun truth/score.ts "$@"

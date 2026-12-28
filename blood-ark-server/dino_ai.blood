@@ -49,6 +49,8 @@ pub struct DinoAi {
     pub net_range: f32
     /// Radius of its `StasisComponent`, the sphere the view box has to touch.
     pub stasis_radius: f32
+    /// `bPreventStasis`: awake wherever it is, as bosses are.
+    pub never_sleeps: bool
     /// `bUseNetworkSpatialization`: false (e.g. Titanosaur) uses `NetCullDistanceSquared` instead of the view box.
     pub spatialized: bool
     /// Cooked `NetCullDistanceSquared` used when `spatialized` is false.
@@ -114,6 +116,7 @@ pub fn DinoAi.unread() -> DinoAi {
         wild_below: 1250.0f32,
         net_range: 0.0f32,
         stasis_radius: 0.0f32,
+        never_sleeps: false,
         spatialized: true,
         net_cull_sq: NET_CULL_DIST_SQ,
         replicate_pitch_while_swimming: false,
@@ -293,6 +296,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
+        never_sleeps: read_cooked_class_bool(roots, dino.clone(), "bPreventStasis") ?? false,
         net_range: chain_f32(body, "NetworkAndStasisRangeMultiplier", 0i32, 0.0f32),
         spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
         net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
