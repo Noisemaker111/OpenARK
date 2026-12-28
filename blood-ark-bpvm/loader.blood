@@ -1504,6 +1504,42 @@ priv fn playing_actor(pkg: ParsedPkg, e: RawExpr) -> Option<str> {
     .None
 }
 
+/// One object of a cooked package with its values; an object another value names is given by its number here.
+pub struct PlacedExport {
+    /// Its number in this file, from 1.
+    pub number: u64
+    pub name: str
+    pub class: str
+    /// The package its class comes from, when another one.
+    pub class_package: str
+    pub values: Vec<PropertyEntry>
+}
+
+/// Every object a cooked package holds, as a behaviour tree is made of them.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
+pub fn placed_exports(data: [u8]) -> Vec<PlacedExport> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    let out = Vec.new<PlacedExport>()
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if e.serial_offset < 0i64 || e.serial_size <= 0i64 { continue }
+        let start = e.serial_offset.to_u64()
+        let end = start + e.serial_size.to_u64()
+        if end > data.len() { continue }
+        let r = PkgReader { pos: start, end }
+        // A class or a function is laid out otherwise; it has no values of its own to give here.
+        let values: Vec<PropertyEntry> = try { read_tagged_props(pkg, mut r, data)? } catch { LoaderError { .. } => Vec.new<PropertyEntry>() }
+        let class_package = if e.class_idx < 0i32 {
+            let path = pkg_full_path(pkg, e.class_idx)
+            let dot = path.find(".") catch { NotFound => path.len() }
+            path[0u64..dot].clone()
+        } else { "" }
+        out.push(PlacedExport { number: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), class_package: move class_package, values: move values })
+    }
+    out
+}
+
 /// Reads the waits after each matinee's `Finished` event from a cooked level Blueprint, following
 /// jumps and the execution-flow stack and taking branches as true (the server has authority).
 /// @derived UE4.5 UObject::ProcessInternal EX_Jump, EX_PushExecutionFlow, EX_PopExecutionFlow

@@ -18,7 +18,9 @@ Run `bash tools/playable.sh` from a checkout. The [published score](https://gith
 
 ## Joining
 
-On a loaded map a fresh stock-protocol account gets the creation screen and no pawn. The server waits for the player to make a survivor before it saves a profile. An uploaded survivor can still be downloaded, and an existing profile without a body gets the respawn screen. The loopback test in [protocol_tests.blood](../../blood-ark-server/protocol_tests.blood) checks the creation message on the wire. It does not establish agreement for the rest of the join.
+An ordinary Join sends zero in the transferring survivor ID field. A nonzero value asks ARK to transfer that survivor. On a loaded map a fresh stock-protocol account gets the HUD before the creation screen and has no pawn. Its controller gets a spectator view until possession and receives its voice account name at the end of login. The server waits for the player to make a survivor before it saves a profile. An uploaded survivor can still be downloaded, and an existing profile without a body gets the respawn screen. The loopback test in [protocol_tests.blood](../../blood-ark-server/protocol_tests.blood) checks the creation message on the wire. It does not establish agreement for the rest of the join.
+
+[The login comparison](../../playable/stock_login.py) feeds the client's Hello, Login and Netspeed payloads to ARK's control handler in the emulator. It uses the real project and URL settings, the cooked default game mode, and the stock seasonal event calculation for today's UTC date. The clock may produce any eight-digit hexadecimal challenge. The local world has no online service. The comparison checks the sequence and content of challenge, event and welcome, then keeps the same connection for Join. These messages alone cannot pass the step.
 
 ## Spawn points
 
@@ -27,3 +29,5 @@ The server reads each PlayerStart's region and root transform while loading the 
 The server test in [player_starts_tests.blood](../../blood-ark-server/player_starts_tests.blood) walks every draw on the empty Island. It does not prove the evening step. Occupied starts, the history of earlier starts, and the positions a client receives need separate checks.
 
 [The local client](../../blood-ark-server/island_evening.blood) requests creation over UDP and reads the new pawn and possession from the server's replies. [The stock chooser](../../playable/stock_starts.py) draws every first start in the unoccupied world, then runs ARK's position and facing codecs. Compare the decoded float bits. The stock reader multiplies by a rounded reciprocal, so dividing by the scale can miss even when the encoded integer was right.
+
+For local comparison the client reports each control reply and the creation request with their exact bit lengths. It also reads the account and first-spawn flag from the player state, bandwidth and voice from the controller, and both camera turns following possession. Only the score goes on the published branch. The raw messages stay local.

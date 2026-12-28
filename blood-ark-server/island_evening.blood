@@ -38,18 +38,23 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
     }
 }
 
-/// Preserve control payloads for the stock function, without coupling the two decoders.
-priv fn IslandClient.control(mut c: IslandClient, move msg: ControlMessage, open: bool) fails { NetError } {
-    let bunch = msg.to_bunch(open)
+/// Preserve wire payloads so the stock function and the client can decode independently.
+priv fn IslandClient.payload(mut c: IslandClient, label: str, bunch: Bunch) {
     let bytes = Vec.new<str>()
     for i in 0..bunch.data.len() { bytes.push("${bunch.data[i]}") }
-    c.events.push("sent\t${bunch.num_bits}\t${std.text.join(bytes, ",")}")
+    c.events.push("$label\t${bunch.num_bits}\t${std.text.join(bytes, ",")}")
+}
+
+priv fn IslandClient.control(mut c: IslandClient, move msg: ControlMessage, open: bool) fails { NetError } {
+    let bunch = msg.to_bunch(open)
+    c.payload("sent", bunch)
     c.conn.send_bunch(move bunch)?
 }
 
 priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
     if b.ch_index == CONTROL_CHANNEL_INDEX {
         let messages = decode_control_bunch(b)?
+        c.payload("received", b)
         for i in 0..messages.len() {
             match messages[i] {
                 .Challenge { negotiated_ver, challenge } => {
@@ -63,7 +68,7 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                     if c.stage != 1u8 { fail nerr("unexpected welcome") }
                     c.events.push("welcome\t$level_name\t$game_name")
                     c.control(.Netspeed { net_speed: 60_000i32 }, false)?
-                    c.control(.Join { join_token: 7777u64 }, false)?
+                    c.control(.Join { join_token: 0u64 }, false)?
                     c.stage = 2u8
                 }
                 _ => { fail nerr("unexpected control message ${messages[i].opcode()}") }
@@ -100,6 +105,9 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Some(.Object { v: owner }) = layout.get_by_name(c.state, "Owner") else { fail nerr("missing player state owner") }
             let .Some(.Object { v: state }) = build_player_controller_layout().get_by_name(c.controller, "PlayerState") else { fail nerr("missing player state") }
             c.events.push("state\t$class\t$name\t${owner == c.pc}\t${state == c.ps}")
+            let .Some(.Bool { v: first }) = layout.get_by_name(c.state, "MyPlayerDataStruct.bFirstSpawned") else { fail nerr("missing first spawn flag") }
+            let .Some(.UniqueNetId { v: .Some(id) }) = layout.get_by_name(c.state, "UniqueID") else { fail nerr("missing account on player state") }
+            c.events.push("account\t$id\t$first")
         } else {
             c.pawn = sp.actor_guid
             let .Some(at) = sp.location else { fail nerr("missing pawn position") }
@@ -117,7 +125,28 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Object { v } = rpc.args[0] else { fail nerr("missing possession target") }
             c.possessed = v == c.pawn && v.is_valid()
             c.events.push("restart\t${c.possessed}")
-        } else { c.events.push("call\t${rpc.function_name}") }
+        } else if rpc.function_name == "ClientCapBandwidth" {
+            let .Int32 { v } = rpc.args[0] else { fail nerr("missing bandwidth cap") }
+            c.events.push("call\t${rpc.function_name}\t$v")
+        } else if rpc.function_name == "ClientEnableNetworkVoice" {
+            let .Bool { v } = rpc.args[0] else { fail nerr("missing voice setting") }
+            c.events.push("call\t${rpc.function_name}\t$v")
+        } else if rpc.function_name == "ClientSetSpectatorCamera" {
+            let .Vector { v: at } = rpc.args[0] else { fail nerr("missing spectator position") }
+            let .Rotator { v: rot } = rpc.args[1] else { fail nerr("missing spectator rotation") }
+            c.events.push("call\t${rpc.function_name}\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${rot.pitch.to_bits()}\t${rot.yaw.to_bits()}\t${rot.roll.to_bits()}")
+        } else if rpc.function_name == "ClientLoginToVivox" {
+            let .Str { v } = rpc.args[0] else { fail nerr("missing voice account") }
+            c.events.push("call\t${rpc.function_name}\t$v")
+        } else if rpc.function_name == "ClientSetRotation" {
+            let .Rotator { v: rot } = rpc.args[0] else { fail nerr("missing facing") }
+            let .Bool { v: reset } = rpc.args[1] else { fail nerr("missing camera option") }
+            c.events.push("turn\t${rot.pitch.to_bits()}\t${rot.yaw.to_bits()}\t${rot.roll.to_bits()}\t$reset")
+        } else if rpc.function_name == "ClientSetHUD" {
+            let .Object { v } = rpc.args[0] else { fail nerr("missing HUD") }
+            let .Some(path) = c.cache.full_path(v) else { fail nerr("unresolved HUD") }
+            c.events.push("call\t${rpc.function_name}\t$path")
+        } else { c.events.push("call\t${rpc.function_name}\t${rpc.args.len()}") }
     }
 }
 
@@ -133,6 +162,7 @@ priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
     add_ark_survivor_ps_rpcs(mut calls)
     let ps = ActorChannel.new(CH_IDX_PLAYER_STATE, c.ps, build_player_state_layout())
     let (b, _) = ps.build_client_rpc_bunch(calls, c.ps, "ServerRequestCreateNewPlayer", [RepPropValue.Struct { fields: move args }], mut c.pm, c.cache)?
+    c.payload("request", b)
     c.conn.send_bunch(move b)?
     c.events.push("choose\t${c.zone}")
     c.stage = 3u8
@@ -204,7 +234,7 @@ test "the Island client reads a real control reply and refuses a second challeng
     let .SendControl { msg } = answer[0] else { assert false; return }
     let reply = msg.to_bunch(false)
     let first = try { client.receive(reply)?; true } catch { NetError { .. } => false }
-    assert first && client.stage == 1u8 && client.events.len() == 2u64
+    assert first && client.stage == 1u8 && client.events.len() == 3u64
     let repeated = try { client.receive(reply)?; true } catch { NetError { .. } => false }
-    assert !repeated && client.events.len() == 2u64
+    assert !repeated && client.events.len() == 4u64
 }
