@@ -486,8 +486,31 @@ class Asker:
                     stops.setdefault(got[0], 0)
                     stops[got[0]] += 1
         self.say("asked", len(asked), len(need), runs, tried)
+        if need - asked:
+            self.say("closed", *self.closed(need, asked))
         for why, n in sorted(stops.items(), key=lambda x: -x[1])[:6]:
             self.say("stop", n, why)
+
+    def closed(self, need, asked):
+        """The branches that only ever went one way, each by the call its answer comes from and what it never was."""
+        out = []
+        for path, at in sorted(asked):
+            code = self.f.code(path)
+            n = code.statements[at]
+            if n.op not in (S.JUMP_IF_NOT, S.POP_IF_NOT):
+                continue
+            went = (path, code.after[at]) in asked
+            if went if n.op == S.POP_IF_NOT else went and (path, n.number) in asked:
+                continue
+            on = n.subs[-1]
+            while on.op in (S.CONTEXT, S.CONTEXT_SILENT):
+                on = on.subs[1]
+            of = S.called(on) if on.op in (S.FINAL, S.VIRTUAL) else str(on.text).rsplit(".", 1)[-1]
+            made = [m for m in code.statements.values() if m.op in S.LETS and m.subs[0].text == on.text and on.op in (S.LOCAL, S.OUT)]
+            calls = [S.called(c) for m in made for _, c in self.f._calls(m.subs[1], None)]
+            cast = [c for m in made for c in code.inside(m.subs[1]) if c.op == 0x38]
+            out.append(f"{calls[0] if calls else 'a cast' if cast else 'its own ' + of} is never {'false' if went else 'true'}")
+        return out
 
     def tell_run(self, start, entry, case, seed, got):
         self.say("run", start.rsplit(".", 1)[1], "" if entry is None else entry, seed, *(f"{where}{quoted(name)}={text}" for where, name, _, _, text in case))

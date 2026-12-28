@@ -302,6 +302,8 @@ struct Verdict {
     /// What a fix would open it with: the native function at the first difference, or what stopped it.
     why: str
     more: str
+    /// The first branch that only ever went one way.
+    closed: str
 }
 
 /// One class: its scripts are loaded once, and every run starts from its objects as ARK's side described them.
@@ -502,7 +504,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
     let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), loaded: "", files: Set.new() }
     let script = ""
-    let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "" }
+    let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
     let asked = Vec.new<str>()
     let did = Vec.new<str>()
@@ -524,7 +526,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "script" => {
                 if !script.is_empty() { out.push(v.line(k.package, script, unseen)) }
                 script = c[1].clone()
-                v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: k.loaded.clone(), more: "" }
+                v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: k.loaded.clone(), more: "", closed: "" }
                 if !k.loaded.is_empty() { v.state = "differs" }
                 unseen = 0u64
             }
@@ -559,6 +561,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 v.asked = std.num.parse_u64(c[1]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
                 v.need = std.num.parse_u64(c[2]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
             }
+            "closed" => if c.len() > 1u64 { v.closed = c[1].clone() }
             "stop" => if v.why.is_empty() { v.why = c[2].clone() }
             _ => {}
         }
@@ -572,7 +575,7 @@ priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { 
 fn Verdict.line(v: Verdict, package: str, script: str, unseen: u64) -> str {
     let whole = v.need > 0u64 && v.asked == v.need
     let state = if !v.state.is_empty() { v.state.clone() } else if v.asked == 0u64 { "unasked" } else if whole && unseen == 0u64 { "exact" } else { "partly" }
-    let why = if !v.why.is_empty() || state != "partly" { v.why.clone() } else if whole { "$unseen values ARK's side could not show" } else { "no input reaches the rest" }
+    let why = if !v.why.is_empty() || state != "partly" { v.why.clone() } else if whole { "$unseen values ARK's side could not show" } else if v.closed.is_empty() { "no input reaches the rest" } else { v.closed.clone() }
     "$package\t$script\t$state\t${v.asked}\t${v.need}\t${v.runs}\t$why\t${v.more}"
 }
 
