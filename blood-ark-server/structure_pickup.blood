@@ -268,8 +268,9 @@ fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: Netwo
     srv.total_structures_picked_up += 1u64
     srv.play_pickup(pi)
     srv.grant_player_item_and_replicate(pi, ai, given, 1u32)
-    let down = srv.structures.collapse(si)
-    for k in 0..down.len() { srv.spill_structure_inventory(down[k]) }
+    // Clients show it taken up, not broken.
+    let _ = srv.say_of_structure(si, "NetSetIgnoreDestructionEffects", [RepPropValue.Bool { v: true }])
+    srv.bring_down(si, false)
 }
 
 /// Writes the joins made since the world was loaded beside those it was loaded with.
