@@ -1,0 +1,346 @@
+/// TrueSKY's shader effects, read from the player's own ARK install: every
+/// `Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo` (`fx_5_0`) group/technique/pass
+/// with its cooked DXBC, and each shader's `RDEF` reflection (constant and resource names).
+/// Passes and constants are addressed by the names Simul compiled into them.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 / SM5 DXBC)
+namespace blood_ark_client
+
+/// One effect pass: `file/group/technique/pass` (empty parts left out), its shaders, and the
+/// names of the state blocks it sets (`file/BlockName`, empty when it leaves a state alone).
+pub struct TsPass {
+    pub name: str
+    pub depth: str
+    pub raster: str
+    pub blend: str
+    pub vs: Vec<u8>
+    pub ps: Vec<u8>
+    pub cs: Vec<u8>
+}
+
+/// One `LHS = value` line of a sampler, blend, depth or rasterizer block, numbered as
+/// Effects11 numbers them (`EffectStateBase11.h`): e.g. 45 Filter, 46..48 AddressU..W,
+/// 37 BlendEnable, 38 SrcBlend, 39 DestBlend.
+pub struct TsSetting {
+    pub state: u32
+    pub index: u32
+    pub value: u32
+}
+
+pub struct TsState {
+    pub name: str
+    pub settings: Vec<TsSetting>
+}
+
+pub struct TsEffects {
+    pub passes: Vec<TsPass>
+    pub states: Vec<TsState>
+}
+
+/// A member of a constant buffer, by the name the shader was compiled with.
+pub struct TsConst {
+    pub buffer: str
+    pub slot: u32
+    pub buffer_bytes: u32
+    pub name: str
+    pub offset: u32
+    pub bytes: u32
+    pub used: bool
+}
+
+/// A bound resource: `kind` is `D3D_SHADER_INPUT_TYPE` (0 cbuffer, 2 texture, 3 sampler,
+/// 4 RWTexture, 5 structured, 6 RWStructured), `dim` is `D3D_SRV_DIMENSION`.
+pub struct TsBind {
+    pub name: str
+    pub kind: u32
+    pub dim: u32
+    pub slot: u32
+}
+
+pub struct TsReflect {
+    pub consts: Vec<TsConst>
+    pub binds: Vec<TsBind>
+}
+
+priv fn ts_u32(d: [u8], off: u64) -> u32 {
+    if off + 4u64 > d.len() { return 0u32 }
+    std.bytes.load_u32_le(d, off)
+}
+
+priv fn ts_str(d: [u8], off: u64) -> str {
+    let end = off
+    while end < d.len() && d[end] != 0u8 { end += 1u64 }
+    if end <= off || end > d.len() { return "" }
+    try { std.text.from_utf8_slice(d[off..end])? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn ts_copy(d: [u8], off: u64, len: u64) -> Vec<u8> {
+    if off + len > d.len() { return [] }
+    let out = Vec.with_capacity<u8>(len)
+    for i in off..off + len { out.push(d[i]) }
+    out
+}
+
+/// Cursor over the structured part of an `fx_5_0` effect (`EffectBinaryFormat.h`).
+priv struct TsCursor {
+    at: u64
+    un: u64
+    bad: bool
+}
+
+priv fn ts_next(d: [u8], mut c: TsCursor) -> u32 {
+    if c.at + 4u64 > d.len() {
+        c.bad = true
+        return 0u32
+    }
+    let v = std.bytes.load_u32_le(d, c.at)
+    c.at += 4u64
+    v
+}
+
+priv fn ts_skip_words(d: [u8], mut c: TsCursor, n: u32) {
+    for _i in 0..n {
+        if c.bad { return }
+        let _ = ts_next(d, mut c)
+    }
+}
+
+/// `SBinaryType`: name, variable class, element count, ..., then the object kind.
+priv fn ts_skip_annotations(d: [u8], mut c: TsCursor) {
+    let n = ts_next(d, mut c)
+    for _i in 0..n {
+        if c.bad { return }
+        let _name = ts_next(d, mut c)
+        let t = c.un + ts_next(d, mut c).to_u64()
+        let is_string = ts_u32(d, t + 4u64) == 2u32 && ts_u32(d, t + 24u64) == 1u32
+        let elems = ts_u32(d, t + 8u64)
+        ts_skip_words(d, mut c, if is_string && elems > 1u32 { elems } else { 1u32 })
+    }
+}
+
+priv fn ts_object_init(d: [u8], mut c: TsCursor, obj: u32, count: u32, mut settings: Vec<TsSetting>) {
+    for _i in 0..count {
+        if c.bad { return }
+        // EObjectType: state blocks carry assignment lists, shaders carry fixed records.
+        if obj == 2u32 || obj == 3u32 || obj == 4u32 || obj == 21u32 {
+            let na = ts_next(d, mut c)
+            for _a in 0..na {
+                if c.bad { return }
+                let state = ts_next(d, mut c)
+                let index = ts_next(d, mut c)
+                let kind = ts_next(d, mut c)
+                let init = c.un + ts_next(d, mut c).to_u64()
+                // `ECAT_Constant`: {count, {type, value}...}; other kinds are not static state.
+                if kind == 1u32 {
+                    settings.push(TsSetting { state, index, value: ts_u32(d, init + 8u64) })
+                }
+            }
+        } else if obj == 1u32 || obj == 5u32 || obj == 6u32 {
+            ts_skip_words(d, mut c, 1u32)
+        } else if obj == 7u32 {
+            ts_skip_words(d, mut c, 2u32)
+        } else if obj >= 22u32 && obj <= 24u32 {
+            ts_skip_words(d, mut c, 1u32)
+        } else if obj >= 25u32 && obj <= 30u32 {
+            ts_skip_words(d, mut c, 9u32)
+        }
+    }
+}
+
+priv fn ts_join_name(mut out: std.bytes.Bytes, part: str) {
+    if part.is_empty() { return }
+    if !out.is_empty() { out.push_byte(47u8) }
+    out.push_str(part)
+}
+
+/// Reads the shader program type from `SHEX`/`SHDR`: 0 pixel, 1 vertex, 5 compute.
+priv fn ts_program_type(dx: [u8]) -> u32 {
+    let loc = match dxbc_find_chunk(dx, 83u8, 72u8, 69u8, 88u8) {
+        .Some(v) => v
+        .None => match dxbc_find_chunk(dx, 83u8, 72u8, 68u8, 82u8) {
+            .Some(v) => v
+            .None => return 0xffffffffu32
+        }
+    }
+    ts_u32(dx, loc.0) >> 16u32
+}
+
+/// Every pass of one compiled `.fxo`, named `file/group/technique/pass`.
+/// `.None` when the bytes are not an `fx_5_0` effect this reader understands.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+pub fn ts_fx_parse(file: str, d: [u8]) -> Option<TsEffects> {
+    if d.len() < 96u64 || ts_u32(d, 0u64) != 0xfeff2001u32 { return .None }
+    let cbuffers = ts_u32(d, 4u64)
+    let objects = ts_u32(d, 12u64)
+    let unstructured = ts_u32(d, 32u64).to_u64()
+    let groups = ts_u32(d, 76u64)
+    let interfaces = ts_u32(d, 84u64)
+    let c = TsCursor { at: 96u64 + unstructured, un: 96u64, bad: false }
+
+    for _i in 0..cbuffers {
+        ts_skip_words(d, mut c, 3u32)
+        let nvar = ts_next(d, mut c)
+        ts_skip_words(d, mut c, 1u32)
+        ts_skip_annotations(d, mut c)
+        for _v in 0..nvar {
+            if c.bad { return .None }
+            ts_skip_words(d, mut c, 6u32)
+            ts_skip_annotations(d, mut c)
+        }
+    }
+    let states: Vec<TsState> = []
+    for _i in 0..objects {
+        if c.bad { return .None }
+        let name = ts_next(d, mut c)
+        let t = c.un + ts_next(d, mut c).to_u64()
+        ts_skip_words(d, mut c, 2u32)
+        let elems = ts_u32(d, t + 8u64)
+        let settings: Vec<TsSetting> = []
+        ts_object_init(d, mut c, ts_u32(d, t + 24u64), if elems > 1u32 { elems } else { 1u32 }, mut settings)
+        if !settings.is_empty() {
+            let var_name = ts_str(d, c.un + name.to_u64())
+            states.push(TsState { name: "$file/$var_name", settings })
+        }
+        ts_skip_annotations(d, mut c)
+    }
+    for _i in 0..interfaces {
+        ts_skip_words(d, mut c, 4u32)
+        ts_skip_annotations(d, mut c)
+    }
+
+    let out: Vec<TsPass> = []
+    for _g in 0..groups {
+        let gname = ts_next(d, mut c)
+        let techniques = ts_next(d, mut c)
+        ts_skip_annotations(d, mut c)
+        for _t in 0..techniques {
+            if c.bad { return .None }
+            let tname = ts_next(d, mut c)
+            let passes = ts_next(d, mut c)
+            ts_skip_annotations(d, mut c)
+            for _p in 0..passes {
+                if c.bad { return .None }
+                let pname = ts_next(d, mut c)
+                let assignments = ts_next(d, mut c)
+                ts_skip_annotations(d, mut c)
+                let vs: Vec<u8> = []
+                let ps: Vec<u8> = []
+                let cs: Vec<u8> = []
+                let depth = ""
+                let raster = ""
+                let blend = ""
+                for _a in 0..assignments {
+                    if c.bad { return .None }
+                    let state = ts_next(d, mut c)
+                    ts_skip_words(d, mut c, 1u32)
+                    let kind = ts_next(d, mut c)
+                    let init = ts_next(d, mut c)
+                    if kind == 2u32 {
+                        // Pass-level SetDepthStencilState (0), SetRasterizerState (1),
+                        // SetBlendState (2) name a state block.
+                        let block = ts_str(d, c.un + init.to_u64())
+                        if state == 0u32 { depth = "$file/$block" }
+                        else if state == 1u32 { raster = "$file/$block" }
+                        else if state == 2u32 { blend = "$file/$block" }
+                    }
+                    if kind != 7u32 { continue }
+                    let shader = ts_u32(d, c.un + init.to_u64()).to_u64()
+                    if shader == 0u64 { continue }
+                    let at = c.un + shader
+                    let dx = ts_copy(d, at + 4u64, ts_u32(d, at).to_u64())
+                    if dx.len() < 32u64 { continue }
+                    let kind_of = ts_program_type(dx.view_of())
+                    if kind_of == 0u32 { ps = dx }
+                    else if kind_of == 1u32 { vs = dx }
+                    else if kind_of == 5u32 { cs = dx }
+                }
+                let name = std.bytes.Bytes.new()
+                ts_join_name(mut name, file)
+                if gname != 0u32 { ts_join_name(mut name, ts_str(d, c.un + gname.to_u64())) }
+                ts_join_name(mut name, ts_str(d, c.un + tname.to_u64()))
+                ts_join_name(mut name, ts_str(d, c.un + pname.to_u64()))
+                let full = try { name.to_str()? } catch { std.Malformed { .. } => return .None }
+                out.push(TsPass { name: full, depth, raster, blend, vs, ps, cs })
+            }
+        }
+    }
+    if c.bad { return .None }
+    .Some(TsEffects { passes: out, states })
+}
+
+/// The shader's own names for its constants and resources.
+/// @derived DXBC RDEF chunk (D3D11 shader reflection)
+pub fn ts_reflect(dx: [u8]) -> Option<TsReflect> {
+    let .Some((off, len)) = dxbc_find_chunk(dx, 82u8, 68u8, 69u8, 70u8) else { return .None }
+    let r = dx[off..off + len]
+    if r.len() < 28u64 { return .None }
+    let ncb = ts_u32(r, 0u64)
+    let cb_at = ts_u32(r, 4u64).to_u64()
+    let nres = ts_u32(r, 8u64)
+    let res_at = ts_u32(r, 12u64).to_u64()
+    let major = (ts_u32(r, 16u64) >> 8u32) & 0xffu32
+    let var_stride = if major >= 5u32 { 40u64 } else { 24u64 }
+
+    let binds: Vec<TsBind> = []
+    for i in 0..nres {
+        let at = res_at + i.to_u64() * 32u64
+        if at + 32u64 > r.len() { return .None }
+        binds.push(TsBind {
+            name: ts_str(r, ts_u32(r, at).to_u64()),
+            kind: ts_u32(r, at + 4u64),
+            dim: ts_u32(r, at + 12u64),
+            slot: ts_u32(r, at + 20u64),
+        })
+    }
+
+    let consts: Vec<TsConst> = []
+    for i in 0..ncb {
+        let at = cb_at + i.to_u64() * 24u64
+        if at + 24u64 > r.len() { return .None }
+        let buffer_at = ts_u32(r, at).to_u64()
+        let nvar = ts_u32(r, at + 4u64)
+        let var_at = ts_u32(r, at + 8u64).to_u64()
+        let bytes = ts_u32(r, at + 12u64)
+        let slot = 0xffffffffu32
+        for b in 0..binds.len() {
+            if binds[b].kind == 0u32 && binds[b].name == ts_str(r, buffer_at) { slot = binds[b].slot }
+        }
+        if slot == 0xffffffffu32 { continue }
+        for j in 0..nvar {
+            let v = var_at + j.to_u64() * var_stride
+            if v + 24u64 > r.len() { return .None }
+            consts.push(TsConst {
+                buffer: ts_str(r, buffer_at),
+                slot,
+                buffer_bytes: bytes,
+                name: ts_str(r, ts_u32(r, v).to_u64()),
+                offset: ts_u32(r, v + 4u64),
+                bytes: ts_u32(r, v + 8u64),
+                used: (ts_u32(r, v + 12u64) & 2u32) != 0u32,
+            })
+        }
+    }
+    .Some(TsReflect { consts, binds })
+}
+
+/// Loads every TrueSKY effect of an ARK install. Empty when the install has none.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin
+pub fn ts_fx_load(ark_root: str) -> TsEffects needs { std.sys.Fs } {
+    let dir = "$ark_root/Engine/Binaries/ThirdParty/Simul/Win64/shaderbin"
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+    let out = TsEffects { passes: [], states: [] }
+    for i in 0..entries.len() {
+        let name = entries[i].name
+        if !name.ends_with(".fxo") { continue }
+        let bytes: Vec<u8> = try { std.sys.Fs.read("$dir/$name")? } catch { std.sys.IoError { .. } => [] }
+        let file = name[0u64..name.len() - 4u64].clone()
+        if ts_fx_parse(file, bytes.view_of()) is .Some(fx) {
+            while !fx.passes.is_empty() {
+                out.passes.push(try { fx.passes.pop()? } catch { NotFound => break })
+            }
+            while !fx.states.is_empty() {
+                out.states.push(try { fx.states.pop()? } catch { NotFound => break })
+            }
+        }
+    }
+    out
+}
