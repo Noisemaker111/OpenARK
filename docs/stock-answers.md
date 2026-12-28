@@ -65,6 +65,18 @@ The native questions use the registered types, typed pointers, sampled values an
 
 A `%!` line names a body the emulator could not ask and why. A `%?` line gives the paths that stayed closed. These failures describe the offline run. They cannot show that a player can never reach the entry. A returned frame by itself earns no credit. The server still has to reproduce its effects, and the sender, validator and receiver are separate questions.
 
+### Reading those functions as Blood
+
+Run the shared reader against the private server executable and PDB. The target list comes from the server list and symbols, independent of which questions succeeded. To compare, first generate the private server questions above and use the same executable for both steps.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
+```
+
+Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
+
+With `--frames` the tool builds a temporary Blood package from the same generator and frame code as the client. Blood receives only the function name and inputs. The comparison checks the entire returned effect, including changes and calls in order. A missing question, incomplete path coverage or any difference leaves the function open. The value tests above still check each individual property. This private run awards no server list credit. A matching implementation alone cannot prove an entire call or that the server dispatches it.
+
 ## Native tree calls
 
 `bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
@@ -240,3 +252,15 @@ A creature's Blueprint has its say in an answer: its cooked script runs in ARK's
 the scripts said as inputs (`Scripts` in `questions.py`), so what differs there is ARK's own code; whether our interpreter
 says the same is for `script_answers_tests.blood`. Of the others, one that differs only for creatures whose Blueprint
 decides is right in its C++ part and lacks the script.
+
+## Finding readers of open settings
+
+Export the setting inputs with `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv`. Use the private server image and symbols with the same Python environment as the native questions.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The command asks the shared Blood reader about the functions in the server list's influence table and methods of the classes that own open settings. Use one or more `--owner` arguments to repeat a batch for specific native classes. Each overload has its own row. The last column gives the settings found on the receiver or its base classes. Each must be read from the input and used by the emitted function. A read of a packed byte on its own cannot identify the switches a function uses.
+
+Rows are ordered by the number of settings with a server reader and no failed comparison, then by all open settings they touch and the number of distinct packages setting them. These are candidates. A method on one subclass may cover only some packages, and the relevant branch may stay closed. The separate stops table identifies functions the reader could not translate. Missing rows cannot establish that a setting goes unused. Neither table changes the score.

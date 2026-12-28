@@ -37,6 +37,12 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FDynamicSpriteEmitterData.get_dynamic_vertex_stride(this, arg0)
             f.give("${given}")
         }
+        "FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy" => {
+            let this = FDynamicSpriteEmitterDataBase { material_resource_0: f.thing(["this.MaterialResource.0"]), material_resource_1: f.thing(["this.MaterialResource.1"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FDynamicSpriteEmitterDataBase.get_material_render_proxy(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "FInterpCurve<FTwoVectors>::Eval" => {
             let row1: Vec<FInterpCurvePoint_FTwoVectors> = []
             for i in 0..f.count("this.Points") {
@@ -151,6 +157,48 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.SourceEmitter"], f.heard.thing(this.source_emitter))
             f.give("-")
         }
+        "FParticleBeam2EmitterInstance::ResolveSource" => {
+            let this = FParticleBeam2EmitterInstance { beam_module_source: f.thing(["this.BeamModule_Source"]), source_actor: f.thing(["this.SourceActor"]), source_emitter: f.thing(["this.SourceEmitter"]) }
+            let this_beam_module_source = UParticleModuleBeamSource { source_method: f.number(["this.BeamModule_Source.SourceMethod"]).to_u8(), source_name: f.name(["this.BeamModule_Source.SourceName"]) }
+            let row1: Vec<FParticleSysParam> = []
+            for i in 0..f.count("this.Component.InstanceParameters") {
+                row1.push(FParticleSysParam { name: f.name(["this.Component.InstanceParameters.$i.Name"]), actor: f.thing(["this.Component.InstanceParameters.$i.Actor"]) })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Component.EmitterInstances") {
+                row2.push(f.thing(["this.Component.EmitterInstances.$i"]))
+            }
+            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
+            let this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter> = []
+            for i in 0..f.count("this.Component.EmitterInstances") {
+                this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
+            }
+            FParticleBeam2EmitterInstance.resolve_source(mut this, this_beam_module_source, this_component, this_component_emitter_instances_each_at_sprite_template_at, mut f.heard)
+            f.put(["this.SourceActor"], f.heard.thing(this.source_actor))
+            f.put(["this.SourceEmitter"], f.heard.thing(this.source_emitter))
+            f.give("-")
+        }
+        "FParticleBeam2EmitterInstance::ResolveTarget" => {
+            let this = FParticleBeam2EmitterInstance { beam_module_target: f.thing(["this.BeamModule_Target"]), target_actor: f.thing(["this.TargetActor"]), target_emitter: f.thing(["this.TargetEmitter"]) }
+            let this_beam_module_target = UParticleModuleBeamTarget { target_method: f.number(["this.BeamModule_Target.TargetMethod"]).to_u8(), target_name: f.name(["this.BeamModule_Target.TargetName"]) }
+            let row1: Vec<FParticleSysParam> = []
+            for i in 0..f.count("this.Component.InstanceParameters") {
+                row1.push(FParticleSysParam { name: f.name(["this.Component.InstanceParameters.$i.Name"]), actor: f.thing(["this.Component.InstanceParameters.$i.Actor"]) })
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("this.Component.EmitterInstances") {
+                row2.push(f.thing(["this.Component.EmitterInstances.$i"]))
+            }
+            let this_component = UParticleSystemComponent { instance_parameters: row1, instance_parameters_count: f.number(["this.Component.InstanceParameters#num"]).to_i32(), emitter_instances: row2, emitter_instances_count: f.number(["this.Component.EmitterInstances#num"]).to_i32() }
+            let this_component_emitter_instances_each_at_sprite_template_at: Vec<UParticleSpriteEmitter> = []
+            for i in 0..f.count("this.Component.EmitterInstances") {
+                this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
+            }
+            FParticleBeam2EmitterInstance.resolve_target(mut this, this_beam_module_target, this_component, this_component_emitter_instances_each_at_sprite_template_at, mut f.heard)
+            f.put(["this.TargetActor"], f.heard.thing(this.target_actor))
+            f.put(["this.TargetEmitter"], f.heard.thing(this.target_emitter))
+            f.give("-")
+        }
         "FParticleBeamTrailVertexFactory::GetType" => {
             let this = FParticleBeamTrailVertexFactory {  }
             let given = FParticleBeamTrailVertexFactory.get_type(this)
@@ -252,6 +300,28 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bHaltSpawning"], if this.b_halt_spawning { "T" } else { "F" })
             f.give("-")
         }
+        "FParticleEmitterInstance::Tick_MaterialOverrides" => {
+            let this = FParticleEmitterInstance { component: f.thing(["this.Component"]), current_lod_level: f.thing(["this.CurrentLODLevel"]), current_material: f.thing(["this.CurrentMaterial"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Component.EmitterMaterials") {
+                row1.push(f.thing(["this.Component.EmitterMaterials.$i"]))
+            }
+            let this_component = UParticleSystemComponent { template: f.thing(["this.Component.Template"]), emitter_materials: row1, emitter_materials_count: f.number(["this.Component.EmitterMaterials#num"]).to_i32() }
+            let row2: Vec<FNamedEmitterMaterial> = []
+            for i in 0..f.count("this.Component.Template.NamedMaterialSlots") {
+                row2.push(FNamedEmitterMaterial { name: f.name(["this.Component.Template.NamedMaterialSlots.$i.Name"]), material: f.thing(["this.Component.Template.NamedMaterialSlots.$i.Material"]) })
+            }
+            let this_component_template = UParticleSystem { named_material_slots: row2, named_material_slots_count: f.number(["this.Component.Template.NamedMaterialSlots#num"]).to_i32() }
+            let this_current_lod_level = UParticleLODLevel { required_module: f.thing(["this.CurrentLODLevel.RequiredModule"]) }
+            let row3: Vec<u64> = []
+            for i in 0..f.count("this.CurrentLODLevel.RequiredModule.NamedMaterialOverrides") {
+                row3.push(f.name(["this.CurrentLODLevel.RequiredModule.NamedMaterialOverrides.$i"]))
+            }
+            let this_current_lod_level_required_module = UParticleModuleRequired { named_material_overrides: row3, named_material_overrides_count: f.number(["this.CurrentLODLevel.RequiredModule.NamedMaterialOverrides#num"]).to_i32() }
+            let given = FParticleEmitterInstance.tick_material_overrides(mut this, this_component, this_component_template, this_current_lod_level, this_current_lod_level_required_module, mut f.heard)
+            f.put(["this.CurrentMaterial"], f.heard.thing(this.current_material))
+            f.give(if given { "T" } else { "F" })
+        }
         "FParticleMeshEmitterInstance::GetAllocatedSize" => {
             let this = FParticleMeshEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_indices: f.thing(["this.ParticleIndices"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -324,6 +394,16 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let this = FParticleSystemSceneProxy { owners_room: f.number(["this.Owners#max"]).to_i32() }
             let given = FParticleSystemSceneProxy.get_memory_footprint(this, mut f.heard)
             f.give("${given}")
+        }
+        "FParticleSystemSceneProxy::ReleaseRenderThreadResourcesForEmitterData" => {
+            let this = FParticleSystemSceneProxy { dynamic_data: f.thing(["this.DynamicData"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.DynamicData.DynamicEmitterDataArray") {
+                row1.push(f.thing(["this.DynamicData.DynamicEmitterDataArray.$i"]))
+            }
+            let this_dynamic_data = FParticleDynamicData { dynamic_emitter_data_array: row1, dynamic_emitter_data_array_count: f.number(["this.DynamicData.DynamicEmitterDataArray#num"]).to_i32() }
+            FParticleSystemSceneProxy.release_render_thread_resources_for_emitter_data(this, this_dynamic_data, mut f.heard)
+            f.give("-")
         }
         "FRawDistributionFloat::GetFastRawDistribution" => {
             let this = FRawDistributionFloat { lookup_table_op: f.number(["this.LookupTable.Op"]).to_u8(), lookup_table_entry_count: f.number(["this.LookupTable.EntryCount"]).to_u8(), lookup_table_values_count: f.number(["this.LookupTable.Values#num"]).to_i32(), distribution: f.thing(["this.Distribution"]) }
@@ -477,6 +557,13 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleColor_Seeded.required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UParticleModuleEventReceiverBase::WillProcessParticleEvent" => {
             let this = UParticleModuleEventReceiverBase { event_generator_type: f.number(["this.EventGeneratorType"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -505,13 +592,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = UParticleModuleLight_Seeded.required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UParticleModuleLocationBoneSocket::RequiredBytesPerInstance" => {
             let this = UParticleModuleLocationBoneSocket { source_locations_count: f.number(["this.SourceLocations#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
@@ -661,10 +741,48 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let given = UParticleSystemComponent.additional_stat_object(this)
             f.give(f.heard.thing(given))
         }
+        "UParticleSystemComponent::FindReplayClipForIDNumber" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ReplayClips") {
+                row1.push(f.thing(["this.ReplayClips.$i"]))
+            }
+            let this = UParticleSystemComponent { replay_clips: row1, replay_clips_count: f.number(["this.ReplayClips#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let this_replay_clips_each_at: Vec<UParticleSystemReplay> = []
+            for i in 0..f.count("this.ReplayClips") {
+                this_replay_clips_each_at.push(UParticleSystemReplay { clip_id_number: f.number(["this.ReplayClips.$i*.ClipIDNumber"]).to_i32() })
+            }
+            let given = UParticleSystemComponent.find_replay_clip_for_id_number(this, arg0, this_replay_clips_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UParticleSystemComponent::GetActorParameter" => {
+            let row1: Vec<FParticleSysParam> = []
+            for i in 0..f.count("this.InstanceParameters") {
+                row1.push(FParticleSysParam { name: f.name(["this.InstanceParameters.$i.Name"]), param_type: f.number(["this.InstanceParameters.$i.ParamType"]).to_u8(), actor: f.thing(["this.InstanceParameters.$i.Actor"]) })
+            }
+            let this = UParticleSystemComponent { instance_parameters_: row1, instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let given = UParticleSystemComponent.get_actor_parameter(this, arg0, mut arg1, mut f.heard)
+            f.put(["arg1"], f.heard.thing(arg1))
+            f.give(if given { "T" } else { "F" })
+        }
         "UParticleSystemComponent::GetLODLevel" => {
             let this = UParticleSystemComponent { lod_level: f.number(["this.LODLevel"]).to_i32() }
             let given = UParticleSystemComponent.get_lod_level(this)
             f.give("${given}")
+        }
+        "UParticleSystemComponent::GetMaterialParameter" => {
+            let row1: Vec<FParticleSysParam> = []
+            for i in 0..f.count("this.InstanceParameters") {
+                row1.push(FParticleSysParam { name: f.name(["this.InstanceParameters.$i.Name"]), param_type: f.number(["this.InstanceParameters.$i.ParamType"]).to_u8(), material: f.thing(["this.InstanceParameters.$i.Material"]) })
+            }
+            let this = UParticleSystemComponent { instance_parameters_: row1, instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let given = UParticleSystemComponent.get_material_parameter(this, arg0, mut arg1, mut f.heard)
+            f.put(["arg1"], f.heard.thing(arg1))
+            f.give(if given { "T" } else { "F" })
         }
         "UParticleSystemComponent::GetNumMaterials" => {
             let this = UParticleSystemComponent { template: f.thing(["this.Template"]) }
@@ -677,7 +795,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EmitterInstances") {
                 row1.push(f.thing(["this.EmitterInstances.$i"]))
             }
-            let this = UParticleSystemComponent { emitter_instances: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this = UParticleSystemComponent { emitter_instances_: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
             let arg0 = TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32 {  }
             let arg1 = f.thing(["arg1"])
             let arg2 = f.bool(["arg2"])
@@ -689,7 +807,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.EmitterInstances") {
                 row1.push(f.thing(["this.EmitterInstances.$i"]))
             }
-            let this = UParticleSystemComponent { emitter_instances: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
+            let this = UParticleSystemComponent { emitter_instances_: row1, emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.name(["arg1"])
             let arg2 = f.number(["arg2"]).to_u32()

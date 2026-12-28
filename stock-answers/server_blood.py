@@ -1,0 +1,140 @@
+"""Run the shared machine-code reader across the server list. No answer sheet filters the list."""
+import argparse
+from collections import Counter, defaultdict
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from native_blood import Made, Program, Reader, ROOT, image, package
+from native_questions import families
+
+ACTIONS = ("client call", "server call", "timed")
+
+
+def targets(program):
+    names = families("server", server_functions=program.funcs, wanted=ACTIONS)
+    # A replicated value is a property, not a C++ method with that name.
+    # Its class registers lifetime conditions. The shared layout executes them.
+    for line in (ROOT / "ark-server-list/stock.tsv").read_text().splitlines():
+        kind, key, why = line.split("\t")
+        if kind == "value" and not why:
+            names.setdefault(key.partition("::")[0] + "::GetLifetimeReplicatedProps", "value")
+    for method in ("InitFromObjectClass", "RebuildConditionalProperties", "CompareProperties",
+                   "ReplicateProperties", "SendProperties"):
+        names["FRepLayout::" + method] = "value"
+    return names
+
+
+def read_all():
+    program = Program(image.Ark())
+    made = Made(Reader(program))
+    names = targets(program)
+    groups = defaultdict(list)
+    counts = Counter(names.values())
+    read = Counter()
+    reasons = {}
+    for name, family in sorted(names.items()):
+        first = len(made.functions)
+        variants = program.variants(name)
+        if not variants:
+            reasons[name] = "no body in the server symbols"
+            continue
+        for i in range(len(variants)):
+            key = name if len(variants) == 1 else f"{name}#{i+1}"
+            made.add(key)
+            if key in made.why:
+                reasons[key] = made.why[key]
+        if len(made.functions) - first == len(variants):
+            read[family] += 1
+        groups[family.replace(" ", "_")].extend(made.functions[first:])
+    for family in (*ACTIONS, "value"):
+        print(f"{family}: {read[family]} of {counts[family]} names read whole")
+    print(f"Calls and timed: {sum(read[k] for k in ACTIONS)} of {sum(counts[k] for k in ACTIONS)}")
+    print(f"All: {sum(read.values())} of {len(names)} names, {len(made.functions)} signatures read")
+    stops = Counter(re.sub(r"^(calls|reads the global|goes on in) .*", r"\1 ..", w) for w in reasons.values())
+    for why, count in stops.most_common(15):
+        print(count, why)
+    return made, groups, reasons
+
+
+def decode(cells):
+    words = [int(v) for v in cells.split()]
+    size = words[0]
+    data = b"".join(w.to_bytes(2, "little") for w in words[1:])
+    if size < 0 or size > len(data) or any(data[size:]):
+        raise ValueError("invalid frame length or padding")
+    return data[:size].decode()
+
+
+def compare(made, groups, frames):
+    """Build the reader's Blood privately with the same frame decoder used by the client."""
+    readable = {f.m.name for f in made.functions}
+    base_names = {n.partition("#")[0] for n in readable}
+    coverage, attempts, tested = {}, [], set()
+    blocked = set()
+    with frames.open() as rows:
+        for row in rows:
+            parts = row.rstrip("\n").split("\t")
+            name = parts[0]
+            if name.startswith(("%! ", "%? ")):
+                blocked.add(name[3:].partition("#")[0])
+            if name.startswith("% ") and len(parts) == 3:
+                if name[2:] in coverage:
+                    raise ValueError("duplicate coverage for " + name[2:])
+                coverage[name[2:]] = int(parts[1]) == int(parts[2]) > 0
+            if name not in base_names:
+                continue
+            if len(parts) != 4:
+                raise ValueError("malformed question for " + name)
+            given = decode(parts[2])
+            pick = given.split("|", 2)[1:2]
+            key = name + "#" + pick[0][1:] if pick and pick[0].startswith("^") else name
+            if key not in readable:
+                blocked.add(name)
+                continue
+            attempts.append((name, given, decode(parts[3])))
+            tested.add(key)
+    if not attempts:
+        raise ValueError("no server frames for the generated functions")
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="server-functions-") as folder:
+        root = Path(folder)
+        for name, text in package(made, groups).items():
+            (root / name).write_text(text)
+        for name in ("frame.blood", "numbers.blood"):
+            shutil.copyfile(ROOT / "blood-ark-client/functions" / name, root / name)
+        (root / "package.blood").write_text('Package { name: "blood_ark_functions", entry: "blood_ark_functions.main" }\n')
+        shutil.copyfile(ROOT / "stock-answers/server_functions.blood.in", root / "main.blood")
+        (root / "inputs.tsv").write_text("".join(f"{name}\t{given}\n" for name, given, _ in attempts))
+        subprocess.run(["blood", "build", "--dev", "-o", "check"], cwd=root, check=True)
+        answers = subprocess.check_output(["./check"], cwd=root, text=True).splitlines()
+    failed = set()
+    for (name, _, expected), got in zip(attempts, answers, strict=True):
+        if got != expected and name not in failed:
+            print(f"{name}: ARK {expected}, Blood {got}")
+            failed.add(name)
+    blocked.update(n.partition("#")[0] for n in readable - tested)
+    complete = {n for n in base_names - blocked - failed if coverage.get(n, False)}
+    print(f"{len(attempts)} frames for {len(tested)} signatures, {len(failed)} names differed or unanswered, "
+          f"{len(complete)} matched with full branch coverage")
+    for family, functions in groups.items():
+        matched = {f.m.name.partition("#")[0] for f in functions} & complete
+        print(f"{family}: {len(matched)} functions matched with full branch coverage")
+    return complete
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--why", type=Path, help="write the first stop at each unread signature")
+    parser.add_argument("--frames", type=Path, help="compare generated Blood with private server questions")
+    args = parser.parse_args()
+    made, groups, reasons = read_all()
+    if args.why:
+        args.why.write_text("".join(f"{n}\t{why}\n" for n, why in reasons.items()))
+    if args.frames:
+        compare(made, groups, args.frames)
+
+
+if __name__ == "__main__":
+    main()

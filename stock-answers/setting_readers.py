@@ -1,0 +1,107 @@
+"""Find setting inputs in translated server functions, by typed receiver and property."""
+import argparse
+import csv
+from collections import defaultdict
+from pathlib import Path
+from native_blood import Made, Reader, Program, ROOT, image
+
+
+def inputs(table):
+    pairs = defaultdict(dict)
+    present = set()
+    with table.open() as source:
+        for row in csv.DictReader(source, delimiter="\t"):
+            key = row["setting"]
+            if row["server"] not in ("present", "missing") or row["proof"] not in ("matched", "failed", "unasked", "switched"):
+                raise ValueError("unknown setting state for " + key)
+            if row["package"] in pairs[key]:
+                raise ValueError("duplicate package for " + key)
+            pairs[key][row["package"]] = row["native"], row["proof"]
+            if row["server"] == "present":
+                present.add(key)
+    if not pairs:
+        raise ValueError("empty setting input table")
+    return pairs, present
+
+
+def touched(fn, layouts, settings):
+    """Use the named leaves needed in the emitted function, not every bit sharing a load."""
+    if fn.m.building or not fn.m.sig.member:
+        return set()
+    owner = fn.m.kind
+    fields = fn.touched.get("this", ())
+    if not fields or owner.startswith("enum ") or not layouts.known(owner):
+        return set()
+    chain = [owner] + [base for off, base in layouts.of(owner)[2] if off == 0]
+    result = set()
+    for leaf in fields:
+        if ("this", leaf) not in fn.m.reads:
+            continue
+        for path in leaf.paths:
+            field = path.lstrip(".").partition(".")[0].partition("#")[0]
+            for base in chain:
+                key = base + "::" + field
+                if key in settings:
+                    result.add(key)
+                    break
+    return result
+
+
+def candidates(program, settings, owners):
+    classes = {key.partition("::")[0] for key in settings}
+    lines = (ROOT / "ark-server-list/functions.tsv").read_text().splitlines()
+    listed = {line.partition("\t")[0] for line in lines if not line.startswith("#")}
+    methods = {n for n in program.funcs if n.partition("::")[0] in classes}
+    for name in sorted(listed | methods, key=program.order):
+        if owners and name.partition("::")[0] not in owners:
+            continue
+        variants = program.variants(name)
+        if len(variants) <= 1:
+            yield name
+        else:
+            for i in range(len(variants)):
+                yield f"{name}#{i+1}"
+
+
+def readers(settings, owners, stops):
+    p = Program(image.Ark())
+    reader = Reader(p)
+    made = Made(reader)
+    for i, name in enumerate(candidates(p, settings, owners)):
+        if i and i % 200 == 0:
+            # Free disassemblies between batches. The ranking needs only names.
+            reader.bodies.clear()
+            made = Made(reader)
+        if not p.variants(name.partition("#")[0]):
+            print(name, "no body in the server symbols", sep="\t", file=stops)
+            continue
+        made.add(name)
+        if name in made.why:
+            print(name, made.why[name], sep="\t", file=stops)
+            continue
+        found = touched(made.functions[-1], p.a.layouts, settings)
+        if found:
+            yield name, found
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("table", type=Path)
+    parser.add_argument("--owner", action="append")
+    parser.add_argument("--why", type=Path, required=True)
+    args = parser.parse_args()
+    pairs, present = inputs(args.table)
+    with args.why.open("w") as stops:
+        rows = []
+        for name, settings in readers(pairs, args.owner, stops):
+            classes = {pkg for k in settings for pkg in pairs[k]}
+            failed = {k for k in settings if any(status == "failed" for _, status in pairs[k].values())}
+            ready = (settings & present) - failed
+            rows.append((len(ready), len(settings), len(classes), name, " ".join(sorted(settings))))
+    print("present without failures\tsettings\tpackages\tfunction\tinputs")
+    for row in sorted(rows, key=lambda r: (-r[0], -r[1], -r[2], r[3])):
+        print(*row, sep="\t")
+
+
+if __name__ == "__main__":
+    main()

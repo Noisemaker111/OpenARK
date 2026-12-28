@@ -472,6 +472,8 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
     let name = host.memory.get_object_name(buff) ?? ""
     if ascii_lower(name).contains("buff_mission_shmup") { host.keep(buff, "bIsHighRiskMissionBuff", .Bool(true)) }
+    // @derived ShooterGameServer.pdb APrimalBuff_MissionData::BeginPlay (0x00497030)
+    if host.is_a(buff, "PrimalBuff_MissionData") { let _ = host.set_named_timer(buff, "PostBeginPlay", 10.0f32, false) }
 }
 
 /// A number that is the same for every buff of a class, as ARK's name index is; what each of its changes is told apart by.
