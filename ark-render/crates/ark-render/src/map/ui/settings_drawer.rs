@@ -127,18 +127,14 @@ impl MapUiState {
             ("HUD", SettingsTab::Hud),
             ("Perf", SettingsTab::Performance),
         ];
-        let tw = (iw - 12.0) / 5.0;
-        for (i, (lbl, tab)) in tabs.iter().enumerate() {
-            self.draw_tab(
-                ctx,
-                x + pad + i as f32 * (tw + 3.0),
-                cy,
-                tw,
-                20.0,
-                lbl,
-                self.settings_tab == *tab,
-                HitId::SetTab(*tab),
-            );
+        // Tabs share the row by the length of their names, so the long ones never run together.
+        let spare = iw - 12.0;
+        let chars: usize = tabs.iter().map(|(lbl, _)| lbl.len() + 2).sum();
+        let mut tx = x + pad;
+        for (lbl, tab) in tabs.iter() {
+            let tw = spare * (lbl.len() + 2) as f32 / chars as f32;
+            self.draw_tab(ctx, tx, cy, tw, 20.0, lbl, self.settings_tab == *tab, HitId::SetTab(*tab));
+            tx += tw + 3.0;
         }
         cy += 28.0;
 

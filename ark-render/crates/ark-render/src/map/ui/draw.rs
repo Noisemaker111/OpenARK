@@ -1603,7 +1603,7 @@ impl MapUiState {
         } else {
             palette::ARK_MUTED_TEXT
         };
-        ctx.draw_styled_text(x + w * 0.5, y + h * 0.5 - 1.0, label, TextStyle::HeaderGoBold, FontKind::Small, 0.80, fg, TextAlign::Center, true);
+        ctx.draw_styled_text(x + w * 0.5, y + h * 0.5 - 1.0, label, TextStyle::HeaderGoBold, FontKind::Small, if w < 80.0 { 0.66 } else { 0.80 }, fg, TextAlign::Center, true);
         if active {
             draw_ark_divider(ctx, x, y + h - 2.0, w);
         } else {
@@ -1655,7 +1655,7 @@ impl MapUiState {
         let Some(selected) = self.heat.selection.as_deref() else { return };
         let now = Instant::now();
         // Clear of the latitude and longitude axis labels.
-        let (x, y) = (vp.x + 36.0, vp.y + vp.h - heat::LEGEND_H - 26.0);
+        let (x, y) = (vp.x + vp.w - heat::LEGEND_W - 8.0, vp.y + vp.h - heat::LEGEND_H - 26.0);
         let Some((name, total, field)) = self.heat.shown(now) else {
             let text = match self.heat.status(now) {
                 HeatStatus::NoCounts => "This server sends no dino counts",

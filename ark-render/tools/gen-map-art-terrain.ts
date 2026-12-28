@@ -49,6 +49,14 @@ export const LAYER_TEXTURES: Record<string, string> = {
   Ice_LayerInfo: `${LAND}snow/t_shallowsnow_bc`,
   DeadGrass_LayerInfo: `${LAND}snow/t_deadgrass_bc`,
   Forest_Floor_LayerInfo: `${LAND}snow/t_forestfloor_bc`,
+  Shared_Ground_Pebbles_02_LayerInfo: `${LAND}Shared/GroundPebbles_02_D`,
+  Shared_Rock_Pebbles_01_LayerInfo: `${LAND}Shared/RockPebbles01_D`,
+  Erosion_LayerInfo: `${LAND}Shared/Cliff_Slope_BC`,
+  Beach_Sands_Black_01_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
+  Beach_Sands_Black_02_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
+  Beach_Sands_Black_Wet_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
+  Underwater_Grass_LayerInfo: `${LAND}Ocean/Ground_GuiRockyGroundGrass_D`,
+  Underwater_Coral_LayerInfo: `${LAND}Ocean/Rock_BarnacleAlgae_D`,
   Pine_Needles_LayerInfo: "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
   Pine_Needles_Path_LayerInfo: "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
 };
@@ -433,7 +441,7 @@ export function extract(content: string, size: number): Grid {
 type RGB = [number, number, number];
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
-const TREE_COLOURS: RGB[] = [[58, 92, 38], [40, 72, 48], [92, 120, 44], [48, 66, 30], [66, 78, 42], [118, 112, 100]];
+const TREE_COLOURS: RGB[] = [[74, 116, 48], [52, 92, 62], [112, 146, 56], [66, 90, 42], [86, 102, 54], [118, 112, 100]];
 const BIOME_TINTS: [RegExp, RGB, number][] = [
   [/swamp/i, [70, 76, 46], 0.3],
   [/redwood/i, [58, 52, 34], 0.22],
@@ -487,9 +495,10 @@ export function shade(g: Grid): Uint8Array {
       const name = g.biomes[g.biome[i]!] ?? "";
       for (const [re, tint, t] of BIOME_TINTS) if (re.test(name)) ground = mix(ground, tint, t);
       const grey = 0.3 * ground[0] + 0.59 * ground[1] + 0.11 * ground[2];
-      // The layer textures average out duller than they look in the world.
-      ground = ground.map((c) => (grey + (c - grey) * 1.22) * 1.08) as RGB;
-      let c = ground.map((v) => v * light) as RGB;
+      // The layer textures average out darker and duller than they look under the game's sun.
+      ground = ground.map((c) => 255 * clamp01((grey + (c - grey) * 1.18) / 255) ** 0.72) as RGB;
+      // A soft shoulder keeps the relief readable on sunlit snow.
+      let c = ground.map((v) => (v * light > 190 ? 190 + (v * light - 190) * 0.45 : v * light)) as RGB;
       const level = g.water[i]! > g.seaZ ? g.water[i]! : g.seaZ;
       const depth = level - h;
       if (depth > 0) {
