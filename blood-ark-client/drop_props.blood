@@ -36,6 +36,7 @@ priv struct DropDump {
     priv exports: Vec<DropExport>
 }
 
+/// @derived UObject::GetPathName (ShooterGame.pdb)
 priv fn drop_import_ref(pkg: Ue4Package, index: i32) -> str {
     let at = (-index - 1i32).to_u64()
     if at >= pkg.imports.len() { return "" }
@@ -58,6 +59,7 @@ priv fn drop_import_ref(pkg: Ue4Package, index: i32) -> str {
     "$class_name'$path'"
 }
 
+/// @derived UObjectProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_object_value(pkg: Ue4Package, index: i32) -> DropValue {
     if index < 0i32 {
         return DropValue.Ref { v: drop_import_ref(pkg, index) }
@@ -67,16 +69,19 @@ priv fn drop_object_value(pkg: Ue4Package, index: i32) -> DropValue {
     DropValue.Ref { v: "${ex.object_name} (${pkg.class_of(ex)})" }
 }
 
+/// @derived FLinkerLoad::operator<< (ShooterGame.pdb)
 priv fn drop_read_name(pkg: Ue4Package, data: [u8], mut r: Reader) -> str fails { Ue4Error } {
     let index = r.i32(data)?
     let instance = r.i32(data)?
     pkg.resolve_name(index, instance)?
 }
 
+/// @derived UFloatProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_float_value(r_bits: u32) -> DropValue {
     DropValue.Num { text: "${std.f32.from_bits(r_bits)}" }
 }
 
+/// @derived UStructProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_vector_value(data: [u8], at: u64, a: str, b: str, c: str) -> DropValue {
     DropValue.Struct {
         fields: [
@@ -87,6 +92,7 @@ priv fn drop_vector_value(data: [u8], at: u64, a: str, b: str, c: str) -> DropVa
     }
 }
 
+/// @derived UArrayProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_array_value(pkg: Ue4Package, data: [u8], at: u64, size: u64, inner: str) -> DropValue fails { Ue4Error } {
     let r = Reader.at(at, at + size)
     let count = r.count(data, 1u64)?
@@ -106,6 +112,7 @@ priv fn drop_array_value(pkg: Ue4Package, data: [u8], at: u64, size: u64, inner:
 }
 
 /// Reads tags until `None`, leaving `r` after it.
+/// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
 priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<DropProp> fails { Ue4Error } {
     let out = Vec.new<DropProp>()
     loop () {
@@ -166,10 +173,12 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
 }
 
 /// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data.
+/// @derived UObject::Serialize (ShooterGame.pdb)
 priv fn drop_is_type_export(class_name: str) -> bool {
     class_name.ends_with("GeneratedClass") || class_name.ends_with("Function") || class_name.ends_with("Property")
 }
 
+/// @derived ULinkerLoad::Preload (ShooterGame.pdb)
 priv fn drop_dump_package(data: [u8]) -> DropDump fails { Ue4Error } {
     let pkg = parse_package(data)?
     let exports = Vec.new<DropExport>()
@@ -200,12 +209,14 @@ priv fn drop_dump_package(data: [u8]) -> DropDump fails { Ue4Error } {
 }
 
 /// The `/Game/Mods/<name>` folder a Workshop `mod.info` mounts, its first `FString`.
+/// @derived FPackageName::RegisterMountPoint (ShooterGame.pdb)
 priv fn drop_mod_folder(data: [u8]) -> str {
     let r = Reader.new(data.len())
     try { r.fstring(data)? } catch { Ue4Error { .. } => "" }
 }
 
 /// `GeneratedClass` parent Blueprint of the package, empty when its parent is C++.
+/// @derived UStruct::GetSuperStruct (ShooterGame.pdb)
 priv fn drop_parent_package(d: DropDump) -> str {
     for i in 0..d.exports.len() {
         if d.exports[i].class_name.ends_with("GeneratedClass") { return d.exports[i].super_package.clone() }

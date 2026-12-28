@@ -58,6 +58,7 @@ priv struct DropModel {
 // ---- Paths ----------------------------------------------------------------
 
 /// `Blueprint'/Game/A/B.B_C'`, `/Game/A/B.B`, `Content\Mods\…` or a file path, without class and object names.
+/// @derived FPackageName::ExportTextPathToObjectPath (ShooterGame.pdb)
 priv fn drop_object_path(asset: str) -> str {
     let s = asset.trim().replace("\\", "/")
     if s.contains("'") {
@@ -76,20 +77,24 @@ priv fn drop_object_path(asset: str) -> str {
     out
 }
 
+/// @derived FPackageName::IsValidLongPackageName (ShooterGame.pdb)
 priv fn drop_is_file_path(p: str) -> bool {
     if p.len() >= 2u64 && p.byte(1u64) == 58u8 { return true }
     p.starts_with("/") && !p.starts_with("/Game/") && !p.starts_with("/Engine/")
 }
 
+/// @derived FPackageName::DoesPackageExist (ShooterGame.pdb)
 priv fn drop_exists(p: str) -> bool needs { std.sys.Fs } {
     std.sys.Fs.exists(p) catch { std.sys.IoError { .. } => false }
 }
 
+/// @derived IFileManager::FindFiles (ShooterGame.pdb)
 priv fn drop_list(p: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } {
     std.sys.Fs.list(p) catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
 }
 
 /// `base/rel`, matching each step without case as cooked paths do on Windows.
+/// @derived FPackageName::DoesPackageExist (ShooterGame.pdb)
 priv fn drop_join_nocase(base: str, rel: str) -> Option<str> needs { std.sys.Fs } {
     let exact = "$base/$rel"
     if drop_exists(exact) { return .Some(exact) }
@@ -110,6 +115,7 @@ priv fn drop_join_nocase(base: str, rel: str) -> Option<str> needs { std.sys.Fs 
 }
 
 /// Reads every `Content/Mods/<id>/mod.info`, which names the folder the mod's packages are mounted at.
+/// @derived FPackageName::RegisterMountPoint (ShooterGame.pdb)
 priv fn drop_content(content_root: str) -> DropContent needs { std.sys.Fs } {
     let root = content_root.replace("\\", "/")
     let mods = Map.new<str, str>()
@@ -128,6 +134,7 @@ priv fn drop_content(content_root: str) -> DropContent needs { std.sys.Fs } {
 }
 
 /// Content-relative path of a package: `/Game/Mods/<name>/X` becomes `Mods/<id>/X`.
+/// @derived FPackageName::LongPackageNameToFilename (ShooterGame.pdb)
 priv fn drop_content_rel(c: DropContent, pkg: str) -> str {
     let rel = pkg.clone()
     if rel.starts_with("/Game/") {
@@ -147,6 +154,7 @@ priv fn drop_content_rel(c: DropContent, pkg: str) -> str {
     rel
 }
 
+/// @derived FPackageName::LongPackageNameToFilename (ShooterGame.pdb)
 priv fn drop_file(c: DropContent, pkg: str) -> Option<str> needs { std.sys.Fs } {
     let low = pkg.lower()
     let ext = if low.ends_with(".uasset") || low.ends_with(".umap") { "" } else { ".uasset" }
@@ -160,11 +168,13 @@ priv fn drop_file(c: DropContent, pkg: str) -> Option<str> needs { std.sys.Fs } 
     drop_join_nocase(c.root, "${drop_content_rel(c, pkg)}$ext")
 }
 
+/// @derived ULinkerLoad::CreateLoader (ShooterGame.pdb)
 priv fn drop_read(c: DropContent, pkg: str) -> Result<Vec<u8>, str> needs { std.sys.Fs } {
     let .Some(path) = drop_file(c, pkg) else { return .Err("asset not found: $pkg (content root ${c.root})") }
     try { .Ok(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .Err("cannot read $path") }
 }
 
+/// @derived ULinkerLoad::Preload (ShooterGame.pdb)
 priv fn drop_dump(c: DropContent, pkg: str) -> Result<DropDump, str> needs { std.sys.Fs } {
     match drop_read(c, pkg) {
         .Err(e) => .Err(e.clone())
@@ -176,6 +186,7 @@ priv fn drop_dump(c: DropContent, pkg: str) -> Result<DropDump, str> needs { std
 
 // ---- Cooked values ----------------------------------------------------------
 
+/// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
 priv fn drop_prop(props: Vec<DropProp>, name: str) -> Option<DropValue> {
     for i in 0..props.len() {
         if props[i].name == name { return .Some(props[i].value.clone()) }
@@ -183,6 +194,7 @@ priv fn drop_prop(props: Vec<DropProp>, name: str) -> Option<DropValue> {
     .None
 }
 
+/// @derived UStructProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_field(v: DropValue, name: str) -> Option<DropValue> {
     match v {
         .Struct { fields } => {
@@ -195,6 +207,7 @@ priv fn drop_field(v: DropValue, name: str) -> Option<DropValue> {
     }
 }
 
+/// @derived UNameProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_text(v: Option<DropValue>) -> str {
     let .Some(x) = v else { return "" }
     match x {
@@ -204,6 +217,7 @@ priv fn drop_text(v: Option<DropValue>) -> str {
     }
 }
 
+/// @derived UObjectProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_ref(v: Option<DropValue>) -> str {
     let .Some(x) = v else { return "" }
     match x {
@@ -212,12 +226,14 @@ priv fn drop_ref(v: Option<DropValue>) -> str {
     }
 }
 
+/// @derived UFloatProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_num(v: Option<DropValue>, fallback: f32) -> f32 {
     let s = drop_text(v)
     if s.is_empty() { return fallback }
     try { std.num.parse_f64(s)?.to_f32() } catch { std.Malformed { .. } => fallback }
 }
 
+/// @derived UArrayProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_items(v: Option<DropValue>) -> Vec<DropValue> {
     let out = Vec.new<DropValue>()
     let .Some(x) = v else { return out }
@@ -231,6 +247,7 @@ priv fn drop_items(v: Option<DropValue>) -> Vec<DropValue> {
 }
 
 /// `Class'/Game/A/B.C'` → `/Game/A/B`; empty for null and for references inside the same package.
+/// @derived UObject::GetOutermost (ShooterGame.pdb)
 priv fn drop_ref_package(r: str) -> str {
     let q = r.split("'")
     if q.len() < 2u64 { return "" }
@@ -238,6 +255,7 @@ priv fn drop_ref_package(r: str) -> str {
 }
 
 /// Object name of either reference form: `Name (Class)` or `Class'/Game/A/B.Name'`.
+/// @derived UObject::GetName (ShooterGame.pdb)
 priv fn drop_ref_name(r: str) -> str {
     let q = r.split("'")
     if q.len() < 2u64 {
@@ -250,6 +268,7 @@ priv fn drop_ref_name(r: str) -> str {
 // ---- Blueprint components ---------------------------------------------------
 
 /// The Blueprint and its Blueprint parents, nearest first.
+/// @derived UStruct::GetSuperStruct (ShooterGame.pdb)
 priv fn drop_chain(c: DropContent, pkg: str) -> Result<Vec<DropDump>, str> needs { std.sys.Fs } {
     let chain = Vec.new<DropDump>()
     let next = pkg.clone()
@@ -264,6 +283,7 @@ priv fn drop_chain(c: DropContent, pkg: str) -> Result<Vec<DropDump>, str> needs
     .Err("blueprint parents of $pkg do not end")
 }
 
+/// @derived UClass::GetDefaultObject (ShooterGame.pdb)
 priv fn drop_class_value(chain: Vec<DropDump>, name: str) -> Option<DropValue> {
     for level in 0..chain.len() {
         for i in 0..chain[level].exports.len() {
@@ -274,6 +294,7 @@ priv fn drop_class_value(chain: Vec<DropDump>, name: str) -> Option<DropValue> {
     .None
 }
 
+/// @derived ULinkerLoad::FindExportIndex (ShooterGame.pdb)
 priv fn drop_export_named(d: DropDump, name: str) -> Option<u64> {
     for i in 0..d.exports.len() {
         if d.exports[i].name == name { return .Some(i) }
@@ -282,6 +303,7 @@ priv fn drop_export_named(d: DropDump, name: str) -> Option<u64> {
 }
 
 /// Native default subobjects (child values win) followed by construction-script components.
+/// @derived USimpleConstructionScript::ExecuteConstruction (ShooterGame.pdb)
 priv fn drop_nodes(chain: Vec<DropDump>) -> Vec<DropNode> {
     let nodes = Vec.new<DropNode>()
     let index = Map.new<str, u64>()
@@ -345,11 +367,13 @@ priv fn drop_nodes(chain: Vec<DropDump>) -> Vec<DropNode> {
     nodes
 }
 
+/// @derived UStructProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_vec3(props: Vec<DropProp>, name: str, x: str, y: str, z: str, fallback: f32) -> (f32, f32, f32) {
     let .Some(v) = drop_prop(props, name) else { return (fallback, fallback, fallback) }
     (drop_num(drop_field(v, x), fallback), drop_num(drop_field(v, y), fallback), drop_num(drop_field(v, z), fallback))
 }
 
+/// @derived USceneComponent::GetRelativeTransform (ShooterGame.pdb)
 priv fn drop_local(props: Vec<DropProp>) -> UeAffineTransform {
     let (tx, ty, tz) = drop_vec3(props, "RelativeLocation", "X", "Y", "Z", 0.0f32)
     let (pitch, yaw, roll) = drop_vec3(props, "RelativeRotation", "Pitch", "Yaw", "Roll", 0.0f32)
@@ -358,6 +382,7 @@ priv fn drop_local(props: Vec<DropProp>) -> UeAffineTransform {
 }
 
 /// `child` expressed in `parent`'s space.
+/// @derived FTransform::Multiply (ShooterGame.pdb)
 priv fn drop_compose(child: UeAffineTransform, parent: UeAffineTransform) -> UeAffineTransform {
     let (xx, xy, xz) = parent.apply_dir(child.xx, child.xy, child.xz)
     let (yx, yy, yz) = parent.apply_dir(child.yx, child.yy, child.yz)
@@ -367,6 +392,7 @@ priv fn drop_compose(child: UeAffineTransform, parent: UeAffineTransform) -> UeA
 }
 
 /// `FQuatRotationTranslationMatrix` with the bone's scale.
+/// @derived FQuatRotationTranslationMatrix::FQuatRotationTranslationMatrix (ShooterGame.pdb)
 priv fn drop_bone_affine(t: SkelTransform) -> UeAffineTransform {
     let x = t.rot_x; let y = t.rot_y; let z = t.rot_z; let w = t.rot_w
     let sx = t.scale_x; let sy = t.scale_y; let sz = t.scale_z
@@ -379,6 +405,7 @@ priv fn drop_bone_affine(t: SkelTransform) -> UeAffineTransform {
 }
 
 /// Where `socket` (a mesh or skeleton socket, or a bone name) sits on the mesh the parent component holds.
+/// @derived USkinnedMeshComponent::GetSocketTransform (ShooterGame.pdb)
 priv fn drop_socket(c: DropContent, parent: DropNode, socket: str) -> Option<UeAffineTransform> needs { std.sys.Fs } {
     let mesh = drop_ref_package(drop_node_mesh(parent))
     if mesh.is_empty() { return .None }
@@ -424,6 +451,7 @@ priv fn drop_socket(c: DropContent, parent: DropNode, socket: str) -> Option<UeA
     if has_socket { .Some(local) } else { .None }
 }
 
+/// @derived UMeshComponent::GetMaterial (ShooterGame.pdb)
 priv fn drop_node_mesh(n: DropNode) -> str {
     let sm = drop_ref(drop_prop(n.props, "StaticMesh"))
     if !sm.is_empty() { return sm }
@@ -432,6 +460,7 @@ priv fn drop_node_mesh(n: DropNode) -> str {
 
 /// Component to actor space. The root's location and rotation are where the actor is spawned, so only
 /// its scale remains.
+/// @derived USceneComponent::UpdateComponentToWorld (ShooterGame.pdb)
 priv fn drop_world(c: DropContent, nodes: Vec<DropNode>, root: str, at: u64, mut warnings: Vec<str>) -> UeAffineTransform needs { std.sys.Fs } {
     let tf = ue_affine_from_trs(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
     let cur = at
@@ -463,6 +492,7 @@ priv fn drop_world(c: DropContent, nodes: Vec<DropNode>, root: str, at: u64, mut
     tf
 }
 
+/// @derived AActor::ExecuteConstruction (ShooterGame.pdb)
 priv fn drop_collect(
     c: DropContent,
     pkg: str,
@@ -560,6 +590,7 @@ priv fn drop_collect(
 // ---- Materials --------------------------------------------------------------
 
 /// 0 unreadable, 1 colour, 2 normal map, 3 linear data: from the texture's own cooked settings.
+/// @derived UTexture::Serialize (ShooterGame.pdb)
 priv fn drop_texture_kind(c: DropContent, pkg: str) -> u8 needs { std.sys.Fs } {
     if pkg.is_empty() { return 0u8 }
     match drop_dump(c, pkg) {
@@ -576,6 +607,7 @@ priv fn drop_texture_kind(c: DropContent, pkg: str) -> u8 needs { std.sys.Fs } {
     }
 }
 
+/// @derived UMaterialExpression::GetInputs (ShooterGame.pdb)
 priv fn drop_expression_refs(v: DropValue, mut out: Vec<str>) {
     match v {
         .Ref { v: s } => {
@@ -592,6 +624,7 @@ priv fn drop_expression_refs(v: DropValue, mut out: Vec<str>) {
 }
 
 /// `(parameter name, texture package)` of every sample feeding the material input `input`, nearest first.
+/// @derived UMaterial::GetTexturesInPropertyChain (ShooterGame.pdb)
 priv fn drop_graph_textures(d: DropDump, mat: u64, input: str) -> Vec<(str, str)> {
     let whole = drop_text(drop_prop(d.exports[mat].props, "bUseMaterialAttributes")) == "true"
     let queue = Vec.new<str>()
@@ -619,12 +652,14 @@ priv fn drop_graph_textures(d: DropDump, mat: u64, input: str) -> Vec<(str, str)
     out
 }
 
+/// @derived UMaterialInstance::GetTextureParameterValue (ShooterGame.pdb)
 priv fn drop_name_says_color(n: str) -> bool {
     let low = n.lower()
     !low.contains("detail")
         && (low.contains("diffuse") || low.contains("albedo") || low.contains("basecolor") || low.contains("base color"))
 }
 
+/// @derived UMaterialInstance::GetTextureParameterValue (ShooterGame.pdb)
 priv fn drop_name_says_normal(n: str) -> bool {
     let low = n.lower()
     !low.contains("detail") && low.contains("normal")
@@ -633,6 +668,7 @@ priv fn drop_name_says_normal(n: str) -> bool {
 /// Picks the colour (`kind` 1) or normal (`kind` 2) texture: an instance parameter named for the role,
 /// then whatever the material graph samples into that input (with instance overrides), then any
 /// parameter of the right kind.
+/// @derived UMaterialInstance::GetTextureParameterValue (ShooterGame.pdb)
 priv fn drop_pick_texture(
     c: DropContent,
     params: Vec<(str, str)>,
@@ -659,6 +695,7 @@ priv fn drop_pick_texture(
 }
 
 /// Follows `MaterialInstanceConstant.Parent` to the base `Material`; the nearest value of each parameter wins.
+/// @derived UMaterialInstance::GetMaterial (ShooterGame.pdb)
 priv fn drop_material(c: DropContent, pkg: str, mut warnings: Vec<str>) -> DropMaterial needs { std.sys.Fs } {
     let out = DropMaterial {
         package: pkg.clone(), diffuse: "", normal: "", alpha_cutoff: 0.0f32,
@@ -736,6 +773,7 @@ priv fn drop_material(c: DropContent, pkg: str, mut warnings: Vec<str>) -> DropM
 
 // ---- Meshes -----------------------------------------------------------------
 
+/// @derived FSkeletalMeshResource::Serialize (ShooterGame.pdb)
 priv fn drop_skeletal_lod(sk: DecodedSkeletalMesh) -> StaticMeshLod {
     let sections = Vec.new<StaticMeshSection>()
     for i in 0..sk.sections.len() {
@@ -763,6 +801,7 @@ priv fn drop_skeletal_lod(sk: DecodedSkeletalMesh) -> StaticMeshLod {
 }
 
 /// LOD 0 of a cooked static or skeletal mesh and the material package of each of its sections.
+/// @derived UMeshComponent::GetMaterial (ShooterGame.pdb)
 priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> Result<DropPart, str> needs { std.sys.Fs } {
     let raw = match drop_read(c, p.mesh) {
         .Ok(v) => v.clone()
@@ -821,6 +860,7 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
 }
 
 /// Everything `--drop-asset` draws, read from the cooked files; no GPU needed.
+/// @derived AActor::ExecuteConstruction (ShooterGame.pdb)
 priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str> needs { std.sys.Fs } {
     let c = drop_content(content_root)
     let pkg = drop_object_path(asset)
@@ -868,6 +908,7 @@ priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str>
 // ---- Placement and upload ---------------------------------------------------
 
 /// Actor-space bounds as `(min_x, min_y, min_z, max_x, max_y, max_z)` in Unreal units.
+/// @derived USceneComponent::CalcBounds (ShooterGame.pdb)
 priv fn drop_bounds(m: DropModel) -> (f32, f32, f32, f32, f32, f32) {
     let ax = 1.0e9f32; let ay = 1.0e9f32; let az = 1.0e9f32
     let bx = -1.0e9f32; let by = -1.0e9f32; let bz = -1.0e9f32
@@ -884,6 +925,7 @@ priv fn drop_bounds(m: DropModel) -> (f32, f32, f32, f32, f32, f32) {
 }
 
 /// Half the footprint diagonal, so a large model can be stood clear of the camera.
+/// @derived USceneComponent::CalcBounds (ShooterGame.pdb)
 priv fn drop_radius(m: DropModel) -> f32 {
     let (ax, ay, _, bx, by, _) = drop_bounds(m)
     let dx = bx - ax
@@ -892,6 +934,7 @@ priv fn drop_radius(m: DropModel) -> f32 {
 }
 
 /// The mesh moved into actor space; a mirrored transform also reverses the triangle winding.
+/// @derived FLocalVertexFactory::InitRHI (ShooterGame.pdb)
 priv fn drop_transform_lod(lod: StaticMeshLod, tf: UeAffineTransform) -> StaticMeshLod {
     let vertices = Vec.new<StaticMeshVertex>()
     for i in 0..lod.vertices.len() {
@@ -925,6 +968,7 @@ priv fn drop_transform_lod(lod: StaticMeshLod, tf: UeAffineTransform) -> StaticM
     }
 }
 
+/// @derived UTexture2D::Serialize (ShooterGame.pdb)
 priv fn drop_upload_texture(
     c: DropContent,
     slot: u32,
@@ -946,6 +990,7 @@ priv fn drop_upload_texture(
 
 /// One GPU slot per mesh section, centred on `(px, pz)` with the lowest point on `py`.
 /// `diff` / `norm`, when given, replace every section's textures.
+/// @derived UPrimitiveComponent::CreateSceneProxy (ShooterGame.pdb)
 priv fn upload_drop_model(
     m: DropModel,
     content_root: str,
