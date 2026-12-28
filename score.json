@@ -4243,6 +4243,105 @@
   "missing": [
     {
       "ids": [
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
+        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
+        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
+        "truth-pack/score.ts: functions.USpacer::SetSize",
+        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
+      ],
+      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
+      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "by": "1e66b615c31b",
+      "why": {},
+      "job": "client",
+      "deaf": true
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
+        "truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
+        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
+        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
+        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
+        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
+      ],
+      "job": "client"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
+        "truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
+        "truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
+        "truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
+        "truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
+        "truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
+        "LOST truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
+        "LOST truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
+        "LOST truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
+        "LOST truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
+        "LOST truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
+      ],
+      "job": "client",
+      "commit": "fe6d7f06d6be1cb7ae1727318c409100329ed5a7",
+      "pr": 1007
+    },
+    {
+      "broken": true,
+      "tracing": true,
+      "from": "487e74a35eba92ce23910dc4f0c6c6e267478563",
+      "to": "bf7a4ab835f0f5b4fca80b21a6c6c6a593b1cc77",
+      "tip": "bf7a4ab835f0f5b4fca80b21a6c6c6a593b1cc77",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: blood build ended with 1: [load] rejected duplicate_definition: blood_ark_functions.shared_tied_8 (first declared at blood-ark-client/functions/shared_tied.blood:3736:1, duplicate at blood-ark-client/functions/shared_tied.blood:3761:1) (blood-ark-client/functions/shared_tied.blood) at blood-ark-client/functions/shared_tied.blood:3761:1",
+        "    --> blood-ark-client/functions/shared_tied.blood:3761:1",
+        "     |",
+        "3761 | priv fn shared_tied_8(function: str, mut f: Frame) -> bool {",
+        "3762 |     match function {",
+        "     ...",
+        "4368 |     true",
+        "4369 | }",
+        " at blood-ark-client/functions/shared_tied.blood:3736:1: first declared here",
+        "    --> blood-ark-client/functions/shared_tied.blood:3736:1",
+        "     |",
+        "3736 | priv fn shared_tied_8(function: str, mut f: Frame) -> bool {"
+      ],
+      "job": "client"
+    },
+    {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
+      "ids": [
         "walks (building)"
       ],
       "tracing": true,
@@ -4388,78 +4487,16 @@
       "job": "server"
     },
     {
-      "ids": [
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
-        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
-        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
-        "truth-pack/score.ts: functions.USpacer::SetSize",
-        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
-      ],
-      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
-      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "by": "1e66b615c31b",
-      "why": {},
-      "job": "client",
-      "deaf": true
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
-        "truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UAnimInstance::ConsumeExtractedRootMotion",
-        "LOST truth-pack/score.ts: functions.UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius",
-        "LOST truth-pack/score.ts: functions.UMaterialBillboardComponent::CalcBounds",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetVectorParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetFloatParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetMaterialParameter",
-        "LOST truth-pack/score.ts: functions.UParticleSystemComponent::SetActorParameter",
-        "LOST truth-pack/score.ts: functions.AShooterWeapon::ForceTPVTargetingAnimation"
-      ],
-      "job": "client"
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
-        "truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
-        "truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
-        "truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
-        "truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
-        "truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.UImage::SetBrushFromMaterial",
-        "LOST truth-pack/score.ts: functions.UGameplayStatics::FinishSpawningActor",
-        "LOST truth-pack/score.ts: functions.UVictoryCore::GetClassDefaultObject",
-        "LOST truth-pack/score.ts: functions.UBorder::SetBrushFromMaterial",
-        "LOST truth-pack/score.ts: functions.UPrimalItem::BPSetWeaponClipAmmo",
-        "LOST truth-pack/score.ts: functions.UCharacterMovementComponent::RequestDirectMove"
-      ],
-      "job": "client",
-      "commit": "fe6d7f06d6be1cb7ae1727318c409100329ed5a7",
-      "pr": 1007
-    },
-    {
       "broken": true,
       "tracing": true,
-      "from": "487e74a35eba92ce23910dc4f0c6c6e267478563",
-      "to": "bf7a4ab835f0f5b4fca80b21a6c6c6a593b1cc77",
-      "tip": "bf7a4ab835f0f5b4fca80b21a6c6c6a593b1cc77",
+      "from": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
+      "to": "c20dacc79323968dcea3985151e5b4cb0ad97136",
+      "tip": "c20dacc79323968dcea3985151e5b4cb0ad97136",
       "lines": [
         "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with 1: [load] rejected duplicate_definition: blood_ark_functions.shared_tied_8 (first declared at blood-ark-client/functions/shared_tied.blood:3736:1, duplicate at blood-ark-client/functions/shared_tied.blood:3761:1) (blood-ark-client/functions/shared_tied.blood) at blood-ark-client/functions/shared_tied.blood:3761:1",
+        "building the server (this source has not been scored before)",
+        "truth: compute --here -- blood failed:",
+        "[load] rejected duplicate_definition: blood_ark_functions.shared_tied_8 (first declared at blood-ark-client/functions/shared_tied.blood:3736:1, duplicate at blood-ark-client/functions/shared_tied.blood:3761:1) (blood-ark-client/functions/shared_tied.blood) at blood-ark-client/functions/shared_tied.blood:3761:1",
         "    --> blood-ark-client/functions/shared_tied.blood:3761:1",
         "     |",
         "3761 | priv fn shared_tied_8(function: str, mut f: Frame) -> bool {",
@@ -4473,18 +4510,6 @@
         "3736 | priv fn shared_tied_8(function: str, mut f: Frame) -> bool {"
       ],
       "job": "client"
-    },
-    {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
     }
   ],
   "judged": {
@@ -4494,5 +4519,5 @@
     "game-files": "c20dacc79323968dcea3985151e5b4cb0ad97136"
   },
   "commit": "d550d2a82f01d8993480e0f3b3a1f80cffdc5850",
-  "at": "2026-12-28T22:37:16.136Z"
+  "at": "2026-12-28T22:37:34.889Z"
 }
