@@ -2,9 +2,7 @@
 
 Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.11 and nothing merged after it.
 
-## One thing to choose first: eggs
-
-**This release sets egg hatching to 120x.** The website has 3x saved. As it stands, 120x replaces the 3x. If 3x is what you want, say "release with eggs at 3x", and the number is changed before it goes out.
+**Eggs:** hatching goes to 120x. You had 40x and asked for three times faster; 120x is what is saved now.
 
 ## What players will notice
 
@@ -112,11 +110,11 @@ Players stay on. The website is away for about a second. If the new server code 
 
 ## Settings: what the release sets, next to the Island now
 
-The running values can only be read signed in on the server, and this was written from outside it. So the right column says "not read" wherever nobody has told me. Taming, harvest, XP, breeding and growth are the ones ARK's weekend rates may have replaced since 04:58 UTC on Dec 28. Anything you changed on the website that is not in this list stays as you set it, and so does any value below except eggs.
+The running values can only be read signed in on the server, and this was written from outside it. So the right column says "not read" wherever nobody has told me. Taming, harvest, XP, breeding and growth are the ones ARK's weekend rates may have replaced since 04:58 UTC on Dec 28. Anything you changed on the website that is not in this list stays as you set it, and so does any value below.
 
 | Setting | Release sets | Island now |
 |---|---|---|
-| Egg Hatch Speed | 120x | **3x saved**; what it runs: not read |
+| Egg Hatch Speed | 120x | 120x saved (it was your 40x until Dec 28); running: weekend rates likely |
 | Baby Cuddle Interval | 0.02x | not read; weekend rates likely |
 | Baby Imprint Amount | 2x | not read; weekend rates likely |
 | Baby Mature Speed | 50x | not read; weekend rates likely |
