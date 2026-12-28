@@ -1,0 +1,47 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: projectile expiry runs the bound mission event on the original projectile" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mission shots")
+        let roots = srv.dino_registry.roots.clone()
+        let rt = srv.script_runtime()
+        let base = "/Game/Genesis2/Missions/ModularMission"
+        let package = "$base/Shmup/Shmup_MissionType_Base"
+        rt.load_with_needs(roots, package)?
+        rt.load_with_needs(roots, "$base/Proj_ModularMission_Base")?
+        let class = class_name_of(package)
+        let mission = rt.spawn_bp_actor(class, Vec3.zero(), .None)
+        let .Array(modules) = rt.host.held(mission, "Modules") else { assert false; return }
+        let start = [modules[0].clone()].to_vec()
+        let _ = rt.host.call_native(.Some(mission), .None, "RunMissionModule", mut start)?
+        let projectile = "Proj_ModularMission_Base_C"
+        let args: Vec<blood_ark_bpvm.Value> = [
+            .Class(.Some(projectile.clone())), .Vector(blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, 12000.0f32)),
+            .Vector(blood_ark_bpvm.Vec3.new(3.0f32, 4.0f32, 0.0f32)), .Array([]), .Object(.None),
+        ]
+        let _ = rt.host.call_native(.Some(mission), .None, "MultiFireProjectiles", mut args)?
+        for i in 0..rt.host.script_faults.len() { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        assert rt.host.mission_shots.len() == 1u64
+        let object = rt.host.mission_shots[0]
+        assert rt.host.get_owner(object) == .Some(mission)
+        assert rt.host.held(object, "Instigator").as_object().is_none()
+        let .Array(shots) = rt.host.held(mission, "MissionProjectiles") else { assert false; return }
+        assert shots.len() == 1u64 && shots[0].as_object() == .Some(object)
+        assert !rt.host.has_run(class, "BPOnMissionProjectileExpoloded")
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.do_asked_shots()
+        assert srv.ranged.projectiles.len() == 1u64
+        let shot = srv.ranged.projectiles[0]
+        assert srv.shot_script(shot.guid) == .Some(object)
+        let speed = srv.ranged.profiles[shot.profile].flight.initial_speed
+        assert speed > 0.0f32 && std.f32.abs(shot.vel.len() - speed) < 0.001f32
+        srv.step_ranged(shot.left + 0.01f32)
+        for i in 0..srv.net_log.len() { if srv.net_log[i].contains("$NOT11_TAG bp:") { std.sys.Stdio.eprintln(srv.net_log[i]); assert false } }
+        let after = srv.script_runtime()
+        assert after.host.has_run(projectile, "OnExplode")
+        assert after.host.has_run(class, "BPOnMissionProjectileExpoloded")
+        let .Array(left) = after.host.held(mission, "MissionProjectiles") else { assert false; return }
+        assert left.is_empty()
+    }
+}

@@ -75,7 +75,7 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
     for i in 0..todo.len() {
         let class = rt.host.memory.class_of_package(todo[i])
         rt.know_native_base(class)
-        if rt.host.class_is_child_of(class, "ShooterProjectile") && !rt.host.projectile_flights.contains(ascii_lower_str(class)) {
+        if rt.host.class_is_child_of(class, "ShooterProjectile") && rt.host.projectile_flights.get_view(ascii_lower_str(class)).is_none() {
             rt.host.projectile_flights.insert(ascii_lower_str(class), read_shot_flight(roots, todo[i]).shown())
         }
     }
