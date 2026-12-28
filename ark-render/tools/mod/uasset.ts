@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 export const PACKAGE_FILE_TAG = 0x9e2a83c1;
 const LEGACY_FILE_VERSION = -3;
 const LEGACY_UE3_VERSION = 864;
-const FILE_VERSION_UE4 = 404;
+const FILE_VERSION_UE4: 404 = 404;
 const FILE_VERSION_LICENSEE_UE4 = 10;
 const PKG_FILTER_EDITOR_ONLY = 0x80000000;
 
@@ -53,7 +53,7 @@ export interface BlueprintAssetSpec {
   guidSeed?: string;
 }
 
-class Writer {
+export class Writer {
   private chunks: Buffer[] = [];
   private len = 0;
 
@@ -582,7 +582,8 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
   ], [exp1, exp2, exp3, exp4, exp5], depends, spec.guidSeed);
 }
 
-function buildCookedPackage(
+/** `version` 405 is stock ARK's own cook (64-bit export size and offset); mods are cooked as 404. */
+export function buildCookedPackage(
   packagePath: string,
   names: string[],
   imports: ImportEntry[],
@@ -590,6 +591,7 @@ function buildCookedPackage(
   exportBlobs: Buffer[],
   depends: Buffer,
   guidSeed?: string,
+  version: 404 | 405 = FILE_VERSION_UE4,
 ): Buffer {
   const nameIdx = (name: string) => names.indexOf(name);
   // Build NameTable bytes.
@@ -613,7 +615,7 @@ function buildCookedPackage(
 
   // Layout offsets (header is always 171 bytes for folder="None").
   const HEADER_SIZE = 171;
-  const EXPORT_ENTRY_SIZE = 68;
+  const EXPORT_ENTRY_SIZE = version === 405 ? 76 : 68;
   const nameOffset = HEADER_SIZE;
   const importOffset = nameOffset + nameTable.length;
   const exportOffset = importOffset + importTable.length;
@@ -640,8 +642,13 @@ function buildCookedPackage(
       w.i32(d.outer);
       w.fname(nameIdx(d.name));
       w.u32(d.flags);
-      w.i32(exportBlobs[i].length);
-      w.i32(exportOffsets[i]);
+      if (version === 405) {
+        w.i64(BigInt(exportBlobs[i].length));
+        w.i64(BigInt(exportOffsets[i]));
+      } else {
+        w.i32(exportBlobs[i].length);
+        w.i32(exportOffsets[i]);
+      }
       w.i32(0); // bForcedExport
       w.i32(0); // bNotForClient
       w.i32(0); // bNotForServer
@@ -659,7 +666,7 @@ function buildCookedPackage(
   hdr.u32(PACKAGE_FILE_TAG);
   hdr.i32(LEGACY_FILE_VERSION);
   hdr.i32(LEGACY_UE3_VERSION);
-  hdr.i32(FILE_VERSION_UE4);
+  hdr.i32(version);
   hdr.i32(FILE_VERSION_LICENSEE_UE4);
   hdr.i32(0); // CustomVersions.Num()
   hdr.i32(totalHeaderSize);

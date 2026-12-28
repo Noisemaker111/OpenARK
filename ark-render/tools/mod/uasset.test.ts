@@ -105,8 +105,8 @@ describe("ARK cooked uasset & .mod packager", () => {
     expect(manifest.folder).toBe("OpenARKSpellBook");
     for (const [engramName, itemName, label, expectedLevel, expectedWeapon] of [
       ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, "WeapCompass_C"],
-      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, "WeapGPS_C"],
-      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, "WeapGPS_C"],
+      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, "WeapCompass_C"],
+      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, "WeapCompass_C"],
     ] as const) {
       expect(manifest.engrams).toContain(engramName);
       const engram = manifest.assets.find((a: { name: string }) => a.name === engramName);

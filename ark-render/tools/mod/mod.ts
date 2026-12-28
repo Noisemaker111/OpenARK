@@ -55,6 +55,8 @@ export interface ModManifest {
   gameDataProperties?: Record<string, PropValue>;
   /** Additional cooked data-only Blueprint assets (items, engrams, dino variants, spawn tables). */
   assets?: ModAssetManifest[];
+  /** Packages another step cooked straight into `dist/` (the Dino Books' `art/cook.ts`); a build keeps them. */
+  prebuilt?: string[];
   /** Map from package name to its mod-relative RGBA PNG. */
   icons?: Record<string, string>;
   /** Item package names intentionally distributed without any recipe, e.g. loot-only rewards. */
@@ -148,10 +150,15 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
   const pgdName = m.primalGameDataName || `PrimalGameData_BP_${folder}`;
   const distDir = join(dir, "dist");
   const modDir = join(distDir, id);
+  const prebuilt = (m.prebuilt ?? []).map((name) => ({ name, bytes: readFileSync(join(modDir, `${name}.uasset`)) }));
   rmSync(modDir, { recursive: true, force: true });
   mkdirSync(modDir, { recursive: true });
 
   const written: string[] = [];
+  for (const { name, bytes } of prebuilt) {
+    writeFileSync(join(modDir, `${name}.uasset`), bytes);
+    written.push(`${id}/${name}.uasset (${bytes.length} B)`);
+  }
   for (const [name, source] of Object.entries(m.icons ?? {})) {
     if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`invalid icon package name '${name}'`);
     const icon = decodePngRgbaCore(readFileSync(join(dir, source)));

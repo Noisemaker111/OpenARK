@@ -65,10 +65,11 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
 | Runes, Layout B (`Slots`/`Discovered`), slot wheel | `ark-render/crates/ark-ui/src/spell_book/` (`rune.rs`, `pages.rs`, `wheel.rs`) |
 | Real creatures drawn offline | `ark-render/crates/ark-mesh-preview` |
-| Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C` / `WeapGPS_C`) |
+| Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C`) |
+| Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
 | New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `ark-render/tools/vps/mod-reload.ts` |
-| Client clicks, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `world_fx.rs`) |
+| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
 `mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
@@ -78,24 +79,38 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 
 | Book | Unlock | Craft at | Icon |
 |---|---|---|---|
-| Metal | Level 25, 12 points | Smithy | Weathered leather with bone relief |
-| Fabricator | Level 55, 24 points | Fabricator | Brushed metal with green circuitry |
-| Tek | Level 85, 40 points | Tek Replicator | Obsidian and gold with blue Tek inlays |
+| Metal | Level 25, 12 points | Smithy | Brown leather tome, iron corners, amber runes |
+| Fabricator | Level 55, 24 points | Fabricator | Steel codex with green circuitry |
+| Tek | Level 85, 40 points | Tek Replicator | Obsidian grimoire, gold corners, blue Tek light |
 
 The earlier bundle registered all three engrams in `AdditionalEngramBlueprintClasses` but supplied no
 `AdditionalStructureEngrams`. Stock ARK looks up the owning structure class when it fills a station's
 crafting inventory. The bundle now adds each item's class to its corresponding structure.
 The Tek Replicator remains gated by its stock Tekgram. The book uses a level-and-points engram.
 
-The three transparent PNGs in `ark-render/tools/mod/spell-book/icons/` cook into separate Texture2D
-packages. Hygiene and panel preflight check the cooked recipe links, station entries, and icon pixels.
-The inventory and hotbar use those icons. The held compass and GPS models are still used in first person.
+The three icons in `ark-render/tools/mod/spell-book/icons/` are renders of the books and cook into separate
+Texture2D packages. Hygiene and panel preflight check the cooked recipe links, station entries, and icon pixels.
+
+## The held book
+
+Each tier is a real skinned book. `art/books.py` (Blender) models and bakes it; `art/cook.ts` writes the mesh,
+material and textures into `dist/`. The book items use stock's compass weapon, and the client
+(`spell_book/held_mesh.rs`) swaps its GPS body for the book and hides the compass and map. The first-person mesh
+carries stock's arm bones with the book under the right wrist, so stock's animations move hand and book together.
+
+```bash
+python art/books.py /tmp/books      # from ark-render/tools/mod/spell-book; needs bpy 4.5 and numpy
+bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
+```
+
+Not yet seen in the real game: the engine loading these meshes, their place on screen, and the third-person
+book's angle. Other players still see the stock GPS in a holder's hand.
 
 ## Verified in real Windows `ShooterGame.exe` (`rig-2` vs isolated `dinobooks` testmap)
 
 - `999000095.mod` validates and mounts cleanly via `-ForceModLoading` on Tiny with zero Steam Workshop errors (`local_fill=true -> v2 9E8A16BF5E9D24B48B9BAD6221DD08B0`).
 - All three item and engram classes loaded in the original stock test pass.
-- Held viewmodels switched from `WeapMap_C` (covered ~45% of the screen with a blank Island map) to compact `WeapCompass_C` (Metal) and `WeapGPS_C` (Fabricator & Tek), keeping 92%+ of the screen clear.
+- Held viewmodels use `WeapCompass_C`; stock's `WeapMap_C` covered ~45% of the screen with a blank Island map.
 - Ground `?` aim rune fixed upright facing the player (`WorldGlyphProjector::project` negated `ly` to match `FlatProjector`), snapped to real terrain slope via downward `ECC_WEAPON` trace (`BookAimHit::Dino` carries `normal` + `yaw_deg`), smoothed (`14→28` segs, `0.105→0.072` width to remove miter seams), and client requests `spellbook list` automatically when `cfg enabled=1` arrives.
 - `dino_motion` hooks (`RefreshBoneTransforms`, `UpdateCamera`) install cleanly on `cfg enabled=1`.
 - **F7 UI mouse clicks + dino portrait:** `ark-ui/src/spell_book/pages.rs` exposes pure `hit_test()` sharing exact design rects with `draw_book()` (tabs, scrolled list rows, `Summon`, `Spread`/`Big` arrows) plus `draw_cursor()` and a square centered medallion renderer for `TextureRef::ItemIcon`. `ark-render/crates/ark-render/src/spell_book/mod.rs` handles `WM_MOUSEMOVE`, `WM_LBUTTONDOWN`/`UP`, `WM_RBUTTONDOWN`/`UP`, `WM_MOUSEWHEEL`, and `WM_INPUT` swallow while open, resolves real cooked `APrimalDinoCharacter::GetDinoEntryIcon` textures via `map::species_icon::texture` (with `map::tames_snapshot()` full-path fallback), and adds an on-demand test-rig command file (`exe_dir()/spellbook-test.cmd`, deleted on read, zero cost when absent) so hidden-desktop playtests exercise the exact same `route_message` path.
