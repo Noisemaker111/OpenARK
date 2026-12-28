@@ -57,7 +57,7 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
         let x0 = srv.actors.px[di]
         let _ = step_mounted_move(mut srv.actors, mut srv.gameplay, col, sw, ai, di, mv, FIXED_DT_30HZ)
         assert srv.actors.px[di] > x0
-        srv.gameplay.weight[ai] = srv.gameplay.max_weight[di] + 1.0f32
+        srv.gameplay.weight[di] = srv.gameplay.max_weight[di] + 1.0f32
         let x1 = srv.actors.px[di]
         let pushed = mv
         pushed.client_loc = Vec3.new(x1 + 10.0f32, srv.actors.py[di], srv.actors.pz[di])
