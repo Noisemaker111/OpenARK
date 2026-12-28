@@ -473,7 +473,7 @@ pub fn Game.remove_from(mut g: Game, inventory: u64, id1: u32, id2: u32, force: 
 
 /// UPrimalInventoryComponent::DropInventoryDeposit as `BPDropInventoryDeposit` calls it: worn items too, all that can be
 /// dropped, into a bag where the owner stands.
-priv fn Game.drop_bag(mut g: Game, inventory: u64, until: f64) needs { std.Unsafe } {
+pub fn Game.drop_bag(mut g: Game, inventory: u64, until: f64) needs { std.Unsafe } {
     let owner = get64(inventory + OBJECT_OUTER)
     let going: Vec<u64> = []
     for field in ["EquippedItems", "InventoryItems"] {

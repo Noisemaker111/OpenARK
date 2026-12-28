@@ -365,7 +365,7 @@ pub fn Game.use_building(mut g: Game, controller: u64, building: u64, use_: i64)
         let once = soon && gives == 0
         if once { gives = g.get_pointer(building, "ConsumesPrimalItem") }
         if gives == 0 || g.is_full(mine) { return }
-        if !g.list(holds, "InventoryItems").is_empty() { g.note_unknown("what becomes of the things inside when this is picked up") }
+        // what is inside is not looked at, and goes with it
         let _ = g.new_item(mine, g.class_named(gives), NewItem { quantity: if once { 1 } else { 0 } })
         g.destroy(building)
         return
@@ -375,13 +375,17 @@ pub fn Game.use_building(mut g: Game, controller: u64, building: u64, use_: i64)
     g.set(building, "bDemolished", "true")
     let from = g.get_pointer(building, "ConsumesPrimalItem")
     if from != 0 {
-        let recipe = g.recipe_of(g.default_of(g.class_named(from)))
+        let made = g.default_of(g.class_named(from))
+        let recipe = g.recipe_of(made)
         let most = g.real(building, "MaxHealth")
         for (kind, base) in recipe {
-            let back = rounded(g.real(building, "DemolishGiveItemCraftingResourcePercentage") * base * (g.real(building, "Health") / most))
+            let back = rounded(g.real(building, "DemolishGiveItemCraftingResourcePercentage") / g.real(made, "ItemQuantity") * base * (g.real(building, "Health") / most))
             let _ = g.change_kind(mine, kind, back, Taking {})
         }
     }
-    if !g.list(holds, "InventoryItems").is_empty() { g.note_unknown("what becomes of the things inside when this is demolished") }
+    // APrimalStructureItemContainer::PlayDying: what is inside is left in a bag, by a building that does so
+    if holds != 0 && !g.flag(building, "bDemolishJustDestroy") && g.flag(building, "bDropInventoryOnDestruction") {
+        g.drop_bag(holds, g.time + g.real(building, "DropInventoryOnDestructionLifespan") * g.real(g.game_mode, "UseCorpseLifeSpanMultiplier"))
+    }
     g.destroy(building)
 }

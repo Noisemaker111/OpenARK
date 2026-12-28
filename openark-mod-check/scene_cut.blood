@@ -42,11 +42,12 @@ pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>
     let owned: Map<u64, Vec<u64>> = Map.new()
     let by_name: Map<str, u64> = Map.new()
     for i in 0..save.objects.len() { by_name.insert(save.name_of(save.objects[i].names[0]), i) }
-    // two levels may use one name for different things: what a thing says is its own part is, whatever the part is called after
+    // two levels may use one name for different things: what a thing says is its own part is, whatever the part is called after.
+    // A save may hold the same thing twice; its part goes with the one asked for.
     let part_of: Map<u64, u64> = Map.new()
     for i in 0..save.objects.len() {
         for p in save.objects[i].properties {
-            if (save.name_is(p.name, "MyInventoryComponent") || save.name_is(p.name, "MyCharacterStatusComponent")) && blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 { part_of.insert(index.to_u64(), i) }
+            if (save.name_is(p.name, "MyInventoryComponent") || save.name_is(p.name, "MyCharacterStatusComponent")) && blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 && (roots.contains(i) || !part_of.contains(index.to_u64())) { part_of.insert(index.to_u64(), i) }
         }
     }
     for i in 0..save.objects.len() {
