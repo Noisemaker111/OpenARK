@@ -22,6 +22,23 @@ priv fn nothing_of(ty: str) -> str {
     }
 }
 
+/// The same, by the property class its registration makes.
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_* L"ReturnValue"
+fn nothing_of_property(kind: str) -> str {
+    match kind {
+        "UBoolProperty" => ".Bool(false)"
+        "UFloatProperty" => ".Float(0.0f32)"
+        "UIntProperty" => ".Int(0i32)"
+        "UByteProperty" => ".Byte(0u8)"
+        "UNameProperty" => ".Name(\"None\")"
+        "UStrProperty" => ".Str(\"\")"
+        "UObjectProperty" => ".Object(.None)"
+        "UClassProperty" => ".Class(.None)"
+        "UArrayProperty" => ".Array([])"
+        _ => ".None"
+    }
+}
+
 /// The return type in `// float BPGetTargetingDesire(APrimalDinoAIController * this, ...)`.
 priv fn returned(body: str, name: str) -> str {
     let end = body.find(" $name(") catch { NotFound => return "void" }
@@ -51,6 +68,12 @@ fn events_program(dir: str, functions: Vec<StockFunction>, calls: Vec<Registered
         let given = nothing_of(returned(text[a..z].clone(), name))
         let low = blood_ark_bpvm.ascii_lower(name)
         if !answers.contains(low) || given != ".None" { answers.insert(low, given) }
+    }
+    // One whose sender the compiler folded into its callers is known by its registration alone.
+    for i in 0..calls.len() {
+        let low = blood_ark_bpvm.ascii_lower(calls[i].name)
+        if coded.contains(calls[i].name) || answers.contains(low) { continue }
+        if (calls[i].flags & FUNC_EVENT) != 0u32 { answers.insert(low, nothing_of_property(calls[i].gives)) }
     }
     let names = Vec.new<str>()
     let seen = answers.keys_view()

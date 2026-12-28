@@ -341,7 +341,7 @@ priv fn call_ark_ext4_world_math_ui(
                 let hit_actor: Option<ObjectId> = if h.user_id > 0u32 { .Some(ObjectId { id: h.user_id.to_u64() }) } else { .None }
                 let hit_val = make_hit_result_value(h, hit_actor)
                 if args.len() > 1 { args[1] = move hit_val }
-            }
+            } else if args.len() > 1 { args[1] = missed(start, end) }
             .Some(.Bool(got_hit))
         }
         "inversetransform" => {

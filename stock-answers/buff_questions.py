@@ -51,19 +51,14 @@ STARTS_BY = {"bUsesInstigator", "bUseBPSetupForInstigator", "bIsBuffPersistent",
 NOT_TOLD = ("ExtraActivationSoundToPlay", "ForceNetworkSpatializationMaxLimitBuffType", "ForceNetworkSpatializationBuffMaxLimitRange", "ForceNetworkSpatializationBuffMaxLimitNum", "Children", "OwnedComponents")
 
 
-@family("buff_starts", BEGINS)
-def buff_starts(w, rows):
-    """What a buff does as it goes on somebody: how long it lasts, when it next has something to do and who moves it on, and all it
-    changes on a survivor and on a creature. What its own scripts then do is compared with the scripts."""
+def wearers(w):
+    """A survivor on foot and a wild creature that buffs are put on, each with values, and what moves the survivor."""
     a = w.ark
-    rows.head(BEGINS, ["who", "roll", "change", "wears"], STARTS)
-    a.set_global("GWorldIsSaveGame", b"\0")
-    a.set_global("GIsOfficialServer", b"\0")
     body, _, moves, moves_kind = w.standing(BODY, SURVIVOR)
     beast, _, _, _ = w.standing(CREATURE, DODO)
     a.set(moves, moves_kind, "PawnOwner", body)
     a.set(w.blueprint_class(SURVIVOR), "UClass", "ClassDefaultObject", w.thing(BODY, SURVIVOR))
-    parts, now, ended = {}, {}, set()
+    parts = {}
     for who, kind in ((body, BODY), (beast, CREATURE)):
         status = parts[who] = construct(a, STATUS)
         a.set(who, kind, "MyCharacterStatusComponent", status)
@@ -72,7 +67,21 @@ def buff_starts(w, rows):
         for i in range(12):
             a.set(status, STATUS, "MaxStatusValues", 100.0 + 10 * i, i)
             a.set(status, STATUS, "CurrentStatusValues", 50.0 + i, i)
+        stands(a, who)
     a.set(beast, CREATURE, "TargetingTeam", 0)
+    return body, beast, parts, moves, moves_kind
+
+
+def stands(a, actor):
+    """Puts an actor's root in the middle of the world, upright."""
+    root = a.get(actor, "AActor", "RootComponent")
+    a.set(root, "USceneComponent", "bIgnoreParentTransformUpdate", 0)
+    a.set(root, "USceneComponent", "ComponentToWorld", struct.pack("<12f", 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0))
+
+
+def scripts_told(w, now):
+    """`told(event)` answers calls of a script event: it notes in `now` whether the one it is raised on has a body for it."""
+    a = w.ark
 
     def told(name):
         def heard(a):
@@ -80,6 +89,20 @@ def buff_starts(w, rows):
             now[name] = int(w.blueprints.find(a.u64(a.arg(0) + 0x10), name) not in (0, *a.no_code))
             return 0
         return heard
+    return told
+
+
+@family("buff_starts", BEGINS)
+def buff_starts(w, rows):
+    """What a buff does as it goes on somebody: how long it lasts, when it next has something to do and who moves it on, and all it
+    changes on a survivor and on a creature. What its own scripts then do is compared with the scripts."""
+    a = w.ark
+    rows.head(BEGINS, ["who", "roll", "change", "wears"], STARTS)
+    a.set_global("GWorldIsSaveGame", b"\0")
+    a.set_global("GIsOfficialServer", b"\0")
+    body, beast, parts, moves, moves_kind = wearers(w)
+    now, ended = {}, set()
+    told = scripts_told(w, now)
 
     def timer(a):
         now["lasts"] = a.farg(2)
@@ -119,10 +142,7 @@ def buff_starts(w, rows):
         w.cooked.read(cancels)
         kind = natives[package]
         buff = w.thing(kind, package)
-        for of in (buff, body, beast):
-            root = a.get(of, "AActor", "RootComponent")
-            a.set(root, "USceneComponent", "bIgnoreParentTransformUpdate", 0)
-            a.set(root, "USceneComponent", "ComponentToWorld", struct.pack("<12f", 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 0))
+        stands(a, buff)
         others = [w.thing("A" + w.cooked.native(c), c) for c in cancels]
         again = a.between_questions(buff, shared)
 

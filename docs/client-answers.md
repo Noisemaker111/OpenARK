@@ -28,7 +28,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
 The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
-and decodes the signatures. Later passes reuse both. Run from the repository root.
+and decodes the signatures. For a function without a usable decorated name, the asker reads the private
+procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous
+types are reported against the function that needs them. Later passes reuse both indexes. Run from the repository root.
 
 ```
 mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
@@ -39,7 +41,10 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
 separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
-place of client. Use --filter for part of a name. Add --program to search beyond the list and to include functions
+place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
+functions with earlier answers. Successful questions run twice with different contents in unused registers
+and the stack area around the call. The inputs, effects and path through the function must be identical.
+A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
 cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
@@ -52,6 +57,11 @@ small values and structures. As with references, those inputs carry the initial 
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
+
+A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
+register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
+only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
+or a call cannot supply a fixed range this way.
 
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
