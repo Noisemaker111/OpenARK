@@ -1,0 +1,635 @@
+/// A mission's life: it is put in the world, sets itself up, goes from phase to phase, hears what happens around it, and ends.
+/// Nothing here knows a mission by name: what one does is in its own class's scripts.
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.pdb EMissionState
+const MISSION_SETTING_UP: u8 = 0u8
+const MISSION_ACTIVE: u8 = 1u8
+const MISSION_SUSPENDED: u8 = 2u8
+const MISSION_OVER: u8 = 3u8
+
+/// How long after the last throttled tick the next comes when the class names a range.
+/// @derived ShooterGameServer.pdb UVictoryCore::ThrottledTickEvent rand
+priv fn ArkNativeHost.time_in(mut host: ArkNativeHost, range: Value) -> f32 {
+    let most = std.f32.max(range.get_struct_field("Max").as_f32(), 0.0f32)
+    let least = std.f32.max(range.get_struct_field("Min").as_f32(), 0.0f32)
+    if least >= most { return least }
+    least + (most - least) * (host.roll() / 32767.0f32)
+}
+
+fn ArkNativeHost.mission_is(host: ArkNativeHost, mission: ObjectId, state: u8) -> bool { host.held(mission, "MissionState").as_u8() == state }
+
+fn ArkNativeHost.mission_phases(host: ArkNativeHost, mission: ObjectId) -> Vec<Value> {
+    match host.held(mission, "Phases") { .Array(all) => all.clone(), _ => [] }
+}
+
+/// Which phase it is in; none before the first and after the last.
+fn ArkNativeHost.mission_phase(host: ArkNativeHost, mission: ObjectId) -> Option<u64> {
+    let at = match host.held(mission, "MissionPhaseIndex") { .None => return .None, v => v.as_i32() }
+    let count = match host.held(mission, "Phases") { .Array(all) => all.len(), _ => 0u64 }
+    if at < 0i32 || at.to_u64() >= count { .None } else { .Some(at.to_u64()) }
+}
+
+priv fn phase_name(phases: Vec<Value>, at: Option<u64>) -> str {
+    let .Some(i) = at else { return "None" }
+    phases[i].get_struct_field("Name").as_str_value()
+}
+
+fn ArkNativeHost.mission_phase_name(host: ArkNativeHost, mission: ObjectId) -> str { phase_name(host.mission_phases(mission), host.mission_phase(mission)) }
+
+priv fn phase_named(phases: Vec<Value>, name: str) -> Option<u64> {
+    if name.is_empty() || eq_ignore_ascii_case(name, "None") { return .None }
+    for i in 0..phases.len() { if eq_ignore_ascii_case(phases[i].get_struct_field("Name").as_str_value(), name) { return .Some(i) } }
+    .None
+}
+
+/// Whether a phase is done: marked so, or its class says so.
+/// @derived ShooterGameServer.pdb AMissionType::IsPhaseComplete PhaseData bPhaseCompleted
+/// @runs AMissionType::BPIsPhaseComplete
+fn ArkNativeHost.phase_is_done(mut host: ArkNativeHost, mission: ObjectId, name: str) -> bool {
+    let .Some(i) = phase_named(host.mission_phases(mission), name) else { return false }
+    if host.held(mission, "PhaseData:$i").as_bool() { return true }
+    match host.raise(mission, "BPIsPhaseComplete", [.Name(name.clone())]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::SetPhaseCompleted
+fn ArkNativeHost.mark_phase(mut host: ArkNativeHost, mission: ObjectId, at: i32, done: bool) {
+    if at < 0i32 || at.to_u64() >= host.mission_phases(mission).len() { return }
+    host.keep(mission, "PhaseData:$at", .Bool(done))
+}
+
+/// Tells the mission, and whichever of its scripts asked about this phase, that one starts or ends.
+/// @derived ShooterGameServer.pdb AMissionType::FireMissionPhaseChangeCallbacks MissionPhaseStartedCallbackMap, MissionPhaseEndedCallbackMap
+/// @runs AMissionType::OnMissionPhaseStarted AMissionType::OnMissionPhaseEnded
+priv fn ArkNativeHost.tell_phase(mut host: ArkNativeHost, mission: ObjectId, was: str, now: str, starts: bool) {
+    let args: Vec<Value> = [.Name(was.clone()), .Name(now.clone())]
+    if starts {
+        let phases = host.mission_phases(mission)
+        if phase_named(phases, now) is .Some(i) && phases[i].get_struct_field("bAutoSwitchToNextPhase").as_bool() {
+            let wait = host.time_in(phases[i].get_struct_field("AutoSwitchPhaseAttemptInterval"))
+            host.keep(mission, "CurrentAutoSwitchPhaseInterval", .Float(wait))
+            host.keep(mission, "LastAutoSwitchPhaseTime", .Double(host.world_time_seconds()))
+        }
+    }
+    let _ = host.raise(mission, if starts { "OnMissionPhaseStarted" } else { "OnMissionPhaseEnded" }, args.clone())
+    let key = "${if starts { "MissionPhaseStarted" } else { "MissionPhaseEnded" }}:${ascii_lower(if starts { now } else { was })}"
+    if host.held(mission, key) is .Delegate(d) { if d.object is .Some(o) { if host.is_valid_object(o) { let _ = host.raise(o, d.function.clone(), args) } } }
+    host.mission_changed(mission)
+}
+
+/// Goes to a phase. Unless it is `forced`, the one before must be done and the class must let the next begin.
+/// @derived ShooterGameServer.pdb AMissionType::TryChangeMissionPhase (0x0037a310)
+/// @runs AMissionType::CanStartPhase
+fn ArkNativeHost.go_to_phase(mut host: ArkNativeHost, mission: ObjectId, name: str, forced: bool) -> bool {
+    host.keep(mission, "DelayedPhaseChangeAt", .None)
+    let phases = host.mission_phases(mission)
+    let .Some(next) = phase_named(phases, name) else { return false }
+    let from = host.mission_phase(mission)
+    let (was, now) = (phase_name(phases, from), phase_name(phases, .Some(next)))
+    if !forced {
+        if from.is_some() && (!host.phase_is_done(mission, was) || !host.class_lets_phase_end(mission, was)) { return false }
+        if host.raise(mission, "CanStartPhase", [.Name(now.clone())]) is .Some(v) && !v.as_bool() { return false }
+    }
+    if from is .Some(i) {
+        host.mark_phase(mission, i.to_i32(), true)
+        host.tell_phase(mission, was, now, false)
+    }
+    host.keep(mission, "MissionPhaseIndex", .Int(next.to_i32()))
+    host.tell_phase(mission, was, now, true)
+    if host.mission_phase(mission) == .Some(next) { host.mission_requirements(mission) }
+    true
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::TryCompletePhase bUseBPTryCompletePhase
+/// @runs AMissionType::BPTryCompletePhase
+priv fn ArkNativeHost.class_lets_phase_end(mut host: ArkNativeHost, mission: ObjectId, name: str) -> bool {
+    match host.raise_if(mission, "bUseBPTryCompletePhase", "BPTryCompletePhase", [.Name(name.clone())]) { .Some(v) => v.as_bool(), .None => true }
+}
+
+/// Ends the phase it is in, with none after it.
+/// @derived ShooterGameServer.pdb AMissionType::TryCompletePhase (0x0037a0c0)
+fn ArkNativeHost.end_phase(mut host: ArkNativeHost, mission: ObjectId, forced: bool) -> bool {
+    let .Some(i) = host.mission_phase(mission) else { return false }
+    let name = host.mission_phase_name(mission)
+    if !forced && (!host.phase_is_done(mission, name) || !host.class_lets_phase_end(mission, name)) { return false }
+    host.mark_phase(mission, i.to_i32(), true)
+    host.tell_phase(mission, name, "None", false)
+    host.keep(mission, "MissionPhaseIndex", .Int(-1i32))
+    true
+}
+
+/// Looks whether the phase it is in goes over into the next by itself.
+/// @derived ShooterGameServer.pdb AMissionType::Tick bAutoSwitchToNextPhase, AMissionType::TryChangeMissionPhase_FromTimer
+priv fn ArkNativeHost.phase_goes_on(mut host: ArkNativeHost, mission: ObjectId) {
+    let .Some(i) = host.mission_phase(mission) else { return }
+    let phase = host.mission_phases(mission)[i].clone()
+    if !host.phase_is_done(mission, phase.get_struct_field("Name").as_str_value()) { return }
+    let (last, wait) = (phase.get_struct_field("bIsLastPhase").as_bool(), phase.get_struct_field("WaitTimeAfterPhaseCompletes").as_f32())
+    let at: Value = .Double(host.world_time_seconds() + wait.to_f64())
+    if last {
+        if !host.end_phase(mission, false) { return }
+        if wait <= 0.0f32 { host.end_mission(mission) } else { host.keep(mission, "EndsAt", at) }
+        return
+    }
+    let next = phase.get_struct_field("NextPhaseName").as_str_value()
+    if phase_named(host.mission_phases(mission), next).is_none() { return }
+    if wait <= 0.0f32 { let _ = host.go_to_phase(mission, next, false) } else if host.held(mission, "DelayedPhaseChangeAt") is .None { host.keep(mission, "DelayedPhaseChangeAt", at) }
+}
+
+// --- Who is on it ---
+
+/// The place of `who` among those on the mission.
+fn ArkNativeHost.place_on_mission(host: ArkNativeHost, mission: ObjectId, who: ObjectId) -> Option<u64> {
+    let .Array(pairs) = host.held(mission, "PlayersOnMission") else { return .None }
+    for i in 0..pairs.len() { if pairs[i].get_struct_field("Character").as_object() == .Some(who) { return .Some(i) } }
+    .None
+}
+
+fn ArkNativeHost.pairs_on_mission(host: ArkNativeHost, mission: ObjectId) -> Vec<Value> {
+    match host.held(mission, "PlayersOnMission") { .Array(pairs) => pairs.clone(), _ => [] }
+}
+
+/// The buff that keeps what a survivor has to do with missions; put on when it is `needed` and the map names one.
+/// @derived ShooterGameServer.pdb AMissionType::GetMissionDataForCharacter (0x0037aed0) APrimalWorldSettings::MissionDataBuff
+pub fn ArkNativeHost.mission_book(mut host: ArkNativeHost, who: ObjectId, needed: bool) -> Option<ObjectId> {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.is_a(on[i], "PrimalBuff_MissionData") { return .Some(on[i]) } }
+    if !needed { return .None }
+    let class = class_arg_name(host.held(host.singleton_world_settings, "MissionDataBuff"))
+    if class.is_empty() { return .None }
+    host.add_buff(class, who, .None, .None)
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::AddPlayerToMission (0x0037b670) MissionBuffType, BuffTagsThatPreventMission, MaxPlayerCount
+/// @runs AMissionType::BPOnPlayerAddedToMission
+fn ArkNativeHost.join_mission(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId, forced: bool) -> bool {
+    if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") || host.held_flag(who, "bIsSleeping") || host.place_on_mission(mission, who).is_some() { return false }
+    let .Some(mind) = host.held(who, "Controller").as_object() else { return false }
+    let buff = class_arg_name(host.held(mission, "MissionBuffType"))
+    let on = host.active_buff_actors(who)
+    if !buff.is_empty() {
+        for i in 0..on.len() { if host.is_a(on[i], buff) { return false } }
+        let _ = host.add_buff(buff, who, .None, .Some(mission))
+    }
+    if host.held(mission, "BuffTagsThatPreventMission") is .Array(kept_off) {
+        for t in 0..kept_off.len() { for i in 0..on.len() { if eq_ignore_ascii_case(host.held(on[i], "CustomTag").as_str_value(), kept_off[t].as_str_value()) { return false } } }
+    }
+    if !forced && (host.held(mission, "MaxPlayerCount").as_i32() <= host.pairs_on_mission(mission).len().to_i32() || host.may_go_on(mission, who).is_some()) { return false }
+    if host.mission_book(who, true) is .Some(book) { host.keep(book, "ActiveMission", .Object(.Some(mission))) }
+    let pairs = host.pairs_on_mission(mission)
+    pairs.push(Value.Struct { type_name: "CharacterAndControllerPair", fields: [] }.with_struct_field("Character", .Object(.Some(who))).with_struct_field("Controller", .Object(.Some(mind))))
+    host.keep(mission, "PlayersOnMission", .Array(move pairs))
+    host.mission_changed(mission)
+    let _ = host.raise_if(mission, "bUsePlayerEvents", "BPOnPlayerAddedToMission", [.Object(.Some(who)), .Object(.Some(mind))])
+    true
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::RemovePlayerFromMission (0x0037d030) bAutoSaveMissionCompleteStatusPerPlayer, bAutoDeactivateMissionBuff, bAutoDeactivateMissionWithNoPlayers
+/// @runs AMissionType::BPOnPlayerRemovedFromMission
+pub fn ArkNativeHost.leave_mission(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId, won: bool) {
+    let .Some(at) = host.place_on_mission(mission, who) else { return }
+    let mind = host.pairs_on_mission(mission)[at].get_struct_field("Controller").as_object()
+    let over = host.mission_is(mission, MISSION_OVER)
+    let _ = host.raise_if(mission, "bUsePlayerEvents", "BPOnPlayerRemovedFromMission", [.Object(.Some(who)), .Object(mind), .Bool(over), .Bool(won)])
+    host.mission_changed(mission)
+    if host.mission_book(who, true) is .Some(book) {
+        if host.held(book, "ActiveMission").as_object() == .Some(mission) { host.keep(book, "ActiveMission", .Object(.None)) }
+        if host.held_flag(mission, "bAutoSaveMissionCompleteStatusPerPlayer") {
+            let tag = host.mission_tag(mission)
+            if won || host.mission_note(book, tag, "Complete") is .None { host.note_mission(book, tag, "Complete", .Bool(won)) }
+            host.note_mission(book, tag, "Version", .Int(host.held(mission, "MissionVersion").as_i32()))
+            host.note_mission(book, tag, "CompleteUtcTime", .Double(host.network_time_seconds()))
+        }
+    }
+    let buff = class_arg_name(host.held(mission, "MissionBuffType"))
+    if !buff.is_empty() && host.held_flag(mission, "bAutoDeactivateMissionBuff") {
+        let on = host.active_buff_actors(who)
+        for i in 0..on.len() { if host.is_a(on[i], buff) { host.end_buff(on[i]) } }
+    }
+    // The script may have changed the list.
+    if host.place_on_mission(mission, who) is .Some(now) {
+        let pairs = host.pairs_on_mission(mission)
+        let _ = pairs.swap_remove(now) catch { NotFound => return }
+        host.keep(mission, "PlayersOnMission", .Array(move pairs))
+    }
+    if !host.held_flag(mission, "bOnlyReverseTeleportOnMissionDeactivation") { let _ = host.send_back(mission, who) }
+    if !host.mission_is(mission, MISSION_OVER) && host.held_flag(mission, "bAutoDeactivateMissionWithNoPlayers") && host.pairs_on_mission(mission).is_empty() { host.end_mission(mission) }
+}
+
+/// Puts a character the mission moved back where it was.
+/// @derived ShooterGameServer.pdb AMissionType::ReverseTeleportCharacter (0x00380970) TeleportedCharacters
+fn ArkNativeHost.send_back(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId) -> bool {
+    let .Array(moved) = host.held(mission, "TeleportedCharacters") else { return false }
+    let left = moved.clone()
+    for i in 0..left.len() {
+        if left[i].get_struct_field("Character").as_object() != .Some(who) { continue }
+        let row = left.swap_remove(i) catch { NotFound => return false }
+        host.keep(mission, "TeleportedCharacters", .Array(move left))
+        host.set_actor_location(who, row.get_struct_field("OriginalLocation").as_vector())
+        host.set_actor_rotation(who, row.get_struct_field("OriginalRotation").as_rotator())
+        return true
+    }
+    false
+}
+
+// --- What is remembered of missions, on a survivor's own buff ---
+
+/// @derived ShooterGameServer.pdb AMissionType::GetMissionTag (0x00367300) CachedMissionTag
+fn ArkNativeHost.mission_tag(host: ArkNativeHost, mission: ObjectId) -> str {
+    let kept = host.held(mission, "CachedMissionTag").as_str_value()
+    if kept.is_empty() || eq_ignore_ascii_case(kept, "None") { host.memory.get_class_name(mission) ?? "" } else { kept }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetMissionData_* , KeyToString
+fn ArkNativeHost.mission_note(host: ArkNativeHost, book: ObjectId, tag: str, key: str) -> Value { host.held(book, ascii_lower("MissionData:$tag:$key")) }
+
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::SetMissionData_*
+fn ArkNativeHost.note_mission(mut host: ArkNativeHost, book: ObjectId, tag: str, key: str, move what: Value) {
+    host.keep(book, ascii_lower("MissionData:$tag:$key"), move what)
+    let all: Vec<Value> = match host.held(book, "MissionDataMapKeys") { .Array(l) => l.clone(), _ => [] }
+    for i in 0..all.len() { if eq_ignore_ascii_case(all[i].as_str_value(), tag) { return } }
+    all.push(.Name(tag.clone()))
+    host.keep(book, "MissionDataMapKeys", .Array(move all))
+}
+
+/// Why `who` may not go on this mission, in ARK's words; none when they may.
+/// @derived ShooterGameServer.pdb AMissionType::IsPlayerEligibleForMission (0x0036ef00) bTreatPlayerLevelRangeAsHardCap, bRepeatableMission, PerPlayerMissionCooldown, bUseBPStaticIsPlayerEligibleForMission
+/// @runs AMissionType::BPStaticIsPlayerEligibleForMission
+fn ArkNativeHost.may_go_on(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId) -> Option<str> {
+    let level = host.character_level(who)
+    let (least, most) = (host.held(mission, "MinPlayerLevel").as_i32(), host.held(mission, "MaxPlayerLevel").as_i32())
+    if host.held_flag(mission, "bTreatPlayerLevelRangeAsHardCap") && (level < least || level > most) { return .Some("Player level is $level but mission has level range requirement $least-$most") }
+    let book = host.mission_book(who, true)
+    if book is .Some(b) {
+        let tag = host.mission_tag(mission)
+        let done = host.mission_note(b, tag, "Complete").as_bool()
+        if done && !host.held_flag(mission, "bRepeatableMission") && host.held(mission, "MissionVersion").as_i32() <= host.mission_note(b, tag, "Version").as_i32() { return .Some("Player has already completed this mission") }
+        let rest = host.held_num(mission, "PerPlayerMissionCooldown")
+        if done && rest > 0.0f32 && host.network_time_seconds() - host.mission_note(b, tag, "CompleteUtcTime").as_f64() < rest.to_f64() { return .Some("Mission on player cooldown") }
+        if host.held(mission, "PrereqMissionTags") is .Array(before) {
+            for i in 0..before.len() {
+                let first = before[i].as_str_value()
+                if !host.mission_note(b, first, "Complete").as_bool() { return .Some("Player hasn't completed the prerequisite mission: $first") }
+            }
+        }
+    }
+    let mind = host.held(who, "Controller").as_object()
+    if host.held_flag(mission, "bUseBPStaticIsPlayerEligibleForMission") {
+        if host.raise_whole(mission, "BPStaticIsPlayerEligibleForMission", [.Object(mind), .Object(.Some(who)), .Object(book), .Str("")]) is .Some(said) {
+            if !said.return_value.as_bool() { return .Some(match said.out_params.get_view("OutFailureReason") { .Some(why) => why.as_str_value(), .None => "" }) }
+        }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetCharacterLevel BaseCharacterLevel, ExtraCharacterLevel
+priv fn ArkNativeHost.character_level(host: ArkNativeHost, who: ObjectId) -> i32 {
+    let .Some(status) = host.held(who, "MyCharacterStatusComponent").as_object() else { return 0i32 }
+    host.held(status, "BaseCharacterLevel").as_i32() + host.held(status, "ExtraCharacterLevel").as_i32()
+}
+
+// --- Its start and its end ---
+
+/// Starts a mission of `class` for `who`: it is put in the world, they join it, and it sets itself up. None, with ARK's reason, when it may
+/// not start. `forced` skips whether they may, as an admin's own command does.
+/// @derived ShooterGameServer.pdb AMissionType::SpawnMissionWithCallback (0x003766f0) MissionStartNetworkTime, StartedByCharacter
+/// @runs AMissionType::AllowMissionCreation AMissionType::BPStaticCanStartMission AMissionType::UserConstructionScript AMissionType::ReceiveBeginPlay AMissionType::ReceiveDestroyed AMissionType::ReceiveEndPlay
+pub fn ArkNativeHost.start_mission(mut host: ArkNativeHost, class: str, who: Option<ObjectId>, at: Vec3, from: Option<ObjectId>, forced: bool) -> Result<ObjectId, str> {
+    if !host.class_is_child_of(class, "MissionType") { return .Err("invalid mission type or world") }
+    if !forced && who.is_none() { return .Err("invalid starting character") }
+    let mission = host.spawn_actor_at(class, at, .None)
+    if !forced {
+        let .Some(player) = who else { return .Err("invalid starting character") }
+        let why: Option<str> = if host.raise_whole(mission, "AllowMissionCreation", [.Object(who), .Vector(at), .Object(from), .Str("")]) is .Some(said) && !said.return_value.as_bool() {
+            .Some(match said.out_params.get_view("OutFailureReason") { .Some(w) => w.as_str_value(), .None => "" })
+        } else { match host.may_go_on(mission, player) { .Some(no) => .Some(no), .None => host.may_start_here(mission, player) } }
+        if why is .Some(reason) { host.destroy_actor(mission); return .Err(reason) }
+    }
+    host.keep(mission, "MissionDispatcher", .Object(from))
+    host.keep(mission, "MissionStartNetworkTime", .Double(host.network_time_seconds()))
+    host.keep(mission, "StartedByCharacter", .Object(who))
+    host.keep(mission, "MissionPhaseIndex", .Int(-1i32))
+    host.keep(mission, "MissionState", .Byte(MISSION_SETTING_UP))
+    // @derived ShooterGameServer.pdb AMissionType::BeginPlay (0x00362850) PrepDuration
+    if host.held_num(mission, "PrepDuration") < 15.0f32 { host.keep(mission, "PrepDuration", .Float(15.0f32)) }
+    if from is .Some(d) { if host.is_a(d, "MissionDispatcher") && !host.held_flag(d, "bAllowConcurrentMissions") { host.keep(d, "RunningMission", .Object(.Some(mission))) } }
+    if !host.begin_life(mission) { return .Err("") }
+    host.missions.push(mission)
+    host.keep(mission, "LastThrottledServerTickEventTime", .Double(host.world_time_seconds()))
+    host.keep(mission, "CurrentThrottledServerTickEventInterval", .Float(host.time_in(host.held(mission, "ThrottledServerTickTimeRange"))))
+    let joined = match who { .Some(player) => host.join_mission(mission, player, forced), .None => false }
+    if !joined && !forced { host.leave_world(mission); return .Err("") }
+    host.set_up_mission(mission)
+    .Ok(mission)
+}
+
+/// Whether the mission's class lets `who` start it where they stand.
+/// @derived ShooterGameServer.pdb AMissionType::CanStartMission (0x0036bfc0) DispatchMode, MissionDispatcherMaxDistance
+priv fn ArkNativeHost.may_start_here(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId) -> Option<str> {
+    let here = host.get_actor_location(who)
+    let mode = host.held(mission, "DispatchMode").as_u8()
+    if mode == 1u8 {
+        let all = host.find_actors_by_class("MissionDispatcher")
+        let class = host.memory.get_class_name(mission) ?? ""
+        let near = false
+        for i in 0..all.len() {
+            let far = host.get_actor_location(all[i])
+            let d = plus(far, here, -1.0f32)
+            if std.f32.sqrt(d.len_sq()) > host.held_num(mission, "MissionDispatcherMaxDistance") { continue }
+            let offers = host.held_classes(all[i], "MissionTypes")
+            for k in 0..offers.len() { if eq_ignore_ascii_case(offers[k], class) { near = true } }
+        }
+        if !near { return .Some("Not in range of a mission start location") }
+    } else if mode > 1u8 { return .Some("Not in the required area") }
+    let (mind, book) = (host.held(who, "Controller").as_object(), host.mission_book(who, true))
+    if host.raise_whole(mission, "BPStaticCanStartMission", [.Object(mind), .Object(.Some(who)), .Object(book), .Str(""), .Object(.None)]) is .Some(said) {
+        if !said.return_value.as_bool() { return .Some(match said.out_params.get_view("OutFailureReason") { .Some(why) => why.as_str_value(), .None => "" }) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::MultiMissionStateChange_Implementation bHasRunSetup, AMissionType::OnMissionServerSetup (0x003724e0) InitialMissionPhase
+/// @runs AMissionType::BPOnMissionServerSetup AMissionType::BPOnMissionActivated
+priv fn ArkNativeHost.set_up_mission(mut host: ArkNativeHost, mission: ObjectId) {
+    let _ = host.ask_mission(mission, "BPOnMissionServerSetup", [])
+    let buff = class_arg_name(host.held(mission, "MissionBuffType"))
+    if !buff.is_empty() {
+        let pairs = host.pairs_on_mission(mission)
+        for i in 0..pairs.len() {
+            let .Some(who) = pairs[i].get_struct_field("Character").as_object() else { continue }
+            let has = false
+            let on = host.active_buff_actors(who)
+            for k in 0..on.len() { if host.is_a(on[k], buff) { has = true } }
+            if !has { let _ = host.add_buff(buff, who, .None, .Some(mission)) }
+        }
+    }
+    // A script may have gone to a phase, or ended it, already.
+    if host.mission_phase(mission).is_none() && !host.mission_is(mission, MISSION_OVER) {
+        let phases = host.mission_phases(mission)
+        if phases.is_empty() { host.end_mission(mission) }
+        else {
+            let first = phase_named(phases, host.held(mission, "InitialMissionPhase").as_str_value()) ?? 0u64
+            let _ = host.go_to_phase(mission, phase_name(phases, .Some(first)), true)
+        }
+    }
+    host.keep(mission, "bHasRunSetup", .Bool(true))
+    if host.mission_is(mission, MISSION_OVER) { return }
+    host.keep(mission, "MissionState", .Byte(MISSION_ACTIVE))
+    host.wake_dispatcher(mission, true)
+    let _ = host.raise(mission, "BPOnMissionActivated", [])
+}
+
+/// Stops it for now, or lets it go on.
+/// @derived ShooterGameServer.pdb AMissionType::ChangeMissionState (0x00371f80), OnMissionSuspended
+/// @runs AMissionType::BPOnMissionSuspended
+fn ArkNativeHost.hold_mission(mut host: ArkNativeHost, mission: ObjectId, still: bool) {
+    if !host.mission_is(mission, if still { MISSION_ACTIVE } else { MISSION_SUSPENDED }) { return }
+    host.wake_dispatcher(mission, !still)
+    let _ = host.raise(mission, if still { "BPOnMissionSuspended" } else { "BPOnMissionActivated" }, [])
+    host.keep(mission, "MissionState", .Byte(if still { MISSION_SUSPENDED } else { MISSION_ACTIVE }))
+}
+
+/// What stands around the place it is started from comes on or goes off with it.
+/// @derived ShooterGameServer.pdb AMissionDispatcher::ActivateMissionActors bUseBPActivateMissionActors, bUseBPDeactivateMissionActors
+/// @runs AMissionDispatcher::BPActivateMissionActors AMissionDispatcher::BPDeactivateMissionActors
+priv fn ArkNativeHost.wake_dispatcher(mut host: ArkNativeHost, mission: ObjectId, on: bool) {
+    let .Some(from) = host.held(mission, "MissionDispatcher").as_object() else { return }
+    if !host.is_valid_object(from) || !host.is_a(from, "MissionDispatcher") { return }
+    let _ = if on { host.raise_if(from, "bUseBPActivateMissionActors", "BPActivateMissionActors", []) } else { host.raise_if(from, "bUseBPDeactivateMissionActors", "BPDeactivateMissionActors", []) }
+}
+
+/// Whether `who` has done what the mission asks: what its class says, else whether its last phase is done.
+/// @derived ShooterGameServer.pdb AMissionType::IsMissionComplete_Implementation (0x00376130) bIsLastPhase
+/// @runs AMissionType::IsMissionComplete
+fn ArkNativeHost.mission_is_won(mut host: ArkNativeHost, mission: ObjectId, who: Option<ObjectId>, mind: Option<ObjectId>) -> bool {
+    if host.ask_mission(mission, "IsMissionComplete", [.Object(who), .Object(mind)]) is .Some(v) { return v.as_bool() }
+    let phases = host.mission_phases(mission)
+    let i = phases.len()
+    while i > 0u64 {
+        i -= 1u64
+        if phases[i].get_struct_field("bIsLastPhase").as_bool() { return host.phase_is_done(mission, phases[i].get_struct_field("Name").as_str_value()) }
+    }
+    false
+}
+
+/// Ends it: everyone on it is told how they did and leaves, its creatures and buildings go, and then it goes itself.
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionDeactivated (0x00372d60) bForceCompleteOnDeactivate, MissionDinos, MissionStructures, bDestroyMissionDinosOnDeactivate, LifetimeAfterDeactivated
+/// @runs AMissionType::BPOnMissionComplete AMissionType::BPOnMissionDeactivated AMissionDispatcher::BPOnRunningMissionDeactivated
+pub fn ArkNativeHost.end_mission(mut host: ArkNativeHost, mission: ObjectId) {
+    if host.mission_is(mission, MISSION_OVER) { return }
+    host.keep(mission, "MissionState", .Byte(MISSION_OVER))
+    let pairs = host.pairs_on_mission(mission)
+    let won = Vec.new<bool>()
+    let winners = 0i32
+    for i in 0..pairs.len() {
+        let did = host.held_flag(mission, "bForceCompleteOnDeactivate") || host.mission_is_won(mission, pairs[i].get_struct_field("Character").as_object(), pairs[i].get_struct_field("Controller").as_object())
+        if did { winners += 1i32 }
+        won.push(did)
+    }
+    let place = 0i32
+    for i in 0..pairs.len() {
+        let who = pairs[i].get_struct_field("Character").as_object()
+        let mine = host.reward_for(mission, who, won[i], place, winners)
+        if won[i] { place += 1i32 }
+        let _ = host.ask_mission(mission, "BPOnMissionComplete", [.Object(who), pairs[i].get_struct_field("Controller"), .Bool(won[i]), .Float(mine), .Array([])])
+    }
+    host.wake_dispatcher(mission, false)
+    let _ = host.ask_mission(mission, "BPOnMissionDeactivated", [])
+    host.fire_delegate(mission, "MissionDeactivatedEvent", [.Object(.Some(mission))])
+    if host.held(mission, "MissionDispatcher").as_object() is .Some(from) {
+        if host.is_valid_object(from) && host.held(from, "RunningMission").as_object() == .Some(mission) {
+            host.keep(from, "RunningMission", .Object(.None))
+            let _ = host.raise_if(from, "bUseBPOnRunningMissionDeactivated", "BPOnRunningMissionDeactivated", [.Object(.Some(mission))])
+        }
+    }
+    let takes_creatures = host.held_flag(mission, "bDestroyMissionDinosOnDeactivate")
+    let lists: [str; 3] = ["MissionDinos", "MissionStructures", "MissionDroppedItems"]
+    for l in 0u64..3u64 {
+        if host.held(mission, lists[l]) is .Array(all) {
+            let made = all.clone()
+            for i in 0..made.len() { if made[i].as_object() is .Some(o) { if host.is_valid_object(o) && (l > 0u64 || takes_creatures) { host.leave_world(o) } } }
+        }
+        host.keep(mission, lists[l], .Array([]))
+    }
+    for i in 0..pairs.len() { if pairs[i].get_struct_field("Character").as_object() is .Some(who) { host.leave_mission(mission, who, won[i]) } }
+    if host.held(mission, "TeleportedCharacters") is .Array(moved) {
+        let away = moved.clone()
+        for i in 0..away.len() { if away[i].get_struct_field("Character").as_object() is .Some(who) { let _ = host.send_back(mission, who) } }
+    }
+    let lasts = host.held_num(mission, "LifetimeAfterDeactivated")
+    if lasts > 0.0f32 { let _ = host.set_named_timer(mission, "__lifespan_destroy", lasts, false) } else { host.leave_world(mission) }
+}
+
+/// What `who` gets of it, asked of the server: experience, hexagons and loot. Gives the experience.
+/// @derived ShooterGameServer.pdb AMissionType::GenerateMissionRewardsForPlayer (0x00381770) bUseBPGenerateMissionRewards
+/// @runs AMissionType::BPGenerateMissionRewards
+priv fn ArkNativeHost.reward_for(mut host: ArkNativeHost, mission: ObjectId, who: Option<ObjectId>, won: bool, place: i32, winners: i32) -> f32 {
+    let .Some(player) = who else { return 0.0f32 }
+    if host.held_flag(mission, "bUseBPGenerateMissionRewards") {
+        let mind = host.held(player, "Controller")
+        let said = host.raise_whole(mission, "BPGenerateMissionRewards", [.Object(who), mind, .Bool(won), .Float(0.0f32), .Array([])])
+        return match said { .Some(r) => match r.out_params.get_view("OutXPReward") { .Some(x) => x.as_f32(), .None => 0.0f32 }, .None => 0.0f32 }
+    }
+    if won { host.mission_pays.push(MissionPaid { mission: host.memory.get_class_name(mission) ?? "", who: player, place, winners }) }
+    0.0f32
+}
+
+/// One survivor finished a mission, and is to be paid what its class pays.
+pub struct MissionPaid {
+    pub mission: str
+    pub who: ObjectId
+    /// Which of the `winners` they are: loot is shared out in order.
+    pub place: i32
+    pub winners: i32
+}
+
+// --- What its players are shown ---
+
+/// Works out anew what is asked and where to go, when its class wants that by itself.
+/// @derived ShooterGameServer.pdb AMissionType::InternalUpdateMissionData bAutoUpdateRequirements, bAutoUpdateWorldIndicators
+fn ArkNativeHost.mission_changed(mut host: ArkNativeHost, mission: ObjectId) {
+    if host.held_flag(mission, "bAutoUpdateRequirements") { host.mission_requirements(mission) }
+    if host.held_flag(mission, "bAutoUpdateWorldIndicators") { host.mission_places(mission) }
+}
+
+priv fn ArkNativeHost.list_from(mut host: ArkNativeHost, mission: ObjectId, event: str, param: str, args: Vec<Value>) -> Value {
+    if host.memory.resolve_function(.Some(mission), .None, event) is .Some(.Blueprint(_)) { return match host.raise_whole(mission, event, args.clone()) { .Some(said) => said.out_params.lookup(param) ?? Value.Array([]), .None => .Array([]) } }
+    let given = args.clone()
+    let _ = host.mission_answer(mission, ascii_lower(event), mut given)
+    given[given.len() - 1u64].clone()
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::UpdateRequirements bUseGeneratePhaseRequirements, bUsePerPlayerPhaseRequirements
+/// @runs AMissionType::GeneratePhaseRequirements AMissionType::GeneratePerPlayerPhaseRequirements
+fn ArkNativeHost.mission_requirements(mut host: ArkNativeHost, mission: ObjectId) {
+    let .Some(i) = host.mission_phase(mission) else { return }
+    let phases = host.mission_phases(mission)
+    if !phases[i].get_struct_field("bUseGeneratePhaseRequirements").as_bool() { return }
+    let name = phase_name(phases, .Some(i))
+    let asked = host.list_from(mission, "GeneratePhaseRequirements", "OutRequirements", [.Name(name.clone()), .Array([])])
+    host.keep(mission, "ServerCachedPhaseRequirements", asked)
+    if !host.held_flag(mission, "bUsePerPlayerPhaseRequirements") { return }
+    let pairs = host.pairs_on_mission(mission)
+    for k in 0..pairs.len() {
+        let .Some(who) = pairs[k].get_struct_field("Character").as_object() else { continue }
+        if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") { continue }
+        let mine = host.list_from(mission, "GeneratePerPlayerPhaseRequirements", "OutRequirements", [pairs[k].get_struct_field("Controller"), .Object(.Some(who)), .Name(name.clone()), .Array([])])
+        if host.mission_book(who, true) is .Some(book) { host.keep(book, "PerPlayerRequirements", mine) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::UpdateWorldIndicators bUsePerPlayerWorldIndicators
+/// @runs AMissionType::GetCurrentWorldIndicators AMissionType::GetPerPlayerWorldIndicators
+fn ArkNativeHost.mission_places(mut host: ArkNativeHost, mission: ObjectId) {
+    let all = host.list_from(mission, "GetCurrentWorldIndicators", "OutIndicators", [.Array([])])
+    host.keep(mission, "ServerCachedWorldIndicators", all)
+    if !host.held_flag(mission, "bUsePerPlayerWorldIndicators") { return }
+    let pairs = host.pairs_on_mission(mission)
+    for k in 0..pairs.len() {
+        let .Some(who) = pairs[k].get_struct_field("Character").as_object() else { continue }
+        if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") { continue }
+        let mine = host.list_from(mission, "GetPerPlayerWorldIndicators", "OutIndicators", [pairs[k].get_struct_field("Controller"), .Object(.Some(who)), .Array([])])
+        if host.mission_book(who, true) is .Some(book) { host.keep(book, "PerPlayerWorldIndicators", mine) }
+    }
+}
+
+// --- Its clock ---
+
+/// Lets every running mission's time go by.
+/// @derived ShooterGameServer.pdb AMissionType::Tick (0x00363c30) MissionMaxDurationSeconds, bUseThrottledServerTick
+/// @runs AMissionType::BPAllowTimeout AMissionType::BPOnMissionTimedOut AMissionType::OnThrottledServerTick AMissionType::OnThrottledTick
+fn ArkNativeHost.tick_missions(mut host: ArkNativeHost, dt: f32) {
+    if host.missions.is_empty() { return }
+    let due = std.mem.take(mut host.missions)
+    let left: Vec<ObjectId> = []
+    for i in 0..due.len() {
+        if !host.is_valid_object(due[i]) { continue }
+        left.push(due[i])
+        host.tick_mission(due[i], dt)
+    }
+    // One of them may have started another.
+    for i in 0..host.missions.len() { left.push(host.missions[i]) }
+    host.missions = move left
+}
+
+priv fn ArkNativeHost.tick_mission(mut host: ArkNativeHost, mission: ObjectId, dt: f32) {
+    let now = host.world_time_seconds()
+    if host.held(mission, "EndsAt") is .Double(at) && now >= at { host.keep(mission, "EndsAt", .None); host.end_mission(mission) }
+    let most = host.held_num(mission, "MissionMaxDurationSeconds")
+    if most > 0.0f32 && !host.mission_is(mission, MISSION_OVER) && host.network_time_seconds() - host.held_time(mission, "MissionStartNetworkTime") >= most.to_f64() {
+        let may = match host.raise(mission, "BPAllowTimeout", []) { .Some(v) => v.as_bool(), .None => true }
+        if may { let _ = host.raise(mission, "BPOnMissionTimedOut", []); host.end_mission(mission) }
+    }
+    let kinds: [str; 2] = ["ThrottledTick", "ThrottledServerTick"]
+    for k in 0u64..2u64 {
+        if !host.is_valid_object(mission) || !host.held_flag(mission, "bUse${kinds[k]}") { continue }
+        let since = (now - host.held_time(mission, "Last${kinds[k]}EventTime")).to_f32()
+        if since < host.held_num(mission, "Current${kinds[k]}EventInterval") { continue }
+        let _ = host.ask_mission(mission, "On${kinds[k]}", [.Float(std.f32.max(since, dt))])
+        host.keep(mission, "Last${kinds[k]}EventTime", .Double(now))
+        host.keep(mission, "Current${kinds[k]}EventInterval", .Float(host.time_in(host.held(mission, "${kinds[k]}TimeRange"))))
+    }
+    if !host.is_valid_object(mission) || !host.mission_is(mission, MISSION_ACTIVE) { return }
+    if host.held(mission, "DelayedPhaseChangeAt") is .Double(at) {
+        if now < at { return }
+        host.keep(mission, "DelayedPhaseChangeAt", .None)
+        if host.mission_phase(mission) is .Some(i) { let _ = host.go_to_phase(mission, host.mission_phases(mission)[i].get_struct_field("NextPhaseName").as_str_value(), false) }
+        return
+    }
+    let .Some(i) = host.mission_phase(mission) else { return }
+    if !host.mission_phases(mission)[i].get_struct_field("bAutoSwitchToNextPhase").as_bool() { return }
+    if (now - host.held_time(mission, "LastAutoSwitchPhaseTime")).to_f32() < host.held_num(mission, "CurrentAutoSwitchPhaseInterval") { return }
+    host.keep(mission, "LastAutoSwitchPhaseTime", .Double(now))
+    host.keep(mission, "CurrentAutoSwitchPhaseInterval", .Float(host.time_in(host.mission_phases(mission)[i].get_struct_field("AutoSwitchPhaseAttemptInterval"))))
+    host.phase_goes_on(mission)
+}
+
+// --- What it hears ---
+
+/// The mission a creature or building was made for, while that runs.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OwnerMission, APrimalStructure::OwnerMission
+pub fn ArkNativeHost.mission_of(host: ArkNativeHost, thing: ObjectId) -> Option<ObjectId> {
+    let .Some(mission) = host.held(thing, "OwnerMission").as_object() else { return .None }
+    if host.is_valid_object(mission) { .Some(mission) } else { .None }
+}
+
+/// One of its creatures or buildings was hurt by `amount`, or `fell`.
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionDinoDied, OnMissionDinoDamage bUseDinoEvents, OnMissionStructureDestroyed, OnMissionStructureDamage bUseStructureEvents
+/// @runs AMissionType::BPOnMissionDinoDied AMissionType::BPOnMissionDinoDamage AMissionType::BPOnMissionStructureDestroyed AMissionType::BPOnMissionStructureDamage
+fn ArkNativeHost.mission_hears_harm(mut host: ArkNativeHost, thing: ObjectId, fell: bool, amount: f32, blow: Blow) {
+    if host.missions.is_empty() { return }
+    let .Some(mission) = host.mission_of(thing) else { return }
+    let creature = host.is_a(thing, "PrimalDinoCharacter")
+    let args: Vec<Value> = [.Object(.Some(thing)), .Float(amount), blow.event_value(amount), blow.controller(host), .Object(blow.causer)]
+    if host.held_flag(mission, if creature { "bUseDinoEvents" } else { "bUseStructureEvents" }) {
+        let _ = host.ask_mission(mission, if creature { if fell { "BPOnMissionDinoDied" } else { "BPOnMissionDinoDamage" } } else if fell { "BPOnMissionStructureDestroyed" } else { "BPOnMissionStructureDamage" }, args)
+    }
+    if fell { host.mission_changed(mission) }
+}
+
+/// A survivor on a mission died.
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionPlayerDied (0x00375a90) bUsePlayerEvents, bRemovePlayerFromMissionOnDeath
+/// @runs AMissionType::BPOnMissionPlayerDied
+pub fn ArkNativeHost.mission_hears_death(mut host: ArkNativeHost, who: ObjectId, amount: f32, blow: Blow) {
+    let all = host.missions.clone()
+    for i in 0..all.len() {
+        if !host.is_valid_object(all[i]) || host.place_on_mission(all[i], who).is_none() { continue }
+        let _ = host.raise_if(all[i], "bUsePlayerEvents", "BPOnMissionPlayerDied", [.Object(.Some(who)), host.held(who, "Controller"), .Float(amount), blow.event_value(amount), blow.controller(host), .Object(blow.causer)])
+        if host.held_flag(all[i], "bRemovePlayerFromMissionOnDeath") { host.leave_mission(all[i], who, false) }
+    }
+}
+
+/// Something came into one of the map's mission triggers, or went out of it.
+/// @derived ShooterGameServer.pdb AMissionTrigger::OnTriggerBeginOverlap FMissionTriggerBeginOverlap, AMissionType::OnMissionTriggerBeginOverlap TriggerKeys, bUseTriggerEvents
+/// @runs AMissionType::BPOnMissionTriggerBeginOverlap AMissionType::BPOnMissionTriggerEndOverlap
+pub fn ArkNativeHost.mission_trigger_felt(mut host: ArkNativeHost, trigger: ObjectId, who: ObjectId, part: Option<ObjectId>, comes: bool) {
+    let key = host.held(trigger, "TriggerKey").as_str_value()
+    let all = host.missions.clone()
+    for i in 0..all.len() {
+        if !host.is_valid_object(all[i]) || !host.held_flag(all[i], "bUseTriggerEvents") { continue }
+        let .Array(keys) = host.held(all[i], "TriggerKeys") else { continue }
+        let mine = false
+        for k in 0..keys.len() { if eq_ignore_ascii_case(keys[k].as_str_value(), key) { mine = true } }
+        if mine { let _ = host.ask_mission(all[i], if comes { "BPOnMissionTriggerBeginOverlap" } else { "BPOnMissionTriggerEndOverlap" }, [.Object(.Some(trigger)), .Object(.Some(who)), .Object(part), .Int(0i32)]) }
+    }
+}

@@ -16,7 +16,7 @@ fn has_world_answer(lower: str) -> bool {
 }
 
 /// Everyone of a class near a spot.
-priv fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) -> Vec<Value> {
+fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) -> Vec<Value> {
     let out = Vec.new<Value>()
     let near = host.query_actors_in_radius(at, reach)
     for i in 0..near.len() { if host.is_a(near[i], class) { out.push(.Object(.Some(near[i]))) } }

@@ -105,7 +105,7 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
 /// Tells the buffs on a body what became of it since they last knew.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying, APrimalCharacter::SetSleeping, APrimalCharacter::OnMovementModeChanged
 /// @runs APrimalBuff::BPInstigatorDied APrimalBuff::BPInstigatorSleeped APrimalBuff::BPOnInstigatorMovementModeChangedNotify
-/// @runs APrimalBuff::BPPreventInstigatorMovementMode
+/// @runs APrimalBuff::BPPreventInstigatorMovementMode AMissionType::BPOnMissionPlayerDied
 fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
     let (mode, asleep, dead) = (srv.actors.mode[ai], srv.gameplay.unconscious[ai] != 0u8, srv.gameplay.is_dead[ai] != 0u8)
@@ -113,7 +113,14 @@ fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at:
     srv.creature_scripts.bodies[at].mode = mode
     srv.creature_scripts.bodies[at].asleep = asleep
     srv.creature_scripts.bodies[at].dead = dead
-    if dead && !had_died { rt.host.buffs_see_death(object); return }
+    if dead && !had_died {
+        rt.host.buffs_see_death(object)
+        if srv.actors.kind[ai] == KIND_PLAYER {
+            let by = srv.gameplay.killed_by[ai]
+            rt.host.mission_hears_death(object, srv.gameplay.hurt[ai], blood_ark_bpvm.Blow.plain(if by >= 0i32 && by.to_u64() < srv.actors.len() { srv.known_body(by.to_u64()) } else { .None }))
+        }
+        return
+    }
     if asleep != slept { rt.host.buffs_see_sleep(object, asleep) }
     if mode != was {
         if rt.host.buffs_stop_mode(object, mode) {

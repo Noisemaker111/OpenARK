@@ -218,6 +218,7 @@ fn ArkServer.receive_buff_bunch(mut srv: ArkServer, pi: u64, bunch: Bunch) -> bo
         if (srv.mod_worlds[w].packages.lookup(ascii_lower_str(class)) ?? "") == package { break .Some(w) }
     } else { .None }
     let .Some(w) = home else {
+        if srv.receive_mission_calls(pi, guid, package, bunch) { return true }
         srv.not_1to1("rpc-unported:$class", "no mod's scripts gave this buff, so what the client asked of it is ignored")
         return true
     }

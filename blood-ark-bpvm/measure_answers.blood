@@ -7,7 +7,7 @@ fn has_measure_answer(lower: str) -> bool {
         "getrelativetransform" | "getsockettransform" | "getsocketlocation" | "getsocketrotation" | "getscaledcapsuleradius" | "getscaledcapsulehalfheight"
         | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
         | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
-        | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
+        | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring"
         | "getcurrentammotype" | "getboneindex" | "doessocketexist"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
         | "getnumavailablepassengerseats" | "gettargetinglocation" | "getdinoids" | "isdeadordying"
@@ -262,17 +262,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let known = found.is_some() || (host.held_flag(id, "bUseMissionTagAsStringIfLookupFails") && !nameless)
             if args.len() > 1u64 { args[1] = .Str(found ?? (if known { tag } else { "" })) }
             .Some(.Bool(known))
-        }
-        // @derived ShooterGameServer.pdb AMissionType::UpdateWorldIndicators ServerCachedWorldIndicators
-        // @runs AMissionType::GetCurrentWorldIndicators
-        "updateworldindicators" => {
-            let empty: Vec<Value> = [.Array([])]
-            let marks: Value = match host.raise_whole(id, "GetCurrentWorldIndicators", move empty) {
-                .Some(said) => said.out_params.lookup("OutIndicators") ?? .Array([])
-                .None => .Array([])
-            }
-            host.keep(id, "ServerCachedWorldIndicators", move marks)
-            .None
         }
         // @derived ShooterGameServer.pdb APrimalStructureTurretBallista::GetCurrentAmmoType CurrentAmmoItemTemplate, AmmoItemTemplate
         "getcurrentammotype" => {

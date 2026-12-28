@@ -1,0 +1,56 @@
+namespace blood_ark_server
+
+// Missions of ARK's own files, started and lived through. The server's code names none of these classes.
+
+priv fn ArkServer.starts_one(mut srv: ArkServer, package: str) -> blood_ark_bpvm.ObjectId needs { std.sys.Fs } fails { BpRuntimeError } {
+    let roots = srv.dino_registry.roots.clone()
+    let rt = srv.script_runtime()
+    rt.load_with_needs(roots, "/Game/Genesis/Missions/Buff_MissionData")?
+    rt.host.keep(rt.host.singleton_world_settings, "MissionDataBuff", .Class(.Some("Buff_MissionData_C")))
+    srv.creature_scripts.rt = .Some(move rt)
+    match srv.begin_mission(0u64, package, .None, true) { .Ok(m) => m, .Err(why) => fail bperr(why) }
+}
+
+fn ArkServer.mission_ran(srv: ArkServer, mission: blood_ark_bpvm.ObjectId, event: str) -> bool {
+    let .Some(rt) = srv.creature_scripts.rt else { return false }
+    rt.host.has_run(rt.host.memory.get_class_name(mission) ?? "", event)
+}
+
+fn ArkServer.mission_holds(srv: ArkServer, mission: blood_ark_bpvm.ObjectId, what: str) -> blood_ark_bpvm.Value {
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    rt.host.held(mission, what)
+}
+
+@tag("game-files")
+test "missions: one that is started sets itself up, takes its survivor on, ticks, and lets them go when it ends" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mission")
+        let hunt = srv.starts_one("/Game/Genesis2/Missions/Hunt/HuntMissions/MissionType_Hunt_Spindles")?
+        assert srv.mission_ran(hunt, "BPOnMissionServerSetup")
+        assert srv.mission_holds(hunt, "MissionState").as_u8() == 1u8
+        let .Array(on) = srv.mission_holds(hunt, "PlayersOnMission") else { assert false; return }
+        assert on.len() == 1u64
+        assert srv.mission_holds(hunt, "MissionPhaseIndex").as_i32() >= 0i32
+        srv.script_ticks(60u64)
+        assert srv.mission_ran(hunt, "OnThrottledServerTick")
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        rt.host.end_mission(hunt)
+        srv.creature_scripts.rt = .Some(move rt)
+        assert srv.mission_holds(hunt, "MissionState").as_u8() == 3u8
+        let .Array(left) = srv.mission_holds(hunt, "PlayersOnMission") else { assert false; return }
+        assert left.is_empty()
+    }
+}
+
+@tag("game-files")
+test "missions: one made of pieces goes from piece to piece" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Pieces")
+        let mission = srv.starts_one("/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport")?
+        assert srv.mission_holds(mission, "CurrModule").as_i32() == -1i32
+        srv.script_ticks(240u64)
+        assert srv.mission_holds(mission, "CurrModule").as_i32() >= 0i32
+        let .Some(piece) = srv.mission_holds(mission, "CurrentModule").as_object() else { assert false; return }
+        assert srv.mission_ran(piece, "HandleMissionModuleBegin")
+    }
+}

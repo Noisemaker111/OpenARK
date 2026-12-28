@@ -1,6 +1,10 @@
 /// The actors a map's own files put in the world, as their scripts see them: of what class, where, and with what set on each.
 namespace blood_ark_bpvm
 
+/// The map's own settings, an actor of its file like the others: a script asks the world for it.
+/// @derived ShooterGameServer.pdb UWorld::GetWorldSettings, ULevel::Actors[0]
+const WORLD_SETTINGS: str = "PrimalWorldSettings"
+
 /// An actor as its level's file holds it. An object it names is, until it is placed, the number that object has in the file.
 pub struct PlacedActor {
     pub index: u64
@@ -24,7 +28,7 @@ pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
     let known: Set<u64> = Set.new()
     let listens = pkg.names.contains("MulticastDelegateProperty")
     for i in 0..pkg.exports.len() {
-        if stands_in_level(pkg, i) && (blueprint_of(pkg, i).is_some() || (listens && has_listeners(placed_props(pkg, data, i)?))) { todo.push(i); let _ = known.insert(i) }
+        if stands_in_level(pkg, i) && (blueprint_of(pkg, i).is_some() || pkg_class_of(pkg, pkg.exports[i]) == WORLD_SETTINGS || (listens && has_listeners(placed_props(pkg, data, i)?))) { todo.push(i); let _ = known.insert(i) }
     }
     let n = 0u64
     while n < todo.len() {
@@ -178,8 +182,9 @@ pub fn ArkNativeHost.place_actors(mut host: ArkNativeHost, level: Vec<PlacedActo
     let here: Map<u64, ObjectId> = Map.new()
     let out = Vec.with_capacity<ObjectId>(level.len())
     let reached = host.scripts_reach(level)
-    let from: Vec<u64> = []
+    let (from, settings) = (Vec.new<u64>(), Vec.new<u64>())
     for i in 0..level.len() {
+        if level[i].class == WORLD_SETTINGS { here.insert(level[i].index, host.singleton_world_settings); settings.push(i); continue }
         if !reached[i] { continue }
         from.push(i)
         let id = host.memory.spawn_object(level[i].name, level[i].class)
@@ -188,5 +193,6 @@ pub fn ArkNativeHost.place_actors(mut host: ArkNativeHost, level: Vec<PlacedActo
         out.push(id)
     }
     for n in 0..out.len() { let set = level[from[n]].set; for k in 0..set.len() { host.keep(out[n], set[k].name, with_objects(set[k].val, here)) } }
+    for n in 0..settings.len() { let set = level[settings[n]].set; for k in 0..set.len() { host.keep(host.singleton_world_settings, set[k].name, with_objects(set[k].val, here)) } }
     out
 }

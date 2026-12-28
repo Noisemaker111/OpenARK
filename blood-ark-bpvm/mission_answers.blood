@@ -5,7 +5,7 @@ fn has_mission_answer(lower: str) -> bool {
     match lower {
         "handlemissionmodulebegin" | "handlemissionmoduleend" | "executenextmissionmodule" | "ispointofinterestvalid" | "bponmissioncomplete" | "bpcustomharvestresource"
         | "sendnotificationtoallplayers" | "sendmissionalerttoallplayers" | "setnextenvironmentindex" | "getworld" => true
-        _ => false
+        _ => has_mission_native(lower) || has_modular_part(lower)
     }
 }
 
@@ -17,6 +17,8 @@ priv fn point_is_valid(at: Value) -> bool {
 }
 
 fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if has_mission_native(lower) { return host.mission_native(id, lower, mut args) }
+    if has_modular_part(lower) { return host.modular_part(id, lower, mut args) }
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {
         // A piece of a mission begins at once, or after the wait its class asks for.
@@ -26,7 +28,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let wait = host.held(id, "TravelStruct").get_struct_field("DelayBeforeModule").as_f32()
             if host.held_flag(id, "CurrentlyDelayed") || wait <= 0.0f32 {
                 host.keep(id, "CurrentlyDelayed", .Bool(false))
-                if !host.held_flag(id, "IsSubModule") { let _ = host.raise(id, "RunSubModulesAtStart", []) }
+                if !host.held_flag(id, "IsSubModule") { let _ = host.ask_mission(id, "RunSubModulesAtStart", []) }
                 return .Some(.Some(.Int(0i32)))
             }
             host.keep(id, "CurrentlyDelayed", .Bool(true))
@@ -41,7 +43,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             if !host.held_flag(id, "IsSubModule") {
                 let wait = host.held(id, "TravelStruct").get_struct_field("DelayAfterModule").as_f32()
                 if host.held(id, "MyOuter").as_object() is .Some(of) { let _ = host.set_named_timer(of, "ExecuteNextMissionModule", if wait <= 1.0f32 { 1.0f32 } else { wait }, false) }
-                let _ = host.raise(id, "RunSubModulesOnComplete", [])
+                let _ = host.ask_mission(id, "RunSubModulesOnComplete", [])
             }
             .Some(.Int(0i32))
         }
@@ -52,7 +54,7 @@ fn ArkNativeHost.mission_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let at = host.held(id, "CurrModule").as_i32() + 1i32
             host.keep(id, "CurrModule", .Int(at))
             let next: Option<Value> = match host.held(id, "Modules") { .Array(l) => if at >= 0i32 && at.to_u64() < l.len() { .Some(l[at.to_u64()].clone()) } else { .None }, _ => .None }
-            if next is .Some(piece) { let _ = host.raise(id, "RunMissionModule", [piece]) } else {
+            if next is .Some(piece) { let _ = host.ask_mission(id, "RunMissionModule", [piece]) } else {
                 host.keep(id, "MissionCompleted", .Bool(true))
                 let _ = host.try_native(id, "UpdateRequirements", [.Bool(true)])
             }

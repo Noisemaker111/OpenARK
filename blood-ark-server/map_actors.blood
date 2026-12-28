@@ -6,6 +6,8 @@ namespace blood_ark_server
 pub struct MapLevel {
     file: str
     actors: Vec<blood_ark_bpvm.PlacedActor>
+    /// The packages of the classes its settings name, when it has any.
+    named: Vec<str>
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld, ULevel::Actors over every level of the map
@@ -15,7 +17,7 @@ fn read_map_actors(roots: ArkMapRoots) -> Vec<MapLevel> needs { std.sys.Fs } {
     for l in 0..levels.len() {
         let raw = std.sys.Fs.read(levels[l].0) catch { std.sys.IoError { .. } => continue }
         let actors = try { blood_ark_bpvm.placed_actors(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => continue }
-        if !actors.is_empty() { out.push(MapLevel { file: levels[l].0.clone(), actors: move actors }) }
+        if !actors.is_empty() { out.push(MapLevel { file: levels[l].0.clone(), named: if holds_settings(actors) { imported_classes(raw) } else { Vec.new<str>() }, actors: move actors }) }
     }
     out
 }
@@ -45,6 +47,7 @@ fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Ve
             for k in 0..here.len() { if rt.host.memory.objects.get_view(here[k].id) is .Some(o) { if o.name == level[i].name { srv.feel_with_placed(here[k], level[i].package, level[i].parts); break } } }
         }
     }
+    srv.learn_missions(roots, mut rt, levels)
     let _ = rt.host.flush_pending_kill()
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
