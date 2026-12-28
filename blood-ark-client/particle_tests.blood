@@ -1,0 +1,92 @@
+/// The particle effects' own rules, on effects made up here. Every effect of the game is played in full by
+/// `tools/client-answers.sh UParticleSystemComponent::TickComponent`.
+namespace blood_ark_client
+
+priv fn made_up_value(move numbers: Vec<f32>) -> ParticleValue {
+    let v = ParticleValue.none()
+    v.op = 1u8
+    v.entries = 1u64
+    v.stride = numbers.len()
+    v.sub = numbers.len()
+    v.table = move numbers
+    v
+}
+
+priv fn made_up_module(kind: ParticleModuleKind, move num: Vec<f32>, move val: Vec<ParticleValue>) -> ParticleModule {
+    ParticleModule {
+        kind, on: true, spawns: true, updates: false, finals: false, num: move num, val: move val, names: [], assets: [], seeded: false, seeds: []
+        seed_name: "", seed_from_instance: false, seed_is_index: false, seed_picked: false, seed_again: false, bursts: [], dynamics: [], events: [], sockets: []
+    }
+}
+
+/// Five particles at once that live a fifth of a second and fly up, once.
+priv fn made_up_effect() -> ParticleEffect {
+    let spawn = made_up_module(ParticleModuleKind.Spawn, [], [made_up_value([0.0f32]), made_up_value([1.0f32]), made_up_value([1.0f32])])
+    spawn.spawns = false
+    spawn.bursts = [ParticleBurst { count: 5i32, low: -1i32, time: 0.0f32 }]
+    let life = made_up_module(ParticleModuleKind.Lifetime, [], [made_up_value([0.2f32])])
+    let speed = made_up_module(ParticleModuleKind.Velocity, [0.0f32, 0.0f32], [made_up_value([0.0f32, 0.0f32, 30.0f32]), made_up_value([0.0f32])])
+    let modules: Vec<ParticleModule> = [move spawn, move life, move speed]
+    let required = ParticleRequired.of(Vec.new<f32>())
+    required.duration = 0.1f32
+    required.loops = 1i32
+    let lod = ParticleLod { on: true, peak: 5i32, required, material: "", spawn: 0u64, type_data: .None, events: .None, modules: [1u64, 2u64], spawning: [], at_spawn: [], at_update: [], orbits: [], receivers: [] }
+    lod.sort(modules)
+    ParticleEffect {
+        emitters: [ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 1.0f32, lods: [move lod] }]
+        modules: move modules, lod_distances: [], lod_method: 0u8, lod_allowed: false, lod_check_seconds: 0.25f32, warmup: 0.0f32, warmup_step: 0.0f32, delay: 0.0f32
+        delay_low: 0.0f32, delay_rolled: false, inactive_seconds: 0.0f32, dilation: 1.0f32, faces_camera: false, high_quality_only: false, farthest: 0.0f32
+        macro_radius: 0.0f32, macro_place: PARTICLE_ZERO, box: .None, material_slots: [], unread: []
+    }
+}
+
+test "a burst flies, dies and ends its effect" {
+    let e = made_up_effect()
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: particle_vec(10.0f32, 0.0f32, 0.0f32), size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    assert(w.flows[0u64].active == 5u64)
+    let low = w.flows[0u64].vec(w.flows[0u64].nth(0u64) + PARTICLE_PLACE)
+    w.tick(e, 0.05f32, PARTICLE_ZERO)
+    let high = w.flows[0u64].vec(w.flows[0u64].nth(0u64) + PARTICLE_PLACE)
+    assert(low.x == 10.0f32)
+    assert(std.f32.abs(high.z - low.z - 1.5f32) < 0.0001f32)
+    for _ in 0u64..5u64 { w.tick(e, 0.05f32, PARTICLE_ZERO) }
+    assert(w.over)
+}
+
+test "a part that is not built yet is named, switched off or not when it waits for events" {
+    let e = made_up_effect()
+    let waits = made_up_module(ParticleModuleKind.EventReceiverSpawn, [], [])
+    waits.on = false
+    e.modules.push(waits)
+    e.emitters[0u64].lods[0u64].modules.push(3u64)
+    let stand = ParticleStand { turn: ParticleTurn { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, at: PARTICLE_ZERO, size: particle_vec(1.0f32, 1.0f32, 1.0f32) }
+    let w = ParticleShow.start(e, stand, 1u32, 1u32, PARTICLE_DETAIL_HIGH, 3i32)
+    assert(w.flows[0u64].unplayed.len() == 1u64)
+}
+
+/// The numbers are `FQuat::FindBetween` and `FQuat::Rotator` of ShooterGame.exe.
+test "a mesh turns along its way to the last bit" {
+    let way = particle_vec(-18.0807343f32, -37.9090729f32, 17.695919f32).lengthened()
+    let turn = ParticleTurn.between(particle_vec(1.0f32, 0.0f32, 0.0f32), way).degrees()
+    assert(std.f32.to_bits(turn.x) == 0x41b6c6f8u32)
+    assert(std.f32.to_bits(turn.y) == 0xc2e6ff64u32)
+    assert(std.f32.to_bits(turn.z) == 0xc20e0f10u32)
+}
+
+test "a choice the file leaves out is the constructor's" {
+    let k = ParticleKinds.read()
+    assert(k.default_of("ParticleModuleLocationPrimitiveCylinder", "HeightAxis") == 2.0f32)
+    assert(k.choice("DistributionVectorUniform", UmgProps.empty(), "MirrorFlags", 2u32) == 1u8)
+}
+
+test "a setting nothing reads is named" {
+    let props = UmgProps.empty()
+    props.entries.push(UmgPropEntry { name: "StartRadius", slot: 0u32, value: .Float { v: 1.0f32 } })
+    props.entries.push(UmgPropEntry { name: "NewSetting", slot: 0u32, value: .Float { v: 1.0f32 } })
+    let unread = Vec.new<str>()
+    particle_leftover("ParticleModuleLocationPrimitiveCylinder", props, ["v:StartRadius"], mut unread)
+    assert(unread.len() == 1u64)
+    assert(unread[0u64] == "ParticleModuleLocationPrimitiveCylinder.NewSetting")
+}

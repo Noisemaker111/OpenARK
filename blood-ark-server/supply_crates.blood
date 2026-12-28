@@ -109,11 +109,13 @@ pub struct SupplyDrops {
     /// Matinee seconds per real second.
     pub matinee_rate: f32
     pub clock: f64
+    /// Whether a placed kind is a crate that a volume drops, once asked.
+    pub crate_kinds: Map<u16, bool>
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
 pub fn SupplyDrops.off() -> SupplyDrops {
-    SupplyDrops { volumes: Vec.new<CrateVolume>(), rules: Vec.new<CrateRules>(), descent: Vec.new<(f32, f32)>(), matinee_rate: 1.0f32, clock: 0.0 }
+    SupplyDrops { volumes: Vec.new<CrateVolume>(), rules: Vec.new<CrateRules>(), descent: Vec.new<(f32, f32)>(), matinee_rate: 1.0f32, clock: 0.0, crate_kinds: Map.new<u16, bool>() }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate
@@ -469,7 +471,7 @@ pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInve
         }
     }
     srv.world_events.rng_state = rng
-    srv.load_new_weapons(mut inv)
+    srv.begin_new_items(mut inv)
 }
 
 /// A crate's `MinQualityMultiplier` / `MaxQualityMultiplier`, its part above one scaled.
@@ -534,7 +536,7 @@ priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: I
     inv.items.push(InventoryItem {
         id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false, in_hand: false,
         is_blueprint: true, is_engram: false, allow_removal: true,
-        next_spoil: 0.0, last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll, egg: 0u32, pod: 0u32,
+        next_spoil: 0.0, last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll, egg: 0u32, pod: 0u32,
     })
 }
 
@@ -770,18 +772,37 @@ priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) needs { std.sys
     srv.world_events.rng_state = rng
 }
 
-/// Crates of volume `vi` that a world save brought back: a save keeps one only as a structure, so it is
-/// the volume's when it is a class the volume drops and stands under one of its points. Stock drops no
+/// The crates a world save brought back, by class and place: a save keeps one only as a structure, so it is
+/// a volume's when it is a class the volume drops and stands under one of its points. Stock drops no
 /// second one after a restart; how it knows is inferred, not decompiled.
-priv fn ArkServer.saved_crates_of(srv: ArkServer, vi: u64) -> u64 {
-    let n = 0u64
+priv fn ArkServer.standing_crates(mut srv: ArkServer) -> Vec<(str, f32, f32)> {
+    let out = Vec.new<(str, f32, f32)>()
     for k in 0..srv.structures.structures.len() {
-        let s = srv.structures.structures[k]
-        if s.destroyed { continue }
-        let class = srv.structures.class_name_of(s.kind)
-        if srv.drops.volumes[vi].drops_at(class, s.x, s.y) { n += 1u64 }
+        let kind = srv.structures.structures[k].kind
+        let crate = match srv.drops.crate_kinds.lookup(kind) {
+            .Some(known) => known
+            .None => {
+                let class = srv.structures.class_name_of(kind)
+                let any = false
+                for vi in 0..srv.drops.volumes.len() { if srv.drops.volumes[vi].drops_anywhere(class) { any = true } }
+                let _ = srv.drops.crate_kinds.insert(kind, any)
+                any
+            }
+        }
+        if !crate || srv.structures.structures[k].destroyed { continue }
+        out.push((srv.structures.class_name_of(kind), srv.structures.structures[k].x, srv.structures.structures[k].y))
     }
-    n
+    out
+}
+
+/// Whether crate class `class` is one this volume drops, wherever that is.
+/// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::GetValidSpawnPointEntry
+priv fn CrateVolume.drops_anywhere(v: CrateVolume, class: str) -> bool {
+    for c in 0..v.choices.len() { if crate_save_class(v.choices[c].package) == class { return true } }
+    for p in 0..v.points.len() {
+        for c in 0..v.points[p].choices.len() { if crate_save_class(v.points[p].choices[c].package) == class { return true } }
+    }
+    false
 }
 
 /// Whether this volume drops crate class `class` at a point over `x`, `y`.
@@ -811,8 +832,9 @@ pub fn ArkServer.step_supply_drops(mut srv: ArkServer, dt: f32) needs { std.sys.
         let v = srv.world_events.crates[i].volume
         if srv.world_events.crates[i].state != SUPPLY_STATE_EXPIRED && v >= 0i32 && v.to_u64() < live.len() { live[v.to_u64()] += 1u64 }
     }
+    let standing = srv.standing_crates()
     for vi in 0..srv.drops.volumes.len() {
-        live[vi] += srv.saved_crates_of(vi)
+        for k in 0..standing.len() { if srv.drops.volumes[vi].drops_at(standing[k].0, standing[k].1, standing[k].2) { live[vi] += 1u64 } }
         let was_full = srv.drops.volumes[vi].next_at < 0.0
         srv.drops.volumes[vi].live = live[vi]
         if live[vi] >= srv.drops.volumes[vi].max_crates {

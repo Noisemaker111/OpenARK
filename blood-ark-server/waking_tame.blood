@@ -32,7 +32,7 @@ pub fn step_waking_tame(mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
 /// The radial's feed on a creature that tames awake. False when ARK would not offer it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMultiUseEntries entry 0x9d (bSupportWakingTame, bPreventWakingTameFeeding, AllowWakingTame, WakingTameMaxDistance, MinPlayerLevelForWakingTame), APrimalDinoCharacter::TryMultiUse case 0x9d ConsumeInventoryFoodItem, WakingTameFoodAffinityMultiplier
 pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) -> bool needs { std.sys.Fs } {
-    if me >= srv.inventories.len() || me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if me >= srv.inventories.len() || me >= srv.gameplay.is_dead.len() || di >= srv.gameplay.is_dead.len() || di >= srv.actors.len() { return false }
     let p = srv.gameplay.tame[di]
     let team = srv.gameplay.targeting_team[me]
     if !p.waking || srv.gameplay.is_tamed[di] != 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.unconscious[di] != 0u8 { return false }

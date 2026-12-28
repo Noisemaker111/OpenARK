@@ -66,7 +66,7 @@ priv fn ArkServer.shelter_draw(mut srv: ArkServer) -> f32 {
 pub fn ArkServer.step_shelter(mut srv: ArkServer, dt: f32) {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
         let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         let unseen = PlaceInsulation { value: 0.0f32, left: 0.0f32, at }
         let now = srv.environment.shelter.by_actor.get(ai) ?? SurvivorShelter { indoors: false, check_left: 0.0f32, cold: unseen, heat: unseen }

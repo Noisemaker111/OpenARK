@@ -67,7 +67,7 @@ pub fn equip_dino_saddle(
     dino_idx: u64,
     saddle_item_id: ItemNetId,
 ) -> Option<(u16, f32)> {
-    if dino_idx >= gp.len() { return .None }
+    if dino_idx >= gp.is_dead.len() { return .None }
     if gp.is_tamed[dino_idx] == 0u8 || gp.is_dead[dino_idx] != 0u8 || gp.is_baby[dino_idx] != 0u8 {
         return .None
     }
@@ -103,7 +103,7 @@ pub fn unequip_dino_saddle(
     mut gp: ActorGameplay.SoA,
     dino_idx: u64,
 ) -> Option<ItemNetId> {
-    if dino_idx >= gp.len() || gp.rider_actor_idx[dino_idx] >= 0i32 || gp.saddle_item_kind[dino_idx] == ITEM_NONE {
+    if dino_idx >= gp.is_dead.len() || gp.rider_actor_idx[dino_idx] >= 0i32 || gp.saddle_item_kind[dino_idx] == ITEM_NONE {
         return .None
     }
     let id = ItemNetId { item_id1: gp.saddle_item_id1[dino_idx], item_id2: gp.saddle_item_id2[dino_idx] }
@@ -137,7 +137,7 @@ pub fn request_mount_dino(
     rider_idx: u64,
     dino_idx: u64,
 ) -> MountOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n || dino_idx >= n || rider_idx == dino_idx {
         return .Rejected { reason: "invalid actor indices" }
     }
@@ -206,7 +206,7 @@ pub fn request_dismount_dino(
     rider_idx: u64,
     side_dir: i32,
 ) -> MountOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n {
         return .Rejected { reason: "invalid rider" }
     }
@@ -288,7 +288,8 @@ pub struct MountedMoveResult {
 }
 
 /// Forwards a rider's `ServerMove` RPC onto their mounted dino's speed, stamina, jump, and fly
-/// physics grounded on real heightfields + SAH BVH + dynamic placed structures.
+/// physics grounded on real heightfields + SAH BVH + dynamic placed structures. Only a leap costs stamina
+/// here: running, flying and swimming tire a creature in `step_creature_strain`.
 pub fn step_mounted_move(
     mut actors: WorldActor.SoA,
     mut gp: ActorGameplay.SoA,
@@ -311,7 +312,7 @@ pub fn step_mounted_move(
     let loaded = mount_overloaded(gp, rider_idx, dino_idx)
     let wants_sprint = !loaded && (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[dino_idx] & HOLDS_RUN) == 0u8
     let wants_jump = !loaded && (flags & FLAG_JUMP) != 0u8
-    let can_sprint = wants_sprint && exhausted == 0u8 && stam > 0.5f32
+    let can_sprint = wants_sprint && exhausted == 0u8
     let took_off = false
     let landed = false
 
@@ -338,7 +339,7 @@ pub fn step_mounted_move(
     if swimming { mode = MODE_SWIMMING }
 
     // 2. Compute authoritative max speed & clamp single-frame request
-    let speed_mult = (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx]
+    let speed_mult = (if gp.speed_mult[dino_idx] > 0.2f32 { gp.speed_mult[dino_idx] } else { 1.0f32 }) * gp.buff_speed[dino_idx] * gp.body_speed[dino_idx]
     let charging = prof.charge_speed > 0.0f32
     let max_spd = if charging && mode != MODE_FLYING {
         prof.charge_speed * speed_mult
@@ -358,31 +359,6 @@ pub fn step_mounted_move(
 
     let raw_delta = req.sub(from)
     let moving_xy = (raw_delta.x * raw_delta.x + raw_delta.y * raw_delta.y) > 4.0f32
-
-    // 3. Stamina drain & regeneration
-    if mode == MODE_FLYING {
-        let drain = prof.fly_stamina_per_sec * (if can_sprint { 1.45f32 } else { 1.0f32 })
-        stam = stam - drain * dt
-        if stam <= 0.0f32 {
-            stam = 0.0f32
-            exhausted = 1u8
-        }
-    } else if can_sprint && moving_xy {
-        stam = stam - prof.sprint_stamina_per_sec * dt
-        if stam <= 0.0f32 {
-            stam = 0.0f32
-            exhausted = 1u8
-        }
-    } else if !charging {
-        // A charge spends stamina on the server tick instead (`step_charges`).
-        stam = stam + STAMINA_REGEN_PER_SEC * 1.4f32 * dt
-        if stam > actors.max_stamina[dino_idx] {
-            stam = actors.max_stamina[dino_idx]
-        }
-        if exhausted != 0u8 && stam >= actors.max_stamina[dino_idx] * EXHAUSTED_RECOVERY_FRAC {
-            exhausted = 0u8
-        }
-    }
 
     let auth_pos = from
     let blocked = false
@@ -621,7 +597,7 @@ pub fn perform_mount_attack(
     attack_kind: u8,
     mults: GameplayMultipliers,
 ) -> MountAttackOutcome {
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n || dino_idx >= n || gp.rider_actor_idx[dino_idx] != rider_idx.to_i32() {
         return empty_mount_attack(attack_kind, SPECIES_DODO)
     }

@@ -72,7 +72,7 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
 
         // A wild creature's first tick starts its dung clock; the next expiry leaves one.
         let dung = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopSmall")
-        assert dung != ITEM_NONE && srv.gameplay.len() > 0u64
+        assert dung != ITEM_NONE && srv.gameplay.is_dead.len() > 0u64
         let wild = 0u64
         assert srv.gameplay.is_tamed[wild] == 0u8 && wild != ai
         srv.gameplay.stasis[wild] = 0u8

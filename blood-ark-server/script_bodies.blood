@@ -22,6 +22,8 @@ pub struct ScriptBody {
     pub mode: u8
     pub asleep: bool
     pub dead: bool
+    /// How its own scripts last knew it.
+    mood: CreatureMood
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2; a survivor and an unsaved creature have none
@@ -81,8 +83,9 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
     let at = srv.creature_scripts.bodies.len()
-    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8 })
+    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i) })
     srv.creature_scripts.by_key.insert(key, at)
+    srv.creature_scripts.by_object.insert(object.id, at)
     at
 }
 
@@ -154,7 +157,7 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
 
 /// How much of a body is under water: none, 0, to all of it, 1.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ImmersionDepth (0x024bce20)
-priv fn ArkServer.immersion(srv: ArkServer, i: u64) -> f32 {
+fn ArkServer.immersion(srv: ArkServer, i: u64) -> f32 {
     if !srv.stands_in_water(i) { return 0.0f32 }
     let half = if srv.actors.kind[i] == KIND_PLAYER { 88.0f32 } else { ride_of(srv.gameplay, i).capsule_half_height }
     let .Some(surface) = srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) else { return 0.0f32 }
@@ -177,7 +180,7 @@ fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let _ = rt.host.memory.try_set_property(clock, "DayTimeStart", .Float(srv.day_clock.day_start))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.gameplay.stasis[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 { continue }
         if srv.known_body(i) is .Some(object) {
             let here = srv.dino_replicated_pos(i)
             rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
@@ -205,21 +208,24 @@ fn ArkServer.ask_script(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blo
 /// @derived ShooterGameServer.pdb UWorld::DestroyActor
 fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let here = Map.new<u64, u64>()
-    for i in 0..srv.actors.len() { if i < srv.gameplay.len() { here.insert(srv.script_key(i), i) } }
+    for i in 0..srv.actors.len() { if i < srv.gameplay.is_dead.len() { here.insert(srv.script_key(i), i) } }
     let kept = Vec.new<ScriptBody>()
     let by_key = Map.new<u64, u64>()
+    let by_object = Map.new<u64, u64>()
     let old = std.mem.replace(mut srv.creature_scripts.bodies, Vec.new<ScriptBody>())
     for k in 0..old.len() {
         let b = old[k]
         match here.lookup(b.key) {
             .Some(row) => {
                 by_key.insert(b.key, kept.len())
-                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead })
+                by_object.insert(b.object.id, kept.len())
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood })
             }
             .None => {
                 for slot in 0u64..256u64 {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
+                if b.started { rt.host.creature_gone(b.object) }
                 rt.host.destroy_actor(b.object)
                 rt.host.destroy_actor(b.controller)
             }
@@ -227,5 +233,6 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     }
     srv.creature_scripts.bodies = move kept
     srv.creature_scripts.by_key = move by_key
+    srv.creature_scripts.by_object = move by_object
     let _ = rt.host.flush_pending_kill()
 }

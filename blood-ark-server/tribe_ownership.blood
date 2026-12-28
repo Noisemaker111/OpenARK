@@ -39,7 +39,7 @@ fn ArkServer.find_peer_by_player_id(srv: ArkServer, id: u32) -> Option<u64> {
 /// Puts a joining survivor on their tribe's team, or their own.
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0) TargetingTeam from TribeID or PlayerDataID
 fn ArkServer.assign_player_team(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     let id = srv.player_id(pi)
     let sid = srv.peers[pi].handshake.steam_id
     let loaded_stock_pid = id != player_data_id(sid)
@@ -71,7 +71,7 @@ priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32,
         srv.give_structure(i, to, tribe_name.clone())
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    for di in 0..srv.gameplay.len() {
+    for di in 0..srv.gameplay.is_dead.len() {
         if di == ai || srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
         if own_tames_only && srv.gameplay.owner_actor_idx[di] != ai.to_i32() { continue }
         srv.gameplay.targeting_team[di] = to
@@ -87,7 +87,7 @@ priv fn ArkServer.move_personal_property(mut srv: ArkServer, pi: u64, from: i32,
 fn ArkServer.sync_peer_tribe_membership(mut srv: ArkServer, pi: u64, team: i32, tribe_name: str) needs { std.sys.Fs } {
     if pi >= srv.peers.len() { return }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     let was = srv.gameplay.targeting_team[ai]
     if srv.tribes.find_tribe_idx(team) is .Some(_) { srv.move_personal_property(pi, was, team, tribe_name.clone(), false) }
     srv.gameplay.targeting_team[ai] = team

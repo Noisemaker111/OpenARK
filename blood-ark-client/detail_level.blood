@@ -11,11 +11,11 @@ pub const DETAIL_VIEW_DISTANCE: f32 = 2.48f32
 /// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
 const DETAIL_NEVER_STRETCHED: f32 = 185000.0f32
 
-/// The part of the screen a ball of radius 1 covers at distance 1, for a picture `width` by `height` seen `fov_deg` wide.
+/// The part of the screen a ball of radius 1 covers at distance 1, in a picture `width` by `height`; `wide` and `high` are the
+/// projection's own scales.
 /// @derived ComputeBoundsScreenSize (ShooterGame.pdb)
-pub fn detail_view_share(fov_deg: f32, width: f32, height: f32) -> f32 {
-    let half = fov_deg * std.f32.PI / 360.0f32
-    let across = width * 0.5f32 * std.f32.cos(half) / std.f32.sin(half)
+pub fn detail_view_share(wide: f32, high: f32, width: f32, height: f32) -> f32 {
+    let across = std.f32.max(width * 0.5f32 * wide, height * 0.5f32 * high)
     std.f32.PI * across * across / (width * height)
 }
 
@@ -26,28 +26,64 @@ pub fn detail_covers(share: f32, radius: f32, ahead: f32) -> f32 {
     std.f32.clamp(share * r * r, 0.0f32, 1.0f32)
 }
 
-/// The level of a thing placed by itself that covers `covers` of the screen: the coarsest one it is small enough for.
-/// `sizes` are its mesh's own, one for each of `levels` levels.
+/// What a level is for: it is drawn when a thing covers no more than `most` of the screen and more than `least`. `sizes` are the
+/// mesh's own, one for each of `levels` levels; `next` is the next coarser one there is (`levels` when there is none).
+/// @derived ComputeLODForMeshes (ShooterGame.pdb)
+pub fn detail_range(sizes: [f32], levels: u64, hold: f32, level: u64, next: u64) -> (f32, f32) {
+    let least = -1.0f32
+    for i in next..std.num.min(levels, sizes.len()) { least = std.f32.max(least, hold * sizes[i]) }
+    (if level == 0u64 { std.f32.MAX } else { hold * sizes[level] }, least)
+}
+
+/// The level of a thing that covers `covers` of the screen: the coarsest one it is small enough for.
 /// @derived ComputeLODForMeshes (ShooterGame.pdb)
 pub fn detail_level(sizes: [f32], levels: u64, covers: f32, hold: f32) -> u64 {
-    let i = std.num.min(levels, sizes.len())
-    while i > 1u64 {
-        i -= 1u64
-        if covers <= hold * sizes[i] { return i }
+    for i in 1u64..std.num.min(levels, sizes.len()) {
+        let (most, least) = detail_range(sizes, levels, hold, i, i + 1u64)
+        if covers <= most && covers > least { return i }
     }
     0u64
 }
 
-/// The level of one planted among many, by how far away it stands: each level begins where the mesh, at its own size and not
-/// this one's, would cover what that level is for.
-/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
-pub fn detail_level_planted(sizes: [f32], levels: u64, share: f32, mesh_radius: f32, away: f32) -> u64 {
-    let i = std.num.min(levels, sizes.len())
-    while i > 1u64 {
-        i -= 1u64
-        if sizes[i] > 0.0f32 && away * away * sizes[i] >= share * mesh_radius * mesh_radius { return i }
-    }
-    0u64
+/// When a drawn part of a mesh shows: which instances are at its level, and how far away they are cut off.
+@derive(Copy)
+pub struct DetailRule {
+    /// Parts of the same group have the same instances, in the same order. 0 is a part of its own.
+    pub group: u32
+    /// Planted among many: ARK goes by how far away it stands and by its mesh's own size. Otherwise by how far ahead of the
+    /// eye its middle is, and by its own size.
+    pub planted: bool
+    /// The middle of the mesh, as its vertices are given.
+    pub mid_x: f32
+    pub mid_y: f32
+    pub mid_z: f32
+    /// The mesh's ball: in metres when planted, otherwise as its vertices are given.
+    pub ball: f32
+    pub most: f32
+    pub least: f32
+    pub cut_m: f32
+}
+
+/// A part that is always drawn.
+pub fn detail_always() -> DetailRule {
+    DetailRule { group: 0u32, planted: true, mid_x: 0.0f32, mid_y: 0.0f32, mid_z: 0.0f32, ball: 0.0f32, most: std.f32.MAX, least: -1.0f32, cut_m: std.f32.MAX }
+}
+
+/// Turns the groups of one list of parts into groups no other list has: each is called after the slot its first part takes.
+pub struct DetailGroups {
+    priv listed: u32
+    priv group: u32
+}
+
+pub fn DetailGroups.new() -> DetailGroups { DetailGroups { listed: 0u32, group: 0u32 } }
+
+/// The rule of the list's next part, which goes to `slot`.
+pub fn DetailGroups.at(mut g: DetailGroups, rule: DetailRule, slot: u32) -> DetailRule {
+    if rule.group == 0u32 { g.listed = 0u32; return rule }
+    if rule.group != g.listed { g.listed = rule.group; g.group = slot + 1u32 }
+    let own = rule
+    own.group = g.group
+    own
 }
 
 /// How far away something is still drawn that its map cuts off at `cut` (0: never cut off), in Unreal units.

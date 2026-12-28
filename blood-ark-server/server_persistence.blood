@@ -170,7 +170,7 @@ pub fn ArkServer.collect_pending_profile_writes(
                 let sid = srv.peers[pi].handshake.steam_id
                 if seen.insert(sid) {
                     let pname = srv.peers[pi].handshake.player_name.clone()
-                    let xp = if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
+                    let xp = if ai < srv.gameplay.is_dead.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
                     if srv.prepare_peer_profile_write(sid, pname, xp) is .Some(pw) {
                         out.push(move pw)
                     }
@@ -186,7 +186,7 @@ pub fn ArkServer.collect_pending_profile_writes(
                 if seen.insert(sid) {
                     let pname = srv.peers[pi].handshake.player_name.clone()
                     let xp = match srv.peers[pi].player_actor_idx {
-                        .Some(ai) => if ai < srv.gameplay.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
+                        .Some(ai) => if ai < srv.gameplay.is_dead.len() { srv.gameplay.xp[ai] } else { srv.peers[pi].profile_xp }
                         .None => srv.peers[pi].profile_xp
                     }
                     if srv.prepare_peer_profile_write(sid, pname, xp) is .Some(pw) {
@@ -299,7 +299,7 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     let .Some(raw) = raw_opt else { return false }
     let prof_opt: Option<ArkProfile> = try { .Some(parse_ark_profile(raw.view_of())?) } catch { SaveError { .. } => .None }
     let .Some(prof) = prof_opt else { return false }
-    if actor_idx < srv.gameplay.len() {
+    if actor_idx < srv.gameplay.is_dead.len() {
         if prof.experience_points() is .Some(saved_xp) {
             if saved_xp > srv.gameplay.xp[actor_idx] {
                 srv.gameplay.xp[actor_idx] = saved_xp

@@ -44,7 +44,7 @@ fn ArkServer.spawn_initial_channels(
     srv.replicate_world_singletons(pi, joined_now, false)
 
     // 4. ShooterPlayerController (ch 5)
-    let target_team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
+    let target_team = if actor_idx < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
     let pc_archetype = srv.stock_guids.bp_player_controller_archetype
 
     let px = srv.actors.px[actor_idx]
@@ -241,7 +241,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let status_comp_guid = srv.peers[pi].status_comp_guid
     let inv_comp_guid = srv.peers[pi].inv_comp_guid
     let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
-    let target_team = if actor_idx < srv.gameplay.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
+    let target_team = if actor_idx < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[actor_idx] } else { TEAM_PLAYER_BASE + cid }
     let char_archetype = srv.stock_guids.bp_player_pawn_archetype
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
@@ -282,7 +282,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
         srv.inventories[actor_idx].inv_guid = inv_comp_guid
     }
 
-    let status_vals = if actor_idx < srv.gameplay.len() {
+    let status_vals = if actor_idx < srv.gameplay.is_dead.len() {
         if !srv.climate.curve.is_empty() && srv.gameplay.temperature[actor_idx] == 0.0f32 {
             srv.gameplay.temperature[actor_idx] = srv.climate.temperature_at(Vec3.new(px, py, pz), srv.day_time_secs)
         }

@@ -56,7 +56,7 @@ fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
 /// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache <= PoopItemMinFoodConsumptionInterval, ClientFailedPoop
 fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
     if srv.ready_to_poop(ai) { srv.relieve(ai) } else { let _ = srv.send_char_rpc(pi, "ClientFailedPoop", Vec.new<RepPropValue>()) }
 }
 

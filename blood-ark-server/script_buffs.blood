@@ -74,7 +74,7 @@ pub fn ArkServer.give_item_buff(mut srv: ArkServer, ai: u64, kind: u16) needs { 
 /// Known buff `buff` is put on `ai` by `causer`.
 /// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff (0x0043c800)
 pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64, causer: Option<u64>) {
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     let by: Option<blood_ark_bpvm.ObjectId> = match causer { .Some(c) => { let k = srv.script_body(mut rt, c); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
@@ -103,7 +103,7 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         srv.change_hunger(rt, at, dt)
         if !has { let _ = rt.host.status_extras.remove(object.id) }
     }
-    for at in 0..srv.creature_scripts.bodies.len() { if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) } }
+    srv.take_all_changes(mut rt)
     srv.mark_buff_hunters()
     // What scripts call on players' games is not sent from here yet (`docs/blood-ark-server-gaps.md`).
     rt.host.remote_calls.clear()
@@ -131,7 +131,7 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
             srv.actors.health[ai] = std.f32.min(srv.actors.health[ai] + by[blood_ark_bpvm.STAT_HEALTH], srv.actors.max_health[ai])
         }
         srv.actors.stamina[ai] += by[blood_ark_bpvm.STAT_STAMINA]
-        srv.gameplay.torpor[ai] += by[blood_ark_bpvm.STAT_TORPIDITY]
+        if srv.gameplay.tame[ai].body.can_be_torpid { srv.gameplay.torpor[ai] += by[blood_ark_bpvm.STAT_TORPIDITY] }
         srv.gameplay.oxygen[ai] += by[blood_ark_bpvm.STAT_OXYGEN]
         srv.gameplay.food[ai] += by[blood_ark_bpvm.STAT_FOOD]
         srv.gameplay.water[ai] += by[blood_ark_bpvm.STAT_WATER]
@@ -250,7 +250,7 @@ pub fn ArkServer.buff_allows(srv: ArkServer, ai: u64, name: str) -> bool {
 /// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing (0x00f5e0a0) MeleeDamageAmount * GetMeleeDamageModifier when bUseCharacterMeleeDamageModifier, AShooterWeapon::GetWeaponDamageMultiplier
 pub fn ArkServer.work_factor(srv: ArkServer, ai: u64) -> f32 {
     let held = if ai < srv.inventories.len() { srv.inventories[ai].held_damage_factor() } else { 1.0f32 }
-    let melee = if ai < srv.gameplay.len() { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
+    let melee = if ai < srv.gameplay.is_dead.len() { srv.gameplay.melee_damage_mult[ai] } else { 1.0f32 }
     held * melee * srv.buff_melee_factor(ai)
 }
 

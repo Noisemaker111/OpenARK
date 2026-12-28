@@ -367,6 +367,20 @@ priv fn umg_read_value(
             let ca = r.f32(data)?
             return .Color { r: cr, g: cg, b: cb, a: ca }
         }
+        // A box and a pair of vectors are saved as their numbers, without names.
+        if (extra == "Box" && size == 25u64) || (extra == "TwoVectors" && size == 24u64) {
+            let is_box = extra == "Box"
+            let pair = UmgProps.empty()
+            for side in 0u64..2u64 {
+                let x = r.f32(data)?
+                let y = r.f32(data)?
+                let z = r.f32(data)?
+                let name = if is_box { if side == 0u64 { "Min" } else { "Max" } } else if side == 0u64 { "v1" } else { "v2" }
+                pair.entries.push(UmgPropEntry { name, slot: 0u32, value: .Vec { x, y, z } })
+            }
+            if is_box { pair.entries.push(UmgPropEntry { name: "IsValid", slot: 0u32, value: .Bool { v: r.u8(data)? != 0u8 } }) }
+            return .Struct { props: move pair }
+        }
         if depth < 8u32 && umg_looks_tagged(pkg, data, r) {
             return .Struct { props: umg_read_tagged(pkg, data, mut r, depth + 1u32)? }
         }

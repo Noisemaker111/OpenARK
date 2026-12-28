@@ -129,7 +129,7 @@ fn ArkServer.wakes_in_bed(srv: ArkServer, pi: u64, ai: u64, bed_id: i32) -> bool
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestMySpawnPoints_Implementation (0x00f02930) APrimalStructureBed::GetSpawnPointInfo (0x0098a770)
 pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64, ignore_bed: i32) {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() { return }
+    if ai >= srv.gameplay.is_dead.len() { return }
     let team = srv.gameplay.targeting_team[ai]
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
     let now = srv.world_time_secs()

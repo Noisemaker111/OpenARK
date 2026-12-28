@@ -1,0 +1,33 @@
+namespace blood_ark_server
+
+test "a creature whose class earns nothing earns nothing, and its kill is worth what its class adds for a level" {
+    let g = GrowthRules.native()
+    assert f32_abs(g.tame_trickle() - 0.01f32) < 0.000001f32
+    g.never = true
+    assert g.tame_trickle() == 0.0f32
+}
+
+@tag("game-files")
+test "a Mek and a bee earn nothing and a Raptor does, each from its own class" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Who earns", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        srv.gameplay.is_tamed[0u64] = 1u8
+        srv.gameplay.targeting_team[0u64] = FIRST_OWNED_TEAM
+        let (some, none) = (0u64, 0u64)
+        for (class, earns, a_level) in [("Raptor_Character_BP_C", true, 0.1f32), ("Bee_Character_BP_C", false, 0.0f32), ("Mek_Character_BP_C", false, 0.0f32)] {
+            let .Some(id) = srv.ensure_dino_species(class) else { continue }
+            srv.gameplay.species_id[0u64] = id
+            if earns { some += 1u64 } else { none += 1u64 }
+            srv.gameplay.xp[0u64] = 0.0f32
+            assert (srv.add_experience(0u64, 100.0f32, false, .Kill) > 0.0f32) == earns
+            assert srv.growth_rules(0u64).worth_per_level == a_level
+            srv.gameplay.base_level[0u64] = 1i32
+            srv.gameplay.extra_level[0u64] = 0u16
+            let one = srv.kill_experience(0u64)
+            srv.gameplay.base_level[0u64] = 11i32
+            assert f32_abs(srv.kill_experience(0u64) - one * (1.0f32 + 10.0f32 * a_level)) < 0.01f32
+        }
+        assert some > 0u64 && none > 0u64
+    }
+}

@@ -76,7 +76,7 @@ pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
 /// Gives the hits this tick held back for a creature's own script to it, all of them as one of no kind.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage calls AdjustDamage before health changes
 pub fn ArkServer.step_bp_damage(mut srv: ArkServer) needs { std.sys.Fs } {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for i in 0..n {
         let pending = srv.gameplay.bp_pending[i]
         if !(pending > 0.0f32) { continue }

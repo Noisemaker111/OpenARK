@@ -1,0 +1,73 @@
+namespace blood_ark_server
+
+test "a wild and a tamed creature's hits are scaled by what their class says of each" {
+    let srv = ArkServer.new("Hits", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    let p = srv.gameplay.tame[0u64]
+    p.wild_hits = 2.0f32
+    p.tame_hits = 0.5f32
+    srv.gameplay.tame[0u64] = p
+    let own = srv.gameplay.melee_damage_mult[0u64]
+    srv.gameplay.targeting_team[0u64] = 0i32
+    assert melee_power(srv.gameplay, 0u64) == own * 2.0f32
+    srv.gameplay.targeting_team[0u64] = FIRST_OWNED_TEAM
+    assert melee_power(srv.gameplay, 0u64) == own * 0.5f32
+}
+
+test "a creature knocked out in deep water runs out of breath and drowns, and one on land does not" {
+    let srv = ArkServer.new("Breath", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    let p = srv.gameplay.tame[0u64]
+    p.cooked = true
+    p.breathes = true
+    srv.gameplay.tame[0u64] = p
+    srv.gameplay.stasis[0u64] = 0u8
+    srv.gameplay.unconscious[0u64] = 1u8
+    srv.gameplay.max_oxygen[0u64] = 30.0f32
+    srv.gameplay.oxygen[0u64] = 30.0f32
+    let full = srv.actors.max_health[0u64]
+    srv.actors.health[0u64] = full
+    srv.step_creature_breath(5.0f32)
+    assert srv.gameplay.oxygen[0u64] == 30.0f32
+
+    let (x, y, z) = (srv.actors.px[0u64], srv.actors.py[0u64], srv.actors.pz[0u64])
+    let deep = Aabb.empty()
+    deep.grow_point(Vec3.new(x - 5000.0f32, y - 5000.0f32, z - 5000.0f32))
+    deep.grow_point(Vec3.new(x + 5000.0f32, y + 5000.0f32, z + 1000.0f32))
+    srv.collision.water_volumes.push(WaterVolume { bounds: deep, surface_z: z + 1000.0f32, priority: 0i32, wet: true })
+    srv.step_creature_breath(5.0f32)
+    assert srv.gameplay.oxygen[0u64] == 15.0f32 && srv.actors.health[0u64] == full
+    srv.step_creature_breath(5.0f32)
+    assert srv.gameplay.oxygen[0u64] == 0.0f32
+    // From the moment its breath is out it loses 8% of its health a second.
+    let choking = srv.actors.health[0u64]
+    srv.step_creature_breath(1.0f32)
+    assert f32_abs(choking - srv.actors.health[0u64] - full * 0.08f32) < 0.01f32
+    // One that needs no air keeps its health.
+    p.breathes = false
+    srv.gameplay.tame[0u64] = p
+    let now = srv.actors.health[0u64]
+    srv.step_creature_breath(5.0f32)
+    assert srv.actors.health[0u64] == now
+}
+
+test "an awake swimmer is out of breath at any depth, wild or tame, unless its class rests on water" {
+    let srv = ArkServer.new("Breath", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    let p = srv.gameplay.tame[0u64]
+    p.cooked = true
+    p.breathes = true
+    srv.gameplay.tame[0u64] = p
+    srv.gameplay.stasis[0u64] = 0u8
+    srv.gameplay.unconscious[0u64] = 0u8
+    srv.gameplay.max_oxygen[0u64] = 30.0f32
+    srv.gameplay.oxygen[0u64] = 30.0f32
+    srv.actors.mode[0u64] = MODE_SWIMMING
+    srv.step_creature_breath(4.0f32)
+    assert srv.gameplay.oxygen[0u64] == 18.0f32
+    srv.actors.mode[0u64] = MODE_WALKING
+    srv.step_creature_breath(1.0f32)
+    assert srv.gameplay.oxygen[0u64] == 27.0f32
+    p.lands_on_water = true
+    srv.gameplay.tame[0u64] = p
+    srv.actors.mode[0u64] = MODE_SWIMMING
+    srv.step_creature_breath(1.0f32)
+    assert srv.gameplay.oxygen[0u64] == 30.0f32
+}
