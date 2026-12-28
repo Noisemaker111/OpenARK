@@ -1,0 +1,79 @@
+/// ARK's own interpreter against ours: `stock-answers/answers/targets.tsv` holds what ARK's `GetTargetingDesire` returned with
+/// each creature's own `BPGetTargetingDesire` run inside it, for thirteen targets a creature.
+namespace blood_ark_server
+
+@tag("game-files")
+test "a creature's targeting script answers in our interpreter what it answers in ARK's" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("stock-answers/answers/targets.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/targets.tsv") catch { _ => { assert false; return } } }
+        let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let roots = srv.dino_registry.roots.clone()
+        srv.actors.kind[0] = KIND_PLAYER
+        srv.gameplay.species_id[0] = SPECIES_PLAYER
+        srv.gameplay.targeting_team[0] = 1000001i32
+        let bodies: Map<str, u64> = Map.new()
+        for name in ["Dodo", "Trike", "Raptor", "Troodon", "Rex", "Turtle", "Ptero"] {
+            let .Some(kind) = srv.ensure_dino_species("${name}_Character_BP_C") else { assert false; return }
+            bodies.insert(name.clone(), srv.stand_in(kind))
+        }
+        let lines = text.lines()
+        let hunter = ""
+        let i = 0u64
+        let twin = 0u64
+        let (asked, same) = (0u64, 0u64)
+        let known: Map<str, bool> = Map.new()
+        for l in 0..lines.len() {
+            let cells = lines[l].split("\t")
+            if cells.len() != 4u64 || cells[0] != "APrimalDinoAIController::GetTargetingDesire" { continue }
+            let package = cells[1].clone()
+            if package != hunter {
+                hunter = package.clone()
+                let chain = Vec.new<ChainLink>()
+                push_class_chain(roots, package, mut chain)
+                let asks = read_cooked_class_bool(roots, chain_object(chain, "AIControllerClass"), "bUseBPTargetingDesire") ?? false
+                known.insert(package.clone(), asks)
+                if asks {
+                    let own = roots.clone()
+                    own.add_class(package)
+                    let .Some(kind) = srv.dino_species_from(own, class_name_of(package)) else { known.insert(package.clone(), false); continue }
+                    i = srv.stand_in(kind)
+                    twin = srv.stand_in(kind)
+                }
+            }
+            if !(known.lookup(package) ?? false) || !srv.gameplay.ai[i].asks_script { continue }
+            let q = cells[2].split(" ")
+            let (away, allowed, ark) = (answer_f32(q[4]), answer_f32(q[3]) != 0.0f32, answer_f32(cells[3]))
+            let who = q[0].clone()
+            let j = if who == "Player" || who == "Asleep" { 0u64 } else if who == "itself" { twin } else { bodies.lookup(who) ?? 0u64 }
+            srv.gameplay.unconscious[0] = if who == "Asleep" { 1u8 } else { 0u8 }
+            for r in 0..srv.actors.len() { srv.actors.px[r] = 1.0e7f32 + r.to_f32() * 1.0e6f32 }
+            srv.actors.px[i] = 0.0f32
+            srv.actors.px[j] = away
+            // ARK's flyers ask and are asked about in the air.
+            if answer_f32(q[17]) != 0.0f32 { srv.actors.mode[i] = MODE_FLYING }
+            if who == "Ptero" { srv.actors.mode[j] = MODE_FLYING }
+            srv.tick_count += 1u64
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            rt.host.world_time = 1000.0
+            let native = target_desire((allowed || srv.gameplay.ai[i].hunts == std.u64.MAX) && who != "itself", away, srv.gameplay.ai[i].traits, traits_of(srv.actors, srv.gameplay, j), j == 0u64, false)
+            let ours = if native < 0.0f32 { -1.0f32 } else { native * srv.script_desire(mut rt, i, j) }
+            if ours < 0.0f32 { ours = -1.0f32 }
+            srv.creature_scripts.rt = .Some(move rt)
+            asked += 1u64
+            // Two faults of the sheet: its Dinopithecus reads `bPreventWakingTameFeeding` as off, where its class cooks it
+            // on, and its Pteranodon flies without `bIsFlying`, for which a Manticore and Rockwell want it ten times as much.
+            let misread = (package.contains("/Dinopithecus_Character_BP") && ark < 0.0f32) || (who == "Ptero" && std.f32.abs(ours - ark * 10.0f32) <= ark * 0.001f32)
+            if misread || std.f32.abs(ours - ark) <= std.f32.abs(ark) * 0.0001f32 { same += 1u64 } else { std.sys.Stdio.eprintln("$package, $who at $away: ARK $ark, ours $ours") }
+        }
+        assert asked > 900u64
+        assert same == asked
+    }
+}
+
+/// One wild creature of a kind, at rest far from everyone.
+fn ArkServer.stand_in(mut srv: ArkServer, kind: u16) -> u64 {
+    let i = srv.spawn_wild_dino(kind, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+    if srv.dino_ai[kind.to_u64()] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, i) }
+    i
+}

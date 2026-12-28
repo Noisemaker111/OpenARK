@@ -259,7 +259,7 @@ test "UmgInventoryUi.hit_test_pointer dispatches close, tab switch, select, doub
     assert a_upg == .UpgradeStat { stat_idx: 0u32 }
 }
 
-test "umg_compute_font_scale caps FontDrawScalar by FSlateFontInfo.Size on 30px offline UFonts" {
+test "a cooked font is drawn by its FontDrawScalar alone" {
     let f = UmgFont {
         name: "OpenSansRegular30-em34"
         virtual_path: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
@@ -306,7 +306,7 @@ test "umg_compute_font_scale caps FontDrawScalar by FSlateFontInfo.Size on 30px 
     let sc_biome = umg_compute_font_scale(f, biome_lbl, 1.0f32)
     assert sc_biome > 0.46f32 && sc_biome < 0.48f32
 
-    // Fallback when FontDrawScalar is absent: Size / EmScale
+    // A cooked font without a FontDrawScalar has the 1 of ARK's own FSlateFontInfo, whatever its Size.
     let fallback_lbl = UmgFontInfo {
         font_path: f.virtual_path.clone()
         font_name: f.name.clone()
@@ -317,7 +317,7 @@ test "umg_compute_font_scale caps FontDrawScalar by FSlateFontInfo.Size on 30px 
         has_draw_scalar: false
     }
     let sc_fb = umg_compute_font_scale(f, fallback_lbl, 1.0f32)
-    assert sc_fb > 0.49f32 && sc_fb < 0.51f32
+    assert sc_fb == 1.0f32
 }
 
 priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: UmgSlotData) -> UmgWidgetNode {

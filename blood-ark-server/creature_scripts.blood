@@ -22,8 +22,6 @@ pub struct ScriptedSpecies {
     pub controller: str
     pub starts: bool
     pub ticks: bool
-    /// `bUseBPTargetingDesire`, and its controller has that script.
-    pub asks_target: bool
 }
 
 pub struct CreatureScripts {
@@ -48,6 +46,9 @@ pub fn CreatureScripts.none() -> CreatureScripts {
         bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
     }
 }
+
+/// @derived ShooterGameServer.pdb UObject::GetPathName
+fn CreatureScripts.package_named(s: CreatureScripts, class: str) -> Option<str> { s.packages.lookup(class) }
 
 /// @derived ShooterGameServer.pdb UWorld::CleanupWorld
 fn CreatureScripts.forget_world(mut s: CreatureScripts) {
@@ -78,7 +79,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     } catch { BpRuntimeError { detail } => .Some(detail) }
     let controller = class_name_of(mind)
     let starts = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
-    let (ticks, asks_target) = (rt.has_script(class, TICKS), asks && rt.has_script(controller, ASKS_TARGET))
+    let ticks = rt.has_script(class, TICKS)
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
     if starts {
@@ -90,7 +91,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
     }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, asks_target })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -228,6 +229,7 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     if srv.creature_scripts.bodies.is_empty() { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let timers: Option<str> = try { let _ = rt.vm.tick_world_events(mut rt.host, dt)?; .None } catch { e => .Some("$e") }
+    srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }
     if srv.tick_count % DROPS_EVERY == 0u64 { srv.drop_script_bodies(mut rt) }
     for at in 0..srv.creature_scripts.bodies.len() {

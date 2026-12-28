@@ -1,0 +1,110 @@
+/// Who may put an item on or take it in hand, what wearing it costs it, and who minds an egg being taken.
+namespace blood_ark_server
+
+/// Whether survivor `ai` knows every engram the item asks for before it is put on, and has the emote a costume belongs to.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510), UPrimalItem::CanEquipWeapon (0x0082a7b0) EquippingRequiresEngrams AShooterPlayerState::HasEngram, FPrimalPersistentCharacterStatsStruct::IsEmoteUnlocked
+fn ArkServer.knows_how_to_equip(srv: ArkServer, ai: u64, s: ClassSettings) -> bool {
+    let engrams = s.list("EquippingRequiresEngrams")
+    for i in 0..engrams.len() {
+        let kind = srv.item_guids.kind_of_class(after_last_dot(engrams[i].as_text()))
+        if kind != ITEM_NONE && !srv.inventories[ai].has_engram(kind) { return false }
+    }
+    let emote = s.text("EquippingCosmeticRequiresUnlockedEmoteName")
+    if emote.is_empty() || emote == "None" { return true }
+    let .Some(pi) = srv.peer_of(ai) else { return false }
+    srv.emotes_of(pi).contains(emote)
+}
+
+/// Whether an item goes on survivor or creature `owner` now.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bIsRepairing, IsBroken, bOnlyEquipWhenUnconscious, EquippingRequiresEngrams, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
+fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bool needs { std.sys.Fs } {
+    if owner >= srv.inventories.len() || owner >= srv.gameplay.len() { return false }
+    let s = srv.item_settings(it.kind)
+    // Without the game's files nothing is known of the class, and nothing is refused.
+    if s.native.is_empty() { return true }
+    let survivor = srv.actors.kind[owner] == KIND_PLAYER
+    if s.on("bOnlyEquipWhenUnconscious") && survivor && srv.gameplay.unconscious[owner] == 0u8 { return false }
+    if survivor && !srv.knows_how_to_equip(owner, s) { return false }
+    if !s.on("bAllowEquppingItem") || s.text("MyItemType") != "Equipment" || s.is_broken(it) { return false }
+    let queue = srv.inventories[owner].craft_queue.clone()
+    for j in 0..queue.len() { if queue[j].repair == .Some(it.id) { return false } }
+    // A saddle only goes on what it was made for.
+    if s.text("MyEquipmentType") != "DinoSaddle" { return true }
+    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[owner]) else { return false }
+    let wearer = srv.settings_of(asset.bp_package)
+    let kinds = s.list("EquipRequiresExplicitOwnerClasses")
+    for i in 0..kinds.len() { if wearer.is_a(kinds[i].as_text()) { return true } }
+    let tags = s.list("EquipRequiresExplicitOwnerTags")
+    let tag = wearer.text("CustomTag")
+    for i in 0..tags.len() { if ascii_lower_str(tags[i].as_text()) == ascii_lower_str(tag) { return true } }
+    false
+}
+
+/// Whether a weapon comes to survivor `ai`'s hand: it asks for its engrams too.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanEquipWeapon (0x0082a7b0)
+fn ArkServer.may_take_in_hand(mut srv: ArkServer, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
+    let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
+    let s = srv.item_settings(srv.inventories[ai].items[at].kind)
+    s.native.is_empty() || srv.knows_how_to_equip(ai, s)
+}
+
+/// Loads the weapons just made among an inventory's items: a found or given one comes full, a crafted one does not.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo, WeaponTemplate WeaponConfig.AmmoPerClip
+fn ArkServer.load_new_weapons(mut srv: ArkServer, mut inv: ActorInventory) needs { std.sys.Fs } {
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.created > 0.0 || it.is_blueprint || it.is_engram || it.clip != WeaponClip.empty() { continue }
+        inv.items[i].clip.rounds = srv.rounds_when_new(it.kind)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo
+fn ArkServer.rounds_when_new(mut srv: ArkServer, kind: u16) -> u16 needs { std.sys.Fs } {
+    let c = srv.item_class(kind)
+    let weapon = srv.class_book.classes[c].text("WeaponTemplate")
+    if weapon.is_empty() || !srv.class_book.classes[c].on("bNewWeaponAutoFillClipAmmo") { return 0u16 }
+    let w = srv.settings_of(weapon)
+    let .Some(config) = w.value("WeaponConfig") else { return 0u16 }
+    std.num.clamp(config.field("AmmoPerClip").as_whole(), 0i32, 65535i32).to_u32().to_u16()
+}
+
+/// Wearing some things wears them down: whatever each interval takes, or gives when the figure is above nothing.
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedTick EquippedReduceDurabilityInterval, EquippedReduceDurabilityPerInterval, LastEquippedReduceDurabilityTime
+fn ArkServer.wear_while_worn(mut srv: ArkServer, owner: u64) needs { std.sys.Fs } {
+    let now = srv.world_time_secs()
+    let due = Vec.new<(ItemNetId, f32)>()
+    for i in 0..srv.inventories[owner].items.len() {
+        let it = srv.inventories[owner].items[i]
+        if !it.equipped { continue }
+        let c = srv.item_class(it.kind)
+        let every = srv.class_book.classes[c].number("EquippedReduceDurabilityInterval")
+        if every <= 0.0f32 || now - (srv.worn_at.lookup(it.id) ?? NEVER_USED) <= every.to_f64() { continue }
+        srv.worn_at.insert(it.id, now)
+        due.push((it.id, srv.class_book.classes[c].number("EquippedReduceDurabilityPerInterval")))
+    }
+    for i in 0..due.len() { let _ = srv.wear_item(owner, due[i].0, due[i].1) }
+}
+
+/// The parents of an egg just taken off the ground at `from` turn on who took it.
+/// @derived ShooterGameServer.pdb UPrimalItem::PickupAlertDinos (0x0081def0), APrimalDinoCharacter::SetForcedAggro (0x005ed960)
+fn ArkServer.alert_egg_parents(mut srv: ArkServer, ai: u64, kind: u16, from: Vec3, laid: bool) needs { std.sys.Fs } {
+    let s = srv.item_settings(kind)
+    if !s.on("bPickupEggAlertsDinos") || !laid && !s.on("bPickupEggForceAggro") { return }
+    let here = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    if std.f32.sqrt(here.sub(from).len_sq()) > s.number("EggMaximumDistanceFromOriginalDropToAlertDinos") { return }
+    let reach = s.number("EggAlertDinosAggroRadius")
+    let tags = s.list("EggAlertDinosAggroTags")
+    for i in 0..srv.gameplay.len() {
+        // Only the wild mind; a tame's team is past every wild one.
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if f32_abs(srv.actors.px[i] - here.x) > reach || f32_abs(srv.actors.py[i] - here.y) > reach || f32_abs(srv.actors.pz[i] - here.z) > reach { continue }
+        let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[i]) else { continue }
+        let c = srv.class_book.find(srv.dino_registry.roots, asset.bp_package)
+        let tag = srv.class_book.classes[c].text("CustomTag")
+        let minds = for t in 0..tags.len() { if ascii_lower_str(tags[t].as_text()) == ascii_lower_str(tag) { break true } } else { false }
+        if !minds { continue }
+        let list = srv.gameplay.aggro[i]
+        list.add_for(ai.to_i32(), s.number("EggAlertDinosAggroAmount"), s.number("EggAlertDinosForcedAggroTime"))
+        srv.gameplay.aggro[i] = list
+    }
+}

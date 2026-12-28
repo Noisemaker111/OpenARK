@@ -9,6 +9,7 @@
 ///   build 'a class path' 300 1594   a building of the player's tribe, so far from that one, and working
 ///   stand 2821 300 1594        the first stands so far from the second
 ///   set 1594 Field value       a value the world starts with
+///   tie 1987 TamedFollowTarget 1594   a link from the first thing to the last
 ///   remap 'a class path' 'another'   a mod that puts the second kind of item in the place of the first
 ///   runs 761535755             the server runs this Workshop mod
 ///   room 2821 1                that one can hold one more thing and then is full
@@ -59,6 +60,8 @@ pub struct ModActions {
     pub always: Vec<blood_ark_core.Said> = []
     /// What a mod answers to that no case asks for, and why not.
     pub not_asked: Vec<NotAsked> = []
+    /// How it puts a creature away and brings it back, for a mod that does.
+    pub every_creature: Option<EveryCreature> = .None
     pub cases: Vec<ModCase>
 }
 
@@ -136,10 +139,10 @@ pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said
     out
 }
 
-priv fn Stage.wait(s: Stage, seconds: f64) needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena } { for _ in 0..(seconds / STEP + 0.5).to_u64() { s.tick(STEP) } }
+pub fn Stage.wait(s: Stage, seconds: f64) needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena } { for _ in 0..(seconds / STEP + 0.5).to_u64() { s.tick(STEP) } }
 
 /// Does one line. The answer is why it could not.
-priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } {
+pub fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } {
     let line = s.filled_in(step)
     let gap = line.find(" ") ?? line.len()
     let verb = line[0..gap].clone()
@@ -247,6 +250,12 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, Answers,
         }
         return if fine { .None } else { .Some("This cannot be built: \"$line\".") }
     }
+    if verb == "tie" && w.len() == 3 {
+        let (from, to) = (s.object(w[0]), s.object(w[2]))
+        if from == 0 || to == 0 { return .Some("There is no such thing here: \"$line\".") }
+        s.with { g => g.set_link(from, w[1], to) }
+        return .None
+    }
     if verb == "stand" && w.len() == 3 {
         let (who, near) = (s.object(w[0]), s.object(w[2]))
         let far = std.num.parse_f64(w[1]) ?? 0.0
@@ -271,6 +280,7 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, Answers,
 /// The object a line names: its number in the scene, or `player`.
 priv fn Stage.object(s: Stage, word: str) -> u64 needs { std.Unsafe } {
     if word == "given" { return s.with { g => g.given } }
+    if word == "this" { return s.with { g => g.this } }
     if word == "weapon" { return s.with { g => g.get_pointer(g.get_pointer(g.controller, "Pawn"), "CurrentWeapon") } }
     if word == "player" { return s.with { g => g.controller } }
     s.made.lookup(std.num.parse_u64(word) ?? 0) ?? 0

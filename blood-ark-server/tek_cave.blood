@@ -72,10 +72,8 @@ pub fn ArkServer.read_cave_tribute(mut srv: ArkServer, mut world: BossWorld, roo
         .Some((_, v)) => match v { .I32 { v: n } => n, .Byte { v: b } => b.to_u32().to_i32(), _ => 0i32 }
         .None => 0i32
     }
-    let trophies = match chain_value(chain, "BaseCraftingResourceRequirements", 0i32) {
-        .Some((c, v)) => read_ingredients(roots, chain[c].pkg, v)
-        .None => Vec.new<CookedIngredient>()
-    }
+    let entrance = srv.settings_of(class_path)
+    let trophies = asked_items(roots, mut srv.class_book, entrance, "BaseCraftingResourceRequirements")
     if trophies.is_empty() { return }
     world.tributes.push(BossTribute {
         kind: ITEM_NONE, craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32), teleport_level: 0i32, boss_species: 0u16,

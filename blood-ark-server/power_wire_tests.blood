@@ -138,22 +138,39 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         srv.actors.pz[0] = tz
         srv.actors.max_health[0] = 1000.0f32
         srv.actors.health[0] = 1000.0f32
-        let _ = srv.step_simulation_tick(0.1f32)
+        // A new target starts the clock of the first shot, and the gun has to come round to it first.
+        srv.tick_count += 1u64
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         assert srv.structures.structures[turret].processor.active
-        assert stocked(srv, turret, spec.ammo_kind) == 19u32
-        assert std.f32.abs(1000.0f32 - srv.actors.health[0] - 77.0f32) < 0.5f32
+        assert srv.structures.structures[turret].turret.target == .Some(0u64) && srv.structures.structures[turret].turret.targeting
+        assert srv.structures.structures[turret].turret.rounds == 20i32 && stocked(srv, turret, spec.ammo_kind) == 20u32
+        let first: Option<f64> = .None
+        let second: Option<f64> = .None
+        for _ in 0..90 {
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            let left = stocked(srv, turret, spec.ammo_kind)
+            if first.is_none() && left == 19u32 {
+                first = .Some(srv.world_time_secs())
+                assert std.f32.abs(1000.0f32 - srv.actors.health[0] - 77.0f32) < 0.5f32
+            }
+            if left == 18u32 { second = .Some(srv.world_time_secs()); break }
+        }
         // The next round waits for the 0.35 s fire interval.
-        let _ = srv.step_simulation_tick(0.1f32)
-        assert stocked(srv, turret, spec.ammo_kind) == 19u32
-        let _ = srv.step_simulation_tick(0.3f32)
-        assert stocked(srv, turret, spec.ammo_kind) == 18u32
+        let .Some(one) = first else { assert false; return }
+        let .Some(two) = second else { assert false; return }
+        assert two - one > 0.3 && two - one < 0.42
+        assert srv.structures.structures[turret].turret.rounds == 18i32
 
         // Players only: the wild dino is ignored and the owner's tribe is never a target.
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, MULTI_USE_TURRET_AI + 2i32), mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        let _ = srv.step_simulation_tick(0.5f32)
+        for _ in 0..15 { srv.tick_count += 1u64; let _ = srv.step_simulation_tick(FIXED_DT_30HZ) }
         assert stocked(srv, turret, spec.ammo_kind) == 18u32
+        assert srv.structures.structures[turret].turret.target.is_none() && !srv.structures.structures[turret].turret.targeting
         // "Copy settings to all turrets" leaves a turret beyond 100 m alone.
         let near = srv.structures.structures[turret].clone()
         let near_x = near.x
@@ -181,7 +198,7 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
         assert loaded && back.structures.structures.len() == srv.structures.structures.len() - 2u64
         let kept = back.structures.structures[turret]
-        assert kept.turret.ai == 2u8 && kept.turret.range == 2u8 && kept.processor.active
+        assert kept.turret.ai == 2u8 && kept.turret.range == 2u8 && kept.turret.rounds == 18i32 && kept.processor.active
         let _ = back.step_simulation_tick(0.1f32)
         assert back.structures.structures[turret].processor.active && back.structures.structures[fridge].processor.active
         // Each gasoline burns 1800 s times the cooked 2.0 multiplier; then the grid goes dark.
@@ -194,5 +211,25 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         true
     } catch { std.sys.IoError { .. } => false }
     assert played
+    }
+}
+
+@tag("game-files")
+test "a turret warns before it fires, hangs when off, and tells a client its eight values" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Turret", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let kind = cooked_kind("StructureTurretBaseBP_C")
+    let .Some(spec) = srv.devices[kind.to_u64()].turret else { assert false; return }
+    // Cooked: rests hanging 50 degrees down, its gun on a socket above the ground.
+    assert spec.rest.up == -50.0f32 && spec.turn_rate == 140.0f32 && spec.warning_expiry == 20.0f32
+    assert spec.pivot.z > 50.0f32 && spec.muzzle.x > spec.pivot.x
+    let layout = stock_layout_for(kind)
+    srv.extend_turret_layout(kind, mut layout)
+    assert layout.property_index("Target").is_some() && layout.property_index("NumBullets").is_some()
+    let turned = spec.rest.towards(TurretAim { yaw: 170.0f32, up: 0.0f32 }, 14.0f32)
+    assert turned.yaw == 14.0f32 && turned.up == -36.0f32
+    assert turn_axis(170.0f32, -170.0f32, 14.0f32) == -176.0f32
     }
 }

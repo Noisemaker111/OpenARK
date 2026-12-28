@@ -27,6 +27,8 @@ pub struct PathSeg {
 /// Reflected `UProperty` metadata returned by `list_props`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PropInfo {
+    /// The property's own record.
+    pub prop: usize,
     pub name: String,
     pub prop_class: String,
     pub offset: usize,
@@ -725,6 +727,32 @@ mod runtime {
         }
     }
 
+    /// The whole of a field `list_props` told of, without looking it up again. Lists come entire; what lies
+    /// inside a list or a struct stops where `get_prop_by_path` stops.
+    pub fn read_prop(obj: usize, field: &PropInfo) -> ReflectValue {
+        let addr = obj + field.offset;
+        let one = |prop: usize, class: &str, at: usize| read_single_prop(prop, class, at, 0);
+        if field.array_dim > 1 && field.elem_size > 0 {
+            let step = field.elem_size as usize;
+            return ReflectValue::Array((0..field.array_dim as usize).map(|i| one(field.prop, &field.prop_class, addr + i * step)).collect());
+        }
+        if field.prop_class == "ArrayProperty" {
+            let inner = unsafe { *((field.prop + ARRAY_INNER) as *const usize) };
+            let (data, num) = unsafe { read_tarray(addr) };
+            if !is_canonical_ptr(inner) || data.is_null() {
+                return ReflectValue::Array(Vec::new());
+            }
+            let class = reflect::class_name(inner);
+            let step = unsafe { *((inner + PROP_ELEM_SIZE) as *const i32) }.max(0) as usize;
+            return ReflectValue::Array((0..if step == 0 { 0 } else { num }).map(|i| one(inner, &class, data as usize + i * step)).collect());
+        }
+        one(field.prop, &field.prop_class, addr)
+    }
+
+    pub fn write_prop(obj: usize, field: &PropInfo, value: &ReflectValue) -> Result<(), String> {
+        write_prop_slot(field.prop, &field.prop_class, obj + field.offset, field.array_dim, field.elem_size.max(0) as usize, value)
+    }
+
     pub fn list_props(target: usize) -> Result<Vec<PropInfo>, String> {
         if !is_live_uobj_or_cdo(target) {
             return Err(format!("invalid target {target:#x}"));
@@ -744,7 +772,7 @@ mod runtime {
             let flags = unsafe { *((p + PROP_FLAGS) as *const u64) };
             if !name.is_empty() && off >= 0 {
                 let detail = prop_detail(p, &pclass);
-                out.push(PropInfo { name, prop_class: pclass, offset: off as usize, array_dim: dim, elem_size: elem, flags, detail });
+                out.push(PropInfo { prop: p, name, prop_class: pclass, offset: off as usize, array_dim: dim, elem_size: elem, flags, detail });
             }
             p = unsafe { *((p + PROP_LINK_NEXT) as *const usize) };
         }
@@ -991,7 +1019,7 @@ mod runtime {
 }
 
 #[cfg(target_os = "linux")]
-pub use runtime::{call_raw, call_ufunc, get_prop_by_path, list_funcs, list_props, set_prop_by_path};
+pub use runtime::{call_raw, call_ufunc, get_prop_by_path, list_funcs, list_props, read_prop, set_prop_by_path, write_prop};
 
 #[cfg(test)]
 mod tests {

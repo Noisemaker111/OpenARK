@@ -565,25 +565,13 @@ pub struct UmgFont {
     pub pages: Vec<TextureMip>
 }
 
-/// Looks up the `FFontCharacter` entry for a Unicode codepoint in a cooked `UFont`.
-/// @derived UFont::RemapChar (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
+/// Looks up the `FFontCharacter` entry for a Unicode codepoint in a cooked `UFont`. A character the font lacks is drawn as its
+/// character 127, the empty box.
+/// @derived UFont::GenerateRenderData (ShooterGame.pdb)
 pub fn UmgFont.glyph_for_char(font: UmgFont, codepoint: u32) -> Option<UmgFontChar> {
-    if font.characters.is_empty() {
-        return .None
-    }
-    let idx: u64 = if font.is_remapped {
-        match font.char_remap.lookup(codepoint) {
-            .Some(mapped) => mapped.to_u64()
-            .None => return .None
-        }
-    } else {
-        codepoint.to_u64()
-    }
-    if idx < font.characters.len() {
-        .Some(font.characters[idx])
-    } else {
-        .None
-    }
+    let idx: u64 = if font.is_remapped { (font.char_remap.lookup(codepoint) ?? 127u32).to_u64() } else { codepoint.to_u64() }
+    if idx < font.characters.len() && (font.is_remapped || codepoint < 32u32 || font.characters[idx].v_size != 0i32) { return .Some(font.characters[idx]) }
+    if font.characters.len() > 127u64 { .Some(font.characters[127]) } else { .None }
 }
 
 /// Computes the native line height in atlas texels for a cooked `UFont`.
@@ -608,14 +596,7 @@ pub fn UmgFont.native_line_height(font: UmgFont) -> f32 {
 /// Computes the horizontal advance (in atlas texels) of one cooked `FFontCharacter`.
 /// @derived UFont::GetCharSize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
 pub fn UmgFont.char_advance_texels(font: UmgFont, ch: UmgFontChar) -> f32 {
-    let raw = ch.u_size + font.kerning
-    if raw > 1i32 {
-        raw.to_f32()
-    } else if ch.u_size > 0i32 {
-        ch.u_size.to_f32()
-    } else {
-        4.0f32
-    }
+    (ch.u_size + font.kerning).to_f32()
 }
 
 /// Parses a packed 21-byte `FFontCharacter` array from raw cooked `UFont::Characters` bytes.
@@ -2663,7 +2644,7 @@ pub fn umg_align_rect_in_slot(avail: UmgRect, desired_w: f32, desired_h: f32, h_
 /// Offline `UFont`s (`FontObject != NULL`) return raw atlas texel dimensions (`USize`/`VSize`/`XAdvance`)
 /// and scale directly by `Geometry.Scale * FontInfo.FontDrawScalar` (never dividing `Size` by `EmScale`,
 /// which fixes `OpenSansRegular12` `Search` hint text with `FontDrawScalar=1.25` and `GoBoldRegular30` `1.3333`).
-/// Only when `FontDrawScalar` is absent (synthetic / non-offline font info) do we fall back to `Size / EmScale`.
+/// Only what names no cooked font goes by `Size / EmScale`.
 /// @derived FSlateElementBatcher::AddTextElement @ 0x14239cf90, UFont::GenerateRenderData @ 0x142ab77f0 (ShooterGame.pdb)
 pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -> f32 {
     let em_h = if font.em_scale > 1.0f32 {
@@ -2673,16 +2654,25 @@ pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -
     } else {
         font.native_line_height()
     }
-    let base_scale = if info.has_font_obj && info.has_draw_scalar {
-        info.draw_scalar
-    } else if info.has_draw_scalar {
+    // What names a cooked font and no scalar has the 1 of `FSlateFontInfo::FSlateFontInfo`.
+    let base_scale = if info.has_font_obj || info.has_draw_scalar {
         info.draw_scalar
     } else if info.has_size && em_h > 0.0f32 {
         info.size.to_f32() / em_h
     } else {
         1.0f32
     }
-    std.f32.clamp(base_scale * font.scaling_factor * ui_scale, 0.15f32, 6.0f32)
+    base_scale * font.scaling_factor * ui_scale
+}
+
+/// How large `text` is in pixels: as wide as its widest line, and each line as high as the font's highest character, cut down to a
+/// whole pixel.
+/// @derived FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
+pub fn umg_measure_text_px(font: UmgFont, text: str, scale: f32) -> (f32, f32) {
+    let lines = text.split("\n")
+    let wide = 0.0f32
+    for i in 0..lines.len() { wide = std.f32.max(wide, umg_measure_text_line_px(font, lines[i], scale)) }
+    (wide, std.f32.floor(font.native_line_height() * scale) * lines.len().to_f32())
 }
 
 /// Measures single-line width in pixels of `text` using a cooked `UFont`'s exact `FFontCharacter` advances.

@@ -5,6 +5,8 @@ namespace blood_ark_server
 
 /// `APrimalDinoCharacter::TryMultiUse` use indices.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) UseIndex switch
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) DoNeuter
+pub const MULTI_USE_DINO_NEUTER: i32 = 0x12e4fi32
 pub const MULTI_USE_DINO_UNCLAIM: i32 = 0x79i32
 pub const MULTI_USE_DINO_WANDERING: i32 = 0x9ei32
 pub const MULTI_USE_DINO_COLLECT_VICTIM_ITEMS: i32 = 0x9fi32
@@ -92,7 +94,7 @@ priv fn client_runs_pick(use_idx: i32) -> bool {
 /// A pick on a living tame that the server takes. Stock `ServerMultiUse` then answers
 /// `ClientDoMultiUse`, which is how the client runs its own part.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) ClientDoMultiUse after TryMultiUse
-pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     if !srv.dino_menu_pick(pi, di, use_idx) {
         let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
         if !client_runs_pick(use_idx) || me >= srv.gameplay.len() || di >= srv.gameplay.len() { return false }
@@ -108,9 +110,10 @@ pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: N
 /// One menu pick on a living tame: the owner team's settings, or anyone claiming an unclaimed one.
 /// False when the pick is not one of these.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20)
-pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool {
+pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
     if me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if use_idx == MULTI_USE_WAKING_FEED { return srv.feed_waking_tame(pi, me, di) }
     if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { return false }
     if use_idx == MULTI_USE_DINO_CLAIM {
         srv.claim_tame(pi, me, di)
@@ -119,6 +122,10 @@ pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i
     if srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[me] { return false }
     if use_idx == MULTI_USE_DINO_CUDDLE {
         srv.cuddle(pi, me, di)
+        return true
+    }
+    if use_idx == MULTI_USE_DINO_NEUTER {
+        srv.neuter(di)
         return true
     }
     let bit = tame_flag_of(use_idx)

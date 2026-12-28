@@ -1,0 +1,26 @@
+/// Levels of detail, on The Island's own meshes and land.
+namespace blood_ark_client
+
+test "a tree planted among many goes to its next level where its mesh covers what that level is for" {
+    // UmbrellaTree_SM, seen 90 degrees wide.
+    let sizes: [f32] = [1.0f32, 0.6f32, 0.2f32, 0.02f32, 0.0f32]
+    let share = detail_view_share(90.0f32, 1920.0f32, 1080.0f32)
+    for k in 1u64..4u64 {
+        let begins = 3003.104f32 * std.f32.sqrt(share / sizes[k])
+        assert detail_level_planted(sizes, 4u64, share, 3003.104f32, begins + 1.0f32) == k
+        assert detail_level_planted(sizes, 4u64, share, 3003.104f32, begins - 1.0f32) == k - 1u64
+    }
+    // A size of nothing is a level that never comes.
+    assert detail_level_planted(sizes, 5u64, share, 3003.104f32, 1.0e9f32) == 3u64
+}
+
+test "Epic draws what a map cuts off two and a half times as far, and never touches what has no cut-off" {
+    assert detail_cut(10000.0f32) == 24800.0f32
+    assert detail_cut(200000.0f32) == 200000.0f32
+    assert detail_cut(0.0f32) == std.f32.MAX
+}
+
+test "The Island's land is whole out to 449 metres and every second point to 808" {
+    let of: [(f32, u64)] = [(0.0f32, 0u64), (448.0f32, 0u64), (450.0f32, 1u64), (807.0f32, 1u64), (809.0f32, 2u64), (1.0e6f32, 4u64)]
+    for i in 0..of.len() { assert detail_level_land(of[i].0, 0.0f32, 127.0f32, false, 1.0f32, 4.0f32) == of[i].1 }
+}

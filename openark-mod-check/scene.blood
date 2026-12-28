@@ -116,7 +116,8 @@ pub fn Game.load(mut g: Game, s: Scene) -> Map<u64, u64> needs { std.Unsafe } {
     for c in s.classes {
         let parent = class_in_path(c.parent)
         if parent.is_empty() { parent = if c.name.starts_with("PrimalItem") { "PrimalItem" } else { "Actor" } }
-        let own: Vec<GameField> = []
+        // what the game's own files say of it stands
+        let own: Vec<GameField> = if g.class_fields(c.name) is .Some(known) { [f.clone() for f in known.fields] } else { [] }
         g.add_class(c.name, parent, if c.path.is_empty() { "/Game/Unknown/${c.name}.${c.name}" } else { c.path.clone() }, [])
         for v in c.values { if !g.has_field(c.name, v.field) { if field_of(v) is .Some(f) { add_once(mut own, move f) } } }
         for o in s.objects {
@@ -289,6 +290,11 @@ pub fn Game.put_text(mut g: Game, at: u64, s: Slot, mut r: Reader, made: Map<u64
     } else if c == '\'' {
         let path = r.quoted('\'')
         if s.kind == "Object" || s.kind == "Class" { put64(at, g.class_at(path, s.of)) }
+    } else if c == '^' {
+        r.at += 1
+        let n = std.num.parse_u64(r.word()) ?? 0
+        let to = if n < g.objects.len() { g.objects[n] } else { 0 }
+        if s.kind == "WeakObject" { g.put_weak(at, to) } else { put64(at, to) }
     } else if c == '@' {
         r.at += 1
         let n = std.num.parse_u64(r.word()) ?? 0
