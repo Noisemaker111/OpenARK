@@ -22,4 +22,4 @@ Trunk is missing, and still expected to have:
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
 - every request reaches its target (save-after), joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems, shows PlayerPawn_Male_Merperson_C, shows Sauropod_Character_BP_C, shows no other thing stock never shows (save-after), state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, walks (building), since a merge that is being looked for
 - shows no other thing stock never shows (save), since #651
-- shows BionicRaptor_Character_BP_C, shows no other thing stock never shows (station), state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, state Oviraptor_Character_BP_C, since a merge that is being looked for
+- shows BionicRaptor_Character_BP_C, shows no other thing stock never shows (station), state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, state Oviraptor_Character_BP_C, since #678
