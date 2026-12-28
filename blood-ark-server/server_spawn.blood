@@ -82,6 +82,9 @@ fn ArkServer.spawn_initial_channels(
     // The controller's calls go out before the pawn they name has a channel.
     if srv.departed.contains(actor_idx) {
         srv.show_character_creation(pi)
+    } else if srv.bodiless.contains(actor_idx) {
+        // @derived ShooterGameServer.pdb AShooterGameMode::HandleNewPlayer_Implementation (0x00d2da60) ClientShowSpawnUI(0.5)
+        let _ = srv.send_pc_rpc(pi, "ClientShowSpawnUI", [RepPropValue.Float { v: ARRIVAL_SPAWN_UI_SECS }].to_vec())
     } else {
         let _ = srv.send_pc_rpc(pi, "ClientSetHUD", encode_client_set_hud_args(srv.stock_guids.bp_shooter_hud_class))
         if returning { let _ = srv.send_pc_rpc(pi, "ClientNotifyReconnected", encode_client_restart_args(char_guid)) }
@@ -194,7 +197,7 @@ fn ArkServer.spawn_initial_channels(
     srv.replicate_tribe_state(pi)
 
     // 6. ShooterCharacter (ch 7)
-    if !srv.departed.contains(actor_idx) {
+    if !srv.has_no_body(actor_idx) {
         if returning { srv.wake_survivor(actor_idx) }
         srv.spawn_own_pawn(pi, actor_idx, ps_char_name)
         srv.name_possessed_pawn(pi)

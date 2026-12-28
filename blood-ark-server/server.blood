@@ -138,6 +138,8 @@ pub struct ArkServer {
     pub climbs: Map<u64, Climb>
     pub bear_traps: BearTraps
     pub departed: Set<u64>
+    /// Rows whose player gave up the body to watch: no pawn until they come back.
+    pub bodiless: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
     pub last_played: Vec<(u64, u64)>
@@ -480,6 +482,7 @@ pub fn ArkServer.new(
         dino_bases: Map.new<u32, NetworkGuid>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
+        bodiless: Set.new<u64>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),

@@ -43,6 +43,7 @@ priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: 
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: srv.survivor_name(q) })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.TribeId", .Int32 { v: srv.tribes.tribe_id_for_player(srv.player_id(q)) ?? 0i32 })
     let _ = srv.layout_ps.set_by_name(mut vals, "UniqueID", .UniqueNetId { v: .Some("${srv.peers[q].handshake.steam_id}") })
+    let _ = srv.layout_ps.set_by_name(mut vals, "bIsSpectator", .Bool { v: srv.peers[q].view.watching.marked })
     let ch = ActorChannel.new(srv.take_channel(pi), srv.peers[q].ps_guid, srv.layout_ps)
     let spawn = ActorSpawnHeader.dynamic(srv.peers[q].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
@@ -118,13 +119,14 @@ pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
     for q in 0..srv.peers.len() {
         if q == pi || srv.peers[q].handshake.state != .Joined || !srv.peers[q].ps_guid.is_valid() { continue }
         let .Some(actor) = srv.peers[q].player_actor_idx else { continue }
-        if actor >= srv.actors.len() || actor >= srv.gameplay.len() || srv.actors.mode[actor] == MODE_NONE { continue }
+        if actor >= srv.actors.len() || actor >= srv.gameplay.len() { continue }
+        if srv.actors.mode[actor] == MODE_NONE && !srv.bodiless.contains(actor) { continue }
         let known = false
         for k in 0..srv.peers[pi].view.players.len() {
             if srv.peers[pi].view.players[k].actor_guid == srv.peers[q].ps_guid { known = true }
         }
         if !known { srv.open_player_state(pi, q, actor) }
-        if !srv.in_view(viewer, srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor], 0.0f32) { continue }
+        if srv.bodiless.contains(actor) || !srv.in_view(viewer, srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor], 0.0f32) { continue }
         let slot = 0u64
         while slot < srv.peers[pi].view.pawns.len() && srv.peers[pi].view.pawns[slot].char_guid != srv.peers[q].char_guid { slot += 1u64 }
         if slot == srv.peers[pi].view.pawns.len() {

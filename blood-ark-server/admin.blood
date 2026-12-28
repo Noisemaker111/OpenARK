@@ -232,6 +232,7 @@ pub fn ArkServer.handle_admin_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     if !known { return false }
     if !srv.admin.admins.contains(pi) { return true }
     if name == "ServerCheat" {
+        if srv.place_admin(pi, first) { return true }
         let reply = execute_rcon_command(mut srv, first)
         srv.console_line(pi, reply)
     } else if name == "ServerKickPlayer" || name == "ServerBanPlayer" {

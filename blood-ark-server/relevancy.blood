@@ -96,6 +96,7 @@ pub struct PeerView {
     pub weapon_archetype: NetworkGuid
     /// The client has been told its survivor is dead.
     pub death_told: bool
+    pub watching: Watching
     /// The torpor its survivor had when last looked at, and when the client was told it rises.
     pub torpor_seen: f32
     pub torpor_told_ms: u64
@@ -135,6 +136,7 @@ pub fn PeerView.new() -> PeerView {
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),
         death_told: false,
+        watching: Watching.new(),
         torpor_seen: 0.0f32,
         torpor_told_ms: 0u64,
         stay_alive_ms: 0u64,
