@@ -89,6 +89,20 @@ pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, a
     out
 }
 
+/// The stacks with a unit due to spoil at `now`, last held first, as they are gone through.
+/// @derived ShooterGameServer.pdb UPrimalItem::InventoryRefreshCheckItem (0x0081ad10) NextSpoilingTime, ItemQuantity
+fn ActorInventory.due_to_spoil(inv: ActorInventory, now: f64) -> Vec<(ItemNetId, u32)> {
+    let due = Vec.new<(ItemNetId, u32)>()
+    for n in 0..inv.items.len() {
+        let it = inv.items[inv.items.len() - 1u64 - n]
+        if it.is_engram || it.is_blueprint || it.last_spoil <= 0.0 { continue }
+        let units = 0u32
+        while units < it.quantity && it.next_spoil + it.last_spoil * units.to_f64() < now { units += 1u32 }
+        if units > 0u32 { due.push((it.id, units)) }
+    }
+    due
+}
+
 /// Starts timers on new stacks, rescales stacks whose multiplier changed and spoils every unit
 /// that is due. Returns whether anything changed.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0), UPrimalInventoryComponent::RefreshItemSpoilingTimes (0x007807b0), UPrimalItem::InventoryRefreshCheckItem (0x0081ad10), UPrimalItem::RecalcSpoilingTime (0x0081ac60)

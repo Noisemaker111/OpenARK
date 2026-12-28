@@ -262,6 +262,29 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     }
     assert srv.gameplay.poop_in[pai] > 0.0f32 && srv.gameplay.poop_in[pai] <= 30.0f32
 
+    // Hands full, it goes on the hotbar's first empty place instead. A spoiling stack is named once a unit.
+    let bag = srv.peers[0].inv_comp_guid
+    for i in 0..srv.inventories[pai].items.len() { srv.inventories[pai].items[i].slot_index = -1i32 }
+    let dung = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HumanPoop")
+    srv.poop_in_hand(0u64, pai, dung)
+    let (meat, _, _) = srv.inventories[pai].add_item(ITEM_RAW_MEAT, 5u32, -1i32)
+    srv.spoil_book = load_spoil_book(find_ark_content_roots(""))
+    srv.refresh_inventory(.Actor { i: pai }, .None)
+    let cut = srv.inventories[pai].find_by_id(meat) ?? 0u64
+    srv.world_time_offset += srv.inventories[pai].items[cut].last_spoil * 2.0 + 1.0
+    let compat = srv.peers[0].blood_compat
+    srv.peers[0].blood_compat = false
+    srv.refresh_inventory(.Actor { i: pai }, .None)
+    srv.peers[0].blood_compat = compat
+    srv.replicate_tick(gfd)
+    let told = replies(cfd, mut conn, CH_IDX_SHOOTER_CHARACTER, bag, build_shooter_character_layout(), build_inventory_component_net_cache(), mut pm, mut ccache)
+    let named = 0u64
+    for i in 0..told.len() { if told[i] == "SetNextItemSpoilingID" { named += 1u64 } }
+    assert told.contains("NetAddItemToSlot") && named == 2u64
+    assert srv.inventories[pai].count_kind(ITEM_RAW_MEAT) == 3u32
+    let on_bar: i32 = for i in 0..srv.inventories[pai].items.len() { if srv.inventories[pai].items[i].kind == dung { break srv.inventories[pai].items[i].slot_index } } else { -1i32 }
+    assert on_bar == 0i32
+
     // The respawn screen of a travelling character asks for beds by its own id.
     let bed_nc = build_player_state_net_cache()
     add_ark_survivor_ps_rpcs(mut bed_nc)
