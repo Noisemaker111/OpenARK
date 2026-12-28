@@ -122,9 +122,11 @@ def class_of(a, name, parent=None):
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
         if name[0] in "UA" and "/" not in name:
-            # C++ helpers between two classes are no classes of the engine's.
-            bases = [b for offset, b in a.layouts.of(name)[2] if offset == 0 and b in a.class_flags]
-            parent = bases[0] if bases else None
+            # C++ helpers between two classes are no classes of the engine's: a class is what the program keeps a `UClass` for.
+            parent = name
+            while parent := next((b for offset, b in a.layouts.of(parent)[2] if offset == 0), None):
+                if parent in a.class_flags or parent in a.class_pointers:
+                    break
             above = class_of(a, parent) if parent else 0
             a.set(at, "UClass", "SuperStruct", above)
             if name in a.class_flags:

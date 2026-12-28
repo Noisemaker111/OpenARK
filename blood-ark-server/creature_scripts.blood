@@ -22,6 +22,12 @@ pub struct ScriptedSpecies {
     pub controller: str
     pub starts: bool
     pub ticks: bool
+    /// It has scripts for what becomes of it (`creature_moments.blood`).
+    pub moments: bool
+    /// It has a script its own timer rings.
+    pub rings: bool
+    /// It sends values of its own.
+    pub sends: bool
     pub attacks: Vec<AskedAttack>
 }
 
@@ -86,8 +92,11 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
         .None
     } catch { BpRuntimeError { detail } => .Some(detail) }
     let controller = class_name_of(mind)
-    let starts = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
-    let ticks = rt.has_script(class, TICKS)
+    let moments = rt.host.creature_has_moments(class)
+    let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
+    let starts = moments || sends
+    let ticks = sends && rt.has_script(class, TICKS)
+    let rings = rt.has_script(class, "BPTimerServer")
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
     if starts {
@@ -98,7 +107,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
             for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
         }
     }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, attacks: move attacks })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, moments, rings, sends, attacks: move attacks })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -158,10 +167,11 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) {
         let object = srv.creature_scripts.bodies[at].object
         let failed: Option<str> = try {
             rt.construct(object, class)?
-            let _ = rt.call_function(object, STARTS, Vec.new<blood_ark_bpvm.Value>())?
+            if rt.has_script(class, STARTS) { let _ = rt.call_function(object, STARTS, Vec.new<blood_ark_bpvm.Value>())? }
             .None
         } catch { BpRuntimeError { detail } => .Some(detail) }
         if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+        if srv.gameplay.is_tamed[ai] != 0u8 { rt.host.creature_tamed(object, false) }
         // Whoever this opens for reads it from the opening.
         let _ = srv.take_script_changes(rt, at)
     }
@@ -242,13 +252,19 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     for at in 0..srv.creature_scripts.bodies.len() {
         if !srv.creature_scripts.bodies[at].started { continue }
         let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
-        if ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8 || srv.script_key(ai) != srv.creature_scripts.bodies[at].key { continue }
+        if ai >= srv.actors.len() || srv.script_key(ai) != srv.creature_scripts.bodies[at].key { continue }
+        srv.tell_creature_moments(mut rt, at)
+        if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8 { continue }
+        let (class, ticks, rings, sends) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64()) { .Some(k) => (k.class.clone(), k.ticks, k.rings, k.sends), .None => continue }
+        if rings && rt.host.creature_timer_due(object) {
+            let _ = srv.script_body(mut rt, ai)
+            rt.host.ring_creature_timer(object)
+        }
+        if !sends { continue }
         srv.creature_scripts.bodies[at].waited += dt
         if (srv.tick_count + at) % TICKS_A_RUN != 0u64 { continue }
         let waited = srv.creature_scripts.bodies[at].waited
         srv.creature_scripts.bodies[at].waited = 0.0f32
-        let kind = srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64())
-        let (class, ticks) = match kind { .Some(k) => (k.class.clone(), k.ticks), .None => continue }
         let _ = srv.script_body(mut rt, ai)
         if ticks {
             let args: Vec<blood_ark_bpvm.Value> = [.Float(waited)]

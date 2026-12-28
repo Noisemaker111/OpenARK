@@ -1,0 +1,53 @@
+/// How fast a survivor can use things one after another.
+namespace blood_ark_server
+
+test "over UDP a second use right after the first is ignored, a refused one costs nothing, and nobody uses things asleep" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Uses", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        let ember = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000821")?
+        srv.peers[0].blood_compat = false
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let dodo = srv.spawn_wild_dino(SPECIES_DODO, Vec3.new(srv.actors.px[ai] + 200.0f32, srv.actors.py[ai], srv.actors.pz[ai]), -200.0f32, 5i32, 0.0f32)
+        srv.gameplay.is_tamed[dodo] = 1u8
+        srv.gameplay.targeting_team[dodo] = srv.gameplay.targeting_team[ai]
+        srv.update_dino_relevancy(0u64)
+        let _ = srv.flush_peer(0u64, gfd)
+        let slot = 0u64
+        while srv.peers[0].dino_actor_indices[slot] != dodo { slot += 1u64 }
+        let guid = srv.peers[0].dino_guids[slot]
+        let pick = encode_server_multi_use_args(guid, MULTI_USE_TOGGLE_MATING)
+        let was = srv.gameplay.mating_enabled[dodo]
+
+        // A pick the creature does not have starts no pause; of two good ones at once the first counts.
+        ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(guid, 99999i32))?
+        ember.on_controller(one, game, "ServerMultiUse", pick.clone())?
+        ember.on_controller(one, game, "ServerMultiUse", pick.clone())?
+        srv.poll_udp(qfd, gfd, 20u64)
+        assert srv.gameplay.mating_enabled[dodo] != was
+        ember.on_controller(one, game, "ServerMultiUse", pick.clone())?
+        srv.poll_udp(qfd, gfd, 21u64)
+        assert srv.gameplay.mating_enabled[dodo] == was
+
+        srv.gameplay.unconscious[ai] = 1u8
+        ember.on_controller(one, game, "ServerMultiUse", pick)?
+        srv.poll_udp(qfd, gfd, 22u64)
+        assert srv.gameplay.mating_enabled[dodo] == was
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

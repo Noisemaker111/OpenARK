@@ -1,0 +1,20 @@
+/// A creature whose class strikes back at whoever hits it up close.
+namespace blood_ark_server
+
+@tag("game-files")
+test "an Arthropluera hurts whoever hits it with a melee weapon, and nobody else" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("StrikesBack")
+        let .Some(kind) = srv.ensure_dino_species("Arthro_Character_BP_C") else { assert false; return }
+        let bug = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.actors.max_health[bug] = 1000.0f32
+        srv.actors.health[bug] = 1000.0f32
+        srv.actors.health[0] = srv.actors.max_health[0]
+        let full = srv.actors.health[0]
+        let _ = srv.take_blow(bug, 0i32, 50.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
+        assert std.f32.abs(full - srv.actors.health[0] - 10.0f32) < 0.01f32
+        let left = srv.actors.health[0]
+        let _ = srv.take_blow(bug, 0i32, 50.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Projectile", .None)
+        assert srv.actors.health[0] == left
+    }
+}

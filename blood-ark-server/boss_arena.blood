@@ -480,7 +480,7 @@ pub fn ArkServer.replicate_terminals(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived UPrimalCharacterStatusComponent BaseCharacterLevel plus ExtraCharacterLevel
-priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
+fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
     srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_i32()
 }
 
@@ -581,8 +581,8 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
 /// Makes one of the items a terminal's own class lists, from what lies in the terminal.
 /// @derived cooked PrimalInventoryBP_TributeTerminal_Base OnlyAllowCraftingItemClasses; ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) needs { std.sys.Fs } {
-    if ai >= srv.inventories.len() || kind == ITEM_NONE || !srv.inventories[ai].has_engram(kind) {
-        srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned")
+    if ai >= srv.inventories.len() || kind == ITEM_NONE || !srv.may_craft(ai, kind, false) {
+        srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned or level too low")
         return
     }
     if !srv.may_make_for(ai, .Terminal { i: t }, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
