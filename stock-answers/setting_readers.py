@@ -63,7 +63,14 @@ def candidates(program, settings, owners):
                 yield f"{name}#{i+1}"
 
 
-def readers(settings, owners, stops):
+def scalar_query(program, key):
+    """The receiver is the only input in the signature. Check effects after translation."""
+    name, _, variant = key.partition("#")
+    _, _, sig = program.body(name, int(variant) if variant else None)
+    return sig.member and not sig.params and sig.result in ("bool", "float", "int")
+
+
+def readers(settings, owners, stops, queries=False):
     p = Program(image.Ark())
     reader = Reader(p)
     made = Made(reader)
@@ -75,11 +82,21 @@ def readers(settings, owners, stops):
         if not p.variants(name.partition("#")[0]):
             print(name, "no body in the server symbols", sep="\t", file=stops)
             continue
+        if queries:
+            try:
+                if not scalar_query(p, name):
+                    continue
+            except image.Unanswered as e:
+                print(name, str(e), sep="\t", file=stops)
+                continue
         made.add(name)
         if name in made.why:
             print(name, made.why[name], sep="\t", file=stops)
             continue
-        found = touched(made.functions[-1], p.a.layouts, settings)
+        fn = made.functions[-1]
+        if queries and (fn.m.writes or fn.calls or len(fn.params) != 1 or reader.assumed):
+            continue
+        found = touched(fn, p.a.layouts, settings)
         if found:
             yield name, found
 
@@ -88,12 +105,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("table", type=Path)
     parser.add_argument("--owner", action="append")
+    parser.add_argument("--queries", action="store_true", help="only scalar queries on the receiver without calls or writes")
     parser.add_argument("--why", type=Path, required=True)
     args = parser.parse_args()
     pairs, present = inputs(args.table)
     with args.why.open("w") as stops:
         rows = []
-        for name, settings in readers(pairs, args.owner, stops):
+        for name, settings in readers(pairs, args.owner, stops, args.queries):
             classes = {pkg for k in settings for pkg in pairs[k]}
             failed = {k for k in settings if any(status == "failed" for _, status in pairs[k].values())}
             ready = (settings & present) - failed
