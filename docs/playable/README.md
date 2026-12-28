@@ -9,3 +9,9 @@ The tables below are leads from the 28 December 2026 review. They earn no passes
 - [Starts](starts.tsv) counts player starts by the map's region names. The server and the comparison must get their points from the map.
 
 The evening counts a step only when a headless client sends the real protocol through the small world and the complete result agrees with ARK's own functions. A step with missing inputs, unanswered calls or only a partial comparison stays open. A recording cannot supply an answer.
+
+## Scoring
+
+Run `bash tools/playable.sh` from a checkout. The [published score](https://github.com/Noisemaker111/OpenARK/blob/playable/score.json) comes from `bash tools/playable.sh --publish` on clean main. Only step names, statuses, counts and the source revision go there.
+
+[The ordered list](../../playable/evening.py) names the observations needed for each action. Two fresh sessions must agree with stock. When either run stops, later steps cannot pass. The first step that has no live comparison is unasked. A step whose driver returns only some of the requested observations cannot pass. A result for spawning must cover all twelve regions. The driver must get its expected cases from ARK and its observed results from the headless client in the same session. Unit tests of the tally never feed the published result.
