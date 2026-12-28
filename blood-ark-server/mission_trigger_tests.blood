@@ -1,0 +1,53 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: crossing a cooked checkpoint enters and leaves the listening mission" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mission triggers")
+        let roots = srv.dino_registry.roots.clone()
+        let package = "/Game/Maps/Genesis/PersistentGameplaySublevel_BogMissions"
+        let .Some(level) = read_map_level("${roots.content_root}/Maps/Genesis/PersistentGameplaySublevel_BogMissions.umap", package) else { assert false; return }
+        srv.start_map_actors(roots, [level])
+        let mission = "/Game/Genesis/Missions/Retrieve/MissionType_Retrieve_BogBulbs"
+        let .Ok(id) = srv.begin_mission(0u64, mission, .None, true) else { assert false; return }
+        let class = class_name_of(mission)
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        let .Array(keys) = rt.host.held(id, "TriggerKeys") else { assert false; return }
+        let checkpoint: Option<blood_ark_bpvm.ObjectId> = .None
+        let outside: Option<blood_ark_bpvm.ObjectId> = .None
+        let all = rt.host.find_actors_by_class("MissionTrigger")
+        for i in 0..all.len() {
+            let key = rt.host.held(all[i], "TriggerKey").as_str_value()
+            let matches = for k in 0..keys.len() { if keys[k].as_str_value() == key { break true } } else { false }
+            if matches { checkpoint = .Some(all[i]) } else if !key.is_empty() { outside = .Some(all[i]) }
+            if checkpoint.is_some() && outside.is_some() { break }
+        }
+        let .Some(box) = checkpoint else { assert false; return }
+        let center = rt.host.get_actor_location(box)
+        let .Some(other) = outside else { assert false; return }
+        let before = rt.host.get_actor_location(other)
+        let player = srv.creature_scripts.bodies[0].object
+        let .Some(capsule) = rt.host.held(player, "CapsuleComponent").as_object() else { assert false; return }
+        assert rt.host.held(capsule, "CapsuleHalfHeight").as_f32() > 0.0f32
+        srv.actors.px[0] = before.x
+        srv.actors.py[0] = before.y
+        srv.actors.pz[0] = before.z
+        let log = srv.net_log.len()
+        srv.step_touches()
+        assert !srv.piece_ran(class, "BPOnMissionTriggerBeginOverlap")
+        srv.actors.px[0] = center.x
+        srv.actors.py[0] = center.y
+        srv.actors.pz[0] = center.z
+        srv.tick_count += TOUCH_EVERY
+        srv.step_touches()
+        srv.actors.px[0] = before.x
+        srv.actors.py[0] = before.y
+        srv.actors.pz[0] = before.z
+        srv.tick_count += TOUCH_EVERY
+        srv.step_touches()
+        for i in log..srv.net_log.len() { std.sys.Stdio.eprintln(srv.net_log[i]) }
+        assert srv.piece_ran(class, "BPOnMissionTriggerBeginOverlap")
+        assert srv.piece_ran(class, "BPOnMissionTriggerEndOverlap")
+        assert srv.net_log.len() == log
+    }
+}
