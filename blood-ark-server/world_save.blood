@@ -62,13 +62,18 @@ pub struct SavePatchIndex {
     priv items: Map<SaveItemKey, u64>
     /// Items the real server saved, which name no owner by number.
     priv real_items: Map<ItemNetId, u64>
-    /// Class of each item kind past the catalog, which a save must name in full.
+    /// Class path of each item kind past the catalog, which a save must name in full.
     pub loaded_items: Vec<str>
 }
 
 /// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
 priv fn SavePatchIndex.item_class(idx: SavePatchIndex, kind: u16) -> str {
-    if kind <= MAX_ITEM_KIND { return item_class_name(kind) }
+    if kind <= MAX_ITEM_KIND { item_class_name(kind) } else { after_last_dot(idx.item_path(kind)) }
+}
+
+/// @derived ShooterGameServer.pdb UObject::GetPathName of an item class
+priv fn SavePatchIndex.item_path(idx: SavePatchIndex, kind: u16) -> str {
+    if kind <= MAX_ITEM_KIND { return item_spec(kind).blueprint_path }
     let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
     if i < idx.loaded_items.len() { idx.loaded_items[i].clone() } else { "" }
 }
@@ -163,6 +168,41 @@ fn ws_upsert_prop(
     } else {
         save.objects[obj_idx].properties.push(move prop)
     }
+}
+
+/// Takes a property off an object, as the real server leaves out one at its class's own value.
+/// @derived UE4 UStruct::SerializeTaggedProperties skips a property equal to the default
+fn ws_drop_prop(mut save: ArkSave, idx: SavePatchIndex, obj_idx: u64, prop_name: str) {
+    let .Some(n) = idx.names.lookup(prop_name) else { return }
+    let has = for i in 0..save.objects[obj_idx].properties.len() { if save.objects[obj_idx].properties[i].name.index == n { break true } } else { false }
+    if !has { return }
+    let kept = Vec.with_capacity<SaveProperty>(save.objects[obj_idx].properties.len())
+    for i in 0..save.objects[obj_idx].properties.len() {
+        if save.objects[obj_idx].properties[i].name.index != n { kept.push(save.objects[obj_idx].properties[i].clone()) }
+    }
+    save.objects[obj_idx].properties = move kept
+}
+
+/// Names an item class on an object, or none.
+/// @derived UE4 UClassProperty in an `.ark`: ObjectProperty, 1, then the class's full name
+priv fn ws_set_item_class(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, kind: u16) {
+    let path = idx.item_path(kind)
+    if kind == ITEM_NONE || path.is_empty() { ws_drop_prop(mut save, idx, obj_idx, prop_name); return }
+    let name = ws_intern_name_idx(mut save, mut idx, "BlueprintGeneratedClass $path")
+    let b = std.bytes.Bytes.with_capacity(12u64)
+    b.push_u32_le(1u32)
+    b.push_u32_le(name.index.to_u32())
+    b.push_u32_le(name.instance.to_u32())
+    ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move b))
+}
+
+/// What an item wears and is loaded with, by class as the real server names them. Our older saves
+/// kept numbers instead.
+/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemSkinTemplate, ItemCustomClass
+priv fn ws_set_worn(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, it: InventoryItem) {
+    ws_set_item_class(mut save, mut idx, obj_idx, "ItemSkinTemplate", it.skin)
+    ws_set_item_class(mut save, mut idx, obj_idx, "ItemCustomClass", if it.accessory != ITEM_NONE { it.accessory } else { it.clip.ammo_kind })
+    for old in ["BloodClipAmmoKind", "BloodItemSkin", "BloodItemAccessory"] { ws_drop_prop(mut save, idx, obj_idx, old) }
 }
 
 fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
@@ -485,9 +525,7 @@ fn upsert_item_save_object(
             ws_set_i32(mut save, mut idx, oi, "SlotIndex", 0i32, it.slot_index)
             ws_set_f32(mut save, mut idx, oi, "ItemDurability", 0i32, it.durability)
             ws_set_u32(mut save, mut idx, oi, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
-            ws_set_u32(mut save, mut idx, oi, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
-            ws_set_u32(mut save, mut idx, oi, "BloodItemSkin", 0i32, it.skin.to_u32())
-            ws_set_u32(mut save, mut idx, oi, "BloodItemAccessory", 0i32, it.accessory.to_u32())
+            ws_set_worn(mut save, mut idx, oi, it)
             ws_set_u32(mut save, mut idx, oi, "BloodItemDyes", 0i32, it.dyes)
             ws_set_bool(mut save, mut idx, oi, "bIsBlueprint", 0i32, it.is_blueprint)
             ws_set_item_roll(mut save, mut idx, oi, it.roll)
@@ -528,9 +566,7 @@ fn upsert_item_save_object(
     ws_set_i32(mut save, mut idx, new_idx, "SlotIndex", 0i32, it.slot_index)
     ws_set_f32(mut save, mut idx, new_idx, "ItemDurability", 0i32, it.durability)
     ws_set_u32(mut save, mut idx, new_idx, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
-    ws_set_u32(mut save, mut idx, new_idx, "BloodClipAmmoKind", 0i32, it.clip.ammo_kind.to_u32())
-    ws_set_u32(mut save, mut idx, new_idx, "BloodItemSkin", 0i32, it.skin.to_u32())
-    ws_set_u32(mut save, mut idx, new_idx, "BloodItemAccessory", 0i32, it.accessory.to_u32())
+    ws_set_worn(mut save, mut idx, new_idx, it)
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemDyes", 0i32, it.dyes)
     ws_set_bool(mut save, mut idx, new_idx, "bIsBlueprint", 0i32, it.is_blueprint)
     ws_set_item_roll(mut save, mut idx, new_idx, it.roll)

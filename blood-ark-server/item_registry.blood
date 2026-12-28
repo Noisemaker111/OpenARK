@@ -30,6 +30,10 @@ pub struct SurvivalItemGuidRegistry {
     pub most_in_stack: Map<u16, u32>
     /// Modded `BaseItemWeight` of every class the save holds.
     pub weight_each: Map<u16, f32>
+    /// The ammunition a weapon is loaded with when nobody has chosen any.
+    first_ammo: Map<u16, u16>
+    /// Weapon attachments, which an item names in the same place as its ammunition.
+    attachments: Set<u16>
 }
 
 /// Every catalog item class as a static object ref, the way the stock package map writes one.
@@ -46,7 +50,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             if !by_class.contains(class) { by_class.insert(class, k) }
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), stays: Set.new<u16>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), class_data: Map.new<u16, Vec<CustomRecord>>(), most_in_stack: Map.new<u16, u32>(), weight_each: Map.new<u16, f32>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), stays: Set.new<u16>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), class_data: Map.new<u16, Vec<CustomRecord>>(), most_in_stack: Map.new<u16, u32>(), weight_each: Map.new<u16, f32>(), first_ammo: Map.new<u16, u16>(), attachments: Set.new<u16>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -78,12 +82,26 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
     unread
 }
 
-/// How many a new item of the class is, and whether it can be taken out of an inventory.
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemQuantity 1, bAllowRemovalFromInventory true, cooked class defaults
+/// How many a new item of the class is, whether it can be taken out of an inventory, and the ammunition it starts with.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) ItemClassToUseAsInitialCustomData; UPrimalItem::UPrimalItem ItemQuantity 1, bAllowRemovalFromInventory true, cooked class defaults
 pub fn SurvivalItemGuidRegistry.note_holding(mut reg: SurvivalItemGuidRegistry, kind: u16, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
     let made = read_cooked_class_i32(roots, package.clone(), "ItemQuantity") ?? 1i32
+    let first = reg.kind_of_class(class_name_of(package_of_class_path(read_cooked_class_reference(roots, package, "ItemClassToUseAsInitialCustomData"))))
+    if first != ITEM_NONE { reg.first_ammo.insert(kind, first) }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package.clone(), mut chain)
+    if item_type_of(chain).ends_with("::WeaponAttachment") { let _ = reg.attachments.insert(kind) }
     if read_cooked_class_bool(roots, package, "bAllowRemovalFromInventory") == .Some(false) { let _ = reg.stays.insert(kind) }
     if made > 1i32 { reg.cooked_quantity.insert(kind, made.to_u32()) }
+}
+
+/// The class an item names as its own choice: the attachment on it, else the ammunition loaded in it, else what its
+/// class starts with.
+/// @derived ShooterGameServer.pdb UPrimalItem::ItemCustomClass, UPrimalItem::InitNewItem (0x007aaa10)
+fn SurvivalItemGuidRegistry.chosen_on(reg: SurvivalItemGuidRegistry, it: InventoryItem) -> u16 {
+    if it.accessory != ITEM_NONE { return it.accessory }
+    if it.clip.ammo_kind != ITEM_NONE { return it.clip.ammo_kind }
+    reg.first_ammo.lookup(it.kind) ?? ITEM_NONE
 }
 
 /// Whether items of the class in `package` carry the time they were made.

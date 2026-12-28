@@ -646,10 +646,11 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
         fields.push(.Double { v: it.last_spoil })
     }
     if it.roll != ItemRoll.none() { fields.push(item_roll_value(it.roll)) }
-    if it.skin != ITEM_NONE || it.accessory != ITEM_NONE || it.dyes != 0u32 {
+    let chosen = reg.chosen_on(it)
+    if it.skin != ITEM_NONE || chosen != ITEM_NONE || it.dyes != 0u32 {
         let worn = Vec.with_capacity<RepPropValue>(3u64)
         worn.push(.Object { v: reg.guid_for(it.skin) })
-        worn.push(.Object { v: reg.guid_for(it.accessory) })
+        worn.push(.Object { v: reg.guid_for(chosen) })
         worn.push(.UInt32 { v: it.dyes })
         fields.push(.Array { items: move worn })
     }

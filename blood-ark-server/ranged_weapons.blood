@@ -590,11 +590,7 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
     if loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u16 {
         srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds.to_u32())
     }
-    if srv.inventories[ai].equipped_item_id == .Some(item.id) {
-        let .Some(slot) = srv.inventories[ai].find_by_id(item.id) else { return }
-        let iprop = srv.weapon_item_prop(pi, ai, slot)
-        srv.equip_stock_weapon_kind(pi, item.kind, iprop)
-    }
+    srv.worn_changed(pi, ai, item.id)
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
