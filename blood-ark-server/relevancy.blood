@@ -480,7 +480,7 @@ priv fn ArkServer.arriving_boss_props(srv: ArkServer, ai: u64, d_guid: NetworkGu
 
 /// Spawns one dino on a channel; false when its class is not cooked.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
-fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
+fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool needs { std.sys.Fs } {
     let species = srv.gameplay.species_id[ai]
     let .Some(asset) = srv.dino_asset(species) else {
         srv.not_1to1("species-unloaded:$species", "no cooked class for this dino; it is not shown to clients")
@@ -631,7 +631,7 @@ pub fn ArkServer.channel_label(srv: ArkServer, pi: u64, ch: u32) -> str {
 
 /// Opens dinos that came into range and closes the ones gone past the timeout.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) RelevantTime
-pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
+pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     if viewer >= n { return }

@@ -68,3 +68,14 @@ test "a creature hunts only what its own script lets it" {
         for k in 0..srv.net_log.len() { assert !srv.net_log[k].contains("BPGetTargetingDesire") }
     }
 }
+
+@tag("game-files")
+test "a creature carries the buffs its class gives it from the start" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("BornWith")
+        let .Some(kind) = srv.ensure_dino_species("Stego_Character_BP_C") else { assert false; return }
+        let stego = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.start_creature_script(stego)
+        assert srv.script_buff_packages(stego) == ["/Game/PrimalEarth/Dinos/Stego/Buff_StegoBackplate"].to_vec()
+    }
+}
