@@ -94,13 +94,6 @@ impl ClientPlayerMode {
         self == Self::MapAndEsp
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::MapAndEsp => "On",
-            Self::MapOnly | Self::Off => "Off",
-        }
-    }
-
     pub fn wire(self) -> &'static str {
         match self {
             Self::Off => "off",
