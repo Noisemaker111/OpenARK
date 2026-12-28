@@ -201,6 +201,333 @@
    ]
   },
   {
+   "name": "Dino Books, a baby",
+   "starts": [
+    "set 1594 bIsBaby true",
+    "set 1594 BabyAge 0.35",
+    "set 1594 BabyNextCuddleTime 1075000",
+    "set 1594 BabyCuddleType 2",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "BabyNextCuddleTime"
+       ],
+       "by": 42,
+       "most": 0,
+       "because": "A baby does not grow in the book, so the wait for its next cuddle stands still for the 40 seconds it is in there."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a mother to be",
+   "starts": [
+    "set 1594 bIsPregnant true",
+    "set 1594 BabyGestationProgress 0.6",
+    "set 1594 GestationEggTamedIneffectivenessModifier 0.5",
+    "set 1594 GestationEggRandomMutationsFemale 3",
+    "set 1594 GestationEggRandomMutationsMale 2",
+    "set 1594 LastUpdatedGestationAtTime 1072460",
+    "set 1594 GestationGenderOverride 1",
+    "set 1594 MatingProgress 0.3",
+    "set 1594 GestationEggNumberOfLevelUpPointsApplied 30",
+    "set 1594 GestationEggColorSetIndices 14",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime",
+        "LastUpdatedGestationAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino with orders",
+   "starts": [
+    "set 1594 bEnableTamedWandering true",
+    "set 1594 bEnableTamedMating true",
+    "set 1594 bCollectVictimItems true",
+    "set 1594 TamedAITargetingRange 2",
+    "set 1594 bAllowPublicSeating true",
+    "set 1594 TribeGroupPetOrderingRank 3",
+    "set 1594 TribeGroupPetRidingRank 4",
+    "set 1594 FollowStoppingDistance 3",
+    "set 1594 bTamedAIAllowSpecialAttacks true",
+    "set 1594 bIgnoreAllWhistles true",
+    "set 1594 bDisableHarvesting true",
+    "set 1594 bIsInTurretMode true",
+    "set 1594 bNoKillXP true",
+    "set 1594 TamedAggressionLevel 2",
+    "set 1594 bNeutered true",
+    "set 1594 TribeGroupInventoryRank 5",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime",
+        "BabyNextCuddleTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
    "name": "Joining",
    "starts": [],
    "actions": [
