@@ -6,13 +6,14 @@ const LIST: str = "ark-client-list/stock.tsv"
 const VERDICTS: str = "client-answers/verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
-    if args.len() == 5u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64])?; return 0u8 }
+    if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
+    if args.len() == 3u64 && args[0u64] == "note" { ark_server_list.say("${note_content(args[1u64], args[2u64])?} packages noted"); return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> | match [--missing [family]] [--json <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
-fn build(code: str, exe: str, table_file: str, sky: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
     let functions = ark_server_list.read_index(code)?
     let program = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $exe" } }
     let b = program.view_of()
@@ -25,6 +26,9 @@ fn build(code: str, exe: str, table_file: str, sky: str) needs { std.sys.Fs, std
     let entries = list_functions(functions, graph, tables, shaders)
     add_all(mut entries, list_wire(ark_server_list.read_registrations(code, functions), functions))
     add_all(mut entries, list_sky(sky)?)
+    let content = list_content(read_notes(notes)?, named_by_program(exe)?)
+    if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
+    add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
     check_cited(entries, functions, read_client(".")?)
     write_list(LIST, move entries)?
@@ -67,16 +71,32 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let missing = false
     for i in 0..args.len() { if args[i] == "--missing" { missing = true; if i + 1u64 < args.len() && !args[i + 1u64].starts_with("--") { only = args[i + 1u64].clone() } } }
     let lines = std.bytes.Bytes.new()
+    let marks: Map<str, str> = Map.new()
+    let content: Map<str, u64> = Map.new()
     for i in 0..entries.len() {
         let e = entries[i]
         let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }); t.len() - 1u64 }
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
         // An exact answer proves it is there, cited or not.
-        if exact.contains(e.key) { t[k].exact += 1u64; continue }
-        if ours.place(e) is .Some(_) { t[k].present += 1u64 } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
+        if exact.contains(e.key) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+        if ours.place(e) is .Some(_) {
+            t[k].present += 1u64
+            // Of ARK's packages only how many are there: one more kind read brings hundreds.
+            if e.key.starts_with("/") { content.insert(e.family.clone(), (content.lookup(e.family) ?? 0u64) + 1u64) } else { marks.insert("${e.family}\t${e.key}", "there") }
+        } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
     }
     if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
+    let counted = content.keys_view()
+    for i in 0..counted.len() { marks.insert("${counted[i]}\tof the content", "${content.lookup(counted[i]) ?? 0u64} there") }
+    let since = file_after(args, "--since")
+    if !since.is_empty() {
+        let before = std.sys.Fs.read_text(since) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $since" }, std.Malformed { .. } => fail ark_server_list.ReadFault { what: "cannot read $since" } }
+        ark_server_list.say(changes(before, marks))
+        return
+    }
+    let marks_to = file_after(args, "--marks")
+    if !marks_to.is_empty() { std.sys.Fs.write(marks_to, std.bytes.of_str(marks_text(marks))) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write $marks_to" } } }
     let all = Tally { family: "all", total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
     let rows = Vec.new<str>()
     for k in 0..t.len() {
@@ -93,6 +113,40 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         let text = "{\"product\": \"ARK client, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
         std.sys.Fs.write(args[i + 1u64], std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write ${args[i + 1u64]}" } }
     }
+}
+
+fn file_after(args: Vec<str>, flag: str) -> str {
+    for i in 0..args.len() { if args[i] == flag && i + 1u64 < args.len() { return args[i + 1u64].clone() } }
+    ""
+}
+
+/// What is there and what is exact, a line each: `exact`, the family and the name.
+fn marks_text(marks: Map<str, str>) -> str {
+    let b = std.bytes.Bytes.new()
+    let keys = marks.keys_view()
+    for i in 0..keys.len() { b.push_str("${marks.lookup(keys[i]) ?? ""}\t${keys[i]}\n") }
+    b.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// Every entry that stands otherwise than in `before`, the marks of another source.
+pub fn changes(before: str, now: Map<str, str>) -> str {
+    let was: Map<str, str> = Map.new()
+    let lines = before.lines()
+    for i in 0..lines.len() {
+        let tab = lines[i].find("\t") catch { NotFound => continue }
+        was.insert(lines[i][tab + 1u64..lines[i].len()].clone(), lines[i][0u64..tab].clone())
+    }
+    let out = Vec.new<str>()
+    let keys = now.keys_view()
+    for i in 0..keys.len() {
+        let mark = now.lookup(keys[i]) ?? ""
+        let old = was.lookup(keys[i]) ?? "missing"
+        if mark != old { out.push("$mark, was $old: ${keys[i].replace("\t", " ")}") }
+    }
+    let gone = was.keys_view()
+    for i in 0..gone.len() { if !now.contains(gone[i]) { out.push("LOST, was ${was.lookup(gone[i]) ?? ""}: ${gone[i].replace("\t", " ")}") } }
+    if out.is_empty() { return "nothing on the list changed" }
+    std.text.join(out, "\n")
 }
 
 fn Tally.line(t: Tally) -> str { "${t.family}: ${t.exact} exact, ${t.present} present but unproven, ${t.total - t.exact - t.present} missing, of ${t.total} (${t.left_out} left out)" }

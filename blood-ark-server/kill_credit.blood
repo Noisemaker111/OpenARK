@@ -82,7 +82,7 @@ priv fn ArkServer.tell_kill(mut srv: ArkServer, by: u64, victim: u64) {
 fn ArkServer.shown_guid(srv: ArkServer, q: u64, i: u64) -> NetworkGuid {
     if srv.peers[q].player_actor_idx == .Some(i) { return srv.peers[q].char_guid }
     if srv.actors.kind[i] == KIND_PLAYER {
-        let .Some(p) = srv.player_of(i) else { return NetworkGuid.invalid() }
+        let .Some(p) = srv.peer_playing(i) else { return NetworkGuid.invalid() }
         for k in 0..srv.peers[q].view.pawns.len() {
             if srv.peers[q].view.pawns[k].char_guid == srv.peers[p].char_guid { return srv.peers[p].char_guid }
         }

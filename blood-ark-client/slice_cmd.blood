@@ -50,6 +50,8 @@ priv struct SliceConfig {
     priv remote_inv_out: str
     priv show_hud: bool
     priv show_inventory: bool
+    /// What the empty hands of the still do, `--anim-time` in: `walk`, `run`, `swim`, or "" for what the place says.
+    priv hands: str = ""
     priv weapon_name: str
 }
 
@@ -170,6 +172,8 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
             cfg.show_hud = true; i += 1u64
         } else if a == "--show-inventory" || a == "--show-inv" {
             cfg.show_inventory = true; cfg.show_hud = true; i += 1u64
+        } else if a == "--hands" && i + 1u64 < args.len() {
+            cfg.hands = args[i + 1u64].clone(); i += 2u64
         } else if a == "--weapon" && i + 1u64 < args.len() {
             cfg.weapon_name = args[i + 1u64].clone(); i += 2u64
         } else {
@@ -448,7 +452,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     if live_remote_snap.is_none() && cfg.connect_str.is_empty() && cfg.show_hud && cfg.weapon_name.is_empty() {
         if load_still_conditions(sc.dirs) is .Some(still) { still.submit(sc.dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z), cfg.time_of_day, cfg.width, cfg.height) }
-        upload_unarmed_viewmodel(2040u32, 2041u32, sc.dirs.content_root, cam, cfg.anim_time, cfg.max_tex, fists_pose(cfg.show_inventory, still_survivor_speed(sc.slice, cam), false))
+        upload_unarmed_viewmodel(2040u32, 2041u32, sc.dirs.content_root, cam, cfg.anim_time, cfg.max_tex, still_hands(cfg, sc.slice, cam))
     }
     env_fx.apply_underwater_extinction(sc.uw_ext, cam.position.y)
     let _ = ArkWgpuHost.set_world_origin(sc.slice.origin_ue_x, sc.slice.origin_ue_y, sc.slice.origin_ue_z)
@@ -962,7 +966,7 @@ priv fn upload_live_slice_entities(
             slot, slot + 1u32, slot + 2u32, slot + 3u32, slot + 4u32,
             dirs.content_root, dirs.seekfree_root, hb_s, .Some(cfg.weapon_name.clone()), cfg.max_tex,
         )
-        if vm_bank.update_frame(cam, cfg.anim_time, 0.0f32) is .Some((tx, ty, tz)) {
+        if vm_bank.update_frame(cam, cfg.anim_time) is .Some((tx, ty, tz)) {
             env_fx.set_held_torch_light(tx, ty, tz, vm_bank.active_light_intensity())
         }
         slot += 8u32
@@ -1017,6 +1021,19 @@ priv fn still_survivor_speed(slice: LoadedWorldSlice, cam: Camera) -> f32 {
     let eye = cam.position.y - slice.sample_y_m(cam.position.x, cam.position.z)
     // `UPhysicsSettings.DefaultTerminalVelocity`; anything above the blueprint's 20 poses the arms the same.
     if eye < 1.52f32 || eye > 4.0f32 { 4000.0f32 } else { 0.0f32 }
+}
+
+/// How the survivor of a still moves: as `--hands` says, at their default speed, else as the place shows.
+priv fn still_hands(cfg: SliceConfig, slice: LoadedWorldSlice, cam: Camera) -> HandsMotion {
+    let m = HandsMotion { speed_uu: still_survivor_speed(slice, cam), inventory_open: cfg.show_inventory }
+    if cfg.hands == "walk" || cfg.hands == "run" || cfg.hands == "swim" {
+        m.speed_uu = 480.0f32
+        m.pace = 1.0f32
+        m.forward = true
+        m.running = cfg.hands == "run"
+        m.swimming = cfg.hands == "swim"
+    }
+    m
 }
 
 /// What the condition icons of a still need, read once. The recordings' survivor was given creative mode, which learns every
@@ -1464,7 +1481,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         )
         if job.show_hud || job.show_inv {
             if still_conditions is .Some(sc) { sc.submit(dirs.content_root, math.Vec3.new(job.ue_x, job.ue_y, job.ue_z + job.eye_z), job.tod, job.width, job.height) }
-            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, fists_pose(job.show_inv, still_survivor_speed(slice, cam), false))
+            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, HandsMotion { speed_uu: still_survivor_speed(slice, cam), inventory_open: job.show_inv })
         } else {
             let _ = ArkWgpuHost.clear_mesh_slot(2040u32)
             let _ = ArkWgpuHost.clear_mesh_slot(2041u32)

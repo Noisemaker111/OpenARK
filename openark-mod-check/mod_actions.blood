@@ -19,6 +19,8 @@
 ///   hold 2487                  the player takes the weapon they carry in hand
 ///   lands 1594                 the last arrow shot hits that one, `ground` or `feet` for the ground there or under the player
 ///   file live-restore.req 5    the panel, or whoever runs the server, writes this file in the map's folder; `\n` starts a new line
+///   lost 1594                  that creature is gone, with all it carries
+///   copy lost_dino.req live-restore.req   the file beside this check, put in the map's folder under that name
 ///   wait 40                    seconds of play
 ///
 /// `weapon` is what the player holds, `player` is the player's controller and `given` the last thing given. In any line `{key 1594}` is a creature's own number and `{spot 1594 700}` a
@@ -213,6 +215,12 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
         let hit = if rest == "ground" || rest == "feet" { 0 } else { s.object(rest) }
         if arrow == 0 || (hit == 0 && rest != "ground" && rest != "feet") { return .Some("No arrow can land there: \"$line\".") }
         s.land(arrow, hit, rest == "feet")
+        return .None
+    }
+    if verb == "lost" && w.len() == 1 && s.object(w[0]) != 0 { s.with { g => g.destroy(s.object(w[0])) }; return .None }
+    if verb == "copy" && w.len() == 2 {
+        let bytes = std.sys.Fs.read(std.path.join(s.beside, w[0])) catch { std.sys.IoError { .. } => return .Some("There is no such file beside the check: \"$line\".") }
+        std.sys.Fs.write(std.path.join(s.dir, w[1]), bytes) catch { std.sys.IoError { .. } => return .Some("This file cannot be written: \"$line\".") }
         return .None
     }
     if verb == "admin" {

@@ -114,7 +114,7 @@ fn ArkServer.can_afford_level(srv: ArkServer, ai: u64) -> bool {
 
 /// The connection playing survivor `ai`.
 /// @derived ShooterGameServer.pdb APawn::Controller
-fn ArkServer.player_of(srv: ArkServer, ai: u64) -> Option<u64> {
+fn ArkServer.peer_playing(srv: ArkServer, ai: u64) -> Option<u64> {
     for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(ai) { return .Some(pi) } }
     .None
 }
@@ -133,7 +133,7 @@ pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share:
     if after > before { srv.gameplay.xp[ai] = after }
     let gained = srv.gameplay.xp[ai] - before
     let other = if player { srv.gameplay.mounted_dino_idx[ai] } else { srv.gameplay.rider_actor_idx[ai] }
-    let human = if player { srv.player_of(ai) } else if other >= 0i32 { srv.player_of(other.to_u64()) } else { Option<u64>.None }
+    let human = if player { srv.peer_playing(ai) } else if other >= 0i32 { srv.peer_playing(other.to_u64()) } else { Option<u64>.None }
     if player && human is .Some(pi) {
         srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
         if from != .Generic { srv.log_net("[net-xp] pi=$pi +$gained total=${srv.gameplay.xp[ai]}") }

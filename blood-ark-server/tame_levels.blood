@@ -39,7 +39,7 @@ pub fn ArkServer.level_up(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) 
     if i != me { srv.cheer_level(i) }
     if !srv.can_afford_level(i) {
         // The creature's own call goes to whoever controls it: its rider.
-        if i == me { let _ = srv.send_char_rpc(pi, "ClientNotifyLevelUp", Vec.new<RepPropValue>()) } else if srv.gameplay.rider_actor_idx[i] >= 0i32 && srv.player_of(srv.gameplay.rider_actor_idx[i].to_u64()) is .Some(rider) {
+        if i == me { let _ = srv.send_char_rpc(pi, "ClientNotifyLevelUp", Vec.new<RepPropValue>()) } else if srv.gameplay.rider_actor_idx[i] >= 0i32 && srv.peer_playing(srv.gameplay.rider_actor_idx[i].to_u64()) is .Some(rider) {
             let _ = srv.send_dino_rpc(rider, i, "ClientNotifyLevelUp", Vec.new<RepPropValue>())
         }
         let _ = srv.send_pc_rpc(pi, "ClientNotifyLevelUp", [RepPropValue.Object { v: srv.shown_guid(pi, i) }, .Int32 { v: srv.gameplay.extra_level[i].to_i32() }].to_vec())

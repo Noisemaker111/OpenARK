@@ -47,6 +47,17 @@ pub fn main() -> u8 {
             say(text)
             return 0
         }
+        if args.len() == 5 && args[0] == "record" {
+            let request = try {
+                let save = blood_ark_server.parse_ark_save(std.sys.Fs.read(args[1])?)?
+                restore_request_of(mut save, read_scene(std.sys.Fs.read_text(args[2])?), std.num.parse_u64(args[3])?)?
+            } catch {
+                blood_ark_server.SaveError { detail } => { say(detail); return 1 }
+                _ => { say("the save, the scene or the number cannot be read"); return 1 }
+            }
+            std.sys.Fs.write(args[4], request) catch { std.sys.IoError { .. } => { say("${args[4]} could not be written"); return 1 } }
+            return 0
+        }
         // the crate a mod's actions run in; whatever else stands in its way or is worth knowing goes beside it
         if args.len() == 2 && args[0] == "runs" {
             let runs = blood_ark_core.what_a_mod_runs(args[1])
@@ -94,6 +105,7 @@ fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u
     for f in actions.settings { std.sys.write_text(std.path.join(folder, f.name), f.text) catch { std.sys.IoError { .. } => { say("cannot write ${f.name}"); return 1 } } }
     let habits = std.json.decode<GameHabits>(file_in(data, "game_habits.json")) catch { std.json.Bad { .. } => { say("the game's habits cannot be read"); return 1 } }
     let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER) catch { StageError { why } => { say(why); return 1 } }
+    s.beside = data.clone()
     for r in s.play_case(actions.cases[case_], actions.always, habits) { say("$RESULT${std.json.encode(r)}") }
     for name in (s.with { g => g.taken_over() }) { say("$HOOKED$name") }
     for name in (s.with { g => [n.clone() for n in g.called.items_view()] }) { say("$CALLED$name") }
@@ -206,6 +218,7 @@ fn never_asked(actions: ModActions, words: Vec<str>, files: Vec<str>, hooked: Se
     for f in actions.settings { let _ = written.insert(f.name.clone()) }
     for c in actions.cases { for a in c.actions { for step in a.does {
         if step.starts_with("file ") { let _ = written.insert(step.split(" ")[1].clone()) }
+        if step.starts_with("copy ") && step.split(" ").len() > 2 { let _ = written.insert(step.split(" ")[2].clone()) }
         if !step.starts_with("say ") { continue }
         for word in step.split(" ") { let _ = said.insert(word.clone()) }
     } } }

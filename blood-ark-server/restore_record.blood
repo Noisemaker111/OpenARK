@@ -19,12 +19,12 @@ pub struct RestoreRecord {
 }
 
 /// Saved times on the world's clock. Every `DoubleProperty` ARK saves is one of these or a duration.
-const WORLD_CLOCKS: [str; 38] = [
+const WORLD_CLOCKS: [str; 37] = [
     "BabyNextCuddleTime", "BuffStartTime", "CreationTime", "DespawnTime", "DinoDownloadedAtTime",
     "LastActivatedTime", "LastAutoDurabilityDecreaseTime", "LastBeaverDamSpawn", "LastCheckedFuelTime",
     "LastCropRefreshTime", "LastDeactivatedTime", "LastEggSpawnChanceTime", "LastEnterStasisTime",
     "LastInAllyRangeTime", "LastIncreaseNPCTime", "LastInventoryRefreshTime", "LastServerSaveTime",
-    "LastSpawnTime", "LastSpoilingTime", "LastTorchDurabilityLossTime", "LastUnstasisStructureTime",
+    "LastSpawnTime", "LastTorchDurabilityLossTime", "LastUnstasisStructureTime",
     "LastUpdatedBabyAgeAtTime", "LastUpdatedMatingAtTime", "LastUseTime", "NetworkTime",
     "NextAllowedMatingTime", "NextCraftCompletionTime", "NextSpoilingTime", "NextTimeCheckPressure",
     "OriginalCreationTime", "DiedAtTime", "SavedLastTimeHadController",
@@ -32,7 +32,9 @@ const WORLD_CLOCKS: [str; 38] = [
     "TimeOfLastFeeding", "TimeOfLastHarvest",
 ]
 
-const DURATIONS: [str; 1] = ["CurrentFuelTimeCache"]
+/// `LastSpoilingTime` is how long the food keeps in all, whatever its name says (UPrimalItem::RecalcSpoilingTime): moved
+/// with the clock, everything a creature carries would spoil at once.
+const DURATIONS: [str; 2] = ["CurrentFuelTimeCache", "LastSpoilingTime"]
 
 /// Structs saved as plain bytes with no names inside.
 const PLAIN_STRUCTS: [str; 4] = ["Vector", "Rotator", "LinearColor", "UniqueNetIdRepl"]

@@ -62,19 +62,6 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
     }
 }
 
-/// How far starting to walk lifts a survivor whose capsule, centred at `at`, is sunk into the ground. A shorter
-/// capsule looks for the floor: on the level it still clears it, on a slope it is sunk too and nothing lifts them.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::OnMovementModeChanged, ComputeFloorDist (0x024d0670) second sweep, AdjustFloorHeight (0x024ccc90) not for a line trace
-fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
-    let shrink = (PAWN_HALF_HEIGHT - PAWN_RADIUS) * 0.9f32
-    let narrow = PAWN_RADIUS - EDGE_REJECT - 1.0e-4f32
-    let fall = shrink + SURVIVOR_MAX_STEP_HEIGHT
-    let .Some(floor) = w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, -fall), narrow, PAWN_HALF_HEIGHT - shrink - narrow, 1.0f32) else { return 0.0f32 }
-    if floor.start_penetrating || floor.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return 0.0f32 }
-    let gap = std.f32.max(floor.t * fall - shrink, -PAWN_RADIUS)
-    settled_height(0.0f32, gap, false)
-}
-
 /// How many rings of places are looked at around a spot the body does not fit in, each one body radius further out.
 /// @derived ShooterGameServer.pdb APrimalCharacter::DoFindGoodSpot (0x004cedb0) FindGoodSpot param 14, UCharacterMovementComponent::FindGoodSpot (0x024c8790) one more than that
 const SPOT_RINGS: u64 = 15u64
@@ -167,7 +154,11 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
     // With no place to stand, as with the feet under the ground, they get up where they lie.
     // @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) LineTraceSingle from the spot to the mesh
     let .Some(spot) = srv.collision.clear_spot(feet, PAWN_HALF_HEIGHT, PAWN_RADIUS, dice) else {
-        srv.actors.pz[ai] += srv.collision.lift_from_ground(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
+        // Starting to walk then lifts them off level ground. On a slope they stay sunk.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::OnMovementModeChanged FindFloor, AdjustFloorHeight
+        let body = CharacterCollisionShape { radius: PAWN_RADIUS, half_height: PAWN_HALF_HEIGHT, step_height: SURVIVOR_MAX_STEP_HEIGHT, floor_z: SURVIVOR_WALKABLE_FLOOR_Z, tamed_floor_z: SURVIVOR_WALKABLE_FLOOR_Z }
+        let here = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        if srv.collision.body_floor(here, body, body.floor_z) is .Some(floor) { srv.actors.pz[ai] += floor.settling() }
         return
     }
     srv.actors.px[ai] = spot.x

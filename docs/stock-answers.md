@@ -40,5 +40,9 @@ with its name, never a guess. Asking needs the server program with its symbols a
 
 The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground. Like
 ARK's landscape it is a surface: under it there is nothing. "Same but for rounding" is within a millionth of the largest
-place or size in the question, or of the answer itself. There is no water, so swimmers are not asked how they stand or wander, and neither are the
-creatures whose Blueprint decides it. Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.
+place or size in the question, or of the answer itself. There is no water, so swimmers are not asked. Trees and buildings
+are not asked about yet; other creatures and survivors are, where the question places them (`nearby.py` finds who is near).
+
+A creature's Blueprint has its say in an answer: its cooked script runs in ARK's own interpreter, inside the emulator
+(`blueprints.py`). For that, asking also builds the cooked file reader in `blood-ark-bpvm`. Where our answer differs only for
+creatures whose Blueprint decides, the C++ part is right and the script is what ours lacks.

@@ -157,6 +157,8 @@ pub struct DecodedAnimSequence {
     pub length: f32
     pub num_frames: u64
     pub tracks: Vec<AnimTrack>
+    /// How fast the sequence itself says it plays (`RateScale`).
+    pub rate_scale: f32 = 1.0f32
 }
 
 /// Decoded `USkeleton` bone-name list (in `BoneTreeIndex` order).
@@ -186,6 +188,7 @@ pub fn decode_skeleton_bone_names(data: [u8]) -> Vec<str> fails { Ue4Error } {
 priv struct AnimHeaderProps {
     priv num_frames: u64
     priv length: f32
+    priv rate_scale: f32 = 1.0f32
     priv key_encoding: str
     priv rot_format: str
     priv pos_format: str
@@ -277,6 +280,8 @@ priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (An
             out.num_frames = if nf > 0i32 { nf.to_u64() } else { 1u64 }
         } else if pname == "SequenceLength" && kind == "FloatProperty" {
             out.length = pr.f32(data)?
+        } else if pname == "RateScale" && kind == "FloatProperty" {
+            out.rate_scale = pr.f32(data)?
         } else if pname == "KeyEncodingFormat" && kind == "ByteProperty" && size == 8u64 {
             let vi = pr.i32(data)?
             let vn = pr.i32(data)?
@@ -771,6 +776,7 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
     DecodedAnimSequence {
         object_name: ex.object_name.clone(),
         length: ap.length,
+        rate_scale: ap.rate_scale,
         num_frames: ap.num_frames,
         tracks: move tracks,
     }
@@ -864,6 +870,19 @@ pub fn compute_bind_cs(bones: [SkelBone]) -> Vec<SkelTransform> {
 
 /// Evaluates `anim` at looping time `time_s` and runs forward kinematics into component space.
 pub fn evaluate_anim_pose_cs(bones: [SkelBone], anim: DecodedAnimSequence, time_s: f32) -> Vec<SkelTransform> {
+    pose_to_cs(bones, evaluate_anim_pose_local(bones, anim, time_s))
+}
+
+/// Forward kinematics: every bone of `local`, relative to its parent, placed in component space.
+pub fn pose_to_cs(bones: [SkelBone], move local: Vec<SkelTransform>) -> Vec<SkelTransform> {
+    for i in 0..bones.len() {
+        if bones[i].parent is .Some(pi) && pi < i { local[i] = SkelTransform.compose(local[pi], local[i]) }
+    }
+    local
+}
+
+/// Evaluates `anim` at looping time `time_s`, every bone relative to its parent: the form in which poses are blended.
+pub fn evaluate_anim_pose_local(bones: [SkelBone], anim: DecodedAnimSequence, time_s: f32) -> Vec<SkelTransform> {
     let at: f32 = if anim.length > 1.0e-5f32 {
         let raw = time_s / anim.length
         raw - std.f32.floor(raw)
@@ -889,11 +908,7 @@ pub fn evaluate_anim_pose_cs(bones: [SkelBone], anim: DecodedAnimSequence, time_
                 break
             }
         }
-        let world = match bones[i].parent {
-            .Some(pi) => if pi < out.len() { SkelTransform.compose(out[pi], local) } else { local }
-            .None => local
-        }
-        out.push(world)
+        out.push(local)
     }
     out
 }
