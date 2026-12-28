@@ -83,8 +83,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     return track(
       "Saving mods…",
       async () => {
-        await putSettings({ mods });
-        await onRefreshSettings();
+        await putSettings({ mods }).finally(onRefreshSettings);
         await refreshServer();
       },
       msg,
@@ -123,8 +122,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     return track(
       `Saving ${o.title.toLowerCase()}…`,
       async () => {
-        await putSettings({ extra_ini: { ...(cfg.extra_ini || {}), [o.file]: next ? `${next}\n` : "" } });
-        await onRefreshSettings();
+        await putSettings({ extra_ini: { ...(cfg.extra_ini || {}), [o.file]: next ? `${next}\n` : "" } }).finally(onRefreshSettings);
       },
       `${o.title}: ${o.choices.find(([v]) => v === value)?.[1]}`,
     );
@@ -232,8 +230,7 @@ export function ModsView({ cfg, status, owner, onRefreshSettings }: Props) {
     track(
       "Saving engram rule…",
       async () => {
-        await putSettings({ hide_vanilla_reusable_engrams: hide });
-        await onRefreshSettings();
+        await putSettings({ hide_vanilla_reusable_engrams: hide }).finally(onRefreshSettings);
       },
       hide ? "Hiding vanilla non-reusable engrams in Game.ini" : "Keeping vanilla non-reusable engrams visible",
     );

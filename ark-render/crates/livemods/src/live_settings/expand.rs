@@ -1,4 +1,5 @@
 //! Pure INI key aliasing and SingleplayerSetupValues expansion for live server settings.
+use ark_server_abi::reflect::Setting;
 use std::collections::BTreeMap;
 
 pub fn parse_bool(s: &str) -> bool {
@@ -17,7 +18,7 @@ pub fn f32_of(map: &BTreeMap<String, String>, key: &str, def: f32) -> f32 {
 /// `AShooterGameMode::SingleplayerSetupValues` (`00cc46f0`) multipliers when enabled.
 pub fn expand_kv_for_engine(
     raw: &BTreeMap<String, String>,
-) -> (Vec<(String, Option<usize>, String)>, BTreeMap<String, String>) {
+) -> (Vec<Setting>, BTreeMap<String, String>) {
     let mut effective = raw.clone();
 
     let sp_on = effective
@@ -60,75 +61,75 @@ pub fn expand_kv_for_engine(
         effective.insert("ballowunlimitedrespecs".into(), "True".into());
     }
 
-    let mut kv: Vec<(String, Option<usize>, String)> = Vec::with_capacity(effective.len() + 32);
+    let mut kv: Vec<Setting> = Vec::with_capacity(effective.len() + 32);
     for (k, v) in &effective {
-        if let Some((base, rest)) = k.split_once('[')
-            && let Some(idx_s) = rest.strip_suffix(']')
-            && let Ok(idx) = idx_s.parse::<usize>()
-        {
-            kv.push((base.to_string(), Some(idx), v.clone()));
-            continue;
-        }
-        kv.push((k.clone(), None, v.clone()));
+        let indexed = k.split_once('[').and_then(|(base, rest)| Some((base, rest.strip_suffix(']')?.parse().ok()?)));
+        let (prop, index) = indexed.map_or((k.as_str(), None), |(base, i)| (base, Some(i)));
+        kv.push(Setting { prop: prop.to_string(), index, value: v.clone(), from: k.clone() });
     }
+    // A setting whose property has another name, or that the engine works out from it.
+    let mut derived = |from: &str, prop: &str, value: String| {
+        kv.push(Setting { prop: prop.to_string(), index: None, value, from: from.to_string() });
+    };
 
     let diff_offset = effective.get("difficultyoffset").and_then(|v| v.parse::<f32>().ok());
     let override_diff = effective.get("overrideofficialdifficulty").and_then(|v| v.parse::<f32>().ok());
     if let Some(max_d) = override_diff.filter(|&x| x > 0.0) {
         let off = diff_offset.unwrap_or(1.0).clamp(0.01, 1.0);
         let val = (off * max_d).max(0.2);
-        kv.push(("difficultyvaluemax".into(), None, format!("{max_d}")));
-        kv.push(("difficultyvalue".into(), None, format!("{val}")));
-        kv.push(("overridedifficultymax".into(), None, format!("{max_d}")));
+        derived("overrideofficialdifficulty", "difficultyvaluemax", format!("{max_d}"));
+        derived("difficultyoffset", "difficultyvalue", format!("{val}"));
+        derived("overrideofficialdifficulty", "overridedifficultymax", format!("{max_d}"));
     }
 
-    let mut add_alias = |src: &str, dst: &str| {
+    for (src, dst) in [
+        ("showmapplayerlocation", "bmapplayerlocation"),
+        ("allowthirdpersonplayer", "bserverallowthirdpersonplayer"),
+        ("allowthirdpersonplayer", "ballowthirdpersonplayer"),
+        ("bautopvetimer", "bautopve"),
+        ("overridestructureplatformprevention", "boveridestructureplatformprevention"),
+        ("preventspawnanimations", "bdisablespawnanimations"),
+        ("preventspawnanimations", "bpreventspawnanimations"),
+        ("ballowunclaimdinos", "ballowunclaimdinosconfig"),
+        ("dinocountmultiplier", "globaldinocountvalue"),
+        ("maxstructuresinrange", "themaxstructuresinrange"),
+        ("maxstructuresinrange", "maxstructuresinrange"),
+        ("newmaxstructuresinrange", "themaxstructuresinrange"),
+        ("newmaxstructuresinrange", "maxstructuresinrange"),
+    ] {
         if let Some(v) = effective.get(src) {
-            kv.push((dst.into(), None, v.clone()));
+            derived(src, dst, v.clone());
         }
-    };
-    add_alias("showmapplayerlocation", "bmapplayerlocation");
-    add_alias("allowthirdpersonplayer", "bserverallowthirdpersonplayer");
-    add_alias("allowthirdpersonplayer", "ballowthirdpersonplayer");
-    add_alias("bautopvetimer", "bautopve");
-    add_alias("overridestructureplatformprevention", "boveridestructureplatformprevention");
-    add_alias("preventspawnanimations", "bdisablespawnanimations");
-    add_alias("preventspawnanimations", "bpreventspawnanimations");
-    add_alias("ballowunclaimdinos", "ballowunclaimdinosconfig");
-    add_alias("dinocountmultiplier", "globaldinocountvalue");
-    add_alias("maxstructuresinrange", "themaxstructuresinrange");
-    add_alias("maxstructuresinrange", "maxstructuresinrange");
-    add_alias("newmaxstructuresinrange", "themaxstructuresinrange");
-    add_alias("newmaxstructuresinrange", "maxstructuresinrange");
+    }
 
     if let Some(v) = effective.get("globalvoicechat") {
         let inv = format_bool(!parse_bool(v));
-        kv.push(("bproximityvoicechat".into(), None, inv.clone()));
-        kv.push(("bserveruselocalizedchat".into(), None, inv));
+        derived("globalvoicechat", "bproximityvoicechat", inv.clone());
+        derived("globalvoicechat", "bserveruselocalizedchat", inv);
     }
     if let Some(v) = effective.get("proximitychat") {
         let b = parse_bool(v);
-        kv.push(("bproximitychat".into(), None, format_bool(b)));
+        derived("proximitychat", "bproximitychat", format_bool(b));
         if b {
-            kv.push(("bserveruselocalizedchat".into(), None, "True".into()));
+            derived("proximitychat", "bserveruselocalizedchat", "True".into());
         }
     }
     if let Some(v) = effective.get("dontalwaysnotifyplayerjoined") {
-        kv.push(("balwaysnotifyplayerjoined".into(), None, format_bool(!parse_bool(v))));
+        derived("dontalwaysnotifyplayerjoined", "balwaysnotifyplayerjoined", format_bool(!parse_bool(v)));
     }
     if let Some(v) = effective.get("notributedownloads") {
         let block = parse_bool(v);
-        kv.push(("bisarkdownloadsallowed".into(), None, format_bool(!block)));
+        derived("notributedownloads", "bisarkdownloadsallowed", format_bool(!block));
         if block {
-            kv.push(("bpreventdownloadsurvivors".into(), None, "True".into()));
-            kv.push(("bpreventdownloaddinos".into(), None, "True".into()));
-            kv.push(("bpreventdownloaditems".into(), None, "True".into()));
+            for prop in ["bpreventdownloadsurvivors", "bpreventdownloaddinos", "bpreventdownloaditems"] {
+                derived("notributedownloads", prop, "True".into());
+            }
         }
     }
     if let Some(v) = effective.get("autosaveperiodminutes").and_then(|s| s.parse::<f32>().ok())
         && v > 0.0
     {
-        kv.push(("serversaveinterval".into(), None, format!("{}", v * 60.0)));
+        derived("autosaveperiodminutes", "serversaveinterval", format!("{}", v * 60.0));
     }
 
     (kv, effective)
@@ -239,7 +240,7 @@ mod tests {
         raw.insert("difficultyoffset".into(), "1.0".into());
 
         let (kv, _) = expand_kv_for_engine(&raw);
-        let has = |k: &str, v: &str| kv.iter().any(|(a, idx, b)| a == k && idx.is_none() && b == v);
+        let has = |k: &str, v: &str| kv.iter().any(|s| s.prop == k && s.index.is_none() && s.value == v);
         assert!(has("bmapplayerlocation", "True"));
         assert!(has("bserverallowthirdpersonplayer", "False"));
         assert!(has("ballowthirdpersonplayer", "False"));

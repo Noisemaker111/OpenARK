@@ -463,8 +463,7 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
     return track(
       `${on ? "Adding" : "Removing"} ${title}…`,
       async () => {
-        await putSettings({ maps: next });
-        await onRefreshSettings();
+        await putSettings({ maps: next }).finally(onRefreshSettings);
         await onRefresh();
       },
       `${title} ${on ? "added to" : "removed from"} the cluster`,
@@ -484,8 +483,7 @@ export function SystemView({ status, cfg, clientInfo, logs, onRefresh, onRefresh
             tick_rate: Number(tickRate) || 120,
             low_tick_when_empty: lowTick,
           },
-        });
-        await onRefreshSettings();
+        }).finally(onRefreshSettings);
         await onRefresh();
         return r;
       },
