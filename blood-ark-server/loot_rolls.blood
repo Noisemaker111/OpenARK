@@ -114,10 +114,12 @@ priv fn without(list: Vec<u64>, at: u64) -> Vec<u64> {
 
 /// Everything the rules roll once. `better` multiplies the quality of all of it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0), GenerateCrateItems (0x00789ea0)
-pub fn LootRules.roll(l: LootRules, better: f32, mut rng: u64) -> Vec<LootPick> {
+pub fn LootRules.roll(l: LootRules, better: f32, mut rng: u64) -> Vec<LootPick> { l.roll_between(l.min_quality * better, l.max_quality * better, mut rng) }
+
+/// Everything the rules roll once, for one who says how good it is: `least` at worst, `most` at best.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems (0x00789ea0)
+pub fn LootRules.roll_between(l: LootRules, least: f32, most: f32, mut rng: u64) -> Vec<LootPick> {
     let out = Vec.new<LootPick>()
-    let least = l.min_quality * better
-    let most = l.max_quality * better
     let sets = Vec.new<u64>()
     for i in 0..l.sets.len() { sets.push(i) }
     let weight = Vec.new<f32>()

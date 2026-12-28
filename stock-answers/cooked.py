@@ -60,6 +60,10 @@ def plain(value):
     return not (isinstance(value, str) and REFERENCE.fullmatch(value))
 
 
+# What `UAnimSequenceBase` is the base of.
+ANIMATIONS = ("AnimSequence", "AnimMontage", "AnimComposite")
+
+
 class KeepPart(Exception):
     """A component the constructor made: the Blueprint names the same one."""
 
@@ -112,7 +116,7 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SphereComponent")]
+            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SphereComponent", *ANIMATIONS)]
             named = set()
             if f.suffix == ".umap":
                 # What stands in a level that its script speaks of.
@@ -223,7 +227,7 @@ class Cooked:
 
 
 def element_type(decl):
-    m = re.match(r"TArray<(.+),TSizedDefaultAllocator<32> >", decl)
+    m = re.match(r"TArray<(.+),TSizedDefaultAllocator<32> *>", decl)
     return m[1].strip() if m else None
 
 
@@ -269,6 +273,9 @@ def _bytes(a, decl, value, size):
 
 def asset(a, reference):
     """Something to point at. Its own fields are not loaded, so a read of one is an error."""
+    kind, _, path = reference.rstrip("'").partition("'")
+    if kind in ANIMATIONS and getattr(a, "animation", None) and (made := a.animation(path)):
+        return made
     if reference not in a.assets:
         a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
     return a.assets[reference]

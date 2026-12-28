@@ -18,8 +18,8 @@ from unicorn import UcError
 import script_code as S
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
-from cooked import apply, class_package, element_type
-from engine_calls import BUILT_PARTS, construct, name_bytes
+from cooked import ANIMATIONS, apply, class_package, element_type, package_file
+from engine_calls import BUILT_PARTS, class_of, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
 
@@ -156,7 +156,7 @@ class Teller:
         count = re.search(r"\[(\d+)\]$", decl)
         if count:
             n = int(count[1])
-            return "[" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "]" if n <= 64 else QUIET
+            return "{" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "}" if n <= 64 else QUIET
         return self.typed(decl, at + offset, size)
 
     def thing(self, at):
@@ -386,10 +386,31 @@ class Asker:
         self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
         self.f = Follower(self.w)
         self.defaults, self.parts, self.made_of = [], {}, set()
+        self.animations = {}
+        self.a.animation = self.animation
         self.a.make_default = self._default
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         self.t = self.f.t
         self.f.met = self.met
+
+    def animation(self, path):
+        """An animation, with how long it lasts. Its other fields are not loaded, so a read of one is an error."""
+        if path not in self.animations:
+            package, _, name = path.partition(".")
+            self.w.cooked.read([package])
+            at = self.w.cooked.packages[package]
+            e = next((e for e in at["exports"] if e["name"] == name and e["class"] in ANIMATIONS), None) if at else None
+            made = 0
+            if e:
+                a, kind = self.a, "U" + e["class"]
+                made = a.alloc(max(0x400, a.layouts.size(kind)), note=f"asset {e['class']}'{path}'", zero=False, keep=True)
+                a.write(made, struct.pack("<Q", BASE + a.table_of(kind)))
+                a.set(made, kind, "ObjectFlags", 0)
+                a.set(made, kind, "Class", class_of(a, kind))
+                # One that leaves its length out lasts as long as ARK's constructor says: not at all.
+                a.set(made, kind, "SequenceLength", next((p["value"] for p in e["props"] if p["name"] == "SequenceLength"), 0.0))
+            self.animations[path] = made
+        return self.animations[path]
 
     def say(self, *cells):
         self.out.write("\t".join(map(str, cells)) + "\n")
@@ -414,6 +435,9 @@ class Asker:
             scripts = carried(self.b, package)
             nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
             self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
+            for path in sorted({path for p in chain for path in animations_named(self.b, self.w.cooked, p)}):
+                if self.animation(path):
+                    self.say("animation", path)
         try:
             self.standing, self.others, self.made_of, self.sits_on = [], {}, set(chain), ""
             self.f.paths.clear()
@@ -481,12 +505,13 @@ class Asker:
         a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
         # What a script reads of it is there on both sides, and is told where every run that sees it starts from.
-        if name.startswith("/"):
-            try:
+        blueprint = name if name.startswith("/") else ""
+        try:
+            if blueprint:
                 self.met(name)
-                self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)), name)
-            except FAULTS as e:
-                self.say("without", "default " + name, reason(e))
+            self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
+        except FAULTS as e:
+            self.say("without", "default " + name, reason(e))
 
     def _new(self, cls):
         """An object a script makes, with its parts knowing whose they are."""
@@ -985,10 +1010,19 @@ def carried(b, package):
     return out
 
 
+def animations_named(b, cooked, package):
+    """The animations a moving body's blueprint speaks of, in its scripts and in what it sets, as paths."""
+    out = {what for _, _, places in b.of(package).functions.values() for _, what in places if isinstance(what, str) and what.startswith("/Game/") and not what.endswith("_C") and what.split(".")[0] != package}
+    for e in cooked.packages[package]["exports"]:
+        if e["default"]:
+            out.update(path for kind, path in re.findall(r"(\w+)'(/Game/[^']+)'", str(e["props"])) if kind in ANIMATIONS)
+    return out
+
+
 def missing(classes):
     """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
     their scripts name."""
-    from cooked import Cooked, package_file
+    from cooked import Cooked
     cooked, lacks, near = Cooked(), set(), set()
     b = Blueprints.__new__(Blueprints)
     b.packages, b.reader = {}, reader()
@@ -1002,10 +1036,12 @@ def missing(classes):
             package = cooked.parent(package)
 
     own = {package for (package, _), _ in classes} | {GAME_DATA, DODO}
+    moving = {package for (package, _), scripts in classes if scripts is None}
     levels = {package for (package, native), _ in classes if native == "ALevelScriptActor"}
     cooked.read(sorted(own))
     for package in sorted(own):
         here(package)
+    moving = {up for package in moving for up in cooked.chain(package)}
     # What a class inherits runs as its own.
     own |= {up for up in cooked.packages if cooked.packages[up] is not None}
     for package in sorted(own):
@@ -1016,6 +1052,7 @@ def missing(classes):
             near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
             # And the classes a class's own values name: what it spawns, wears and hits with.
             near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve", r))
+    near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))
     near.discard("")
     cooked.read(sorted(near))
     for package in sorted(near):

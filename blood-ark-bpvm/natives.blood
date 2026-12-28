@@ -544,7 +544,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let b = arg_at(args, 1).as_f32()
             .Float(if b == 0.0f32 { 0.0f32 } else { arg_at(args, 0).as_f32() % b })
         }
-        "multiplymultiply_floatfloat" => .Float(std.f32.pow(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "multiplymultiply_floatfloat" => .Float(single_pow(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
         "less_floatfloat" => .Bool(arg_at(args, 0).as_f32() < arg_at(args, 1).as_f32())
         "lessequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() <= arg_at(args, 1).as_f32())
         "greater_floatfloat" => .Bool(arg_at(args, 0).as_f32() > arg_at(args, 1).as_f32())
@@ -553,7 +553,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "notequal_floatfloat" => .Bool(arg_at(args, 0).as_f32() != arg_at(args, 1).as_f32())
         "nearlyequal_floatfloat" => {
             let tol = if args.len() >= 3 { arg_at(args, 2).as_f32() } else { 1.0e-6f32 }
-            .Bool(std.f32.abs(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32()) <= tol)
+            .Bool(std.f32.abs(arg_at(args, 0).as_f32() - arg_at(args, 1).as_f32()) < tol)
         }
         "abs" => .Float(std.f32.abs(arg_at(args, 0).as_f32()))
         "fmin" => .Float(f32_min_val(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
@@ -602,16 +602,16 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             .Float(out_a + (out_b - out_a) * pct)
         }
         "selectfloat" => .Float(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_f32() } else { arg_at(args, 1).as_f32() })
-        "sin" => .Float(std.f32.sin(arg_at(args, 0).as_f32()))
-        "cos" => .Float(std.f32.cos(arg_at(args, 0).as_f32()))
-        "tan" => .Float(std.f32.tan(arg_at(args, 0).as_f32()))
-        "asin" => .Float(std.f32.asin(arg_at(args, 0).as_f32()))
-        "acos" => .Float(std.f32.acos(arg_at(args, 0).as_f32()))
-        "atan" => .Float(std.f32.atan(arg_at(args, 0).as_f32()))
-        "atan2" => .Float(std.f32.atan2(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
-        "degsin" => .Float(std.f32.sin(deg_to_rad(arg_at(args, 0).as_f32())))
-        "degcos" => .Float(std.f32.cos(deg_to_rad(arg_at(args, 0).as_f32())))
-        "degtan" => .Float(std.f32.tan(deg_to_rad(arg_at(args, 0).as_f32())))
+        "sin" => .Float(single_sin(arg_at(args, 0).as_f32()))
+        "cos" => .Float(single_cos(arg_at(args, 0).as_f32()))
+        "tan" => .Float(single_tan(arg_at(args, 0).as_f32()))
+        "asin" => .Float(single_asin(arg_at(args, 0).as_f32()))
+        "acos" => .Float(single_acos(clamp_f32_safe(arg_at(args, 0).as_f32(), -1.0f32, 1.0f32)))
+        "atan" => .Float(single_atan(arg_at(args, 0).as_f32()))
+        "atan2" => .Float(radians_of(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32()))
+        "degsin" => .Float(single_sin(arg_at(args, 0).as_f32() * 0.017453292f32))
+        "degcos" => .Float(single_cos(arg_at(args, 0).as_f32() * 0.017453292f32))
+        "degtan" => .Float(single_tan(arg_at(args, 0).as_f32() * 0.017453292f32))
         "degreestoradians" => .Float(deg_to_rad(arg_at(args, 0).as_f32()))
         "radianstodegrees" => .Float(rad_to_deg(arg_at(args, 0).as_f32()))
         "sqrt" => .Float(std.f32.sqrt(arg_at(args, 0).as_f32()))
@@ -619,9 +619,9 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let x = arg_at(args, 0).as_f32()
             .Float(x * x)
         }
-        "exp" => .Float(std.f32.exp(arg_at(args, 0).as_f32()))
-        "loge" => .Float(std.f32.ln(arg_at(args, 0).as_f32()))
-        "log" => .Float(std.f32.ln(arg_at(args, 0).as_f32()) / std.f32.ln(arg_at(args, 1).as_f32()))
+        "exp" => .Float(single_exp(arg_at(args, 0).as_f32()))
+        "loge" => .Float(single_ln(arg_at(args, 0).as_f32()))
+        "log" => .Float(single_ln(arg_at(args, 0).as_f32()) / single_ln(arg_at(args, 1).as_f32()))
         "signoffloat" => {
             let x = arg_at(args, 0).as_f32()
             .Float(if x > 0.0f32 { 1.0f32 } else if x < 0.0f32 { -1.0f32 } else { 0.0f32 })
@@ -1042,17 +1042,25 @@ priv fn call_string_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             }
         }
         "conv_inttostring" => .Str("${arg_at(args, 0).as_i32()}")
-        "conv_floattostring" => .Str("${arg_at(args, 0).as_f32()}")
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_FloatToString, FString::SanitizeFloat
+        "conv_floattostring" => .Str(short_number(arg_at(args, 0).as_f64()))
         "conv_bytetostring" => .Str("${arg_at(args, 0).as_u8()}")
         "conv_booltostring" => .Str(if arg_at(args, 0).as_bool() { "true" } else { "false" })
-        "conv_nametostring" | "conv_vectortostring" | "conv_rotatortostring" | "conv_objecttostring" => {
-            .Str(arg_str_at(args, 0))
+        "conv_nametostring" | "conv_objecttostring" => {
+            let said = arg_str_at(args, 0)
+            .Str(if said.is_empty() { "None" } else { said })
         }
+        "conv_vectortostring" => .Str(place_text(arg_at(args, 0).as_vector()))
+        "conv_rotatortostring" => .Str(turn_text(arg_at(args, 0).as_rotator()))
         "conv_stringtoint" => .Int(parse_c_i32(arg_str_at(args, 0)))
         "conv_stringtofloat" => .Float(parse_c_f32(arg_str_at(args, 0)))
         "conv_stringtoname" => .Name(arg_str_at(args, 0))
-        "buildstring_int" | "buildstring_float" | "buildstring_bool"
-        | "buildstring_vector" | "buildstring_name" | "buildstring_object" => {
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Bool
+        "buildstring_bool" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${if arg_at(args, 2).as_bool() { "true" } else { "false" }}${arg_str_at(args, 3)}")
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::BuildString_Float, BuildString_Vector
+        "buildstring_float" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${short_number(arg_at(args, 2).as_f64())}${arg_str_at(args, 3)}")
+        "buildstring_vector" => .Str("${arg_str_at(args, 0)}${arg_str_at(args, 1)}${place_text(arg_at(args, 2).as_vector())}${arg_str_at(args, 3)}")
+        "buildstring_int" | "buildstring_name" | "buildstring_object" => {
             let s0 = arg_str_at(args, 0)
             let s1 = arg_str_at(args, 1)
             let s2 = arg_str_at(args, 2)

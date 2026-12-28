@@ -216,7 +216,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.not_1to1("handwritten-species-stats", "no cooked status components loaded; serve with --map-dir")
                             }
                             if !srv.has_no_body(p_idx) && p_idx < srv.inventories.len() {
-                                srv.inventories[p_idx].seed_stock_survivor_defaults()
+                                srv.give_survivor_items(p_idx)
                             }
                             if p_idx < srv.gameplay.is_dead.len() {
                                 srv.peers[pi].profile_xp = srv.gameplay.xp[p_idx]

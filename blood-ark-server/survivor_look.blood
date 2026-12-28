@@ -10,16 +10,78 @@ const LOOK_BONES_FIRST: u64 = 16u64
 /// `BodyColors[1]`, the one `ServerGetOriginalHairColor` reads.
 const HAIR_FIRST: u64 = 4u64
 
-/// Keeps the looks in a `ServerRequestCreateNewPlayer` configuration: colours from field 1, bone
-/// sliders from field 18.
-/// @derived ShooterGameServer.pdb FPrimalPlayerCharacterConfigStructReplicated BodyColors, RawBoneModifiers
-fn ArkServer.keep_look(mut srv: ArkServer, pi: u64, fields: Vec<RepPropValue>) {
-    if fields.len() < 40u64 { return }
+/// The three random choices use different bounds, but all three read ColorSetBody.
+pub struct CreationColors {
+    pub body: Vec<f32>
+    pub counts: Vec<u32>
+}
+
+/// @derived cooked PrimalGameData_BP PlayerCharacterGenderDefinitions, FLinearColor[RGBA]
+fn ArkServer.load_creation_colors(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    srv.pawn_cdo_colors = load_pawn_cdo_colors(roots)
+    srv.creation_colors.clear()
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, PRIMAL_GAME_DATA_PACKAGE, mut data)
+    for gender in 0i32..2i32 {
+        let body = Vec.new<f32>()
+        let counts = Vec.new<u32>()
+        for field in ["ColorSetBody", "ColorSetHair", "ColorSetEyes"] {
+            for c in 0..data.len() {
+                let pkg = data[c].pkg
+                let definition: Option<blood_ark_core.PropertyValue> = for i in 0..data[c].props.props.len() {
+                    let p = data[c].props.props[i]
+                    if p.array_index == gender && pkg.name_is(p.name, "PlayerCharacterGenderDefinitions") { break .Some(p.value.clone()) }
+                } else { .None }
+                let .Some(.Struct { props }) = definition else { continue }
+                let .Some(.Array { items }) = prop_named(pkg, props, field) else { continue }
+                counts.push(items.len().to_u32())
+                if field == "ColorSetBody" {
+                    for i in 0..items.len() {
+                        let .Raw { bytes } = items[i] else { return }
+                        if bytes.len() != 16u64 { return }
+                        for k in 0..4u64 { body.push(std.f32.from_bits(std.bytes.load_u32_le(bytes.view_of(), k * 4u64))) }
+                    }
+                }
+                break
+            }
+        }
+        if counts.len() != 3u64 { return }
+        for i in 0..counts.len() { if counts[i] == 0u32 || counts[i] > counts[0] { return } }
+        srv.creation_colors.push(CreationColors { body: move body, counts: move counts })
+    }
+}
+
+/// @derived ShooterGameServer.pdb FLinearColor::IsAlmostBlack (0x00887010) squares each RGB channel
+priv fn almost_black(look: Vec<f32>, at: u64) -> bool {
+    for i in at..at + 3u64 {
+        if look[i] * look[i] >= 0.00001f32 { return false }
+    }
+    true
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::ValidateCharacterConfig+0x439,+0x5ca,+0x75b,+0x8d2
+fn ArkServer.creation_look(mut srv: ArkServer, pi: u64, fields: Vec<RepPropValue>, female: bool) -> Option<Vec<f32>> {
     let look = Vec.with_capacity<f32>(LOOK_VALUES)
     for i in 0..LOOK_VALUES {
         let at = if i < LOOK_BONES_FIRST { 1u64 + i } else { 2u64 + i }
-        look.push(if fields[at] is .Float { v } { v } else { 0.0f32 })
+        let .Float { v } = fields[at] else { return .None }
+        look.push(if i < LOOK_BONES_FIRST { v } else if !(v >= -0.5f32) { -0.5f32 } else if v > 0.5f32 { 0.5f32 } else { v })
     }
+    let gender = if female { 1u64 } else { 0u64 }
+    for i in 0..3u64 {
+        if !almost_black(look, i * 4u64) { continue }
+        if gender >= srv.creation_colors.len() {
+            srv.not_1to1("creation-colors", "missing cooked player color choices")
+            return .None
+        }
+        let index = srv.creation_draw(srv.peers[pi].handshake.steam_id, srv.creation_colors[gender].counts[i]).to_u64()
+        for k in 0..4u64 { look[i * 4u64 + k] = srv.creation_colors[gender].body[index * 4u64 + k] }
+    }
+    .Some(move look)
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::ValidateCharacterConfig, UPrimalPlayerData::SaveToFile
+fn ArkServer.keep_look(mut srv: ArkServer, pi: u64, move look: Vec<f32>) {
     let s = srv.order_groups.slot(srv.player_id(pi))
     srv.order_groups.survivors[s].look = move look
     srv.queue_profile_save(pi)
@@ -108,7 +170,7 @@ pub fn ArkServer.seed_pawn_body_color_cdo(srv: ArkServer, mut shadow: Vec<RepPro
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps BodyColors[4], RawBoneModifiers[22]
-priv fn look_prop(i: u64) -> str {
+fn look_prop(i: u64) -> str {
     if i >= LOOK_BONES_FIRST {
         let bone = i - LOOK_BONES_FIRST
         return if bone == 0u64 { "RawBoneModifiers" } else { "RawBoneModifiers[$bone]" }

@@ -886,12 +886,34 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
                 let d = def.defaults[j]
-                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, d.val), .None => d.val.clone() }
+                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, rows_over(under, def.defaults, d)), .None => d.val.clone() }
                 set_prop_in_vec(mut props, d.name, move over)
             }
         }
     }
     props
+}
+
+/// What a class holds of a fixed row its parent has too: `ValuesToAddPerSecond[2]` alone leaves the parent's other eleven. `own`
+/// is all the class sets, where every row it names stands by itself as well.
+/// @derived UE4.5 UStruct::SerializeTaggedProperties FPropertyTag::ArrayIndex: only the rows a Blueprint changes are written
+fn rows_over(under: Value, own: Vec<PropertyEntry>, d: PropertyEntry) -> Value {
+    let named: Vec<(u64, Value)> = []
+    let first = !(d.val is .Array(_))
+    if first { named.push((0u64, d.val.clone())) } else if d.val is .Array(rows) {
+        for k in 0..rows.len() { if get_prop_in_vec(own, "${d.name}[$k]") is .Some(v) { named.push((k, v)) } }
+    }
+    let out: Vec<Value> = match under {
+        .Array(had) => had.clone()
+        one => if first { return d.val.clone() } else { [one.clone()] }
+    }
+    if named.is_empty() { return d.val.clone() }
+    for i in 0..named.len() {
+        let blank = named[i].1.zero_default()
+        while out.len() <= named[i].0 { out.push(blank.clone()) }
+        out[named[i].0] = named[i].1.clone()
+    }
+    .Array(move out)
 }
 
 /// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
@@ -924,6 +946,16 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
         properties: move props,
     })
     oid
+}
+
+/// Makes an object one of `class_name`: what it was given itself stays, the rest is as a new one of that class has it.
+pub fn MemoryHost.becomes(mut host: MemoryHost, obj: ObjectId, class_name: str) {
+    let made = starts_with(host, ascii_lower(class_name))
+    let .Some(inst) = host.objects.remove(obj.id) else { return }
+    for i in 0..inst.properties.len() { set_prop_in_vec(mut made, inst.properties[i].name, inst.properties[i].val.clone()) }
+    inst.properties = move made
+    inst.class_name = class_name.clone()
+    host.objects.insert(obj.id, move inst)
 }
 
 priv fn get_prop_in_vec(props: Vec<PropertyEntry>, name: str) -> Option<Value> {
@@ -1320,7 +1352,8 @@ priv fn run_frame(
         step: 0u64,
         nobody: false,
     })
-    host.watch_enter(func.name)
+    // A function with an empty body is not run at all.
+    if !func.stmts.is_empty() { host.watch_enter(func.name) }
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1452,7 +1485,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
-    host.watch_leave()
+    if !func.stmts.is_empty() { host.watch_leave() }
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()

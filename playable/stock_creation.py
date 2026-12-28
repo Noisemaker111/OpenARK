@@ -7,13 +7,13 @@ from ark_image import BASE, Unanswered
 CONFIG = 'FPrimalPlayerCharacterConfigStructReplicated'
 
 
-def read_request(a, row):
+def actor_request(a, row, expected, limit, index):
     label, bits, numbers = row
     data = bytes(map(int, numbers.split(',')))
     n = int(bits)
-    if label != 'request' or n <= 0 or (n + 7) // 8 != len(data):
-        raise Unanswered('invalid player state bunch length')
-    raw = a.alloc(len(data), note='player state request')
+    if label != expected or n <= 0 or (n + 7) // 8 != len(data):
+        raise Unanswered('invalid actor bunch length')
+    raw = a.alloc(len(data), note='actor request')
     a.write(raw, data)
     reader = a.alloc(a.layouts.size('FBitReader'), 'FBitReader')
     a.call('FBitReader::FBitReader', reader, raw, n)
@@ -22,21 +22,26 @@ def read_request(a, row):
         dest = a.alloc(4)
         a.call(fn, reader, dest, *args)
         if a.get(reader, 'FBitReader', 'ArIsError'):
-            raise Unanswered('invalid player state header')
+            raise Unanswered('invalid actor header')
         return a.u32(dest)
 
     def length():
         size = number('FArchive::SerializeIntPacked')
         if size != n - a.get(reader, 'FBitReader', 'Pos'):
-            raise Unanswered('unexpected player state block size')
+            raise Unanswered('unexpected actor block size')
 
     if number('FBitReader::SerializeBits', 2) != 2:
         raise Unanswered('expected a single actor RPC')
     length()
-    # FClassNetCacheMgr::GetClassNetCache, ShooterPlayerState.ServerRequestCreateNewPlayer
-    if number('FBitReader::SerializeInt', 106) != 82:
-        raise Unanswered('unexpected player state RPC')
+    if number('FBitReader::SerializeInt', limit) != index:
+        raise Unanswered('unexpected actor RPC')
     length()
+    return reader, n, number
+
+
+def read_request(a, row):
+    # FClassNetCacheMgr::GetClassNetCache, ShooterPlayerState.ServerRequestCreateNewPlayer
+    reader, n, number = actor_request(a, row, 'request', 106, 82)
     if not number('FBitReader::SerializeBits', 1):
         raise Unanswered('absent character configuration')
     config = a.alloc(a.layouts.size(CONFIG), CONFIG)

@@ -68,7 +68,7 @@ priv fn item_rule_answer(function: str, q: StockAnswer, c: ClassSettings, first:
             let named = if q.inputs[2] == "none" { Vec.new<Setting>() } else { [Setting.Text { v: "${q.inputs[2]}.${class_name_of(q.inputs[2])}" }].to_vec() }
             one_if(q.inputs[1] != "0" && bench_will_do(c, line_given(how), q.inputs[3] != "creature", named))
         }
-        "UPrimalItem::AllowEquipItem" => one_if(can_be_worn(c, line_given(how), Wearer { survivor: false, awake: true, tag: q.inputs[1].replace("_", " ") })),
+        "UPrimalItem::AllowEquipItem" => one_if(can_be_worn(c, line_given(how), Wearer { survivor: false, awake: true, tag: q.inputs[1].replace("_", " ") }, line_given("none"))),
         "UPrimalInventoryComponent::GetItemTemplateQuantity" => if counts_as(c, how, q.inputs[1] != "0") { c.whole("ItemQuantity").to_f32() } else { 0.0f32 },
         "UVictoryCore::IsValidItemForGrinding" => one_if(can_be_ground(c, blueprint)),
         _ => std.f32.NAN,
