@@ -6,7 +6,7 @@ namespace blood_ark_server
 const NATIVE_BABY_AGE_SPEED: f32 = 0.033f32
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter BabyGestationSpeed
 const NATIVE_GESTATION_SPEED: f32 = 3.4722223e-05f32
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter NewFemaleMinTimeBetweenMating
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter NewFemaleMinTimeBetweenMating, for a class that sets none
 const NATIVE_MIN_BETWEEN_MATING: f32 = 64800.0f32
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter NewFemaleMaxTimeBetweenMating
 const NATIVE_MAX_BETWEEN_MATING: f32 = 172800.0f32
@@ -17,13 +17,6 @@ const EGG_INDOORS_COLD: f32 = 100.0f32
 const EGG_INDOORS_HEAT: f32 = 50.0f32
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::CalcInsulation next calculation within 3 s
 const EGG_SHELTER_TICKS: u64 = 90u64
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent BabyDinoConsumingFoodRateMultiplier
-const BABY_FOOD_RATE: f32 = 25.5f32
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent BabyDinoStarvationHealthDecreaseRateMultiplier (x StarvationHealthConsumptionRate 1/s)
-const BABY_STARVE_HEALTH_PER_SEC: f32 = 14.0f32
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent BabyMaxHealthPercent
-const BABY_HEALTH_SHARE: f32 = 0.1f32
-
 /// What a dino class's cooked Blueprint and egg say about breeding it.
 @derive(Copy, Eq, Show)
 pub struct BreedingFacts {
@@ -39,8 +32,16 @@ pub struct BreedingFacts {
     pub egg_loss_per_sec: f32
     pub mating_secs: f32
     pub mature_secs: f32
-    /// Seconds of growth a full imprint is spread over.
-    pub imprint_secs: f32
+    /// Seconds a female rests between matings.
+    pub rest_min: f32
+    pub rest_max: f32
+    /// Chances of two and of three young at once.
+    pub twins: f32
+    pub triplets: f32
+    /// The part of its speed a newborn has.
+    pub newborn_speed: f32
+    /// Mates only when both swim.
+    pub in_water: bool
 }
 
 /// The breeding numbers of the class at `package`; `.None` when it cannot have young.
@@ -48,7 +49,7 @@ pub struct BreedingFacts {
 pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<BreedingFacts> needs { std.sys.Fs } {
     let dino = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut dino)
-    if dino.is_empty() || !chain_flag(dino, "bCanHaveBaby") { return .None }
+    if dino.is_empty() || !chain_flag(dino, "bCanHaveBaby") || chain_flag(dino, "bPreventMating") { return .None }
     let mature = chain_f32(dino, "BabyAgeSpeed", 0i32, NATIVE_BABY_AGE_SPEED) * chain_f32(dino, "ExtraBabyAgeSpeedMultiplier", 0i32, 1.0f32)
     if !(mature > 0.0f32) { return .None }
     let facts = BreedingFacts {
@@ -57,7 +58,12 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
         egg_min_temp: 0.0f32, egg_max_temp: 0.0f32, incubation_secs: 0.0f32, egg_loss_per_sec: 0.0f32,
         mating_secs: chain_f32(dino, "FemaleMatingTime", 0i32, 0.0f32),
         mature_secs: 1.0f32 / mature,
-        imprint_secs: chain_f32(dino, "BabyImprintingQualityTotalMaturationTime", 0i32, 0.0f32),
+        rest_min: chain_f32(dino, "NewFemaleMinTimeBetweenMating", 0i32, NATIVE_MIN_BETWEEN_MATING),
+        rest_max: chain_f32(dino, "NewFemaleMaxTimeBetweenMating", 0i32, NATIVE_MAX_BETWEEN_MATING),
+        twins: chain_f32(dino, "BabyChanceOfTwins", 0i32, 0.1f32),
+        triplets: chain_f32(dino, "BabyChanceOfTriplets", 0i32, 0.02f32),
+        newborn_speed: chain_f32(dino, "BabySpeedMultiplier", 0i32, 0.2f32),
+        in_water: chain_flag(dino, "bUnderwaterMating"),
     }
     if facts.gestates {
         let speed = chain_f32(dino, "BabyGestationSpeed", 0i32, NATIVE_GESTATION_SPEED) * chain_f32(dino, "ExtraBabyGestationSpeedMultiplier", 0i32, 1.0f32)
@@ -86,14 +92,30 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
 pub fn ArkServer.load_breeding_facts(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     let slot = species.to_u64()
     while srv.breeding.len() <= slot { srv.breeding.push(.None) }
-    srv.breeding[slot] = load_breeding_facts_of(roots, package)
+    srv.breeding[slot] = load_breeding_facts_of(roots, package.clone())
+    srv.load_care_facts(roots, species, package)
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMating eligibility
+/// Has the vet's knife end a tame's breeding, for good.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoNeuter_Implementation (0x006d67b0)
+fn ArkServer.neuter(mut srv: ArkServer, di: u64) {
+    if di >= srv.metadata.len() { return }
+    srv.metadata[di].care.neutered = true
+    srv.tell_seers(di, "DoNeuter", Vec.new<RepPropValue>())
+}
+
+/// Seconds until a female that has just mated or given birth may mate again.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateNextAllowedMatingTime (0x006ba210)
+priv fn ArkServer.mating_rest(mut srv: ArkServer, facts: BreedingFacts) -> f32 {
+    let share = (we_next_rand(mut srv.world_events.rng_state) % 32768u64).to_f32() / 32767.0f32
+    srv.world_events.mating_cooldown_secs ?? ((facts.rest_min + share * (facts.rest_max - facts.rest_min)) * srv.mode_number("MatingIntervalMultiplier", 1.0f32))
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::IsAllowedToMate (0x006ea3d0) bNeutered; UpdateMating eligibility
 priv fn ArkServer.can_mate(srv: ArkServer, i: u64) -> bool {
     srv.actors.kind[i] != KIND_PLAYER && srv.actors.mode[i] != MODE_NONE && srv.gameplay.is_tamed[i] != 0u8
         && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.unconscious[i] == 0u8 && srv.gameplay.mating_enabled[i] != 0u8
-        && srv.gameplay.is_baby[i] == 0u8 && srv.gameplay.rider_actor_idx[i] < 0i32
+        && srv.gameplay.is_baby[i] == 0u8 && srv.gameplay.rider_actor_idx[i] < 0i32 && !(i < srv.metadata.len() && srv.metadata[i].care.neutered)
 }
 
 /// Advances every ready pair; a finished mating leaves a fertilized egg or a pregnancy.
@@ -103,15 +125,25 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
     for f in 0..n {
         // Nearly no row has mating on, so that is asked before anything else.
         if srv.gameplay.mating_enabled[f] == 0u8 { continue }
-        if !srv.can_mate(f) || srv.gameplay.is_female[f] == 0u8 || srv.gameplay.next_allowed_mating_time[f] > now { continue }
+        if !srv.can_mate(f) || srv.gameplay.is_female[f] == 0u8 { continue }
         let species = srv.gameplay.species_id[f]
         if species.to_u64() >= srv.breeding.len() { continue }
         let .Some(facts) = srv.breeding[species.to_u64()] else { continue }
+        let wait = srv.gameplay.next_allowed_mating_time[f] - now
+        if wait > 0.0f32 {
+            // A wait longer than the server's settings now allow is set anew.
+            if srv.world_events.mating_cooldown_secs is .None && wait > facts.rest_max * srv.mode_number("MatingIntervalMultiplier", 1.0f32) {
+                srv.gameplay.next_allowed_mating_time[f] = now + srv.mating_rest(facts)
+            }
+            continue
+        }
+        if facts.in_water && srv.actors.mode[f] != MODE_SWIMMING { srv.gameplay.mating_progress[f] = 0.0f32; continue }
         let found = false
         let male = 0u64
         for m in 0..n {
             if m == f || srv.gameplay.mating_enabled[m] == 0u8 || !srv.can_mate(m) || srv.gameplay.is_female[m] != 0u8 { continue }
             if srv.gameplay.species_id[m] != species || srv.gameplay.targeting_team[m] != srv.gameplay.targeting_team[f] { continue }
+            if facts.in_water && srv.actors.mode[m] != MODE_SWIMMING { continue }
             let dx = srv.actors.px[m] - srv.actors.px[f]
             let dy = srv.actors.py[m] - srv.actors.py[f]
             if dx * dx + dy * dy <= MATING_RANGE_CM * MATING_RANGE_CM {
@@ -121,7 +153,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
             }
         }
         if !found { continue }
-        let duration = srv.world_events.mating_duration_secs ?? facts.mating_secs
+        let duration = srv.world_events.mating_duration_secs ?? facts.mating_secs / srv.mode_number("MatingSpeedMultiplier", 1.0f32)
         let progress = srv.gameplay.mating_progress[f] + dt / std.f32.max(duration, dt)
         if progress < 1.0f32 {
             srv.gameplay.mating_progress[f] = progress
@@ -129,9 +161,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
         }
         srv.gameplay.mating_progress[f] = 0.0f32
         let seed = we_next_rand(mut srv.world_events.rng_state)
-        let share = (seed % 1000u64).to_f32() / 1000.0f32
-        let cooldown = srv.world_events.mating_cooldown_secs ?? (NATIVE_MIN_BETWEEN_MATING + share * (NATIVE_MAX_BETWEEN_MATING - NATIVE_MIN_BETWEEN_MATING))
-        srv.gameplay.next_allowed_mating_time[f] = now + cooldown
+        srv.gameplay.next_allowed_mating_time[f] = now + srv.mating_rest(facts)
         srv.conceive(f, male, facts, seed)
     }
 }
@@ -140,6 +170,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
 priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFacts, seed: u64) {
     let gp_roll = seed
     let inherited = roll_inherited_dino_stats(srv.gameplay.wild_points[f], srv.gameplay.wild_points[m], mut gp_roll)
+    inherited.ineffectiveness = std.f32.min(srv.gameplay.tame_ineffectiveness[f], srv.gameplay.tame_ineffectiveness[m])
     let (family, colors) = srv.offspring(f, m, gp_roll)
     let species = srv.gameplay.species_id[f]
     let id = srv.world_events.next_egg_id
@@ -184,6 +215,8 @@ priv fn ArkServer.conceive(mut srv: ArkServer, f: u64, m: u64, facts: BreedingFa
 /// Warms or chills each egg and carries each pregnancy; finished ones become babies.
 /// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg, ADroppedItemEgg::CalcInsulation
 priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
+    if srv.world_events.eggs.is_empty() { return }
+    let quicker = srv.mode_number("EggHatchSpeedMultiplier", 1.0f32)
     for ei in 0..srv.world_events.eggs.len() {
         if srv.world_events.eggs[ei].hatched || srv.world_events.eggs[ei].spoiled || srv.world_events.eggs[ei].carried { continue }
         if srv.world_events.eggs[ei].gestating {
@@ -225,12 +258,12 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
                 continue
             }
         }
-        let progress = srv.world_events.eggs[ei].incubation_progress + dt / std.f32.max(srv.world_events.eggs[ei].incubation_duration_secs, dt)
+        let progress = srv.world_events.eggs[ei].incubation_progress + dt * quicker / std.f32.max(srv.world_events.eggs[ei].incubation_duration_secs, dt)
         srv.world_events.eggs[ei].incubation_progress = std.f32.min(progress, 1.0f32)
         if progress >= 1.0f32 {
             srv.world_events.eggs[ei].hatched = true
             srv.clear_egg(srv.world_events.eggs[ei].egg_id)
-            srv.hatch(ei)
+            srv.bear(ei)
         }
     }
 }
@@ -250,12 +283,45 @@ priv fn ArkServer.carry_young(mut srv: ArkServer, ei: u64) -> bool {
     false
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetBaby hatch with inherited stats and team
-priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
+/// Everything that comes of egg or pregnancy `ei`: now and then two or three at once. A mother then rests again.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StaticCreateBabyDino BabyChanceOfTriplets, BabyChanceOfTwins; ServerUpdateGestation (0x006c8ef0) UpdateNextAllowedMatingTime, NotifyClientsEmbryoTerminated
+priv fn ArkServer.bear(mut srv: ArkServer, ei: u64) {
+    let species = srv.world_events.eggs[ei].species_id.to_u64()
+    let young = 1u64
+    if species < srv.breeding.len() && srv.breeding[species] is .Some(facts) {
+        let three = (we_next_rand(mut srv.world_events.rng_state) % 32768u64).to_f32() / 32767.0f32
+        let two = (we_next_rand(mut srv.world_events.rng_state) % 32768u64).to_f32() / 32767.0f32
+        young = if three < facts.triplets { 3u64 } else if two < facts.twins { 2u64 } else { 1u64 }
+        if srv.world_events.eggs[ei].gestating {
+            let mother = srv.world_events.eggs[ei].mother_dino_id1
+            for i in 0..srv.gameplay.len() {
+                if srv.gameplay.dino_id1[i] != mother || srv.actors.mode[i] == MODE_NONE { continue }
+                srv.gameplay.next_allowed_mating_time[i] = srv.world_time_secs().to_f32() + srv.mating_rest(facts)
+                srv.tell_seers(i, "NotifyClientsEmbryoTerminated", Vec.new<RepPropValue>())
+                break
+            }
+        }
+    }
+    for k in 0..young { srv.hatch(ei, k) }
+}
+
+/// How far along `i` is with the young it carries.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BabyGestationProgress
+fn ArkServer.gestation_progress(srv: ArkServer, i: u64) -> f32 {
+    for e in 0..srv.world_events.eggs.len() {
+        let egg = srv.world_events.eggs[e]
+        if egg.gestating && !egg.hatched && !egg.spoiled && egg.mother_dino_id1 == srv.gameplay.dino_id1[i] { return egg.incubation_progress }
+    }
+    0.0f32
+}
+
+/// Puts the `nth` young of `ei` in the world, a newborn of its species with what it inherited.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::StaticCreateBabyDino, second and third 26 cm aside
+priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64, nth: u64) {
     let egg = srv.world_events.eggs[ei].species_id
     let st = srv.species_stats.get_stats(egg)
     let x = srv.world_events.eggs[ei].x
-    let y = srv.world_events.eggs[ei].y
+    let y = srv.world_events.eggs[ei].y + (if nth == 1u64 { -26.0f32 } else if nth == 2u64 { 26.0f32 } else { 0.0f32 })
     let z = srv.world_events.eggs[ei].z
     let inh = srv.world_events.eggs[ei].inherited
     let level = 1i32
@@ -264,8 +330,6 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     let water = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -200.0f32
     let i = srv.spawn_wild_dino(egg, Vec3.new(x, y, floor), water, level, 0.0f32)
     srv.apply_stat_points(i, inh.points)
-    srv.actors.health[i] = srv.actors.max_health[i] * BABY_HEALTH_SHARE
-    srv.actors.max_walk_speed[i] = st.walk_speed * 0.65f32
     srv.gameplay.is_tamed[i] = 1u8
     srv.gameplay.is_baby[i] = 1u8
     srv.gameplay.baby_age[i] = 0.0f32
@@ -273,11 +337,15 @@ priv fn ArkServer.hatch(mut srv: ArkServer, ei: u64) {
     // Stock hatches a tamed baby of no team (`TamingTeamID` 2000000000): claiming it imprints it.
     srv.gameplay.targeting_team[i] = UNCLAIMED_TEAM
     srv.gameplay.taming_team_id[i] = UNCLAIMED_TEAM
-    srv.gameplay.food[i] = srv.gameplay.max_food[i] * 0.5f32
+    srv.gameplay.tame_ineffectiveness[i] = inh.ineffectiveness
+    srv.gameplay.taming_effectiveness[i] = srv.gameplay.tame[i].effectiveness(inh.ineffectiveness)
     srv.metadata[i].family = srv.world_events.eggs[ei].family.duplicate()
     srv.metadata[i].colors = srv.world_events.eggs[ei].colors
     srv.metadata[i].tamed_name = "Baby_${st.class_name}"
     srv.metadata[i].steam_id = srv.world_events.eggs[ei].owner_steam_id
+    srv.work_out_maximums(i)
+    srv.gameplay.food[i] = srv.gameplay.max_food[i]
+    srv.hold_to_age(i)
     srv.world_events.total_babies_hatched += 1u64
     srv.world_events.rep_revision += 1u64
 }
@@ -344,33 +412,69 @@ priv fn ArkServer.eat_one(mut srv: ArkServer, at: InventoryRef, kind: u16) -> bo
     true
 }
 
+/// A baby holds no more health or food than its age allows, and is as slow as its age makes it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70) BabyMaxHealthPercent; GetMaxSpeedModifier (0x0064ceb0) BabySpeedMultiplier
+priv fn ArkServer.hold_to_age(mut srv: ArkServer, i: u64) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    let age = srv.gameplay.baby_age[i]
+    let share = (1.0f32 - age) * rules.stats.newborn_share + age
+    srv.actors.health[i] = std.f32.min(srv.actors.health[i], share * srv.actors.max_health[i])
+    srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i], share * srv.gameplay.max_food[i])
+    if species < srv.breeding.len() && srv.breeding[species] is .Some(facts) {
+        srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed * ((1.0f32 - age) * facts.newborn_speed + age)
+    }
+}
+
+/// How fast tame `i` eats now: a baby far faster than a grown one, and one with young faster too.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier (0x0056b8b0)
+priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    let g = rules.stats
+    let hunger = if srv.gameplay.is_baby[i] != 0u8 {
+        let age = srv.gameplay.baby_age[i]
+        (1.0f32 - age) * g.newborn_hunger * srv.mode_number("BabyFoodConsumptionSpeedMultiplier", 1.0f32) + age
+    } else {
+        g.grown_hunger * (if srv.gestation_progress(i) > 0.0f32 { g.carrying_hunger } else { 1.0f32 })
+    }
+    srv.gameplay.food_drain_rate[i] = rules.food_drain_per_sec * hunger * srv.mode_number("TamedDinoCharacterFoodDrainMultiplier", 1.0f32)
+}
+
 /// Babies eat far faster, starve if nobody fills their inventory, and grow up.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateBabyAge, UPrimalCharacterStatusComponent::TickStatus baby food and starvation
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70), UPrimalCharacterStatusComponent::TickStatus baby starvation
 priv fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
     let troughs = if feeding { srv.troughs() } else { Vec.new<u64>() }
+    let quicker = if feeding { srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) } else { 1.0f32 }
     for i in 0..n {
         if srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
-        if feeding { srv.feed_tame(i, troughs) }
-        if srv.gameplay.is_baby[i] == 0u8 { continue }
-        let extra = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * (BABY_FOOD_RATE - 1.0f32) * dt
-        srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] - extra, 0.0f32)
-        if srv.gameplay.food[i] <= 0.0f32 {
-            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, BABY_STARVE_HEALTH_PER_SEC * dt, 0.0f32)
+        if feeding {
+            srv.set_hunger(i)
+            srv.feed_tame(i, troughs)
         }
+        if srv.gameplay.is_baby[i] == 0u8 { continue }
         let species = srv.gameplay.species_id[i].to_u64()
+        if srv.gameplay.food[i] <= 0.0f32 && species < srv.dino_rules.len() && srv.dino_rules[species] is .Some(rules) {
+            let young = srv.gameplay.baby_age[i]
+            let faster = (1.0f32 - young) * rules.stats.newborn_starves + young
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, rules.stats.starves * faster * dt, 0.0f32)
+        }
         let facts: Option<BreedingFacts> = if species < srv.breeding.len() { srv.breeding[species] } else { .None }
         let mature: Option<f32> = if facts is .Some(known) { .Some(known.mature_secs) } else { .None }
         let secs = srv.world_events.baby_maturation_secs ?? (mature ?? 0.0f32)
         // Days-long maturation is added a second at a time so f32 keeps the step.
         if !feeding || !(secs > 0.0f32) { continue }
-        let age = srv.gameplay.baby_age[i] + 30.0f32 * dt / secs
+        let age = srv.gameplay.baby_age[i] + 30.0f32 * dt * quicker / secs
         srv.gameplay.baby_age[i] = std.f32.min(age, 1.0f32)
+        srv.hold_to_age(i)
+        srv.neglect(i, 30.0f32 * dt)
         if age >= 1.0f32 {
             srv.gameplay.is_baby[i] = 0u8
-            let quality: f32 = if i < srv.metadata.len() { srv.metadata[i].care.quality } else { 0.0f32 }
-            srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed * imprint_factor(quality)
+            srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed
         }
     }
 }
