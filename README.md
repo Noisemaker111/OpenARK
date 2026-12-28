@@ -18,7 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`194e9d4e9`](
 
 Trunk is missing, and still expected to have:
 
-- tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - shows Sauropod_Character_BP_C, state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, since a merge nobody can name
 - shows BionicRaptor_Character_BP_C, state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, since #678
@@ -29,3 +28,4 @@ Trunk is missing, and still expected to have:
 - truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge that is being looked for
 - truth-pack/score.ts: functions.AActor::ActorHasTag, truth-pack/score.ts: functions.UActorComponent::ComponentHasTag, since #868
 - a build that plays, since a merge that is being looked for
+- tests: the Blood tests that read the game's files, since #542
