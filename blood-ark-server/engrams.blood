@@ -27,6 +27,8 @@ pub struct CookedEngram {
     pub groups: i32
     /// One of Tek, which is learned from a boss and never bought.
     pub is_tek: bool
+    /// `bCanBeManuallyUnlocked`: a survivor may ask for it; the rest are only ever given.
+    pub by_hand: bool
     /// The engram's own class.
     pub package: str
 }
@@ -152,7 +154,16 @@ pub fn EngramBook.free_points(book: EngramBook, extra_level: u16, learned: Vec<u
 /// @derived ShooterGameServer.pdb UPrimalEngramEntry::MeetsEngramRequirements
 pub fn EngramBook.check_unlock(book: EngramBook, kind: u16, extra_level: u16, learned: Vec<u16>, bought: i32) -> Result<i32, str> {
     let .Some(e) = book.index_of(kind) else { return .Err("no cooked engram entry") }
-    book.meets_requirements(e, extra_level.to_u32().to_i32() + 1i32, book.free_points(extra_level, learned, bought), learned)
+    book.unlocks(e, extra_level.to_u32().to_i32() + 1i32, book.free_points(extra_level, learned, bought), learned)
+}
+
+/// What asking for entry `e` costs, or why it is refused. Any entry of the same item may say that it can be asked for.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850) bCanBeManuallyUnlocked, AShooterPlayerState::ServerUnlockEngram (0x00f03b10)
+fn EngramBook.unlocks(book: EngramBook, e: u64, level: i32, free: i32, learned: Vec<u16>) -> Result<i32, str> {
+    let asked = book.entries[e].kind
+    let by_hand = for i in 0..book.entries.len() { if book.entries[i].kind == asked && book.entries[i].by_hand { break true } } else { false }
+    if !by_hand { return .Err("an engram nobody can ask for") }
+    book.meets_requirements(e, level, free, learned)
 }
 
 /// Whether a survivor of `level` with `free` points who learned `learned` may buy entry `e`, as `check_unlock` says it.
@@ -375,6 +386,7 @@ priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp
     let group = NATIVE_ENGRAM_GROUP
     let more = 0i32
     let forced_tek = false
+    let by_hand = true
     for i in 0..values.len() {
         if values[i].name == "RequiredEngramPoints" {
             points = cooked_i32(values[i].prop.value) ?? points
@@ -382,6 +394,8 @@ priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp
             level = cooked_i32(values[i].prop.value) ?? level
         } else if values[i].name == "bGiveBlueprintToPlayerInventory" {
             if values[i].prop.tag is .Bool { value } { gives = value != 0u8 }
+        } else if values[i].name == "bCanBeManuallyUnlocked" {
+            if values[i].prop.tag is .Bool { value } { by_hand = value != 0u8 }
         } else if values[i].name == "EngramGroup" {
             group = engram_group_of(pk, values[i].file, values[i].prop.value) ?? group
         } else if values[i].name == "AdditionalEngramGroups" {
@@ -394,7 +408,7 @@ priv fn read_engram(mut pk: Packages, roots: ArkMapRoots, values: Vec<CookedProp
             sets = read_requirement_sets(mut pk, roots, values[i])
         }
     }
-    CookedEngram { kind, required_level: level, required_points: points, gives_blueprint: gives, requirement_sets: move sets, groups: engram_group_bit(group) + more, is_tek: forced_tek || group == ENGRAM_GROUP_TEK, package: "" }
+    CookedEngram { kind, required_level: level, required_points: points, gives_blueprint: gives, requirement_sets: move sets, groups: engram_group_bit(group) + more, is_tek: forced_tek || group == ENGRAM_GROUP_TEK, by_hand, package: "" }
 }
 
 /// @derived cooked UPrimalEngramEntry::EngramRequirementSets (FEngramRequirementSet::EngramEntries)
@@ -422,13 +436,15 @@ priv fn read_requirement_sets(mut pk: Packages, roots: ArkMapRoots, v: CookedPro
     out
 }
 
-/// Reads the engram data for every catalog item. Empty when `PrimalGameData_BP` is not installed.
+/// Reads what each level grants and costs, and the game's own engrams for `add_engrams`. Both are empty when `PrimalGameData_BP`
+/// is not installed.
 /// @derived ShooterGameServer.pdb UPrimalGameData::EngramBlueprintClasses, PlayerLevelEngramPoints
-pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
+pub fn read_engram_book(roots: ArkMapRoots) -> (EngramBook, EngramSheet) needs { std.sys.Fs } {
     let book = EngramBook.empty()
+    let sheet = EngramSheet { pk: Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }, found: Vec.new<FoundEngram>(), swapped: Vec.new<(str, str)>() }
     let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
-    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return book }
-    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return book }
+    let .Some(file) = open_package(mut pk, roots, PRIMAL_GAME_DATA_PACKAGE) else { return (move book, move sheet) }
+    let .Some(index) = pk.files[file].top_level.lookup("PrimalGameData_BP_C") else { return (move book, move sheet) }
     let game_data = class_defaults(mut pk, roots, ClassRef { file, index })
     let classes = Vec.new<ClassRef>()
     for i in 0..game_data.len() {
@@ -460,120 +476,108 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
     for i in 0..classes.len() {
         if book.hidden_index < 0i32 && import_object_name(pk.files[classes[i].file].pkg, classes[i].index) == MULTIPLAYER_HIDDEN_ENGRAM { book.hidden_index = i.to_u32().to_i32() }
         let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })
-        let pkg = ascii_lower_str(entry_item_package(pk, values))
-        if !pkg.is_empty() && !book.points_by_package.contains(pkg.clone()) {
-            let pts = STOCK_ENGRAM_REQUIRED_POINTS
-            for v in 0..values.len() {
-                if values[v].name == "RequiredEngramPoints" {
-                    pts = cooked_i32(values[v].prop.value) ?? pts
-                    break
-                }
-            }
-            book.points_by_package.insert(move pkg, pts)
-        }
-        let kind = entry_item_kind(roots, pk, values)
-        if kind == ITEM_NONE || book.index_of(kind).is_some() { continue }
-        let entry = read_engram(mut pk, roots, values, kind)
-        entry.package = object_package(pk, classes[i].file, classes[i].index)
-        book.entries.push(move entry)
+        sheet.found.push(FoundEngram { package: object_package(pk, classes[i].file, classes[i].index), item: entry_item_package(pk, values), replaces: "", values: move values })
     }
-    book
+    sheet.pk = move pk
+    (move book, move sheet)
 }
 
-/// Adds `AdditionalEngramBlueprintClasses` and `Remap_Engrams` from every loaded Workshop
-/// mod's own `PrimalGameData` CDO into `book.points_by_package`.
-/// @derived ShooterGameServer.pdb UPrimalGameData::AdditionalEngramBlueprintClasses, Remap_Engrams, FPrimalPersistentCharacterStatsStruct::GiveEngramsToPlayerState (0x00877a40)
-pub fn EngramBook.load_mod_engrams(mut book: EngramBook, roots: ArkMapRoots, mods: WorkshopModState) needs { std.sys.Fs } {
-    if mods.mods.is_empty() { return }
-    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
-    for m in 0..mods.mods.len() {
-        let gd = mods.mods[m].primal_game_data_virtual.clone()
-        if gd.is_empty() { continue }
-        let pkg_path = package_of_class_path(gd)
-        let .Some(file) = open_package(mut pk, roots, pkg_path.clone()) else { continue }
-        let cls_name = class_name_of(pkg_path)
-        let .Some(index) = pk.files[file].top_level.lookup(cls_name) else { continue }
-        let exp = pk.files[file].pkg.exports[(index - 1i32).to_u64()]
-        let cname = pk.files[file].pkg.name(exp.object_name)
-        let .Some(cdo) = pk.files[file].defaults.lookup("${exp.outer}:Default__$cname") else { continue }
-        let .Some(props) = export_props(pk, file, cdo) else { continue }
-        let classes = Vec.new<ClassRef>()
-        let remapped_classes = Vec.new<ClassRef>()
+/// An engram of a game data's list.
+struct FoundEngram {
+    package: str
+    /// The item it teaches, by its package.
+    item: str
+    /// The engram whose place it takes, by its package in small letters; "" for one more.
+    replaces: str
+    values: Vec<CookedProp>
+}
+
+/// The engrams a game data lists, before what they teach has numbers.
+pub struct EngramSheet {
+    pk: Packages
+    found: Vec<FoundEngram>
+    /// `Remap_Items`, both packages in small letters.
+    swapped: Vec<(str, str)>
+}
+
+/// The items the engrams teach.
+pub fn EngramSheet.items(e: EngramSheet) -> Vec<str> {
+    let out = Vec.with_capacity<str>(e.found.len())
+    for i in 0..e.found.len() { if !e.found[i].item.is_empty() { out.push(e.found[i].item.clone()) } }
+    out
+}
+
+/// The classes `FromClass` and `ToClass` of one remap name.
+/// @derived ShooterGameServer.pdb FClassRemapping
+priv fn remap_of(pk: Packages, file: u64, v: blood_ark_core.PropertyValue) -> (i32, i32) {
+    let (from, to) = (0i32, 0i32)
+    if v is .Struct { props } {
+        for f in 0..props.props.len() {
+            let .Object { index } = props.props[f].value else { continue }
+            if pk.files[file].pkg.name_is(props.props[f].name, "FromClass") { from = index }
+            if pk.files[file].pkg.name_is(props.props[f].name, "ToClass") { to = index }
+        }
+    }
+    (from, to)
+}
+
+/// Reads the engrams each mod's own game data adds and replaces, in the order the mods are loaded.
+/// @derived ShooterGameServer.pdb UPrimalGameData::MergeModData (0x00734690) AdditionalEngramBlueprintClasses, Remap_Engrams, Remap_Items
+pub fn read_mod_engrams(roots: ArkMapRoots, game_data: Vec<str>) -> EngramSheet needs { std.sys.Fs } {
+    let out = EngramSheet { pk: Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }, found: Vec.new<FoundEngram>(), swapped: Vec.new<(str, str)>() }
+    for m in 0..game_data.len() {
+        let package = package_of_class_path(game_data[m])
+        if package.is_empty() { continue }
+        let .Some(file) = open_package(mut out.pk, roots, package) else { continue }
+        let .Some(index) = out.pk.files[file].top_level.lookup(class_name_of(package)) else { continue }
+        let exp = out.pk.files[file].pkg.exports[(index - 1i32).to_u64()]
+        let name = out.pk.files[file].pkg.name(exp.object_name)
+        let .Some(cdo) = out.pk.files[file].defaults.lookup("${exp.outer}:Default__$name") else { continue }
+        let .Some(props) = export_props(out.pk, file, cdo) else { continue }
         for i in 0..props.props.len() {
-            let pname = pk.files[file].pkg.name(props.props[i].name)
-            if pname == "AdditionalEngramBlueprintClasses" || pname == "EngramBlueprintClasses" {
-                if props.props[i].value is .Array { items } {
-                    for k in 0..items.len() {
-                        if items[k] is .Object { index: eidx } { classes.push(ClassRef { file, index: eidx }) }
-                    }
+            let what = out.pk.files[file].pkg.name(props.props[i].name)
+            let .Array { items } = props.props[i].value else { continue }
+            for k in 0..items.len() {
+                let class = 0i32
+                let replaces = ""
+                if what == "AdditionalEngramBlueprintClasses" {
+                    if items[k] is .Object { index: e } { class = e }
+                } else if what == "Remap_Engrams" {
+                    let (from, to) = remap_of(out.pk, file, items[k])
+                    if from != 0i32 { class = to; replaces = ascii_lower_str(object_package(out.pk, file, from)) }
+                } else if what == "Remap_Items" {
+                    let (from, to) = remap_of(out.pk, file, items[k])
+                    if from != 0i32 { out.swapped.push((ascii_lower_str(object_package(out.pk, file, from)), if to == 0i32 { "" } else { ascii_lower_str(object_package(out.pk, file, to)) })) }
                 }
-            } else if pname == "Remap_Engrams" {
-                if props.props[i].value is .Array { items } {
-                    for k in 0..items.len() {
-                        if items[k] is .Struct { props: sprops } {
-                            for f in 0..sprops.props.len() {
-                                if !pk.files[file].pkg.name_is(sprops.props[f].name, "ToClass") { continue }
-                                if sprops.props[f].value is .Object { index: eidx } { remapped_classes.push(ClassRef { file, index: eidx }) }
-                            }
-                        }
-                    }
-                }
-            } else if pname == "Remap_Items" {
-                if props.props[i].value is .Array { items } {
-                    for k in 0..items.len() {
-                        if items[k] is .Struct { props: sprops } {
-                            let fpkg = ""
-                            let tpkg = ""
-                            for f in 0..sprops.props.len() {
-                                if pk.files[file].pkg.name_is(sprops.props[f].name, "FromClass") {
-                                    if sprops.props[f].value is .Object { index: fidx } {
-                                        fpkg = ascii_lower_str(object_package(pk, file, fidx))
-                                    }
-                                } else if pk.files[file].pkg.name_is(sprops.props[f].name, "ToClass") {
-                                    if sprops.props[f].value is .Object { index: tidx } {
-                                        tpkg = ascii_lower_str(object_package(pk, file, tidx))
-                                    }
-                                }
-                            }
-                            if !fpkg.is_empty() {
-                                book.remapped_from.insert(fpkg.clone(), true)
-                                if !tpkg.is_empty() && !book.points_by_package.contains(tpkg.clone()) {
-                                    if book.points_by_package.lookup(fpkg) is .Some(pts) {
-                                        book.points_by_package.insert(move tpkg, pts)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                if class == 0i32 { continue }
+                let values = class_defaults(mut out.pk, roots, ClassRef { file, index: class })
+                out.found.push(FoundEngram { package: object_package(out.pk, file, class), item: entry_item_package(out.pk, values), replaces, values: move values })
             }
         }
-        for i in 0..classes.len() {
-            let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })
-            let pkg = ascii_lower_str(entry_item_package(pk, values))
-            if pkg.is_empty() || book.points_by_package.contains(pkg.clone()) { continue }
-            let pts = STOCK_ENGRAM_REQUIRED_POINTS
-            for v in 0..values.len() {
-                if values[v].name == "RequiredEngramPoints" {
-                    pts = cooked_i32(values[v].prop.value) ?? pts
-                    break
-                }
-            }
-            book.points_by_package.insert(move pkg, pts)
-        }
-        for i in 0..remapped_classes.len() {
-            let values = class_defaults(mut pk, roots, ClassRef { file: remapped_classes[i].file, index: remapped_classes[i].index })
-            let pkg = ascii_lower_str(entry_item_package(pk, values))
-            if pkg.is_empty() { continue }
-            let pts = STOCK_ENGRAM_REQUIRED_POINTS
-            for v in 0..values.len() {
-                if values[v].name == "RequiredEngramPoints" {
-                    pts = cooked_i32(values[v].prop.value) ?? pts
-                    break
-                }
-            }
-            book.points_by_package.insert(move pkg, pts)
-        }
+    }
+    out
+}
+
+/// Puts engrams into the book, once `roots` give each of their items a number. One that takes another's place stands
+/// where that one stood.
+/// @derived ShooterGameServer.pdb UPrimalGameData::Initialize (0x0072b530) GetRemappedClass, FPrimalPersistentCharacterStatsStruct::GiveEngramsToPlayerState (0x00877a40)
+pub fn EngramBook.add_engrams(mut book: EngramBook, roots: ArkMapRoots, mut sheet: EngramSheet) needs { std.sys.Fs } {
+    for i in 0..sheet.swapped.len() {
+        let (from, to) = sheet.swapped[i]
+        book.remapped_from.insert(from.clone(), true)
+        if to.is_empty() || book.points_by_package.contains(to.clone()) { continue }
+        if book.points_by_package.lookup(from) is .Some(points) { book.points_by_package.insert(to.clone(), points) }
+    }
+    for i in 0..sheet.found.len() {
+        let kind = if sheet.found[i].item.is_empty() { ITEM_NONE } else { roots.item_kind(sheet.found[i].item) }
+        let entry = read_engram(mut sheet.pk, roots, sheet.found[i].values.clone(), kind)
+        entry.package = sheet.found[i].package.clone()
+        let replaces = sheet.found[i].replaces.clone()
+        let item = ascii_lower_str(sheet.found[i].item)
+        if !item.is_empty() && (!replaces.is_empty() || !book.points_by_package.contains(item.clone())) { book.points_by_package.insert(move item, entry.required_points) }
+        if kind == ITEM_NONE { continue }
+        let place: Option<u64> = if replaces.is_empty() { .None } else { for e in 0..book.entries.len() { if ascii_lower_str(book.entries[e].package) == replaces { break .Some(e) } } else { .None } }
+        if place is .Some(e) { book.entries[e] = move entry } else if replaces.is_empty() { book.entries.push(move entry) }
     }
 }
 

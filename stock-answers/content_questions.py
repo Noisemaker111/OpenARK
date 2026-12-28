@@ -6,9 +6,11 @@ answers that are all the same as ours, is proven; our side loads it from the coo
 import struct
 from pathlib import Path
 
-from cooked import class_package, put
+from ark_image import Unanswered
+from cooked import CONTENT, MODS, class_package, put
 from engine_calls import class_of, construct
 from questions import dice, family
+from world import GAME_DATA
 
 LIST = Path(__file__).parent.parent / "ark-server-list" / "content.tsv"
 
@@ -57,11 +59,15 @@ def colours(w, rows):
     rows.each(listed("creature settings", kind), ask)
 
 
-@family("engrams", "UPrimalEngramEntry::MeetsEngramRequirements")
+ASKED_FOR = "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation"
+
+
+@family("engrams", "UPrimalEngramEntry::MeetsEngramRequirements", ASKED_FOR)
 def engrams(w, rows):
     a, kind, function = w.ark, "UPrimalEngramEntry", "UPrimalEngramEntry::MeetsEngramRequirements"
     rows.head(function, ["level", "free", "groups", "learned"], ["may"])
-    state = a.alloc(a.layouts.size("AShooterPlayerState"), "AShooterPlayerState", zero=False)
+    rows.head(ASKED_FOR, ["level", "free", "groups", "learned"], ["learned", "left", "given"])
+    state = w.made("AShooterPlayerState", {})
     who = a.alloc(a.layouts.size("AShooterCharacter"), "AShooterCharacter", zero=False)
     a.set(who, "AShooterCharacter", "MyCharacterStatusComponent", who)
     has = {"level": 0, "learned": set()}
@@ -70,11 +76,29 @@ def engrams(w, rows):
     a.answer("UPrimalCharacterStatusComponent::GetCharacterLevel", lambda a: has["level"])
     # Which items a survivor has learned is given to both sides.
     a.answer("AShooterPlayerState::HasEngram", lambda a: int(a.class_names.get(a.arg(1)) in has["learned"]))
+    # The survivor who asks, on the server, whose game data lists the one engram asked about.
+    a.set(state, "AShooterPlayerState", "Role", 3)
+    a.set(state, "AShooterPlayerState", "MyPlayerData", 0)
+    a.set(who, "AShooterCharacter", "MyInventoryComponent", who)
+    listed_at = a.alloc(8, note="the list of engrams")
+    a.set(w.data, "UPrimalGameData", "EngramBlueprintEntries", struct.pack("<Qii", listed_at, 1, 1))
+    given = []
+    a.answer("AShooterGameMode::IsEngramClassHidden", lambda a: 0)
+    a.answer("AShooterPlayerState::AddEngramBlueprintToPlayerInventory", lambda a: given.append(a.arg(2)))
+    for told in ("AShooterPlayerController::ClientNotifyUnlockedEngram", "AShooterPlayerController::ClientPlayLocalSound"):
+        a.answer(told, lambda a: None)
 
     def item_of(package):
         return class_package(w.cooked.defaults(package).get(("BluePrintEntry", 0), {"value": ""})["value"] or "")
 
+    # The engrams there are: those the game data lists, and those each mod's own adds or puts in another's place.
+    data = [GAME_DATA, *(f"/Game/Mods/{name}/{file.stem}" for name, folder in MODS.items() for file in (CONTENT / "Mods" / folder).glob("PrimalGameData*.uasset"))]
+    there = {class_package(c if isinstance(c, str) else c.get("ToClass", "")).lower() for of in data for (name, _), prop in w.cooked.defaults(of).items()
+             if name in ("EngramBlueprintClasses", "AdditionalEngramBlueprintClasses", "Remap_Engrams") for c in prop["value"]}
+
     def ask(package):
+        if package.lower() not in there:
+            raise Unanswered("no game data lists it, so nobody can learn it")
         props = w.cooked.defaults(package)
         value = lambda name, otherwise: props.get((name, 0), {"value": otherwise})["value"]
         sets = [[class_package(e) for e in s.get("EngramEntries", []) if class_package(e)] for s in value("EngramRequirementSets", [])]
@@ -99,7 +123,25 @@ def engrams(w, rows):
                 a.set(w.settings, "APrimalWorldSettings", "ValidEngramGroupsBitMask", groups)
                 got = a.call(function, obj, state, 0, 0) & 0xFF
                 rows.add(function, package, [level_now, free, groups, ",".join(learned) or "nothing"], [float(got != 0)])
-    rows.each(listed("engram", kind), ask)
+        if not own:
+            return
+        a.write(listed_at, struct.pack("<Q", obj))
+        item = w.blueprint_class(own)
+        know = {name: (at, size) for name, (at, size, *_) in a.layouts.of("AShooterPlayerState")[1].items() if name in ("EngramItemBlueprints", "ServerEngramItemBlueprintsSet")}
+        with rows.reading(ASKED_FOR, package, obj, kind, marks=("bCanBeManuallyUnlocked", "bGiveBlueprintToPlayerInventory", "bForceIsTekEngram")):
+            for level_now, free, groups, learned in dict.fromkeys((*c[:3], tuple(c[3])) for c in cases[:5]):
+                again()
+                given.clear()
+                has.update(level=level_now, learned=set(learned))
+                for at, size in know.values():
+                    a.write(state + at, bytes(size))
+                a.set(state, "AShooterPlayerState", "FreeEngramPoints", free)
+                a.set(w.settings, "APrimalWorldSettings", "ValidEngramGroupsBitMask", groups)
+                a.call(ASKED_FOR, state, item)
+                knows = a.i32(state + know["EngramItemBlueprints"][0] + 8)
+                rows.add(ASKED_FOR, package, [level_now, free, groups, ",".join(learned) or "nothing"],
+                         [float(knows > 0), float(a.get(state, "AShooterPlayerState", "FreeEngramPoints")), float(len(given))])
+    rows.each(listed("engram", kind, mods=True), ask)
 
 
 def name_number(text):

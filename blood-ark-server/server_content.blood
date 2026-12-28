@@ -120,7 +120,8 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
     srv.load_device_specs(roots)
     srv.respawns.roots = bare_roots.clone()
-    srv.engrams = load_engram_book(roots)
+    let (book, engrams) = read_engram_book(roots)
+    srv.engrams = move book
     if !srv.engrams.is_loaded() {
         srv.not_1to1("cooked-engrams-missing", "no cooked PrimalGameData_BP: no engram points are granted and nothing can be learned")
     }
@@ -134,6 +135,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     if !srv.recipes.is_loaded() {
         srv.not_1to1("cooked-content-missing", "no cooked PrimalEarth content found: crafting is disabled and corpse timers use native defaults")
     }
+    srv.add_engrams(move engrams)
 }
 
 /// How fast a structure kind's inventory crafts, by hand and by itself.
