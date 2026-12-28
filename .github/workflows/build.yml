@@ -3,12 +3,12 @@ name: build
 # Making it shows it to nobody: it stays hidden until `openark ship` releases it (release.yml), on Jon's word.
 # A branch named build/** builds the same and keeps nothing.
 on:
-  workflow_run: # the queue starts `warm` after each merge; its merges start no push run
-    workflows: [warm]
-    types: [requested]
+  workflow_run: # what the queue merges starts no push run
+    workflows: [queue]
+    types: [completed]
     branches: [main]
   push:
-    branches: ["build/**"]
+    branches: [main, "build/**"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,7 +16,8 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false # a newer merge's build waits, and holds this one's work too
 jobs:
-  plan:
+  plan: # seconds when nothing that ships has changed
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
