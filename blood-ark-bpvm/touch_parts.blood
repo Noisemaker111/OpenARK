@@ -1,0 +1,291 @@
+/// The parts of an actor whose scripts hear what comes into them and goes out: of what shape, where on the actor, and which
+/// bodies they mind. All of it is read from the class's own cooked files; nothing here knows a class by name.
+namespace blood_ark_bpvm
+
+@derive(Copy, Eq, Show)
+pub enum TouchForm { Ball, Box, Capsule }
+
+/// A part that is listened on.
+pub struct TouchPart {
+    pub name: str
+    pub form: TouchForm
+    /// Where it is on its actor.
+    pub at: Transform
+    /// A ball's radius in `x`; a capsule's radius in `x` and half its height in `z`; half a box's sides.
+    pub size: Vec3
+    /// Whether survivors, and creatures, coming into it are noticed.
+    pub survivors: bool
+    pub creatures: bool
+    /// The scripts bound to its begin and its end.
+    pub begins: Vec<str>
+    pub ends: Vec<str>
+}
+
+/// What a class listens on, and what of that could not be read.
+pub struct TouchParts {
+    pub parts: Vec<TouchPart>
+    pub unread: Vec<str>
+}
+
+/// One class's file, opened.
+priv struct OpenClass {
+    pkg: ParsedPkg
+    data: Vec<u8>
+}
+
+/// Whether a class has a script that hears of something coming into it or going out.
+/// @derived UE4.5 UK2Node_ComponentBoundEvent CustomFunctionName; ShooterGameServer.pdb AActor::ReceiveActorBeginOverlap, ReceiveActorEndOverlap
+pub fn ArkNativeHost.class_feels(host: ArkNativeHost, class: str) -> bool {
+    let cur: Option<str> = .Some(ascii_lower(class))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { return false }
+        let .Some(def) = host.memory.classes.get_view(c) else { return false }
+        let names = def.functions.keys_view()
+        for i in 0..names.len() { if names[i].starts_with("bndevt__") && names[i].contains("overlapsignature") { return true } }
+        cur = class_super_lower(host.memory, c)
+    }
+    false
+}
+
+priv fn OpenClass.props(c: OpenClass, i: u64) -> Vec<PropertyEntry> fails { LoaderError } { placed_props(c.pkg, c.data.view_of(), i)? }
+
+priv fn value_of(set: Vec<PropertyEntry>, name: str) -> Value {
+    for k in 0..set.len() { if set[k].name == name { return set[k].val.clone() } }
+    .None
+}
+
+/// The place in its file of the object a value names.
+priv fn object_at(v: Value) -> Option<u64> { match v { .Object(.Some(id)) => if id.id == 0u64 { .None } else { .Some(id.id - 1u64) }, _ => .None } }
+
+/// A part's own place on what it is attached to.
+/// @derived UE4.5 USceneComponent RelativeLocation, RelativeRotation, RelativeScale3D
+priv fn own_place(set: Vec<PropertyEntry>) -> Transform {
+    let at = Transform.identity()
+    if value_of(set, "RelativeLocation") is .Vector(v) { at.translation = v }
+    if value_of(set, "RelativeRotation") is .Rotator(r) { at.rotation = rotator_to_quat(r) }
+    if value_of(set, "RelativeScale3D") is .Vector(s) { at.scale3d = s }
+    at
+}
+
+/// A named part of a class: the values set on it, most derived first, its native or component class, and what it is attached to.
+priv struct FoundPart {
+    set: Vec<PropertyEntry>
+    class: str
+    parent: str
+}
+
+/// Finds a part among those the class's construction script makes, or those its native class does.
+/// @derived UE4.5 USCS_Node VariableName, ComponentTemplate, ChildNodes, ParentComponentOrVariableName; a native part is an object inside the class defaults
+priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { LoaderError } {
+    for l in 0..line.len() {
+        for i in 0..line[l].pkg.exports.len() {
+            if pkg_class_of(line[l].pkg, line[l].pkg.exports[i]) != "SCS_Node" { continue }
+            let node = line[l].props(i)?
+            if !eq_ignore_ascii_case(value_of(node, "VariableName").as_str_value(), name) { continue }
+            let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { return .None }
+            let parent = value_of(node, "ParentComponentOrVariableName").as_str_value()
+            if parent == "None" { parent = "" }
+            for p in 0..line[l].pkg.exports.len() {
+                if pkg_class_of(line[l].pkg, line[l].pkg.exports[p]) != "SCS_Node" { continue }
+                let over = line[l].props(p)?
+                if value_of(over, "ChildNodes") is .Array(under) {
+                    for u in 0..under.len() { if object_at(under[u]) == .Some(i) { parent = value_of(over, "VariableName").as_str_value() } }
+                }
+            }
+            return .Some(FoundPart { set: line[l].props(made)?, class: pkg_class_of(line[l].pkg, line[l].pkg.exports[made]), parent: move parent })
+        }
+    }
+    // A native part: the class defaults name it, and every class of the line may set more on it.
+    let object = name.clone()
+    for l in 0..line.len() {
+        for i in 0..line[l].pkg.exports.len() {
+            if !pkg_name(line[l].pkg, line[l].pkg.exports[i].object_name).starts_with("Default__") { continue }
+            if object_at(value_of(line[l].props(i)?, name)) is .Some(at) { object = pkg_name(line[l].pkg, line[l].pkg.exports[at].object_name) }
+        }
+    }
+    let found: Option<FoundPart> = .None
+    for l in 0..line.len() {
+        for i in 0..line[l].pkg.exports.len() {
+            let e = line[l].pkg.exports[i]
+            if e.outer <= 0i32 || pkg_name(line[l].pkg, e.object_name) != object { continue }
+            if !pkg_name(line[l].pkg, line[l].pkg.exports[(e.outer - 1i32).to_u64()].object_name).starts_with("Default__") { continue }
+            let own = line[l].props(i)?
+            let above = match object_at(value_of(own, "AttachParent")) { .Some(p) => pkg_name(line[l].pkg, line[l].pkg.exports[p].object_name), .None => "" }
+            match found {
+                .Some(f) => { let all = f; for k in 0..own.len() { if value_of(all.set, own[k].name) is .None { all.set.push(own[k].clone()) } }; if all.parent.is_empty() { all.parent = move above }; found = .Some(move all) }
+                .None => found = .Some(FoundPart { set: move own, class: pkg_class_of(line[l].pkg, e), parent: move above })
+            }
+        }
+    }
+    move found
+}
+
+/// The class's root part, by the name its native class gave it; empty when its construction script makes the root.
+/// @derived UE4.5 AActor::RootComponent
+priv fn root_of(line: Vec<OpenClass>) -> str fails { LoaderError } {
+    for l in 0..line.len() {
+        for i in 0..line[l].pkg.exports.len() {
+            if !pkg_name(line[l].pkg, line[l].pkg.exports[i].object_name).starts_with("Default__") { continue }
+            if object_at(value_of(line[l].props(i)?, "RootComponent")) is .Some(at) { return pkg_name(line[l].pkg, line[l].pkg.exports[at].object_name) }
+        }
+    }
+    ""
+}
+
+/// The part made as the root by a construction script, when the native class has none.
+/// @derived UE4.5 USimpleConstructionScript::ExecuteScriptOnActor: the first root node becomes the actor's root
+priv fn made_root_of(line: Vec<OpenClass>) -> str fails { LoaderError } {
+    for back in 0..line.len() {
+        let l = line.len() - 1u64 - back
+        for i in 0..line[l].pkg.exports.len() {
+            if pkg_class_of(line[l].pkg, line[l].pkg.exports[i]) != "SimpleConstructionScript" { continue }
+            let .Array(roots) = value_of(line[l].props(i)?, "RootNodes") else { continue }
+            for r in 0..roots.len() { if object_at(roots[r]) is .Some(at) { return value_of(line[l].props(at)?, "VariableName").as_str_value() } }
+        }
+    }
+    ""
+}
+
+/// How a part answers a body of a kind. Every answer of a profile is in the cooked file.
+/// @derived UE4.5 FBodyInstance CollisionEnabled, CollisionResponses.ResponseArray; UPrimitiveComponent bGenerateOverlapEvents
+priv fn minds(set: Vec<PropertyEntry>, channel: str) -> bool {
+    if !value_of(set, "bGenerateOverlapEvents").as_bool() { return false }
+    let body = value_of(set, "BodyInstance")
+    if body.get_struct_field("CollisionEnabled").as_str_value().ends_with("NoCollision") { return false }
+    let .Array(answers) = body.get_struct_field("CollisionResponses").get_struct_field("ResponseArray") else { return false }
+    for i in 0..answers.len() { if answers[i].get_struct_field("Channel").as_str_value() == channel { return answers[i].get_struct_field("Response").as_str_value().ends_with("ECR_Overlap") } }
+    false
+}
+
+/// What a part is shaped like, from the values set on it.
+/// @derived UE4.5 USphereComponent SphereRadius 32, UBoxComponent BoxExtent 32, UCapsuleComponent CapsuleRadius 22 and CapsuleHalfHeight 44, unless set
+priv fn form_of(class: str, set: Vec<PropertyEntry>) -> Option<(TouchForm, Vec3)> {
+
+    match class {
+        "SphereComponent" => .Some((.Ball, Vec3.new(fn_or(value_of(set, "SphereRadius"), 32.0f32), 0.0f32, 0.0f32)))
+        "BoxComponent" => .Some((.Box, match value_of(set, "BoxExtent") { .Vector(v) => v, _ => Vec3.new(32.0f32, 32.0f32, 32.0f32) }))
+        "CapsuleComponent" => .Some((.Capsule, Vec3.new(fn_or(value_of(set, "CapsuleRadius"), 22.0f32), 0.0f32, fn_or(value_of(set, "CapsuleHalfHeight"), 44.0f32))))
+        _ => .None
+    }
+}
+
+priv fn fn_or(v: Value, otherwise: f32) -> f32 { if v is .None { otherwise } else { v.as_f32() } }
+
+/// Every part a class listens on. `files` are its cooked files, the most derived first.
+/// @derived UE4.5 UComponentDelegateBinding ComponentDelegateBindings: ComponentPropertyName, DelegatePropertyName, FunctionNameToBind
+pub fn touch_parts(move files: Vec<Vec<u8>>) -> TouchParts fails { LoaderError } {
+    let out = TouchParts { parts: [], unread: [] }
+    let line: Vec<OpenClass> = []
+    let listens = false
+    for f in 0..files.len() {
+        let pkg = parse_pkg_header(files[f].view_of())?
+        pkg.keeps_places = true
+        if pkg.names.contains("ComponentDelegateBinding") { listens = true }
+        line.push(OpenClass { pkg: move pkg, data: files[f].clone() })
+    }
+    if !listens { return out }
+    let bound: Vec<(str, bool, str)> = []
+    for l in 0..line.len() {
+        for i in 0..line[l].pkg.exports.len() {
+            if pkg_class_of(line[l].pkg, line[l].pkg.exports[i]) != "ComponentDelegateBinding" { continue }
+            let .Array(all) = value_of(line[l].props(i)?, "ComponentDelegateBindings") else { continue }
+            for k in 0..all.len() {
+                let what = all[k].get_struct_field("DelegatePropertyName").as_str_value()
+                if what != "OnComponentBeginOverlap" && what != "OnComponentEndOverlap" { continue }
+                bound.push((all[k].get_struct_field("ComponentPropertyName").as_str_value(), what == "OnComponentBeginOverlap", all[k].get_struct_field("FunctionNameToBind").as_str_value()))
+            }
+        }
+    }
+    if bound.is_empty() { return out }
+    let native_root = root_of(line)?
+    let root = if native_root.is_empty() { made_root_of(line)? } else { native_root }
+    for b in 0..bound.len() {
+        let (name, begins, script) = (bound[b].0.clone(), bound[b].1, bound[b].2.clone())
+        let known: Option<u64> = for p in 0..out.parts.len() { if out.parts[p].name == name { break .Some(p) } } else { .None }
+        if known is .Some(p) { if begins { out.parts[p].begins.push(script) } else { out.parts[p].ends.push(script) }; continue }
+        if out.unread.contains(name) { continue }
+        let .Some(found) = find_part(line, name)? else { out.unread.push(name); continue }
+        let .Some((form, size)) = form_of(found.class, found.set) else { out.unread.push(name); continue }
+        let at = own_place(found.set)
+        if name == root { at = Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: at.scale3d } }
+        let (above, seen) = (found.parent.clone(), 0u64)
+        if above.is_empty() && name != root { above = root.clone() }
+        while !above.is_empty() && name != root && seen < 16u64 {
+            seen += 1u64
+            let .Some(over) = find_part(line, above)? else { break }
+            let on = own_place(over.set)
+            if above == root { on = Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: on.scale3d } }
+            at = compose_transforms(at, on)
+            if above == root { break }
+            above = if over.parent.is_empty() { root.clone() } else { over.parent.clone() }
+        }
+        out.parts.push(TouchPart {
+            name, form, at, size, survivors: minds(found.set, "PlayerPawn"), creatures: minds(found.set, "DinoPawn"),
+            begins: if begins { [script.clone()] } else { [] }, ends: if begins { [] } else { [script] },
+        })
+    }
+    out
+}
+
+/// How far a part reaches from its actor's place, whatever way the actor is turned.
+pub fn TouchPart.reach(p: TouchPart, scale: f32) -> f32 {
+    let s = p.at.scale3d
+    let own = match p.form {
+        .Ball => p.size.x * least(s)
+        .Box => Vec3.new(p.size.x * s.x, p.size.y * s.y, p.size.z * s.z).len()
+        .Capsule => p.size.x * widest(s) + p.size.z * std.f32.abs(s.z)
+    }
+    (p.at.translation.len() + own) * scale
+}
+
+priv fn least(s: Vec3) -> f32 { std.f32.min(std.f32.min(std.f32.abs(s.x), std.f32.abs(s.y)), std.f32.abs(s.z)) }
+priv fn widest(s: Vec3) -> f32 { std.f32.max(std.f32.abs(s.x), std.f32.abs(s.y)) }
+
+/// The nearest two points of two lines are this far apart, squared.
+/// @derived UE4.5 FMath::SegmentDistToSegment
+priv fn lines_apart(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f32 {
+    let (u, v, w) = (minus(b, a), minus(d, c), minus(a, c))
+    let (uu, uv, vv, uw, vw) = (u.dot(u), u.dot(v), v.dot(v), u.dot(w), v.dot(w))
+    let det = uu * vv - uv * uv
+    let s = if det > 1.0e-6f32 { within((uv * vw - vv * uw) / det) } else { 0.0f32 }
+    let t = if vv > 1.0e-6f32 { within((uv * s + vw) / vv) } else { 0.0f32 }
+    s = if uu > 1.0e-6f32 { within((uv * t - uw) / uu) } else { 0.0f32 }
+    let gap = minus(plus(a, u, s), plus(c, v, t))
+    gap.len_sq()
+}
+
+priv fn within(x: f32) -> f32 { std.f32.max(0.0f32, std.f32.min(1.0f32, x)) }
+
+/// How far a point is from a box around nothing, squared.
+priv fn from_box(p: Vec3, half: Vec3) -> f32 {
+    let out = Vec3.new(std.f32.max(std.f32.abs(p.x) - half.x, 0.0f32), std.f32.max(std.f32.abs(p.y) - half.y, 0.0f32), std.f32.max(std.f32.abs(p.z) - half.z, 0.0f32))
+    out.len_sq()
+}
+
+/// Whether an upright body of `radius` and `half` height, its middle at `body`, is in this part of an actor standing at `owner`.
+/// @derived ShooterGameServer.pdb UBodySetup::AddShapesToRigidActor (0x0293f240): a ball grows by the least of its scales, a box by each, a capsule's radius by the wider side and its length by its height's
+pub fn TouchPart.holds(p: TouchPart, owner: Transform, body: Vec3, radius: f32, half: f32) -> bool {
+    let at = compose_transforms(p.at, owner)
+    let straight = std.f32.max(half - radius, 0.0f32)
+    let (low, high) = (Vec3.new(body.x, body.y, body.z - straight), Vec3.new(body.x, body.y, body.z + straight))
+    match p.form {
+        .Ball => { let r = p.size.x * least(at.scale3d) + radius; lines_apart(low, high, at.translation, at.translation) <= r * r }
+        .Capsule => {
+            let r = p.size.x * widest(at.scale3d)
+            let up = at.rotation.rotate_vector(Vec3.new(0.0f32, 0.0f32, std.f32.max(p.size.z * std.f32.abs(at.scale3d.z) - r, 0.0f32)))
+            lines_apart(low, high, minus(at.translation, up), plus(at.translation, up, 1.0f32)) <= (r + radius) * (r + radius)
+        }
+        .Box => {
+            let sides = Vec3.new(std.f32.abs(p.size.x * at.scale3d.x), std.f32.abs(p.size.y * at.scale3d.y), std.f32.abs(p.size.z * at.scale3d.z))
+            let (a, b) = (at.untransform_direction(minus(low, at.translation)), at.untransform_direction(minus(high, at.translation)))
+            let way = minus(b, a)
+            // How far a line is from a box falls and then rises along it: the lowest place is closed in on.
+            let (from, to) = (0.0f32, 1.0f32)
+            for _ in 0..24u64 {
+                let (l, r) = (from + (to - from) / 3.0f32, to - (to - from) / 3.0f32)
+                if from_box(plus(a, way, l), sides) <= from_box(plus(a, way, r), sides) { to = r } else { from = l }
+            }
+            from_box(plus(a, way, (from + to) * 0.5f32), sides) <= radius * radius
+        }
+    }
+}

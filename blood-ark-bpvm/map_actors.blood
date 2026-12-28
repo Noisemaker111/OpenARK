@@ -56,7 +56,7 @@ priv fn blueprint_of(pkg: ParsedPkg, i: u64) -> Option<str> {
 }
 
 /// @derived UE4.5 UObject::SerializeScriptProperties; an object with a state frame has it first
-priv fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> fails { LoaderError } {
+fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> fails { LoaderError } {
     let e = pkg.exports[i]
     if e.serial_offset < 0i64 || e.serial_size <= 0i64 { return [] }
     let start = e.serial_offset.to_u64()
