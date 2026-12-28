@@ -1,0 +1,38 @@
+namespace blood_ark_server
+
+priv fn wild_one(mut srv: ArkServer, class: str) -> Option<u64> needs { std.sys.Fs } {
+    let .Some(kind) = srv.ensure_dino_species(class) else { return .None }
+    let ai = srv.spawn_wild_dino(kind, Vec3.new(500.0f32, 700.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+    srv.gameplay.stasis[ai] = 0u8
+    srv.start_creature_script(ai)
+    .Some(ai)
+}
+
+priv fn ArkServer.script_holds(srv: ArkServer, ai: u64, name: str) -> blood_ark_bpvm.Value {
+    let .Some(object) = srv.known_body(ai) else { return .None }
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    rt.host.held(object, name)
+}
+
+priv fn ArkServer.live_on(mut srv: ArkServer, ticks: u64) { for _ in 0..ticks { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32) } }
+
+@tag("game-files")
+test "a Ravager's own scripts hear that someone rides it and gets off" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Moments")
+        let .Some(wolf) = wild_one(mut srv, "CaveWolf_Character_BP_C") else { assert false; return }
+        srv.live_on(2u64)
+        assert !srv.script_holds(wolf, "bUseBPTimerNonDedicated").as_bool()
+        srv.gameplay.rider_actor_idx[wolf] = 0i32
+        srv.live_on(1u64)
+        assert srv.script_holds(wolf, "bUseBPTimerNonDedicated").as_bool()
+        assert srv.script_holds(wolf, "Rider").as_object() == srv.known_body(0u64)
+        srv.gameplay.rider_actor_idx[wolf] = -1i32
+        srv.live_on(1u64)
+        assert srv.script_holds(wolf, "Rider").as_object() is .None
+        assert srv.script_holds(wolf, "PreviousRider").as_object() == srv.known_body(0u64)
+        // Its timer rings, which has it look for its pack.
+        srv.live_on(300u64)
+        assert srv.script_holds(wolf, "NextBPTimerServer").as_f64() > 5.0
+    }
+}

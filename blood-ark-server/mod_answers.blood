@@ -24,7 +24,7 @@ priv fn json_points(points: [u16; 7]) -> str {
 
 fn ArkServer.is_creature(srv: ArkServer, i: u64) -> bool { srv.actors.kind[i] != KIND_PLAYER && srv.actors.mode[i] != MODE_NONE && srv.dino_key(i) != 0u64 }
 fn ArkServer.creature_of(srv: ArkServer, key: u64) -> Option<u64> {
-    for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.dino_key(i) == key && srv.is_creature(i) { return .Some(i) } }
+    for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) { if srv.dino_key(i) == key && srv.is_creature(i) { return .Some(i) } }
     .None
 }
 fn ArkServer.player_of(srv: ArkServer, id: u64) -> Option<(u64, u64)> {
@@ -180,7 +180,7 @@ priv fn ArkServer.item_value(srv: ArkServer, owner: u64, slot: u64, name: str) -
     if name == "ItemSkinTemplate.@path" { return .Some(if it.skin == ITEM_NONE { "null" } else { json_text(srv.item_guids.class_path_of(it.skin)) }) }
     if name == "ItemColorID" {
         let all = Vec.new<str>()
-        for part in 0i32..6i32 { all.push("${dye_at(it.dyes, part)}") }
+        for part in 0i32..6i32 { all.push("${it.colors.at(part)}") }
         return .Some("[${std.text.join(all, ",")}]")
     }
     .None
@@ -373,7 +373,7 @@ priv fn ArkServer.take_item(mut srv: ArkServer, name: str) needs { std.sys.Fs } 
     for k in 0..srv.inventories[owner].items.len() { if k != slot { left.push(srv.inventories[owner].items[k]) } }
     if srv.gameplay.saddle_item_id1[owner] == id.item_id1 && srv.gameplay.saddle_item_id2[owner] == id.item_id2 && unequip_dino_saddle(mut srv.inventories[owner], mut srv.gameplay, owner) is .Some(_) { srv.show_saddle(owner, id, false) }
     srv.inventories[owner].items = left
-    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    srv.weigh(owner)
     srv.tell_item_gone(owner, id)
 }
 
@@ -398,7 +398,7 @@ priv fn ArkServer.give_item(mut srv: ArkServer, name: str, text: str, worn: bool
     cargo[0].equipped = false
     let now = srv.world_time_secs()
     let .Some(slot) = insert_transferred_item(mut srv.inventories[owner], cargo[0], now, now) else { return no<()>("there is no room for it")? }
-    srv.gameplay.weight[owner] = srv.inventories[owner].total_weight()
+    srv.weigh(owner)
     if !worn { return }
     let id = srv.inventories[owner].items[slot].id
     srv.saddle_dino(owner, id)
@@ -422,7 +422,7 @@ priv fn ArkServer.bag_up(mut srv: ArkServer, name: str, lasts: f64) fails { Refu
     srv.structures.death_bags[bag].remaining_lifetime = lasts.to_f32()
     for k in 0..carried.items.len() { worn.push(carried.items[k]) }
     srv.inventories[i].items = worn
-    srv.gameplay.weight[i] = srv.inventories[i].total_weight()
+    srv.weigh(i)
 }
 
 /// The creature as a cryopod holds it, without what it carries: that is the mod's to keep or drop.
@@ -534,7 +534,7 @@ priv fn ArkServer.answered(mut srv: ArkServer, place: ModPlace, q: [str]) -> Vec
     else if ask == "each" && n > 1u64 {
         let what = q[1].clone()
         let all = Vec.new<(str, Thing)>()
-        if what == "creatures" { for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) { if srv.is_creature(i) { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
+        if what == "creatures" { for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) { if srv.is_creature(i) { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
         else if what == "bags" { for k in 0..srv.structures.death_bags.len() { if !srv.structures.death_bags[k].consumed { all.push(("bag:${srv.structures.death_bags[k].bag_id}", Thing.Bag { k })) } } }
         else if what == "players" {
             for pi in 0..srv.peers.len() {

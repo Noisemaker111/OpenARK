@@ -810,13 +810,28 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], known: &BTreeSet<Str
     };
     let odd_kinds = if world.len() < 2 { 0 } else { (0..world.len()).map(|k| new_kinds(&world[k].1.0, Some(k)).len()).max().unwrap_or(0) };
     let wanderers = |m: &BTreeMap<String, (u32, String)>| m.iter().filter(|(c, _)| is_creature(c)).map(|(_, (n, _))| n).sum::<u32>();
-    let roam = natural.iter().map(wanderers).max().unwrap_or(0);
+    // Two recordings are two throws of ARK's dice, and a third often goes past both. So every pair stock has of the same place that
+    // lasted no longer says how many can walk in: scenes that show mostly the same creatures are at the same place.
+    let beasts_of = |takes: &[&Take]| -> BTreeSet<Who> {
+        takes.iter().flat_map(|(_, (s, _))| &s.seen).filter(|(class, _)| is_creature(class)).flat_map(|(class, ids)| ids.keys().map(|id| (class.clone(), id.clone()))).collect()
+    };
+    let (here, longest) = (beasts_of(&takes.iter().collect::<Vec<_>>()), takes.iter().map(|(_, (s, _))| s.lasted).max().unwrap_or(0));
+    let mut scenes: BTreeMap<String, Vec<&Take>> = BTreeMap::new();
+    for take in every.iter().filter(|(s, _)| !scene(&s.name).is_empty()) { scenes.entry(scene(&take.0.name)).or_default().push(take); }
+    let alike = scenes.values().filter(|of| {
+        let there = beasts_of(of);
+        of.len() > 1 && most(here.intersection(&there).count(), here.len()) && most(here.intersection(&there).count(), there.len())
+    }).flat_map(|of| {
+        let of: Vec<Take> = of.iter().map(|t| (*t).clone()).collect();
+        (0..of.len()).filter(|k| of[*k].1.0.lasted <= longest).map(|k| wanderers(&strangers(&of[k].1.0, &of, Some(k)))).collect::<Vec<_>>()
+    });
+    let roam = natural.iter().map(wanderers).chain(alike).max().unwrap_or(0);
     let (mut beasts, mut things) = (Vec::new(), Vec::new());
     for (run, (_, o)) in takes {
         let more = strangers(o, takes, None);
         let n = wanderers(&more);
         if n > roam {
-            beasts.push(format!("{n} stock never shows; its recordings differ by {roam} ({})", run.name));
+            beasts.push(format!("{n} stock never shows; its recordings of that place differ by {roam} ({})", run.name));
         }
         for (class, (n, id)) in &more {
             if is_creature(class) {

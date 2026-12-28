@@ -26,7 +26,7 @@ fn ArkServer.drag_weight_of(srv: ArkServer, t: u64) -> f32 {
 fn ArkServer.dragger_of(srv: ArkServer, t: u64) -> Option<u64> {
     // `drag_tick` lets go of anything that stands up, so only a downed body needs the search.
     if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return .None }
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.dragging[i] == t.to_i32() { return .Some(i) }
     }
     .None
@@ -35,7 +35,7 @@ fn ArkServer.dragger_of(srv: ArkServer, t: u64) -> Option<u64> {
 /// Down and not already held: dead, or knocked out.
 /// @derived ShooterGameServer.pdb APrimalCharacter::CanBeDragged (0x00508430) bCanBeDragged, IsConscious
 fn ArkServer.can_be_dragged(srv: ArkServer, t: u64) -> bool {
-    if t >= srv.gameplay.len() || t >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE { return false }
+    if t >= srv.gameplay.is_dead.len() || t >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE { return false }
     if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return false }
     if srv.actors.kind[t] != KIND_PLAYER && !srv.gameplay.ai[t].draggable { return false }
     srv.dragger_of(t).is_none()
@@ -74,16 +74,17 @@ fn ArkServer.team_allows_drag(srv: ArkServer, me: u64, t: u64) -> bool {
 /// @derived ShooterGameServer.pdb APrimalCharacter::ServerRequestDrag_Implementation, TryDragCharacter, CanDragCharacter weight < MaxStatusValues[7]
 pub fn ArkServer.request_drag(mut srv: ArkServer, pi: u64) {
     let .Some(me) = srv.peers[pi].player_actor_idx else { return }
-    if me >= srv.gameplay.len() || me >= srv.actors.len() { return }
+    if me >= srv.gameplay.is_dead.len() || me >= srv.actors.len() { return }
     if srv.gameplay.dragging[me] >= 0i32 {
         srv.gameplay.dragging[me] = -1i32
+        srv.weigh(me)
         return
     }
     if srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || srv.gameplay.mounted_dino_idx[me] >= 0i32 { return }
     if srv.gameplay.drag_started_ms[me] != 0u64 && srv.last_now_ms < srv.gameplay.drag_started_ms[me] + DRAG_AGAIN_MS { return }
     let best: Option<u64> = .None
     let best_gap = SURVIVOR_DRAG_REACH_CM
-    for t in 0..srv.gameplay.len() {
+    for t in 0..srv.gameplay.is_dead.len() {
         if t == me || !srv.can_be_dragged(t) || !srv.team_allows_drag(me, t) { continue }
         if srv.gameplay.weight[me] + srv.drag_weight_of(t) >= srv.gameplay.max_weight[me] { continue }
         let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[t])
@@ -100,19 +101,21 @@ pub fn ArkServer.request_drag(mut srv: ArkServer, pi: u64) {
     if best is .Some(t) {
         srv.gameplay.dragging[me] = t.to_i32()
         srv.gameplay.drag_started_ms[me] = srv.last_now_ms
+        srv.weigh(me)
     }
 }
 
 /// Pulls each held body after its holder and drops it when either can no longer keep hold.
 /// @derived ShooterGameServer.pdb APrimalCharacter::EndDragCharacter, MaxDragDistance
 pub fn ArkServer.drag_tick(mut srv: ArkServer) {
-    for me in 0..srv.gameplay.len() {
+    for me in 0..srv.gameplay.is_dead.len() {
         let held = srv.gameplay.dragging[me]
         if held < 0i32 { continue }
         let t = held.to_u64()
-        let gone = t >= srv.gameplay.len() || t >= srv.actors.len() || me >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE
+        let gone = t >= srv.gameplay.is_dead.len() || t >= srv.actors.len() || me >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE
         if gone || srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || (srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8) {
             srv.gameplay.dragging[me] = -1i32
+            srv.weigh(me)
             continue
         }
         let player = srv.actors.kind[t] == KIND_PLAYER
@@ -134,7 +137,7 @@ pub fn ArkServer.drag_tick(mut srv: ArkServer) {
 /// The dragging of one character: whom it drags, and who drags it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps DraggedCharacter, DraggingCharacter, bIsBeingDragged, bIsDragging
 pub fn ArkServer.set_drag_props(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, i: u64) {
-    if i >= srv.gameplay.len() { return }
+    if i >= srv.gameplay.is_dead.len() { return }
     let held = srv.gameplay.dragging[i]
     let by = srv.dragger_of(i)
     let _ = layout.set_by_name(mut vals, "DraggedCharacter", .Object { v: if held >= 0i32 { srv.known_as(held.to_u64()) } else { NetworkGuid.invalid() } })

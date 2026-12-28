@@ -1,0 +1,70 @@
+/// Tells a creature's own scripts what became of it. The world keeps no list of such moments: a creature is compared with how its
+/// scripts last knew it, so whatever changed it, they hear.
+namespace blood_ark_server
+
+/// How a creature's scripts last knew it.
+@derive(Copy)
+pub struct CreatureMood {
+    mode: u8
+    asleep: bool
+    dead: bool
+    rests: bool
+    tamed: bool
+    rider: i32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter Rider, bIsSleeping, bIsDead, TamingTeamID; AActor bInStasis; UCharacterMovementComponent MovementMode
+fn ArkServer.mood_of(srv: ArkServer, i: u64) -> CreatureMood {
+    CreatureMood { mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, rests: srv.gameplay.stasis[i] != 0u8, tamed: srv.gameplay.is_tamed[i] != 0u8, rider: srv.gameplay.rider_actor_idx[i] }
+}
+
+/// Tells the scripts of body `at` what became of it since they last knew.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, ClearRider, SetupTamed; APrimalCharacter::SetDeath, SetSleeping, OnMovementModeChanged, Stasis; APrimalDinoCharacter::HandleUnstasised
+fn ArkServer.tell_creature_moments(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
+    let (ai, object, was) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].mood)
+    let now = srv.mood_of(ai)
+    if now.mode == was.mode && now.asleep == was.asleep && now.dead == was.dead && now.rests == was.rests && now.tamed == was.tamed && now.rider == was.rider { return }
+    srv.creature_scripts.bodies[at].mood = now
+    let _ = srv.script_body(mut rt, ai)
+    if now.rests != was.rests && !now.rests { rt.host.creature_rests(object, false) }
+    if now.rider != was.rider {
+        if was.rider >= 0i32 && was.rider.to_u64() < srv.actors.len() { let k = srv.script_body(mut rt, was.rider.to_u64()); rt.host.creature_ridden(object, srv.creature_scripts.bodies[k].object, false) }
+        if now.rider >= 0i32 && now.rider.to_u64() < srv.actors.len() { let k = srv.script_body(mut rt, now.rider.to_u64()); rt.host.creature_ridden(object, srv.creature_scripts.bodies[k].object, true) }
+    }
+    if now.tamed && !was.tamed { rt.host.creature_tamed(object, true) }
+    if now.dead && !was.dead { rt.host.creature_dies(object); return }
+    if now.asleep != was.asleep { rt.host.creature_sleeps(object, now.asleep) }
+    if now.mode != was.mode { rt.host.creature_moves_anew(object, was.mode, now.mode) }
+    if now.rests && !was.rests { rt.host.creature_rests(object, true) }
+}
+
+/// Something a creature's class is asked before it happens.
+enum CreatureQuestion { Rides, Cryo, Attacks { which: i32 } }
+
+/// What creature `di`'s class says to survivor `ai`; yes when it has no script for it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide, CanCryo, ServerRequestAttack_Implementation (0x0063cb30)
+fn ArkServer.creature_agrees(mut srv: ArkServer, ai: u64, di: u64, what: CreatureQuestion) -> bool {
+    match srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) { .Some(kind) => { if !kind.moments { return true } }, .None => return true }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let (k, a) = (srv.script_body(mut rt, di), srv.script_body(mut rt, ai))
+    let (it, who, player) = (srv.creature_scripts.bodies[k].object, srv.creature_scripts.bodies[a].object, srv.creature_scripts.bodies[a].controller)
+    let yes = match what {
+        .Rides => rt.host.creature_takes_rider(it, who)
+        .Cryo => rt.host.creature_takes_cryo(it, player)
+        .Attacks { which } => rt.host.rider_may_attack(it, which)
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    yes
+}
+
+/// Tells a creature's scripts it makes attack `which`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack
+fn ArkServer.tell_creature_attacks(mut srv: ArkServer, di: u64, which: i32) {
+    match srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) { .Some(kind) => { if !kind.moments { return } }, .None => return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let k = srv.script_body(mut rt, di)
+    rt.host.creature_attacks(srv.creature_scripts.bodies[k].object, which)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}

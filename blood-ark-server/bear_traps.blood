@@ -75,7 +75,7 @@ fn ArkServer.set_trap(mut srv: ArkServer, si: u64, fresh: bool) needs { std.sys.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bIsImmobilized
 fn ArkServer.is_held_fast(srv: ArkServer, ai: u64) -> bool {
     if srv.bear_traps.held.contains(ai) { return true }
-    if ai >= srv.gameplay.len() || srv.gameplay.buff_speed[ai] != 0.0f32 { return false }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.buff_speed[ai] != 0.0f32 { return false }
     let .Some(body) = srv.buffed_body(ai) else { return false }
     let .Some(rt) = srv.creature_scripts.rt else { return false }
     body_value(rt, body, "bIsImmobilized").as_bool()
@@ -170,11 +170,12 @@ priv fn ArkServer.trap_bites(mut srv: ArkServer, ai: u64, amount: f32, trap: Cla
 
 /// Keeps `ai` where it stands. A climber comes off the ladder, and whoever drags a body lets go of it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bPreventImmobilization, EndClimbingLadder, DisableMovement, ImmobilizationActor
-priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSettings) {
+priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSettings) needs { std.sys.Fs } {
     srv.bear_traps.traps[t].held = .Some(ai)
     if body.on("bPreventImmobilization") { return }
     if srv.peer_of(ai) is .Some(pi) { srv.let_go_of_ladder(pi, ai) }
     srv.gameplay.dragging[ai] = -1i32
+    srv.weigh(ai)
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     srv.bear_traps.held.insert(ai, HeldFast { structure_id: srv.bear_traps.traps[t].structure_id, actor_id: srv.actors.actor_id[ai], at })
     srv.actors.vx[ai] = 0.0f32
@@ -194,7 +195,7 @@ fn ArkServer.step_bear_traps(mut srv: ArkServer) needs { std.sys.Fs } {
     let now = srv.world_time_secs()
     let movers = Vec.new<u64>()
     for i in 0..srv.actors.len() {
-        if i < srv.gameplay.len() && srv.gameplay.stasis[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 && !srv.departed.contains(i) { movers.push(i) }
+        if i < srv.gameplay.is_dead.len() && srv.gameplay.stasis[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 && !srv.departed.contains(i) { movers.push(i) }
     }
     let t = 0u64
     while t < srv.bear_traps.traps.len() {

@@ -134,7 +134,7 @@ fn ArkServer.group_class_guid(mut srv: ArkServer, package: str) -> NetworkGuid {
 /// @derived cooked UClass::SuperStruct chain of PrimalEarth/Dinos Blueprints
 priv fn ArkServer.class_chain(mut srv: ArkServer, i: u64) -> u64 needs { std.sys.Fs } {
     let package = ""
-    if i < srv.gameplay.len() && srv.guid_cache.get_cloned(srv.stock_guids.dino_archetype(srv.gameplay.species_id[i])) is .Some(cdo) {
+    if i < srv.gameplay.is_dead.len() && srv.guid_cache.get_cloned(srv.stock_guids.dino_archetype(srv.gameplay.species_id[i])) is .Some(cdo) {
         if srv.guid_cache.get_cloned(cdo.outer) is .Some(outer) { package = outer.path_name.clone() }
     }
     for k in 0..srv.order_groups.chains.len() {
@@ -234,7 +234,7 @@ pub fn ArkServer.handle_order_group_rpc(mut srv: ArkServer, pi: u64, rpc: Decode
         let .Object { v: guid } = rpc.args[1] else { return true }
         let .Bool { v: add } = rpc.args[2] else { return true }
         let .Some(i) = srv.find_dino_actor_by_guid(pi, guid) else { return true }
-        if i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8 { return true }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.is_tamed[i] == 0u8 { return true }
         let id1 = srv.gameplay.dino_id1[i]
         let id2 = srv.gameplay.dino_id2[i]
         let held: Option<u64> = .None

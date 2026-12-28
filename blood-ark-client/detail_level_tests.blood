@@ -1,17 +1,37 @@
 /// Levels of detail, on The Island's own meshes and land.
 namespace blood_ark_client
 
+/// A picture 1920 by 1080, seen 90 degrees wide.
+const TEST_SHARE: f32 = 1.3962634f32
+
 test "a tree planted among many goes to its next level where its mesh covers what that level is for" {
-    // UmbrellaTree_SM, seen 90 degrees wide.
+    // UmbrellaTree_SM. A size of nothing is a level that never comes.
     let sizes: [f32] = [1.0f32, 0.6f32, 0.2f32, 0.02f32, 0.0f32]
-    let share = detail_view_share(90.0f32, 1920.0f32, 1080.0f32)
+    assert std.f32.abs(detail_view_share(1.0f32, 16.0f32 / 9.0f32, 1920.0f32, 1080.0f32) - TEST_SHARE) < 0.0001f32
     for k in 1u64..4u64 {
-        let begins = 3003.104f32 * std.f32.sqrt(share / sizes[k])
-        assert detail_level_planted(sizes, 4u64, share, 3003.104f32, begins + 1.0f32) == k
-        assert detail_level_planted(sizes, 4u64, share, 3003.104f32, begins - 1.0f32) == k - 1u64
+        assert detail_level(sizes, 5u64, sizes[k] * 0.999f32, 1.0f32) == k
+        assert detail_level(sizes, 5u64, sizes[k] * 1.001f32, 1.0f32) == k - 1u64
     }
-    // A size of nothing is a level that never comes.
-    assert detail_level_planted(sizes, 5u64, share, 3003.104f32, 1.0e9f32) == 3u64
+    assert detail_level(sizes, 5u64, 1.0e-9f32, 1.0f32) == 3u64
+}
+
+test "whatever a thing covers, exactly one of the levels we can draw shows it" {
+    let sizes: [f32] = [1.0f32, 0.6f32, 0.2f32, 0.02f32]
+    // The third level is a flat picture, so the second stands in for it.
+    let have: [(u64, u64)] = [(0u64, 1u64), (1u64, 3u64), (3u64, 4u64)]
+    let covers: [f32] = [1.0f32, 0.6f32, 0.3f32, 0.2f32, 0.1f32, 0.02f32, 0.001f32, 0.0f32]
+    let shown: [u64] = [0u64, 1u64, 1u64, 1u64, 1u64, 3u64, 3u64, 3u64]
+    for c in 0u64..8u64 {
+        let by = 0u64
+        for h in 0u64..3u64 {
+            let (most, least) = detail_range(sizes, 4u64, 1.0f32, have[h].0, have[h].1)
+            if covers[c] <= most && covers[c] > least {
+                by += 1u64
+                assert have[h].0 == shown[c]
+            }
+        }
+        assert by == 1u64
+    }
 }
 
 test "Epic draws what a map cuts off two and a half times as far, and never touches what has no cut-off" {

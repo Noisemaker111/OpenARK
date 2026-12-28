@@ -1,0 +1,54 @@
+/// A creature whose attack is a ranged state throws its projectile.
+namespace blood_ark_server
+
+@tag("game-files")
+test "a Dilo spits at someone too far to bite, and the spit hurts" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Spit")
+        srv.dino_registry.note("Dilo_Character_BP_C", "/Game/PrimalEarth/Dinos/Dilo/Dilo_Character_BP")
+        let .Some(species) = srv.ensure_dino_species("Dilo_Character_BP_C") else { assert false; return }
+        let dilo = srv.spawn_wild_dino(species, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 1i32, 180.0f32)
+        let thrown = srv.bosses.specials.sprayed
+        let hurt = false
+        for _ in 0..900u64 {
+            for at in [(0u64, 500.0f32), (dilo, 900.0f32)] {
+                srv.actors.px[at.0] = at.1
+                srv.actors.py[at.0] = 600.0f32
+                srv.actors.pz[at.0] = 9000.0f32
+                srv.actors.floor_z[at.0] = 9000.0f32
+                srv.actors.vz[at.0] = 0.0f32
+                srv.actors.mode[at.0] = MODE_WALKING
+            }
+            srv.gameplay.target_actor_idx[dilo] = 0i32
+            if srv.gameplay.ai_state[dilo] != AI_STATE_MELEE_ATTACK { srv.gameplay.ai_state[dilo] = AI_STATE_AGGRO_CHASE }
+            srv.actors.max_health[0] = 1.0e6f32
+            srv.actors.health[0] = 1.0e6f32
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(0.0333f32)
+            if srv.bosses.specials.sprayed > thrown && srv.actors.health[0] < 1.0e6f32 { hurt = true; break }
+        }
+        assert srv.bosses.specials.sprayed > thrown && hurt
+    }
+}
+
+@tag("game-files")
+test "a thrown rock hits as much harder as the thrower's melee stat, and a spit does not" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Power")
+        for (class, path, grows) in [("Chalico_Character_BP_C", "/Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP", true), ("Dilo_Character_BP_C", "/Game/PrimalEarth/Dinos/Dilo/Dilo_Character_BP", false)] {
+            srv.dino_registry.note(class, path)
+            let .Some(species) = srv.ensure_dino_species(class) else { assert false; return }
+            let i = srv.spawn_wild_dino(species, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 1i32, 180.0f32)
+            let p = for k in 0..srv.bosses.specials.known.len() {
+                let s = srv.bosses.specials.known[k]
+                if s.species == species && s.spits && srv.ranged.profiles[s.profile].grows_with_shooter == grows { break s.profile }
+            } else { srv.ranged.profiles.len() }
+            assert p < srv.ranged.profiles.len()
+            srv.gameplay.melee_damage_mult[i] = 3.0f32
+            let three = srv.ranged_damage(i, p)
+            srv.gameplay.melee_damage_mult[i] = 1.0f32
+            let one = srv.ranged_damage(i, p)
+            assert one > 0.0f32 && three == if grows { one * 3.0f32 } else { one }
+        }
+    }
+}

@@ -138,6 +138,8 @@ pub struct ArkServer {
     pub climbs: Map<u64, Climb>
     pub bear_traps: BearTraps
     pub departed: Set<u64>
+    /// Rows whose player gave up the body to watch: no pawn until they come back.
+    pub bodiless: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
     pub last_played: Vec<(u64, u64)>
@@ -185,6 +187,7 @@ pub struct ArkServer {
     pub fallen_sleepers: Vec<FallenSleeper>
     pub explorer_notes: ExplorerNoteState
     pub join_gifts: JoinGifts
+    pub hexagon_store: HexagonStore
     pub day_number: i32
     pub day_time_secs: f32
     /// World time of the last save, 0 before the first.
@@ -311,6 +314,7 @@ pub struct ArkServer {
     pub battery_floors: Map<str, Option<f32>>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
+    pub loads: LoadBook
     pub structure_spoil: Vec<SpoilProfile>
     pub species_spoil: Vec<SpoilProfile>
     /// Dino classes beyond the built-in ids, loaded on first sight.
@@ -318,8 +322,9 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
-    /// Per species id, what its cooked damage adjusters do to a survivor's hit.
-    pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
+    /// Per species id, how its class takes a hit, and each damage type that hit anybody.
+    pub creature_hides: Map<u16, Hide>
+    pub damage_kinds: Map<str, WeaponDamage>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
     /// Who died while away, by account: what they are told when they are back, and when it was.
@@ -341,6 +346,7 @@ pub struct ArkServer {
     pub weather: Weather
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
+    pub egg_weather: Vec<EggWeather>
     pub breeding: Vec<Option<BreedingFacts>>
     /// Blows landed since everyone was last shown them.
     pub blows: Vec<Blow>
@@ -357,6 +363,8 @@ pub struct ArkServer {
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
     pub shot_scripts: ShotScripts
+    pub weapon_scripts: WeaponScripts
+    pub item_scripts: ItemScripts
     /// Cooked taming rules indexed by species; `.None` for players and unreadable classes.
     pub dino_rules: Vec<Option<DinoRules>>
     /// Cooked behaviour by species id.
@@ -476,6 +484,7 @@ pub fn ArkServer.new(
         dino_bases: Map.new<u32, NetworkGuid>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
+        bodiless: Set.new<u64>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
@@ -512,6 +521,7 @@ pub fn ArkServer.new(
         fallen_sleepers: Vec.new<FallenSleeper>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
+        hexagon_store: HexagonStore.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         last_save_time: 0.0,
@@ -619,12 +629,14 @@ pub fn ArkServer.new(
         devices: Vec.new<DeviceSpec>(),
         battery_floors: Map.new<str, Option<f32>>(),
         spoil_book: SpoilBook.empty(),
+        loads: LoadBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
-        creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
+        creature_hides: Map.new<u16, Hide>(),
+        damage_kinds: Map.new<str, WeaponDamage>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
         being_tamed: Vec.new<u64>(),
@@ -646,12 +658,15 @@ pub fn ArkServer.new(
         climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
+        egg_weather: Vec.new<EggWeather>(),
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
         shot_scripts: ShotScripts.none(),
+        weapon_scripts: WeaponScripts.none(),
+        item_scripts: ItemScripts.none(),
         dino_rules: Vec.new<Option<DinoRules>>(),
         dino_ai: Vec.new<Option<DinoAi>>(),
         player_spoil: SpoilProfile.none(),
@@ -834,7 +849,7 @@ priv fn ArkServer.step_corpses(mut srv: ArkServer) {
     for i in 0..srv.corpses.len() {
         let c = srv.corpses[i]
         let ai = c.actor_idx
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE { continue }
+        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE { continue }
         if srv.actors.kind[ai] != KIND_PLAYER && now >= c.destroy_at {
             srv.remove_dino_body(ai)
             continue
@@ -842,7 +857,7 @@ priv fn ArkServer.step_corpses(mut srv: ArkServer) {
         kept.push(Corpse { actor_idx: ai, destroy_at: c.destroy_at })
     }
     srv.corpses = move kept
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for ai in 0..n {
         if srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE || srv.corpse_destroy_at(ai).is_some() {
             continue
@@ -941,7 +956,7 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
 /// Kills a player actor (e.g. fatal combat damage or fall), leaving their corpse with their items
 /// and replicating the item removals to their connected peer. `.None` if this death already did.
 pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid, NetworkGuid, u64)> {
-    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() {
+    if ai >= srv.actors.len() || ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() {
         return .None
     }
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
@@ -958,7 +973,7 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
         }
     }
     let .Some((body_guid, inv_guid, moved)) = srv.leave_body(ai) else { return .None }
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
     srv.total_death_bags_dropped += 1u64
     // Notify owning peer that their inventory items now belong to the corpse
     for pi in 0..srv.peers.len() {
@@ -997,7 +1012,7 @@ priv fn ArkServer.sync_remote_inventory_quantities(mut srv: ArkServer, ai: u64, 
 /// decay tick with zero-alloc SoA hot path, syncing dino taming food inventories, assigning tribe
 /// ownership on tame completion, and dropping grounded death bags when players die.
 pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCounters needs { std.sys.Fs } {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
     for i in 0..n {
         if (srv.gameplay.facts_read[i] & READ_TAME) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
@@ -1046,6 +1061,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_script_targets()
     srv.step_script_attacks()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
+    srv.step_creature_strain(dt)
     cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
     srv.step_charges(dt)
@@ -1059,6 +1075,8 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_shelter(dt)
     srv.step_body_temperature()
     srv.step_survivor_status(dt)
+    srv.step_creature_breath(dt)
+    srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
     srv.step_turrets()
@@ -1118,10 +1136,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
+            if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
                 srv.tell_tamed(i)
-                srv.keep_base_maximums(i)
                 srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32
             }
@@ -1197,7 +1215,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
         if placed >= BEACH_DODOS { break }
         if srv.actors.kind[di] == KIND_PLAYER { continue }
         // Only the synthetic herd is restaged; a dino from the save keeps its species.
-        if di >= srv.gameplay.len() || srv.gameplay.save_object_index[di] >= 0i64 { continue }
+        if di >= srv.gameplay.is_dead.len() || srv.gameplay.save_object_index[di] >= 0i64 { continue }
         let dx = spawn_x + 320.0f32 + placed.to_f32() * 130.0f32
         let dy = spawn_y - 160.0f32 + placed.to_f32() * 110.0f32
         let dz = if srv.map_boot.is_some() {
@@ -1221,7 +1239,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
         if di < srv.metadata.len() {
             srv.metadata[di].class_name = dodo_st.class_name.clone()
         }
-        if di < srv.gameplay.len() {
+        if di < srv.gameplay.is_dead.len() {
             srv.gameplay.species_id[di] = SPECIES_DODO
             // The staged row takes the Dodo's cooked behaviour and taming rules on the next tick.
             srv.gameplay.ai[di] = DinoAi.unread()

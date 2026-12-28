@@ -1037,17 +1037,6 @@ pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     w
 }
 
-/// Computes total inventory weight honoring active Workshop mod weight overrides (e.g. UltraStacks).
-pub fn ActorInventory.total_weight_modded(inv: ActorInventory, mods: WorkshopModState) -> f32 {
-    let w = 0.0f32
-    for i in 0..inv.items.len() {
-        if inv.items[i].is_engram { continue }
-        let each = if inv.items[i].is_blueprint { 0.01f32 } else { mods.effective_item_weight(inv.items[i].kind) }
-        w = w + each * inv.items[i].quantity.to_f32()
-    }
-    w
-}
-
 pub fn ActorInventory.find_by_id(inv: ActorInventory, id: ItemNetId) -> Option<u64> {
     for i in 0..inv.items.len() {
         if inv.items[i].id == id {
@@ -1103,7 +1092,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1151,7 +1140,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     (id, qty, true)
 }
@@ -1199,7 +1188,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
         })
     }
     // A survivor out of the save has their recipes already. A new body gets the cooked survivor's
@@ -1321,7 +1310,7 @@ priv fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
 /// (called before `step_ai_and_status_tick`), and drains any bites consumed during the tick back out
 /// of the `ActorInventory` (called after `step_ai_and_status_tick`). `rules` is indexed by species.
 pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
-    if actor_idx >= gp.len() {
+    if actor_idx >= gp.is_dead.len() {
         return
     }
     let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
@@ -1336,7 +1325,7 @@ pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA
 }
 
 pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
-    if actor_idx >= gp.len() {
+    if actor_idx >= gp.is_dead.len() {
         return
     }
     let bites = gp.tame_bites_consumed[actor_idx]

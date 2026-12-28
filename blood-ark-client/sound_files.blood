@@ -2,7 +2,7 @@
 namespace blood_ark_client
 
 pub struct SoundFiles {
-    priv content: DropContent
+    pub content: DropContent
     pub cues: Vec<SoundCue> = []
     priv by_path: Map<str, u64> = Map.new()
     priv falloffs: Map<str, SoundFalloff> = Map.new()
@@ -39,8 +39,9 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
             let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave], lasts: lasts }
             cue.crowd_of(d.exports[i].props)
             if f.falloff(d.exports[i].props) is .Some(near) { cue.falloff = .Some(near) }
-            cue.class = f.class(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject")), package)
+            cue.class = f.class_of_sound(d.exports[i].props, package)
             if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
+            cue.reach = cue.reach_of(f.falloff_named(d.exports[i].props))
             return .Ok(cue)
         }
         if class_name == "SoundCue" { return f.cue_of(d, i, package) }
@@ -54,7 +55,7 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str)
     let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
     cue.crowd_of(props)
     if f.falloff(props) is .Some(near) { cue.falloff = .Some(near) }
-    cue.class = f.class(drop_ref(drop_prop(props, "SoundClassObject")), package)
+    cue.class = f.class_of_sound(props, package)
     if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
     // Every node of the file, and where each is among the cue's.
     let place: Map<str, i64> = Map.new()
@@ -134,12 +135,12 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
             n.pitch_dial = sound_dial(props, "PitchModulationParams")
         }
         .ParamCrossFade => {
-            n.param = drop_text(drop_prop(props, "ParamName"))
+            n.param = umg_ascii_lower(drop_text(drop_prop(props, "ParamName")))
             n.fades = sound_fades(props, "CrossFadeInput", "Distance", "Volume")
         }
         .DistanceCrossFade => { n.fades = sound_fades(props, "CrossFadeInput", "Distance", "Volume") }
         .Doppler => { n.doppler = drop_num(drop_prop(props, "DopplerIntensity"), 1.0f32) }
-        .Branch => { n.param = drop_text(drop_prop(props, "BoolParameterName")) }
+        .Branch => { n.param = umg_ascii_lower(drop_text(drop_prop(props, "BoolParameterName"))) }
         .VehicleEngine => {
             n.engine = drop_num(drop_prop(props, "CurrentRPM"), 0.0f32)
             n.engine_max = drop_num(drop_prop(props, "CurrentMaxRPM"), 0.0f32)
@@ -159,6 +160,10 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
 /// @derived ShooterGame.pdb USoundBase::GetAttenuationSettingsToApply, USoundCue::GetAttenuationSettingsToApply
 priv fn SoundFiles.falloff(mut f: SoundFiles, props: Vec<DropProp>) -> Option<SoundFalloff> needs { std.sys.Fs } {
     if sound_yes(props, "bOverrideAttenuation", false) { return .Some(sound_falloff_of(drop_prop(props, "AttenuationOverrides"))) }
+    f.falloff_named(props)
+}
+
+priv fn SoundFiles.falloff_named(mut f: SoundFiles, props: Vec<DropProp>) -> Option<SoundFalloff> needs { std.sys.Fs } {
     let path = drop_object_path(drop_ref(drop_prop(props, "AttenuationSettings")))
     if path.is_empty() { return .None }
     if f.falloffs.lookup(path) is .Some(known) { return .Some(known) }
@@ -170,6 +175,17 @@ priv fn SoundFiles.falloff(mut f: SoundFiles, props: Vec<DropProp>) -> Option<So
         return .Some(near)
     }
     .None
+}
+
+/// `DefaultSoundClassName` of the game's settings (ShooterGame/Config/DefaultEngine.ini).
+priv const SOUND_CLASS_OF_ALL: str = "/Game/OldAssets/Sounds/SoundClassesAndMixes/Master.Master"
+
+/// The class a sound says it is in, and the one of all sounds when it says nothing.
+/// @derived ShooterGame.pdb USoundBase::PostInitProperties
+priv fn SoundFiles.class_of_sound(mut f: SoundFiles, props: Vec<DropProp>, package: str) -> Option<u64> needs { std.sys.Fs } {
+    let said = drop_prop(props, "SoundClassObject")
+    if said is .None { return f.class(SOUND_CLASS_OF_ALL, package) }
+    f.class(drop_ref(said), package)
 }
 
 /// The place of a sound class on the board, with every class and mix that it names. `package` is the file that names it.
@@ -253,7 +269,7 @@ priv fn sound_named(reference: str, package: str) -> str {
 }
 
 priv fn sound_wave_of(props: Vec<DropProp>, path: str) -> SoundCueWave {
-    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
+    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32), channels: drop_num(drop_prop(props, "NumChannels"), 0.0f32).to_u64() }
 }
 
 priv fn sound_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {
@@ -297,7 +313,7 @@ priv fn sound_dial(props: Vec<DropProp>, name: str) -> SoundDial {
     let k = sound_inside(drop_prop(props, name))
     let mode = drop_text(drop_prop(k, "ParamMode"))
     SoundDial {
-        name: drop_text(drop_prop(k, "ParameterName")), fallback: drop_num(drop_prop(k, "Default"), 1.0f32),
+        name: umg_ascii_lower(drop_text(drop_prop(k, "ParameterName"))), fallback: drop_num(drop_prop(k, "Default"), 1.0f32),
         min_in: drop_num(drop_prop(k, "MinInput"), 0.0f32), max_in: drop_num(drop_prop(k, "MaxInput"), 1.0f32),
         min_out: drop_num(drop_prop(k, "MinOutput"), 0.0f32), max_out: drop_num(drop_prop(k, "MaxOutput"), 1.0f32),
         mode: if mode == "MPM_Direct" { 2u8 } else if mode == "MPM_Abs" { 1u8 } else { 0u8 },

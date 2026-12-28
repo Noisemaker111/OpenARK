@@ -56,7 +56,7 @@ fn ArkServer.pass_food(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
 /// @derived ShooterGameServer.pdb APrimalCharacter::ServerTryPoop_Implementation PoopItemFoodConsumptionCache <= PoopItemMinFoodConsumptionInterval, ClientFailedPoop
 fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
     if srv.ready_to_poop(ai) { srv.relieve(ai) } else { let _ = srv.send_char_rpc(pi, "ClientFailedPoop", Vec.new<RepPropValue>()) }
 }
 
@@ -64,7 +64,6 @@ fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
 /// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) ClientDidPoop, EmitPoop; cooked PlayerPawnTest PoopItemClass
 priv fn ArkServer.relieve(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     srv.gameplay.poop_in[ai] = srv.next_poop_in(ai)
-    let roots = srv.dino_registry.roots.clone()
     let pawn = srv.settings_of(SURVIVOR_PACKAGE)
     let kind = item_kind_for_package(package_of_class_path(pawn.text("PoopItemClass")))
     let other = item_kind_for_package(package_of_class_path(pawn.text("PoopAltItemClass")))
@@ -83,7 +82,7 @@ priv fn ArkServer.relieve(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     let _ = holder.add_item(kind, 1u32, -1i32)
     if holder.items.is_empty() { return }
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    srv.drop_on_ground(holder.items[0], pos, "", dropped_life_secs(roots, kind))
+    srv.drop_on_ground(holder.items[0], pos, "")
 }
 
 /// One who cannot open their inventory (seated, or the weapon forbids it) finds it on the hotbar:
@@ -105,15 +104,16 @@ fn ArkServer.poop_in_hand(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs
 }
 
 /// Does what scripts asked of the world this tick.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop
+/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop, APrimalDinoCharacter::ApplyMutagen (0x006ebf40)
 fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
     let asked = std.mem.take(mut srv.creature_scripts.asked)
     for i in 0..asked.len() {
         for at in 0..srv.creature_scripts.bodies.len() {
             if srv.creature_scripts.bodies[at].object != asked[i].who { continue }
             let row = srv.creature_scripts.bodies[at].row
-            let survivor = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break true } } else { false }
-            if survivor && asked[i].what == "Poop" { srv.relieve(row) }
+            if asked[i].what == "Mutagen" { srv.apply_mutagen(row) }
+            let player: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break .Some(pi) } } else { .None }
+            if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } }
         }
     }
 }

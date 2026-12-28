@@ -5,6 +5,8 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb EPropertyFlags CPF_Net
 priv const CPF_NET: u64 = 0x20u64
+/// @derived UE4.5 ObjectBase.h CPF_SaveGame
+priv const CPF_SAVE_GAME: u64 = 0x0100_0000u64
 
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack.uasset GatherPack ReplicatedPackSize
 priv const PACK_COUNT: str = "ReplicatedPackSize"
@@ -72,11 +74,19 @@ struct ScriptProperty {
     inner: str
     /// Its own place in the package.
     export: i32
+    saved: bool
 }
 
 /// The replicated properties one Blueprint class declares, in the order it links them.
 /// @derived UE4.5 UProperty::Serialize (ArrayDim, PropertyFlags, RepNotifyFunc) in cooked class packages; UClass::SetUpRuntimeReplicationData
-fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
+fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> { declared_properties(pkg, raw, CPF_NET) }
+
+/// The properties one Blueprint class declares that the world save or clients are given.
+/// @derived UE4.5 UProperty::Serialize PropertyFlags
+fn declared_kept_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> { declared_properties(pkg, raw, CPF_NET | CPF_SAVE_GAME) }
+
+/// @derived UE4.5 UProperty::Serialize PropertyFlags
+priv fn declared_properties(pkg: blood_ark_core.UassetPackage, raw: [u8], wanted: u64) -> Vec<ScriptProperty> {
     let out = Vec.new<ScriptProperty>()
     let class: Option<u64> = for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) }
@@ -91,9 +101,10 @@ fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<
         let at = e.serial_offset.to_u64()
         let end = at + e.serial_size.to_u64()
         if end > raw.len() || at + 36u64 > end { continue }
-        if (std.bytes.load_u64_le(raw, at + 20u64) & CPF_NET) == 0u64 { continue }
+        let flags = std.bytes.load_u64_le(raw, at + 20u64)
+        if (flags & wanted) == 0u64 { continue }
         let inner = if at + 40u64 <= end { object_name_at(pkg, std.bytes.load_i32_le(raw, at + 36u64)) } else { "" }
-        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner, export: (pkg.exports.len() - back).to_i32() })
+        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner, export: (pkg.exports.len() - back).to_i32(), saved: (flags & CPF_SAVE_GAME) != 0u64 })
     }
     out
 }
@@ -263,6 +274,7 @@ fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.script_values.saved.clear()
     srv.creature_scripts.forget_world()
     srv.shot_scripts.live.clear()
+    srv.weapon_scripts.live.clear()
     for i in 0..srv.actors.len() {
         let at = srv.gameplay.save_object_index[i]
         let slot = srv.gameplay.species_id[i].to_u64()
@@ -352,7 +364,7 @@ fn ArkServer.turn_night_eyes(mut srv: ArkServer) {
     for pi in 0..srv.peers.len() {
         for k in 0..srv.peers[pi].dino_actor_indices.len() {
             let ai = srv.peers[pi].dino_actor_indices[k]
-            if ai == NO_ACTOR || ai >= srv.gameplay.len() || srv.gameplay.stasis[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 { continue }
+            if ai == NO_ACTOR || ai >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 { continue }
             let sent = srv.peers[pi].dino_channels[k].rep_state.values.clone()
             let .Some((layout, vals, _)) = srv.with_script_values(ai, sent) else { continue }
             let .Some(.Bool { v: lit }) = layout.get_by_name(vals, NIGHT_EYES) else { continue }

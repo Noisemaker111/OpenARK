@@ -41,7 +41,7 @@ fn ArkServer.write_tamer_of(mut srv: ArkServer, di: u64) {
 /// Everyone who sees a creature reads on it who is taming it from the moment it falls asleep; one that wakes wild is nobody's again.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterSleeped (0x0063d980), SetCharacterStatusTameable (0x00663170) NetUpdateDinoNameStrings, NetUpdateDinoOwnerData
 fn ArkServer.step_tamers(mut srv: ArkServer) {
-    for i in 0..std.num.min(srv.gameplay.len(), srv.metadata.len()) {
+    for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) {
         if srv.gameplay.unconscious[i] == 0u8 || srv.gameplay.is_tamed[i] != 0u8 || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.taming_team_id[i] < TEAM_KEPT_IN_LOGS { continue }
         if srv.being_tamed.contains(i) { continue }
         srv.being_tamed.push(i)
@@ -51,7 +51,7 @@ fn ArkServer.step_tamers(mut srv: ArkServer) {
     let kept = Vec.new<u64>()
     for k in 0..srv.being_tamed.len() {
         let i = srv.being_tamed[k]
-        if i >= srv.gameplay.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || i >= srv.metadata.len() || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
         if srv.gameplay.unconscious[i] != 0u8 { kept.push(i); continue }
         srv.metadata[i].tamer_string = ""
         srv.set_tame_owner(i, "", 0i32)
@@ -138,7 +138,7 @@ fn ArkServer.keep_in_touch(mut srv: ArkServer, pi: u64) {
         let _ = srv.send_pc_rpc(pi, "RPCStayAlive", Vec.new<RepPropValue>())
     }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || !(srv.rule_value("MaxPersonalTamedDinos") > 0.0f32) { return }
+    if ai >= srv.gameplay.is_dead.len() || !(srv.rule_value("MaxPersonalTamedDinos") > 0.0f32) { return }
     let tames = srv.tames_of_team(srv.gameplay.targeting_team[ai])
     if tames == srv.peers[pi].view.tames_told { return }
     srv.peers[pi].view.tames_told = tames

@@ -45,7 +45,7 @@ fn creature_state(gp: ActorGameplay.SoA, ai: u64) -> u8 {
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) Time - LastUpdateTime <= GetClientReplicationRateFor + 1 / NetUpdateFrequency, bForceNetUpdate
 fn ArkServer.creature_due(mut srv: ArkServer, pi: u64, di: u64, players: u64) -> bool {
     let ai = srv.peers[pi].dino_actor_indices[di]
-    if ai >= srv.gameplay.len() { return false }
+    if ai >= srv.gameplay.is_dead.len() { return false }
     let pace = srv.peers[pi].view.dino_pace[di]
     let state = creature_state(srv.gameplay, ai)
     if state == pace.state {

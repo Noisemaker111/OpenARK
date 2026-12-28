@@ -9,8 +9,8 @@ bash tools/client-answers.sh                                   # every function
 bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
 ```
 
-It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no game
-files. After the first build only what you changed is built.
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Only the particle effects
+need game files, which are fetched the first time. After the first build only what you changed is built.
 
 ## To close a function
 
@@ -35,6 +35,24 @@ third one is loaded the same way. The game's own sky sequences they are asked wi
 do bytes of the game's animations: `packed_keys` makes tracks up in each of ARK's formats. An input called `track...` is
 all the numbers that follow, the track's own 32-bit words.
 
+## Particle effects
+
+Family `effects` has ARK play every particle effect of the game for thirty ticks, from the effect's own cooked file
+(`bash tools/effect-files.sh`: 290 MB from the free server, seconds, once). The effect is moved, turned and stretched while it
+plays. After some of the ticks both sides say how many particles there are and a sum over every bit of all of them since the
+start, so an effect is the same to the last digit in every tick or it differs. A `%=` line names each effect its answer proves:
+how its particles are born, move, turn, grow, take their colours and die. How they are drawn is not in it. Ours reads the same
+files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
+`particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
+
+```
+bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
+bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores
+```
+
+`client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
+every particle class. Run it when a class of ARK's is newly read.
+
 ## Sounds
 
 `bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
@@ -56,6 +74,15 @@ Family `player` asks all of it together: `FAudioDevice::Update` over sessions in
 stopped, are held while the game is paused and push each other off a sound card with few voices
 (`blood-ark-client/sound_player.blood`). After each frame both sides say which voice plays which wave of which sound. ARK's
 own code decides everything; only the sound card is made up: a voice ends after so many frames.
+
+Family `calls` asks what the game does with sounds (`blood-ark-client/sound_calls.blood`): the functions of `UAudioComponent`,
+`PlaySoundAtLocation` and `PlaySoundAttached`, each in sessions of its own, called in every order on the game's own cues.
+After each frame both sides say which sounds are held and which play, and all a voice is told.
+
+Family `rooms` asks what the places of a map do to its sounds (`blood-ark-client/sound_rooms.blood`): who listens walks
+through rooms with a loudness and an echo of their own while scripts switch echoes on and off, and both sides say what is left
+of a sound and what the sound card is told of the echo. Whether a place is inside a room is given, not asked: that is the map's
+geometry. The echo itself is made by a library of Microsoft's.
 
 Family `recordings` asks for every sample of a recording: `FVorbisAudioInfo::ExpandFile` with the three Ogg Vorbis libraries
 the game ships, which `ask` fetches, on streams made for it: every rate and number of channels the game's have, coarse to

@@ -59,7 +59,7 @@ fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), AShooterPlayerState engram ownership
 fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, item_id: ItemNetId) needs { std.sys.Fs } {
-    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
     let team = srv.gameplay.targeting_team[ai]
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let listed: u16 = if srv.structures.structures[si].inventory is .Some(sinv) {
@@ -79,8 +79,10 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     if recipe_kind == ITEM_NONE { return }
     let kind = srv.structures.structures[si].kind
     let rolled = if srv.structures.structures[si].inventory is .Some(sinv) { sinv.is_rolled_blueprint(item_id) } else { false }
-    let res: Result<bool, str> = if kind == STRUCT_TEK_REPLICATOR {
-        craft_in_tek_replicator(mut srv.structures, si, srv.inventories[ai], team, steam_id, srv.recipes, recipe_kind)
+    let res: Result<bool, str> = if !srv.may_craft(ai, recipe_kind, rolled) {
+        .Err("engram not learned or level too low")
+    } else if kind == STRUCT_TEK_REPLICATOR {
+        craft_in_tek_replicator(mut srv.structures, si, team, steam_id, srv.recipes, recipe_kind)
     } else if !is_structure_friendly(srv.structures.structures[si], team, steam_id) {
         .Err("not authorized for this station")
     } else if !srv.station_lists(kind.to_u64(), recipe_kind) {
@@ -89,8 +91,6 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
         .Err("station is switched off")
     } else if !srv.may_make_for(ai, at, recipe_kind) {
         .Err("not made here")
-    } else if !rolled && !srv.inventories[ai].has_engram(recipe_kind) {
-        .Err("engram not learned")
     } else if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(sinv) {
         let out = if rolled {
             sinv.queue_blueprint(srv.recipes, item_id, steam_id)

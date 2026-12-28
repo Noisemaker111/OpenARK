@@ -447,6 +447,8 @@ pub struct ArkNativeHost {
     pub transforms: Map<u64, Transform>
     pub movement: Map<u64, CharacterMovementState>
     pub statuses: Map<u64, CharacterStatusState>
+    /// Whose status was written since the server last took what scripts changed.
+    pub written: Set<u64>
     pub inventories: Map<u64, InventoryState>
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
@@ -503,6 +505,10 @@ pub struct ArkNativeHost {
     pub network_time_offset: f64
     pub water_level_z: f32
     pub replication_events: Vec<str>
+    /// Whether a structure lets a player use it, by both their ids: what the server says before a script asks.
+    pub let_in: Map<u64, bool> = Map.new<u64, bool>()
+    /// The controllers of those who run their tribe.
+    pub tribe_admins: Set<u64> = Set.new<u64>()
     pub remote_calls: Vec<RemoteCall> = []
     /// Kept by `buff_life.blood`: changes under way in characters' values, the number of each buff class, and scripts that stopped.
     pub status_extras: Map<u64, StatusExtras> = Map.new()
@@ -555,6 +561,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         transforms: move tfs,
         movement: Map.new(),
         statuses: Map.new(),
+        written: Set.new<u64>(),
         inventories: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
@@ -619,6 +626,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         transforms: Map.new(),
         movement: Map.new(),
         statuses: Map.new(),
+        written: Set.new<u64>(),
         inventories: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
@@ -1181,6 +1189,7 @@ pub fn ArkNativeHost.take_or_init_movement(mut host: ArkNativeHost, id: ObjectId
 }
 
 pub fn ArkNativeHost.take_or_init_status(mut host: ArkNativeHost, id: ObjectId) -> CharacterStatusState {
+    let _ = host.written.insert(id.id)
     match host.statuses.remove(id.id) {
         .Some(st) => st
         .None => {
@@ -1200,7 +1209,7 @@ pub fn ArkNativeHost.take_or_init_inventory(mut host: ArkNativeHost, id: ObjectI
     }
 }
 
-priv fn item_link_key(inv_id: ObjectId, item_id: u64) -> str {
+fn item_link_key(inv_id: ObjectId, item_id: u64) -> str {
     "${inv_id.id}:$item_id"
 }
 
@@ -1589,6 +1598,8 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_script_tool(lower)
         || has_shot_native(lower)
         || has_octree_native(lower)
+        || has_weapon_native(lower)
+        || has_structure_thunk(lower)
         || only_on_a_screen(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
@@ -1654,7 +1665,7 @@ fn ArkNativeHost.call_native_in(
 }
 
 /// The families of engine functions a call is looked for in, in this order.
-const ANSWERED_NOWHERE: u8 = 15u8
+const ANSWERED_NOWHERE: u8 = 17u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1677,6 +1688,8 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         12u8 => call_script_tool(mut host, target, lower, mut args)
         13u8 => call_shot_native(mut host, target, lower, mut args)
         14u8 => call_octree_native(mut host, lower, args)
+        15u8 => call_weapon_native(mut host, target, lower, mut args)
+        16u8 => call_structure_thunk(mut host, target, lower, args)
         10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }

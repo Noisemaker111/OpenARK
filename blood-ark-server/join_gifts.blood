@@ -65,7 +65,7 @@ priv fn cooked_strings(v: blood_ark_core.PropertyValue) -> Vec<str> {
 }
 
 /// @derived UE4.5 UClassProperty import reference
-priv fn cooked_packages(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
+fn cooked_packages(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
     let out = Vec.new<str>()
     let .Array { items } = v else { return out }
     for i in 0..items.len() {
@@ -288,7 +288,7 @@ fn ArkServer.handle_join_gift_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) 
     if rpc.args.len() < 2u64 { return true }
     let .Int32 { v: app_id } = rpc.args[0] else { return true }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || !srv.peers[pi].char_guid.is_valid() { return true }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() || !srv.peers[pi].char_guid.is_valid() { return true }
     srv.give_initial_items(pi, ai, app_id, rpc.args[1] == .Bool { v: true })
     true
 }

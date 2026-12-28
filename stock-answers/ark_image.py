@@ -201,7 +201,7 @@ class Ark:
         uc.mem_write(THREAD + 0x30, struct.pack("<Q", THREAD))
         uc.mem_write(THREAD + 0x58, struct.pack("<Q", THREAD + 0x1000))
         uc.mem_write(THREAD + 0x1000, struct.pack("<Q", THREAD + 0x2000))
-        self.journal, self.rolls = None, []
+        self.journal, self.began, self.rolls = None, 0, []
         self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
@@ -225,7 +225,7 @@ class Ark:
         self.initialisers = cached("initialisers", self._initialisers)
         self.initialised = set()
         self.class_pointers = cached("class-pointers-by-owner", self._class_pointers)
-        self.class_flags = cached("class-flags-and-casts", self._class_flags)
+        self.class_flags = cached("class-flags-and-casts-of-all", self._class_flags)
         self.class_kept_at = {BASE + rva: kind for kind, places in self.class_pointers.items() for rva in places}
         for places in self.class_pointers.values():
             for rva in places:
@@ -336,7 +336,8 @@ class Ark:
 
     def _class_flags(self):
         """Each C++ class's `EClassFlags` and `EClassCastFlags`: the numbers its `GetPrivateStaticClassBody` hands to the
-        constructor of `UClass`. A number that comes from a function is what that function returns. The sky library has no classes."""
+        constructor of `UClass`, or writes itself where the compiler put that constructor's body in its place. A number that comes
+        from a function is what that function returns. The sky library has no classes."""
         bodies = [(name, places) for name, places in self.by_name.items() if name.startswith("GetPrivateStaticClassBody<")]
         if not bodies:
             return {}
@@ -344,6 +345,7 @@ class Ark:
         cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         made = {hex(BASE + rva) for rva, *_ in self.by_name["UClass::UClass"]}
         found = {}
+        written = {f"+ {self.layouts.field('UClass', field)[0]:#x}]": k for field, k in (("ClassFlags", "[rsp + 0x20]"), ("ClassCastFlags", "[rsp + 0x28]"))}
         for name, places in bodies:
             # What each register and stack place holds: a number, or the function that returned it.
             held = {}
@@ -356,6 +358,10 @@ class Ark:
                     held["rax"] = int(to, 16) if to.startswith("0x") else None
                 elif op.mnemonic == "mov":
                     held[to] = int(value, 0) if value[0].isdigit() else held.get(value)
+                    if to[:4] != "[rsp" and (k := next((k for end, k in written.items() if to.endswith(end)), None)):
+                        held[k] = held[to]
+                        if k == "[rsp + 0x28]":
+                            break
                 elif op.mnemonic == "xor" and to == value:
                     held[to] = 0
                 elif op.mnemonic not in ("cmp", "test"):
@@ -435,6 +441,27 @@ class Ark:
         self.uc.mem_write(at, first[:size] + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
         return at
 
+    def hear(self, name, ask, heard):
+        """Lets calls of an ARK function run as they are. `ask(ark)` reads what matters as one begins, and when it returns
+        `heard(asked, number, word)` is told that and the answer, as a float and as a whole number."""
+        waiting = []
+
+        def began(a):
+            rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
+            waiting.append((self.u64(rsp), ask(a)))
+            self.uc.mem_write(rsp, struct.pack("<Q", after))
+            return GoOn(run)
+
+        def ended(a):
+            back, asked = waiting.pop()
+            heard(asked, self.farg(0), self.uc.reg_read(X.UC_X86_REG_RAX))
+            return GoOn(back)
+
+        after = self._slot(f"{name} has answered")
+        self.handlers[f"{name} has answered"] = ended
+        self.answer(name, began)
+        run = self.original(name)
+
     def _divert(self, rva, name, handler):
         slot = self._slot(name)
         self.first_bytes.setdefault(name, (rva, self.read(BASE + rva, 32)))
@@ -500,12 +527,13 @@ class Ark:
 
     def _keep(self, address, size):
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
-        if self.journal is not None and not self.kept <= address < HEAP + HEAP_SIZE:
+        # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
+        if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
             flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
-            self.journal.append((address, bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])))
+            self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
     def _start_over(self, mark, rolls):
-        for address, old, flags, at, was in reversed(self.journal):
+        for (address, _), (old, flags, at, was) in reversed(self.journal.items()):
             self.uc.mem_write(address, old)
             flags[at:at + len(was)] = was
         self.journal = None
@@ -688,14 +716,18 @@ class Ark:
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
             start = (self.mark(), list(self.rolls))
-            waiting, self.journal = self.journal, []
+            waiting, self.journal = (self.journal, self.began), {}
+            self.began = self.top
             try:
                 return self._call(address, args, returns)
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
             finally:
-                self.journal = None if waiting is None else waiting + (self.journal or [])
+                inner, (self.journal, self.began) = self.journal or {}, waiting
+                if self.journal is not None:
+                    for place, held in inner.items():
+                        self.journal.setdefault(place, held)
         raise Unanswered(f"{target}: its globals never settle")
 
     def _initialise(self, e):
@@ -727,6 +759,10 @@ class Ark:
         import capstone
         ops = list(capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(self.read(pc, 64), pc))[:5]
         text = " ; ".join(f"{o.mnemonic} {o.op_str}" for o in ops)
+        # The same with other work of the function in between: the flags are read, tested for a bit, and that bit is set in them.
+        more = " ; ".join(f"{o.mnemonic} {o.op_str}" for o in list(capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64).disasm(self.read(pc, 512), pc))[:70])
+        if re.match(r"mov eax, dword ptr \[rip [^;]*; (?:(?!\w+ [er]?a[xl]\b)[^;]* ; )*test al, (\w+) ; jne [^;]* ; or eax, \1 ;", more):
+            return True
         # The constructor of such a static clearing its first flag bits: the rest are the zeros it was loaded with.
         if re.match(r"and dword ptr \[rip [^;]*, 0xfffffff[0-9a-e] ;", text):
             return True

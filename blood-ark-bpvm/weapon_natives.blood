@@ -1,0 +1,78 @@
+/// What a weapon's scripts ask of it and tell it: its state, its rounds, a swing, a reload, an animation.
+/// Ported from ARK's own code, function by function.
+namespace blood_ark_bpvm
+
+fn has_weapon_native(lower_name: str) -> bool {
+    match lower_name {
+        "getowneractor" | "isfiring" | "getcurrentammoinclip" | "getcurrentammo" | "getmuzzlelocation" | "dohandlefiring" | "isbroken" | "forceupdateclientammo" | "bprequestreload"
+        | "domeleeattack" | "allowedtofire" | "canfire" | "bpsetweaponclipammo" | "playweaponsound" | "startunequip" | "playweaponanimationex" => true
+        _ => false
+    }
+}
+
+/// Whether the weapon could fire this moment.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanFire (0x00f4b370) CurrentState, bPendingReload, bIsWeaponBreaking
+priv fn ArkNativeHost.weapon_can_fire(mut host: ArkNativeHost, weapon: ObjectId) -> bool {
+    let state = host.held(weapon, "CurrentState").as_u8()
+    if host.held(weapon, "MyPawn").as_object() is .None || (state != WEAPON_IDLE && state != WEAPON_FIRING) || host.held_flag(weapon, "bIsWeaponBreaking") { return false }
+    host.weapon_may_fire(weapon)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007d0900) bUseItemDurability, bPreventNativeItemBroken
+priv fn ArkNativeHost.item_is_broken(host: ArkNativeHost, item: ObjectId) -> bool {
+    host.held_flag(item, "bUseItemDurability") && !(host.held_num(item, "ItemDurability") > 0.0f32) && !host.held_flag(item, "bPreventNativeItemBroken")
+}
+
+fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_weapon_native(lower_name) { return .None }
+    let .Some(id) = target else { return .Some(.None) }
+    .Some(match lower_name {
+        // @derived ShooterGameServer.pdb AShooterWeapon::IsFiring (0x00f6a170)
+        "isfiring" => .Some(.Bool(host.held(id, "CurrentState").as_u8() == WEAPON_FIRING))
+        // @derived ShooterGameServer.pdb AShooterWeapon::GetCurrentAmmoInClip (0x00f57f70)
+        "getcurrentammoinclip" => .Some(.Int(host.held(id, "CurrentAmmoInClip").as_i32()))
+        // @derived ShooterGameServer.pdb AShooterWeapon::GetCurrentAmmo (0x00f57f50)
+        "getcurrentammo" => .Some(.Int(host.held(id, "CurrentAmmo").as_i32()))
+        // The muzzle's socket is not posed here, so the third-person offset is taken from where the weapon is.
+        // @derived ShooterGameServer.pdb AShooterWeapon::GetMuzzleLocation (0x00f4fd20) TPVMuzzleLocationOffset
+        "getmuzzlelocation" => .Some(.Vector(plus(host.get_actor_location(id), rotate_vector_by_rotator(host.held(id, "TPVMuzzleLocationOffset").as_vector(), host.get_actor_rotation(id)), 1.0f32)))
+        // Without a shot of its own to spend a round on.
+        // @derived ShooterGameServer.pdb AShooterWeapon::DoHandleFiring (0x00f6abc0), HandleFiring (0x00f4bf20) bClientTriggersHandleFiring
+        "dohandlefiring" => { if !host.held_flag(id, "bClientTriggersHandleFiring") && host.weapon_can_fire(id) { host.weapon_fired(id) }; .None }
+        "isbroken" => .Some(.Bool(host.item_is_broken(id)))
+        // @derived ShooterGameServer.pdb UPrimalItem::GetOwnerActor OwnerInventory UActorComponent::GetOwner
+        "getowneractor" => .Some(.Object(match host.held(id, "OwnerInventory").as_object() { .Some(bag) => host.get_owner(bag), .None => host.get_owner(id) }))
+        // @derived ShooterGameServer.pdb AShooterWeapon::ForceUpdateClientAmmo (0x00f6abf0)
+        "forceupdateclientammo" => { host.asked.push(AskedOfServer { what: "Clip", who: id }); .None }
+        // @derived ShooterGameServer.pdb AShooterWeapon::BPRequestReload (0x00f4b330) StopFire, StartReload
+        "bprequestreload" => { host.release_weapon_trigger(id); host.asked.push(AskedOfServer { what: "Reload", who: id }); .None }
+        // @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700)
+        "domeleeattack" => { host.asked.push(AskedOfServer { what: "Swing", who: id }); .None }
+        // @derived ShooterGameServer.pdb AShooterWeapon::AllowedToFire (0x00f45b00)
+        "allowedtofire" | "canfire" => .Some(.Bool(host.weapon_can_fire(id)))
+        // @derived ShooterGameServer.pdb UPrimalItem::BPSetWeaponClipAmmo (0x0082b470) ClientSetClipAmmo
+        "bpsetweaponclipammo" => {
+            let rounds = arg_at(args, 0).as_i32()
+            if host.held(id, "WeaponClipAmmo").as_i32() != rounds {
+                host.keep(id, "WeaponClipAmmo", .Int(rounds))
+                if host.held(id, "AssociatedWeapon").as_object() is .Some(weapon) {
+                    host.keep(weapon, "CurrentAmmoInClip", .Int(rounds))
+                    host.asked.push(AskedOfServer { what: "Clip", who: weapon })
+                }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon::PlayWeaponSound (0x00f4e320): nothing on a server without speakers
+        "playweaponsound" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb AShooterWeapon::StartUnequip (0x013c64d0)
+        "startunequip" => { host.weapon_put_away(id); .None }
+        // The length of the animation is not known here, as for every other animation a script plays (`docs/blood-ark-server-gaps.md`).
+        // @derived ShooterGameServer.pdb AShooterWeapon::PlayWeaponAnimationEx (0x00f4eee0) bUseBPOnWeaponAnimPlayedNotify
+        // @runs AShooterWeapon::BPOnWeaponAnimPlayedNotify
+        "playweaponanimationex" => {
+            if arg_at(args, 0).get_struct_field("Pawn3P").as_object() is .Some(_) { let _ = host.raise_if(id, "bUseBPOnWeaponAnimPlayedNotify", "BPOnWeaponAnimPlayedNotify", args.clone()) }
+            .Some(.Float(0.0f32))
+        }
+        _ => .None
+    })
+}

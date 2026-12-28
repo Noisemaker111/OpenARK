@@ -11,7 +11,7 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 | Only The Island opens | `blood-ark-client`: map loading and a camera per map, mod and DLC maps |
 | Live window has no asset drop, HUD or inventory | `blood-ark-client` |
 | A held weapon only draws when connected to a server | `blood-ark-client` |
-| A place never drawn before still takes long once (11 s for one patch, about a minute for the full view); after that a start takes about 10 s on the processor alone. Client and server together hold 1.1 GB, and 1.5 GB once a picture is taken (`MEMORY` at the end of a run), against targets of under 10 s and 1 GB. Next to shrink: the ground, kept in two wide layouts (144 MB), and book pages, kept twice and uncompressed | `blood-ark-client` |
+| A place never drawn before still takes long once (11 s for one patch, about a minute for the full view); after that a start takes about 10 s on the processor alone. Client and server together hold 944 MB through the Dino Books test and 1.3 GB once pictures are taken (`MEMORY` at the end of a run), against targets of under 10 s and 1 GB. About 260 MB of a run with pictures is the software renderer itself; next to shrink are the creatures, uploaded whole for each of their parts, and the server | `blood-ark-client` |
 | `blood-ark-client` locks Blood 0.0.19, which has no Windows build; packaging rewrites the pins in a scratch copy | `blood-ark-client` lock moved to 0.0.21 |
 
 ## Never tried in the real game

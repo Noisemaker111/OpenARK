@@ -37,6 +37,8 @@ pub struct LevelRules {
     pub percent: [u8; 7]
     /// `CanLevelUpValue` per slot.
     pub levelled: [u8; 7]
+    /// `DontUseValue` per slot: a stat the species has no use for, which its owner cannot raise.
+    pub unused: [u8; 7]
     /// `ExtraTamedHealthMultiplier` (C++ default `1.35`).
     pub extra_tamed_health_mult: f32
     pub entries: Vec<LevelEntry>
@@ -65,11 +67,11 @@ pub fn LevelRules.native() -> LevelRules {
     let tamed_gain: [f32; 7] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32]
     let percent: [u8; 7] = [1u8; 7]
     let levelled: [u8; 7] = [1u8; 7]
-    LevelRules { gain, tamed_gain, percent, levelled, extra_tamed_health_mult: 1.35f32, entries, fixed: 0i32, final_scale: 1.0f32 }
+    LevelRules { gain, tamed_gain, percent, levelled, unused: [0u8; 7], extra_tamed_health_mult: 1.35f32, entries, fixed: 0i32, final_scale: 1.0f32 }
 }
 
 /// @derived UE4.5 FByteProperty static array default
-priv fn chain_level_flag(chain: Vec<ChainLink>, prop: str, index: i32) -> u8 {
+fn chain_level_flag(chain: Vec<ChainLink>, prop: str, index: i32) -> u8 {
     let .Some((_, v)) = chain_value(chain, prop, index) else { return 0u8 }
     match v { .Byte { v: b } => b, _ => 0u8 }
 }
@@ -105,6 +107,7 @@ pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRu
         rules.tamed_gain[slot] = chain_f32(status, "AmountMaxGainedPerLevelUpValueTamed", index, rules.tamed_gain[slot])
         rules.percent[slot] = chain_level_flag(status, "MaxGainedPerLevelUpValueIsPercent", index)
         rules.levelled[slot] = chain_level_flag(status, "CanLevelUpValue", index)
+        rules.unused[slot] = chain_level_flag(status, "DontUseValue", index)
     }
     rules.extra_tamed_health_mult = chain_f32(status, "ExtraTamedHealthMultiplier", 0i32, 1.35f32)
     let entries = chain_entries(body)
@@ -160,19 +163,25 @@ fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
     let slot = species.to_u64()
     let found: Option<LevelRules> = if slot < srv.dino_rules.len() {
         match srv.dino_rules[slot] {
-            .Some(rules) => .Some(LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, extra_tamed_health_mult: rules.levels.extra_tamed_health_mult, entries: rules.levels.entries.clone(), fixed: rules.levels.fixed, final_scale: rules.levels.final_scale }),
+            .Some(rules) => .Some(LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, unused: rules.levels.unused, extra_tamed_health_mult: rules.levels.extra_tamed_health_mult, entries: rules.levels.entries.clone(), fixed: rules.levels.fixed, final_scale: rules.levels.final_scale }),
             .None => .None,
         }
     } else { .None }
     let out = match found { .Some(r) => r, .None => LevelRules.native() }
-    for k in 0u64..7u64 {
-        let stat = status_index(k).to_i64().to_u64()
-        out.gain[k] = out.gain[k] * srv.multipliers.wild_level[stat]
-        out.tamed_gain[k] = out.tamed_gain[k] * srv.multipliers.tamed_level[stat]
-    }
+    out.scale(srv.multipliers)
     let (flies, _) = srv.species_stats.locomotion(species)
     if flies && srv.rule_value("bAllowFlyerSpeedLeveling") != 0.0f32 { out.levelled[POINT_SPEED] = 1u8 }
     out
+}
+
+/// Each gain by the server's multiplier for its stat.
+/// @derived ShooterGameServer.pdb AShooterGameMode PerLevelStatsMultiplier_DinoWild, PerLevelStatsMultiplier_DinoTamed
+fn LevelRules.scale(mut r: LevelRules, mults: GameplayMultipliers) {
+    for k in 0u64..7u64 {
+        let stat = status_index(k).to_i64().to_u64()
+        r.gain[k] = r.gain[k] * mults.wild_level[stat]
+        r.tamed_gain[k] = r.tamed_gain[k] * mults.tamed_level[stat]
+    }
 }
 
 /// Each level above the first puts one point in a random stat the species can level.
@@ -194,36 +203,69 @@ pub fn ArkServer.roll_wild_points(mut srv: ArkServer, species: u16, level: i32) 
     points
 }
 
+/// A species' maximums at level 1, by `EPrimalCharacterStatusValue`; melee and speed as what they add to 1.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::MaxStatusValues
+fn SpeciesStats.at_level_one(st: SpeciesStats) -> [f32; 12] {
+    [st.max_health, st.max_stamina, st.max_torpor, st.max_oxygen, st.max_food, st.max_water, 0.0f32, st.max_weight, 0.0f32, 0.0f32, 0.0f32, 0.0f32]
+}
+
+/// The same with the melee and speed the species' cooked component starts above 1.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent MaxStatusValues
+fn ArkServer.level_one(srv: ArkServer, species: u16) -> [f32; 12] {
+    let start = srv.species_stats.get_stats(species).at_level_one()
+    let slot = species.to_u64()
+    if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(r) {
+        start[8] = r.stats.first_melee
+        start[9] = r.stats.first_speed
+    }
+    start
+}
+
+/// The most torpor one of base level `level` holds.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) TheMaxTorporIncreasePerBaseLevel
+fn SpeciesStats.torpor_at(st: SpeciesStats, level: i32) -> f32 {
+    st.max_torpor * (1.0f32 + (level - 1i32).to_f32() * st.torpor_increase_per_base_level)
+}
+
+/// What `points` make of the level-1 maximums `start`. Torpor grows with the level instead (`torpor_at`).
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250)
+fn LevelRules.born_maximums(r: LevelRules, start: [f32; 12], points: [u16; 7]) -> [f32; 12] {
+    let most = start
+    for slot in 0u64..7u64 {
+        let stat = status_index(slot).to_i64().to_u64()
+        // One at a time, as ARK adds them: the sum rounds the same.
+        let one: [u16; 7] = [1u16; 7]
+        let each = r.raise(slot, start[stat], one)
+        for _ in 0u16..points[slot] { most[stat] += each }
+    }
+    most
+}
+
 /// Sets actor `i`'s stats to its species' level-1 values raised by `points`, and fills them.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetBaseLevel (0x0057e250) MaxStatusValues and CurrentStatusValues
 pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7]) {
     let species = srv.gameplay.species_id[i]
     let st = srv.species_stats.get_stats(species)
-    let rules = srv.level_rules(species)
-    let health = st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)
-    let stamina = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
-    let food = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
-    let weight = st.max_weight + rules.raise(POINT_WEIGHT, st.max_weight, points)
-    let oxygen = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
-    srv.actors.health[i] = health
-    srv.actors.max_health[i] = health
-    srv.actors.stamina[i] = stamina
-    srv.actors.max_stamina[i] = stamina
-    srv.actors.max_walk_speed[i] = st.walk_speed * (1.0f32 + rules.raise(POINT_SPEED, 0.0f32, points))
-    srv.gameplay.food[i] = food
-    srv.gameplay.max_food[i] = food
-    srv.gameplay.oxygen[i] = oxygen
-    srv.gameplay.max_oxygen[i] = oxygen
-    srv.gameplay.max_weight[i] = weight
-    srv.gameplay.melee_damage_mult[i] = 1.0f32 + rules.raise(POINT_MELEE, 0.0f32, points)
+    let most = srv.level_rules(species).born_maximums(srv.level_one(species), points)
+    srv.actors.health[i] = most[0]
+    srv.actors.max_health[i] = most[0]
+    srv.actors.stamina[i] = most[1]
+    srv.actors.max_stamina[i] = most[1]
+    srv.actors.max_walk_speed[i] = st.walk_speed * (1.0f32 + most[9])
+    srv.gameplay.food[i] = most[4]
+    srv.gameplay.max_food[i] = most[4]
+    srv.gameplay.oxygen[i] = most[3]
+    srv.gameplay.max_oxygen[i] = most[3]
+    srv.gameplay.max_weight[i] = most[7]
+    srv.gameplay.melee_damage_mult[i] = 1.0f32 + most[8]
     srv.gameplay.wild_points[i] = points
-    if i < srv.inventories.len() { srv.inventories[i].max_weight = weight }
+    if i < srv.inventories.len() { srv.inventories[i].max_weight = most[7] }
 }
 
 /// Gives each creature read from a save the maximums its levels make, without touching what it holds of each.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues
 pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         let is_tamed = srv.gameplay.is_tamed[i] != 0u8
@@ -386,7 +428,7 @@ pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bo
 pub fn ArkServer.apply_hydrated_player_stats(mut srv: ArkServer, save: ArkSave) {
     let .Some(rules) = srv.player_levels else { return }
     let st = srv.species_stats.get_stats(SPECIES_PLAYER)
-    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let n = std.num.min(srv.actors.len(), srv.gameplay.is_dead.len())
     for i in 0..n {
         if srv.actors.kind[i] != KIND_PLAYER || srv.gameplay.save_object_index[i] < 0i64 { continue }
         let oi = srv.gameplay.save_object_index[i].to_u64()

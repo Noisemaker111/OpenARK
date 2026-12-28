@@ -315,7 +315,7 @@ fn tribe_exchange(cfd: std.os.Fd, mut c: TribeClient, mut srv: ArkServer, qfd: s
     for i in 0..out.len() {
         let _ = try { let _ = std.sys.Net.send_to(cfd, c.fd_addr, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
-    srv.poll_udp_ms(qfd, gfd, std.num.max(srv.last_now_ms, 2_000u64))
+    srv.poll_udp_ms(qfd, gfd, std.num.max(srv.last_now_ms + 500u64, 2_000u64))
     let _ = srv.flush_peer(0u64, gfd)
     let _ = srv.flush_peer(1u64, gfd)
     read_tribe_bunches(cfd, mut c)

@@ -1,0 +1,299 @@
+/// Held weapons' own scripts: every weapon whose class has scripts gets a script object while it is in someone's hands.
+/// The server still says what a shot or a swing does; the scripts say whether it may fire, what a shot costs, whom it spares, how
+/// hard it hits and when it leaves the hand, and may load, wear or empty it.
+namespace blood_ark_server
+
+/// The script object of one held weapon.
+@derive(Copy)
+struct WeaponScript {
+    /// Who holds it, as `script_key` names them, and which item it is.
+    holder: u64
+    id: ItemNetId
+    object: blood_ark_bpvm.ObjectId
+    item: blood_ark_bpvm.ObjectId
+    ticks: bool
+    /// Its holder's death has been told.
+    mourned: bool
+    /// What it was last shown; what is different since then a script did.
+    rounds: i32
+    durability: f32
+    quantity: i32
+}
+
+/// What the scripts of a weapon class have to say.
+@derive(Copy)
+struct WeaponMind {
+    scripts: bool
+    /// It is asked before anyone takes it in hand.
+    picks_holder: bool
+    /// It is told of each projectile it fires.
+    minds_shots: bool
+}
+
+struct WeaponScripts {
+    live: Vec<WeaponScript>
+    known: Map<str, WeaponMind>
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter CurrentWeapon: nobody holds anything yet
+fn WeaponScripts.none() -> WeaponScripts { WeaponScripts { live: Vec.new<WeaponScript>(), known: Map.new<str, WeaponMind>() } }
+
+/// The weapon class survivor `ai` has in hand with what is loaded in it; empty when bare-handed.
+/// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate, AmmoSupportDragOntoWeaponItemWeaponTemplate
+priv fn ArkServer.wielded_package(mut srv: ArkServer, ai: u64, slot: u64) -> str needs { std.sys.Fs } {
+    let item = srv.inventories[ai].items[slot]
+    if is_ranged_kind(item.kind) && srv.ranged_profile(item.kind, item.clip.ammo_kind) is .Some(p) { return srv.ranged.profiles[p].weapon_package.clone() }
+    match srv.held_weapon(item.kind) { .Some(i) => srv.held.weapons[i].package.clone(), .None => "" }
+}
+
+/// Loads a weapon class's scripts once, and says what they have to say.
+/// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport of UPrimalItem::WeaponTemplate
+priv fn ArkServer.weapon_mind(mut srv: ArkServer, package: str) -> WeaponMind needs { std.sys.Fs } {
+    let none = WeaponMind { scripts: false, picks_holder: false, minds_shots: false }
+    if package.is_empty() { return none }
+    if srv.weapon_scripts.known.lookup(package) is .Some(known) { return known }
+    let class = class_name_of(package)
+    let roots = srv.dino_registry.roots.clone()
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    rt.take_settings(srv.script_settings)
+    let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+    rt.know_native_base(class)
+    let mind = if failed is .None { WeaponMind { scripts: rt.host.weapon_has_scripts(class), picks_holder: rt.host.class_has_script(class, "BPCanEquip"), minds_shots: rt.host.class_has_script(class, "BPOnSpawnedProjectile") } } else { none }
+    srv.weapon_scripts.known.insert(package.clone(), mind)
+    srv.creature_scripts.rt = .Some(move rt)
+    mind
+}
+
+/// What the server knows of the weapon and of its item, as their scripts read it.
+/// @derived ShooterGameServer.pdb AShooterWeapon CurrentAmmo, CurrentAmmoInClip; UPrimalItem ItemQuantity, ItemDurability, WeaponClipAmmo, bEquippedItem
+priv fn ArkServer.weapon_facts(srv: ArkServer, ai: u64, slot: u64) -> (Vec<blood_ark_bpvm.PropertyEntry>, Vec<blood_ark_bpvm.PropertyEntry>) {
+    let it = srv.inventories[ai].items[slot]
+    let (total, _) = srv.held_ammo(ai)
+    let rounds = it.clip.rounds.to_i32()
+    let of_weapon: Vec<blood_ark_bpvm.PropertyEntry> = [
+        blood_ark_bpvm.PropertyEntry { name: "CurrentAmmo", val: .Int(total) }, blood_ark_bpvm.PropertyEntry { name: "CurrentAmmoInClip", val: .Int(rounds) },
+    ]
+    let of_item: Vec<blood_ark_bpvm.PropertyEntry> = [
+        blood_ark_bpvm.PropertyEntry { name: "WeaponClipAmmo", val: .Int(rounds) }, blood_ark_bpvm.PropertyEntry { name: "ItemDurability", val: .Float(it.durability) },
+        blood_ark_bpvm.PropertyEntry { name: "ItemQuantity", val: .Int(it.quantity.to_i32()) }, blood_ark_bpvm.PropertyEntry { name: "bEquippedItem", val: .Bool(true) },
+    ]
+    (move of_weapon, move of_item)
+}
+
+/// Gives the weapon survivor `ai` just took in hand its script object, in place of the last one's.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, SetCurrentWeapon
+fn ArkServer.wield(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    srv.unwield(ai)
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    let package = srv.wielded_package(ai, slot)
+    if !srv.weapon_mind(package).scripts { return }
+    let item_package = package_of_class_path(srv.item_guids.class_path_of(srv.inventories[ai].items[slot].kind))
+    let roots = srv.dino_registry.roots.clone()
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let failed: Option<str> = try { rt.load_with_needs(roots, item_package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(item_package)}", detail) }
+    rt.know_native_base(class_name_of(item_package))
+    let k = srv.script_body(mut rt, ai)
+    let by = srv.creature_scripts.bodies[k].object
+    let it = srv.inventories[ai].items[slot]
+    let (of_weapon, of_item) = srv.weapon_facts(ai, slot)
+    let item = rt.host.spawn_actor_at(class_name_of(item_package), script_vec(srv.eye_of(ai)), .Some(by))
+    rt.host.show_weapon(item, of_item)
+    // Its scripts may already load or wear it while it is made.
+    let object = rt.host.wield_weapon(class_name_of(package), script_vec(srv.eye_of(ai)), by, item, of_weapon)
+    srv.weapon_scripts.live.push(WeaponScript { holder: srv.script_key(ai), id, object, item, ticks: rt.host.weapon_ticks(object), mourned: false, rounds: it.clip.rounds.to_i32(), durability: it.durability, quantity: it.quantity.to_i32() })
+    srv.put_down_script(pi, ai, srv.weapon_scripts.live.len() - 1u64, move rt)
+}
+
+/// The weapon in `ai`'s hands is gone.
+/// @derived ShooterGameServer.pdb AShooterCharacter::FinishWeaponSwitch, UWorld::DestroyActor
+fn ArkServer.unwield(mut srv: ArkServer, ai: u64) {
+    let .Some(n) = srv.weapon_script(ai) else { return }
+    let w = srv.weapon_scripts.live[n]
+    let _ = srv.weapon_scripts.live.swap_remove(n) catch { std.NotFound { .. } => return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    rt.host.end_weapon(w.object, w.item)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Which script object is the weapon in `ai`'s hands.
+fn ArkServer.weapon_script(srv: ArkServer, ai: u64) -> Option<u64> {
+    if srv.weapon_scripts.live.is_empty() || ai >= srv.gameplay.is_dead.len() { return .None }
+    let holder = srv.script_key(ai)
+    for n in 0..srv.weapon_scripts.live.len() { if srv.weapon_scripts.live[n].holder == holder { return .Some(n) } }
+    .None
+}
+
+/// Takes the runtime with the weapon in `ai`'s hands as it is now; `put_down_script` gives it back.
+priv fn ArkServer.take_up_script(mut srv: ArkServer, ai: u64) -> Option<(ServerBpRuntime, u64)> {
+    let .Some(n) = srv.weapon_script(ai) else { return .None }
+    let w = srv.weapon_scripts.live[n]
+    let .Some(slot) = srv.inventories[ai].find_by_id(w.id) else { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let _ = srv.script_body(mut rt, ai)
+    let (of_weapon, of_item) = srv.weapon_facts(ai, slot)
+    rt.host.show_weapon(w.object, of_weapon)
+    rt.host.show_weapon(w.item, of_item)
+    rt.host.set_actor_location(w.object, script_vec(srv.eye_of(ai)))
+    rt.host.set_actor_rotation(w.object, blood_ark_bpvm.Rotator.new(0.0f32, srv.actors.yaw[ai], 0.0f32))
+    let it = srv.inventories[ai].items[slot]
+    srv.weapon_scripts.live[n].rounds = it.clip.rounds.to_i32()
+    srv.weapon_scripts.live[n].durability = it.durability
+    srv.weapon_scripts.live[n].quantity = it.quantity.to_i32()
+    .Some((move rt, n))
+}
+
+/// Gives the runtime back, and does to the world what the weapon's scripts did and asked for.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability, IncrementItemQuantity, BPSetWeaponClipAmmo (0x0082b470); AShooterWeapon::BPRequestReload (0x00f4b330)
+priv fn ArkServer.put_down_script(mut srv: ArkServer, pi: u64, ai: u64, n: u64, move rt: ServerBpRuntime) needs { std.sys.Fs } {
+    let w = srv.weapon_scripts.live[n]
+    let in_weapon = rt.host.held(w.object, "CurrentAmmoInClip").as_i32()
+    let in_item = rt.host.held(w.item, "WeaponClipAmmo").as_i32()
+    let rounds = if in_weapon != w.rounds { in_weapon } else { in_item }
+    let durability = rt.host.held(w.item, "ItemDurability").as_f32()
+    let quantity = rt.host.held(w.item, "ItemQuantity").as_i32()
+    let body = rt.host.held(w.object, "MyPawn").as_object()
+    let (mine, others) = (Vec.new<str>(), Vec.new<blood_ark_bpvm.AskedOfServer>())
+    let asked = std.mem.take(mut rt.host.asked)
+    for i in 0..asked.len() {
+        let by_holder = body is .Some(b) && asked[i].who == b && asked[i].what == "BareHands"
+        if by_holder || asked[i].who == w.object { mine.push(asked[i].what.clone()) } else { others.push(blood_ark_bpvm.AskedOfServer { what: asked[i].what.clone(), who: asked[i].who }) }
+    }
+    rt.host.asked = move others
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    if rounds != w.rounds && rounds >= 0i32 && srv.inventories[ai].find_by_id(w.id) is .Some(slot) {
+        srv.inventories[ai].items[slot].clip.rounds = rounds.to_u16()
+        srv.replicate_ammo(pi, ai)
+    }
+    if durability != w.durability { let _ = srv.wear_item(ai, w.id, durability - w.durability) }
+    if quantity < w.quantity { srv.use_up_weapon(ai, w.id, (w.quantity - quantity).to_u32()) }
+    for i in 0..mine.len() {
+        if mine[i] == "Clip" {
+            if srv.inventories[ai].find_by_id(w.id) is .Some(slot) { srv.send_clip(pi, srv.inventories[ai].items[slot].clip.rounds, false) }
+        } else if mine[i] == "Reload" {
+            srv.reload_held_weapon(pi)
+        } else if mine[i] == "Swing" {
+            srv.swing_now(pi, ai)
+        } else if mine[i] == "BareHands" {
+            srv.put_weapon_away(pi, ai)
+        }
+    }
+}
+
+/// A script used up the weapon itself.
+/// @derived ShooterGameServer.pdb UPrimalItem::IncrementItemQuantity
+priv fn ArkServer.use_up_weapon(mut srv: ArkServer, ai: u64, id: ItemNetId, count: u32) {
+    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, count) else { return }
+    srv.weigh(ai)
+    srv.tell_spent(.Actor { i: ai }, [(id, left)].to_vec(), false)
+}
+
+/// Whether survivor `ai` may take item `id` in hand, by the word of its weapon class and of the weapon already there.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse BPCanEquip, UPrimalItem::CanEquipWeapon AllowUnequip
+fn ArkServer.weapon_accepts(mut srv: ArkServer, ai: u64, slot: u64) -> bool needs { std.sys.Fs } {
+    let package = srv.wielded_package(ai, slot)
+    let picks = srv.weapon_mind(package).picks_holder
+    if !picks && srv.weapon_script(ai) is .None { return true }
+    let held: Option<blood_ark_bpvm.ObjectId> = match srv.weapon_script(ai) { .Some(n) => .Some(srv.weapon_scripts.live[n].object), .None => .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let k = srv.script_body(mut rt, ai)
+    let may = (!picks || rt.host.weapon_may_be_held(class_name_of(package), srv.creature_scripts.bodies[k].object)) && (match held { .Some(w) => rt.host.weapon_lets_go(w), .None => true })
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    may
+}
+
+/// Lets every held weapon's script act on the tick, and tells it when its holder died.
+/// @derived ShooterGameServer.pdb AShooterWeapon::Tick (0x00f68e50), AShooterWeapon::OwnerDied (0x00f6aa50)
+fn ArkServer.step_weapon_scripts(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    if srv.weapon_scripts.live.is_empty() { return }
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        let .Some(n) = srv.weapon_script(ai) else { continue }
+        let w = srv.weapon_scripts.live[n]
+        let dead = srv.gameplay.is_dead[ai] != 0u8
+        if (dead && w.mourned) || (!dead && !w.ticks) { continue }
+        let .Some((rt, at)) = srv.take_up_script(ai) else { continue }
+        if dead {
+            srv.weapon_scripts.live[at].mourned = true
+            rt.host.weapon_left_alone(w.object, true)
+            srv.put_down_script(pi, ai, at, move rt)
+        } else {
+            let stays = rt.host.tick_weapon(w.object, dt)
+            srv.put_down_script(pi, ai, at, move rt)
+            if !stays { srv.put_weapon_away(pi, ai) }
+        }
+    }
+}
+
+/// Whether the weapon in hand lets itself be fired, and how many rounds the shot takes; none when it does not.
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) CanFire, BPAdjustAmmoPerShot
+fn ArkServer.weapon_grants_shot(mut srv: ArkServer, pi: u64, ai: u64, usual: u16) -> Option<u16> needs { std.sys.Fs } {
+    let .Some((rt, n)) = srv.take_up_script(ai) else { return .Some(usual) }
+    let object = srv.weapon_scripts.live[n].object
+    let may = rt.host.weapon_may_fire(object)
+    let takes = if may { rt.host.weapon_rounds_per_shot(object, usual.to_i32()) } else { 0i32 }
+    srv.put_down_script(pi, ai, n, move rt)
+    if may { .Some(takes.to_u16()) } else { .None }
+}
+
+/// Something that befell the weapon in hand.
+enum WeaponMoment { Fired, TriggerPulled, TriggerReleased, SecondAction, Reloads, Reloaded, PutAway, StopsSwinging, LeftAlone, Aimed { on: bool }, AccessorySwitched { on: bool } }
+
+/// Tells the weapon in `ai`'s hands what befell it.
+/// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring, StartFire, StopFire, StartSecondaryAction, StartReload, StartUnequip_Implementation, OnStartTargeting, ToggleAccessory
+fn ArkServer.tell_weapon(mut srv: ArkServer, pi: u64, ai: u64, what: WeaponMoment) needs { std.sys.Fs } {
+    let .Some((rt, n)) = srv.take_up_script(ai) else { return }
+    let object = srv.weapon_scripts.live[n].object
+    match what {
+        .Fired => rt.host.weapon_fired(object)
+        .TriggerPulled => rt.host.pull_weapon_trigger(object)
+        .TriggerReleased => rt.host.release_weapon_trigger(object)
+        .SecondAction => rt.host.weapon_second_action(object)
+        .Reloads => rt.host.weapon_reloads(object)
+        .Reloaded => rt.host.set_weapon_state(object, blood_ark_bpvm.WEAPON_IDLE)
+        .PutAway => rt.host.weapon_put_away(object)
+        .StopsSwinging => rt.host.weapon_stops_swinging(object)
+        .LeftAlone => rt.host.weapon_left_alone(object, false)
+        .Aimed { on } => rt.host.weapon_aimed(object, on)
+        .AccessorySwitched { on } => rt.host.weapon_accessory_switched(object, on)
+    }
+    srv.put_down_script(pi, ai, n, move rt)
+}
+
+/// Whether the weapon's script lets its light, laser or scope be switched.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanToggleAccessory
+fn ArkServer.weapon_may_switch(mut srv: ArkServer, pi: u64, ai: u64) -> bool needs { std.sys.Fs } {
+    let .Some((rt, n)) = srv.take_up_script(ai) else { return true }
+    let may = rt.host.weapon_may_switch_accessory(srv.weapon_scripts.live[n].object)
+    srv.put_down_script(pi, ai, n, move rt)
+    may
+}
+
+/// Lets the weapon do its own swing; false when it swings as any other.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CheckForMeleeAttack (0x00f4a460)
+fn ArkServer.weapon_swings(mut srv: ArkServer, pi: u64, ai: u64) -> bool needs { std.sys.Fs } {
+    let .Some((rt, n)) = srv.take_up_script(ai) else { return false }
+    let own = rt.host.weapon_swings_itself(srv.weapon_scripts.live[n].object)
+    srv.put_down_script(pi, ai, n, move rt)
+    own
+}
+
+/// How hard the weapon in `ai`'s hands hits `victim` at `at`, where it would by `usual`; nothing when its script spares them.
+/// @derived ShooterGameServer.pdb AShooterWeapon::ShouldDealDamage (0x00f5de20), AShooterWeapon::DealDamage
+fn ArkServer.weapon_deals(mut srv: ArkServer, ai: u64, victim: u64, at: Vec3, usual: f32, kind: str, impulse: f32) -> Option<f32> needs { std.sys.Fs } {
+    let pi = for q in 0..srv.peers.len() { if srv.peers[q].player_actor_idx == .Some(ai) { break q } } else { return .Some(usual) }
+    let .Some((rt, n)) = srv.take_up_script(ai) else { return .Some(usual) }
+    let k = srv.script_body(mut rt, victim)
+    let from = srv.eye_of(ai)
+    let far = at.sub(from).len()
+    let way = if far > 0.0f32 { at.sub(from).scale(1.0f32 / far) } else { Vec3.new(0.0f32, 0.0f32, 0.0f32) }
+    let dealt = rt.host.weapon_damage(srv.weapon_scripts.live[n].object, srv.creature_scripts.bodies[k].object, met_there(at, way.scale(-1.0f32), 1.0f32, far), script_vec(way), usual, if kind.is_empty() { "None" } else { class_name_of(kind) }, impulse)
+    srv.put_down_script(pi, ai, n, move rt)
+    dealt
+}

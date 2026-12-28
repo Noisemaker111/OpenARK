@@ -50,10 +50,13 @@ fn ArkServer.launch(mut srv: ArkServer, shot: LiveProjectile) {
     shot.top = flight.max_speed
     srv.ranged.projectiles.push(shot)
     let package = srv.ranged.profiles[shot.profile].projectile_package.clone()
-    if srv.shot_scripts.known.lookup(package) != .Some(true) { return }
+    // A weapon that is told of its shots has each as a script object, whether or not the shot has scripts of its own.
+    let told: Option<blood_ark_bpvm.ObjectId> = if by_hand && srv.weapon_script(shot.owner) is .Some(n) && srv.weapon_scripts.known.lookup(srv.ranged.profiles[shot.profile].weapon_package) is .Some(mind) && mind.minds_shots { .Some(srv.weapon_scripts.live[n].object) } else { .None }
+    if srv.shot_scripts.known.lookup(package) != .Some(true) && told is .None { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    let by: Option<blood_ark_bpvm.ObjectId> = if shot.owner < srv.gameplay.len() { let k = srv.script_body(mut rt, shot.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let by: Option<blood_ark_bpvm.ObjectId> = if shot.owner < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, shot.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
     let object = rt.host.throw_shot(class_name_of(package), script_vec(shot.pos), script_vec(shot.vel), by, shot.left, flight.shown())
+    if told is .Some(weapon) { rt.host.weapon_sees_shot(weapon, object) }
     let speed = rt.host.shot_speed(object, script_vec(shot.vel))
     let at = rt.host.get_actor_location(object)
     shot.vel = Vec3.new(speed.x, speed.y, speed.z)
@@ -70,8 +73,14 @@ fn script_vec(v: Vec3) -> blood_ark_bpvm.Vec3 { blood_ark_bpvm.Vec3.new(v.x, v.y
 /// Does to the world what a script just did to anyone in it.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues
 fn ArkServer.take_all_changes(mut srv: ArkServer, mut rt: ServerBpRuntime) {
-    for at in 0..srv.creature_scripts.bodies.len() {
-        if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) }
+    let written = std.mem.replace(mut rt.host.written, Set.new<u64>())
+    let due = Vec.new<u64>()
+    let ids = written.items_view()
+    for k in 0..ids.len() { if srv.creature_scripts.by_object.lookup(ids[k]) is .Some(at) { due.push(at) } }
+    due.sort()
+    for k in 0..due.len() {
+        if srv.creature_scripts.bodies[due[k]].row >= srv.actors.len() { let _ = rt.host.written.insert(srv.creature_scripts.bodies[due[k]].object.id) }
+        else if srv.is_changed(rt, due[k]) { srv.take_body_changes(mut rt, due[k]) }
     }
     srv.tell_script_faults(mut rt)
 }
@@ -115,7 +124,7 @@ fn ArkServer.shot_script(srv: ArkServer, guid: NetworkGuid) -> Option<blood_ark_
 
 /// What a projectile met, as its scripts are told.
 /// @derived ShooterGameServer.pdb FHitResult
-priv fn met_there(at: Vec3, normal: Vec3, share: f32, far: f32) -> blood_ark_bpvm.PhysicsHitResult {
+fn met_there(at: Vec3, normal: Vec3, share: f32, far: f32) -> blood_ark_bpvm.PhysicsHitResult {
     blood_ark_bpvm.PhysicsHitResult {
         blocking_hit: true, start_penetrating: false, time: share, distance: far * share, location: script_vec(at), impact_point: script_vec(at),
         normal: script_vec(normal), impact_normal: script_vec(normal), user_id: 0u32, face_index: -1i32,
