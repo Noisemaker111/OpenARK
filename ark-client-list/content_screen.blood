@@ -1,7 +1,0 @@
-namespace ark_client_list
-
-fn screen_parts(key: str) -> Option<Vec<ContentPart>> {
-    if !key.contains("WidgetBlueprintGeneratedClass") { return .None }
-    let shown = ContentPart { name: "where each thing on it is as it opens, how large, in what colour and with what text", by: ["SWidget::Paint"] }
-    .Some(if key.contains("MovieScene") { [shown, ContentPart { name: "how its animations move it", by: [] }] } else { [shown] })
-}
