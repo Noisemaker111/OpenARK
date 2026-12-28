@@ -232,7 +232,7 @@ fn ArkNativeHost.place_part(mut host: ArkNativeHost, part: ObjectId) {
     let first = match whose { .Some(o) => host.held(o, "RootComponent").as_object() == .Some(part), .None => false }
     let stands = match host.held(part, "AttachParent").as_object() {
         .Some(on) => compose_transforms(own, host.get_actor_transform(on))
-        .None => if first { own } else { match whose { .Some(o) => compose_transforms(own, host.get_actor_transform(o)), .None => own } }
+        .None => if first || host.lists_nobody { own } else { match whose { .Some(o) => compose_transforms(own, host.get_actor_transform(o)), .None => own } }
     }
     host.set_actor_transform(part, stands)
     if first && whose is .Some(o) { host.set_actor_transform(o, stands) }

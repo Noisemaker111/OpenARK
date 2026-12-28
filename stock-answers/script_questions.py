@@ -21,7 +21,7 @@ import text_library
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
-from engine_calls import BUILT_PARTS, class_of, construct, name_bytes
+from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
 from questions import dice
 from world import GAME_DATA, World
 
@@ -37,7 +37,7 @@ READS_DATA = {"GetItemColorIDFromDyeItemID": "MasterItemList"}
 SECONDS = 60
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
              "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "TextProperty": "FText", "ObjectProperty": "UObject *",
-             "ClassProperty": "TSubclassOf<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
+             "ClassProperty": "TSubclassOf<UObject>", "AssetClassProperty": "TAssetSubclassOf<UObject>", "AssetObjectProperty": "TAssetPtr<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
 WHOLE = {"int": "i", "unsigned int": "I", "short": "h", "unsigned short": "H", "char": "b", "signed char": "b", "unsigned char": "B", "__int64": "q", "unsigned __int64": "Q"}
 QUIET = "?"
 # Nodes of a moving body that bend its bones to what is around it.
@@ -60,6 +60,8 @@ class Teller:
     def __init__(self, w):
         self.w, self.a, self.b = w, w.ark, w.blueprints
         self.names, self.props = {}, {}
+        # A list longer than this is not written out.
+        self.longest = 256
         # The things from the game's files this class was told the kind of, and whom to tell.
         self.told, self.tell = set(), lambda *_: None
 
@@ -95,12 +97,12 @@ class Teller:
         if kind == "BoolProperty":
             at += p["at"]
             return ("T" if self.a.read(at, 1)[0] & p["mask"] else "F") if self.filled(at, 1) else QUIET
-        if not self.filled(at, size):
+        if kind != "StructProperty" and not self.filled(at, size):  # of a struct each field is looked at by itself
             return QUIET
         if kind == "ArrayProperty":
             data, n = struct.unpack("<Qi", self.a.read(at, 12))
             each = self.prop(p["inner"])["size"]
-            return "[" + ",".join(self.value(p["inner"], data + each * k) for k in range(n)) + "]" if n <= 256 else QUIET
+            return "[" + ",".join(self.value(p["inner"], data + each * k) for k in range(n)) + "]" if n <= self.longest else QUIET
         decl = p.get("of") or KIND_DECL.get(kind)
         return self.typed(decl, at, size) if decl else QUIET
 
@@ -137,12 +139,13 @@ class Teller:
             if not n:
                 return "[]"
             each = self.size_of(of) if of else 0
-            return "[" + ",".join(self.typed(of, data + each * k, each) for k in range(n)) + "]" if each and n <= 256 else QUIET
+            return "[" + ",".join(self.typed(of, data + each * k, each) for k in range(n)) + "]" if each and n <= self.longest else QUIET
         # A share of nothing, and an asset nobody named: each is nothing on both sides.
         if decl.startswith("TSharedPtr<") and not any(raw):
             return "-"
-        if decl.startswith(("TAssetPtr<", "TAssetSubclassOf<")) and size == 32 and struct.unpack("<i", raw[:4])[0] <= 0 and not any(raw[16:]):
-            return "-"
+        if decl.startswith(("TAssetPtr<", "TAssetSubclassOf<")) and size == 32 and struct.unpack("<i", raw[:4])[0] <= 0:
+            data, n = struct.unpack("<Qi", raw[16:28])
+            return f"s{quoted(a.wide(data))};" if n > 1 else "-"
         word = decl.split(" ")[0]
         if word == "FName":
             return f"n{quoted(self.name(raw[:8]))};"
@@ -223,6 +226,11 @@ ANSWERS = {("Array_Get", 2)}
 
 # The place of a variable of no object at all: `-`, which the interpreter leaves alone and reads as nothing.
 NOWHERE = (0, 0)
+
+
+def own_name(name, class_path):
+    """The compiler gives the variables it makes the same names in every class: those go by their class too, as in our interpreter."""
+    return f"{name}@{class_path.rsplit('.', 1)[1]}" if re.match("(?i)(CallFunc|K2Node|Temp)_", name) else name
 
 
 class Frame:
@@ -427,6 +435,8 @@ class Follower:
         if n.op in (S.VECTOR, S.ROTATION):
             kind, names = ("Vector", "XYZ") if n.op == S.VECTOR else ("Rotator", ("Pitch", "Yaw", "Roll"))
             return f"({kind} " + ",".join(f"{k}=f{struct.pack('>f', v).hex()}" for k, v in zip(names, n.text)) + ")"
+        if n.op == S.INTERFACE and (thing := self.pointer(frame, n, frame.thing)) is not None:
+            return self.t.thing(thing)
         place = self.place(frame, n, frame.thing)
         return "-" if place == NOWHERE else self.t.value(*place) if place else QUIET
 
@@ -436,7 +446,7 @@ class Asker:
         self.w = World()
         self.a, self.b, self.out = self.w.ark, self.w.blueprints, out
         # Every part with a place is built whole: scripts ask where things are.
-        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
+        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio|Brush)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
         self.f = Follower(self.w)
         self.defaults, self.parts, self.made_of = [], {}, set()
         self.animations, self.collections, self.shared = {}, [], {}
@@ -512,7 +522,7 @@ class Asker:
         a.keeping = True
         try:
             # What the file is made of names its other things: each is there before any is filled.
-            for said, e in exports.items() if kind == "InterpData" else [(f"{own['name']} ({kind})", own)]:
+            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem") else [(f"{own['name']} ({kind})", own)]:
                 made[said] = a.assets[said] = construct(a, self.b.native_class(e["class"]))
             for said, at in made.items():
                 native = self.b.native_class(exports[said]["class"])
@@ -645,7 +655,9 @@ class Asker:
                 if not self.of_data:
                     self.say("object", "GameData", "UPrimalGameData", "")
                 self.of_data.add(field)
+                self.t.longest = 20000
                 self.say("set", "GameData", field, self.t.field(self.w.data, f))
+                self.t.longest = 256
 
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
@@ -788,10 +800,20 @@ class Asker:
             if native and "CachedOwner" in a.layouts.of(native)[1] and self.t.filled(part, a.layouts.size("UActorComponent")):
                 for field, value in (("Outer", at), ("CachedOwner", at), ("bHasCachedOwner", 1), ("World", self.w.world)):
                     a.set(part, native, field, value)
+                # Coming into the world an actor looks through its parts for the one with its stats and the one with its things.
+                for field, of in (("MyCharacterStatusComponent", "UPrimalCharacterStatusComponent"), ("MyInventoryComponent", "UPrimalInventoryComponent")):
+                    if field in a.layouts.of(kind)[1] and of in self.b.native_chain(native) and self.t.filled(at + a.layouts.field(kind, field)[0], 8):
+                        had, first = a.get(at, kind, field), "CharacterStatusComponentPriority"
+                        if not had or first in a.layouts.of(native)[1] and a.get(had, of, first) < a.get(part, of, first):
+                            a.set(at, kind, field, part)
+                            if first in a.layouts.of(native)[1]:
+                                self.begin_stats(part, native)
         if "MyHUD" in a.layouts.of(kind)[1] and (screen := self.another(self.w.blueprint_class("/Script/ShooterGame.ShooterHUD"))):
             a.set(at, kind, "MyHUD", screen)  # what a player's own scripts draw on
         if name == "self" and "bIsInstanced" in a.layouts.of(kind)[1] and "TreeAsset" in a.layouts.of(kind)[1]:
             self.plant(at, kind)
+        if "WidgetTree" in a.layouts.of(kind)[1] and not a.get(at, kind, "WidgetTree"):
+            a.set(at, kind, "WidgetTree", self.w.made("UWidgetTree", {}))  # what is on it is only seen
         if name == "self" and kind[0] == "U" and "IsInAnimationState" in a.layouts.of(kind)[1] and (body := self.another(self.w.blueprint_class(DODO))):
             a.set(at, kind, "Pawn", body)  # a state is always some creature's
         if name == "self" and package and any(self._is(self.w.blueprint_class(package), of) for of in ("UMissionModuleBase", "UNewMissionModuleBase")) and (mission := self.another(self.w.blueprint_class("/Script/ShooterGame.MissionType_ModularMissionBase"))):
@@ -800,16 +822,33 @@ class Asker:
                 a.set(at, kind, "MyOuter", mission)
         if name == "self" and self._is(class_of(a, kind), "UPrimalItem") and (body := self.another(self.w.blueprint_class("/Script/ShooterGame.ShooterCharacter"))):
             # Somebody has it, and is who had it last.
-            a.set(at, kind, "OwnerInventory", a.get(body, "APrimalCharacter", "MyInventoryComponent"))
-            a.set(at, kind, "LastOwnerPlayer", body)
+            if not a.get(body, "APrimalCharacter", "MyInventoryComponent"):
+                bag = self.w.made("UPrimalInventoryComponent", {})
+                for field, value in (("Outer", body), ("CachedOwner", body), ("bHasCachedOwner", 1), ("World", self.w.world)):
+                    a.set(bag, "UPrimalInventoryComponent", field, value)
+                a.set(body, "APrimalCharacter", "MyInventoryComponent", bag)
+                called = self.t.names[bag] = f"{self.t.names[body]}.MyInventoryComponent"
+                self.tell_state(called, bag, "UPrimalInventoryComponent")
+                self.say("set", self.t.names[body], "MyInventoryComponent", f"@{called};")
+            a.set(at, kind, "OwnerInventory", weak(a, a.get(body, "APrimalCharacter", "MyInventoryComponent")))
+            a.set(at, kind, "LastOwnerPlayer", weak(a, body))
         if name == "self" and kind[0] == "U" and "OwnerActor" in a.layouts.of(kind)[1] and "MeshContext" not in a.layouts.of(kind)[1] and (body := self.another(self.w.blueprint_class(DODO))):
             a.set(at, kind, "OwnerActor", body)
         if name == "self" and kind[0] == "U" and "RequiredBones" in a.layouts.of(kind)[1]:
             self.embody(at, kind, package)
-        if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1]:
+        if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1] and not (self.t.filled(at + a.layouts.field(kind, "CachedOwner")[0], 8) and a.get(at, kind, "CachedOwner")):
             owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
             for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
                 a.set(at, kind, field, value)
+
+    def begin_stats(self, part, native):
+        """Its stats as they start, the way `UPrimalCharacterStatusComponent::InitializeComponent` leaves them: full, but no torpor and nothing carried."""
+        a = self.a
+        most = [a.get(part, native, "MaxStatusValues", k) for k in range(12)]
+        for k, v in enumerate(most):
+            a.set(part, native, "CurrentStatusValues", 0.0 if k in (2, 7) else v, k)
+        for field, value in (("OriginalMaxTorpor", most[2]), ("DefaultMaxOxygen", most[3]), ("bServerFirstInitialized", 1), ("bInitializedMe", 1)):
+            a.set(part, native, field, value)
 
     def plant(self, at, kind):
         """A node with scripts is made anew for each tree that runs, and belongs to what runs it: a part of somebody's mind."""
@@ -906,7 +945,7 @@ class Asker:
                 prop = self.b.things[f"{self.b.class_path(p)}.{field}"]
                 for k in range(self.t.prop(prop)["count"]):
                     text = self.t.value(prop, at + offset + self.t.prop(prop)["size"] * k)
-                    self.say("set", name, field + (f"[{k}]" if k else ""), text)
+                    self.say("set", name, own_name(field, self.b.class_path(p)) + (f"[{k}]" if k else ""), text)
         for part, to, of in parts:
             native = of if of[0] != "/" else self.b.native_class(self.w.cooked.native(of))
             if self.t.filled(to, a.layouts.size(native)):
@@ -1096,7 +1135,7 @@ class Asker:
                 if marks & PARM and not marks & RETURNED:
                     out.append(("p:", name, self.b.named(f"{start}.{name}")))
         for each in reads:
-            out.append(("v:", each.rsplit(".", 1)[1], self.b.named(each)))
+            out.append(("v:", own_name(each.rsplit(".", 1)[1], each.rsplit(".", 1)[0]), self.b.named(each)))
         found = []
         for where, name, prop in out:
             try:

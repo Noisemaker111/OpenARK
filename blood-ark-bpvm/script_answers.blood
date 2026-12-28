@@ -706,7 +706,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "set" => {
                 if k.cast.ids.lookup(c[1]) is .Some(id) {
                     let value = k.cast.value(mut k.host, told_in(c[3]))
-                    if c[2] == "CachedOwner" || c[2] == "Owner" { if value is .Object(.Some(by)) { k.owners.insert(id.id, by) } }
+                    if c[2] == "CachedOwner" || c[2] == "Owner" && !k.owners.contains(id.id) { if value is .Object(.Some(by)) { k.owners.insert(id.id, by) } }
                     if c[2] == "ComponentToWorld" && value is .Transform(at) { k.places.insert(id.id, at) }
                     let _ = k.host.memory.try_set_property(id, c[2], move value)
                     dirty = true

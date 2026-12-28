@@ -372,7 +372,8 @@ pub fn call_math_ext_thunk(
                     let next = items.clone()
                     let n = next.len()
                     if n > 1 {
-                        for i in 0..n {
+                        // @derived ShooterGameServer.pdb UKismetArrayLibrary::GenericArray_Shuffle: the last is not rolled for
+                        for i in 0..n - 1u64 {
                             let j = host.one_of(n.to_i32()).to_u64()
                             if i != j {
                                 let tmp = next[i].clone()
