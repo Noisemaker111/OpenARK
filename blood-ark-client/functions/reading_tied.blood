@@ -22,6 +22,22 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FConfigCacheIni.are_file_operations_disabled(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FEngineVersion::IsCompatibleWith" => {
+            let this = FEngineVersion {  }
+            let arg0 = FEngineVersion {  }
+            let given = FEngineVersion.is_compatible_with(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPackageName::DLCToAppID" => {
+            let arg0 = f.number(["arg0"])
+            let given = FPackageName.dlc_to_app_id(arg0)
+            f.give("${given}")
+        }
+        "FPackageName::IsDLCMod" => {
+            let arg0 = f.number(["arg0"])
+            let given = FPackageName.is_dlc_mod(arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "FProjectManager::IsRestartRequired" => {
             let this = FProjectManager { b_restart_required: f.bool(["this.bRestartRequired"]) }
             let given = FProjectManager.is_restart_required(this)
@@ -267,10 +283,25 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FSignedArchiveReader.calculate_chunk_size(this, arg0)
             f.give("${given}")
         }
+        "FStaticLODModel::DoChunksNeedExtraBoneInfluences" => {
+            let row1: Vec<FSkelMeshChunk> = []
+            for i in 0..f.count("this.Chunks") {
+                row1.push(FSkelMeshChunk { max_bone_influences: f.number(["this.Chunks.$i.MaxBoneInfluences"]).to_i32() })
+            }
+            let this = FStaticLODModel { chunks: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
+            let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FStreamingTexture::CalcPriority" => {
             let this = FStreamingTexture { resident_mips: f.number(["this.ResidentMips"]).to_i32(), wanted_mips: f.number(["this.WantedMips"]).to_i32(), lod_group: f.number(["this.LODGroup"]).to_u32(), last_render_time: f.f64(["this.LastRenderTime"]), b_force_fully_load: f.bool(["this.bForceFullyLoad"]), b_uses_dynamic_heuristics: f.bool(["this.bUsesDynamicHeuristics"]) }
             let given = FStreamingTexture.calc_priority(this)
             f.give(f.heard.f32(given))
+        }
+        "FTextHistory_Base::Serialize" => {
+            let this = FTextHistory_Base {  }
+            let arg0 = FArchive { ar_is_saving: f.bool(["arg0.ArIsSaving"]) }
+            FTextHistory_Base.serialize(this, arg0, mut f.heard)
+            f.give("-")
         }
         "FUniqueNetIdSteam::IsValid" => {
             let this = FUniqueNetIdSteam { unique_id_as_uint64: f.number(["this.UniqueIdAsUint64"]) }
@@ -282,6 +313,11 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FUniqueNetIdSteamOrEOS.get_bytes(this)
             f.give(f.heard.thing(given))
         }
+        "FUniqueNetIdSteamOrEOS::GetNetSize" => {
+            let this = FUniqueNetIdSteamOrEOS { original_eos_net_string_count: f.number(["this.OriginalEOSNetString#num"]).to_i32(), b_is_eos: f.bool(["this.bIsEOS"]) }
+            let given = FUniqueNetIdSteamOrEOS.get_net_size(this, mut f.heard)
+            f.give("${given}")
+        }
         "FUniqueNetIdSteamOrEOS::IsStadia" => {
             let this = FUniqueNetIdSteamOrEOS { b_is_stadia: f.bool(["this.bIsStadia"]) }
             let given = FUniqueNetIdSteamOrEOS.is_stadia(this)
@@ -291,6 +327,16 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let this = FWindowsApplication { b_is_mouse_attached: f.bool(["this.bIsMouseAttached"]) }
             let given = FWindowsApplication.is_mouse_attached(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UEnum::GetEnum" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Names") {
+                row1.push(f.name(["this.Names.$i"]))
+            }
+            let this = UEnum { names: row1, names_count: f.number(["this.Names#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UEnum.get_enum(this, arg0)
+            f.give("${f.heard.name(given)}")
         }
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
@@ -312,6 +358,15 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ScalingFactor"], f.heard.f32(this.scaling_factor))
             f.give("-")
         }
+        "ULevelStreaming::GetLODPackageNameToLoad" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.LODPackageNamesToLoad") {
+                row1.push(f.name(["this.LODPackageNamesToLoad.$i"]))
+            }
+            let this = ULevelStreaming { package_name_to_load: f.name(["this.PackageNameToLoad"]), lod_package_names_count: f.number(["this.LODPackageNames#num"]).to_i32(), lod_package_names_to_load: row1, lod_package_names_to_load_count: f.number(["this.LODPackageNamesToLoad#num"]).to_i32(), level_lod_index: f.number(["this.LevelLODIndex"]).to_i32() }
+            let given = ULevelStreaming.get_lod_package_name_to_load(this)
+            f.give("${f.heard.name(given)}")
+        }
         "ULevelStreaming::GetLoadedLevel" => {
             let this = ULevelStreaming { loaded_level: f.thing(["this.LoadedLevel"]) }
             let given = ULevelStreaming.get_loaded_level(this)
@@ -329,6 +384,62 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
+        "UScriptStruct::TCppStructOps<FRichCurveKey>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FRichCurveKey {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FRichCurveKey { interp_mode: f.number(["arg0*.InterpMode"]).to_u8(), tangent_mode: f.number(["arg0*.TangentMode"]).to_u8(), tangent_weight_mode: f.number(["arg0*.TangentWeightMode"]).to_u8(), time: f.f32(["arg0*.Time"]), value: f.f32(["arg0*.Value"]), arrive_tangent: f.f32(["arg0*.ArriveTangent"]), arrive_tangent_weight: f.f32(["arg0*.ArriveTangentWeight"]), leave_tangent: f.f32(["arg0*.LeaveTangent"]), leave_tangent_weight: f.f32(["arg0*.LeaveTangentWeight"]) }
+            UScriptStruct_TCppStructOps_FRichCurveKey.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.InterpMode"], "${arg0_at.interp_mode}")
+            f.put(["arg0*.TangentMode"], "${arg0_at.tangent_mode}")
+            f.put(["arg0*.TangentWeightMode"], "${arg0_at.tangent_weight_mode}")
+            f.put(["arg0*.Time"], f.heard.f32(arg0_at.time))
+            f.put(["arg0*.Value"], f.heard.f32(arg0_at.value))
+            f.put(["arg0*.ArriveTangent"], f.heard.f32(arg0_at.arrive_tangent))
+            f.put(["arg0*.ArriveTangentWeight"], f.heard.f32(arg0_at.arrive_tangent_weight))
+            f.put(["arg0*.LeaveTangent"], f.heard.f32(arg0_at.leave_tangent))
+            f.put(["arg0*.LeaveTangentWeight"], f.heard.f32(arg0_at.leave_tangent_weight))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FSessionServicePong>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FSessionServicePong {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FSessionServicePong { build_date_data: f.thing(["arg0*.BuildDate#data"]), build_date_count: f.number(["arg0*.BuildDate#num"]).to_i32(), build_date_room: f.number(["arg0*.BuildDate#max"]).to_i32(), device_name_data: f.thing(["arg0*.DeviceName#data"]), device_name_count: f.number(["arg0*.DeviceName#num"]).to_i32(), device_name_room: f.number(["arg0*.DeviceName#max"]).to_i32(), instance_id_a: f.number(["arg0*.InstanceId.A"]).to_u32(), instance_id_b: f.number(["arg0*.InstanceId.B"]).to_u32(), instance_id_c: f.number(["arg0*.InstanceId.C"]).to_u32(), instance_id_d: f.number(["arg0*.InstanceId.D"]).to_u32(), instance_name_data: f.thing(["arg0*.InstanceName#data"]), instance_name_count: f.number(["arg0*.InstanceName#num"]).to_i32(), instance_name_room: f.number(["arg0*.InstanceName#max"]).to_i32(), platform_name_data: f.thing(["arg0*.PlatformName#data"]), platform_name_count: f.number(["arg0*.PlatformName#num"]).to_i32(), platform_name_room: f.number(["arg0*.PlatformName#max"]).to_i32(), session_id_a: f.number(["arg0*.SessionId.A"]).to_u32(), session_id_b: f.number(["arg0*.SessionId.B"]).to_u32(), session_id_c: f.number(["arg0*.SessionId.C"]).to_u32(), session_id_d: f.number(["arg0*.SessionId.D"]).to_u32(), session_name_data: f.thing(["arg0*.SessionName#data"]), session_name_count: f.number(["arg0*.SessionName#num"]).to_i32(), session_name_room: f.number(["arg0*.SessionName#max"]).to_i32(), session_owner_data: f.thing(["arg0*.SessionOwner#data"]), session_owner_count: f.number(["arg0*.SessionOwner#num"]).to_i32(), session_owner_room: f.number(["arg0*.SessionOwner#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FSessionServicePong.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.BuildDate#data"], f.heard.thing(arg0_at.build_date_data))
+            f.put(["arg0*.BuildDate#num"], "${arg0_at.build_date_count}")
+            f.put(["arg0*.BuildDate#max"], "${arg0_at.build_date_room}")
+            f.put(["arg0*.DeviceName#data"], f.heard.thing(arg0_at.device_name_data))
+            f.put(["arg0*.DeviceName#num"], "${arg0_at.device_name_count}")
+            f.put(["arg0*.DeviceName#max"], "${arg0_at.device_name_room}")
+            f.put(["arg0*.InstanceId.A"], "${arg0_at.instance_id_a}")
+            f.put(["arg0*.InstanceId.B"], "${arg0_at.instance_id_b}")
+            f.put(["arg0*.InstanceId.C"], "${arg0_at.instance_id_c}")
+            f.put(["arg0*.InstanceId.D"], "${arg0_at.instance_id_d}")
+            f.put(["arg0*.InstanceName#data"], f.heard.thing(arg0_at.instance_name_data))
+            f.put(["arg0*.InstanceName#num"], "${arg0_at.instance_name_count}")
+            f.put(["arg0*.InstanceName#max"], "${arg0_at.instance_name_room}")
+            f.put(["arg0*.PlatformName#data"], f.heard.thing(arg0_at.platform_name_data))
+            f.put(["arg0*.PlatformName#num"], "${arg0_at.platform_name_count}")
+            f.put(["arg0*.PlatformName#max"], "${arg0_at.platform_name_room}")
+            f.put(["arg0*.SessionId.A"], "${arg0_at.session_id_a}")
+            f.put(["arg0*.SessionId.B"], "${arg0_at.session_id_b}")
+            f.put(["arg0*.SessionId.C"], "${arg0_at.session_id_c}")
+            f.put(["arg0*.SessionId.D"], "${arg0_at.session_id_d}")
+            f.put(["arg0*.SessionName#data"], f.heard.thing(arg0_at.session_name_data))
+            f.put(["arg0*.SessionName#num"], "${arg0_at.session_name_count}")
+            f.put(["arg0*.SessionName#max"], "${arg0_at.session_name_room}")
+            f.put(["arg0*.SessionOwner#data"], f.heard.thing(arg0_at.session_owner_data))
+            f.put(["arg0*.SessionOwner#num"], "${arg0_at.session_owner_count}")
+            f.put(["arg0*.SessionOwner#max"], "${arg0_at.session_owner_room}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UStructProperty::UseBinaryOrNativeSerialization" => {
             let this = UStructProperty {  }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_is_saving: f.bool(["arg0.ArIsSaving"]), ar_want_binary_property_serialization: f.bool(["arg0.ArWantBinaryPropertySerialization"]) }

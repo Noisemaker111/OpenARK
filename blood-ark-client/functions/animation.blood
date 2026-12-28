@@ -2,6 +2,44 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe FAnimMontageInstance::GetCurrentSection
+pub fn FAnimMontageInstance.get_current_section(this: FAnimMontageInstance, this_montage: UAnimMontage, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = this.montage == 0u64
+    let v2 = 0i32 < this_montage.composite_sections_count
+    if this.montage != 0u64 {
+        heard.call(">UAnimMontage::GetAnimCompositeSectionIndexFromPos(${heard.thing(this.montage)},${heard.f32(this.position)},${"@stack65528;"})")
+        if v2 {
+            x1 = 0u32
+            loop {
+                let v3 = this.position < (if ((x1 & 0x80000000u32) != 0u32) { 0.0f32 } else { (if (x1.to_i32() < this_montage.composite_sections_count) { (this_montage.composite_sections.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { 0.0f32 }) })
+                let v4 = x1.wrapping_add(1u32)
+                let v5 = x1.to_i32().wrapping_add(1i32) < this_montage.composite_sections_count
+                let v6 = this.position < (if ((v4 & 0x80000000u32) != 0u32) { this_montage.sequence_length } else { (if v5 { (this_montage.composite_sections.get_cloned(x1.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { this_montage.sequence_length }) })
+                heard.call(">UAnimMontage::IsWithinPos(${heard.thing(this.montage)},${"${x1.to_i32()}"},${"${x1.to_i32().wrapping_add(1i32)}"},${heard.f32(this.position)})")
+                way1 = if !v3 && v6 { 1u8 } else if (v3 || !v6) && !v5 { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+        let v7 = way1 == 1u8
+        let v8 = !v2 || ((way1 != 1u8) || ((x1 & 0x80000000u32) != 0u32))
+        let v9 = if v2 { (if v7 { x1 } else { 0xffffffffu32 }) } else { 0xffffffffu32 }
+        let v10 = (if v2 { (if v7 { x1.to_i32() } else { (-1i32) }) } else { (-1i32) }) < this_montage.composite_sections_count
+        if v2 && (v7 && !((x1 & 0x80000000u32) != 0u32)) {
+            if v10 {
+                heard.call(">UAnimMontage::GetAnimCompositeSection(${heard.thing(this.montage)},${"${(if v2 { (if v7 { x1.to_i32() } else { (-1i32) }) } else { (-1i32) })}"})")
+            }
+        }
+    }
+    let v11 = way1 == 1u8
+    let v12 = !v2 || ((way1 != 1u8) || ((x1 & 0x80000000u32) != 0u32))
+    let v13 = if v2 { (if v11 { x1 } else { 0xffffffffu32 }) } else { 0xffffffffu32 }
+    let v14 = (if v2 { (if v11 { x1.to_i32() } else { (-1i32) }) } else { (-1i32) }) < this_montage.composite_sections_count
+    (if v1 { 0u64 } else { (if v12 { 0u64 } else { (if v14 { (this_montage.composite_sections.get_cloned((if v2 { (if v11 { x1.to_i32() } else { (-1i32) }) } else { (-1i32) }).to_i64().to_u64()) ?? FCompositeSection {}).section_name } else { 0u64 }) }) })
+}
+
 /// @derived ShooterGame.exe FAnimMontageInstance::GetPlayRate
 pub fn FAnimMontageInstance.get_play_rate(this: FAnimMontageInstance) -> f32 {
     this.play_rate
@@ -24,21 +62,38 @@ pub fn FAnimNode_TransitionPoseEvaluator.initialize(mut this: FAnimNode_Transiti
 
 /// @derived ShooterGame.exe FAnimSegment::GetLength
 pub fn FAnimSegment.get_length(this: FAnimSegment, this_anim_reference: UAnimSequenceBase) -> f32 {
-    let v1 = (1.0f32 * this.anim_play_rate)
-    let v2 = ((this.anim_end_time - this.anim_start_time) * this.looping_count.to_f32())
-    let v3 = (v2 / 1.0f32)
-    let v4 = (this_anim_reference.rate_scale * this.anim_play_rate)
-    (if (this.anim_reference == 0u64) { (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)) { (v2 / v1) } else { v3 }) } else { (if (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v4) & 0x7fffffffu32)) { (v2 / v4) } else { v3 }) })
+    let v1 = this.anim_reference == 0u64
+    let v2 = std.f32.from_bits(((if v1 { 0u32 } else { (std.f32.to_bits(this_anim_reference.rate_scale) & 0x7fffffu32) }) | ((if v1 { 127u8 } else { ((std.f32.to_bits(this_anim_reference.rate_scale) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { 0u8 } else { (std.f32.to_bits(this_anim_reference.rate_scale) >> 30u32).to_u8() }).to_u32() << 30u32))) * this.anim_play_rate
+    let v3 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v2) & 0x7fffffffu32)
+    (((this.anim_end_time - this.anim_start_time) * this.looping_count.to_f32()) / std.f32.from_bits(((if v3 { (std.f32.to_bits(v2) & 0x7fffffu32) } else { 0u32 }) | ((if v3 { ((std.f32.to_bits(v2) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }).to_u32() << 23u32) | ((if v3 { (std.f32.to_bits(v2) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32))))
 }
 
 /// @derived ShooterGame.exe FAnimSegment::GetValidPlayRate
 pub fn FAnimSegment.get_valid_play_rate(this: FAnimSegment, this_anim_reference: UAnimSequenceBase) -> f32 {
-    let v1 = (this.anim_reference == 0u64)
-    let v2 = (1.0f32 * this.anim_play_rate)
-    let v3 = (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v2) & 0x7fffffffu32))
-    let v4 = (this_anim_reference.rate_scale * this.anim_play_rate)
-    let v5 = (0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v4) & 0x7fffffffu32))
-    std.f32.from_bits(((if v1 { (if v3 { (std.f32.to_bits(v2) & 0x7fffffu32) } else { 0u32 }) } else { (if v5 { (std.f32.to_bits(v4) & 0x7fffffu32) } else { 0u32 }) }) | ((if v1 { (if v3 { ((std.f32.to_bits(v2) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }) } else { (if v5 { ((std.f32.to_bits(v4) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }) }).to_u32() << 23u32) | ((if v1 { (if v3 { (std.f32.to_bits(v2) >> 30u32).to_u8() } else { 0u8 }) } else { (if v5 { (std.f32.to_bits(v4) >> 30u32).to_u8() } else { 0u8 }) }).to_u32() << 30u32)))
+    let v1 = this.anim_reference == 0u64
+    let v2 = std.f32.from_bits(((if v1 { 0u32 } else { (std.f32.to_bits(this_anim_reference.rate_scale) & 0x7fffffu32) }) | ((if v1 { 127u8 } else { ((std.f32.to_bits(this_anim_reference.rate_scale) >> 23u32).to_u8() & 0x7fu8) }).to_u32() << 23u32) | ((if v1 { 0u8 } else { (std.f32.to_bits(this_anim_reference.rate_scale) >> 30u32).to_u8() }).to_u32() << 30u32))) * this.anim_play_rate
+    let v3 = 0.00000001f32 <= std.f32.from_bits(std.f32.to_bits(v2) & 0x7fffffffu32)
+    std.f32.from_bits(((if v3 { (std.f32.to_bits(v2) & 0x7fffffu32) } else { 0u32 }) | ((if v3 { ((std.f32.to_bits(v2) >> 23u32).to_u8() & 0x7fu8) } else { 127u8 }).to_u32() << 23u32) | ((if v3 { (std.f32.to_bits(v2) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32)))
+}
+
+/// @derived ShooterGame.exe FAnimTrack::IsAdditive
+pub fn FAnimTrack.is_additive(this: FAnimTrack, mut heard: Heard) -> bool {
+    if 0i32 < this.anim_segments_count {
+        if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+    }
+    false
+}
+
+/// @derived ShooterGame.exe FAnimTrack::IsRotationOffsetAdditive
+pub fn FAnimTrack.is_rotation_offset_additive(this: FAnimTrack, mut heard: Heard) -> bool {
+    if 0i32 < this.anim_segments_count {
+        if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+    }
+    false
 }
 
 /// @derived ShooterGame.exe FCompressedOffsetData::IsValid
@@ -48,91 +103,159 @@ pub fn FCompressedOffsetData.is_valid(this: FCompressedOffsetData) -> bool {
 
 /// @derived ShooterGame.exe FQuatFloat32NoW::ToQuat
 pub fn FQuatFloat32NoW.to_quat(this: FQuatFloat32NoW, mut arg0: FQuat) {
-    let v1 = ((this.packed >> 21u32).to_u16() == 0u16)
-    let v2 = (((this.packed & 0x80000000u32) != 0u32) || (((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x80000000u32) != 0u32))
-    let v3 = (((this.packed >> 10u32).to_u16() & 0x7ffu16) == 0u16)
-    let v4 = (((this.packed & 0x100000u32) != 0u32) || (((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x80000000u32) != 0u32))
-    let v5 = ((this.packed.to_u16() & 0x3ffu16) == 0u16)
-    let v6 = (((this.packed & 0x200u32) != 0u32) || (((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x80000000u32) != 0u32))
-    let v7 = (0.0f32 * 0.0f32)
-    let v8 = (1.0f32 - v7)
-    let v9 = (v8 - v7)
-    let v10 = (v9 - v7)
-    let v11 = (std.f32.from_bits(((((this.packed.to_u8() & 0x3fu8) | (((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 17u32).to_u8() & 0x3fu8)).to_u32() << 17u32) | ((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v6 { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits(((((this.packed.to_u8() & 0x3fu8) | (((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 17u32).to_u8() & 0x3fu8)).to_u32() << 17u32) | ((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v6 { 1u8 } else { 0u8 }).to_u32() << 31u32))))
-    let v12 = (v9 - v11)
-    let v13 = (std.f32.from_bits((((((this.packed >> 10u32).to_u8() & 0x7fu8) | (((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)).to_u32() << 16u32) | ((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v4 { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits((((((this.packed >> 10u32).to_u8() & 0x7fu8) | (((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)).to_u32() << 16u32) | ((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v4 { 1u8 } else { 0u8 }).to_u32() << 31u32))))
-    let v14 = (v8 - v13)
-    let v15 = (v14 - v7)
-    let v16 = (v14 - v11)
-    let v17 = (1.0f32 - (std.f32.from_bits((((((this.packed >> 21u32).to_u8() & 0x7fu8) | (((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)).to_u32() << 16u32) | ((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v2 { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits((((((this.packed >> 21u32).to_u8() & 0x7fu8) | (((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)).to_u32() << 16u32) | ((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) & 0x7f800000u32) | ((if v2 { 1u8 } else { 0u8 }).to_u32() << 31u32)))))
-    let v18 = (v17 - v7)
-    let v19 = (v18 - v7)
-    let v20 = (v18 - v11)
-    let v21 = (v17 - v13)
-    let v22 = (v21 - v7)
-    let v23 = (v21 - v11)
-    arg0.x = std.f32.from_bits((((if v1 { 0u8 } else { (((this.packed >> 21u32).to_u8() & 0x7fu8) | (((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { ((((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed >> 21u32).to_u16() != 0u16) && v2) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
-    arg0.y = std.f32.from_bits((((if v3 { 0u8 } else { (((this.packed >> 10u32).to_u8() & 0x7fu8) | (((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v3 { 0u8 } else { ((((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 23u32).to_u8() }).to_u32() << 23u32) | ((if ((((this.packed >> 10u32).to_u16() & 0x7ffu16) != 0u16) && v4) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
-    arg0.z = std.f32.from_bits((((if v5 { 0u8 } else { ((this.packed.to_u8() & 0x3fu8) | (((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 17u32).to_u8() & 0x3fu8)) }).to_u32() << 17u32) | ((if v5 { 0u8 } else { ((((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32) >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed.to_u16() & 0x3ffu16) != 0u16) && v6) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+    let v1 = (this.packed >> 21u32).to_u16() == 0u16
+    let v2 = (((this.packed >> 28u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32)
+    let v3 = ((this.packed >> 10u32).to_u16() & 0x7ffu16) == 0u16
+    let v4 = (((this.packed >> 17u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32)
+    let v5 = (this.packed.to_u16() & 0x3ffu16) == 0u16
+    let v6 = (((this.packed >> 6u32).to_u8() & 0x7u8).to_u32() << 23u32).wrapping_add(0x3d800000u32)
+    let v7 = ((1.0f32 - (std.f32.from_bits(((if v1 { 0u16 } else { v2.to_u16() }).to_u32() | ((if v1 { 0u8 } else { (((this.packed >> 21u32).to_u8() & 0x7fu8) | ((v2 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (v2 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed >> 21u32).to_u16() != 0u16) && (((this.packed & 0x80000000u32) != 0u32) || ((v2 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits(((if v1 { 0u16 } else { v2.to_u16() }).to_u32() | ((if v1 { 0u8 } else { (((this.packed >> 21u32).to_u8() & 0x7fu8) | ((v2 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (v2 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed >> 21u32).to_u16() != 0u16) && (((this.packed & 0x80000000u32) != 0u32) || ((v2 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))))) - (std.f32.from_bits(((if v3 { 0u16 } else { v4.to_u16() }).to_u32() | ((if v3 { 0u8 } else { (((this.packed >> 10u32).to_u8() & 0x7fu8) | ((v4 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v3 { 0u8 } else { (v4 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if ((((this.packed >> 10u32).to_u16() & 0x7ffu16) != 0u16) && (((this.packed & 0x100000u32) != 0u32) || ((v4 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits(((if v3 { 0u16 } else { v4.to_u16() }).to_u32() | ((if v3 { 0u8 } else { (((this.packed >> 10u32).to_u8() & 0x7fu8) | ((v4 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v3 { 0u8 } else { (v4 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if ((((this.packed >> 10u32).to_u16() & 0x7ffu16) != 0u16) && (((this.packed & 0x100000u32) != 0u32) || ((v4 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))))) - (std.f32.from_bits(((if v5 { 0u32 } else { (v6 & 0x1ffffu32) }) | ((if v5 { 0u8 } else { ((this.packed.to_u8() & 0x3fu8) | ((v6 >> 17u32).to_u8() & 0x3fu8)) }).to_u32() << 17u32) | ((if v5 { 0u8 } else { (v6 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed.to_u16() & 0x3ffu16) != 0u16) && (((this.packed & 0x200u32) != 0u32) || ((v6 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))) * std.f32.from_bits(((if v5 { 0u32 } else { (v6 & 0x1ffffu32) }) | ((if v5 { 0u8 } else { ((this.packed.to_u8() & 0x3fu8) | ((v6 >> 17u32).to_u8() & 0x3fu8)) }).to_u32() << 17u32) | ((if v5 { 0u8 } else { (v6 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed.to_u16() & 0x3ffu16) != 0u16) && (((this.packed & 0x200u32) != 0u32) || ((v6 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32))))
+    arg0.x = std.f32.from_bits(((if v1 { 0u16 } else { v2.to_u16() }).to_u32() | ((if v1 { 0u8 } else { (((this.packed >> 21u32).to_u8() & 0x7fu8) | ((v2 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v1 { 0u8 } else { (v2 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed >> 21u32).to_u16() != 0u16) && (((this.packed & 0x80000000u32) != 0u32) || ((v2 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+    arg0.y = std.f32.from_bits(((if v3 { 0u16 } else { v4.to_u16() }).to_u32() | ((if v3 { 0u8 } else { (((this.packed >> 10u32).to_u8() & 0x7fu8) | ((v4 >> 16u32).to_u8() & 0x7fu8)) }).to_u32() << 16u32) | ((if v3 { 0u8 } else { (v4 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if ((((this.packed >> 10u32).to_u16() & 0x7ffu16) != 0u16) && (((this.packed & 0x100000u32) != 0u32) || ((v4 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+    arg0.z = std.f32.from_bits(((if v5 { 0u32 } else { (v6 & 0x1ffffu32) }) | ((if v5 { 0u8 } else { ((this.packed.to_u8() & 0x3fu8) | ((v6 >> 17u32).to_u8() & 0x3fu8)) }).to_u32() << 17u32) | ((if v5 { 0u8 } else { (v6 >> 23u32).to_u8() }).to_u32() << 23u32) | ((if (((this.packed.to_u16() & 0x3ffu16) != 0u16) && (((this.packed & 0x200u32) != 0u32) || ((v6 & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+    if 0.0f32 < v7 {
+        arg0.w = std.f32.sqrt(v7)
+    } else {
+        arg0.w = 0.0f32
+    }
+}
+
+/// @derived ShooterGame.exe FRawCurveTracks::GetCurveData
+pub fn FRawCurveTracks.get_curve_data(this: FRawCurveTracks, arg0: u16, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() == this.float_curves_count
+        way1 = if v1 { 1u8 } else if (x1.to_i32() != this.float_curves_count) && ((this.float_curves.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FFloatCurve {}).curve_uid == arg0) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { 0u64 } else { x1.to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data) })
+}
+
+/// @derived ShooterGame.exe FUMGDragDropOp::GetOperation
+pub fn FUMGDragDropOp.get_operation(this: FUMGDragDropOp, every_fu_object_item: Map<u64, FUObjectItem>, every_u_object_base: Map<u64, UObjectBase>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.drag_operation_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.drag_operation_object_index.to_u32().wrapping_add((if (this.drag_operation_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.drag_operation_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.drag_operation_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v7 = v6 == 0u64
+    let v8 = (every_u_object_base.lookup(v6) ?? UObjectBase {}).object_flags
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 56))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    (if (((this.drag_operation_object_serial_number == 0i32) || ((this.drag_operation_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.drag_operation_object_serial_number) || v5)))) || ((v6 != 0u64) && ((v8 & 0x100u32) != 0u32))) { 0u64 } else { (if v1 { (if v5 { 0u64 } else { (if v7 { v6 } else { (if ((v8 & 0x4000u32) != 0u32) { 0u64 } else { v6 }) }) }) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe UAnimMontage::GetAnimCompositeSectionIndexFromPos
+pub fn UAnimMontage.get_anim_composite_section_index_from_pos(this: UAnimMontage, arg0: f32, mut arg1: f32, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.composite_sections_count
     if v1 {
-        if v3 {
-            if v5 {
-                if 0.0f32 < v10 {
-                    arg0.w = std.f32.sqrt(v10)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            } else {
-                if 0.0f32 < v12 {
-                    arg0.w = std.f32.sqrt(v12)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            }
+        x1 = 0u32
+        loop {
+            let v2 = std.f32.to_bits((this.composite_sections_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FCompositeSection {}).start_time)
+            let v3 = arg0 < (if ((x1 & 0x80000000u32) != 0u32) { 0.0f32 } else { (if (x1.to_i32() < this.composite_sections_count) { (this.composite_sections_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { 0.0f32 }) })
+            let v4 = x1.wrapping_add(1u32)
+            let v5 = x1.to_i32().wrapping_add(1i32) < this.composite_sections_count
+            let v6 = arg0 < (if ((v4 & 0x80000000u32) != 0u32) { this.sequence_length } else { (if v5 { (this.composite_sections_.get_cloned(x1.to_i32().wrapping_add(1i32).to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { this.sequence_length }) })
+            heard.call(">UAnimMontage::IsWithinPos(${heard.thing(ark_place(1, 0))},${"${x1.to_i32()}"},${"${x1.to_i32().wrapping_add(1i32)}"},${heard.f32(arg0)})")
+            way1 = if !v3 && v6 { 1u8 } else if (v3 || !v6) && !v5 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v4
+        }
+    }
+    let v7 = way1 == 1u8
+    let v8 = std.f32.to_bits((this.composite_sections_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FCompositeSection {}).start_time)
+    if v1 {
+        if v7 {
+            arg1 = (arg0 - (this.composite_sections_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FCompositeSection {}).start_time)
         } else {
-            if v5 {
-                if 0.0f32 < v15 {
-                    arg0.w = std.f32.sqrt(v15)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            } else {
-                if 0.0f32 < v16 {
-                    arg0.w = std.f32.sqrt(v16)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            }
+            arg1 = 0.0f32
         }
     } else {
-        if v3 {
-            if v5 {
-                if 0.0f32 < v19 {
-                    arg0.w = std.f32.sqrt(v19)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            } else {
-                if 0.0f32 < v20 {
-                    arg0.w = std.f32.sqrt(v20)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            }
+        arg1 = 0.0f32
+    }
+    (if v1 { (if v7 { x1.to_i32() } else { (-1i32) }) } else { (-1i32) })
+}
+
+/// @derived ShooterGame.exe UAnimMontage::GetAnimationData
+pub fn UAnimMontage.get_animation_data(this: UAnimMontage, arg0: u64, mut heard: Heard) -> u64 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.slot_anim_tracks_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = (this.slot_anim_tracks.get_cloned(round1) ?? FSlotAnimationTrack {}).slot_name
+            let v3 = v2.to_u32() == arg0.to_u32()
+            let v4 = (v2 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+            let v5 = x1.wrapping_add(1u32)
+            way1 = if if v3 { (((v2 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && !(x1.to_i32().wrapping_add(1i32) < this.slot_anim_tracks_count)) } else { !(x1.to_i32().wrapping_add(1i32) < this.slot_anim_tracks_count) } { 1u8 } else if v3 && v4 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v5
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    (if v1 { (if (way1 == 1u8) { 0u64 } else { this.slot_anim_tracks_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64)).wrapping_add(8u64) }) } else { 0u64 })
+}
+
+/// @derived ShooterGame.exe UAnimMontage::GetSectionIndex
+pub fn UAnimMontage.get_section_index(this: UAnimMontage, arg0: u64, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.composite_sections_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = (this.composite_sections_.get_cloned(round1) ?? FCompositeSection {}).section_name
+            let v3 = v2.to_u32() == arg0.to_u32()
+            let v4 = (v2 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+            let v5 = x1.wrapping_add(1u32)
+            way1 = if if v3 { (((v2 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && !(x1.to_i32().wrapping_add(1i32) < this.composite_sections_count)) } else { !(x1.to_i32().wrapping_add(1i32) < this.composite_sections_count) } { 1u8 } else if v3 && v4 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v5
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    (if v1 { (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() }) } else { (-1i32) })
+}
+
+/// @derived ShooterGame.exe UAnimMontage::GetSectionLength
+pub fn UAnimMontage.get_section_length(this: UAnimMontage, arg0: i32) -> f32 {
+    let v1 = arg0.to_u32().wrapping_add(1u32)
+    ((if ((v1 & 0x80000000u32) != 0u32) { this.sequence_length } else { (if (arg0.wrapping_add(1i32) < this.composite_sections_count) { (this.composite_sections_.get_cloned(arg0.wrapping_add(1i32).to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { this.sequence_length }) }) - (if (arg0 < 0i32) { 0.0f32 } else { (if (arg0 < this.composite_sections_count) { (this.composite_sections_.get_cloned(arg0.to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { 0.0f32 }) }))
+}
+
+/// @derived ShooterGame.exe UAnimMontage::GetSectionStartAndEndTime
+pub fn UAnimMontage.get_section_start_and_end_time(this: UAnimMontage, arg0: i32, mut arg1: f32, mut arg2: f32) {
+    let v1 = arg0.to_u32().wrapping_add(1u32)
+    if arg0 < 0i32 {
+        arg1 = 0.0f32
+    } else {
+        if arg0 < this.composite_sections_count {
+            arg1 = (this.composite_sections_.get_cloned(arg0.to_i64().to_u64()) ?? FCompositeSection {}).start_time
         } else {
-            if v5 {
-                if 0.0f32 < v22 {
-                    arg0.w = std.f32.sqrt(v22)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            } else {
-                if 0.0f32 < v23 {
-                    arg0.w = std.f32.sqrt(v23)
-                } else {
-                    arg0.w = 0.0f32
-                }
-            }
+            arg1 = 0.0f32
+        }
+    }
+    if (v1 & 0x80000000u32) != 0u32 {
+        arg2 = this.sequence_length
+    } else {
+        if arg0.wrapping_add(1i32) < this.composite_sections_count {
+            arg2 = (this.composite_sections_.get_cloned(arg0.wrapping_add(1i32).to_i64().to_u64()) ?? FCompositeSection {}).start_time
+        } else {
+            arg2 = this.sequence_length
         }
     }
 }
@@ -142,9 +265,71 @@ pub fn UAnimMontage.is_valid_section_index(this: UAnimMontage, arg0: i32) -> boo
     (!(arg0 < 0i32) && (arg0 < this.composite_sections_count))
 }
 
+/// @derived ShooterGame.exe UAnimMontage::IsValidSlot
+pub fn UAnimMontage.is_valid_slot(this: UAnimMontage, arg0: u64, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.slot_anim_tracks_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = (this.slot_anim_tracks.get_cloned(round1) ?? FSlotAnimationTrack {}).slot_name
+            let v3 = v2.to_u32() == arg0.to_u32()
+            let v4 = (v2 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+            let v5 = x1.wrapping_add(1u32)
+            way1 = if if v3 { (((v2 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && !(x1.to_i32().wrapping_add(1i32) < this.slot_anim_tracks_count)) } else { !(x1.to_i32().wrapping_add(1i32) < this.slot_anim_tracks_count) } { 1u8 } else if v3 && v4 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v5
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    (v1 && ((way1 != 1u8) && (0i32 < (this.slot_anim_tracks.get_cloned(x1.to_i32().to_i64().to_u64()) ?? FSlotAnimationTrack {}).anim_track_anim_segments_count)))
+}
+
+/// @derived ShooterGame.exe UAnimMontage::IsWithinPos
+pub fn UAnimMontage.is_within_pos(this: UAnimMontage, arg0: i32, arg1: i32, arg2: f32) -> bool {
+    (!(arg2 < (if (arg0 < 0i32) { 0.0f32 } else { (if (arg0 < this.composite_sections_count) { (this.composite_sections_.get_cloned(arg0.to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { 0.0f32 }) })) && (arg2 < (if (arg1 < 0i32) { this.sequence_length } else { (if (arg1 < this.composite_sections_count) { (this.composite_sections_.get_cloned(arg1.to_i64().to_u64()) ?? FCompositeSection {}).start_time } else { this.sequence_length }) })))
+}
+
+/// @derived ShooterGame.exe UAnimSequence::GetApproxRawSize
+pub fn UAnimSequence.get_approx_raw_size(this: UAnimSequence, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let x1: u8 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let v1 = (this.raw_animation_data_count < 0i32) || (this.raw_animation_data_count == 0i32)
+    if !v1 {
+        round1 = 0u64
+        x1 = 0u8
+        x2 = this.raw_animation_data_count.to_u32().wrapping_add(((this.raw_animation_data_count.to_u32() & 0x7fffffffu32) << 1u32)) & 0xfffffffu32
+        x3 = 0u32
+        loop {
+            let v2 = (this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).scale_keys_count.to_u32().wrapping_add((this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).pos_keys_count.to_u32())
+            let v3 = (((this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).rot_keys_count.to_u32() & 0xfffffffu32) << 4u32).wrapping_add((x1.to_u32() | (x2 << 4u32))).wrapping_add(((v2.wrapping_add(((v2 & 0x7fffffffu32) << 1u32)) & 0x3fffffffu32) << 2u32))
+            let v4 = x3.wrapping_add(1u32)
+            if !(x3.to_i32().wrapping_add(1i32) < this.raw_animation_data_count) { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v3.to_u8() & 0xfu8
+            let next_x2 = v3 >> 4u32
+            let next_x3 = v4
+            round1 = next_round1
+            x1 = next_x1
+            x2 = next_x2
+            x3 = next_x3
+        }
+    }
+    let v5 = (this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).scale_keys_count.to_u32().wrapping_add((this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).pos_keys_count.to_u32())
+    let v6 = (((this.raw_animation_data.get_cloned(round1) ?? FRawAnimSequenceTrack {}).rot_keys_count.to_u32() & 0xfffffffu32) << 4u32).wrapping_add((x1.to_u32() | (x2 << 4u32))).wrapping_add(((v5.wrapping_add(((v5 & 0x7fffffffu32) << 1u32)) & 0x3fffffffu32) << 2u32))
+    ((if v1 { 0u8 } else { (v6.to_u8() & 0xfu8) }).to_u32() | ((if v1 { (this.raw_animation_data_count.to_u32().wrapping_add(((this.raw_animation_data_count.to_u32() & 0x7fffffffu32) << 1u32)) & 0xfffffffu32) } else { (v6 >> 4u32) }) << 4u32)).to_i32()
+}
+
 /// @derived ShooterGame.exe UAnimSequence::IsValidAdditive
 pub fn UAnimSequence.is_valid_additive(this: UAnimSequence) -> bool {
-    ((this.additive_anim_type != 0u8) && ((this.ref_pose_type.to_u32().wrapping_add(0xffffffffu32) == 0u32) || (if (this.ref_pose_type.to_u32().wrapping_add(0xfffffffeu32) == 0u32) { (this.ref_pose_seq != 0u64) } else { ((this.ref_pose_type.to_u32().wrapping_add(0xfffffffdu32) == 0u32) && ((this.ref_pose_seq != 0u64) && !(this.ref_frame_index < this.ref_pose_type.to_u32().to_i32().wrapping_add((-3i32))))) })))
+    ((this.additive_anim_type != 0u8) && ((this.ref_pose_type == 1u8) || (if (this.ref_pose_type == 2u8) { (this.ref_pose_seq != 0u64) } else { ((this.ref_pose_type == 3u8) && ((this.ref_pose_seq != 0u64) && !(this.ref_frame_index < this.ref_pose_type.to_u32().to_i32().wrapping_add((-3i32))))) })))
 }
 
 /// @derived ShooterGame.exe UAnimSequence::IsValidToPlay
@@ -165,6 +350,421 @@ pub fn UBlendSpace.get_axis_to_scale(this: UBlendSpace) -> u32 {
 /// @derived ShooterGame.exe UBlendSpaceBase::GetGridSampleInternal
 pub fn UBlendSpaceBase.get_grid_sample_internal(this: UBlendSpaceBase, arg0: i32) -> u64 {
     (if (arg0 < 0i32) { 0u64 } else { (if (arg0 < this.grid_samples_count) { this.grid_samples_data.wrapping_add((arg0.to_i64().to_u64().wrapping_add((arg0.to_i64().to_u64() << 1u64)) << 3u64)) } else { 0u64 }) })
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimMontageInstance>::Construct
+pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.construct(this: UScriptStruct_TCppStructOps_FAnimMontageInstance, arg0: u64, mut arg0_at: FAnimMontageInstance, mut heard: Heard) {
+    let was_b_pause_on_finish = arg0_at.b_pause_on_finish
+    let was_b_playing = arg0_at.b_playing
+    let was_b_interrupted = arg0_at.b_interrupted
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    arg0_at.b_pause_on_finish = (v1 && was_b_pause_on_finish)
+    arg0_at.b_playing = (v1 && was_b_playing)
+    arg0_at.b_interrupted = (v1 && was_b_interrupted)
+    if arg0 != 0u64 {
+        arg0_at.montage = 0u64
+        arg0_at.desired_weight = 0.0f32
+        arg0_at.weight = 0.0f32
+        arg0_at.blend_time = 0.0f32
+        arg0_at.blend_out_time_override = 0.0f32
+        arg0_at.default_blend_time_multiplier = 1.0f32
+        arg0_at.next_sections_data = 0u64
+        arg0_at.next_sections_count = 0i32
+        arg0_at.next_sections_room = 0i32
+        arg0_at.prev_sections_data = 0u64
+        arg0_at.prev_sections_count = 0i32
+        arg0_at.prev_sections_room = 0i32
+        arg0_at.on_montage_ended_delegate_instance = 0u64
+        arg0_at.on_montage_blending_out_started_delegate_instance = 0u64
+        arg0_at.anim_instance_object_index = (-1i32)
+        arg0_at.anim_instance_object_serial_number = 0i32
+        arg0_at.previous_weight = 0.0f32
+        arg0_at.position = 0.0f32
+        arg0_at.play_rate = 1.0f32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSegment>::Construct
+pub fn UScriptStruct_TCppStructOps_FAnimSegment.construct(this: UScriptStruct_TCppStructOps_FAnimSegment, arg0: u64, mut arg0_at: FAnimSegment) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.anim_reference = 0u64
+        arg0_at.start_pos = 0.0f32
+        arg0_at.anim_start_time = 0.0f32
+        arg0_at.anim_end_time = 0.0f32
+        arg0_at.anim_play_rate = 1.0f32
+        arg0_at.looping_count = 1i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct
+pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_TCppStructOps_FAnimSlotGroup, arg0: u64, mut arg0_at: FAnimSlotGroup, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.group_name = 0x80000005u64
+        arg0_at.slot_names_data = 0u64
+        arg0_at.slot_names_count = 0i32
+        arg0_at.slot_names_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBodyInstance>::Construct
+pub fn UScriptStruct_TCppStructOps_FBodyInstance.construct(this: UScriptStruct_TCppStructOps_FBodyInstance, arg0: u64, mut arg0_at: FBodyInstance, program: ArkProgram, mut heard: Heard) {
+    let was_b_enable_collision_deprecated = arg0_at.b_enable_collision_deprecated
+    let was_b_use_ccd = arg0_at.b_use_ccd
+    let was_b_notify_rigid_body_collision = arg0_at.b_notify_rigid_body_collision
+    let was_b_simulate_physics = arg0_at.b_simulate_physics
+    let was_b_auto_weld = arg0_at.b_auto_weld
+    let was_b_welded = arg0_at.b_welded
+    let was_b_start_awake = arg0_at.b_start_awake
+    let was_b_enable_gravity = arg0_at.b_enable_gravity
+    let was_b_use_async_scene = arg0_at.b_use_async_scene
+    let was_b_update_mass_when_scale_changes = arg0_at.b_update_mass_when_scale_changes
+    let was_b_override_walkable_slope_on_instance = arg0_at.b_override_walkable_slope_on_instance
+    let was_b_override_max_depenetration_velocity = arg0_at.b_override_max_depenetration_velocity
+    let was_b_is_silenced = arg0_at.b_is_silenced
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">FBodyInstance::FBodyInstance(${heard.thing(arg0)})")
+    }
+    arg0_at.b_enable_collision_deprecated = ((arg0 != 0u64) || was_b_enable_collision_deprecated)
+    arg0_at.b_use_ccd = (v1 && was_b_use_ccd)
+    arg0_at.b_notify_rigid_body_collision = (v1 && was_b_notify_rigid_body_collision)
+    arg0_at.b_simulate_physics = (v1 && was_b_simulate_physics)
+    arg0_at.b_auto_weld = (v1 && was_b_auto_weld)
+    arg0_at.b_welded = (v1 && was_b_welded)
+    arg0_at.b_start_awake = ((arg0 != 0u64) || was_b_start_awake)
+    arg0_at.b_enable_gravity = ((arg0 != 0u64) || was_b_enable_gravity)
+    arg0_at.b_use_async_scene = (v1 && was_b_use_async_scene)
+    arg0_at.b_update_mass_when_scale_changes = (v1 && was_b_update_mass_when_scale_changes)
+    arg0_at.b_override_walkable_slope_on_instance = (v1 && was_b_override_walkable_slope_on_instance)
+    arg0_at.b_override_max_depenetration_velocity = (v1 && was_b_override_max_depenetration_velocity)
+    arg0_at.b_is_silenced = (v1 && was_b_is_silenced)
+    if arg0 != 0u64 {
+        arg0_at.instance_body_index = (-1i32)
+        arg0_at.scale3_d_x = 1.0f32
+        arg0_at.scale3_d_y = 1.0f32
+        arg0_at.scale3_d_z = 1.0f32
+        arg0_at.scene_index_sync = 0i32
+        arg0_at.scene_index_async = 0i32
+        arg0_at.response_to_channels_deprecated_world_static = program.f_collision_response_container_default_response_container_world_static
+        arg0_at.response_to_channels_deprecated_world_dynamic = program.f_collision_response_container_default_response_container_world_dynamic
+        arg0_at.response_to_channels_deprecated_visibility = program.f_collision_response_container_default_response_container_visibility
+        arg0_at.response_to_channels_deprecated_physics_body = program.f_collision_response_container_default_response_container_physics_body
+        arg0_at.response_to_channels_deprecated_destructible = program.f_collision_response_container_default_response_container_destructible
+        arg0_at.response_to_channels_deprecated_game_trace_channel1 = program.f_collision_response_container_default_response_container_game_trace_channel1
+        arg0_at.response_to_channels_deprecated_game_trace_channel2 = program.f_collision_response_container_default_response_container_game_trace_channel2
+        arg0_at.response_to_channels_deprecated_game_trace_channel3 = program.f_collision_response_container_default_response_container_game_trace_channel3
+        arg0_at.response_to_channels_deprecated_game_trace_channel4 = program.f_collision_response_container_default_response_container_game_trace_channel4
+        arg0_at.response_to_channels_deprecated_game_trace_channel5 = program.f_collision_response_container_default_response_container_game_trace_channel5
+        arg0_at.response_to_channels_deprecated_game_trace_channel6 = program.f_collision_response_container_default_response_container_game_trace_channel6
+        arg0_at.response_to_channels_deprecated_game_trace_channel7 = program.f_collision_response_container_default_response_container_game_trace_channel7
+        arg0_at.response_to_channels_deprecated_game_trace_channel8 = program.f_collision_response_container_default_response_container_game_trace_channel8
+        arg0_at.response_to_channels_deprecated_game_trace_channel9 = program.f_collision_response_container_default_response_container_game_trace_channel9
+        arg0_at.response_to_channels_deprecated_game_trace_channel10 = program.f_collision_response_container_default_response_container_game_trace_channel10
+        arg0_at.response_to_channels_deprecated_game_trace_channel11 = program.f_collision_response_container_default_response_container_game_trace_channel11
+        arg0_at.response_to_channels_deprecated_game_trace_channel12 = program.f_collision_response_container_default_response_container_game_trace_channel12
+        arg0_at.response_to_channels_deprecated_game_trace_channel13 = program.f_collision_response_container_default_response_container_game_trace_channel13
+        arg0_at.response_to_channels_deprecated_game_trace_channel14 = program.f_collision_response_container_default_response_container_game_trace_channel14
+        arg0_at.response_to_channels_deprecated_game_trace_channel15 = program.f_collision_response_container_default_response_container_game_trace_channel15
+        arg0_at.response_to_channels_deprecated_game_trace_channel16 = program.f_collision_response_container_default_response_container_game_trace_channel16
+        arg0_at.response_to_channels_deprecated_game_trace_channel17 = program.f_collision_response_container_default_response_container_game_trace_channel17
+        arg0_at.response_to_channels_deprecated_game_trace_channel18 = program.f_collision_response_container_default_response_container_game_trace_channel18
+        arg0_at.response_to_channels_deprecated_game_trace_channel19 = program.f_collision_response_container_default_response_container_game_trace_channel19
+        arg0_at.response_to_channels_deprecated_game_trace_channel20 = program.f_collision_response_container_default_response_container_game_trace_channel20
+        arg0_at.response_to_channels_deprecated_game_trace_channel21 = program.f_collision_response_container_default_response_container_game_trace_channel21
+        arg0_at.response_to_channels_deprecated_game_trace_channel22 = program.f_collision_response_container_default_response_container_game_trace_channel22
+        arg0_at.response_to_channels_deprecated_game_trace_channel23 = program.f_collision_response_container_default_response_container_game_trace_channel23
+        arg0_at.response_to_channels_deprecated_game_trace_channel24 = program.f_collision_response_container_default_response_container_game_trace_channel24
+        arg0_at.response_to_channels_deprecated_game_trace_channel25 = program.f_collision_response_container_default_response_container_game_trace_channel25
+        arg0_at.response_to_channels_deprecated_game_trace_channel26 = program.f_collision_response_container_default_response_container_game_trace_channel26
+        arg0_at.response_to_channels_deprecated_game_trace_channel27 = program.f_collision_response_container_default_response_container_game_trace_channel27
+        arg0_at.sync_bodies_link_next_link = 0u64
+        arg0_at.sync_bodies_link_prev_link = 0u64
+        arg0_at.collision_profile_name = program.u_collision_profile_custom_collision_profile_name
+        arg0_at.collision_enabled = 2u8
+        arg0_at.object_type = 0u8
+        arg0_at.collision_responses_response_to_channels_world_static = program.f_collision_response_container_default_response_container_world_static
+        arg0_at.collision_responses_response_to_channels_world_dynamic = program.f_collision_response_container_default_response_container_world_dynamic
+        arg0_at.collision_responses_response_to_channels_visibility = program.f_collision_response_container_default_response_container_visibility
+        arg0_at.collision_responses_response_to_channels_physics_body = program.f_collision_response_container_default_response_container_physics_body
+        arg0_at.collision_responses_response_to_channels_destructible = program.f_collision_response_container_default_response_container_destructible
+        arg0_at.collision_responses_response_to_channels_game_trace_channel1 = program.f_collision_response_container_default_response_container_game_trace_channel1
+        arg0_at.collision_responses_response_to_channels_game_trace_channel2 = program.f_collision_response_container_default_response_container_game_trace_channel2
+        arg0_at.collision_responses_response_to_channels_game_trace_channel3 = program.f_collision_response_container_default_response_container_game_trace_channel3
+        arg0_at.collision_responses_response_to_channels_game_trace_channel4 = program.f_collision_response_container_default_response_container_game_trace_channel4
+        arg0_at.collision_responses_response_to_channels_game_trace_channel5 = program.f_collision_response_container_default_response_container_game_trace_channel5
+        arg0_at.collision_responses_response_to_channels_game_trace_channel6 = program.f_collision_response_container_default_response_container_game_trace_channel6
+        arg0_at.collision_responses_response_to_channels_game_trace_channel7 = program.f_collision_response_container_default_response_container_game_trace_channel7
+        arg0_at.collision_responses_response_to_channels_game_trace_channel8 = program.f_collision_response_container_default_response_container_game_trace_channel8
+        arg0_at.collision_responses_response_to_channels_game_trace_channel9 = program.f_collision_response_container_default_response_container_game_trace_channel9
+        arg0_at.collision_responses_response_to_channels_game_trace_channel10 = program.f_collision_response_container_default_response_container_game_trace_channel10
+        arg0_at.collision_responses_response_to_channels_game_trace_channel11 = program.f_collision_response_container_default_response_container_game_trace_channel11
+        arg0_at.collision_responses_response_to_channels_game_trace_channel12 = program.f_collision_response_container_default_response_container_game_trace_channel12
+        arg0_at.collision_responses_response_to_channels_game_trace_channel13 = program.f_collision_response_container_default_response_container_game_trace_channel13
+        arg0_at.collision_responses_response_to_channels_game_trace_channel14 = program.f_collision_response_container_default_response_container_game_trace_channel14
+        arg0_at.collision_responses_response_to_channels_game_trace_channel15 = program.f_collision_response_container_default_response_container_game_trace_channel15
+        arg0_at.collision_responses_response_to_channels_game_trace_channel16 = program.f_collision_response_container_default_response_container_game_trace_channel16
+        arg0_at.collision_responses_response_to_channels_game_trace_channel17 = program.f_collision_response_container_default_response_container_game_trace_channel17
+        arg0_at.collision_responses_response_to_channels_game_trace_channel18 = program.f_collision_response_container_default_response_container_game_trace_channel18
+        arg0_at.collision_responses_response_to_channels_game_trace_channel19 = program.f_collision_response_container_default_response_container_game_trace_channel19
+        arg0_at.collision_responses_response_to_channels_game_trace_channel20 = program.f_collision_response_container_default_response_container_game_trace_channel20
+        arg0_at.collision_responses_response_to_channels_game_trace_channel21 = program.f_collision_response_container_default_response_container_game_trace_channel21
+        arg0_at.collision_responses_response_to_channels_game_trace_channel22 = program.f_collision_response_container_default_response_container_game_trace_channel22
+        arg0_at.collision_responses_response_to_channels_game_trace_channel23 = program.f_collision_response_container_default_response_container_game_trace_channel23
+        arg0_at.collision_responses_response_to_channels_game_trace_channel24 = program.f_collision_response_container_default_response_container_game_trace_channel24
+        arg0_at.collision_responses_response_to_channels_game_trace_channel25 = program.f_collision_response_container_default_response_container_game_trace_channel25
+        arg0_at.collision_responses_response_to_channels_game_trace_channel26 = program.f_collision_response_container_default_response_container_game_trace_channel26
+        arg0_at.collision_responses_response_to_channels_game_trace_channel27 = program.f_collision_response_container_default_response_container_game_trace_channel27
+        arg0_at.collision_responses_response_array_data = 0u64
+        arg0_at.collision_responses_response_array_count = 0i32
+        arg0_at.collision_responses_response_array_room = 0i32
+        arg0_at.locked_axis_mode = 0u8
+        arg0_at.custom_locked_axis_x = 0.0f32
+        arg0_at.custom_locked_axis_y = 0.0f32
+        arg0_at.custom_locked_axis_z = 0.0f32
+        arg0_at.dof_constraint = 0u64
+        arg0_at.weld_parent = 0u64
+        arg0_at.walkable_slope_override_walkable_slope_behavior = 0u8
+        arg0_at.walkable_slope_override_walkable_slope_angle = 0.0f32
+        arg0_at.max_depenetration_velocity = 0.0f32
+        arg0_at.phys_material_override = 0u64
+        arg0_at.com_nudge_x = 0.0f32
+        arg0_at.com_nudge_y = 0.0f32
+        arg0_at.com_nudge_z = 0.0f32
+        arg0_at.sleep_family = 0u8
+        arg0_at.mass_scale = 1.0f32
+        arg0_at.angular_damping = 0.0f32
+        arg0_at.linear_damping = 0.01f32
+        arg0_at.max_angular_velocity = 400.0f32
+        arg0_at.physics_blend_weight = 0.0f32
+        arg0_at.position_solver_iteration_count = 8i32
+        arg0_at.velocity_solver_iteration_count = 1i32
+        arg0_at.rigid_actor_sync = 0u64
+        arg0_at.rigid_actor_async = 0u64
+        arg0_at.body_aggregate = 0u64
+        arg0_at.char_debug_name_object = 0u64
+        arg0_at.char_debug_name_shared_reference_count_reference_controller = 0u64
+        arg0_at.owner_component_object_index = (-1i32)
+        arg0_at.owner_component_object_serial_number = 0i32
+        arg0_at.body_setup_object_index = (-1i32)
+        arg0_at.body_setup_object_serial_number = 0i32
+        arg0_at.physx_user_data_type = 1u32
+        arg0_at.physx_user_data_payload = arg0
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBoneNode>::Construct
+pub fn UScriptStruct_TCppStructOps_FBoneNode.construct(this: UScriptStruct_TCppStructOps_FBoneNode, arg0: u64, mut arg0_at: FBoneNode) {
+    let was_b_lock_bone = arg0_at.b_lock_bone
+    let was_b_remove_bone = arg0_at.b_remove_bone
+    let v1 = arg0 == 0u64
+    arg0_at.b_lock_bone = (v1 && was_b_lock_bone)
+    arg0_at.b_remove_bone = (v1 && was_b_remove_bone)
+    if arg0 != 0u64 {
+        arg0_at.name_deprecated = 0u64
+        arg0_at.parent_index_deprecated = (-1i32)
+        arg0_at.translation_retargeting_mode = 0u8
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCollisionResponse>::Construct
+pub fn UScriptStruct_TCppStructOps_FCollisionResponse.construct(this: UScriptStruct_TCppStructOps_FCollisionResponse, arg0: u64, mut arg0_at: FCollisionResponse, program: ArkProgram) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.response_to_channels_world_static = program.f_collision_response_container_default_response_container_world_static
+        arg0_at.response_to_channels_world_dynamic = program.f_collision_response_container_default_response_container_world_dynamic
+        arg0_at.response_to_channels_visibility = program.f_collision_response_container_default_response_container_visibility
+        arg0_at.response_to_channels_physics_body = program.f_collision_response_container_default_response_container_physics_body
+        arg0_at.response_to_channels_destructible = program.f_collision_response_container_default_response_container_destructible
+        arg0_at.response_to_channels_game_trace_channel1 = program.f_collision_response_container_default_response_container_game_trace_channel1
+        arg0_at.response_to_channels_game_trace_channel2 = program.f_collision_response_container_default_response_container_game_trace_channel2
+        arg0_at.response_to_channels_game_trace_channel3 = program.f_collision_response_container_default_response_container_game_trace_channel3
+        arg0_at.response_to_channels_game_trace_channel4 = program.f_collision_response_container_default_response_container_game_trace_channel4
+        arg0_at.response_to_channels_game_trace_channel5 = program.f_collision_response_container_default_response_container_game_trace_channel5
+        arg0_at.response_to_channels_game_trace_channel6 = program.f_collision_response_container_default_response_container_game_trace_channel6
+        arg0_at.response_to_channels_game_trace_channel7 = program.f_collision_response_container_default_response_container_game_trace_channel7
+        arg0_at.response_to_channels_game_trace_channel8 = program.f_collision_response_container_default_response_container_game_trace_channel8
+        arg0_at.response_to_channels_game_trace_channel9 = program.f_collision_response_container_default_response_container_game_trace_channel9
+        arg0_at.response_to_channels_game_trace_channel10 = program.f_collision_response_container_default_response_container_game_trace_channel10
+        arg0_at.response_to_channels_game_trace_channel11 = program.f_collision_response_container_default_response_container_game_trace_channel11
+        arg0_at.response_to_channels_game_trace_channel12 = program.f_collision_response_container_default_response_container_game_trace_channel12
+        arg0_at.response_to_channels_game_trace_channel13 = program.f_collision_response_container_default_response_container_game_trace_channel13
+        arg0_at.response_to_channels_game_trace_channel14 = program.f_collision_response_container_default_response_container_game_trace_channel14
+        arg0_at.response_to_channels_game_trace_channel15 = program.f_collision_response_container_default_response_container_game_trace_channel15
+        arg0_at.response_to_channels_game_trace_channel16 = program.f_collision_response_container_default_response_container_game_trace_channel16
+        arg0_at.response_to_channels_game_trace_channel17 = program.f_collision_response_container_default_response_container_game_trace_channel17
+        arg0_at.response_to_channels_game_trace_channel18 = program.f_collision_response_container_default_response_container_game_trace_channel18
+        arg0_at.response_to_channels_game_trace_channel19 = program.f_collision_response_container_default_response_container_game_trace_channel19
+        arg0_at.response_to_channels_game_trace_channel20 = program.f_collision_response_container_default_response_container_game_trace_channel20
+        arg0_at.response_to_channels_game_trace_channel21 = program.f_collision_response_container_default_response_container_game_trace_channel21
+        arg0_at.response_to_channels_game_trace_channel22 = program.f_collision_response_container_default_response_container_game_trace_channel22
+        arg0_at.response_to_channels_game_trace_channel23 = program.f_collision_response_container_default_response_container_game_trace_channel23
+        arg0_at.response_to_channels_game_trace_channel24 = program.f_collision_response_container_default_response_container_game_trace_channel24
+        arg0_at.response_to_channels_game_trace_channel25 = program.f_collision_response_container_default_response_container_game_trace_channel25
+        arg0_at.response_to_channels_game_trace_channel26 = program.f_collision_response_container_default_response_container_game_trace_channel26
+        arg0_at.response_to_channels_game_trace_channel27 = program.f_collision_response_container_default_response_container_game_trace_channel27
+        arg0_at.response_array_data = 0u64
+        arg0_at.response_array_count = 0i32
+        arg0_at.response_array_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCompressedOffsetData>::Construct
+pub fn UScriptStruct_TCppStructOps_FCompressedOffsetData.construct(this: UScriptStruct_TCppStructOps_FCompressedOffsetData, arg0: u64, mut arg0_at: FCompressedOffsetData, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.offset_data_data = 0u64
+        arg0_at.offset_data_count = 0i32
+        arg0_at.offset_data_room = 0i32
+        arg0_at.strip_size = 2i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCompressedTrack>::Construct
+pub fn UScriptStruct_TCppStructOps_FCompressedTrack.construct(this: UScriptStruct_TCppStructOps_FCompressedTrack, arg0: u64, mut arg0_at: FCompressedTrack, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.byte_stream_data = 0u64
+        arg0_at.byte_stream_count = 0i32
+        arg0_at.byte_stream_room = 0i32
+        arg0_at.times_data = 0u64
+        arg0_at.times_count = 0i32
+        arg0_at.times_room = 0i32
+        arg0_at.mins_0 = 0.0f32
+        arg0_at.mins_1 = 0.0f32
+        arg0_at.mins_2 = 0.0f32
+        arg0_at.ranges_0 = 0.0f32
+        arg0_at.ranges_1 = 0.0f32
+        arg0_at.ranges_2 = 0.0f32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct
+pub fn UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.construct(this: UScriptStruct_TCppStructOps_FRawAnimSequenceTrack, arg0: u64, mut arg0_at: FRawAnimSequenceTrack, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.pos_keys_data = 0u64
+        arg0_at.pos_keys_count = 0i32
+        arg0_at.pos_keys_room = 0i32
+        arg0_at.rot_keys_data = 0u64
+        arg0_at.rot_keys_count = 0i32
+        arg0_at.rot_keys_room = 0i32
+        arg0_at.scale_keys_data = 0u64
+        arg0_at.scale_keys_count = 0i32
+        arg0_at.scale_keys_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FReferencePose>::Construct
+pub fn UScriptStruct_TCppStructOps_FReferencePose.construct(this: UScriptStruct_TCppStructOps_FReferencePose, arg0: u64, mut arg0_at: FReferencePose, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.pose_name = 0u64
+        arg0_at.reference_pose_data = 0u64
+        arg0_at.reference_pose_count = 0i32
+        arg0_at.reference_pose_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Construct
+pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup, arg0: u64, mut arg0_at: FSkeletonToMeshLinkup, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">one of several functions with the same code()")
+    }
+    if arg0 != 0u64 {
+        arg0_at.skeleton_to_mesh_table_data = 0u64
+        arg0_at.skeleton_to_mesh_table_count = 0i32
+        arg0_at.skeleton_to_mesh_table_room = 0i32
+        arg0_at.mesh_to_skeleton_table_data = 0u64
+        arg0_at.mesh_to_skeleton_table_count = 0i32
+        arg0_at.mesh_to_skeleton_table_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Construct
+pub fn UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this: UScriptStruct_TCppStructOps_FSlotAnimationTrack, arg0: u64, mut arg0_at: FSlotAnimationTrack) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.slot_name = 0x80000006u64
+        arg0_at.anim_track_anim_segments_data = 0u64
+        arg0_at.anim_track_anim_segments_count = 0i32
+        arg0_at.anim_track_anim_segments_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FTrackToSkeletonMap>::Construct
+pub fn UScriptStruct_TCppStructOps_FTrackToSkeletonMap.construct(this: UScriptStruct_TCppStructOps_FTrackToSkeletonMap, arg0: u64, mut arg0_at: FTrackToSkeletonMap) {
+    if arg0 != 0u64 {
+        arg0_at.bone_tree_index = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe USkeleton::FindAnimSlotGroup
+pub fn USkeleton.find_anim_slot_group(this: USkeleton, arg0: u64, mut heard: Heard) -> u64 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.slot_groups_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = (this.slot_groups.get_cloned(round1) ?? FAnimSlotGroup {}).group_name
+            let v3 = v2.to_u32() == arg0.to_u32()
+            let v4 = (v2 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+            let v5 = x1.wrapping_add(1u32)
+            way1 = if if v3 { (((v2 >> 32u64).to_u32() != (arg0 >> 32u64).to_u32()) && !(x1.to_i32().wrapping_add(1i32) < this.slot_groups_count)) } else { !(x1.to_i32().wrapping_add(1i32) < this.slot_groups_count) } { 1u8 } else if v3 && v4 { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v5
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    (if v1 { (if (way1 == 1u8) { 0u64 } else { this.slot_groups_data.wrapping_add(round1.wrapping_mul(24u64)) }) } else { 0u64 })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

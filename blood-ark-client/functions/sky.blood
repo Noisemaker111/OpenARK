@@ -49,6 +49,31 @@ pub fn FTrueSkyPlugin.get_active_sequence(this: FTrueSkyPlugin) -> u64 {
     ark_place(3, 21)
 }
 
+/// @derived ShooterGame.exe FTrueSkyPlugin::GetAssetIndex
+pub fn FTrueSkyPlugin.get_asset_index(this: FTrueSkyPlugin, arg0: u64, program: ArkProgram, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    heard.call(">FTrueSkyPlugin::GetActiveSequence(${heard.thing(ark_place(1, 0))})")
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < program.actor_cross_thread_properties_active_sequences_count
+        way1 = if !v1 { 1u8 } else if v1 && ((program.actor_cross_thread_properties_active_sequences.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) == arg0) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe FTrueSkyPlugin::HasValidSequence
+pub fn FTrueSkyPlugin.has_valid_sequence(this: FTrueSkyPlugin, program: ArkProgram, mut heard: Heard) -> bool {
+    let v1 = 0i32 < program.actor_cross_thread_properties_active_sequences_count
+    heard.call(">FTrueSkyPlugin::GetActiveSequence(${heard.thing(ark_place(1, 0))})")
+    if v1 {
+        heard.call(">FTrueSkyPlugin::GetActiveSequence(${heard.thing(ark_place(1, 0))})")
+    }
+    (v1 && ((program.actor_cross_thread_properties_active_sequences.get_cloned(0u64) ?? 0u64) != 0u64))
+}
+
 /// @derived ShooterGame.exe FTrueSkyPlugin::SetCloudShadowRenderTarget
 pub fn FTrueSkyPlugin.set_cloud_shadow_render_target(mut this: FTrueSkyPlugin, arg0: u64) {
     this.cloud_shadow_render_target = arg0
@@ -57,4 +82,22 @@ pub fn FTrueSkyPlugin.set_cloud_shadow_render_target(mut this: FTrueSkyPlugin, a
 /// @derived ShooterGame.exe FTrueSkyPlugin::SetRenderingEnabled
 pub fn FTrueSkyPlugin.set_rendering_enabled(mut this: FTrueSkyPlugin, arg0: bool) {
     this.rendering_enabled = arg0
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct
+pub fn UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters.construct(this: UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters, arg0: u64, mut arg0_at: FAtmospherePrecomputeParameters) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.density_height = 0.5f32
+        arg0_at.decay_height_deprecated = 0.5f32
+        arg0_at.max_scattering_order = 4i32
+        arg0_at.transmittance_tex_width = 256i32
+        arg0_at.transmittance_tex_height = 64i32
+        arg0_at.irradiance_tex_width = 64i32
+        arg0_at.irradiance_tex_height = 16i32
+        arg0_at.inscatter_altitude_sample_num = 2i32
+        arg0_at.inscatter_mu_num = 128i32
+        arg0_at.inscatter_mu_s_num = 32i32
+        arg0_at.inscatter_nu_num = 8i32
+    }
 }

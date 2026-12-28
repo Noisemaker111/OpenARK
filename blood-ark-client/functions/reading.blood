@@ -9,12 +9,28 @@ pub fn FArchive.has_extra_data_archives(this: FArchive) -> bool {
 
 /// @derived ShooterGame.exe FArchiveFileWriterDummy::Serialize
 pub fn FArchiveFileWriterDummy.serialize(mut this: FArchiveFileWriterDummy, arg0: u64, arg1: i64) {
-    this.pos = this.pos.wrapping_add(arg1)
+    let was_pos = this.pos
+    this.pos = was_pos.wrapping_add(arg1)
 }
 
 /// @derived ShooterGame.exe FConfigCacheIni::AreFileOperationsDisabled
 pub fn FConfigCacheIni.are_file_operations_disabled(this: FConfigCacheIni) -> bool {
     this.b_are_file_operations_disabled
+}
+
+/// @derived ShooterGame.exe FEngineVersion::IsCompatibleWith
+pub fn FEngineVersion.is_compatible_with(this: FEngineVersion, arg0: FEngineVersion) -> bool {
+    true
+}
+
+/// @derived ShooterGame.exe FPackageName::DLCToAppID
+pub fn FPackageName.dlc_to_app_id(arg0: u64) -> u64 {
+    (if (arg0 == 0x69f6bc7u64) { 0x7c0f6u64 } else { 0u64 })
+}
+
+/// @derived ShooterGame.exe FPackageName::IsDLCMod
+pub fn FPackageName.is_dlc_mod(arg0: u64) -> bool {
+    (arg0 == 0x69f6bc7u64)
 }
 
 /// @derived ShooterGame.exe FProjectManager::IsRestartRequired
@@ -214,40 +230,42 @@ pub fn FSignedArchiveReader.calculate_chunk_size(this: FSignedArchiveReader, arg
     (if (arg0 == this.chunk_count.wrapping_add((-1i32)).to_i64()) { (if (v1.to_u64() == 0u64) { 262144i64 } else { v1.wrapping_sub(this.signature_size) }) } else { 262144i64 })
 }
 
+/// @derived ShooterGame.exe FStaticLODModel::DoChunksNeedExtraBoneInfluences
+pub fn FStaticLODModel.do_chunks_need_extra_bone_influences(this: FStaticLODModel, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let v1 = 0i32 < this.chunks_count
+    if v1 {
+        round1 = 0u64
+        x1 = 0u32
+        loop {
+            let v2 = 4i32 < (this.chunks.get_cloned(round1) ?? FSkelMeshChunk {}).max_bone_influences
+            let v3 = x1.wrapping_add(1u32)
+            way1 = if v2 { 1u8 } else if !v2 && !(x1.to_i32().wrapping_add(1i32) < this.chunks_count) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = v3
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
+    (v1 && (way1 == 1u8))
+}
+
 /// @derived ShooterGame.exe FStreamingTexture::CalcPriority
 pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
-    let v1 = (this.lod_group == 24u32)
-    let v2 = (5.0f64 <= this.last_render_time)
-    let v3 = (2i32 < this.wanted_mips.wrapping_sub(this.resident_mips))
-    let v4 = (9.0f32 < this.wanted_mips.to_f32())
-    let v5 = (1024.0f32 + 128.0f32)
-    let v6 = (v5 + 64.0f32)
-    let v7 = (1024.0f32 + 64.0f32)
-    let v8 = ((this.last_render_time == std.f64.from_bits(0x47efffffe0000000u64)) || std.f64.is_nan(this.last_render_time))
-    let v9 = (1024.0f32 + 256.0f32)
-    let v10 = (v9 + 128.0f32)
-    let v11 = (v10 + 64.0f32)
-    let v12 = (v9 + 64.0f32)
-    let v13 = (0.0f32 + 128.0f32)
-    let v14 = (v13 + 64.0f32)
-    let v15 = (0.0f32 + 64.0f32)
-    let v16 = (0.0f32 + 256.0f32)
-    let v17 = (v16 + 128.0f32)
-    let v18 = (v17 + 64.0f32)
-    let v19 = (v16 + 64.0f32)
-    let v20 = (if v3 { (if v4 { ((std.f32.to_bits(v6) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v5) & 0x800000u32) != 0u32) }) } else { (!v4 || ((std.f32.to_bits(v7) & 0x800000u32) != 0u32)) })
-    let v21 = (if v2 { v20 } else { (if v8 { v20 } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v10) & 0x800000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v12) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x800000u32) != 0u32) }) }) }) })
-    let v22 = (if v3 { (if v4 { ((std.f32.to_bits(v14) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v13) & 0x800000u32) != 0u32) }) } else { (v4 && ((std.f32.to_bits(v15) & 0x800000u32) != 0u32)) })
-    let v23 = (if v3 { (if v4 { ((std.f32.to_bits(v6) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v5) & 0x4000000u32) != 0u32) }) } else { (!v4 || ((std.f32.to_bits(v7) & 0x4000000u32) != 0u32)) })
-    let v24 = (if v2 { v23 } else { (if v8 { v23 } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v10) & 0x4000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v12) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x4000000u32) != 0u32) }) }) }) })
-    let v25 = (if v3 { (if v4 { ((std.f32.to_bits(v14) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v13) & 0x4000000u32) != 0u32) }) } else { (v4 && ((std.f32.to_bits(v15) & 0x4000000u32) != 0u32)) })
-    let v26 = (if v3 { (if v4 { ((std.f32.to_bits(v6) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v5) & 0x40000000u32) != 0u32) }) } else { (!v4 || ((std.f32.to_bits(v7) & 0x40000000u32) != 0u32)) })
-    let v27 = (if v2 { v26 } else { (if v8 { v26 } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v10) & 0x40000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v12) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x40000000u32) != 0u32) }) }) }) })
-    let v28 = (if v3 { (if v4 { ((std.f32.to_bits(v14) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v13) & 0x40000000u32) != 0u32) }) } else { (v4 && ((std.f32.to_bits(v15) & 0x40000000u32) != 0u32)) })
-    let v29 = (if v3 { (if v4 { ((std.f32.to_bits(v6) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v5) & 0x80000000u32) != 0u32) }) } else { (v4 && ((std.f32.to_bits(v7) & 0x80000000u32) != 0u32)) })
-    let v30 = (if v2 { v29 } else { (if v8 { v29 } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v10) & 0x80000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v12) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v9) & 0x80000000u32) != 0u32) }) }) }) })
-    let v31 = (if v3 { (if v4 { ((std.f32.to_bits(v14) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v13) & 0x80000000u32) != 0u32) }) } else { (v4 && ((std.f32.to_bits(v15) & 0x80000000u32) != 0u32)) })
-    std.f32.from_bits(((if v1 { (if v2 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v8 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v3 { (if v4 { (std.f32.to_bits(v11) & 0x7fffffu32) } else { (std.f32.to_bits(v10) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v12) & 0x7fffffu32) } else { (std.f32.to_bits(v9) & 0x7fffffu32) }) }) }) }) } else { (if this.b_force_fully_load { (if v2 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v8 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v3 { (if v4 { (std.f32.to_bits(v11) & 0x7fffffu32) } else { (std.f32.to_bits(v10) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v12) & 0x7fffffu32) } else { (std.f32.to_bits(v9) & 0x7fffffu32) }) }) }) }) } else { (if this.b_uses_dynamic_heuristics { (if v2 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v8 { (if v3 { (if v4 { (std.f32.to_bits(v6) & 0x7fffffu32) } else { (std.f32.to_bits(v5) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v7) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v3 { (if v4 { (std.f32.to_bits(v11) & 0x7fffffu32) } else { (std.f32.to_bits(v10) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v12) & 0x7fffffu32) } else { (std.f32.to_bits(v9) & 0x7fffffu32) }) }) }) }) } else { (if v2 { (if v3 { (if v4 { (std.f32.to_bits(v14) & 0x7fffffu32) } else { (std.f32.to_bits(v13) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v15) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v8 { (if v3 { (if v4 { (std.f32.to_bits(v14) & 0x7fffffu32) } else { (std.f32.to_bits(v13) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v15) & 0x7fffffu32) } else { 0u32 }) }) } else { (if v3 { (if v4 { (std.f32.to_bits(v18) & 0x7fffffu32) } else { (std.f32.to_bits(v17) & 0x7fffffu32) }) } else { (if v4 { (std.f32.to_bits(v19) & 0x7fffffu32) } else { (std.f32.to_bits(v16) & 0x7fffffu32) }) }) }) }) }) }) }) | ((if (if v1 { v21 } else { (if this.b_force_fully_load { v21 } else { (if this.b_uses_dynamic_heuristics { v21 } else { (if v2 { v22 } else { (if v8 { v22 } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v17) & 0x800000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v19) & 0x800000u32) != 0u32) } else { ((std.f32.to_bits(v16) & 0x800000u32) != 0u32) }) }) }) }) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 23u32) | ((if v1 { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v10) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v9) >> 24u32).to_u8() & 0x3u8) }) }) }) }) } else { (if this.b_force_fully_load { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v10) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v9) >> 24u32).to_u8() & 0x3u8) }) }) }) }) } else { (if this.b_uses_dynamic_heuristics { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v5) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v10) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v9) >> 24u32).to_u8() & 0x3u8) }) }) }) }) } else { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v14) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v13) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v15) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v14) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v13) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v15) >> 24u32).to_u8() & 0x3u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v17) >> 24u32).to_u8() & 0x3u8) }) } else { (if v4 { ((std.f32.to_bits(v19) >> 24u32).to_u8() & 0x3u8) } else { ((std.f32.to_bits(v16) >> 24u32).to_u8() & 0x3u8) }) }) }) }) }) }) }).to_u32() << 24u32) | ((if (if v1 { v24 } else { (if this.b_force_fully_load { v24 } else { (if this.b_uses_dynamic_heuristics { v24 } else { (if v2 { v25 } else { (if v8 { v25 } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v17) & 0x4000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v19) & 0x4000000u32) != 0u32) } else { ((std.f32.to_bits(v16) & 0x4000000u32) != 0u32) }) }) }) }) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 26u32) | ((if v1 { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v10) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v9) >> 27u32).to_u8() & 0x7u8) }) }) }) }) } else { (if this.b_force_fully_load { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v10) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v9) >> 27u32).to_u8() & 0x7u8) }) }) }) }) } else { (if this.b_uses_dynamic_heuristics { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v6) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v5) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v7) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v11) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v10) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v12) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v9) >> 27u32).to_u8() & 0x7u8) }) }) }) }) } else { (if v2 { (if v3 { (if v4 { ((std.f32.to_bits(v14) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v13) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v15) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v8 { (if v3 { (if v4 { ((std.f32.to_bits(v14) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v13) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v15) >> 27u32).to_u8() & 0x7u8) } else { 0u8 }) }) } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v17) >> 27u32).to_u8() & 0x7u8) }) } else { (if v4 { ((std.f32.to_bits(v19) >> 27u32).to_u8() & 0x7u8) } else { ((std.f32.to_bits(v16) >> 27u32).to_u8() & 0x7u8) }) }) }) }) }) }) }).to_u32() << 27u32) | ((if (if v1 { v27 } else { (if this.b_force_fully_load { v27 } else { (if this.b_uses_dynamic_heuristics { v27 } else { (if v2 { v28 } else { (if v8 { v28 } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v17) & 0x40000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v19) & 0x40000000u32) != 0u32) } else { ((std.f32.to_bits(v16) & 0x40000000u32) != 0u32) }) }) }) }) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 30u32) | ((if (if v1 { v30 } else { (if this.b_force_fully_load { v30 } else { (if this.b_uses_dynamic_heuristics { v30 } else { (if v2 { v31 } else { (if v8 { v31 } else { (if v3 { (if v4 { ((std.f32.to_bits(v18) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v17) & 0x80000000u32) != 0u32) }) } else { (if v4 { ((std.f32.to_bits(v19) & 0x80000000u32) != 0u32) } else { ((std.f32.to_bits(v16) & 0x80000000u32) != 0u32) }) }) }) }) }) }) }) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+    let v1 = if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0u32 } else { 0x44800000u32 }
+    let v2 = if ((5.0f64 <= this.last_render_time) || ((this.last_render_time == std.f64.from_bits(0x47efffffe0000000u64)) || std.f64.is_nan(this.last_render_time))) { (if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0.0f32 } else { 1024.0f32 }) } else { ((if ((this.lod_group != 24u32) && (!this.b_force_fully_load && !this.b_uses_dynamic_heuristics)) { 0.0f32 } else { 1024.0f32 }) + 256.0f32) }
+    let v3 = if (2i32 < this.wanted_mips.wrapping_sub(this.resident_mips)) { (v2 + 128.0f32) } else { v2 }
+    (if (9.0f32 < this.wanted_mips.to_f32()) { (v3 + 64.0f32) } else { v3 })
+}
+
+/// @derived ShooterGame.exe FTextHistory_Base::Serialize
+pub fn FTextHistory_Base.serialize(this: FTextHistory_Base, arg0: FArchive, mut heard: Heard) {
+    if arg0.ar_is_saving {
+        heard.call(">one of several functions with the same code()")
+    }
 }
 
 /// @derived ShooterGame.exe FUniqueNetIdSteam::IsValid
@@ -260,6 +278,15 @@ pub fn FUniqueNetIdSteamOrEOS.get_bytes(this: FUniqueNetIdSteamOrEOS) -> u64 {
     ark_place(1, 80)
 }
 
+/// @derived ShooterGame.exe FUniqueNetIdSteamOrEOS::GetNetSize
+pub fn FUniqueNetIdSteamOrEOS.get_net_size(this: FUniqueNetIdSteamOrEOS, mut heard: Heard) -> i32 {
+    let v1 = this.original_eos_net_string_count.to_u32().wrapping_add(this.original_eos_net_string_count.to_u32())
+    if !this.b_is_eos {
+        heard.call(">FUniqueNetIdSteamOrEOS::GetSize(${heard.thing(ark_place(1, 0))})")
+    }
+    ((if this.b_is_eos { (v1.to_u8() & 0x7u8) } else { 0u8 }).to_u32() | ((if (!this.b_is_eos || ((v1 & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if this.b_is_eos { (v1 >> 4u32) } else { 0u32 }) << 4u32)).to_i32()
+}
+
 /// @derived ShooterGame.exe FUniqueNetIdSteamOrEOS::IsStadia
 pub fn FUniqueNetIdSteamOrEOS.is_stadia(this: FUniqueNetIdSteamOrEOS) -> bool {
     this.b_is_stadia
@@ -268,6 +295,11 @@ pub fn FUniqueNetIdSteamOrEOS.is_stadia(this: FUniqueNetIdSteamOrEOS) -> bool {
 /// @derived ShooterGame.exe FWindowsApplication::IsMouseAttached
 pub fn FWindowsApplication.is_mouse_attached(this: FWindowsApplication) -> bool {
     this.b_is_mouse_attached
+}
+
+/// @derived ShooterGame.exe UEnum::GetEnum
+pub fn UEnum.get_enum(this: UEnum, arg0: i32) -> u64 {
+    (if (arg0 < 0i32) { 0u64 } else { (if (arg0 < this.names_count) { (this.names.get_cloned(arg0.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) })
 }
 
 /// @derived ShooterGame.exe UFont::GetFontScalingFactor
@@ -285,6 +317,11 @@ pub fn UFont.set_font_scaling_factor(mut this: UFont, arg0: f32) {
     this.scaling_factor = arg0
 }
 
+/// @derived ShooterGame.exe ULevelStreaming::GetLODPackageNameToLoad
+pub fn ULevelStreaming.get_lod_package_name_to_load(this: ULevelStreaming) -> u64 {
+    (if (this.level_lod_index < 0i32) { this.package_name_to_load } else { (if (this.level_lod_index < this.lod_package_names_count) { (if (this.level_lod_index < 0i32) { 0u64 } else { (if (this.level_lod_index < this.lod_package_names_to_load_count) { (this.lod_package_names_to_load.get_cloned(this.level_lod_index.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) }) } else { this.package_name_to_load }) })
+}
+
 /// @derived ShooterGame.exe ULevelStreaming::GetLoadedLevel
 pub fn ULevelStreaming.get_loaded_level(this: ULevelStreaming) -> u64 {
     this.loaded_level
@@ -300,9 +337,58 @@ pub fn ULevelStreamingKismet.should_be_visible(this: ULevelStreamingKismet, arg0
     this.b_should_be_visible
 }
 
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRichCurveKey>::Construct
+pub fn UScriptStruct_TCppStructOps_FRichCurveKey.construct(this: UScriptStruct_TCppStructOps_FRichCurveKey, arg0: u64, mut arg0_at: FRichCurveKey) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.interp_mode = 0u8
+        arg0_at.tangent_mode = 0u8
+        arg0_at.tangent_weight_mode = 0u8
+        arg0_at.time = 0.0f32
+        arg0_at.value = 0.0f32
+        arg0_at.arrive_tangent = 0.0f32
+        arg0_at.arrive_tangent_weight = 0.0f32
+        arg0_at.leave_tangent = 0.0f32
+        arg0_at.leave_tangent_weight = 0.0f32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSessionServicePong>::Construct
+pub fn UScriptStruct_TCppStructOps_FSessionServicePong.construct(this: UScriptStruct_TCppStructOps_FSessionServicePong, arg0: u64, mut arg0_at: FSessionServicePong) {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        arg0_at.build_date_data = 0u64
+        arg0_at.build_date_count = 0i32
+        arg0_at.build_date_room = 0i32
+        arg0_at.device_name_data = 0u64
+        arg0_at.device_name_count = 0i32
+        arg0_at.device_name_room = 0i32
+        arg0_at.instance_id_a = 0u32
+        arg0_at.instance_id_b = 0u32
+        arg0_at.instance_id_c = 0u32
+        arg0_at.instance_id_d = 0u32
+        arg0_at.instance_name_data = 0u64
+        arg0_at.instance_name_count = 0i32
+        arg0_at.instance_name_room = 0i32
+        arg0_at.platform_name_data = 0u64
+        arg0_at.platform_name_count = 0i32
+        arg0_at.platform_name_room = 0i32
+        arg0_at.session_id_a = 0u32
+        arg0_at.session_id_b = 0u32
+        arg0_at.session_id_c = 0u32
+        arg0_at.session_id_d = 0u32
+        arg0_at.session_name_data = 0u64
+        arg0_at.session_name_count = 0i32
+        arg0_at.session_name_room = 0i32
+        arg0_at.session_owner_data = 0u64
+        arg0_at.session_owner_count = 0i32
+        arg0_at.session_owner_room = 0i32
+    }
+}
+
 /// @derived ShooterGame.exe UStructProperty::UseBinaryOrNativeSerialization
 pub fn UStructProperty.use_binary_or_native_serialization(this: UStructProperty, arg0: FArchive, this_struct: UScriptStruct) -> bool {
-    let v1 = (arg0.ar_want_binary_property_serialization || (((this_struct.struct_flags & 0x20u32) != 0u32) || ((this_struct.struct_flags & 0x800u32) != 0u32)))
-    let v2 = (!arg0.ar_want_binary_property_serialization && (!((this_struct.struct_flags & 0x20u32) != 0u32) && (!((this_struct.struct_flags & 0x800u32) != 0u32) && ((this_struct.struct_flags & 0x20u32) != 0u32))))
+    let v1 = arg0.ar_want_binary_property_serialization || (((this_struct.struct_flags & 0x20u32) != 0u32) || ((this_struct.struct_flags & 0x800u32) != 0u32))
+    let v2 = !arg0.ar_want_binary_property_serialization && (!((this_struct.struct_flags & 0x20u32) != 0u32) && (!((this_struct.struct_flags & 0x800u32) != 0u32) && ((this_struct.struct_flags & 0x20u32) != 0u32)))
     ((if arg0.ar_is_loading { v1 } else { (!arg0.ar_is_saving || v1) }) || (if arg0.ar_is_loading { v2 } else { (arg0.ar_is_saving && v2) }))
 }

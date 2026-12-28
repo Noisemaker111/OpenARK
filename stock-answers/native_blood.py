@@ -17,7 +17,7 @@ import sys
 import ark_image as image
 import engine_calls
 from ark_image import BASE, STACK, STACK_SIZE, Unanswered
-from native_meaning import NotPlain, Places, Reader, node
+from native_meaning import Leaf, NotPlain, Reader, const, no, node, same
 from native_program import Program
 from script_questions import quoted
 
@@ -26,6 +26,7 @@ OUT = ROOT / "blood-ark-client" / "functions"
 RESERVED = {"self", "in", "is", "if", "else", "for", "while", "loop", "match", "fn", "let", "pub", "priv", "struct", "enum", "type", "move", "mut",
             "return", "break", "continue", "true", "false", "where", "view", "test", "fail", "fails", "needs", "provide", "defer", "const", "trait",
             "impl", "namespace", "linear", "layer", "service", "try", "catch", "fork", "assert", "requires", "ensures", "as", "this", "heard", "and", "or", "not", "dyn", "use", "import", "yield", "await", "async", "spawn", "region", "copy", "extern", "static", "module", "errdefer", "Self", "none", "some", "dbg"}
+FLOATS = {"fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize"}
 SIGNED = {"i8": 8, "i16": 16, "i32": 32, "i64": 64}
 
 
@@ -88,6 +89,16 @@ class Writer:
             return turned(place, blood_kind(n.a[1]), t)
         if op == "ptr":
             return self.fn.pointer(n)
+        if op == "named":
+            return self.fn.made.own_name(*n.a)
+        if op == "class":
+            return f"ark_place(5, {self.fn.made.classes.setdefault(n.a[0], len(self.fn.made.classes))})"
+        if op == "var":
+            name, kind = self.fn.variable(n)
+            return f"std.{kind}.to_bits({name})" if kind[0] == "f" else name
+        if op == "elem":
+            k, text = n.a[2].kind, self.fn.element(self, n)
+            return f"std.{k}.to_bits({text})" if k in ("f32", "f64") else turned(text, blood_kind(n.a[2]), t)
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.u(n.a[1])} }} else {{ {self.u(n.a[2])} }})"
         if op == "cat":
@@ -139,6 +150,8 @@ class Writer:
             return f"({v}{t})" if v < 0 else f"{v}{t}"
         if op == "leaf" and n.a[1].kind == t:
             return self.leaf(n)
+        if op == "elem" and n.a[2].kind == t:
+            return self.fn.element(self, n)
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.s(n.a[1])} }} else {{ {self.s(n.a[2])} }})"
         if op in ("add", "sub", "mul") and n.w == w:
@@ -176,6 +189,10 @@ class Writer:
             return f"({text}{t})" if v < 0 else text + t
         if op == "leaf" and n.a[1].kind == t:
             return self.leaf(n)
+        if op == "elem" and n.a[2].kind == t:
+            return self.fn.element(self, n)
+        if op == "var" and self.fn.variable(n)[1] == t:
+            return self.fn.variable(n)[0]
         if op == "ite":
             return f"(if {self.b(n.a[0])} {{ {self.f(n.a[1])} }} else {{ {self.f(n.a[2])} }})"
         if op in ("fadd", "fsub", "fmul", "fdiv"):
@@ -205,6 +222,10 @@ class Writer:
             return "true" if n.a[0] else "false"
         if op == "leaf":
             return self.leaf(n)
+        if op == "elem":
+            return self.fn.element(self, n)
+        if op == "var":
+            return self.fn.variable(n)[0]
         if op == "not":
             x = n.a[0]
             if x.op == "eq":
@@ -242,7 +263,6 @@ class Writer:
     def as_kind(self, n, leaf):
         k = leaf.kind
         if k == "bool":
-            from native_meaning import const, no, same
             return self.b(n if n.w == 1 else no(same(n, const(0, n.w))))
         if k in SIGNED:
             return self.s(n)
@@ -253,13 +273,15 @@ class Writer:
 
 def blood_kind(leaf):
     k = leaf.kind
+    if k.startswith("Vec<"):
+        return k
     if k in ("obj", "name", "data"):
         return "u64"
     return f"u{wide(leaf.width)}" if k.startswith("bits") else k
 
 
 def nothing(kind):
-    return "false" if kind == "bool" else "0.0" if kind[0] == "f" else "0"
+    return "[]" if kind[0] == "V" else "false" if kind == "bool" else "0.0" if kind[0] == "f" else "0"
 
 
 def simple(leaf):
@@ -276,7 +298,9 @@ class Function:
         self.text = self.write()
 
     def base_name(self, base):
-        return re.sub(r"_+", "_", snake(base.replace("*", "_at"))) if base != "this" else "this"
+        if base == "this":
+            return base
+        return snake("every " + base[1:]) if base[0] == "*" else snake(base.replace("*", " at ").replace("[]", " each "))
 
     def place(self, base, leaf):
         """Where a value lies: a field of `this`, of an argument, or of what one of them points at."""
@@ -305,59 +329,193 @@ class Function:
             return f"ark_place({who}, {off})"
         raise NotPlain("gives a place on the stack")
 
-    def conditions(self, calls):
-        for c in calls:
-            if len(c) == 3:
-                yield c[0]
-                yield from self.conditions(c[1])
-                yield from self.conditions(c[2])
+    def variable(self, n):
+        """The name and the kind of what a loop carries."""
+        if n not in self.variables:
+            loop, place = n.a[0], n.a[1]
+            hint = "round" if place == "round" else "way" if place == "way" else \
+                snake(place[1][1].paths[0]) if place[0] == "mem" and place[1][1].paths[0] else "x"
+            taken = {name for name, _ in self.variables.values()}
+            name = next(x for k in range(1, 999) if (x := f"{hint}{k}") not in taken)
+            kind = "bool" if n.w == 1 else f"f{n.w}" if n.w in (32, 64) and self.is_float(n, set()) else f"u{wide(n.w)}"
+            self.variables[n] = name, kind
+        return self.variables[n]
+
+    def is_float(self, n, seen):
+        if n in seen:
+            return False
+        seen.add(n)
+        if n.op in FLOATS:
+            return True
+        if n.op in ("leaf", "elem"):
+            return n.a[-1].kind in ("f32", "f64")
+        if n.op == "ite":
+            return self.is_float(n.a[1], seen) or self.is_float(n.a[2], seen)
+        if n.op == "var":
+            loop = n.a[0]
+            return any(x is not None and self.is_float(x, seen) for x in (loop.first.get(n), loop.next.get(n)))
+        return False
+
+    def struct_of(self, base):
+        """The Blood type of the things a list or a table holds."""
+        kind = self.m.kinds[base]
+        if one := self.one(kind):
+            return blood_kind(one)
+        self.made.use(kind)
+        return camel(kind)
+
+    def element(self, w, n):
+        base, index, leaf = n.a
+        self.touched[base][leaf] = True
+        kind = self.struct_of(base)
+        none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
+        if base[0] == "*":
+            text = f"({self.base_name(base)}.lookup({w.u(index)}) ?? {none})"
+        else:
+            if base in self.m.lists:
+                holder, held = self.m.lists[base]
+                path = held.paths[0].replace("#data", "")
+                field = Leaf(held.at, 0, f"Vec<{kind}>", (path + "[]",), base)
+                self.touched[holder][field] = True
+                where = f"{self.base_name(holder)}.{self.made.field(self.m.kinds[holder], field)}"
             else:
-                for _, v in c[1]:
-                    yield v
+                where = self.base_name(base)
+            text = f"({where}.get_cloned({w.u(index)}) ?? {none})"
+        return text if simple(leaf) else f"{text}.{self.made.field(self.m.kinds[base], leaf)}"
 
     def write(self):
         m = self.m
+        self.variables = {}
         w = Writer(self)
         writes = dict(m.writes)
         for (base, leaf), v in writes.items():
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
-        roots = list(writes.values()) + ([m.gives] if m.gives is not None else []) + list(self.conditions(m.calls))
-        uses, order = Counter(), []
+        finals = list(writes.values()) + ([m.gives] if m.gives is not None else [])
+        uses, order, level, live = Counter(), [], {}, {}
+
+        def roots(told):
+            for c in told:
+                if len(c) == 3:
+                    yield c[0]
+                    yield from roots(c[1])
+                    yield from roots(c[2])
+                elif len(c) == 2:
+                    for _, v in c[1]:
+                        yield v
+
+        def loops(told):
+            for c in told:
+                if len(c) == 3:
+                    yield from loops(c[1])
+                    yield from loops(c[2])
+                elif len(c) == 1:
+                    yield c[0]
+                    yield from loops(c[0].calls)
+
+        def speaks(told):
+            return any(len(c) == 2 or len(c) == 3 and (speaks(c[1]) or speaks(c[2])) or len(c) == 1 and speaks(c[0].calls) for c in told)
+        todo = finals + list(roots(m.calls))
+
+        def wake(loop):
+            if loop not in live:
+                live[loop] = set()
+                todo.extend(loop.ends)
+                todo.extend(roots(loop.calls))
+        for loop in loops(m.calls):
+            if speaks(loop.calls):
+                wake(loop)
 
         def walk(n):
             uses[n] += 1
             if uses[n] > 1:
                 return
+            some = frozenset()
             for x in n.a:
                 if hasattr(x, "op"):
                     walk(x)
+                    some |= level[x]
+            if n.op == "var":
+                loop = n.a[0]
+                some |= {loop}
+                wake(loop)
+                if n.a[1] != "way":
+                    live[loop].add(n)
+                    todo.extend((loop.first[n], loop.next[n]))
+            level[n] = some
             order.append(n)
-        for n in roots:
-            walk(n)
+        while todo:
+            walk(todo.pop(0))
         lines = []
         # A field that is read after it is written keeps what it held in a name of its own.
         read = {n.a for n in order if n.op == "leaf"}
         for (base, leaf), v in sorted(writes.items(), key=lambda x: (x[0][0], x[0][1].at)):
             own = node("leaf", leaf.width if leaf.kind != "bool" else 1, base, leaf)
-            if (base, leaf) in read and (len(writes) > 1 or m.gives is not None or m.calls) and base != "result" \
-                    and not self.only_keeps(own, base, leaf, writes, roots):
+            if (base, leaf) in read and base != "result" and (live or not self.only_keeps(own, base, leaf, writes, finals + list(roots(m.calls)))):
                 was = "was_" + (self.made.field(m.kinds[base], leaf) if not simple(leaf) else self.base_name(base))
                 k = 2
                 while was in self.old.values():
                     was, k = f"{was}_{k}", k + 1
                 lines.append(f"let {was} = {self.place(base, leaf)}")
                 self.old[base, leaf] = was
-        views = {}
-        for n in order:
-            views[n] = "b" if n.w == 1 else "f" if n.op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize") else \
-                "s" if n.op in ("sdiv", "srem", "sar", "sext", "to_int") else None
-        for n in order:
-            if uses[n] > 1 and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk") and views[n]:
-                name = f"v{len(w.named) + 1}"
-                lines.append(f"let {name} = {getattr(w, views[n])(n)}")
-                w.named[n, views[n]] = name
-        lines.extend(self.told(w, m.calls))
+        self.lets = 0
+
+        def view(n):
+            return "b" if n.w == 1 else "f" if n.op in FLOATS or n.op == "ite" and self.is_float(n, set()) else \
+                "s" if n.op in ("sdiv", "srem", "sar", "sext", "to_int") else "u"
+
+        def reach(told, ends):
+            """Everything those statements and values need, with what their loops do inside."""
+            seen, stack = set(), list(ends) + list(roots(told))
+            for loop in loops(told):
+                if loop in live:
+                    stack += [*loop.ends, *roots(loop.calls), *(x for v in live[loop] for x in (loop.first[v], loop.next[v]))]
+            while stack:
+                n = stack.pop()
+                if n not in seen:
+                    seen.add(n)
+                    stack.extend(x for x in n.a if hasattr(x, "op"))
+            return seen
+
+        def block(told, ends, known):
+            """Statements in ARK's order, each value that is needed twice named as soon as it is known."""
+            out = []
+
+            def name_some(rest):
+                near = reach(rest, ends)
+                for n in order:
+                    if n in near and uses[n] > 1 and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "var", "class", "named", "sext") \
+                            and (n, view(n)) not in w.named:
+                        text = getattr(w, view(n))(n)
+                        self.lets += 1
+                        out.append(f"let v{self.lets} = {bare(text)}")
+                        w.named[n, view(n)] = f"v{self.lets}"
+            name_some(told)
+            for k, c in enumerate(told):
+                if len(c) == 1:
+                    if c[0] not in live:
+                        continue
+                    out.extend(self.round(w, c[0], live[c[0]], block, known))
+                    known = known | {c[0]}
+                    name_some(told[k + 1:])
+                elif len(c) == 3:
+                    kept = dict(w.named)
+                    yes = block(c[1], [], known)
+                    w.named = dict(kept)
+                    other = block(c[2], [], known)
+                    w.named = kept
+                    out.extend(self.either(w, c[0], yes, other))
+                    inner = {x for x in loops((c,)) if x in live}
+                    if inner:
+                        known = known | inner
+                        name_some(told[k + 1:])
+                else:
+                    out.append(self.heard(w, *c))
+            return out
+        told = block(m.calls, finals, frozenset())
+        for n, (name, kind) in self.variables.items():
+            lines.append(f"let {name}: {kind} = {nothing(kind)}")
+        lines.extend(told)
         result = {leaf: v for (base, leaf), v in writes.items() if base == "result"}
         lines.extend(self.effects(w, {k: v for k, v in writes.items() if k[0] != "result"}))
         self.gives = None
@@ -385,9 +543,7 @@ class Function:
         params = []
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
-        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result")]:
-            if base == "result":
-                continue
+        for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
             changed = any(b == base for b, _ in writes)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
@@ -400,6 +556,10 @@ class Function:
             else:
                 kind = camel(m.kinds[base])
                 self.made.use(m.kinds[base])
+            if base[0] == "*":
+                kind = f"Map<u64, {self.struct_of(base)}>"
+            elif "[]" in base:
+                kind = f"Vec<{self.struct_of(base)}>"
             params.append(f"{'mut ' if changed else ''}{name}: {kind}")
             self.params.append((base, name, kind, changed))
         self.calls = bool(m.calls)
@@ -417,7 +577,7 @@ class Function:
 
     def one(self, kind):
         leaves = self.made.places.of(kind)
-        return leaves[0] if len(leaves) == 1 and simple(leaves[0]) else None
+        return leaves[0] if len(leaves) == 1 and simple(leaves[0]) and leaves[0].kind != "clash" else None
 
     def only_keeps(self, own, base, leaf, writes, roots):
         """Whether the field's old value is only what it keeps where nothing is written."""
@@ -472,23 +632,41 @@ class Function:
                 out += [f"if {bare(w.b(node('not', 1, c)))} {{", *("    " + x for x in other), "}"]
         return out
 
-    def told(self, w, calls):
-        """The calls a comparer hears, in ARK's order."""
-        out = []
-        for c in calls:
-            if len(c) == 3:
-                yes, other = self.told(w, c[1]), self.told(w, c[2])
-                if yes:
-                    out += [f"if {bare(w.b(c[0]))} {{", *("    " + x for x in yes)] + (["} else {", *("    " + x for x in other)] if other else []) + ["}"]
-                elif other:
-                    out += [f"if {bare(w.b(node('not', 1, c[0])))} {{", *("    " + x for x in other), "}"]
-                continue
-            name, args = c
-            if not args and name.endswith(")"):
-                out.append(f'heard.call("{name}")')
-            else:
-                out.append(f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")')
-        return out
+    def either(self, w, c, yes, other):
+        if yes:
+            return [f"if {bare(w.b(c))} {{", *("    " + x for x in yes)] + (["} else {", *("    " + x for x in other)] if other else []) + ["}"]
+        return [f"if {bare(w.b(no(c)))} {{", *("    " + x for x in other), "}"] if other else []
+
+    def round(self, w, loop, carried, block, known):
+        """A loop: first values, then round by round what it tells, whether it ends, and the next values."""
+        carried = sorted(carried, key=lambda n: n.n)
+        view = {n: {"b": "b", "f": "f"}.get(self.variable(n)[1][0], "u") for n in carried}
+        out = [f"{self.variable(n)[0]} = {bare(getattr(w, view[n])(loop.first[n]))}" for n in carried]
+        kept = dict(w.named)
+        body = block(loop.calls, [*loop.ends, *(loop.next[n] for n in carried)], known | {loop})
+        if len(loop.ends) == 1:
+            body.append(f"if {bare(w.b(loop.ends[0]))} {{ break }}")
+        else:
+            way = self.variable(node("var", 8, loop, "way", 0))[0]
+            body.append(f"{way} = " + " else ".join(f"if {bare(w.b(c))} {{ {k + 1}u8 }}" for k, c in enumerate(loop.ends)) + " else { 0u8 }")
+            body.append(f"if {way} != 0u8 {{ break }}")
+        moving = [n for n in carried if loop.next[n] is not n]
+        for n in moving:
+            if loop.next[n].op == "unk":
+                raise NotPlain("carries something undefined")
+        text = {n: bare(getattr(w, view[n])(loop.next[n])) for n in moving}
+        if len(moving) == 1:
+            body.append(f"{self.variable(moving[0])[0]} = {text[moving[0]]}")
+        else:
+            body += [f"let next_{self.variable(n)[0]} = {text[n]}" for n in moving]
+            body += [f"{self.variable(n)[0]} = next_{self.variable(n)[0]}" for n in moving]
+        w.named = kept
+        return [*out, "loop {", *("    " + x for x in body), "}"]
+
+    def heard(self, w, name, args):
+        if not args and name.endswith(")"):
+            return f'heard.call("{name}")'
+        return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
 
     def shown(self, w, t, v):
         if v.op == "unk":
@@ -511,7 +689,6 @@ class Function:
 
 
 def node_leaf(width):
-    from native_meaning import Leaf
     return Leaf(0, width, "obj", ("",), "")
 
 
@@ -533,7 +710,7 @@ class Made:
     def __init__(self, reader):
         self.reader, self.places = reader, reader.places
         self.types, self.fields, self.methods, self.used = {}, defaultdict(dict), {}, set()
-        self.functions, self.why, self.symbols = [], {}, {}
+        self.functions, self.why, self.symbols, self.classes, self.names = [], {}, {}, {}, {}
 
     def use(self, kind):
         self.types.setdefault(camel(kind), kind)
@@ -544,7 +721,7 @@ class Made:
         self.use(kind)
         mine = self.fields[camel(kind)]
         if leaf not in mine:
-            name = snake(leaf.paths[0].replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+            name = "items" if leaf.paths[0] == "[]" else snake(leaf.paths[0].replace("#num", " count").replace("#max", " room").replace("#data", " data"))
             names = {n for n in mine.values()}
             while name in names:
                 name += "_"
@@ -569,23 +746,51 @@ class Made:
             self.fields = defaultdict(dict, before)
             self.types = types
 
+    def own_name(self, text, number):
+        """A name of the program's own: its place in `ark_names`, above every index a run gives out itself."""
+        return f"{number << 32 | 0x80000000 | self.names.setdefault(text, len(self.names)):#x}u64"
+
+    def at_start(self, leaf):
+        """What a value of the program's own is once the program has started."""
+        kind = blood_kind(leaf)
+        if kind[0] == "V" or leaf.kind in ("obj", "data") or leaf.width % 8 and leaf.width != 1:
+            return nothing(kind)
+        try:
+            v = int.from_bytes(self.reader.settled(BASE + leaf.at // 8, max(1, leaf.width // 8)), "little")
+        except (NotPlain, Unanswered, KeyError):
+            return nothing(kind)
+        if leaf.kind == "name":
+            return self.own_name(self.reader.a.name_of_index[v & 0xffffffff], v >> 32) if v else "0"
+        if kind == "bool":
+            return "true" if v >> leaf.at % 8 & 1 else "false"
+        if kind[0] == "f":
+            return Writer(None).f(const(v, leaf.width))
+        return str(v - (1 << leaf.width) if kind[0] == "i" and v >> leaf.width - 1 else v)
+
     # -- the comparer's side
 
     def bind(self, fn):
         """How the comparer's frame becomes the arguments, and what the function leaves becomes the frame again."""
         m, lines = fn.m, []
+        self.rows = 0
         for base, name, kind, changed in fn.params:
-            if base in m.kinds or base == "this":
-                where = self.where(base)
-            leaves = [x for x in fn.touched.get(base, ()) if x.width]
-            if kind[0].isupper():
-                parts = ", ".join(f"{self.field(m.kinds[base], x)}: {self.get(where, x)}" for x in sorted(leaves, key=lambda x: x.at))
-                lines.append(f"let {name} = {kind} {{ {parts} }}")
+            if base == "program":
+                lines.append("let program = ArkProgram {}")
+            elif base[0] == "*":
+                # The frame shows what one thing holds that others may point at: `this`.
+                lines.append(f"let {name}: {kind} = Map.new()")
+                if m.sig.member:
+                    lines.append(f"{name}.insert(ark_place(1u64, 0i64), {self.construct(fn, base, 'this', lines)})")
+            elif "[]" in base:
+                holder = base[:base.rindex("[]")]
+                self.row(fn, name, kind, base, holder, holder + ".$i" + base[base.rindex("[]") + 2:], lines)
+            elif kind[0].isupper():
+                lines.append(f"let {name} = {self.construct(fn, base, base, lines)}")
             elif base.startswith("arg") and base[3:].isdigit() and m.sig.params[int(base[3:])].endswith("*"):
                 lines.append(f'let {name} = f.thing(["{base}"])')
             else:
-                leaf = next(iter(leaves), None) or fn.one(m.kinds[base])
-                lines.append(f"let {name} = {self.get(where, leaf)}")
+                leaf = next(iter(fn.touched.get(base, ())), None) or fn.one(m.kinds[base])
+                lines.append(f"let {name} = {self.get(base, leaf)}")
         args = ", ".join([("mut " if changed else "") + name for _, name, _, changed in fn.params] + (["mut f.heard"] if fn.calls else []))
         call = f"{fn.full}({args})"
         if fn.gives is None:
@@ -602,6 +807,30 @@ class Made:
                     lines.append(self.put(where, leaf, value))
         lines.append('f.give("-")' if fn.gives is None else f"f.give({self.show(fn)})")
         return lines
+
+    def row(self, fn, name, kind, base, count, where, lines):
+        lines.append(f"let {name}: {kind} = []")
+        inner = []
+        made = self.construct(fn, base, where, inner)
+        lines += [f'for i in 0..f.count("{count}") {{', *("    " + x for x in inner), f"    {name}.push({made})", "}"]
+
+    def construct(self, fn, base, where, lines):
+        """A thing as the frame shows it. The lists in it are filled first, in lines of their own."""
+        leaves = sorted(fn.touched.get(base, ()), key=lambda x: (x.at, x.width))
+        if len(leaves) == 1 and simple(leaves[0]):
+            return self.get(where, leaves[0])
+        parts = []
+        for x in leaves:
+            field = self.field(fn.m.kinds[base], x)
+            if x.kind.startswith("Vec<"):
+                self.rows += 1
+                name = f"row{self.rows}"
+                path = where + x.paths[0][:-2]
+                self.row(fn, name, x.kind, x.to, path, path + ".$i", lines)
+                parts.append(f"{field}: {name}")
+            else:
+                parts.append(f"{field}: {self.get(where, x)}")
+        return f"{camel(fn.m.kinds[base])} {{ {', '.join(parts)} }}"
 
     def where(self, base):
         """The frame's name for a place. What a pointer points at is the argument itself, or `this` where it is `this`."""
@@ -669,12 +898,13 @@ def package(made, families):
     blocks = []
     for name in sorted(made.types):
         fields = made.fields.get(name, {})
-        body = "\n".join(f"    pub {n}: {blood_kind(x)} = {nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
+        body = "\n".join(f"    pub {n}: {blood_kind(x)} = {made.at_start(x) if name == 'ArkProgram' else nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
         blocks.append(f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
                       f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{}}")
     out["classes.blood"] = HEAD.format(what="the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
     if made.symbols:
         out["symbols.blood"] = HEAD.format(what="the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
+    out["things.blood"] = HEAD.format(what="the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
     ties = []
     for family, functions in families.items():
         if not functions:

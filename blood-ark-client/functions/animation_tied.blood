@@ -4,6 +4,16 @@ namespace blood_ark_functions
 
 priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "FAnimMontageInstance::GetCurrentSection" => {
+            let this = FAnimMontageInstance { montage: f.thing(["this.Montage"]), position: f.f32(["this.Position"]) }
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.Montage.CompositeSections") {
+                row1.push(FCompositeSection { section_name: f.name(["this.Montage.CompositeSections.$i.SectionName"]), start_time: f.f32(["this.Montage.CompositeSections.$i.StartTime"]) })
+            }
+            let this_montage = UAnimMontage { sequence_length: f.f32(["this.Montage.SequenceLength"]), composite_sections: row1, composite_sections_count: f.number(["this.Montage.CompositeSections#num"]).to_i32() }
+            let given = FAnimMontageInstance.get_current_section(this, this_montage, mut f.heard)
+            f.give("${f.heard.name(given)}")
+        }
         "FAnimMontageInstance::GetPlayRate" => {
             let this = FAnimMontageInstance { play_rate: f.f32(["this.PlayRate"]) }
             let given = FAnimMontageInstance.get_play_rate(this)
@@ -28,6 +38,24 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = FAnimSegment.get_valid_play_rate(this, this_anim_reference)
             f.give(f.heard.f32(given))
         }
+        "FAnimTrack::IsAdditive" => {
+            let row1: Vec<FAnimSegment> = []
+            for i in 0..f.count("this.AnimSegments") {
+                row1.push(FAnimSegment { anim_reference: f.thing(["this.AnimSegments.$i.AnimReference"]) })
+            }
+            let this = FAnimTrack { anim_segments: row1, anim_segments_count: f.number(["this.AnimSegments#num"]).to_i32() }
+            let given = FAnimTrack.is_additive(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FAnimTrack::IsRotationOffsetAdditive" => {
+            let row1: Vec<FAnimSegment> = []
+            for i in 0..f.count("this.AnimSegments") {
+                row1.push(FAnimSegment { anim_reference: f.thing(["this.AnimSegments.$i.AnimReference"]) })
+            }
+            let this = FAnimTrack { anim_segments: row1, anim_segments_count: f.number(["this.AnimSegments#num"]).to_i32() }
+            let given = FAnimTrack.is_rotation_offset_additive(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FCompressedOffsetData::IsValid" => {
             let this = FCompressedOffsetData { offset_data_count: f.number(["this.OffsetData#num"]).to_i32() }
             let given = FCompressedOffsetData.is_valid(this)
@@ -43,11 +71,118 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0.W"], f.heard.f32(arg0.w))
             f.give("-")
         }
+        "FRawCurveTracks::GetCurveData" => {
+            let row1: Vec<FFloatCurve> = []
+            for i in 0..f.count("this.FloatCurves") {
+                row1.push(FFloatCurve { curve_uid: f.number(["this.FloatCurves.$i.CurveUid"]).to_u16() })
+            }
+            let this = FRawCurveTracks { float_curves: row1, float_curves_data: f.thing(["this.FloatCurves#data"]), float_curves_count: f.number(["this.FloatCurves#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u16()
+            let given = FRawCurveTracks.get_curve_data(this, arg0, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FUMGDragDropOp::GetOperation" => {
+            let this = FUMGDragDropOp { drag_operation_object_index: f.number(["this.DragOperation.ObjectIndex"]).to_i32(), drag_operation_object_serial_number: f.number(["this.DragOperation.ObjectSerialNumber"]).to_i32() }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
+            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            let program = ArkProgram {}
+            let given = FUMGDragDropOp.get_operation(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAnimMontage::GetAnimCompositeSectionIndexFromPos" => {
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.CompositeSections") {
+                row1.push(FCompositeSection { start_time: f.f32(["this.CompositeSections.$i.StartTime"]) })
+            }
+            let this = UAnimMontage { sequence_length: f.f32(["this.SequenceLength"]), composite_sections_: row1, composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let given = UAnimMontage.get_anim_composite_section_index_from_pos(this, arg0, mut arg1, mut f.heard)
+            f.put(["arg1"], f.heard.f32(arg1))
+            f.give("${given}")
+        }
+        "UAnimMontage::GetAnimationData" => {
+            let row1: Vec<FSlotAnimationTrack> = []
+            for i in 0..f.count("this.SlotAnimTracks") {
+                row1.push(FSlotAnimationTrack { slot_name: f.name(["this.SlotAnimTracks.$i.SlotName"]) })
+            }
+            let this = UAnimMontage { slot_anim_tracks: row1, slot_anim_tracks_data: f.thing(["this.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let given = UAnimMontage.get_animation_data(this, arg0, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAnimMontage::GetSectionIndex" => {
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.CompositeSections") {
+                row1.push(FCompositeSection { section_name: f.name(["this.CompositeSections.$i.SectionName"]) })
+            }
+            let this = UAnimMontage { composite_sections_: row1, composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let given = UAnimMontage.get_section_index(this, arg0, mut f.heard)
+            f.give("${given}")
+        }
+        "UAnimMontage::GetSectionLength" => {
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.CompositeSections") {
+                row1.push(FCompositeSection { start_time: f.f32(["this.CompositeSections.$i.StartTime"]) })
+            }
+            let this = UAnimMontage { sequence_length: f.f32(["this.SequenceLength"]), composite_sections_: row1, composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UAnimMontage.get_section_length(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "UAnimMontage::GetSectionStartAndEndTime" => {
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.CompositeSections") {
+                row1.push(FCompositeSection { start_time: f.f32(["this.CompositeSections.$i.StartTime"]) })
+            }
+            let this = UAnimMontage { sequence_length: f.f32(["this.SequenceLength"]), composite_sections_: row1, composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            UAnimMontage.get_section_start_and_end_time(this, arg0, mut arg1, mut arg2)
+            f.put(["arg1"], f.heard.f32(arg1))
+            f.put(["arg2"], f.heard.f32(arg2))
+            f.give("-")
+        }
         "UAnimMontage::IsValidSectionIndex" => {
             let this = UAnimMontage { composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UAnimMontage.is_valid_section_index(this, arg0)
             f.give(if given { "T" } else { "F" })
+        }
+        "UAnimMontage::IsValidSlot" => {
+            let row1: Vec<FSlotAnimationTrack> = []
+            for i in 0..f.count("this.SlotAnimTracks") {
+                row1.push(FSlotAnimationTrack { slot_name: f.name(["this.SlotAnimTracks.$i.SlotName"]), anim_track_anim_segments_count: f.number(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
+            }
+            let this = UAnimMontage { slot_anim_tracks: row1, slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let given = UAnimMontage.is_valid_slot(this, arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UAnimMontage::IsWithinPos" => {
+            let row1: Vec<FCompositeSection> = []
+            for i in 0..f.count("this.CompositeSections") {
+                row1.push(FCompositeSection { start_time: f.f32(["this.CompositeSections.$i.StartTime"]) })
+            }
+            let this = UAnimMontage { sequence_length: f.f32(["this.SequenceLength"]), composite_sections_: row1, composite_sections_count: f.number(["this.CompositeSections#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.f32(["arg2"])
+            let given = UAnimMontage.is_within_pos(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UAnimSequence::GetApproxRawSize" => {
+            let row1: Vec<FRawAnimSequenceTrack> = []
+            for i in 0..f.count("this.RawAnimationData") {
+                row1.push(FRawAnimSequenceTrack { pos_keys_count: f.number(["this.RawAnimationData.$i.PosKeys#num"]).to_i32(), rot_keys_count: f.number(["this.RawAnimationData.$i.RotKeys#num"]).to_i32(), scale_keys_count: f.number(["this.RawAnimationData.$i.ScaleKeys#num"]).to_i32() })
+            }
+            let this = UAnimSequence { raw_animation_data: row1, raw_animation_data_count: f.number(["this.RawAnimationData#num"]).to_i32() }
+            let given = UAnimSequence.get_approx_raw_size(this, mut f.heard)
+            f.give("${given}")
         }
         "UAnimSequence::IsValidAdditive" => {
             let this = UAnimSequence { additive_anim_type: f.number(["this.AdditiveAnimType"]).to_u8(), ref_pose_type: f.number(["this.RefPoseType"]).to_u8(), ref_pose_seq: f.thing(["this.RefPoseSeq"]), ref_frame_index: f.number(["this.RefFrameIndex"]).to_i32() }
@@ -73,6 +208,344 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this = UBlendSpaceBase { grid_samples_data: f.thing(["this.GridSamples#data"]), grid_samples_count: f.number(["this.GridSamples#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UBlendSpaceBase.get_grid_sample_internal(this, arg0)
+            f.give(f.heard.thing(given))
+        }
+        "UScriptStruct::TCppStructOps<FAnimMontageInstance>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAnimMontageInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAnimMontageInstance { montage: f.thing(["arg0*.Montage"]), desired_weight: f.f32(["arg0*.DesiredWeight"]), weight: f.f32(["arg0*.Weight"]), blend_time: f.f32(["arg0*.BlendTime"]), blend_out_time_override: f.f32(["arg0*.BlendOutTimeOverride"]), b_pause_on_finish: f.bool(["arg0*.bPauseOnFinish"]), default_blend_time_multiplier: f.f32(["arg0*.DefaultBlendTimeMultiplier"]), next_sections_data: f.thing(["arg0*.NextSections#data"]), next_sections_count: f.number(["arg0*.NextSections#num"]).to_i32(), next_sections_room: f.number(["arg0*.NextSections#max"]).to_i32(), prev_sections_data: f.thing(["arg0*.PrevSections#data"]), prev_sections_count: f.number(["arg0*.PrevSections#num"]).to_i32(), prev_sections_room: f.number(["arg0*.PrevSections#max"]).to_i32(), b_playing: f.bool(["arg0*.bPlaying"]), on_montage_ended_delegate_instance: f.thing(["arg0*.OnMontageEnded.DelegateInstance"]), on_montage_blending_out_started_delegate_instance: f.thing(["arg0*.OnMontageBlendingOutStarted.DelegateInstance"]), anim_instance_object_index: f.number(["arg0*.AnimInstance.ObjectIndex"]).to_i32(), anim_instance_object_serial_number: f.number(["arg0*.AnimInstance.ObjectSerialNumber"]).to_i32(), b_interrupted: f.bool(["arg0*.bInterrupted"]), previous_weight: f.f32(["arg0*.PreviousWeight"]), position: f.f32(["arg0*.Position"]), play_rate: f.f32(["arg0*.PlayRate"]) }
+            UScriptStruct_TCppStructOps_FAnimMontageInstance.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.Montage"], f.heard.thing(arg0_at.montage))
+            f.put(["arg0*.DesiredWeight"], f.heard.f32(arg0_at.desired_weight))
+            f.put(["arg0*.Weight"], f.heard.f32(arg0_at.weight))
+            f.put(["arg0*.BlendTime"], f.heard.f32(arg0_at.blend_time))
+            f.put(["arg0*.BlendOutTimeOverride"], f.heard.f32(arg0_at.blend_out_time_override))
+            f.put(["arg0*.bPauseOnFinish"], if arg0_at.b_pause_on_finish { "T" } else { "F" })
+            f.put(["arg0*.DefaultBlendTimeMultiplier"], f.heard.f32(arg0_at.default_blend_time_multiplier))
+            f.put(["arg0*.NextSections#data"], f.heard.thing(arg0_at.next_sections_data))
+            f.put(["arg0*.NextSections#num"], "${arg0_at.next_sections_count}")
+            f.put(["arg0*.NextSections#max"], "${arg0_at.next_sections_room}")
+            f.put(["arg0*.PrevSections#data"], f.heard.thing(arg0_at.prev_sections_data))
+            f.put(["arg0*.PrevSections#num"], "${arg0_at.prev_sections_count}")
+            f.put(["arg0*.PrevSections#max"], "${arg0_at.prev_sections_room}")
+            f.put(["arg0*.bPlaying"], if arg0_at.b_playing { "T" } else { "F" })
+            f.put(["arg0*.OnMontageEnded.DelegateInstance"], f.heard.thing(arg0_at.on_montage_ended_delegate_instance))
+            f.put(["arg0*.OnMontageBlendingOutStarted.DelegateInstance"], f.heard.thing(arg0_at.on_montage_blending_out_started_delegate_instance))
+            f.put(["arg0*.AnimInstance.ObjectIndex"], "${arg0_at.anim_instance_object_index}")
+            f.put(["arg0*.AnimInstance.ObjectSerialNumber"], "${arg0_at.anim_instance_object_serial_number}")
+            f.put(["arg0*.bInterrupted"], if arg0_at.b_interrupted { "T" } else { "F" })
+            f.put(["arg0*.PreviousWeight"], f.heard.f32(arg0_at.previous_weight))
+            f.put(["arg0*.Position"], f.heard.f32(arg0_at.position))
+            f.put(["arg0*.PlayRate"], f.heard.f32(arg0_at.play_rate))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAnimSegment>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAnimSegment {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAnimSegment { anim_reference: f.thing(["arg0*.AnimReference"]), start_pos: f.f32(["arg0*.StartPos"]), anim_start_time: f.f32(["arg0*.AnimStartTime"]), anim_end_time: f.f32(["arg0*.AnimEndTime"]), anim_play_rate: f.f32(["arg0*.AnimPlayRate"]), looping_count: f.number(["arg0*.LoopingCount"]).to_i32() }
+            UScriptStruct_TCppStructOps_FAnimSegment.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.AnimReference"], f.heard.thing(arg0_at.anim_reference))
+            f.put(["arg0*.StartPos"], f.heard.f32(arg0_at.start_pos))
+            f.put(["arg0*.AnimStartTime"], f.heard.f32(arg0_at.anim_start_time))
+            f.put(["arg0*.AnimEndTime"], f.heard.f32(arg0_at.anim_end_time))
+            f.put(["arg0*.AnimPlayRate"], f.heard.f32(arg0_at.anim_play_rate))
+            f.put(["arg0*.LoopingCount"], "${arg0_at.looping_count}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAnimSlotGroup {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAnimSlotGroup { group_name: f.name(["arg0*.GroupName"]), slot_names_data: f.thing(["arg0*.SlotNames#data"]), slot_names_count: f.number(["arg0*.SlotNames#num"]).to_i32(), slot_names_room: f.number(["arg0*.SlotNames#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.GroupName"], f.heard.name(arg0_at.group_name))
+            f.put(["arg0*.SlotNames#data"], f.heard.thing(arg0_at.slot_names_data))
+            f.put(["arg0*.SlotNames#num"], "${arg0_at.slot_names_count}")
+            f.put(["arg0*.SlotNames#max"], "${arg0_at.slot_names_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FBodyInstance>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FBodyInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FBodyInstance { instance_body_index: f.number(["arg0*.InstanceBodyIndex"]).to_i32(), scale3_d_x: f.f32(["arg0*.Scale3D.X"]), scale3_d_y: f.f32(["arg0*.Scale3D.Y"]), scale3_d_z: f.f32(["arg0*.Scale3D.Z"]), scene_index_sync: f.number(["arg0*.SceneIndexSync"]).to_i32(), scene_index_async: f.number(["arg0*.SceneIndexAsync"]).to_i32(), b_enable_collision_deprecated: f.bool(["arg0*.bEnableCollision_DEPRECATED"]), response_to_channels_deprecated_world_static: f.number(["arg0*.ResponseToChannels_DEPRECATED.WorldStatic", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.0"]).to_u8(), response_to_channels_deprecated_world_dynamic: f.number(["arg0*.ResponseToChannels_DEPRECATED.WorldDynamic", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.1"]).to_u8(), response_to_channels_deprecated_visibility: f.number(["arg0*.ResponseToChannels_DEPRECATED.Visibility", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.2"]).to_u8(), response_to_channels_deprecated_physics_body: f.number(["arg0*.ResponseToChannels_DEPRECATED.PhysicsBody", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.3"]).to_u8(), response_to_channels_deprecated_destructible: f.number(["arg0*.ResponseToChannels_DEPRECATED.Destructible", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.4"]).to_u8(), response_to_channels_deprecated_game_trace_channel1: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel1", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.5"]).to_u8(), response_to_channels_deprecated_game_trace_channel2: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel2", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.6"]).to_u8(), response_to_channels_deprecated_game_trace_channel3: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel3", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.7"]).to_u8(), response_to_channels_deprecated_game_trace_channel4: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel4", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.8"]).to_u8(), response_to_channels_deprecated_game_trace_channel5: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel5", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.9"]).to_u8(), response_to_channels_deprecated_game_trace_channel6: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel6", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.10"]).to_u8(), response_to_channels_deprecated_game_trace_channel7: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel7", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.11"]).to_u8(), response_to_channels_deprecated_game_trace_channel8: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel8", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.12"]).to_u8(), response_to_channels_deprecated_game_trace_channel9: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel9", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.13"]).to_u8(), response_to_channels_deprecated_game_trace_channel10: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel10", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.14"]).to_u8(), response_to_channels_deprecated_game_trace_channel11: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel11", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.15"]).to_u8(), response_to_channels_deprecated_game_trace_channel12: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel12", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.16"]).to_u8(), response_to_channels_deprecated_game_trace_channel13: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel13", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.17"]).to_u8(), response_to_channels_deprecated_game_trace_channel14: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel14", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.18"]).to_u8(), response_to_channels_deprecated_game_trace_channel15: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel15", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.19"]).to_u8(), response_to_channels_deprecated_game_trace_channel16: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel16", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.20"]).to_u8(), response_to_channels_deprecated_game_trace_channel17: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel17", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.21"]).to_u8(), response_to_channels_deprecated_game_trace_channel18: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel18", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.22"]).to_u8(), response_to_channels_deprecated_game_trace_channel19: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel19", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.23"]).to_u8(), response_to_channels_deprecated_game_trace_channel20: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel20", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.24"]).to_u8(), response_to_channels_deprecated_game_trace_channel21: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel21", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.25"]).to_u8(), response_to_channels_deprecated_game_trace_channel22: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel22", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.26"]).to_u8(), response_to_channels_deprecated_game_trace_channel23: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel23", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.27"]).to_u8(), response_to_channels_deprecated_game_trace_channel24: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel24", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.28"]).to_u8(), response_to_channels_deprecated_game_trace_channel25: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel25", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.29"]).to_u8(), response_to_channels_deprecated_game_trace_channel26: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel26", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.30"]).to_u8(), response_to_channels_deprecated_game_trace_channel27: f.number(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel27", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.31"]).to_u8(), sync_bodies_link_next_link: f.thing(["arg0*.SyncBodiesLink.NextLink"]), sync_bodies_link_prev_link: f.thing(["arg0*.SyncBodiesLink.PrevLink"]), collision_profile_name: f.name(["arg0*.CollisionProfileName"]), collision_enabled: f.number(["arg0*.CollisionEnabled"]).to_u8(), object_type: f.number(["arg0*.ObjectType"]).to_u8(), collision_responses_response_to_channels_world_static: f.number(["arg0*.CollisionResponses.ResponseToChannels.WorldStatic", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.0"]).to_u8(), collision_responses_response_to_channels_world_dynamic: f.number(["arg0*.CollisionResponses.ResponseToChannels.WorldDynamic", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.1"]).to_u8(), collision_responses_response_to_channels_visibility: f.number(["arg0*.CollisionResponses.ResponseToChannels.Visibility", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.2"]).to_u8(), collision_responses_response_to_channels_physics_body: f.number(["arg0*.CollisionResponses.ResponseToChannels.PhysicsBody", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.3"]).to_u8(), collision_responses_response_to_channels_destructible: f.number(["arg0*.CollisionResponses.ResponseToChannels.Destructible", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.4"]).to_u8(), collision_responses_response_to_channels_game_trace_channel1: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel1", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.5"]).to_u8(), collision_responses_response_to_channels_game_trace_channel2: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel2", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.6"]).to_u8(), collision_responses_response_to_channels_game_trace_channel3: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel3", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.7"]).to_u8(), collision_responses_response_to_channels_game_trace_channel4: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel4", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.8"]).to_u8(), collision_responses_response_to_channels_game_trace_channel5: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel5", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.9"]).to_u8(), collision_responses_response_to_channels_game_trace_channel6: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel6", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.10"]).to_u8(), collision_responses_response_to_channels_game_trace_channel7: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel7", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.11"]).to_u8(), collision_responses_response_to_channels_game_trace_channel8: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel8", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.12"]).to_u8(), collision_responses_response_to_channels_game_trace_channel9: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel9", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.13"]).to_u8(), collision_responses_response_to_channels_game_trace_channel10: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel10", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.14"]).to_u8(), collision_responses_response_to_channels_game_trace_channel11: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel11", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.15"]).to_u8(), collision_responses_response_to_channels_game_trace_channel12: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel12", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.16"]).to_u8(), collision_responses_response_to_channels_game_trace_channel13: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel13", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.17"]).to_u8(), collision_responses_response_to_channels_game_trace_channel14: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel14", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.18"]).to_u8(), collision_responses_response_to_channels_game_trace_channel15: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel15", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.19"]).to_u8(), collision_responses_response_to_channels_game_trace_channel16: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel16", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.20"]).to_u8(), collision_responses_response_to_channels_game_trace_channel17: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel17", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.21"]).to_u8(), collision_responses_response_to_channels_game_trace_channel18: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel18", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.22"]).to_u8(), collision_responses_response_to_channels_game_trace_channel19: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel19", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.23"]).to_u8(), collision_responses_response_to_channels_game_trace_channel20: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel20", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.24"]).to_u8(), collision_responses_response_to_channels_game_trace_channel21: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel21", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.25"]).to_u8(), collision_responses_response_to_channels_game_trace_channel22: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel22", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.26"]).to_u8(), collision_responses_response_to_channels_game_trace_channel23: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel23", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.27"]).to_u8(), collision_responses_response_to_channels_game_trace_channel24: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel24", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.28"]).to_u8(), collision_responses_response_to_channels_game_trace_channel25: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel25", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.29"]).to_u8(), collision_responses_response_to_channels_game_trace_channel26: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel26", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.30"]).to_u8(), collision_responses_response_to_channels_game_trace_channel27: f.number(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel27", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.31"]).to_u8(), collision_responses_response_array_data: f.thing(["arg0*.CollisionResponses.ResponseArray#data"]), collision_responses_response_array_count: f.number(["arg0*.CollisionResponses.ResponseArray#num"]).to_i32(), collision_responses_response_array_room: f.number(["arg0*.CollisionResponses.ResponseArray#max"]).to_i32(), b_use_ccd: f.bool(["arg0*.bUseCCD"]), b_notify_rigid_body_collision: f.bool(["arg0*.bNotifyRigidBodyCollision"]), b_simulate_physics: f.bool(["arg0*.bSimulatePhysics"]), b_auto_weld: f.bool(["arg0*.bAutoWeld"]), b_welded: f.bool(["arg0*.bWelded"]), b_start_awake: f.bool(["arg0*.bStartAwake"]), b_enable_gravity: f.bool(["arg0*.bEnableGravity"]), b_use_async_scene: f.bool(["arg0*.bUseAsyncScene"]), b_update_mass_when_scale_changes: f.bool(["arg0*.bUpdateMassWhenScaleChanges"]), locked_axis_mode: f.number(["arg0*.LockedAxisMode"]).to_u8(), custom_locked_axis_x: f.f32(["arg0*.CustomLockedAxis.X"]), custom_locked_axis_y: f.f32(["arg0*.CustomLockedAxis.Y"]), custom_locked_axis_z: f.f32(["arg0*.CustomLockedAxis.Z"]), dof_constraint: f.thing(["arg0*.DOFConstraint"]), weld_parent: f.thing(["arg0*.WeldParent"]), b_override_walkable_slope_on_instance: f.bool(["arg0*.bOverrideWalkableSlopeOnInstance"]), walkable_slope_override_walkable_slope_behavior: f.number(["arg0*.WalkableSlopeOverride.WalkableSlopeBehavior"]).to_u8(), walkable_slope_override_walkable_slope_angle: f.f32(["arg0*.WalkableSlopeOverride.WalkableSlopeAngle"]), b_override_max_depenetration_velocity: f.bool(["arg0*.bOverrideMaxDepenetrationVelocity"]), max_depenetration_velocity: f.f32(["arg0*.MaxDepenetrationVelocity"]), phys_material_override: f.thing(["arg0*.PhysMaterialOverride"]), com_nudge_x: f.f32(["arg0*.COMNudge.X"]), com_nudge_y: f.f32(["arg0*.COMNudge.Y"]), com_nudge_z: f.f32(["arg0*.COMNudge.Z"]), sleep_family: f.number(["arg0*.SleepFamily"]).to_u8(), mass_scale: f.f32(["arg0*.MassScale"]), angular_damping: f.f32(["arg0*.AngularDamping"]), linear_damping: f.f32(["arg0*.LinearDamping"]), max_angular_velocity: f.f32(["arg0*.MaxAngularVelocity"]), physics_blend_weight: f.f32(["arg0*.PhysicsBlendWeight"]), position_solver_iteration_count: f.number(["arg0*.PositionSolverIterationCount"]).to_i32(), velocity_solver_iteration_count: f.number(["arg0*.VelocitySolverIterationCount"]).to_i32(), rigid_actor_sync: f.thing(["arg0*.RigidActorSync"]), rigid_actor_async: f.thing(["arg0*.RigidActorAsync"]), body_aggregate: f.thing(["arg0*.BodyAggregate"]), char_debug_name_object: f.thing(["arg0*.CharDebugName.Object"]), char_debug_name_shared_reference_count_reference_controller: f.thing(["arg0*.CharDebugName.SharedReferenceCount.ReferenceController"]), owner_component_object_index: f.number(["arg0*.OwnerComponent.ObjectIndex"]).to_i32(), owner_component_object_serial_number: f.number(["arg0*.OwnerComponent.ObjectSerialNumber"]).to_i32(), body_setup_object_index: f.number(["arg0*.BodySetup.ObjectIndex"]).to_i32(), body_setup_object_serial_number: f.number(["arg0*.BodySetup.ObjectSerialNumber"]).to_i32(), b_is_silenced: f.bool(["arg0*.bIsSilenced"]), physx_user_data_type: f.number(["arg0*.PhysxUserData.Type"]).to_u32(), physx_user_data_payload: f.thing(["arg0*.PhysxUserData.Payload"]) }
+            let program = ArkProgram {}
+            UScriptStruct_TCppStructOps_FBodyInstance.construct(this, arg0, mut arg0_at, program, mut f.heard)
+            f.put(["arg0*.InstanceBodyIndex"], "${arg0_at.instance_body_index}")
+            f.put(["arg0*.Scale3D.X"], f.heard.f32(arg0_at.scale3_d_x))
+            f.put(["arg0*.Scale3D.Y"], f.heard.f32(arg0_at.scale3_d_y))
+            f.put(["arg0*.Scale3D.Z"], f.heard.f32(arg0_at.scale3_d_z))
+            f.put(["arg0*.SceneIndexSync"], "${arg0_at.scene_index_sync}")
+            f.put(["arg0*.SceneIndexAsync"], "${arg0_at.scene_index_async}")
+            f.put(["arg0*.bEnableCollision_DEPRECATED"], if arg0_at.b_enable_collision_deprecated { "T" } else { "F" })
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.WorldStatic", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.0"], "${arg0_at.response_to_channels_deprecated_world_static}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.WorldDynamic", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.1"], "${arg0_at.response_to_channels_deprecated_world_dynamic}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.Visibility", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.2"], "${arg0_at.response_to_channels_deprecated_visibility}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.PhysicsBody", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.3"], "${arg0_at.response_to_channels_deprecated_physics_body}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.Destructible", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.4"], "${arg0_at.response_to_channels_deprecated_destructible}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel1", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.5"], "${arg0_at.response_to_channels_deprecated_game_trace_channel1}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel2", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.6"], "${arg0_at.response_to_channels_deprecated_game_trace_channel2}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel3", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.7"], "${arg0_at.response_to_channels_deprecated_game_trace_channel3}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel4", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.8"], "${arg0_at.response_to_channels_deprecated_game_trace_channel4}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel5", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.9"], "${arg0_at.response_to_channels_deprecated_game_trace_channel5}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel6", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.10"], "${arg0_at.response_to_channels_deprecated_game_trace_channel6}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel7", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.11"], "${arg0_at.response_to_channels_deprecated_game_trace_channel7}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel8", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.12"], "${arg0_at.response_to_channels_deprecated_game_trace_channel8}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel9", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.13"], "${arg0_at.response_to_channels_deprecated_game_trace_channel9}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel10", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.14"], "${arg0_at.response_to_channels_deprecated_game_trace_channel10}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel11", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.15"], "${arg0_at.response_to_channels_deprecated_game_trace_channel11}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel12", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.16"], "${arg0_at.response_to_channels_deprecated_game_trace_channel12}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel13", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.17"], "${arg0_at.response_to_channels_deprecated_game_trace_channel13}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel14", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.18"], "${arg0_at.response_to_channels_deprecated_game_trace_channel14}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel15", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.19"], "${arg0_at.response_to_channels_deprecated_game_trace_channel15}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel16", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.20"], "${arg0_at.response_to_channels_deprecated_game_trace_channel16}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel17", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.21"], "${arg0_at.response_to_channels_deprecated_game_trace_channel17}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel18", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.22"], "${arg0_at.response_to_channels_deprecated_game_trace_channel18}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel19", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.23"], "${arg0_at.response_to_channels_deprecated_game_trace_channel19}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel20", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.24"], "${arg0_at.response_to_channels_deprecated_game_trace_channel20}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel21", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.25"], "${arg0_at.response_to_channels_deprecated_game_trace_channel21}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel22", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.26"], "${arg0_at.response_to_channels_deprecated_game_trace_channel22}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel23", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.27"], "${arg0_at.response_to_channels_deprecated_game_trace_channel23}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel24", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.28"], "${arg0_at.response_to_channels_deprecated_game_trace_channel24}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel25", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.29"], "${arg0_at.response_to_channels_deprecated_game_trace_channel25}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel26", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.30"], "${arg0_at.response_to_channels_deprecated_game_trace_channel26}")
+            f.put(["arg0*.ResponseToChannels_DEPRECATED.GameTraceChannel27", "arg0*.ResponseToChannels_DEPRECATED.EnumArray.31"], "${arg0_at.response_to_channels_deprecated_game_trace_channel27}")
+            f.put(["arg0*.SyncBodiesLink.NextLink"], f.heard.thing(arg0_at.sync_bodies_link_next_link))
+            f.put(["arg0*.SyncBodiesLink.PrevLink"], f.heard.thing(arg0_at.sync_bodies_link_prev_link))
+            f.put(["arg0*.CollisionProfileName"], f.heard.name(arg0_at.collision_profile_name))
+            f.put(["arg0*.CollisionEnabled"], "${arg0_at.collision_enabled}")
+            f.put(["arg0*.ObjectType"], "${arg0_at.object_type}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.WorldStatic", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.0"], "${arg0_at.collision_responses_response_to_channels_world_static}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.WorldDynamic", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.1"], "${arg0_at.collision_responses_response_to_channels_world_dynamic}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.Visibility", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.2"], "${arg0_at.collision_responses_response_to_channels_visibility}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.PhysicsBody", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.3"], "${arg0_at.collision_responses_response_to_channels_physics_body}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.Destructible", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.4"], "${arg0_at.collision_responses_response_to_channels_destructible}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel1", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.5"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel1}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel2", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.6"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel2}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel3", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.7"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel3}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel4", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.8"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel4}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel5", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.9"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel5}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel6", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.10"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel6}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel7", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.11"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel7}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel8", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.12"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel8}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel9", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.13"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel9}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel10", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.14"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel10}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel11", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.15"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel11}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel12", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.16"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel12}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel13", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.17"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel13}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel14", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.18"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel14}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel15", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.19"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel15}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel16", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.20"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel16}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel17", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.21"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel17}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel18", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.22"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel18}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel19", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.23"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel19}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel20", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.24"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel20}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel21", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.25"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel21}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel22", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.26"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel22}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel23", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.27"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel23}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel24", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.28"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel24}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel25", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.29"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel25}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel26", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.30"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel26}")
+            f.put(["arg0*.CollisionResponses.ResponseToChannels.GameTraceChannel27", "arg0*.CollisionResponses.ResponseToChannels.EnumArray.31"], "${arg0_at.collision_responses_response_to_channels_game_trace_channel27}")
+            f.put(["arg0*.CollisionResponses.ResponseArray#data"], f.heard.thing(arg0_at.collision_responses_response_array_data))
+            f.put(["arg0*.CollisionResponses.ResponseArray#num"], "${arg0_at.collision_responses_response_array_count}")
+            f.put(["arg0*.CollisionResponses.ResponseArray#max"], "${arg0_at.collision_responses_response_array_room}")
+            f.put(["arg0*.bUseCCD"], if arg0_at.b_use_ccd { "T" } else { "F" })
+            f.put(["arg0*.bNotifyRigidBodyCollision"], if arg0_at.b_notify_rigid_body_collision { "T" } else { "F" })
+            f.put(["arg0*.bSimulatePhysics"], if arg0_at.b_simulate_physics { "T" } else { "F" })
+            f.put(["arg0*.bAutoWeld"], if arg0_at.b_auto_weld { "T" } else { "F" })
+            f.put(["arg0*.bWelded"], if arg0_at.b_welded { "T" } else { "F" })
+            f.put(["arg0*.bStartAwake"], if arg0_at.b_start_awake { "T" } else { "F" })
+            f.put(["arg0*.bEnableGravity"], if arg0_at.b_enable_gravity { "T" } else { "F" })
+            f.put(["arg0*.bUseAsyncScene"], if arg0_at.b_use_async_scene { "T" } else { "F" })
+            f.put(["arg0*.bUpdateMassWhenScaleChanges"], if arg0_at.b_update_mass_when_scale_changes { "T" } else { "F" })
+            f.put(["arg0*.LockedAxisMode"], "${arg0_at.locked_axis_mode}")
+            f.put(["arg0*.CustomLockedAxis.X"], f.heard.f32(arg0_at.custom_locked_axis_x))
+            f.put(["arg0*.CustomLockedAxis.Y"], f.heard.f32(arg0_at.custom_locked_axis_y))
+            f.put(["arg0*.CustomLockedAxis.Z"], f.heard.f32(arg0_at.custom_locked_axis_z))
+            f.put(["arg0*.DOFConstraint"], f.heard.thing(arg0_at.dof_constraint))
+            f.put(["arg0*.WeldParent"], f.heard.thing(arg0_at.weld_parent))
+            f.put(["arg0*.bOverrideWalkableSlopeOnInstance"], if arg0_at.b_override_walkable_slope_on_instance { "T" } else { "F" })
+            f.put(["arg0*.WalkableSlopeOverride.WalkableSlopeBehavior"], "${arg0_at.walkable_slope_override_walkable_slope_behavior}")
+            f.put(["arg0*.WalkableSlopeOverride.WalkableSlopeAngle"], f.heard.f32(arg0_at.walkable_slope_override_walkable_slope_angle))
+            f.put(["arg0*.bOverrideMaxDepenetrationVelocity"], if arg0_at.b_override_max_depenetration_velocity { "T" } else { "F" })
+            f.put(["arg0*.MaxDepenetrationVelocity"], f.heard.f32(arg0_at.max_depenetration_velocity))
+            f.put(["arg0*.PhysMaterialOverride"], f.heard.thing(arg0_at.phys_material_override))
+            f.put(["arg0*.COMNudge.X"], f.heard.f32(arg0_at.com_nudge_x))
+            f.put(["arg0*.COMNudge.Y"], f.heard.f32(arg0_at.com_nudge_y))
+            f.put(["arg0*.COMNudge.Z"], f.heard.f32(arg0_at.com_nudge_z))
+            f.put(["arg0*.SleepFamily"], "${arg0_at.sleep_family}")
+            f.put(["arg0*.MassScale"], f.heard.f32(arg0_at.mass_scale))
+            f.put(["arg0*.AngularDamping"], f.heard.f32(arg0_at.angular_damping))
+            f.put(["arg0*.LinearDamping"], f.heard.f32(arg0_at.linear_damping))
+            f.put(["arg0*.MaxAngularVelocity"], f.heard.f32(arg0_at.max_angular_velocity))
+            f.put(["arg0*.PhysicsBlendWeight"], f.heard.f32(arg0_at.physics_blend_weight))
+            f.put(["arg0*.PositionSolverIterationCount"], "${arg0_at.position_solver_iteration_count}")
+            f.put(["arg0*.VelocitySolverIterationCount"], "${arg0_at.velocity_solver_iteration_count}")
+            f.put(["arg0*.RigidActorSync"], f.heard.thing(arg0_at.rigid_actor_sync))
+            f.put(["arg0*.RigidActorAsync"], f.heard.thing(arg0_at.rigid_actor_async))
+            f.put(["arg0*.BodyAggregate"], f.heard.thing(arg0_at.body_aggregate))
+            f.put(["arg0*.CharDebugName.Object"], f.heard.thing(arg0_at.char_debug_name_object))
+            f.put(["arg0*.CharDebugName.SharedReferenceCount.ReferenceController"], f.heard.thing(arg0_at.char_debug_name_shared_reference_count_reference_controller))
+            f.put(["arg0*.OwnerComponent.ObjectIndex"], "${arg0_at.owner_component_object_index}")
+            f.put(["arg0*.OwnerComponent.ObjectSerialNumber"], "${arg0_at.owner_component_object_serial_number}")
+            f.put(["arg0*.BodySetup.ObjectIndex"], "${arg0_at.body_setup_object_index}")
+            f.put(["arg0*.BodySetup.ObjectSerialNumber"], "${arg0_at.body_setup_object_serial_number}")
+            f.put(["arg0*.bIsSilenced"], if arg0_at.b_is_silenced { "T" } else { "F" })
+            f.put(["arg0*.PhysxUserData.Type"], "${arg0_at.physx_user_data_type}")
+            f.put(["arg0*.PhysxUserData.Payload"], f.heard.thing(arg0_at.physx_user_data_payload))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FBoneNode>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FBoneNode {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FBoneNode { name_deprecated: f.name(["arg0*.Name_DEPRECATED"]), parent_index_deprecated: f.number(["arg0*.ParentIndex_DEPRECATED"]).to_i32(), translation_retargeting_mode: f.number(["arg0*.TranslationRetargetingMode"]).to_u8(), b_lock_bone: f.bool(["arg0*.bLockBone"]), b_remove_bone: f.bool(["arg0*.bRemoveBone"]) }
+            UScriptStruct_TCppStructOps_FBoneNode.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.Name_DEPRECATED"], f.heard.name(arg0_at.name_deprecated))
+            f.put(["arg0*.ParentIndex_DEPRECATED"], "${arg0_at.parent_index_deprecated}")
+            f.put(["arg0*.TranslationRetargetingMode"], "${arg0_at.translation_retargeting_mode}")
+            f.put(["arg0*.bLockBone"], if arg0_at.b_lock_bone { "T" } else { "F" })
+            f.put(["arg0*.bRemoveBone"], if arg0_at.b_remove_bone { "T" } else { "F" })
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCollisionResponse>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCollisionResponse {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCollisionResponse { response_to_channels_world_static: f.number(["arg0*.ResponseToChannels.WorldStatic", "arg0*.ResponseToChannels.EnumArray.0"]).to_u8(), response_to_channels_world_dynamic: f.number(["arg0*.ResponseToChannels.WorldDynamic", "arg0*.ResponseToChannels.EnumArray.1"]).to_u8(), response_to_channels_visibility: f.number(["arg0*.ResponseToChannels.Visibility", "arg0*.ResponseToChannels.EnumArray.2"]).to_u8(), response_to_channels_physics_body: f.number(["arg0*.ResponseToChannels.PhysicsBody", "arg0*.ResponseToChannels.EnumArray.3"]).to_u8(), response_to_channels_destructible: f.number(["arg0*.ResponseToChannels.Destructible", "arg0*.ResponseToChannels.EnumArray.4"]).to_u8(), response_to_channels_game_trace_channel1: f.number(["arg0*.ResponseToChannels.GameTraceChannel1", "arg0*.ResponseToChannels.EnumArray.5"]).to_u8(), response_to_channels_game_trace_channel2: f.number(["arg0*.ResponseToChannels.GameTraceChannel2", "arg0*.ResponseToChannels.EnumArray.6"]).to_u8(), response_to_channels_game_trace_channel3: f.number(["arg0*.ResponseToChannels.GameTraceChannel3", "arg0*.ResponseToChannels.EnumArray.7"]).to_u8(), response_to_channels_game_trace_channel4: f.number(["arg0*.ResponseToChannels.GameTraceChannel4", "arg0*.ResponseToChannels.EnumArray.8"]).to_u8(), response_to_channels_game_trace_channel5: f.number(["arg0*.ResponseToChannels.GameTraceChannel5", "arg0*.ResponseToChannels.EnumArray.9"]).to_u8(), response_to_channels_game_trace_channel6: f.number(["arg0*.ResponseToChannels.GameTraceChannel6", "arg0*.ResponseToChannels.EnumArray.10"]).to_u8(), response_to_channels_game_trace_channel7: f.number(["arg0*.ResponseToChannels.GameTraceChannel7", "arg0*.ResponseToChannels.EnumArray.11"]).to_u8(), response_to_channels_game_trace_channel8: f.number(["arg0*.ResponseToChannels.GameTraceChannel8", "arg0*.ResponseToChannels.EnumArray.12"]).to_u8(), response_to_channels_game_trace_channel9: f.number(["arg0*.ResponseToChannels.GameTraceChannel9", "arg0*.ResponseToChannels.EnumArray.13"]).to_u8(), response_to_channels_game_trace_channel10: f.number(["arg0*.ResponseToChannels.GameTraceChannel10", "arg0*.ResponseToChannels.EnumArray.14"]).to_u8(), response_to_channels_game_trace_channel11: f.number(["arg0*.ResponseToChannels.GameTraceChannel11", "arg0*.ResponseToChannels.EnumArray.15"]).to_u8(), response_to_channels_game_trace_channel12: f.number(["arg0*.ResponseToChannels.GameTraceChannel12", "arg0*.ResponseToChannels.EnumArray.16"]).to_u8(), response_to_channels_game_trace_channel13: f.number(["arg0*.ResponseToChannels.GameTraceChannel13", "arg0*.ResponseToChannels.EnumArray.17"]).to_u8(), response_to_channels_game_trace_channel14: f.number(["arg0*.ResponseToChannels.GameTraceChannel14", "arg0*.ResponseToChannels.EnumArray.18"]).to_u8(), response_to_channels_game_trace_channel15: f.number(["arg0*.ResponseToChannels.GameTraceChannel15", "arg0*.ResponseToChannels.EnumArray.19"]).to_u8(), response_to_channels_game_trace_channel16: f.number(["arg0*.ResponseToChannels.GameTraceChannel16", "arg0*.ResponseToChannels.EnumArray.20"]).to_u8(), response_to_channels_game_trace_channel17: f.number(["arg0*.ResponseToChannels.GameTraceChannel17", "arg0*.ResponseToChannels.EnumArray.21"]).to_u8(), response_to_channels_game_trace_channel18: f.number(["arg0*.ResponseToChannels.GameTraceChannel18", "arg0*.ResponseToChannels.EnumArray.22"]).to_u8(), response_to_channels_game_trace_channel19: f.number(["arg0*.ResponseToChannels.GameTraceChannel19", "arg0*.ResponseToChannels.EnumArray.23"]).to_u8(), response_to_channels_game_trace_channel20: f.number(["arg0*.ResponseToChannels.GameTraceChannel20", "arg0*.ResponseToChannels.EnumArray.24"]).to_u8(), response_to_channels_game_trace_channel21: f.number(["arg0*.ResponseToChannels.GameTraceChannel21", "arg0*.ResponseToChannels.EnumArray.25"]).to_u8(), response_to_channels_game_trace_channel22: f.number(["arg0*.ResponseToChannels.GameTraceChannel22", "arg0*.ResponseToChannels.EnumArray.26"]).to_u8(), response_to_channels_game_trace_channel23: f.number(["arg0*.ResponseToChannels.GameTraceChannel23", "arg0*.ResponseToChannels.EnumArray.27"]).to_u8(), response_to_channels_game_trace_channel24: f.number(["arg0*.ResponseToChannels.GameTraceChannel24", "arg0*.ResponseToChannels.EnumArray.28"]).to_u8(), response_to_channels_game_trace_channel25: f.number(["arg0*.ResponseToChannels.GameTraceChannel25", "arg0*.ResponseToChannels.EnumArray.29"]).to_u8(), response_to_channels_game_trace_channel26: f.number(["arg0*.ResponseToChannels.GameTraceChannel26", "arg0*.ResponseToChannels.EnumArray.30"]).to_u8(), response_to_channels_game_trace_channel27: f.number(["arg0*.ResponseToChannels.GameTraceChannel27", "arg0*.ResponseToChannels.EnumArray.31"]).to_u8(), response_array_data: f.thing(["arg0*.ResponseArray#data"]), response_array_count: f.number(["arg0*.ResponseArray#num"]).to_i32(), response_array_room: f.number(["arg0*.ResponseArray#max"]).to_i32() }
+            let program = ArkProgram {}
+            UScriptStruct_TCppStructOps_FCollisionResponse.construct(this, arg0, mut arg0_at, program)
+            f.put(["arg0*.ResponseToChannels.WorldStatic", "arg0*.ResponseToChannels.EnumArray.0"], "${arg0_at.response_to_channels_world_static}")
+            f.put(["arg0*.ResponseToChannels.WorldDynamic", "arg0*.ResponseToChannels.EnumArray.1"], "${arg0_at.response_to_channels_world_dynamic}")
+            f.put(["arg0*.ResponseToChannels.Visibility", "arg0*.ResponseToChannels.EnumArray.2"], "${arg0_at.response_to_channels_visibility}")
+            f.put(["arg0*.ResponseToChannels.PhysicsBody", "arg0*.ResponseToChannels.EnumArray.3"], "${arg0_at.response_to_channels_physics_body}")
+            f.put(["arg0*.ResponseToChannels.Destructible", "arg0*.ResponseToChannels.EnumArray.4"], "${arg0_at.response_to_channels_destructible}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel1", "arg0*.ResponseToChannels.EnumArray.5"], "${arg0_at.response_to_channels_game_trace_channel1}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel2", "arg0*.ResponseToChannels.EnumArray.6"], "${arg0_at.response_to_channels_game_trace_channel2}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel3", "arg0*.ResponseToChannels.EnumArray.7"], "${arg0_at.response_to_channels_game_trace_channel3}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel4", "arg0*.ResponseToChannels.EnumArray.8"], "${arg0_at.response_to_channels_game_trace_channel4}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel5", "arg0*.ResponseToChannels.EnumArray.9"], "${arg0_at.response_to_channels_game_trace_channel5}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel6", "arg0*.ResponseToChannels.EnumArray.10"], "${arg0_at.response_to_channels_game_trace_channel6}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel7", "arg0*.ResponseToChannels.EnumArray.11"], "${arg0_at.response_to_channels_game_trace_channel7}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel8", "arg0*.ResponseToChannels.EnumArray.12"], "${arg0_at.response_to_channels_game_trace_channel8}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel9", "arg0*.ResponseToChannels.EnumArray.13"], "${arg0_at.response_to_channels_game_trace_channel9}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel10", "arg0*.ResponseToChannels.EnumArray.14"], "${arg0_at.response_to_channels_game_trace_channel10}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel11", "arg0*.ResponseToChannels.EnumArray.15"], "${arg0_at.response_to_channels_game_trace_channel11}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel12", "arg0*.ResponseToChannels.EnumArray.16"], "${arg0_at.response_to_channels_game_trace_channel12}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel13", "arg0*.ResponseToChannels.EnumArray.17"], "${arg0_at.response_to_channels_game_trace_channel13}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel14", "arg0*.ResponseToChannels.EnumArray.18"], "${arg0_at.response_to_channels_game_trace_channel14}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel15", "arg0*.ResponseToChannels.EnumArray.19"], "${arg0_at.response_to_channels_game_trace_channel15}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel16", "arg0*.ResponseToChannels.EnumArray.20"], "${arg0_at.response_to_channels_game_trace_channel16}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel17", "arg0*.ResponseToChannels.EnumArray.21"], "${arg0_at.response_to_channels_game_trace_channel17}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel18", "arg0*.ResponseToChannels.EnumArray.22"], "${arg0_at.response_to_channels_game_trace_channel18}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel19", "arg0*.ResponseToChannels.EnumArray.23"], "${arg0_at.response_to_channels_game_trace_channel19}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel20", "arg0*.ResponseToChannels.EnumArray.24"], "${arg0_at.response_to_channels_game_trace_channel20}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel21", "arg0*.ResponseToChannels.EnumArray.25"], "${arg0_at.response_to_channels_game_trace_channel21}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel22", "arg0*.ResponseToChannels.EnumArray.26"], "${arg0_at.response_to_channels_game_trace_channel22}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel23", "arg0*.ResponseToChannels.EnumArray.27"], "${arg0_at.response_to_channels_game_trace_channel23}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel24", "arg0*.ResponseToChannels.EnumArray.28"], "${arg0_at.response_to_channels_game_trace_channel24}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel25", "arg0*.ResponseToChannels.EnumArray.29"], "${arg0_at.response_to_channels_game_trace_channel25}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel26", "arg0*.ResponseToChannels.EnumArray.30"], "${arg0_at.response_to_channels_game_trace_channel26}")
+            f.put(["arg0*.ResponseToChannels.GameTraceChannel27", "arg0*.ResponseToChannels.EnumArray.31"], "${arg0_at.response_to_channels_game_trace_channel27}")
+            f.put(["arg0*.ResponseArray#data"], f.heard.thing(arg0_at.response_array_data))
+            f.put(["arg0*.ResponseArray#num"], "${arg0_at.response_array_count}")
+            f.put(["arg0*.ResponseArray#max"], "${arg0_at.response_array_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCompressedOffsetData>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCompressedOffsetData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCompressedOffsetData { offset_data_data: f.thing(["arg0*.OffsetData#data"]), offset_data_count: f.number(["arg0*.OffsetData#num"]).to_i32(), offset_data_room: f.number(["arg0*.OffsetData#max"]).to_i32(), strip_size: f.number(["arg0*.StripSize"]).to_i32() }
+            UScriptStruct_TCppStructOps_FCompressedOffsetData.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.OffsetData#data"], f.heard.thing(arg0_at.offset_data_data))
+            f.put(["arg0*.OffsetData#num"], "${arg0_at.offset_data_count}")
+            f.put(["arg0*.OffsetData#max"], "${arg0_at.offset_data_room}")
+            f.put(["arg0*.StripSize"], "${arg0_at.strip_size}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCompressedTrack>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCompressedTrack {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCompressedTrack { byte_stream_data: f.thing(["arg0*.ByteStream#data"]), byte_stream_count: f.number(["arg0*.ByteStream#num"]).to_i32(), byte_stream_room: f.number(["arg0*.ByteStream#max"]).to_i32(), times_data: f.thing(["arg0*.Times#data"]), times_count: f.number(["arg0*.Times#num"]).to_i32(), times_room: f.number(["arg0*.Times#max"]).to_i32(), mins_0: f.f32(["arg0*.Mins.0"]), mins_1: f.f32(["arg0*.Mins.1"]), mins_2: f.f32(["arg0*.Mins.2"]), ranges_0: f.f32(["arg0*.Ranges.0"]), ranges_1: f.f32(["arg0*.Ranges.1"]), ranges_2: f.f32(["arg0*.Ranges.2"]) }
+            UScriptStruct_TCppStructOps_FCompressedTrack.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ByteStream#data"], f.heard.thing(arg0_at.byte_stream_data))
+            f.put(["arg0*.ByteStream#num"], "${arg0_at.byte_stream_count}")
+            f.put(["arg0*.ByteStream#max"], "${arg0_at.byte_stream_room}")
+            f.put(["arg0*.Times#data"], f.heard.thing(arg0_at.times_data))
+            f.put(["arg0*.Times#num"], "${arg0_at.times_count}")
+            f.put(["arg0*.Times#max"], "${arg0_at.times_room}")
+            f.put(["arg0*.Mins.0"], f.heard.f32(arg0_at.mins_0))
+            f.put(["arg0*.Mins.1"], f.heard.f32(arg0_at.mins_1))
+            f.put(["arg0*.Mins.2"], f.heard.f32(arg0_at.mins_2))
+            f.put(["arg0*.Ranges.0"], f.heard.f32(arg0_at.ranges_0))
+            f.put(["arg0*.Ranges.1"], f.heard.f32(arg0_at.ranges_1))
+            f.put(["arg0*.Ranges.2"], f.heard.f32(arg0_at.ranges_2))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FRawAnimSequenceTrack {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FRawAnimSequenceTrack { pos_keys_data: f.thing(["arg0*.PosKeys#data"]), pos_keys_count: f.number(["arg0*.PosKeys#num"]).to_i32(), pos_keys_room: f.number(["arg0*.PosKeys#max"]).to_i32(), rot_keys_data: f.thing(["arg0*.RotKeys#data"]), rot_keys_count: f.number(["arg0*.RotKeys#num"]).to_i32(), rot_keys_room: f.number(["arg0*.RotKeys#max"]).to_i32(), scale_keys_data: f.thing(["arg0*.ScaleKeys#data"]), scale_keys_count: f.number(["arg0*.ScaleKeys#num"]).to_i32(), scale_keys_room: f.number(["arg0*.ScaleKeys#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.PosKeys#data"], f.heard.thing(arg0_at.pos_keys_data))
+            f.put(["arg0*.PosKeys#num"], "${arg0_at.pos_keys_count}")
+            f.put(["arg0*.PosKeys#max"], "${arg0_at.pos_keys_room}")
+            f.put(["arg0*.RotKeys#data"], f.heard.thing(arg0_at.rot_keys_data))
+            f.put(["arg0*.RotKeys#num"], "${arg0_at.rot_keys_count}")
+            f.put(["arg0*.RotKeys#max"], "${arg0_at.rot_keys_room}")
+            f.put(["arg0*.ScaleKeys#data"], f.heard.thing(arg0_at.scale_keys_data))
+            f.put(["arg0*.ScaleKeys#num"], "${arg0_at.scale_keys_count}")
+            f.put(["arg0*.ScaleKeys#max"], "${arg0_at.scale_keys_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FReferencePose>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FReferencePose {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FReferencePose { pose_name: f.name(["arg0*.PoseName"]), reference_pose_data: f.thing(["arg0*.ReferencePose#data"]), reference_pose_count: f.number(["arg0*.ReferencePose#num"]).to_i32(), reference_pose_room: f.number(["arg0*.ReferencePose#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FReferencePose.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.PoseName"], f.heard.name(arg0_at.pose_name))
+            f.put(["arg0*.ReferencePose#data"], f.heard.thing(arg0_at.reference_pose_data))
+            f.put(["arg0*.ReferencePose#num"], "${arg0_at.reference_pose_count}")
+            f.put(["arg0*.ReferencePose#max"], "${arg0_at.reference_pose_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FSkeletonToMeshLinkup { skeleton_to_mesh_table_data: f.thing(["arg0*.SkeletonToMeshTable#data"]), skeleton_to_mesh_table_count: f.number(["arg0*.SkeletonToMeshTable#num"]).to_i32(), skeleton_to_mesh_table_room: f.number(["arg0*.SkeletonToMeshTable#max"]).to_i32(), mesh_to_skeleton_table_data: f.thing(["arg0*.MeshToSkeletonTable#data"]), mesh_to_skeleton_table_count: f.number(["arg0*.MeshToSkeletonTable#num"]).to_i32(), mesh_to_skeleton_table_room: f.number(["arg0*.MeshToSkeletonTable#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.SkeletonToMeshTable#data"], f.heard.thing(arg0_at.skeleton_to_mesh_table_data))
+            f.put(["arg0*.SkeletonToMeshTable#num"], "${arg0_at.skeleton_to_mesh_table_count}")
+            f.put(["arg0*.SkeletonToMeshTable#max"], "${arg0_at.skeleton_to_mesh_table_room}")
+            f.put(["arg0*.MeshToSkeletonTable#data"], f.heard.thing(arg0_at.mesh_to_skeleton_table_data))
+            f.put(["arg0*.MeshToSkeletonTable#num"], "${arg0_at.mesh_to_skeleton_table_count}")
+            f.put(["arg0*.MeshToSkeletonTable#max"], "${arg0_at.mesh_to_skeleton_table_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FSlotAnimationTrack>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FSlotAnimationTrack {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FSlotAnimationTrack { slot_name: f.name(["arg0*.SlotName"]), anim_track_anim_segments_data: f.thing(["arg0*.AnimTrack.AnimSegments#data"]), anim_track_anim_segments_count: f.number(["arg0*.AnimTrack.AnimSegments#num"]).to_i32(), anim_track_anim_segments_room: f.number(["arg0*.AnimTrack.AnimSegments#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.SlotName"], f.heard.name(arg0_at.slot_name))
+            f.put(["arg0*.AnimTrack.AnimSegments#data"], f.heard.thing(arg0_at.anim_track_anim_segments_data))
+            f.put(["arg0*.AnimTrack.AnimSegments#num"], "${arg0_at.anim_track_anim_segments_count}")
+            f.put(["arg0*.AnimTrack.AnimSegments#max"], "${arg0_at.anim_track_anim_segments_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FTrackToSkeletonMap>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FTrackToSkeletonMap {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FTrackToSkeletonMap { bone_tree_index: f.number(["arg0*.BoneTreeIndex"]).to_i32() }
+            UScriptStruct_TCppStructOps_FTrackToSkeletonMap.construct(this, arg0, mut arg0_at)
+            f.put(["arg0*.BoneTreeIndex"], "${arg0_at.bone_tree_index}")
+            f.give("-")
+        }
+        "USkeleton::FindAnimSlotGroup" => {
+            let row1: Vec<FAnimSlotGroup> = []
+            for i in 0..f.count("this.SlotGroups") {
+                row1.push(FAnimSlotGroup { group_name: f.name(["this.SlotGroups.$i.GroupName"]) })
+            }
+            let this = USkeleton { slot_groups: row1, slot_groups_data: f.thing(["this.SlotGroups#data"]), slot_groups_count: f.number(["this.SlotGroups#num"]).to_i32() }
+            let arg0 = f.name(["arg0"])
+            let given = USkeleton.find_anim_slot_group(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UVertexAnimBase::TermEval" => {
