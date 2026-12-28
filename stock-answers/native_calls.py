@@ -38,6 +38,9 @@ class Calls:
             raise Unanswered("more than 128 calls")
         if not dest:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if "!" in self.a.traps[i]:
+                    # The trap records the arguments and response in order.
+                    return
                 raise Unanswered("external " + self.a.traps[i])
             raise Unanswered("no call signature for " + self.a.name_of(address))
         if address-BASE in self.p.folded:
