@@ -92,6 +92,7 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
         assert srv.gameplay.unconscious[0] == 0u8
         assert srv.gameplay.taming_affinity[0] == 0.0f32 && srv.gameplay.tame_ineffectiveness[0] == 0.0f32
 
+        let wild_melee = srv.gameplay.melee_damage_mult[0]
         assert apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, -1i32, 0.0f32, 1000.0f32, srv.multipliers).knocked_out
         for _ in 0..3000 {
             if srv.gameplay.is_tamed[0] != 0u8 { break }
@@ -100,7 +101,9 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
             srv.tick_count += 1u64
         }
         assert srv.gameplay.is_tamed[0] == 1u8 && srv.gameplay.taming_effectiveness[0] > 0.5f32
-        assert srv.gameplay.melee_damage_mult[0] > 2.0f32
+        // Stock's melee: its 1.0 addition at the server's 0.14, then its 0.4 multiplier at 0.44 of the effectiveness.
+        let tamed = (wild_melee + 0.14f32) * (1.0f32 + 0.4f32 * 0.44f32 * srv.gameplay.taming_effectiveness[0])
+        assert f32_abs(srv.gameplay.melee_damage_mult[0] - tamed) < 0.001f32
     }
 }
 

@@ -75,6 +75,12 @@ impl Feature {
     }
 }
 
+/// The share of the full discovery time book `tier` takes, from the table's `discover_time` row.
+pub fn discover_time(tier: u8) -> f32 {
+    let row = TABLE.lines().filter_map(|l| l.split_once('\t')).find(|(name, _)| *name == "discover_time");
+    row.and_then(|(_, times)| times.split('\t').nth(usize::from(tier.clamp(1, 3) - 1))?.trim().parse().ok()).unwrap_or(1.0)
+}
+
 /// One line of a page or a ping card.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -262,27 +268,42 @@ pub fn lines(tier: u8, f: &Facts) -> Vec<Line> {
     let has = |feature: Feature| feature.in_book(tier);
     let mut gauges = Vec::new();
     let mut add = |label: &str, value: String| out.push(Line { label: label.into(), value, gauge: None });
-    let exact = has(Feature::Stats);
     if has(Feature::Temper) && !f.temper.is_empty() {
         add("Temper", f.temper.clone());
     }
-    if exact {
-        for (label, (now, max)) in [("Health", f.health), ("Stamina", f.stamina), ("Food", f.food), ("Torpor", f.torpor)] {
+    // Every stat is a bar. The Tek book's run to the highest the creature can reach.
+    let most = f.stat_max.filter(|_| has(Feature::StatMax));
+    if has(Feature::Stats) {
+        let held = [("Health", f.health, most.map(|m| m[0])), ("Stamina", f.stamina, most.map(|m| m[1])), ("Food", f.food, None), ("Torpor", f.torpor, None)];
+        for (label, (now, max), most) in held {
             if max > 0.0 {
-                gauges.push(Line { label: label.into(), value: format!("{:.0} / {:.0}", now.max(0.0), max), gauge: Some((now.max(0.0), max)) });
+                let top = most.map_or_else(String::new, |m| format!("  (most {m:.0})"));
+                gauges.push(Line { label: label.into(), value: format!("{:.0} / {max:.0}{top}", now.max(0.0)), gauge: Some((now.max(0.0), max)) });
             }
         }
-        for (label, v, unit) in [("Weight", f.weight, ""), ("Oxygen", f.oxygen, ""), ("Melee", f.melee_pct, " %"), ("Speed", f.speed_pct, " %"), ("Imprint", f.imprint_pct, " %")] {
+        let rated = [
+            ("Weight", f.weight, "", most.map(|m| m[2])),
+            ("Oxygen", f.oxygen, "", None),
+            ("Melee", f.melee_pct, " %", most.map(|m| m[3])),
+            ("Speed", f.speed_pct, " %", None),
+            ("Imprint", f.imprint_pct, " %", None),
+        ];
+        for (label, v, unit, most) in rated {
             if v > 0.0 {
-                add(label, format!("{v:.0}{unit}"));
+                let top = most.filter(|&m| m >= v);
+                let value = top.map_or_else(|| format!("{v:.0}{unit}"), |m| format!("{v:.0} / {m:.0}{unit}"));
+                gauges.push(Line { label: label.into(), value, gauge: Some((v, top.unwrap_or(v))) });
             }
         }
     } else if has(Feature::Condition) {
+        // Thirds only: the first book tells how it looks, never a number.
+        let thirds = |(now, max): (f32, f32)| Some(((now / max * 3.0).ceil().clamp(1.0, 3.0), 3.0));
         if f.health.1 > 0.0 {
-            add("Health", level_of_health(f.health).into());
+            gauges.push(Line { label: "Health".into(), value: level_of_health(f.health).into(), gauge: thirds(f.health) });
         }
         if f.food.1 > 0.0 {
-            add("Belly", if f.food.0 / f.food.1 > 0.6 { "Fed".into() } else { "Hungry".into() });
+            let fed = if f.food.0 / f.food.1 > 0.6 { "Fed" } else { "Hungry" };
+            gauges.push(Line { label: "Food".into(), value: fed.into(), gauge: thirds(f.food) });
         }
     }
     if let Some(t) = &f.taming {
@@ -330,14 +351,6 @@ pub fn lines(tier: u8, f: &Facts) -> Vec<Line> {
         && let Some(b) = &f.breeding
     {
         add("Breeding", b.clone());
-    }
-    if has(Feature::StatMax)
-        && let Some([health, stamina, weight, melee]) = f.stat_max
-    {
-        add("Most health", format!("{health:.0}"));
-        add("Most stamina", format!("{stamina:.0}"));
-        add("Most weight", format!("{weight:.0}"));
-        add("Most melee", format!("{melee:.0} %"));
     }
     // The bars head the page.
     gauges.append(&mut out);
@@ -395,6 +408,11 @@ mod tests {
     }
 
     #[test]
+    fn each_better_book_discovers_faster() {
+        assert!(discover_time(1) > discover_time(2) && discover_time(2) > discover_time(3) && discover_time(3) > 0.0);
+    }
+
+    #[test]
     fn lines_survive_the_wire() {
         let said = lines(3, &facts());
         assert!(said[0].gauge.is_some());
@@ -414,13 +432,13 @@ mod tests {
         for hidden in ["900", "500", "31", "26", "11", "9000", "92", "12"] {
             assert!(!first.contains(hidden), "{hidden}: {first}");
         }
-        for said in ["Health: Hurt", "Eats: Prime Meat", "Taming: A long tame", "Might need them", "Very hard to put down", "Lays eggs"] {
+        for said in ["Temper: Aggressive", "Health: Hurt", "Food: Fed", "Eats: Prime Meat", "Taming: A long tame", "Might need them", "Very hard to put down", "Lays eggs"] {
             assert!(first.contains(said), "{said}: {first}");
         }
         for said in ["Health: 900 / 1100", "Weight: 500", "Taming: 31 x Prime Meat", "Crossbow arrows: 26", "Narcotics: 12"] {
             assert!(second.contains(said), "{said}: {second}");
         }
-        assert!(!second.contains("Your weapon") && !second.contains("Most"));
-        assert!(tek.contains("Your weapon: 11 shots") && tek.contains("Most health: 9000"));
+        assert!(!second.contains("Your weapon") && !second.contains("9000"));
+        assert!(tek.contains("Your weapon: 11 shots") && tek.contains("Health: 900 / 1100  (most 9000)") && tek.contains("Weight: 500 / 1500"));
     }
 }

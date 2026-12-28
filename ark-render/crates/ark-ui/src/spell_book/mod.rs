@@ -336,10 +336,10 @@ pub struct BookModel {
     pub anim_time_s: f32,
     /// Page turn from the dino before to the shown one: `0..1` the leaf in the air, `1` flat.
     pub turn: f32,
-    /// The shown dino's picture.
-    pub portrait: Option<TextureRef>,
-    /// The picture on the page a turning leaf is leaving.
-    pub turn_portrait: Option<TextureRef>,
+    /// ARK's picture of each dino's species, by spell id, for those the client has loaded.
+    /// The shown dino's model, when the client can picture it.
+    pub stand: Option<TextureRef>,
+    pub icons: std::collections::HashMap<u64, TextureRef>,
 }
 
 impl BookModel {
@@ -863,8 +863,8 @@ pub fn sample_book() -> BookModel {
         max_capacity: 5,
         anim_time_s: 1.4,
         turn: 1.0,
-        portrait: None,
-        turn_portrait: None,
+        icons: Default::default(),
+        stand: None,
     }
 }
 
