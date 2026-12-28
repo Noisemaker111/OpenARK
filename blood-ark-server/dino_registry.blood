@@ -243,7 +243,7 @@ priv fn cooked_species_stats(roots: ArkMapRoots, species_id: u16, class_name: st
         max_weight: chain_f32(status, "MaxStatusValues", 7i32, 100.0f32),
         base_melee_damage: a.melee_damage,
         walk_speed: walk,
-        sprint_speed: walk * a.run_modifier,
+        sprint_speed: walk * a.speeds.running,
         aggro_range: if a.hunts_players || a.hunts != 0u64 { a.sight_range } else { 0.0f32 },
         attack_range: a.attack_range,
         torpor_drain_per_sec: rules.torpor_recovery,

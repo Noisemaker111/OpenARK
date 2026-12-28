@@ -128,7 +128,7 @@ fn load_share(gp: ActorGameplay.SoA, i: u64) -> f32 {
 /// @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580) Encumbered, Winded, Injured, APrimalBuff::PreventRunning
 @budget(max_heap_allocs: 0)
 fn creature_runs(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: CreatureStrain) -> bool {
-    (actors.flags[i] & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8 && is_under_way(actors, i) && actors.exhausted[i] == 0u8
+    pace_scene(actors, gp, i).runs && actors.exhausted[i] == 0u8
         && actors.health[i] > b.injured_at && load_share(gp, i) < b.loaded_at
 }
 

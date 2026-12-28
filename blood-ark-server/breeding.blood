@@ -34,8 +34,6 @@ pub struct BreedingFacts {
     /// Chances of two and of three young at once.
     pub twins: f32
     pub triplets: f32
-    /// The part of its speed a newborn has.
-    pub newborn_speed: f32
     /// Mates only when both swim.
     pub in_water: bool
 }
@@ -59,7 +57,6 @@ pub fn load_breeding_facts_of(roots: ArkMapRoots, package: str) -> Option<Breedi
         rest_max: chain_f32(dino, "NewFemaleMaxTimeBetweenMating", 0i32, NATIVE_MAX_BETWEEN_MATING),
         twins: chain_f32(dino, "BabyChanceOfTwins", 0i32, 0.1f32),
         triplets: chain_f32(dino, "BabyChanceOfTriplets", 0i32, 0.02f32),
-        newborn_speed: chain_f32(dino, "BabySpeedMultiplier", 0i32, 0.2f32),
         in_water: chain_flag(dino, "bUnderwaterMating"),
     }
     if facts.gestates {
@@ -459,8 +456,8 @@ priv fn ArkServer.eat_one(mut srv: ArkServer, at: InventoryRef, kind: u16) -> bo
     true
 }
 
-/// A baby holds no more health or food than its age allows, and is as slow as its age makes it.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70) BabyMaxHealthPercent; GetMaxSpeedModifier (0x0064ceb0) BabySpeedMultiplier
+/// A baby holds no more health or food than its age allows.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70) BabyMaxHealthPercent
 priv fn ArkServer.hold_to_age(mut srv: ArkServer, i: u64) {
     let species = srv.gameplay.species_id[i].to_u64()
     if species >= srv.dino_rules.len() { return }
@@ -469,9 +466,6 @@ priv fn ArkServer.hold_to_age(mut srv: ArkServer, i: u64) {
     let share = (1.0f32 - age) * rules.stats.newborn_share + age
     srv.actors.health[i] = std.f32.min(srv.actors.health[i], share * srv.actors.max_health[i])
     srv.gameplay.food[i] = std.f32.min(srv.gameplay.food[i], share * srv.gameplay.max_food[i])
-    if species < srv.breeding.len() && srv.breeding[species] is .Some(facts) {
-        srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed * ((1.0f32 - age) * facts.newborn_speed + age)
-    }
 }
 
 /// How fast tame `i` eats now: a baby far faster than a grown one, and one with young faster too.
@@ -521,7 +515,6 @@ fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         srv.neglect(i, 30.0f32 * dt)
         if age >= 1.0f32 {
             srv.gameplay.is_baby[i] = 0u8
-            srv.actors.max_walk_speed[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).walk_speed
         }
     }
 }
