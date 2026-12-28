@@ -7,18 +7,28 @@ list of fields to look at: whatever the game has a field for is compared.
 ```sh
 bash tools/mod-check.sh                      # builds what changed and checks our mods
 bash tools/mod-check.sh --library <file>     # one already built, of any version
+bash tools/mod-check.sh --mod <folder>       # any mod, by its folder
 ```
 
 It ends with 0 only when every action is accounted for. The list of actions cannot fall behind the mod: every
 `arkmods` word in its sources and every function of the game it takes over as it runs must be asked for by a case, or
-stand under `not_asked` with the reason, which is printed each time. The check itself takes under a second. Nobody has to ask for
+stand under `not_asked` with the reason, which is printed each time. The check itself takes a few seconds. Nobody has to ask for
 it: every push that reaches a mod runs it (`checks.yml`, so a failing mod never gets to main, and only main is
-released), `openark mod check` ends with it, and `openark mod pack build` packs nothing while it fails.
+released), `openark mod check` ends with it, and Mod Studio says its result by itself each time a mod is saved
+(`openark mod pack watch`), built, cooked, tested, inspected (`validate-mod`) or packed (`openark-cli mod-pack`). None
+of those makes a mod while it fails.
+
+What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod_runs.blood`), not asked of its maker:
+
+- **Only values, looks and sounds:** nothing in it acts, so it can be packed.
+- **`code` in its `mod.json`:** that crate's actions are run and compared.
+- **Blueprint functions with a body, a library without `code`, a package that cannot be read:** held back, with their
+  names. Mod Studio cannot run a mod's own Blueprints in the small world yet, so nobody knows what they lose.
 
 | Part | What it is |
 |---|---|
 | `actions.json` beside a mod | What the mod can be asked to do, and what it says each of those does (`mod_actions.blood` has the words). |
-| `code` in a mod's `mod.json` | The crate its actions run in, whose `actions.json` is checked before it is packed. |
+| `code` in a mod's `mod.json` | The crate its actions run in, with its `actions.json`. |
 | `scene.txt` | The small world: three tamed dinos, two survivors and what they carry, cut from a recorded save with the names taken out (`cut`). |
 | `game_fields.txt` | Every field of every class the check needs, with its place in the Linux server's memory, read out of the Windows program and its debug data (`fields`). |
 | `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
