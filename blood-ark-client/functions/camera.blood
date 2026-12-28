@@ -1,0 +1,18 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe FMinimalViewInfo::Equals
+pub fn FMinimalViewInfo.equals(this: FMinimalViewInfo, arg0: FMinimalViewInfo) -> bool {
+    (((arg0.location_x == this.location_x) || (std.f32.is_nan(arg0.location_x) || std.f32.is_nan(this.location_x))) && (((arg0.location_y == this.location_y) || (std.f32.is_nan(arg0.location_y) || std.f32.is_nan(this.location_y))) && (((arg0.location_z == this.location_z) || (std.f32.is_nan(arg0.location_z) || std.f32.is_nan(this.location_z))) && (((arg0.rotation_pitch == this.rotation_pitch) || (std.f32.is_nan(arg0.rotation_pitch) || std.f32.is_nan(this.rotation_pitch))) && (((arg0.rotation_yaw == this.rotation_yaw) || (std.f32.is_nan(arg0.rotation_yaw) || std.f32.is_nan(this.rotation_yaw))) && (((arg0.rotation_roll == this.rotation_roll) || (std.f32.is_nan(arg0.rotation_roll) || std.f32.is_nan(this.rotation_roll))) && (((arg0.fov == this.fov) || (std.f32.is_nan(arg0.fov) || std.f32.is_nan(this.fov))) && (((arg0.ortho_width == this.ortho_width) || (std.f32.is_nan(arg0.ortho_width) || std.f32.is_nan(this.ortho_width))) && (((arg0.aspect_ratio == this.aspect_ratio) || (std.f32.is_nan(arg0.aspect_ratio) || std.f32.is_nan(this.aspect_ratio))) && (!(arg0.b_constrain_aspect_ratio != this.b_constrain_aspect_ratio) && (this.projection_mode == arg0.projection_mode)))))))))))
+}
+
+/// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
+pub fn UCameraShake.get_loc_oscillation_magnitude(this: UCameraShake) -> f32 {
+    std.f32.sqrt((((this.loc_oscillation_y_amplitude * this.loc_oscillation_y_amplitude) + (this.loc_oscillation_x_amplitude * this.loc_oscillation_x_amplitude)) + (this.loc_oscillation_z_amplitude * this.loc_oscillation_z_amplitude)))
+}
+
+/// @derived ShooterGame.exe UCameraShake::GetRotOscillationMagnitude
+pub fn UCameraShake.get_rot_oscillation_magnitude(this: UCameraShake) -> f32 {
+    std.f32.sqrt((((this.rot_oscillation_yaw_amplitude * this.rot_oscillation_yaw_amplitude) + (this.rot_oscillation_pitch_amplitude * this.rot_oscillation_pitch_amplitude)) + (this.rot_oscillation_roll_amplitude * this.rot_oscillation_roll_amplitude)))
+}

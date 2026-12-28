@@ -137,6 +137,13 @@ pub fn FQuatFloat32NoW.to_quat(this: FQuatFloat32NoW, mut arg0: FQuat) {
     }
 }
 
+/// @derived ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion
+pub fn UAnimInstance.consume_extracted_root_motion(mut this: UAnimInstance) -> FRootMotionMovementParams {
+    let was_extracted_root_motion_b_has_root_motion = this.extracted_root_motion_b_has_root_motion
+    this.extracted_root_motion_b_has_root_motion = false
+    FRootMotionMovementParams { b_has_root_motion: was_extracted_root_motion_b_has_root_motion, root_motion_transform_rotation_m128_f32_0: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_0, root_motion_transform_rotation_m128_f32_1: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_1, root_motion_transform_rotation_m128_f32_2: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_2, root_motion_transform_rotation_m128_f32_3: this.extracted_root_motion_root_motion_transform_rotation_m128_f32_3, root_motion_transform_translation_m128_f32_0: this.extracted_root_motion_root_motion_transform_translation_m128_f32_0, root_motion_transform_translation_m128_f32_1: this.extracted_root_motion_root_motion_transform_translation_m128_f32_1, root_motion_transform_translation_m128_f32_2: this.extracted_root_motion_root_motion_transform_translation_m128_f32_2, root_motion_transform_translation_m128_f32_3: this.extracted_root_motion_root_motion_transform_translation_m128_f32_3, root_motion_transform_scale3_d_m128_f32_0: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_0, root_motion_transform_scale3_d_m128_f32_1: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_1, root_motion_transform_scale3_d_m128_f32_2: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_2, root_motion_transform_scale3_d_m128_f32_3: this.extracted_root_motion_root_motion_transform_scale3_d_m128_f32_3 }
+}
+
 /// @derived ShooterGame.exe UAnimMontage::IsValidSectionIndex
 pub fn UAnimMontage.is_valid_section_index(this: UAnimMontage, arg0: i32) -> bool {
     (!(arg0 < 0i32) && (arg0 < this.composite_sections_count))

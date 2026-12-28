@@ -4,6 +4,12 @@ namespace blood_ark_functions
 
 priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "AActor::GetActorScale3D" => {
+            let this = AActor { root_component: f.thing(["this.RootComponent"]) }
+            let this_root_component = USceneComponent { component_to_world_scale3_d_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.0"]), component_to_world_scale3_d_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.2"]) }
+            let given = AActor.get_actor_scale3_d(this, this_root_component)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
         "AActor::GetInstigatorController" => {
             let this = AActor { instigator: f.thing(["this.Instigator"]) }
             let this_instigator = APawn { controller: f.thing(["this.Instigator.Controller"]) }
