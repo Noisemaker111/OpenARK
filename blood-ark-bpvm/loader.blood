@@ -951,9 +951,9 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         let next = pr_i32(mut r, data)?
         let n = pr_i32(mut r, data)?
         if n < 0i32 { fail lerr("negative enum names") }
-        for _ in 0..n.to_u64() {
-            let _ = pr_name(mut r, data)?
-        }
+        // Where a class keeps its functions' names, a list of names keeps its own.
+        let names: Vec<(NameRef, i32)> = []
+        for k in 0..n { names.push((pr_name(mut r, data)?, k)) }
         let _cpp_form = pr_u8(mut r, data)?
         if r.pos != r.end {
             let rem = r.end - r.pos
@@ -962,7 +962,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
             next, super_struct: 0i32, children: 0i32, array_dim: 1i32, holds: 0i32, prop_flags: 0u64, func_flags: 0u32,
-            script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
+            script: RawScript.empty(), func_map: move names, interfaces: [], default_object: 0i32,
         }
     }
 
@@ -970,7 +970,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
 }
 
 /// One package's classes, functions and variables as the running game holds them, one tab-separated line each:
-/// `class path parent flags interfaces`, `variable owner name kind count flags holds`, `function path flags parent size bytes places`.
+/// `class path parent flags interfaces`, `struct` the same, `enum path names`, `variable owner name kind count flags holds`, `function path flags parent size bytes places`.
 /// A function's bytes are its script in memory. Where one names an object or a text the bytes are zero and `places`
 /// says what belongs there: `offset object path`, or `offset name number text`. Variables come in their owner's order.
 /// @derived ShooterGameServer.pdb UStruct::SerializeExpr (0x1f811e0); cooked Blueprint export tables
@@ -980,9 +980,15 @@ pub fn package_in_memory(data: [u8]) -> Vec<str> fails { LoaderError } {
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let layout = export_layout(pkg, e)
-        if layout != LAYOUT_FUNCTION && layout != LAYOUT_CLASS && layout != LAYOUT_SCRIPT_STRUCT { continue }
+        if layout != LAYOUT_FUNCTION && layout != LAYOUT_CLASS && layout != LAYOUT_SCRIPT_STRUCT && layout != LAYOUT_ENUM { continue }
         let df = decode_field_export(pkg, data, e, layout)?
         let path = pkg_full_path(pkg, i.to_i32() + 1i32)
+        if layout == LAYOUT_ENUM {
+            let names: Vec<str> = []
+            for k in 0..df.func_map.len() { names.push(pkg_name(pkg, df.func_map[k].0)) }
+            out.push("enum\t$path\t${std.text.join(names, "|")}")
+            continue
+        }
         let parent = pkg_full_path(pkg, df.super_struct)
         if layout == LAYOUT_FUNCTION {
             let bytes = std.bytes.Bytes.new()
@@ -999,7 +1005,7 @@ pub fn package_in_memory(data: [u8]) -> Vec<str> fails { LoaderError } {
         } else {
             let interfaces: Vec<str> = []
             for k in 0..df.interfaces.len() { interfaces.push(pkg_full_path(pkg, df.interfaces[k])) }
-            out.push("class\t$path\t$parent\t${df.func_flags}\t${std.text.join(interfaces, "|")}")
+            out.push("${if layout == LAYOUT_CLASS { "class" } else { "struct" }}\t$path\t$parent\t${df.func_flags}\t${std.text.join(interfaces, "|")}")
         }
         let next = df.children
         while next > 0i32 && next.to_u64() <= pkg.exports.len() {

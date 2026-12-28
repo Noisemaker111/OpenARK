@@ -1,0 +1,214 @@
+/// Our meshes, read from the game's own files as ARK read them (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Where `tools/mesh-files.sh` puts the free server's copies, their names in small letters.
+const MESH_FILES: str = ".cache/openark/meshes"
+/// The maps as players have them (`tools/world-files.sh --whole`), with a copy of each mesh they place.
+const MESH_MAPS: str = "/var/tmp/openark-client-box/bundle/files"
+
+/// The players' copies of meshes. A machine that may not have the players' maps (GitHub's) takes the numbers a machine with them
+/// wrote down, for as long as the code that made them is the same.
+struct MeshCopies {
+    tried: bool
+    here: bool
+    kept: Map<str, str>
+    said: std.bytes.Bytes
+}
+
+fn MeshCopies.none() -> MeshCopies { MeshCopies { tried: false, here: false, kept: Map.new(), said: std.bytes.Bytes.new() } }
+
+/// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
+priv fn MeshCopies.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("SHAPES_KEPT") ?? "", std.sys.Env.var("SHAPES_CODE") ?? "") }
+
+priv fn MeshCopies.start(mut c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if c.tried { return }
+    c.tried = true
+    c.here = std.sys.Fs.exists(MESH_MAPS)?
+    let (file, code) = MeshCopies.file()
+    if c.here || code == "" || !std.sys.Fs.exists(file)? { return }
+    let lines = (std.sys.Fs.read_text(file) catch { std.Malformed { .. } => "", _ => ? }).lines()
+    if lines.len() == 0u64 || lines[0u64] != "# $code" { return }
+    for i in 1u64..lines.len() {
+        let l = lines[i].split("\t")
+        if l.len() == 2u64 { c.kept.insert(l[0u64].clone(), l[1u64].clone()) }
+    }
+}
+
+/// Whether the shapes can be answered here at all.
+fn MeshCopies.any(mut c: MeshCopies) -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    c.start()?
+    c.here || c.kept.len() > 0u64
+}
+
+/// Writes down what the shapes came to.
+fn MeshCopies.keep(c: MeshCopies) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let (file, code) = MeshCopies.file()
+    if c.said.len() == 0u64 || code == "" { return }
+    std.sys.write_text(file, "# $code\n${c.said.to_str() catch { std.Malformed { .. } => "" }}")?
+}
+
+/// A sum over many bytes in two halves, which a float holds whole.
+priv fn mesh_sum(mut out: Vec<f32>, b: std.bytes.Bytes) {
+    let total = std.hash.crc32(b.view_of())
+    out.push((total >> 16u32).to_f32())
+    out.push((total & 0xffffu32).to_f32())
+}
+
+priv fn mesh_flag(x: bool) -> f32 { if x { 1.0f32 } else { 0.0f32 } }
+
+/// The byte a unit number was unpacked from.
+priv fn mesh_byte(x: f32, from: f32, by: f32) -> u8 { ((x + from) * by + 0.5f32).to_u8() }
+
+/// What a mesh says besides its shape, in the order ARK is asked.
+priv fn static_mesh_says(m: DecodedStaticMesh, data: [u8]) -> Vec<f32> {
+    let out = Vec.new<f32>()
+    let sections = std.bytes.Bytes.new()
+    let deviations = std.bytes.Bytes.new()
+    let fields = std.bytes.Bytes.new()
+    let many = 0u64
+    let fielded = 0u64
+    for l in 0..m.lods.len() {
+        let of = m.lods[l].sections
+        many += of.len()
+        sections.push_u32_le(of.len().to_u32())
+        for s in 0..of.len() {
+            push_i32(mut sections, of[s].material_index)
+            sections.push_u32_le(of[s].first_index)
+            sections.push_u32_le(of[s].num_triangles)
+            sections.push_u32_le(of[s].min_vertex_index)
+            sections.push_u32_le(of[s].max_vertex_index)
+            sections.push_u32_le(if of[s].enable_collision { 1u32 } else { 0u32 })
+            sections.push_u32_le(if of[s].cast_shadow { 1u32 } else { 0u32 })
+        }
+        deviations.push_u32_le(std.f32.to_bits(m.lods[l].max_deviation))
+        let (from, to) = m.distance_fields[l]
+        fields.push_u32_le(if to > from { 1u32 } else { 0u32 })
+        if to > from { fielded += 1u64; fields.push_bytes(data[from..to]) }
+    }
+    out.push(m.lods.len().to_f32())
+    out.push(many.to_f32())
+    mesh_sum(mut out, sections)
+    mesh_sum(mut out, deviations)
+    out.push(m.body_setup_index.to_f32())
+    out.push(m.nav_collision_index.to_f32())
+    let guid = std.bytes.Bytes.new()
+    for i in 0..m.lighting_guid.len() { guid.push_u32_le(m.lighting_guid[i]) }
+    mesh_sum(mut out, guid)
+    out.push(m.sockets.len().to_f32())
+    let sockets = std.bytes.Bytes.new()
+    for i in 0..m.sockets.len() { push_i32(mut sockets, m.sockets[i]) }
+    mesh_sum(mut out, sockets)
+    out.push(fielded.to_f32())
+    mesh_sum(mut out, fields)
+    let b = m.bounds
+    out.push(b.origin_x); out.push(b.origin_y); out.push(b.origin_z)
+    out.push(b.extent_x); out.push(b.extent_y); out.push(b.extent_z); out.push(b.sphere_radius)
+    out.push(mesh_flag(m.lods_share_static_lighting))
+    out.push(mesh_flag(m.reduced_by_simplygon))
+    let factors = std.bytes.Bytes.new()
+    for i in 0..m.streaming_texture_factors.len() { factors.push_u32_le(std.f32.to_bits(m.streaming_texture_factors[i])) }
+    mesh_sum(mut out, factors)
+    out.push(m.max_streaming_texture_factor)
+    let screens = std.bytes.Bytes.new()
+    for i in 0..m.screen_sizes.len() { screens.push_u32_le(std.f32.to_bits(m.screen_sizes[i])) }
+    mesh_sum(mut out, screens)
+    out.push(mesh_flag(m.has_wind))
+    out.push(m.unread.to_f32())
+    out
+}
+
+/// The points and triangles of every level, each number packed again as the graphics card gets it.
+priv fn static_mesh_shape(m: DecodedStaticMesh, data: [u8], mut out: Vec<f32>) {
+    let positions = std.bytes.Bytes.new()
+    let tangents = std.bytes.Bytes.new()
+    let uvs = std.bytes.Bytes.new()
+    let colours = std.bytes.Bytes.new()
+    let corners = std.bytes.Bytes.new()
+    let points = 0u64
+    let sets = 0u64
+    let coloured = 0u64
+    let turns = 0u64
+    for l in 0..m.lods.len() {
+        let lod = m.lods[l]
+        let n = lod.vertices.len()
+        points += n
+        sets += lod.num_tex_coords.to_u64()
+        positions.push_u32_le(n.to_u32())
+        uvs.push_u32_le(lod.num_tex_coords)
+        uvs.push_u32_le(if lod.full_precision_uvs { 1u32 } else { 0u32 })
+        colours.push_u32_le(if lod.has_vertex_colors { n.to_u32() } else { 0u32 })
+        if lod.has_vertex_colors { coloured += n }
+        for i in 0..n {
+            let v = lod.vertices[i]
+            positions.push_u32_le(std.f32.to_bits(v.px)); positions.push_u32_le(std.f32.to_bits(v.py)); positions.push_u32_le(std.f32.to_bits(v.pz))
+            tangents.push_byte(mesh_byte(v.tx, 1.0f32, 127.5f32)); tangents.push_byte(mesh_byte(v.ty, 1.0f32, 127.5f32)); tangents.push_byte(mesh_byte(v.tz, 1.0f32, 127.5f32))
+            tangents.push_byte(data[lod.uv_stream.0 + i * lod.uv_stream.1 + 3u64])
+            tangents.push_byte(mesh_byte(v.nx, 1.0f32, 127.5f32)); tangents.push_byte(mesh_byte(v.ny, 1.0f32, 127.5f32)); tangents.push_byte(mesh_byte(v.nz, 1.0f32, 127.5f32))
+            tangents.push_byte(mesh_byte(v.tangent_sign, 1.0f32, 127.5f32))
+            for k in 0u32..lod.num_tex_coords {
+                let (u, w) = lod.uv(data, i, k)
+                if lod.full_precision_uvs { uvs.push_u32_le(std.f32.to_bits(u)); uvs.push_u32_le(std.f32.to_bits(w)) } else { uvs.push_u16_le(encode_half_f16(u)); uvs.push_u16_le(encode_half_f16(w)) }
+            }
+            if lod.has_vertex_colors {
+                colours.push_byte(mesh_byte(v.b, 0.0f32, 255.0f32)); colours.push_byte(mesh_byte(v.g, 0.0f32, 255.0f32))
+                colours.push_byte(mesh_byte(v.r, 0.0f32, 255.0f32)); colours.push_byte(mesh_byte(v.a, 0.0f32, 255.0f32))
+            }
+        }
+        turns += lod.indices.len()
+        corners.push_u32_le(lod.indices.len().to_u32())
+        for i in 0..lod.indices.len() { corners.push_u32_le(lod.indices[i]) }
+    }
+    out.push(points.to_f32())
+    mesh_sum(mut out, positions)
+    mesh_sum(mut out, tangents)
+    out.push(sets.to_f32())
+    mesh_sum(mut out, uvs)
+    out.push(coloured.to_f32())
+    mesh_sum(mut out, colours)
+    out.push(turns.to_f32())
+    mesh_sum(mut out, corners)
+}
+
+/// What the free server's copy of a mesh says.
+fn mesh_like_ark(home: str, package: str) -> Vec<f32> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let small = umg_ascii_lower(package)
+    let small = if small.starts_with("/engine/") { small.replace("/engine/", "engine/content/") } else { small.replace("/game/", "shootergame/content/") }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$home/$MESH_FILES/$small.uasset"))?
+    let out: Vec<f32> = try {
+        let m = decode_static_mesh(map.view_of())?
+        static_mesh_says(m, map.view_of())
+    } catch { Ue4Error { .. } => [] }
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    out
+}
+
+priv fn packed_mesh_says(map: str, at: u64) -> Vec<f32> needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, _) = open_umap_header(map)?
+    let ex = pkg.exports[at]
+    let read = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch { std.sys.IoError { .. } => [] }
+    std.sys.Fs.close_quiet(move fd)
+    let m = decode_static_mesh_export_slice(pkg, ex, read.view_of())?
+    let out = static_mesh_says(m, read.view_of())
+    static_mesh_shape(m, read.view_of(), mut out)
+    out
+}
+
+/// A mesh with its shape, from the player's copy packed in a map: `package@map#object`.
+fn MeshCopies.like_ark(mut c: MeshCopies, subject: str) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    c.start()?
+    if !c.here { return ((c.kept.lookup(subject) ?? "").split(" ")).map { x => answer_number(x) } }
+    let place = subject.split("@")[1u64].split("#")
+    let out = packed_mesh_says("$MESH_MAPS/${place[0u64]}", (std.num.parse_i64(place[1u64]) catch { std.Malformed { .. } => 0i64, std.Overflow { .. } => 0i64 }).to_u64()) catch { Ue4Error { .. } => [] }
+    c.said.push_str("$subject\t${std.text.join(out.map { x => answer_cell(x) }, " ")}\n")
+    out
+}
+
+/// Ours to one question about a mesh. Nothing answers it where its files are not: they are too much to fetch for other questions.
+fn MeshCopies.answer(mut c: MeshCopies, function: str, about: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    if function == "UStaticMesh::Serialize" {
+        let home = std.sys.Env.var("HOME") ?? ""
+        return if std.sys.Fs.exists("$home/$MESH_FILES")? { .Some(mesh_like_ark(home, about)?) } else { .None }
+    }
+    if function == "FStaticMeshLODResources::Serialize" && c.any()? { return .Some(c.like_ark(about)?) }
+    .None
+}

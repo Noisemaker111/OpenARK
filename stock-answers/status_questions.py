@@ -8,12 +8,6 @@ UPDATE = "APrimalDinoCharacter::UpdateStatusComponent"
 STATE = "FPrimalCharacterStatusStateDefinition"
 # (how, tamed, starving, hurt and tired, how grown up).
 SCENES = [("awake", 0, 0, 1, 1.0), ("awake", 1, 0, 1, 1.0), ("awake", 1, 0, 0, 1.0), ("asleep", 0, 0, 1, 1.0), ("asleep", 1, 0, 1, 1.0), ("awake", 1, 1, 1, 1.0), ("asleep", 0, 1, 1, 1.0), ("awake", 1, 0, 0, 0.25), ("awake", 1, 1, 0, 0.25), ("waking", 0, 0, 1, 1.0)]
-RATES = ["RecoveryRateStatusValue", "TimeToRecoverAfterDecreaseStatusValue", "RecoveryRateIsPercent"]
-ONCE = ["BaseFoodConsumptionRate", "ProneWaterFoodConsumptionMultiplier", "KnockedOutTorpidityRecoveryRateMultiplier", "DinoTamedAdultConsumingFoodRateMultiplier", "ExtraFoodConsumptionMultiplier",
-        "FoodConsumptionMultiplier", "WakingTameFoodConsumptionRateMultiplier", "StarvationHealthConsumptionRate", "StarvationTorpidityIncreaseRate", "TheMaxTorporIncreasePerBaseLevel",
-        "bNoStaminaRecoveryWhenStarving", "BabyDinoConsumingFoodRateMultiplier", "ExtraBabyDinoConsumingFoodRateMultiplier", "BabyDinoStarvationHealthDecreaseRateMultiplier",
-        "StaminaRecoveryDecreaseFoodMultiplier", "HealthRecoveryDecreaseFoodMultiplier", "StarvationTorpidityMultuplier", "BabyMaxHealthPercent", "bInfiniteFood", "bInfiniteStats"]
-BODY = ["bCanBeTorpid", "bAlwaysSetTamingTeamOnItemAdd", "bTickStatusComponent", "bForceNoCharacterStatusComponentTick"]
 
 
 def states(w):
@@ -32,6 +26,9 @@ def status(w, rows):
     known = states(w)
     # What it leaves behind is a thing in the world, not a change to its body.
     a.answer("APrimalDinoCharacter::Poop", lambda a: 0)
+    # The script some have for each change is proven with the other scripts; here it leaves the change as it is.
+    a.answer(f"{COMPONENT}::BPAdjustStatusValueModification", lambda a: a.farg(2))
+    a.answer("FTimerManager::InternalSetTimerForNextTick", lambda a: 0)
     # There is no water here.
     a.answer("APrimalCharacter::IsSubmerged", lambda a: 0)
 
@@ -39,9 +36,6 @@ def status(w, rows):
         for how, tamed, starving, hurt, age in SCENES:
             dino, status = w.creature(package)
             a.set(a.get(dino, DINO, "Mesh"), "USkeletalMeshComponent", "AnimScriptInstance", 0)
-            if (how, tamed, starving, hurt, age) == SCENES[0]:
-                said = [f"{f}={','.join(repr(a.get(status, STATUS, f, i)) for i in range(12))}" for f in RATES]
-                rows.given(f"body {package}", " ".join([*said, *(f"{f}={a.get(status, STATUS, f)!r}" for f in ONCE), *(f"{f}={a.get(dino, DINO, f)!r}" for f in BODY)]))
             a.set(status, STATUS, "BaseCharacterLevel", 30)
             grown = a.get(status, STATUS, "MaxStatusValues", 2) * (1 + 29 * a.get(status, STATUS, "TheMaxTorporIncreasePerBaseLevel"))
             a.set(status, STATUS, "MaxStatusValues", grown, 2)

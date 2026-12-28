@@ -57,7 +57,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
             let t = srv.climate.temperature_at(mid, noon)
             if t > hottest { hottest = t; hot_at = mid }
         }
-        assert hottest > srv.environment.body.scorching_at + 3.0f32
+        assert hottest > srv.environment.body.first_high(6u64) + 3.0f32
         srv.actors.px[ai] = hot_at.x
         srv.actors.py[ai] = hot_at.y
         srv.actors.pz[ai] = hot_at.z
@@ -68,7 +68,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         let water = srv.gameplay.water[ai]
         srv.step_body_temperature()
         srv.step_survivor_status(10.0f32)
-        let above = hottest - srv.environment.body.scorching_at
+        let above = hottest - srv.environment.body.first_high(6u64)
         assert std.f32.abs(100.0f32 - srv.actors.health[ai] - (10.0f32 * 0.025f32 + 0.001f32 * above)) < 0.01f32
         assert water - srv.gameplay.water[ai] > 0.3f32
 
@@ -106,7 +106,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         let hp = srv.actors.health[ai]
         srv.step_body_temperature()
         srv.step_survivor_status(10.0f32)
-        let still = hottest - srv.environment.body.scorching_at - 0.06f32 * cooled
+        let still = hottest - srv.environment.body.first_high(6u64) - 0.06f32 * cooled
         let harm = if still > 0.0f32 { 10.0f32 * 0.025f32 + 0.001f32 * still } else { 0.0f32 }
         assert still < above - 8.0f32 && std.f32.abs(hp - srv.actors.health[ai] - harm) < 0.01f32
 

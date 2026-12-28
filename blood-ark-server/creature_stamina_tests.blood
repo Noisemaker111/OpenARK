@@ -2,30 +2,19 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate SwimmingStaminaRecoveryRateMultiplier, UpdateStatusValue TimeToRecoverAfterDepletionStatusValue
 test "stamina comes back at its class's own part under water, and only after the longer wait once run dry" {
-    let (actors, gp) = herd(1u64)
-    let b = CreatureBody.native()
-    b.rests = 10.0f32
-    b.rests_after = 3.0f32
-    b.rests_after_empty = 4.0f32
-    b.rests_afloat = 0.5f32
-    b.at_home_in_water = true
-    let t = gp.tame[1]
-    t.body = b
-    gp.tame[1] = t
-    gp.is_tamed[1] = 1u8
-    actors.mode[1] = MODE_SWIMMING
-    actors.max_stamina[1] = 100.0f32
-    actors.stamina[1] = 0.0f32
-    gp.food[1] = 100.0f32
+    let r = BodyRules { most: [100.0f32; 12], moving: 4u8, stamina_back_moving: 1.0f32, stamina_back_afloat: 0.5f32, ..BodyRules.of(ClassSettings.known_by([])) }
+    r.back[1u64] = 10.0f32
+    r.pause[1u64] = 3.0f32
+    r.pause_after_none[1u64] = 4.0f32
+    let w = BodyOwner { mode: MODE_SWIMMING, water_dino: true, under: true, watered: true, ..BodyOwner.plain(true) }
+    let b = Body.new(r)
+    b.now[1u64] = 0.0f32
+    b.fell[1u64] = 0.0f64
+    b.ran_out[1u64] = 0.0f64
     // Just emptied: 4 seconds, not 3, before any comes back.
-    gp.stamina_was[1] = 5.0f32
-    for n in 0..9 {
-        live_on(mut actors, mut gp, 1u64, 0.5f32, 0.5f32, GameplayMultipliers.stock())
-        gp.stamina_was[1] = actors.stamina[1]
-        // The first tick finds it empty; eight halves of a second later it has waited its four.
-        assert n == 8 || actors.stamina[1] == 0.0f32
-    }
-    live_on(mut actors, mut gp, 1u64, 0.5f32, 0.5f32, GameplayMultipliers.stock())
-    // Half a second at half of 10 a second, or twice that if the ninth had already begun.
-    assert actors.stamina[1] > 0.0f32 && actors.stamina[1] <= 5.0f32
+    b.live(r, w, 0.5f32, 3.5f64, 0.0f32)
+    assert b.now[1u64] == 0.0f32
+    b.live(r, w, 0.5f32, 4.5f64, 0.0f32)
+    // Half a second at half of 10 a second.
+    assert b.now[1u64] == 2.5f32
 }

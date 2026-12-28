@@ -2463,7 +2463,7 @@ priv fn write_back_changed_lvals(
     let n = before.len()
     for i in 0..n {
         if i < after.len() && i < call_lvals.len() {
-            if before[i] != after[i] {
+            if before[i] != after[i] || after[i].is_minus_zero() != before[i].is_minus_zero() {
                 if call_lvals[i] is .Some(lv) {
                     write_lvalue(mut frames, mut host, lv, after[i].clone())?
                 }

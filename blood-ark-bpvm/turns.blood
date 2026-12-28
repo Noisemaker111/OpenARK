@@ -209,6 +209,29 @@ pub fn rotator_axes(r: Rotator) -> (Vec3, Vec3, Vec3) {
     )
 }
 
+/// A turn by way of ARK's matrix, which rounds otherwise than `rotator_to_quat`.
+/// @derived ShooterGameServer.exe FRotationMatrix::FRotationMatrix, FMatrix::ToQuat, FQuat::FQuat(FMatrix)
+fn quat_by_axes(r: Rotator) -> Quat {
+    let (x, y, z) = rotator_axes(r)
+    let along = y.y + x.x + z.z
+    if along > 0.0f32 {
+        let by = inverse_root(along + 1.0f32)
+        let half = by * 0.5f32
+        return Quat.new((y.z - z.y) * half, (z.x - x.z) * half, (x.y - y.x) * half, 1.0f32 / by * 0.5f32)
+    }
+    let m = [[x.x, x.y, x.z], [y.x, y.y, y.z], [z.x, z.y, z.z]]
+    let i = if m[1][1] > m[0][0] { 1u64 } else { 0u64 }
+    if m[2][2] > m[i][i] { i = 2u64 }
+    let (j, k) = ((i + 1u64) % 3u64, (i + 2u64) % 3u64)
+    let by = inverse_root(m[i][i] - m[j][j] - m[k][k] + 1.0f32)
+    let half = by * 0.5f32
+    let out = [0.0f32; 3]
+    out[i] = 1.0f32 / by * 0.5f32
+    out[j] = (m[i][j] + m[j][i]) * half
+    out[k] = (m[i][k] + m[k][i]) * half
+    Quat.new(out[0], out[1], out[2], (m[j][k] - m[k][j]) * half)
+}
+
 pub fn rotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
     let (x, y, z) = rotator_axes(r)
     Vec3.new(0.0f32 + v.z * z.x + v.y * y.x + v.x * x.x, 0.0f32 + v.z * z.y + v.y * y.y + v.x * x.y, 0.0f32 + v.z * z.z + v.y * y.z + v.x * x.z)
