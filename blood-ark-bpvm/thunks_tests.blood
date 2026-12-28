@@ -934,3 +934,20 @@ test "health does not come back to one knocked out, and a blow grows with what i
     let (out_cold, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetStatusValueRecoveryRate", [.Byte(0u8)])?
     assert out_cold == .Some(.Float(0.0f32))
 }
+
+test "FindService looks only in the active tree and takes its first matching service" {
+    let host = ArkNativeHost.new()
+    let controller = host.memory.spawn_object("controller", "Dino_AIController_BP_C")
+    let first = host.memory.spawn_object("First_2", "Look_C")
+    let second = host.memory.spawn_object("Second_3", "Check_C")
+    let nested = host.memory.spawn_object("Inner_4", "Seek@-Game-Other-Seek_C")
+    let _ = host.memory.try_set_property(first, "NodeName", .Str("Watch"))
+    let _ = host.memory.try_set_property(second, "NodeName", .Str("watch"))
+    let _ = host.memory.try_set_property(nested, "NodeName", .Str(""))
+    host.bt_services.insert(controller.id, [[first, second]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]) == .Some(first)
+    host.bt_services.insert(controller.id, [[first, second], [nested]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]).is_none()
+    assert host.tree_node_named(.Some(controller), [.Str("seek_C")]) == .Some(nested)
+    assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
+}
