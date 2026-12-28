@@ -104,9 +104,10 @@ class Rows:
         self.answers.append(((self.subject, len(self.answers)), line))
 
     @contextmanager
-    def reading(self, function, subject, obj, kind, marks=()):
+    def reading(self, function, subject, obj, kind, marks=(), unsaid=()):
         """Notes which of a thing's own values ARK's code reads in the questions asked inside: `& <function> <subject> <values>`.
-        Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests."""
+        Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests. `unsaid` are those it reads for something
+        the question does not compare, which proves nothing of them."""
         read = set()
         hook = self.a.uc.hook_add(U.UC_HOOK_MEM_READ, lambda uc, access, address, size, value, _: read.add(address - obj), begin=obj, end=obj + self.a.layouts.size(kind) - 1)
         try:
@@ -117,7 +118,7 @@ class Rows:
         for name, (at, size, _, bits, _) in self.a.layouts.of(kind)[1].items():
             if (not bits or name in marks) and any(at <= k < at + size for k in read):
                 names.append(name)
-        names = sorted(set(names) & decisive_names())
+        names = sorted((set(names) & decisive_names()) - set(unsaid))
         self.answers.append(((self.subject, len(self.answers)), f"& {function}\t{subject}\t{' '.join(names)}"))
 
     def _left_out(self, e, part=""):
