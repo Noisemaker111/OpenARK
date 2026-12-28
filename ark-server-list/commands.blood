@@ -49,6 +49,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     check_unmade_rule(from.server_code, functions)?
     check_idle_rule(from.server_code, functions)?
     check_passed_rule(from.server_code, functions)?
+    check_switches(from.server_code, functions, switched_off(text_or_empty(SWITCHES))?)?
     let symbols = text_or_empty(from.tables)
     let tables = read_tables(symbols)
     if tables.is_empty() { fail ReadFault { what: "no function tables in ${from.tables}" } }
@@ -109,6 +110,7 @@ fn relist(server_code: str, types_file: str, content: str) needs { std.sys.Fs, s
     check_unmade_rule(server_code, functions)?
     check_idle_rule(server_code, functions)?
     check_passed_rule(server_code, functions)?
+    check_switches(server_code, functions, switched_off(text_or_empty(SWITCHES))?)?
     let kept = read_content_list(FOLDER)?
     let classes = Vec.new<ClassFacts>()
     if !content.is_empty() { let read = read_content(content); for i in 0..read.len() { for k in 0..read[i].classes.len() { classes.push(read[i].classes[k].clone()) } } }
@@ -160,7 +162,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let ours = read_our_code(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
     let exact = exact_in(text_or_empty(VERDICTS))
-    let proven = proven_in(text_or_empty(BY_VALUE))
+    let proven = proven_in(text_or_empty(BY_VALUE), switched_off(text_or_empty(SWITCHES))?)
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")

@@ -61,7 +61,7 @@ def item_made(w, rows):
     a.answer("UPrimalItem::BPGetItemDurabilityPercentage", lambda a: worn["left"])
     a.answer("UPrimalItem::AddNewItem", lambda a: heard["along"].append(named(a.arg(0))))
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
 
@@ -79,7 +79,7 @@ def item_made(w, rows):
             if not w.cooked.parent(stands) and not w.cooked.native(stands):
                 # Its file is not here. That it is an actor's class the setting itself says, and nothing more is asked of it.
                 a.set(of, "UClass", "SuperStruct", class_of(a, "AActor"))
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         a.call("UPrimalItem::InitializeItem", item, 1, w.world)
         a.set(item, ITEM, "OwnerInventory", weak(a, bag))
