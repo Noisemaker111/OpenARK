@@ -28,7 +28,13 @@ pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
     let known: Set<u64> = Set.new()
     let listens = pkg.names.contains("MulticastDelegateProperty")
     for i in 0..pkg.exports.len() {
-        if stands_in_level(pkg, i) && (blueprint_of(pkg, i).is_some() || (pkg_class_of(pkg, pkg.exports[i]) == WORLD_SETTINGS || pkg_class_of(pkg, pkg.exports[i]) == "MissionDispatcher") || (listens && has_listeners(placed_props(pkg, data, i)?))) { todo.push(i); let _ = known.insert(i) }
+        if !stands_in_level(pkg, i) { continue }
+        let kind = pkg_class_of(pkg, pkg.exports[i])
+        let registered = kind == WORLD_SETTINGS || kind == "MissionDispatcher" || kind == "MissionTrigger" || kind == "MissionServerSidePoint"
+        if registered || blueprint_of(pkg, i).is_some() || (listens && has_listeners(placed_props(pkg, data, i)?)) {
+            todo.push(i)
+            let _ = known.insert(i)
+        }
     }
     let n = 0u64
     while n < todo.len() {
@@ -161,7 +167,16 @@ priv fn ArkNativeHost.scripts_reach(host: ArkNativeHost, level: Vec<PlacedActor>
     let runs: Map<str, bool> = Map.new()
     for i in 0..level.len() {
         by_index.insert(level[i].index, i)
-        let known = match runs.lookup(level[i].class) { .Some(k) => k, .None => { let k = host.has_more_than_construction(level[i].class) || host.class_is_child_of(level[i].class, "MissionDispatcher"); runs.insert(level[i].class.clone(), k); k } }
+        let known = match runs.lookup(level[i].class) {
+            .Some(k) => k
+            .None => {
+                let class = level[i].class
+                let k = host.has_more_than_construction(class) || host.class_is_child_of(class, "MissionDispatcher")
+                    || host.class_is_child_of(class, "MissionTrigger") || host.class_is_child_of(class, "MissionServerSidePoint")
+                runs.insert(class.clone(), k)
+                k
+            }
+        }
         out.push(known || has_listeners(level[i].set))
         if out[i] { todo.push(i) }
     }
