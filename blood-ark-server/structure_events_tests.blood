@@ -84,3 +84,30 @@ priv fn number_command(to: NetworkGuid, command: str, n: i32) -> Vec<RepPropValu
         .Object { v: none }, .Object { v: none }, .Object { v: none }, .Str { v: "" },
     ] }]
 }
+
+@tag("game-files")
+test "structure events: a container's scripts are told what comes into it and what goes, and a chest's are not" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Gunner")
+        // A cannon's own script says it is loaded once a ball is in it.
+        let cannon = srv.sets_down("Cannon_SM_C")
+        let ball = srv.load_item_class("PrimalItemAmmo_CannonBall_C")
+        assert ball != ITEM_NONE
+        srv.step_bag_news()
+        assert !srv.piece_ran("Cannon_SM_C", "BPNotifyInventoryItemChange")
+        let .Some(inv) = srv.copy_inventory(.Structure { i: cannon }) else { assert false; return }
+        let _ = inv.add_item_modded(ball, 3u32, -1i32, srv.workshop_mods)
+        srv.commit_inventory(.Structure { i: cannon }, move inv, .None, false)
+        srv.step_bag_news()
+        assert srv.piece_ran("Cannon_SM_C", "BPNotifyInventoryItemChange")
+        assert srv.piece_holds(cannon, "bHasAmmo").as_bool()
+        let .Some(full) = srv.copy_inventory(.Structure { i: cannon }) else { assert false; return }
+        let id = full.items[0].id
+        assert full.remove_by_id(id, 3u32).is_some()
+        srv.commit_inventory(.Structure { i: cannon }, move full, .None, false)
+        srv.step_bag_news()
+        assert !srv.piece_holds(cannon, "bHasAmmo").as_bool()
+        srv.load_structure_class("BeeHive_C")
+        assert !srv.bag_listens(srv.structures.loaded_kind("BeeHive_C"))
+    }
+}
