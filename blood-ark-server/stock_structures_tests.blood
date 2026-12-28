@@ -5,12 +5,12 @@ test "stock APrimalStructure layouts keep the dumped handle order" {
     let plain = build_stock_structure_layout(false)
     let box = build_stock_structure_layout(true)
     assert plain.properties.len() == 45u64
-    assert box.properties.len() == 63u64
+    assert box.properties.len() == 66u64
     for i in 0..59u64 {
         assert box.properties[i].handle == (i + 1u64).to_u16()
     }
-    // What a flame is drawn as and when the switch moved come after the map marker's ten handles.
-    assert box.properties[59].handle == 71u16 && box.properties[62].handle == 75u16
+    // A death cache's owner, what a flame is drawn as, the rank and when the switch moved come after the map marker's ten handles.
+    for i in 59..66u64 { assert box.properties[i].handle == (i + 11u64).to_u16() }
     assert box.property_index("ReplicatedHealth") == .Some(17u64)
     assert box.property_index("StructureID") == .Some(37u64)
     assert box.property_index("CurrentItemCount") == .Some(57u64)
