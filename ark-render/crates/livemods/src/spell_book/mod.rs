@@ -5,6 +5,8 @@
 mod live;
 #[cfg(target_os = "linux")]
 mod study;
+#[cfg(target_os = "linux")]
+mod kept;
 #[cfg(any(target_os = "linux", test))]
 mod pack;
 #[cfg(target_os = "linux")]
@@ -338,8 +340,8 @@ pub fn diff_snapshots(before: &DinoSnapshot, after: &DinoSnapshot) -> Vec<String
     if before.mating_ready_unix_s != after.mating_ready_unix_s {
         errs.push(format!("mating_ready: {} != {}", before.mating_ready_unix_s, after.mating_ready_unix_s));
     }
-    if before.behavior != after.behavior {
-        errs.push("behavior toggles mismatch".into());
+    if before.kept != after.kept {
+        errs.push("orders, pregnancy or permissions mismatch".into());
     }
     if before.buffs != after.buffs {
         errs.push(format!("buffs: {:?} != {:?}", before.buffs, after.buffs));
@@ -389,7 +391,7 @@ pub fn prepare_for_summon(dino: &mut DinoSnapshot, now_unix_s: u64, rules: &Rule
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_contracts::spell_book::{DinoBehavior, ItemSlotKind};
+    use ark_contracts::spell_book::{ItemSlotKind, KeptValue};
 
     fn enabled_cfg() -> SpellBookSettings {
         let mut c = SpellBookSettings::default();
@@ -509,7 +511,6 @@ mod tests {
             is_shiny: false,
             baby_age: 1.0,
             next_cuddle_secs: 0.0,
-            cuddle_food_class: String::new(),
             imprint_quality: 1.0,
             base_level: 215,
             extra_level: 53,
@@ -522,9 +523,8 @@ mod tests {
             mating_ready_unix_s: 1_700_005_000,
             tamed_unix_s: 0,
             uploaded_from: String::new(),
-            light_pet_charge: 0.0,
-            sheep_wool: 0.0,
-            behavior: DinoBehavior { aggression_level: 2, ignore_whistles: true, ..DinoBehavior::default() },
+            behavior: None,
+            kept: vec![("bIgnoreAllWhistles".into(), KeptValue::Bool(true))],
             buffs: vec!["Buff_Custom_C".into()],
             items: vec![StoredItem {
                 class_path: "Saddle".into(),

@@ -7,7 +7,7 @@
 //! its saddle and inventory on `pack.rs`.
 
 use super::vault::{Disk, Folder, Refusal, Vault};
-use ark_contracts::spell_book::{DinoBehavior, DinoSnapshot, ItemSlotKind, RulesSettings, StoredItem};
+use ark_contracts::spell_book::{DinoSnapshot, ItemSlotKind, RulesSettings, StoredItem};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -201,7 +201,6 @@ fn creatures() -> Vec<DinoSnapshot> {
                 is_shiny: false,
                 baby_age: if baby { 0.42 } else { 1.0 },
                 next_cuddle_secs: if baby { 1_420.0 } else { 0.0 },
-                cuddle_food_class: String::new(),
                 imprint_quality: 0.5 + id as f32 / 40.0,
                 base_level: 150 + id as u16 * 5,
                 extra_level: id as u16 * 3,
@@ -214,9 +213,8 @@ fn creatures() -> Vec<DinoSnapshot> {
                 mating_ready_unix_s: 0,
                 tamed_unix_s: 0,
                 uploaded_from: String::new(),
-                light_pet_charge: 0.0,
-                sheep_wool: 0.0,
-                behavior: DinoBehavior::default(),
+                behavior: None,
+                kept: Vec::new(),
                 buffs: Vec::new(),
                 items: vec![StoredItem {
                     class_path: format!("Saddle_{id}"),
