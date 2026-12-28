@@ -149,30 +149,367 @@ priv const SOUND_STEPS: [(f32, u8); 11] = [(0.0f32, 0u8), (0.033f32, 0u8), (0.25
 
 /// What we answer to a question about sounds; `.None` when it is about something else.
 fn sounds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FAudioDevice::UpdateSoundClassProperties" { return .Some(classes_like_ark(n)) }
+    if function == "FXAudio2Device::GetOutputMatrix" { return .Some(sound_card_mix(SoundCard { channels: n[0].to_u32(), speakers: n[1].to_u32() })) }
+    if function == "FXAudio2SoundSource::Update" { return .Some(voice_like_ark(n)) }
+    if function == "FVorbisAudioInfo::ExpandFile" { return .Some(recording_like_ark(n)) }
+    if function == "FAudioDevice::Update" { return .Some(player_like_ark(n)) }
+    for i in 0..SOUND_CALLS.len() { if SOUND_CALLS[i] == function { return .Some(calls_like_ark(n)) } }
     if function != "FActiveSound::UpdateWaveInstances" { return .None }
     .Some(cue_like_ark(n, .None))
 }
 
-/// The cue of a question played with its numbers, or `file`, the same cue as the client reads it from the game's files.
-fn cue_like_ark(n: Vec<f32>, file: Option<SoundCue>) -> Vec<f32> {
+/// The samples of the stream in the question: how many bytes, then those two by two.
+priv fn recording_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let raw: Vec<u8> = []
+    for i in 1u64..n.len() {
+        let two = n[i].to_u32()
+        raw.push((two & 255u32).to_u8())
+        raw.push((two >> 8u32).to_u8())
+    }
+    let sound = match decode_vorbis(raw[0..n[0].to_u64()]) { .Ok(s) => s.clone(), .Err(_) => return [] }
+    let out = [sound.rate.to_f32(), sound.channels.to_f32()]
+    for i in 0..sound.samples.len() { out.push(sound.samples[i].to_f32()) }
+    out
+}
+
+/// The classes and mixes of a question through all that happens to them: after each step how loud every class is, and the
+/// equaliser. The same as `mixes` of `client-answers/mix_questions.py`.
+priv fn classes_like_ark(n: Vec<f32>) -> Vec<f32> {
     let a = AskedSound { n: n.clone() }
+    let b = SoundBoard {}
+    for i in 0..a.count() {
+        let c = SoundClass { own: SoundGroup { volume: a.one(), pitch: a.one(), centre_volume: a.one(), ui: a.yes(), music: a.yes() } }
+        let above = a.one()
+        if above >= 0.0f32 { c.above = .Some(above.to_u64()) }
+        for _ in 0..a.count() { c.asks.push(SoundAsk { mix: a.count(), least: a.one(), most: a.one() }) }
+        b.classes.push(c)
+    }
+    for i in 0..b.classes.len() { if b.classes[i].above is .Some(k) { b.classes[k].below.push(i) } }
+    for _ in 0..a.count() {
+        let m = SoundMix { delay_s: a.one(), fade_in_s: a.one(), lasts_s: a.one(), fade_out_s: a.one(), rank: a.one() }
+        let toned = a.yes()
+        let t = SoundTone { high_hz: a.one(), high: a.one(), middle_hz: a.one(), middle_width: a.one(), middle: a.one(), low_hz: a.one(), low: a.one() }
+        if toned { m.tone = .Some(t) }
+        for _ in 0..a.count() { m.changes.push(SoundChange { class: a.count(), volume: a.one(), pitch: a.one(), centre: a.one(), below_too: a.yes() }) }
+        b.mixes.push(m)
+    }
+    let out: Vec<f32> = []
+    b.step(10.0f64)
+    while a.at < a.n.len() {
+        let time = 10.0f64 + a.one().to_f64()
+        let event = a.count()
+        let mix = a.count()
+        b.at(time)
+        if event == 1u64 { b.push(mix) } else if event == 2u64 { b.pop(mix) } else if event == 3u64 { b.set_base(mix) } else if event == 4u64 { b.pop_all() }
+        b.step(time)
+        for i in 0..b.now.len() {
+            let g = b.now[i]
+            for x in [g.volume, g.pitch, g.centre_volume, (if g.ui { 1.0f32 } else { 0.0f32 }) + (if g.music { 2.0f32 } else { 0.0f32 })] { out.push(x) }
+        }
+        let t = b.tone
+        for x in [t.high_hz, t.high, t.middle_hz, t.middle_width, t.middle, t.low_hz, t.low] { out.push(x) }
+        let heard: Vec<(u64, f32)> = []
+        for _ in 0..a.count() { heard.push((a.count(), a.one())) }
+        b.heard(heard)
+    }
+    out
+}
+
+/// One heard wave on its way to the speakers, told as ARK tells its sound card: where it is sent, from how many channels to
+/// how many, and how loud each goes to each.
+priv fn voice_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let app = a.one()
+    let h = HeardWave { place: 0u64, wave: 0u64, volume: a.one(), pitch: a.one(), high: a.one(), stereo_bleed: a.one(), bass_bleed: a.one(), centre_volume: a.one(), radio_volume: a.one(), omni_radius: a.one() }
+    h.spatial = a.yes()
+    h.radio = a.yes()
+    h.centre_only = a.yes()
+    let echo = a.yes()
+    let of = SoundChannels { ogg: a.yes(), count: a.count() }
+    let card = SoundCard { channels: a.one().to_u32(), speakers: a.one().to_u32() }
+    let turn = SoundTurn { x: a.one(), y: a.one(), z: a.one(), w: a.one() }
+    let ear = a.point()
+    let v = sound_voice(h, a.point(), of, SoundHead.turned(ear, turn), card, echo, app)
+    let out = [v.pitch, v.filter, v.damping, 0.0f32, of.count.to_f32(), 6.0f32]
+    for i in 0..of.count * 6u64 { out.push(v.dry[i]) }
+    if echo {
+        out.push(1.0f32)
+        out.push(of.count.to_f32())
+        out.push(2.0f32)
+        for i in 0..of.count * 2u64 { out.push(v.echo[i]) }
+    }
+    if h.radio && of.count <= 2u64 {
+        out.push(if echo { 2.0f32 } else { 1.0f32 })
+        out.push(of.count.to_f32())
+        out.push(6.0f32)
+        for i in 0..of.count * 6u64 { out.push(v.radio[i]) }
+    }
+    out
+}
+
+/// A cue and how it is played: the numbers `play` of `client-answers/sound_questions.py` makes.
+priv struct AskedCue {
+    volume: f32
+    pitch: f32
+    fade_to: f32
+    fade_until: f32
+    ending: bool
+    dice: SoundDice
+    ears: SoundEars
+    at: math.Vec3
+    given: bool
+    number: f32
+    yes: bool
+    cue: SoundCue
+}
+
+priv fn AskedSound.cue(mut a: AskedSound) -> AskedCue {
     let (volume, pitch) = a.pair()
     let fade_to = a.one()
     let cue = SoundCue { volume: a.one(), pitch: a.one() }
-    let fade_until = a.one()
-    let ending = a.yes()
-    let dice = SoundDice { stream: a.one().to_u32(), crt: a.one().to_u32() }
-    let ears = SoundEars { at: a.point() }
-    let at = a.point()
-    let given = a.yes()
-    let number = a.one()
-    let yes = a.yes()
+    let q = AskedCue {
+        volume: volume, pitch: pitch, fade_to: fade_to, fade_until: a.one(), ending: a.yes(), dice: SoundDice { stream: a.one().to_u32(), crt: a.one().to_u32() },
+        ears: SoundEars { at: a.point() }, at: a.point(), given: a.yes(), number: a.one(), yes: a.yes(), cue: SoundCue {},
+    }
     cue.falloff = a.falloff()
     cue.group = a.group()
     for _ in 0..a.count() { cue.waves.push(SoundCueWave { volume: a.one(), pitch: a.one(), looping: a.yes(), radio: a.yes() }) }
     let nodes = a.count()
     cue.first = a.one().to_i64()
     for _ in 0..nodes { cue.nodes.push(a.node()) }
+    q.cue = cue
+    q
+}
+
+/// Some seconds of all sounds together: after each frame how many sounds play, and what every voice plays. The same as
+/// `player` of `client-answers/player_questions.py`.
+priv fn player_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let p = SoundPlayer.of(a.count())
+    p.dice = SoundDice { stream: a.one().to_u32(), crt: a.one().to_u32() }
+    let cues: Vec<SoundCue> = []
+    let (board, ears) = (SoundBoard {}, SoundEars {})
+    // Of every wave, in the order the cues bring them: how many frames it lasts; and where each cue's begin.
+    let frames: Vec<u64> = []
+    let begins: Vec<u64> = []
+    for k in 0..a.count() {
+        let waves = a.count()
+        let most = a.one().to_i64()
+        let crowd = [SoundCrowd.RefuseNew, .StopOldest, .StopFarthest, .StopFarthestThenOldest][a.count()]
+        let more = a.yes()
+        let lasts = a.one()
+        begins.push(frames.len())
+        for _ in 0..waves { frames.push(a.count()) }
+        let long: Vec<f32> = []
+        for _ in 0..waves { long.push(a.one()) }
+        let q = a.cue()
+        let cue = q.cue.clone()
+        for w in 0..waves { cue.waves[w].lasts = long[w] }
+        cue.lasts = lasts
+        cue.most = most
+        cue.crowd = crowd
+        cue.one_more = more
+        if k == 0u64 { ears = q.ears }
+        if cue.group is .Some(g) {
+            cue.class = .Some(board.classes.len())
+            board.classes.push(SoundClass { own: g })
+        }
+        cues.push(cue)
+    }
+    board.settle()
+    let out: Vec<f32> = []
+    let time = 10.0f64
+    let ages: Map<u64, u64> = Map.new()
+    while a.at < a.n.len() {
+        let dt = a.one()
+        time += dt.to_f64()
+        let paused = a.yes()
+        for _ in 0..a.count() {
+            let kind = a.count()
+            if kind == 2u64 {
+                p.stop(a.count())
+                continue
+            }
+            if kind == 3u64 {
+                p.stop_all(a.yes())
+                continue
+            }
+            let cue = a.count()
+            let _ = p.start(cues, cue, PlayingSound { at: a.point(), volume: a.one(), ui: a.yes(), stays: a.yes(), always: a.yes(), falloff: cues[cue].falloff }, ears)
+        }
+        p.step(mut cues, mut board, ears, dt, time, paused, voices_over(p, paused, frames, begins, mut ages))
+        out.push(p.sounds.len().to_f32())
+        let busy = 0u64
+        for v in 0..p.voices.len() { if p.voices[v] is .Some(_) { busy += 1u64 } }
+        out.push(busy.to_f32())
+        for v in 0..p.voices.len() {
+            let .Some(u) = p.voices[v] else { continue }
+            let .Some(i) = p.place(u.sound) else { continue }
+            for x in [v, u.id, u.sound, begins[p.sounds[i].cue] + p.sounds[i].play.waves[u.wave].wave, if u.paused { 1u64 } else { 0u64 }] { out.push(x.to_f32()) }
+        }
+    }
+    out
+}
+
+/// The calls of `CALLS` of `client-answers/call_questions.py`, in its order.
+priv const SOUND_CALLS: [str; 19] = [
+    "UAudioComponent::Play", "UAudioComponent::FadeIn", "UAudioComponent::FadeOut", "UAudioComponent::AdjustVolume", "UAudioComponent::Stop",
+    "UAudioComponent::SetFloatParameter", "UAudioComponent::SetBoolParameter", "UAudioComponent::SetIntParameter", "UAudioComponent::SetWaveParameter",
+    "UAudioComponent::SetVolumeMultiplier", "UAudioComponent::SetPitchMultiplier", "UAudioComponent::OnUpdateTransform", "UAudioComponent::AdjustAttenuation",
+    "UAudioComponent::SetSound", "UAudioComponent::Activate", "UAudioComponent::Deactivate", "UAudioComponent::OnUnregister",
+    "UGameplayStatics::PlaySoundAtLocation", "UGameplayStatics::PlaySoundAttached",
+]
+
+priv fn AskedSound.turn(mut a: AskedSound) -> SoundTurn { SoundTurn { x: a.one(), y: a.one(), z: a.one(), w: a.one() } }
+
+/// Some seconds of what the game does with sounds: after each frame which are held and play, and what every voice plays. The
+/// same as `calls` of `client-answers/call_questions.py`.
+priv fn calls_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let game = a.yes()
+    let p = SoundPlayer.of(a.count())
+    p.dice = SoundDice { stream: a.one().to_u32(), crt: a.one().to_u32() }
+    let cues: Vec<SoundCue> = []
+    let (board, ears) = (SoundBoard {}, SoundEars {})
+    let frames: Vec<u64> = []
+    let begins: Vec<u64> = []
+    for k in 0..a.count() {
+        let waves = a.count()
+        let most = a.one().to_i64()
+        let named = a.falloff()
+        begins.push(frames.len())
+        for _ in 0..waves { frames.push(a.count()) }
+        let long: Vec<f32> = []
+        for _ in 0..waves { long.push(a.one()) }
+        let q = a.cue()
+        let cue = q.cue.clone()
+        for w in 0..waves { cue.waves[w].lasts = long[w] }
+        cue.most = most
+        cue.reach = cue.reach_of(named)
+        if k == 0u64 { ears = q.ears }
+        if cue.group is .Some(g) {
+            cue.class = .Some(board.classes.len())
+            board.classes.push(SoundClass { own: g })
+        }
+        cues.push(cue)
+    }
+    board.settle()
+    let held: Vec<Option<u64>> = []
+    for _ in 0..a.count() {
+        let h = HeldSound { cue: .Some(a.count()) }
+        let other = a.one()
+        if other >= 0.0f32 { h.class = cues[other.to_u64()].class }
+        h.volume = a.one()
+        h.volume_between = a.range()
+        h.pitch = a.one()
+        h.pitch_between = a.range()
+        h.high = a.one()
+        h.spatial = a.yes()
+        h.ui = a.yes()
+        h.stays = a.yes()
+        h.always = a.yes()
+        h.music = a.yes()
+        h.centre_only = a.yes()
+        // ARK does not pass on what a component says of the equaliser, and decides by itself what echoes.
+        a.at += 2u64
+        h.once = a.yes()
+        h.outlives = !a.yes()
+        h.falloff = a.falloff()
+        h.at = a.point()
+        h.turn = a.turn()
+        held.push(.Some(p.hold(h)))
+    }
+    let out: Vec<f32> = []
+    let time = 10.0f64
+    let ages: Map<u64, u64> = Map.new()
+    while a.at < a.n.len() {
+        let dt = a.one()
+        time += dt.to_f64()
+        let paused = a.yes()
+        for _ in 0..a.count() { a.call(mut p, cues, ears, game, mut held) }
+        p.step(mut cues, mut board, ears, dt, time, paused, voices_over(p, paused, frames, begins, mut ages))
+        for x in [p.sounds.len(), p.over.len(), held.len()] { out.push(x.to_f32()) }
+        p.over.clear()
+        for k in 0..held.len() {
+            out.push(if held[k] is .Some(id) { if p.held_at(id) is .Some(i) { if p.held[i].plays { 1.0f32 } else { 0.0f32 } } else { 2.0f32 } } else { 3.0f32 })
+        }
+        let busy = 0u64
+        for v in 0..p.voices.len() { if p.voices[v] is .Some(_) { busy += 1u64 } }
+        out.push(busy.to_f32())
+        for v in 0..p.voices.len() {
+            let .Some(u) = p.voices[v] else { continue }
+            let .Some(i) = p.place(u.sound) else { continue }
+            let w = p.sounds[i].play.waves[u.wave].clone()
+            for x in [v, u.id, if u.paused { 1u64 } else { 0u64 }, begins[p.sounds[i].cue] + w.wave] { out.push(x.to_f32()) }
+            told_like_ark(w, mut out)
+        }
+    }
+    out
+}
+
+/// One call of a session, with its numbers.
+priv fn AskedSound.call(mut a: AskedSound, mut p: SoundPlayer, cues: Vec<SoundCue>, ears: SoundEars, game: bool, mut held: Vec<Option<u64>>) {
+    let call = a.count()
+    if call >= 17u64 {
+        let cue = a.count()
+        let how = SoundShot { volume: a.one(), pitch: a.one(), start: a.one(), anyway: a.yes(), falloff: a.falloff(), ui: !game }
+        let at = a.point()
+        if call == 17u64 {
+            p.play_at(cues, cue, at, how, ears)
+            return
+        }
+        let outlives = !a.yes()
+        held.push(p.play_on(cues, cue, at, a.point(), how, outlives, ears))
+        return
+    }
+    let n = a.count()
+    let id = held[n] ?? 0u64
+    if call == 0u64 { p.play(cues, id, a.one(), ears) }
+        else if call == 1u64 { p.fade_in(cues, id, a.one(), a.one(), a.one(), ears) }
+        else if call == 2u64 { p.fade_out(id, a.one(), a.one()) }
+        else if call == 3u64 { p.fade_to(id, a.one(), a.one()) }
+        else if call == 4u64 || call == 15u64 { p.hush(id) }
+        else if call == 5u64 { p.tell(id, "${a.one()}", .Number(a.one())) }
+        else if call == 6u64 { p.tell(id, "${a.one()}", .Yes(a.yes())) }
+        else if call == 7u64 { p.tell(id, "${a.one()}", .Whole(a.one().to_i64())) }
+        else if call == 8u64 {
+            p.tell(id, "${a.one()}", .Wave(.None))
+            a.at += 1u64
+        }
+        else if call == 9u64 { p.set_volume(id, a.one()) }
+        else if call == 10u64 { p.set_pitch(id, a.one()) }
+        else if call == 11u64 { p.move_to(id, a.point(), a.turn()) }
+        else if call == 12u64 { if a.falloff() is .Some(f) { p.set_falloff(id, f) } }
+        else if call == 13u64 { p.set_sound(cues, id, .Some(a.count()), ears) }
+        else if call == 14u64 { p.activate(cues, id, a.yes(), ears) }
+        else {
+            p.let_go(id)
+            held[n] = .None
+        }
+}
+
+/// The voices that have played their wave for as many frames as it has, one frame later than before.
+priv fn voices_over(p: SoundPlayer, paused: bool, frames: Vec<u64>, begins: Vec<u64>, mut ages: Map<u64, u64>) -> Vec<u64> {
+    let ended: Vec<u64> = []
+    for v in 0..p.voices.len() {
+        let .Some(u) = p.voices[v] else { continue }
+        let .Some(i) = p.place(u.sound) else { continue }
+        let w = p.sounds[i].play.waves[u.wave].clone()
+        if paused && !w.ui { continue }
+        let age = (ages.lookup(u.id) ?? 0u64) + 1u64
+        ages.insert(u.id, age)
+        if !w.loops && age >= frames[begins[p.sounds[i].cue] + w.wave] { ended.push(u.id) }
+    }
+    ended
+}
+
+/// The cue of a question played with its numbers, or `file`, the same cue as the client reads it from the game's files.
+fn cue_like_ark(n: Vec<f32>, file: Option<SoundCue>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let q = a.cue()
+    let cue = q.cue.clone()
+    let (dice, ears, at) = (q.dice, q.ears, q.at)
     let names: Vec<str> = []
     for i in 0u64..8u64 { names.push("${i.to_f32()}") }
     if file is .Some(c) {
@@ -192,7 +529,7 @@ fn cue_like_ark(n: Vec<f32>, file: Option<SoundCue>) -> Vec<f32> {
             names.push(cue.nodes[i].pitch_dial.name.clone())
         }
     }
-    let p = started(at, volume, pitch, fade_to, fade_until, ending, if given { names } else { [] }, number, yes)
+    let p = started(at, cue.falloff, q.volume, q.pitch, q.fade_to, q.fade_until, q.ending, if q.given { names } else { [] }, q.number, q.yes)
     let out: Vec<f32> = []
     for s in 0..SOUND_STEPS.len() {
         let (seconds, then) = SOUND_STEPS[s]
@@ -205,13 +542,13 @@ fn cue_like_ark(n: Vec<f32>, file: Option<SoundCue>) -> Vec<f32> {
                 for i in 0..p.heard.len() { if !p.waves[p.heard[i]].loops { p.wave_ended(cue, p.heard[i]) } }
             }
         }
-        if then == 2u8 { p = started(at, volume, pitch, fade_to, fade_until, ending, if given { names } else { [] }, number, yes) }
+        if then == 2u8 { p = started(at, cue.falloff, q.volume, q.pitch, q.fade_to, q.fade_until, q.ending, if q.given { names } else { [] }, q.number, q.yes) }
     }
     out
 }
 
-priv fn started(at: math.Vec3, volume: f32, pitch: f32, fade_to: f32, fade_until: f32, ending: bool, names: Vec<str>, number: f32, yes: bool) -> PlayingSound {
-    let p = PlayingSound { at: at, volume: volume, pitch: pitch, ending: ending }
+priv fn started(at: math.Vec3, falloff: Option<SoundFalloff>, volume: f32, pitch: f32, fade_to: f32, fade_until: f32, ending: bool, names: Vec<str>, number: f32, yes: bool) -> PlayingSound {
+    let p = PlayingSound { at: at, volume: volume, pitch: pitch, ending: ending, falloff: falloff }
     if fade_until >= 0.0f32 {
         p.fade_to = fade_to
         p.fade_until = fade_until
@@ -221,10 +558,15 @@ priv fn started(at: math.Vec3, volume: f32, pitch: f32, fade_to: f32, fade_until
 }
 
 priv fn heard_like_ark(h: HeardWave, mut out: Vec<f32>) {
+    out.push(h.wave.to_f32())
+    told_like_ark(h, mut out)
+}
+
+priv fn told_like_ark(h: HeardWave, mut out: Vec<f32>) {
     let marks = [h.radio, h.spatial, h.effects, h.ui, h.music, h.reverb, h.centre_only]
     let bits = 0u32
     for i in 0..marks.len() { if marks[i] { bits |= 1u32 << i.to_u32() } }
-    let all = [h.wave.to_f32(), if h.loops { 2.0f32 } else { 0.0f32 }, bits.to_f32(), h.target.to_f32(), h.volume, h.multiplier, h.pitch, h.priority, h.high, h.start, h.omni_radius, h.centre_volume, h.radio_volume, h.radio_threshold, h.stereo_bleed, h.bass_bleed]
+    let all = [if h.loops { 2.0f32 } else { 0.0f32 }, bits.to_f32(), h.target.to_f32(), h.volume, h.multiplier, h.pitch, h.priority, h.high, h.start, h.omni_radius, h.centre_volume, h.radio_volume, h.radio_threshold, h.stereo_bleed, h.bass_bleed]
     for i in 0..all.len() { out.push(all[i]) }
 }
 
@@ -266,6 +608,8 @@ fn play_cue_files(content_root: str, answers: str, only: Vec<str>) -> (u64, u64)
         }
         let ours = cue_like_ark(c[2].split(" ").map { x => answer_number(x) }, .Some(files.cues[at].clone()))
         let ark = c[3].split(" ").map { x => answer_number(x) }
+        // Every answer of the file is as long as the longest: a shorter one ends in zeros.
+        while ours.len() < ark.len() { ours.push(0.0f32) }
         let same = ours.len() == ark.len()
         let k = 0u64
         while same && k < ark.len() {

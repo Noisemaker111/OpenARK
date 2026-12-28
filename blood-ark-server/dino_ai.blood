@@ -12,6 +12,8 @@ pub struct DinoAi {
     pub sight_range: f32
     /// `DayTimeTargetingRange` / `NightTimeTargetingRange` (e.g. Troodon); 0 keeps `sight_range`.
     pub traits: TargetTraits
+    /// Its controller's `bDontWander`: a wild one of these never sets off on its own.
+    pub dont_wander: bool
     pub day_sight_range: f32
     pub night_sight_range: f32
     /// `WaterSubmergedDepthThreshold` (default 0.5 in `APrimalCharacter`, 0.36 on Beaver).
@@ -90,7 +92,6 @@ pub struct DinoAi {
     pub poop_item: u16
     pub poop_min: f32
     pub poop_max: f32
-    pub poop_life: f32
     pub flight: FlightFacts
 }
 
@@ -101,6 +102,7 @@ pub fn DinoAi.unread() -> DinoAi {
         cooked: false,
         sight_range: 0.0f32,
         traits: TargetTraits.plain(),
+        dont_wander: false,
         day_sight_range: 0.0f32,
         night_sight_range: 0.0f32,
         water_submerged_depth: 0.5f32,
@@ -150,7 +152,6 @@ pub fn DinoAi.unread() -> DinoAi {
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
-        poop_life: 0.0f32,
         flight: FlightFacts.unread(),
     }
 }
@@ -298,6 +299,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
         traits: read_target_traits(roots, dino, chain_object(body, "AIControllerClass"), body, controller),
+        dont_wander: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bDontWander") ?? false,
         day_sight_range: chain_f32(body, "DayTimeTargetingRange", 0i32, 0.0f32),
         night_sight_range: chain_f32(body, "NightTimeTargetingRange", 0i32, 0.0f32),
         water_submerged_depth: chain_f32(body, "WaterSubmergedDepthThreshold", 0i32, 0.5f32),
@@ -350,7 +352,6 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
         poop_item,
-        poop_life: if poop_item == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_item) },
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),

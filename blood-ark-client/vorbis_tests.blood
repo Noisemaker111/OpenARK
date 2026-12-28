@@ -1,0 +1,17 @@
+/// Recordings: every sample as ARK's own libraries give it, from answers in this repository.
+namespace blood_ark_client
+
+test "recordings are decoded to the same samples as ARK's" {
+    provide { std.sys.Host } {
+        let (asked, wrong) = sound_answers_wrong("recordings.tsv")
+        assert(asked == 14u64)
+        assert(wrong == 0u64)
+    }
+}
+
+test "a recording that is cut off or none at all is an error with its reason" {
+    let none: [u8; 64] = [0u8; 64]
+    assert(decode_vorbis(none) is .Err(_))
+    let nothing: Vec<u8> = []
+    assert(decode_vorbis(nothing.view_of()) is .Err(_))
+}

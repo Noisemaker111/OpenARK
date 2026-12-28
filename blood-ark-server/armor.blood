@@ -145,8 +145,7 @@ pub fn load_armor_facts(roots: ArkMapRoots, type_package: str) -> ArmorFacts nee
 
 /// @derived ShooterGame/Content Human_Male_TPV_Physics BodySetup.DefaultInstance bUseSpecificBodyArmorType, BodyArmorType
 priv fn load_armor_bodies(roots: ArkMapRoots, mut out: Vec<ArmorBody>) needs { std.sys.Fs } {
-    let .Some(raw) = read_cooked_package(roots, "/Game/PrimalEarth/Human/Male/Human_Male_TPV_Physics") else { return }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let .Some((raw, pkg)) = open_cooked_package(roots, "/Game/PrimalEarth/Human/Male/Human_Male_TPV_Physics") else { return }
     for e in 0..pkg.exports.len() {
         let .Some(list) = cooked_export_props(pkg, raw.view_of(), e) else { continue }
         let bone = ""

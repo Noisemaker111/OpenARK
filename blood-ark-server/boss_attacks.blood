@@ -103,8 +103,7 @@ pub struct MontageFacts {
 /// @derived cooked UAnimMontage SequenceLength, RateScale, Notifies[NotifyName, DisplayTime, Duration]
 fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts needs { std.sys.Fs } {
     let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32 }
-    let .Some(raw) = read_cooked_package(roots, montage) else { return out }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    let .Some((raw, pkg)) = open_cooked_package(roots, montage) else { return out }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
@@ -237,7 +236,7 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
         if !profile.usable { return out }
         if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
         out.profile = srv.ranged.profiles.len()
-        srv.ranged.profiles.push(move profile)
+        srv.keep_ranged_profile(move profile)
         out.spits = true
         out.every = chain_f32(state, "TimeBetweenProjectile", 0i32, chain_f32(state, "SpawnProjectileInterval", 0i32, 0.0f32))
         out.spread_pitch = chain_f32(state, "SpreadOffsetPitch", 0i32, 0.0f32)
@@ -420,7 +419,7 @@ priv fn ArkServer.spit(mut srv: ArkServer, i: u64, s: u64, seed: u32) {
     srv.ranged.launched += 1u64
     srv.bosses.specials.sprayed += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.ranged.projectiles.push(LiveProjectile { owner: i, profile: p, pos: from, vel: dir.scale(stats.speed_max), left: stats.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.launch(LiveProjectile { owner: i, profile: p, pos: from, vel: dir.scale(stats.speed_max), left: stats.life_secs, guid, archetype, from_structure: 0u32 })
 }
 
 /// Starts the attack state the AI picked, unless its own rules refuse it now.

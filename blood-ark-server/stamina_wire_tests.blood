@@ -93,7 +93,7 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
 
         // Carrying the whole weight limit, a walk goes nowhere.
         let _ = srv.inventories[ai].add_item(ITEM_WOOD, 100u32, -1i32)
-        srv.gameplay.max_weight[ai] = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+        srv.gameplay.max_weight[ai] = srv.load_of(.Actor { i: ai }, srv.inventories[ai])
         assert srv.survivor_speed_modifier(ai) == 0.0f32
         let held = srv.actors.px[ai]
         srv.handle_server_move(0u64, walk_to(Vec3.new(held + 49.0f32, srv.actors.py[ai], srv.actors.pz[ai]), 10.2f32, 0u8))

@@ -53,8 +53,7 @@ priv fn is_child_class(roots: ArkMapRoots, package: str, bases: Vec<str>) -> boo
         for i in 0..bases.len() {
             if ascii_lower_str(bases[i]) == low { return true }
         }
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         cur = parent_blueprint_package(pkg)
     }
     false
@@ -168,7 +167,7 @@ pub fn ArkServer.toggle_accessory(mut srv: ArkServer, pi: u64, ai: u64) needs { 
         ammo_variant(roots.clone(), package_of_class_path(item_spec(item.accessory).blueprint_path), weapon_item.clone())
     }
     let package = weapon ?? read_cooked_class_reference(roots.clone(), weapon_item, "WeaponTemplate")
-    if package.is_empty() || !(read_cooked_class_bool(roots, package, "bHasToggleableAccessory") ?? false) { return }
+    if package.is_empty() || !(read_cooked_class_bool(roots, package, "bHasToggleableAccessory") ?? false) || !srv.weapon_may_switch(pi, ai) { return }
     let held = srv.peers[pi].weapon_guid
     // A new weapon actor starts with it off.
     let on = (srv.ranged.lit.lookup(pi) ?? 0u32) != held.val
@@ -184,4 +183,5 @@ pub fn ArkServer.toggle_accessory(mut srv: ArkServer, pi: u64, ai: u64) needs { 
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         let _ = srv.queue_peer_bunch(pi, move b, ex)
     }
+    srv.tell_weapon(pi, ai, .AccessorySwitched { on })
 }

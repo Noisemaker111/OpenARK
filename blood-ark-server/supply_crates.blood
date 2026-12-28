@@ -319,6 +319,53 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateR
     })
 }
 
+/// What an item rolls when it is opened: the loot list and quality range its own class names. `.None` for any other item.
+/// @derived cooked PrimalItemConsumable_Lootcrate BlueprintUsed; ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCustomCrateItems (0x0078cbc0)
+priv fn read_loot_item_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package.clone(), mut chain)
+    let sets = Vec.new<LootSet>()
+    for (class, value) in [("Supply Crate Item Sets Class", "ItemSets"), ("Single Supply Crate Item Set Class", "ItemSet")] {
+        let named = chain_object(chain, class)
+        if named.is_empty() { continue }
+        let listed = Vec.new<ChainLink>()
+        push_class_chain(roots, named, mut listed)
+        let .Some((c, v)) = chain_value(listed, value, 0i32) else { continue }
+        if v is .Struct { props } { sets.push(read_set(listed[c].pkg, props)) } else { sets = read_sets(roots, listed[c].pkg, .Some(v)) }
+        break
+    }
+    if sets.is_empty() { return .None }
+    .Some(CrateRules {
+        package, min_level: 0i32, max_level: 0i32, lifetime_secs: 0.0f32, descent_secs: 0.0f32,
+        min_sets: chain_f32(chain, "Custom Min Item Sets", 0i32, 0.0f32),
+        max_sets: chain_f32(chain, "Custom Max Item Sets", 0i32, 0.0f32),
+        sets_power: chain_f32(chain, "Custom Num Item Sets Power", 0i32, 0.0f32),
+        sets_without_replacement: chain_bool(chain, "Custom Sets Random Without Replacement", false),
+        cull_squared: 0.0f32, always_relevant: false,
+        wear: CrateWear { first: 0.0f32, every: 0.0f32, share: 0.0f32, max_health: 0.0f32 },
+        sets,
+        min_quality_mult: chain_f32(chain, "Min Quality Multiplier", 0i32, 0.0f32),
+        max_quality_mult: chain_f32(chain, "Max Quality Multiplier", 0i32, 0.0f32),
+    })
+}
+
+/// Puts what a loot crate item holds into the inventory it was opened in.
+/// @derived cooked PrimalItemConsumable_Lootcrate BlueprintUsed (OwnerInventory GenerateCustomCrateItems)
+fn ArkServer.open_loot_item(mut srv: ArkServer, pi: u64, owner: u64, package: str) needs { std.sys.Fs } {
+    if package.is_empty() { return }
+    let ri = match srv.crate_rules(package) {
+        .Some(known) => known
+        .None => {
+            let .Some(rules) = read_loot_item_rules(srv.dino_registry.roots, package.clone()) else { return }
+            srv.drops.rules.push(move rules)
+            srv.drops.rules.len() - 1u64
+        }
+    }
+    let .Some(inv) = srv.copy_inventory(.Actor { i: owner }) else { return }
+    srv.roll_crate_loot(ri, mut inv)
+    srv.commit_inventory(.Actor { i: owner }, move inv, .Some(pi), true)
+}
+
 /// The overland crates' spawn-in matinee: its movement track, slowed by its play rate.
 /// @derived ShooterGame/Content/PrimalEarth/Test/MatineeActor1_Blueprint.uasset PlayRate, InterpDataTest InterpTrackMove PosTrack
 priv fn read_descent(roots: ArkMapRoots) -> (Vec<(f32, f32)>, f32) needs { std.sys.Fs } {
@@ -328,8 +375,7 @@ priv fn read_descent(roots: ArkMapRoots) -> (Vec<(f32, f32)>, f32) needs { std.s
     let rate = chain_f32(chain, "PlayRate", 0i32, 1.0f32)
     let data = chain_object(chain, "MatineeData")
     if data.is_empty() || rate <= 0.0f32 { return (move out, 1.0f32) }
-    let .Some(raw) = read_cooked_package(roots, data) else { return (move out, rate) }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return (move out, rate) }
+    let .Some((raw, pkg)) = open_cooked_package(roots, data) else { return (move out, rate) }
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "InterpTrackMove" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
@@ -443,7 +489,7 @@ priv fn ArkServer.loot_quality(srv: ArkServer, ri: u64, si: u64, ei: u64, mut rn
 
 /// One chosen entry: its quantity, each unit picking among the entry's classes.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems per-unit class pick
-priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut inv: ActorInventory, mut rng: u64) {
+priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut inv: ActorInventory, mut rng: u64) needs { std.sys.Fs } {
     let lo = srv.drops.rules[ri].sets[si].entries[ei].min_quantity
     let hi = srv.drops.rules[ri].sets[si].entries[ei].max_quantity
     let power = srv.drops.rules[ri].sets[si].entries[ei].quantity_power
@@ -458,9 +504,10 @@ priv fn ArkServer.give_entry(mut srv: ArkServer, ri: u64, si: u64, ei: u64, mut 
             std.num.min((crate_frand(mut rng) * n.to_f32()).to_u64(), n - 1u64)
         }
         let package = srv.drops.rules[ri].sets[si].entries[ei].items[k].clone()
-        let kind = item_kind_for_class_path(crate_class_path(package.clone()))
+        let known = item_kind_for_class_path(crate_class_path(package.clone()))
+        let kind = if known == ITEM_NONE { srv.load_item_class(class_name_of(package)) } else { known }
         if kind == ITEM_NONE {
-            srv.not_1to1("supply-item:$package", "a crate item the catalog lacks is left out")
+            srv.not_1to1("supply-item:$package", "a crate item no content has is left out")
             continue
         }
         if crate_frand(mut rng) > srv.drops.rules[ri].sets[si].entries[ei].give_chance { continue }

@@ -272,7 +272,7 @@ priv fn ArkServer.throw_pod(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetI
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
     srv.ranged.launched += 1u64
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(s.speed_max / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(s.speed_max / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
     srv.cryo.thrown.push(ThrownPod { guid, pi, ai, item, species })
 }
 

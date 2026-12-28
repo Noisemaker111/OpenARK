@@ -230,6 +230,8 @@ pub struct ActorGameplay {
     pub stasis: u8
     /// Seconds until a creature that has just woken takes its first step, and how it has stood since (`standing_on.blood`).
     pub still_for: f32
+    /// Set when a tame completes, until it has the levels taming adds (`tame_stats.blood`).
+    pub newly_tamed: u8
     pub seat: u8
     pub aggro_range: f32
     pub attack_range: f32
@@ -249,6 +251,8 @@ pub struct ActorGameplay {
     pub aggro: AggroList
     /// Seconds until each of `ai.attacks` may be used again.
     pub attack_ready: [f32; 8]
+    /// What each of `ai.attacks` weighs against its present target when a script has a say in that, nothing for one it refuses; under 0 for its own.
+    pub attack_weight: [f32; 8]
     /// An attack animation not yet shown to clients (`attack_anims.blood`), 0 for none.
     pub swing: u32
     /// It just noticed something while it had no target; the animation step shows it starting.
@@ -316,6 +320,8 @@ pub struct ActorGameplay {
     /// Seconds since it last took damage.
     /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage LastTookDamageTime
     pub since_hurt: f32
+    /// Seconds since something last gave it torpor.
+    pub since_dosed: f32
     /// The imprint of a tame while its imprinter rides it, else 0.
     pub imprint_ride: f32
     /// A chosen attack state waiting to start (its `AttackSpec` index plus one), and how long the
@@ -360,8 +366,7 @@ pub fn make_actor_gameplay_row(
     actor_id: u32,
 ) -> ActorGameplay {
     let lvl = if base_level < 1i32 { 1i32 } else { base_level }
-    let lvl_scale = 1.0f32 + (lvl - 1i32).to_f32() * st.torpor_increase_per_base_level
-    let max_torp = st.max_torpor * lvl_scale
+    let max_torp = st.torpor_at(lvl)
     let team = if is_player { TEAM_PLAYER_BASE + actor_id.to_i32() } else { st.team_in_the_wild() }
     ActorGameplay {
         species_id: st.species_id,
@@ -397,6 +402,7 @@ pub fn make_actor_gameplay_row(
         shared: SharedStats.none(),
         stasis: 0u8,
         still_for: 0.0f32,
+        newly_tamed: 0u8,
         seat: SEAT_WALKS,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
@@ -414,6 +420,7 @@ pub fn make_actor_gameplay_row(
         ai: DinoAi.unread(),
         aggro: AggroList.empty(),
         attack_ready: [0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32],
+        attack_weight: OWN_WEIGHTS,
         swing: 0u32,
         startled: 0u8,
         poop_in: 0.0f32,
@@ -463,6 +470,7 @@ pub fn make_actor_gameplay_row(
         ride: MountProfile.unread(),
         alt_attack_cooldown: 0.0f32,
         since_hurt: 1000.0f32,
+        since_dosed: 1000.0f32,
         imprint_ride: 0.0f32,
         cast_slot: 0u8,
         picked: 0u8,
@@ -578,6 +586,10 @@ pub fn apply_damage_and_torpor(
     apply_final_damage(mut actors, mut gp, victim_idx, attacker_idx, dmg, torp)
 }
 
+/// Seconds after a dose before torpor falls again.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) LastIncreasedStatusValuesTimes[2]
+const TORPOR_HOLDS: f32 = 1.0f32
+
 /// What a saddle or worn armor leaves of a hit that reported no bone, remembering what worn
 /// armor absorbed.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path, GeneralDamageArmorEffectiveness 0.5
@@ -673,6 +685,7 @@ pub fn apply_final_damage(
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
+    if torp > 0.0f32 { gp.since_dosed[victim_idx] = 0.0f32 }
     let felt = if actors.kind[victim_idx] == KIND_PLAYER { torp * torpor_felt(actors, gp, victim_idx, dmg > 0.0f32) } else { torp }
     let new_torp = gp.torpor[victim_idx] + felt
     let max_t = gp.max_torpor[victim_idx]
@@ -952,7 +965,9 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
-        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER {
+        // It holds for a second after the last of it came, and an awake one that starves sheds none.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue[2], at least 1
+        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER && gp.since_dosed[i] > TORPOR_HOLDS && (gp.unconscious[i] != 0u8 || gp.food[i] > 0.0f32) {
             // Stock slows the recovery of a higher max torpor less than linearly.
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
             let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }
@@ -984,6 +999,7 @@ pub fn step_ai_and_status_tick(
 
         // Tick timers
         gp.since_hurt[i] = gp.since_hurt[i] + dt
+        gp.since_dosed[i] = gp.since_dosed[i] + dt
         if gp.attack_cooldown[i] > 0.0f32 {
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
@@ -1049,17 +1065,20 @@ pub fn step_ai_and_status_tick(
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
-            if gp.dont_wander[i] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 {
-                // Pick a new wander destination around home (3D underwater volume for marine AI!)
+            // @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) bDontWander
+            let stays = gp.ai[i].dont_wander && gp.is_tamed[i] == 0u8
+            if gp.dont_wander[i] == 0u8 && !stays && gp.ai_state_timer[i] <= 0.0f32 {
                 let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
-                let picked = wander_place(gp.home_x[i], gp.home_y[i], gp.ai[i].wander_min, gp.ai[i].wander_extra, ai_hash_f32(seed ^ 0xA5A5u32), ai_hash_f32(seed))
-                let gx = picked.x
-                let gy = picked.y
-                let gz = if is_aquatic {
+                let picked = if is_aquatic {
+                    // Swimmers still pick around home, between the seabed and the surface.
+                    let angle = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
+                    let far = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
+                    let gx = gp.home_x[i] + std.f32.cos(angle) * far
+                    let gy = gp.home_y[i] + std.f32.sin(angle) * far
                     let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
                     let lo_z = seabed + 60.0f32
                     let hi_z = actors.water_z[i] - 80.0f32
-                    if lo_z < hi_z {
+                    let gz = if lo_z < hi_z {
                         let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
                         // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
                         let biased = if gp.species_id[i] == SPECIES_MOSA {
@@ -1073,14 +1092,25 @@ pub fn step_ai_and_status_tick(
                     } else {
                         (seabed + actors.water_z[i]) * 0.5f32
                     }
+                    Option.Some(Vec3.new(gx, gy, gz))
                 } else {
-                    collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
+                    let rolls = [0.0f32; 12]
+                    for k in 0..12u32 { rolls[k.to_u64()] = ai_hash_f32(seed.wrapping_add(k.wrapping_mul(2654435761u32))) }
+                    let half = character_collision_shape(shapes, gp.species_id[i]).half_height
+                    // ARK looks from the body's centre; `pz` is where its feet are.
+                    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + half + CHARACTER_FLOOR_DIST)
+                    collision.wander_place(at, half, gp.ai[i].wander_min, gp.ai[i].wander_extra, rolls)
                 }
-                gp.goal_x[i] = gx
-                gp.goal_y[i] = gy
-                gp.goal_z[i] = gz
-                gp.ai_state[i] = AI_STATE_WANDER
-                gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
+                if picked is .Some(goal) {
+                    gp.goal_x[i] = goal.x
+                    gp.goal_y[i] = goal.y
+                    gp.goal_z[i] = goal.z
+                    gp.ai_state[i] = AI_STATE_WANDER
+                    // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTDecorator_TimeLimit_59 TimeLimit
+                    gp.ai_state_timer[i] = 30.0f32
+                } else {
+                    gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 2.0f32
+                }
             }
         } else if st == AI_STATE_WANDER {
             let dx = gp.goal_x[i] - actors.px[i]
@@ -1088,7 +1118,9 @@ pub fn step_ai_and_status_tick(
             let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
             if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
                 gp.ai_state[i] = AI_STATE_IDLE
-                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
+                // @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset RandomWait_TK_C_0 RandomWait 5.0, RandomPower 3.0
+                let roll = ai_hash_f32(tick_num.to_u32() ^ i.to_u32())
+                gp.ai_state_timer[i] = 5.0f32 * roll * roll * roll
                 gp.stuck_ticks[i] = 0u16
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32

@@ -17,5 +17,7 @@ fn ArkServer.set_stance_values(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: 
     let stance = srv.gameplay.posture[ai]
     let _ = srv.layout_char.set_by_name(mut vals, "bIsCrouched", .Bool { v: up && stance == POSTURE_CROUCHED && (grounded || srv.actors.mode[ai] == MODE_FALLING) })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsProne", .Bool { v: up && stance == POSTURE_PRONE && grounded })
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsClimbing", .Bool { v: srv.climbs.contains(ai) })
+    let _ = srv.layout_char.set_by_name(mut vals, "bIsImmobilized", .Bool { v: srv.is_held_fast(ai) })
     let _ = srv.layout_char.set_by_name(mut vals, "bReadyToPoop", .Bool { v: srv.ready_to_poop(ai) })
 }

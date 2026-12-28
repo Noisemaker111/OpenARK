@@ -256,8 +256,6 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     let _ = srv.layout_char.set_by_name(mut char_vals, "PlayerState", .Object { v: ps_guid })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsSleeping", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsDead", .Bool { v: false })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "bPlaySpawnAnim", .Bool { v: false })
-    let _ = srv.layout_char.set_by_name(mut char_vals, "bPlayFirstSpawnAnim", .Bool { v: false })
     let _ = srv.layout_char.set_by_name(mut char_vals, "bIsConnected", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut char_vals, "LinkedPlayerDataID", .UInt64 { v: srv.player_id(pi).to_u64() })
     let sid = srv.peers[pi].handshake.steam_id

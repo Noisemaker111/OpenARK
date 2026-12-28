@@ -265,14 +265,14 @@ pub fn gpu_sky_init() -> GpuSkyState needs { std.sys.Env, std.sys.Fs, WgpuFfi, A
         samp_group: 1u32, samp_binding_base: 16u32,
         entry_name: "vs_sky_dxbc", use_explicit_bindings: true, preserve_cb_layout: true,
     }
-    let .Some((vwgsl, _vi)) = dxbc_to_wgsl(vdx.view_of(), vbm) else { return st }
+    let .Some(vwgsl) = dxbc_to_wgsl_cached(vdx.view_of(), vbm) else { return st }
     let pbm = DxbcBindMap {
         cb_group: 0u32, cb_binding_base: 0u32,
         tex_group: 0u32, tex_binding_base: 32u32,
         samp_group: 0u32, samp_binding_base: 16u32,
         entry_name: "fs_sky_dxbc", use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((pwgsl, _pi)) = dxbc_to_wgsl(pdx.view_of(), pbm) else { return st }
+    let .Some(pwgsl) = dxbc_to_wgsl_cached(pdx.view_of(), pbm) else { return st }
     st.vs_mod = wgpu_create_shader_str(vwgsl)
     st.ps_mod = wgpu_create_shader_str(pwgsl)
     if st.vs_mod == 0u64 || st.ps_mod == 0u64 { return st }

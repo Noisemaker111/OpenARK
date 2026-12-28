@@ -71,6 +71,8 @@ pub struct WorldSnapshot {
     pub inventories: Vec<ActorInventory>
     pub metadata: Vec<ActorMetadata>
     pub structures: Vec<PlacedStructure>
+    /// Class names of the kinds the built-in table does not hold.
+    pub piece_names: Map<u16, str>
     pub death_bags: Vec<DeathBag>
     pub depleted_nodes: Vec<DepletedNode>
     pub stood_foliage: Vec<StoodInstance>
@@ -142,7 +144,7 @@ priv fn clone_actor_inventory(inv: ActorInventory) -> ActorInventory {
         folders: inv.folders.clone(),
         last_prevent_spoil_mult: inv.last_prevent_spoil_mult,
         trimmed_weight: inv.trimmed_weight,
-        bench: inv.bench,
+        bench: if inv.bench is .Some(b) { .Some(b.clone()) } else { .None },
     }
 }
 
@@ -231,6 +233,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         new_links: s.new_links.clone(),
         processor: s.processor,
         carries: s.carries,
+        sprung: s.sprung,
     }
 }
 
@@ -350,6 +353,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             shared: src.shared[i],
             stasis: src.stasis[i],
             still_for: src.still_for[i],
+            newly_tamed: src.newly_tamed[i],
             seat: src.seat[i],
             aggro_range: src.aggro_range[i],
             attack_range: src.attack_range[i],
@@ -361,6 +365,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             ai: src.ai[i],
             aggro: src.aggro[i],
             attack_ready: src.attack_ready[i],
+            attack_weight: src.attack_weight[i],
             swing: src.swing[i],
             startled: src.startled[i],
             poop_in: src.poop_in[i],
@@ -387,6 +392,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             attack_cooldown: src.attack_cooldown[i],
             alt_attack_cooldown: src.alt_attack_cooldown[i],
             since_hurt: src.since_hurt[i],
+            since_dosed: src.since_dosed[i],
             imprint_ride: src.imprint_ride[i],
             cast_slot: src.cast_slot[i],
             picked: src.picked[i],
@@ -521,6 +527,7 @@ pub fn capture_world_snapshot(
         inventories: move invs,
         metadata: move meta,
         structures: move structs,
+        piece_names: srv.structures.loaded_names(),
         death_bags: move bags,
         depleted_nodes: srv.foliage.depleted_nodes(),
         stood_foliage: srv.respawns.stood.clone(),
@@ -711,6 +718,7 @@ pub fn run_async_save_worker_loop(
                         mut patch_idx,
                         mut structs,
                         mut bags,
+                        snap.piece_names,
                     )
                     sync_depleted_nodes_into_save(mut base_save, mut patch_idx, snap.depleted_nodes)
                     stand_foliage_in_save(mut base_save, snap.stood_foliage)

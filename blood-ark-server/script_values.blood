@@ -105,8 +105,7 @@ fn script_net_fields(roots: ArkMapRoots, package: str) -> u32 needs { std.sys.Fs
     let count = 0u64
     let cur = package.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         count += declared_net_properties(pkg, raw.view_of()).len()
         for i in 0..pkg.exports.len() {
             let e = pkg.exports[i]
@@ -183,8 +182,7 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
     let known = true
     let list_fields = Map.new<str, Vec<str>>()
     for k in 0..packages.len() {
-        let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
         let own = declared_net_properties(pkg, raw.view_of())
         for i in 0..own.len() {
             // Past a struct of unread size no later handle is known.
@@ -264,6 +262,8 @@ fn saved_value(save: ArkSave, p: SaveProperty, ty: RepPropType) -> Option<RepPro
 fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.script_values.saved.clear()
     srv.creature_scripts.forget_world()
+    srv.shot_scripts.live.clear()
+    srv.weapon_scripts.live.clear()
     for i in 0..srv.actors.len() {
         let at = srv.gameplay.save_object_index[i]
         let slot = srv.gameplay.species_id[i].to_u64()

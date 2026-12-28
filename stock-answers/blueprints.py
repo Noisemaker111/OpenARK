@@ -37,6 +37,7 @@ def reader():
     if not at.exists():
         KEEP.mkdir(parents=True, exist_ok=True)
         part = at.with_suffix(f".{os.getpid()}")
+        subprocess.run(["blood", "pkg", "fetch"], cwd=BPVM, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["blood", "build", "--dev", "-o", str(part)], cwd=BPVM, check=True, stdout=subprocess.DEVNULL)
         part.replace(at)
     return at
@@ -142,6 +143,8 @@ class Blueprints:
                 a.set(at, "UObject", "ObjectFlags", 0)
                 a.set(at, "UObject", "Class", class_of(a, kind))
                 return at
+            if len(inside) == 1 and not self.is_class(inside[0]) and a.layouts.known("F" + inside[0]):
+                return self.named(f"/Script/CoreUObject.Object.{inside[0]}")
             if len(inside) == 1:
                 return class_of(a, self.native_class(inside[0]))
             *owner, name = inside

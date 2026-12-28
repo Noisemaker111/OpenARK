@@ -45,7 +45,7 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
 fn ArkServer.may_take_in_hand(mut srv: ArkServer, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
     let s = srv.item_settings(srv.inventories[ai].items[at].kind)
-    s.native.is_empty() || srv.knows_how_to_equip(ai, s)
+    (s.native.is_empty() || srv.knows_how_to_equip(ai, s)) && srv.weapon_accepts(ai, at)
 }
 
 /// Loads the weapons just made among an inventory's items: a found or given one comes full, a crafted one does not.

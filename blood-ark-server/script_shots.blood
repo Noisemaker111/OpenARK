@@ -1,0 +1,236 @@
+/// Projectiles' own scripts: every arrow, grenade and spit whose class has scripts gets a script object that flies with it.
+/// The server still says where it goes and whom it hurts; its scripts turn it, let it pass, spare someone, or leave a cloud.
+namespace blood_ark_server
+
+/// The script object of one projectile.
+@derive(Copy)
+struct ShotScript {
+    guid: NetworkGuid
+    object: blood_ark_bpvm.ObjectId
+    /// It has exploded and stays for its scripts alone.
+    over: bool
+    owner: u64
+    profile: u64
+}
+
+struct ShotScripts {
+    live: Vec<ShotScript>
+    /// Whether each projectile class asked for so far has scripts.
+    known: Map<str, bool>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::UWorld: nothing flies yet
+fn ShotScripts.none() -> ShotScripts { ShotScripts { live: Vec.new<ShotScript>(), known: Map.new<str, bool>() } }
+
+/// Keeps what a weapon fires, and loads its projectile's scripts so that no shot waits for them.
+/// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport of FProjectileWeaponData ProjectileClass
+fn ArkServer.keep_ranged_profile(mut srv: ArkServer, move profile: RangedProfile) needs { std.sys.Fs } {
+    let package = profile.projectile_package.clone()
+    srv.ranged.profiles.push(move profile)
+    if package.is_empty() || srv.shot_scripts.known.contains(package) { return }
+    let class = class_name_of(package)
+    let roots = srv.dino_registry.roots.clone()
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    rt.take_settings(srv.script_settings)
+    let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+    rt.know_native_base(class)
+    srv.shot_scripts.known.insert(package, failed is .None && rt.host.shot_has_scripts(class))
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Sends a projectile off, and starts its scripts.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActorDeferred, AShooterProjectile::InitVelocity (0x00f18d60)
+fn ArkServer.launch(mut srv: ArkServer, shot: LiveProjectile) {
+    // What a survivor fires goes no faster than the shot sent it off; the rest have their class's limit.
+    let flight = srv.ranged.profiles[shot.profile].flight
+    let by_hand = shot.from_structure == 0u32 && shot.owner < srv.actors.len() && srv.actors.kind[shot.owner] == KIND_PLAYER
+    let shot = shot
+    if by_hand { flight.max_speed = shot.vel.len() }
+    shot.top = flight.max_speed
+    srv.ranged.projectiles.push(shot)
+    let package = srv.ranged.profiles[shot.profile].projectile_package.clone()
+    // A weapon that is told of its shots has each as a script object, whether or not the shot has scripts of its own.
+    let told: Option<blood_ark_bpvm.ObjectId> = if by_hand && srv.weapon_script(shot.owner) is .Some(n) && srv.weapon_scripts.known.lookup(srv.ranged.profiles[shot.profile].weapon_package) is .Some(mind) && mind.minds_shots { .Some(srv.weapon_scripts.live[n].object) } else { .None }
+    if srv.shot_scripts.known.lookup(package) != .Some(true) && told is .None { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let by: Option<blood_ark_bpvm.ObjectId> = if shot.owner < srv.gameplay.len() { let k = srv.script_body(mut rt, shot.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let object = rt.host.throw_shot(class_name_of(package), script_vec(shot.pos), script_vec(shot.vel), by, shot.left, flight.shown())
+    if told is .Some(weapon) { rt.host.weapon_sees_shot(weapon, object) }
+    let speed = rt.host.shot_speed(object, script_vec(shot.vel))
+    let at = rt.host.get_actor_location(object)
+    shot.vel = Vec3.new(speed.x, speed.y, speed.z)
+    shot.pos = Vec3.new(at.x, at.y, at.z)
+    let last = srv.ranged.projectiles.len() - 1u64
+    srv.ranged.projectiles[last] = shot
+    srv.shot_scripts.live.push(ShotScript { guid: shot.guid, object, over: false, owner: shot.owner, profile: shot.profile })
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+fn script_vec(v: Vec3) -> blood_ark_bpvm.Vec3 { blood_ark_bpvm.Vec3.new(v.x, v.y, v.z) }
+
+/// Does to the world what a script just did to anyone in it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues
+fn ArkServer.take_all_changes(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    for at in 0..srv.creature_scripts.bodies.len() {
+        if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) }
+    }
+    srv.tell_script_faults(mut rt)
+}
+
+/// How a projectile flies this tick.
+struct FlightNow {
+    flight: ShotFlight
+    /// Gravity and the pull of what it chases.
+    pull: Vec3
+    /// A script stopped it where it is.
+    still: bool
+}
+
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeAcceleration (0x02658730)
+fn ArkServer.flight_now(srv: ArkServer, shot: LiveProjectile) -> FlightNow {
+    let flight = srv.ranged.profiles[shot.profile].flight
+    flight.max_speed = shot.top
+    let pull = Vec3.new(0.0f32, 0.0f32, GRAVITY_Z * flight.gravity)
+    let .Some(object) = srv.shot_script(shot.guid) else { return FlightNow { flight, pull, still: false } }
+    let .Some(rt) = srv.creature_scripts.rt else { return FlightNow { flight, pull, still: false } }
+    flight = ShotFlight.told(rt.host, object)
+    pull.z = GRAVITY_Z * flight.gravity
+    if flight.chases && rt.host.shot_chases(object) is .Some(there) { pull = pull.add(flight.chase(shot.pos, Vec3.new(there.x, there.y, there.z))) }
+    FlightNow { flight, pull, still: rt.host.shot_is_still(object) }
+}
+
+/// Whether a script told the projectile to fly through `victim`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::AddMoveIgnoreActor (0x00f2f480)
+fn ArkServer.shot_ignores(srv: ArkServer, guid: NetworkGuid, victim: u64) -> bool {
+    let .Some(object) = srv.shot_script(guid) else { return false }
+    let .Some(rt) = srv.creature_scripts.rt else { return false }
+    let .Some(body) = srv.known_body(victim) else { return false }
+    rt.host.shot_ignores(object, body)
+}
+
+/// The script object flying as `guid`.
+fn ArkServer.shot_script(srv: ArkServer, guid: NetworkGuid) -> Option<blood_ark_bpvm.ObjectId> {
+    for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].guid == guid { return .Some(srv.shot_scripts.live[i].object) } }
+    .None
+}
+
+/// What a projectile met, as its scripts are told.
+/// @derived ShooterGameServer.pdb FHitResult
+fn met_there(at: Vec3, normal: Vec3, share: f32, far: f32) -> blood_ark_bpvm.PhysicsHitResult {
+    blood_ark_bpvm.PhysicsHitResult {
+        blocking_hit: true, start_penetrating: false, time: share, distance: far * share, location: script_vec(at), impact_point: script_vec(at),
+        normal: script_vec(normal), impact_normal: script_vec(normal), user_id: 0u32, face_index: -1i32,
+    }
+}
+
+/// Whether the projectile's script lets it fly on through what it met at `at`: a creature or survivor when `actor` says so.
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
+fn ArkServer.shot_flies_on(mut srv: ArkServer, shot: LiveProjectile, at: Vec3, normal: Vec3, share: f32, actor: Option<u64>) -> bool {
+    let .Some(object) = srv.shot_script(shot.guid) else { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let met: Option<blood_ark_bpvm.ObjectId> = match actor { .Some(j) => { let k = srv.script_body(mut rt, j); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
+    let passes = rt.host.shot_passes(object, met_there(at, normal, share, at.sub(shot.pos).len()), met)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    passes
+}
+
+/// Tells the projectile's script it bounced at `at`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ProjectileBounced
+fn ArkServer.tell_shot_bounced(mut srv: ArkServer, shot: LiveProjectile, at: Vec3, normal: Vec3, share: f32, rests: bool) {
+    let .Some(object) = srv.shot_script(shot.guid) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    rt.host.shot_bounces(object, met_there(at, normal, share, at.sub(shot.pos).len()), .None, script_vec(shot.vel), rests)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Lets the projectile's script explode at `at`, before the blast hurts anyone.
+/// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
+fn ArkServer.tell_shot_explodes(mut srv: ArkServer, shot: LiveProjectile, at: Vec3, normal: Vec3, share: f32, actor: Option<u64>) {
+    let .Some(object) = srv.shot_script(shot.guid) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    // Its script looks for whoever is near.
+    srv.place_script_bodies(mut rt)
+    let met: Option<blood_ark_bpvm.ObjectId> = match actor { .Some(j) => { let k = srv.script_body(mut rt, j); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
+    rt.host.shot_explodes(object, met_there(at, normal, share, at.sub(shot.pos).len()), met)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Hurts everyone around, where a script asked its projectile to.
+/// @derived ShooterGameServer.pdb AShooterProjectile::BPApplyExplosionDamageAndVFX (0x00f28380)
+fn ArkServer.do_asked_blasts(mut srv: ArkServer) needs { std.sys.Fs } {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let asked = std.mem.take(mut rt.host.blasts)
+    srv.creature_scripts.rt = .Some(move rt)
+    for n in 0..asked.len() {
+        let from: Option<ShotScript> = for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].object.id == asked[n].shot.id { break .Some(srv.shot_scripts.live[i]) } } else { .None }
+        let .Some(shot) = from else { continue }
+        srv.explode(shot.owner, shot.profile, Vec3.new(asked[n].at.x, asked[n].at.y, asked[n].at.z), .Some(shot.object))
+    }
+}
+
+/// Whether the projectile's script keeps its blast from `victim`.
+/// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
+fn ArkServer.shot_spares(mut srv: ArkServer, object: Option<blood_ark_bpvm.ObjectId>, victim: u64) -> bool {
+    let .Some(shot) = object else { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let k = srv.script_body(mut rt, victim)
+    let spared = rt.host.shot_spares(shot, srv.creature_scripts.bodies[k].object)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    spared
+}
+
+/// The flight of `guid` is over: its script object goes, or stays until its scripts are done.
+/// @derived ShooterGameServer.pdb AShooterProjectile::DisableAndDestroy (0x00f2a5c0)
+fn ArkServer.finish_shot(mut srv: ArkServer, guid: NetworkGuid, exploded: bool) {
+    let .Some(object) = srv.shot_script(guid) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    if exploded && rt.host.shot_stays(object) {
+        for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].guid == guid { srv.shot_scripts.live[i].over = true } }
+    } else {
+        rt.host.end_shot(object)
+        srv.take_all_changes(mut rt)
+        srv.forget_shot(guid)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+priv fn ArkServer.forget_shot(mut srv: ArkServer, guid: NetworkGuid) {
+    let kept = Vec.with_capacity<ShotScript>(srv.shot_scripts.live.len())
+    for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].guid != guid { kept.push(srv.shot_scripts.live[i]) } }
+    srv.shot_scripts.live = move kept
+}
+
+/// Lets every projectile's script act on the tick it just flew, and turns or ends the flight as it says.
+/// @derived ShooterGameServer.pdb AShooterProjectile::Tick (0x00f190a0)
+fn ArkServer.step_shot_scripts(mut srv: ArkServer, dt: f32) {
+    if srv.shot_scripts.live.is_empty() { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let live = srv.shot_scripts.live.clone()
+    for n in 0..live.len() {
+        let (guid, object) = (live[n].guid, live[n].object)
+        if live[n].over {
+            let at = rt.host.get_actor_location(object)
+            if rt.host.fly_shot(object, at, blood_ark_bpvm.Vec3.zero(), dt) is .None { srv.forget_shot(guid) }
+            continue
+        }
+        let flying: Option<u64> = for i in 0..srv.ranged.projectiles.len() { if srv.ranged.projectiles[i].guid == guid { break .Some(i) } } else { .None }
+        let .Some(i) = flying else { rt.host.end_shot(object); srv.forget_shot(guid); continue }
+        let shot = srv.ranged.projectiles[i]
+        if rt.host.fly_shot(object, script_vec(shot.pos), script_vec(shot.vel), dt) is .Some((at, speed)) {
+            shot.pos = Vec3.new(at.x, at.y, at.z)
+            shot.vel = Vec3.new(speed.x, speed.y, speed.z)
+            srv.ranged.projectiles[i] = shot
+        } else {
+            let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
+            srv.forget_shot(guid)
+        }
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}

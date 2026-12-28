@@ -1,0 +1,31 @@
+/// All sounds of the game together: ARK's own answers in this repository, and a cue of the game's own files.
+namespace blood_ark_client
+
+test "the sounds that start, get a voice, wait and end are ARK's" {
+    provide { std.sys.Host } {
+        let (asked, wrong) = sound_answers_wrong("player.tsv")
+        assert(asked == 40u64)
+        assert(wrong == 0u64)
+    }
+}
+
+@tag("game-files")
+test "the beach is heard twice at most, and the farthest gives way" {
+    provide { std.sys.Host } {
+        let files = SoundFiles.at(std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content")
+        let .Ok(beach) = files.cue("/Game/Abyss/Sound/Ambient/Beach/Amb_Beach_Day_Cue") else { assert(false); return }
+        assert(files.cues[beach].most == 2i64 && files.cues[beach].crowd == .StopFarthestThenOldest && files.cues[beach].length() == 10000.0f32)
+        assert(files.cues[beach].waves[0].lasts > 1.0f32)
+        let p = SoundPlayer.of(32u64)
+        let far: Vec<Option<u64>> = []
+        for x in [100.0f32, 900.0f32, 500.0f32, 2000.0f32] {
+            far.push(p.start(files.cues, beach, PlayingSound { at: math.Vec3 { x: x, y: 0.0f32, z: 0.0f32 } }, SoundEars {}))
+        }
+        assert(far[0] is .Some(_) && far[1] is .Some(_) && far[2] is .Some(_) && far[3] is .None)
+        assert(p.sounds.len() == 2u64 && p.sounds[0].play.at.x == 100.0f32 && p.sounds[1].play.at.x == 500.0f32)
+        p.step(mut files.cues, mut files.board, SoundEars {}, 0.033f32, 1.0f64, false, [])
+        let busy = 0u64
+        for v in 0..p.voices.len() { if p.voices[v] is .Some(_) { busy += 1u64 } }
+        assert(busy == 2u64)
+    }
+}

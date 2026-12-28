@@ -284,11 +284,11 @@ test "engram costs and level points come from the cooked game data" {
         let learned = Vec.new<u16>()
         learned.push(ITEM_STONE_PICK)
         learned.push(ITEM_TORCH)
-        assert book.check_unlock(ITEM_CAMPFIRE, 0u16, learned.clone()) is .Err(_)
-        assert book.check_unlock(ITEM_TORCH, 1u16, learned.clone()) is .Err(_)
-        assert book.check_unlock(ITEM_CAMPFIRE, 1u16, learned.clone()) == .Ok(3i32)
+        assert book.check_unlock(ITEM_CAMPFIRE, 0u16, learned.clone(), 0i32) is .Err(_)
+        assert book.check_unlock(ITEM_TORCH, 1u16, learned.clone(), 0i32) is .Err(_)
+        assert book.check_unlock(ITEM_CAMPFIRE, 1u16, learned.clone(), 0i32) == .Ok(3i32)
         learned.push(ITEM_CAMPFIRE)
-        assert book.free_points(1u16, learned.clone()) == 5i32
+        assert book.free_points(1u16, learned.clone(), 0i32) == 5i32
     }
 }
 
@@ -368,8 +368,7 @@ test "every item, structure and dino class path the server replicates exists in 
             let cur = asset.bp_package.clone()
             let matched = false
             for _ in 0..8 {
-                let .Some(raw) = read_cooked_package(roots, cur) else { break }
-                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
                 let named = for i in 0..pkg.imports.len() {
                     let name = import_object_name(pkg, -(i.to_i32()) - 1i32)
                     if name.starts_with("DinoTamedInventoryComponent_") { break Option.Some(name) }

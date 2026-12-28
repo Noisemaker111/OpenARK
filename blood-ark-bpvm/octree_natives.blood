@@ -1,0 +1,50 @@
+/// Who is near: ARK keeps everyone in groups (survivors, creatures, tames, structures, traps), and scripts ask for one of them.
+namespace blood_ark_bpvm
+
+/// Which groups each number of `EServerOctreeGroup` stands for.
+/// @derived ShooterGameServer.pdb UVictoryCore::ServerOctreeOverlapActorsClass (0x01288030)
+const OCTREE_GROUPS: [u32; 21] = [
+    0x2u32, 0x4u32, 0x8u32, 0xCu32, 0x10u32, 0x1Cu32, 0x20u32, 0x100u32, 0x200u32, 0x300u32, 0x2000u32, 0x4000u32, 0x8000u32, 0x8004u32, 0x8020u32, 0x20000u32, 0x40000u32, 0x80000u32, 0x100000u32,
+    0x200000u32, 0x4000000u32,
+]
+
+fn has_octree_native(lower_name: str) -> bool {
+    match lower_name {
+        "serveroctreeoverlapactors" | "serveroctreeoverlapactorsclass" | "serveroctreeoverlapactorsbitmask" | "serveroctreeoverlapactorsclassbitmask" => true
+        _ => false
+    }
+}
+
+/// The groups `who` is in: what its class says, and for a tame and a survivor whose player is here one more.
+/// @derived ShooterGameServer.pdb AActor DefaultStasisComponentOctreeFlags, constructors of AShooterCharacter, APrimalDinoCharacter and APrimalStructure; APrimalDinoCharacter::BeginPlay (0x8000)
+fn ArkNativeHost.octree_groups(host: ArkNativeHost, who: ObjectId) -> u32 {
+    let own = std.num.max(host.held(who, "DefaultStasisComponentOctreeFlags").as_i32(), 0i32).to_u32()
+    // Everyone who is shown to players is in the network's group.
+    let groups = 0x100u32
+    if host.is_a(who, "PrimalDinoCharacter") {
+        groups = groups | (if own == 0u32 { 0x8u32 } else { own })
+        if host.held(who, "TargetingTeam").as_i32() > 49_999i32 { groups = groups | 0x8000u32 }
+    } else if host.is_a(who, "ShooterCharacter") {
+        groups = groups | (if own == 0u32 { 0x4u32 } else { own })
+        if host.get_controller_of(who) is .Some(_) { groups = groups | 0x20u32 }
+    } else if host.is_a(who, "PrimalStructure") {
+        groups = groups | (if own == 0u32 { 0x10u32 } else { own })
+    } else { groups = groups | own }
+    groups
+}
+
+/// @derived ShooterGameServer.pdb UVictoryCore::ServerOctreeOverlapActors (0x012871e0), ServerOctreeOverlapActorsClass (0x01288030), ServerOctreeOverlapActorsBitMask (0x01287980), ServerOctreeOverlapActorsClassBitMask (0x01288850)
+fn call_octree_native(mut host: ArkNativeHost, lower_name: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_octree_native(lower_name) { return .None }
+    if !has_valid_world_arg(args) { return .Some(.Some(.Array([]))) }
+    let asked = arg_at(args, 3)
+    let wanted = if lower_name.ends_with("bitmask") { std.num.max(asked.as_i32(), 0i32).to_u32() } else { let n = asked.as_u8().to_u64(); if n < OCTREE_GROUPS.len() { OCTREE_GROUPS[n] } else { 0u32 } }
+    let class = if lower_name.starts_with("serveroctreeoverlapactorsclass") { class_arg_name(arg_at(args, 4)) } else { "" }
+    let near = host.query_actors_in_radius(arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32())
+    let found: Vec<Value> = []
+    for i in 0..near.len() {
+        if (host.octree_groups(near[i]) & wanted) == 0u32 || !class.is_empty() && !host.is_a(near[i], class) { continue }
+        found.push(.Object(.Some(near[i])))
+    }
+    .Some(.Some(.Array(move found)))
+}

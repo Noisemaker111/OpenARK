@@ -88,7 +88,7 @@ test "actor transform timers and spatial queries" {
             .Object(.Some(world_id)),
             .Vector(Vec3 { x: 500.0f32, y: 0.0f32, z: 25.0f32 }),
             .Float(100.0f32),
-            .Byte(0u8),
+            .Byte(2u8),
             .Bool(false),
         ],
     )?
@@ -662,6 +662,10 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
     init_actor_cooked_components(mut host, enemy, "PrimalDinoCharacter")
     let _ = host.try_set_property(rex, "TargetingTeam", .Int(50_001i32))
     let _ = host.try_set_property(enemy, "TargetingTeam", .Int(1i32))
+    // Without attacks there is none to use; with one it is open until it asks for something this creature is not.
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(false))
+    let _ = host.try_set_property(rex, "AttackInfos", .Array([.Struct { type_name: "DinoAttackInfo", fields: [] }, .Struct { type_name: "DinoAttackInfo", fields: [StructFieldEntry { name: "bPreventOnMale", val: .Bool(true) }] }]))
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(1i32)])?.0 == .Some(.Bool(false))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetMaxHealth", [])?.0 == .Some(.Float(1100.0f32))
     let _ = host.apply_gameplay_damage(rex, 550.0f32, .Some(enemy))

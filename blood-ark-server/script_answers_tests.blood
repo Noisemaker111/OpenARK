@@ -61,12 +61,99 @@ test "a creature's targeting script answers in our interpreter what it answers i
             if ours < 0.0f32 { ours = -1.0f32 }
             srv.creature_scripts.rt = .Some(move rt)
             asked += 1u64
-            // Two faults of the sheet: its Dinopithecus reads `bPreventWakingTameFeeding` as off, where its class cooks it
-            // on, and its Pteranodon flies without `bIsFlying`, for which a Manticore and Rockwell want it ten times as much.
-            let misread = (package.contains("/Dinopithecus_Character_BP") && ark < 0.0f32) || (who == "Ptero" && std.f32.abs(ours - ark * 10.0f32) <= ark * 0.001f32)
-            if misread || std.f32.abs(ours - ark) <= std.f32.abs(ark) * 0.0001f32 { same += 1u64 } else { std.sys.Stdio.eprintln("$package, $who at $away: ARK $ark, ours $ours") }
+            if std.f32.abs(ours - ark) <= std.f32.abs(ark) * 0.0001f32 { same += 1u64 } else { std.sys.Stdio.eprintln("$package, $who at $away: ARK $ark, ours $ours") }
         }
         assert asked > 900u64
+        assert same == asked
+    }
+}
+
+/// `attacks.tsv` holds whether ARK's `GetWiegthedAttack` let a creature use one of its attacks, with the attack's own scripts
+/// run inside it.
+@tag("game-files")
+test "an attack's scripts allow in our interpreter what they allow in ARK's" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("stock-answers/answers/attacks.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/attacks.tsv") catch { _ => { assert false; return } } }
+        let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let roots = srv.dino_registry.roots.clone()
+        srv.actors.kind[0] = KIND_PLAYER
+        srv.gameplay.species_id[0] = SPECIES_PLAYER
+        let bodies: Map<str, u64> = Map.new()
+        let teams = Map.new<u64, i32>()
+        for name in ["Dodo", "Trike", "Raptor", "Ptero"] {
+            let .Some(kind) = srv.ensure_dino_species("${name}_Character_BP_C") else { assert false; return }
+            let body = srv.stand_in(kind)
+            bodies.insert(name.clone(), body)
+            teams.insert(body, srv.gameplay.targeting_team[body])
+        }
+        let lines = text.lines()
+        let hunter = ""
+        let i = 0u64
+        let wild_team = 0i32
+        let asked_here = Vec.new<AskedAttack>()
+        let (asked, same, no, spoiled) = (0u64, 0u64, 0u64, 0u64)
+        for l in 0..lines.len() {
+            let cells = lines[l].split("\t")
+            if cells.len() != 4u64 || cells[0] != "APrimalDinoCharacter::GetWiegthedAttack" { continue }
+            let q = cells[2].split(" ")
+            if cells[1] != hunter {
+                hunter = cells[1].clone()
+                asked_here = Vec.new<AskedAttack>()
+                let own = roots.clone()
+                own.add_class(hunter)
+                let .Some(kind) = srv.dino_species_from(own, class_name_of(hunter)) else { continue }
+                i = srv.stand_in(kind)
+                wild_team = srv.gameplay.targeting_team[i]
+                asked_here = match srv.creature_scripts.species.get_view(kind.to_u64()) { .Some(s) => s.attacks.clone(), .None => Vec.new<AskedAttack>() }
+            }
+            let slot = 0u8
+            for d in 0..q[0].len() { slot = slot * 10u8 + (q[0].byte(d) - '0') }
+            let known: Option<AskedAttack> = for k in 0..asked_here.len() { if asked_here[k].slot == slot { break .Some(asked_here[k].clone()) } } else { .None }
+            let .Some(attack) = known else { continue }
+            let kinds = Map.new<str, u16>()
+            let question = StockAnswer { function: cells[0].clone(), subject: hunter.clone(), inputs: q.clone(), outputs: cells[3].split(" ") }
+            let .Some(native) = answer_like_ark(cells[0], question, kinds, Map.new<str, str>()) else { continue }
+            if native[0] == 0.0f32 { continue }
+            let who = q[1].clone()
+            let j = if who == "Player" || who == "Asleep" { 0u64 } else { bodies.lookup(who) ?? 0u64 }
+            srv.gameplay.unconscious[0] = if who == "Asleep" { 1u8 } else { 0u8 }
+            srv.gameplay.targeting_team[0] = 1000001i32
+            for r in 0..srv.actors.len() { srv.actors.px[r] = 1.0e7f32 + r.to_f32() * 1.0e6f32 }
+            srv.actors.px[i] = 0.0f32
+            for r in [i, j] {
+                srv.actors.py[r] = 0.0f32
+                srv.actors.pz[r] = 0.0f32
+            }
+            srv.actors.px[j] = answer_f32(q[27]) * answer_f32(q[29])
+            if who == "Ptero" { srv.actors.mode[j] = MODE_FLYING }
+            srv.actors.mode[i] = match q[31] { "Swimming" => MODE_SWIMMING, "Flying" => MODE_FLYING, "Falling" => MODE_FALLING, _ => MODE_WALKING }
+            // The sheet's creatures have no stamina and carry nothing, not even as a limit.
+            srv.actors.stamina[i] = 0.0f32
+            srv.gameplay.max_weight[i] = 0.0f32
+            srv.gameplay.is_tamed[i] = if answer_f32(q[32]) != 0.0f32 { 1u8 } else { 0u8 }
+            srv.gameplay.targeting_team[i] = if answer_f32(q[32]) != 0.0f32 { 1000001i32 } else { wild_team }
+            if j != 0u64 {
+                srv.gameplay.is_tamed[j] = if answer_f32(q[34]) != 0.0f32 { 1u8 } else { 0u8 }
+                srv.gameplay.targeting_team[j] = if answer_f32(q[34]) != 0.0f32 { 1000001i32 } else { teams.lookup(j) ?? 0i32 }
+            }
+            srv.gameplay.is_female[i] = if answer_f32(q[33]) != 0.0f32 { 1u8 } else { 0u8 }
+            srv.tick_count += 1u64
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            rt.host.world_time = 1000.0
+            if rt.host.physics.is_none() { rt.host.set_physics_scene(blood_ark_bpvm.PhysicsScene.new()) }
+            let ours = srv.script_attack_weight(mut rt, i, attack, j, answer_f32(q[27]), answer_f32(q[28])) > 0.0f32
+            srv.creature_scripts.rt = .Some(move rt)
+            let ark = answer_f32(cells[3]) != 0.0f32
+            // The sheet asks a creature one question after another without undoing what its scripts did: a Spino has started
+            // the attack it was asked about, an Amargasaurus still aims, and a Dodo stays in the tribe it was last put in.
+            let left_over = (!ark && (hunter.contains("Spino_Character_BP") || hunter.contains("/Amargasaurus_Character_BP"))) || (who == "Dodo" && answer_f32(q[32]) != 0.0f32 && answer_f32(q[34]) == 0.0f32)
+            if left_over && ours != ark { spoiled += 1u64; continue }
+            asked += 1u64
+            if !ark { no += 1u64 }
+            if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[27])}, ${q[31]}: ARK $ark, ours $ours") }
+        }
+        assert asked > 12000u64 && no > 5000u64 && spoiled < 200u64
         assert same == asked
     }
 }

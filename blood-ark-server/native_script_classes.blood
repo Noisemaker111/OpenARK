@@ -1,0 +1,72 @@
+/// Gives script objects what the constructors of ARK's own C++ classes start them with: a Blueprint writes down only what
+/// it changes, so its scripts would read the rest as nothing.
+namespace blood_ark_server
+
+/// Tells the runtime the native classes `class` comes from, below `AActor`, with what their constructors set.
+/// @derived ShooterGameServer.pdb UClass::GetDefaultObject, each native class's constructor
+fn ServerBpRuntime.know_native_base(mut rt: ServerBpRuntime, class: str) {
+    let cur = class.clone()
+    for _ in 0..64u64 {
+        let .Some(def) = rt.host.memory.classes.get_view(ascii_lower_str(cur)) else { break }
+        let .Some(base) = def.super_class else { return }
+        cur = base.clone()
+    }
+    while cur != "Actor" && !rt.host.memory.classes.contains(ascii_lower_str(cur)) {
+        let .Some((base, text)) = native_class(cur) else { return }
+        let def = blood_ark_bpvm.ClassDef.new(cur, if base.is_empty() { .None } else { .Some(base.clone()) })
+        let rows = text.lines()
+        for r in 0..rows.len() { if constructor_value(rows[r]) is .Some(entry) { def.defaults.push(entry) } }
+        rt.host.memory.register_class(move def)
+        cur = base
+    }
+}
+
+/// One `name[index] type value` line as a script reads it.
+/// @derived UE4.5 UProperty subclasses
+priv fn constructor_value(row: str) -> Option<blood_ark_bpvm.PropertyEntry> {
+    let open = row.find("[") catch { NotFound => return .None }
+    let close = row.find_from("] ", open) catch { NotFound => return .None }
+    let space = row.find_from(" ", close + 2u64) catch { NotFound => return .None }
+    let kind = row[close + 2u64..space].clone()
+    let at = space + 1u64
+    let index = row[open + 1u64..close].clone()
+    let name = row[0u64..open].clone()
+    let val = as_script_value(kind, native_value(row, mut at))
+    .Some(blood_ark_bpvm.PropertyEntry { name: if index == "0" { name } else { "$name[$index]" }, val })
+}
+
+/// @derived UE4.5 UProperty subclasses; FVector, FVector2D, FRotator
+priv fn as_script_value(kind: str, held: Setting) -> blood_ark_bpvm.Value {
+    match held {
+        .Flag { v } => .Bool(v)
+        .Whole { v } => if kind == "ByteProperty" { .Byte(v.to_u8()) } else if kind == "FloatProperty" { .Float(v.to_f32()) } else if kind == "DoubleProperty" { .Double(v.to_f64()) } else { .Int(v) }
+        .Number { v } => if kind == "DoubleProperty" { .Double(v.to_f64()) } else { .Float(v) }
+        .Text { v } => if kind == "NameProperty" { .Name(v.clone()) } else if kind == "ClassProperty" { .Class(.Some(v.clone())) } else { .Str(v.clone()) }
+        .List { items } => {
+            let out = Vec.with_capacity<blood_ark_bpvm.Value>(items.len())
+            for i in 0..items.len() { out.push(as_script_value("", items[i])) }
+            .Array(move out)
+        }
+        .Row { fields } => {
+            let part = numbers_of(fields)
+            if kind == "Vector" { return .Vector(blood_ark_bpvm.Vec3.new(part[0], part[1], part[2])) }
+            if kind == "Rotator" { return .Rotator(blood_ark_bpvm.Rotator.new(part[3], part[4], part[5])) }
+            let out = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(fields.len())
+            for i in 0..fields.len() { out.push(blood_ark_bpvm.StructFieldEntry { name: fields[i].0.clone(), val: as_script_value("", fields[i].1) }) }
+            .Struct { type_name: kind.clone(), fields: move out }
+        }
+    }
+}
+
+/// X, Y, Z, Pitch, Yaw and Roll of a row; what it leaves out is 0.
+priv fn numbers_of(fields: Vec<(str, Setting)>) -> [f32; 6] {
+    let names: [str; 6] = ["x", "y", "z", "pitch", "yaw", "roll"]
+    let out = [0.0f32; 6]
+    for i in 0..fields.len() {
+        for k in 0..names.len() {
+            if ascii_lower_str(fields[i].0) != names[k] { continue }
+            out[k] = match fields[i].1 { .Number { v } => v, .Whole { v } => v.to_f32(), _ => 0.0f32 }
+        }
+    }
+    out
+}

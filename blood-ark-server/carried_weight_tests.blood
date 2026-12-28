@@ -1,0 +1,57 @@
+/// What the same load weighs to different carriers, and what worn gliders and blueprints weigh.
+namespace blood_ark_server
+
+/// What `count` of `kind` weigh on a fresh tame of class `name`.
+fn weighs_on(mut srv: ArkServer, name: str, kind: u16, count: u32) -> f32 needs { std.sys.Fs } {
+    let .Some(species) = srv.ensure_dino_species(name) else { return -1.0f32 }
+    let i = srv.stand_in(species)
+    let _ = srv.inventories[i].add_item(kind, count, -1i32)
+    srv.weigh(i)
+    srv.gameplay.weight[i]
+}
+
+@tag("game-files")
+test "a creature carries what its own class makes light at that share of its weight" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Hauls")
+        let metal = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Metal")
+        let full = item_spec(metal).weight_each * 100.0f32
+        assert metal != ITEM_NONE && full > 0.0f32
+        assert std.f32.abs(weighs_on(mut srv, "Ankylo_Character_BP_C", metal, 100u32) - full * 0.15f32) < 0.01f32
+        assert std.f32.abs(weighs_on(mut srv, "Argent_Character_BP_C", metal, 100u32) - full * 0.5f32) < 0.01f32
+        assert std.f32.abs(weighs_on(mut srv, "Doed_Character_BP_C", ITEM_STONE, 100u32) - item_spec(ITEM_STONE).weight_each * 25.0f32) < 0.01f32
+        // Any berry is light to a Stegosaurus, its wood is not, and a Raptor makes nothing light.
+        assert std.f32.abs(weighs_on(mut srv, "Stego_Character_BP_C", ITEM_TINTOBERRY, 100u32) - item_spec(ITEM_TINTOBERRY).weight_each * 25.0f32) < 0.01f32
+        assert std.f32.abs(weighs_on(mut srv, "Stego_Character_BP_C", ITEM_WOOD, 100u32) - item_spec(ITEM_WOOD).weight_each * 100.0f32) < 0.01f32
+        assert std.f32.abs(weighs_on(mut srv, "Raptor_Character_BP_C", metal, 100u32) - full) < 0.01f32
+        let _ = srv.inventories[0].add_item(metal, 100u32, -1i32)
+        srv.weigh(0u64)
+        assert std.f32.abs(srv.gameplay.weight[0] - full) < 0.01f32
+    }
+}
+
+@tag("game-files")
+test "a glider worn on armour weighs on it, a plain skin does not, and a blueprint weighs its own little" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Glides")
+        let glider = item_kind_from_blueprint_name("PrimalItemArmor_Glider_C")
+        let shirt = item_kind_from_blueprint_name("PrimalItemArmor_ClothShirt_C")
+        let plain = item_kind_from_blueprint_name("PrimalItemSkin_TRexFossilHelmet_C")
+        if plain == ITEM_NONE { plain = item_kind_from_blueprint_name("PrimalItemSkin_TopHat_C") }
+        assert glider != ITEM_NONE && shirt != ITEM_NONE && plain != ITEM_NONE
+        let it = given(mut srv, shirt, 1u32)
+        srv.weigh(0u64)
+        let bare = srv.gameplay.weight[0]
+        let slot = srv.inventories[0].find_by_id(it.id) ?? 9u64
+        srv.inventories[0].items[slot].skin = plain
+        srv.weigh(0u64)
+        assert srv.gameplay.weight[0] == bare
+        srv.inventories[0].items[slot].skin = glider
+        srv.weigh(0u64)
+        assert std.f32.abs(srv.gameplay.weight[0] - bare - 20.0f32) < 0.001f32
+        srv.inventories[0].items[slot].skin = ITEM_NONE
+        srv.inventories[0].items[slot].is_blueprint = true
+        srv.weigh(0u64)
+        assert srv.gameplay.weight[0] == 0.05f32
+    }
+}

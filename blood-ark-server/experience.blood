@@ -109,7 +109,8 @@ fn ArkServer.can_afford_level(srv: ArkServer, ai: u64) -> bool {
     let clamp = srv.mode_number("DestroyTamesOverLevelClamp", 0.0f32)
     if clamp >= 1.0f32 && (srv.gameplay.base_level[ai] + extra.to_i32()).to_f32() >= clamp { return false }
     let ramp = srv.growth_rules(ai).ramp.to_u64()
-    ramp < srv.engrams.ramps.len() && extra.to_u64() < srv.engrams.ramps[ramp].len() && srv.gameplay.xp[ai] >= srv.engrams.ramps[ramp][extra.to_u64()]
+    if ramp >= srv.engrams.ramps.len() { return false }
+    match next_level_cost(srv.engrams.ramps[ramp], extra) { .Some(cost) => srv.gameplay.xp[ai] >= cost, .None => false }
 }
 
 /// The connection playing survivor `ai`.
