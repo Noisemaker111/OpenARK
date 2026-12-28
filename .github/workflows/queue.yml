@@ -21,10 +21,20 @@ permissions:
   actions: write # starts warm.yml after a merge
   checks: read
 jobs:
+  # A pull request only starts the queue: judged here, a run replaced by a newer one would show on it as a failed check.
+  start:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh workflow run queue.yml --repo "$GITHUB_REPOSITORY" --ref "$BASE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.ref }}
   queue:
     if: >-
-      (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository) &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)
     # On the job, not the workflow: a run whose job is skipped (a fork's) must not cancel the one that is waiting.
     concurrency:
       group: queue
