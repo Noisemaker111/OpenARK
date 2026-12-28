@@ -65,3 +65,11 @@ mod's cue with one is an error with its name.
 differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
 differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact. A line whose
 first word is a package (`/Game/...`) is one of the game's own files that the answers prove as a whole.
+
+## Texts
+
+Family `texts` asks how large every text of a screen is in its font. Family `wraps` lays every text that goes on the next
+line where it does not fit in seven widths and three screen sizes, and answers with the size and where each line starts and
+ends (`blood-ark-client/umg_text_flow.blood`). Where a line may break at all is part of the question: ARK reads that from a
+rule file of its own (`line.brk`), and ours so far breaks only after spaces, not at a hyphen or in a script without spaces.
+The room a screen keeps for such a text is still that of one long line.

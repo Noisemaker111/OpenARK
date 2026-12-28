@@ -2694,11 +2694,14 @@ pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
 pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32, auto_wrap: bool) -> Vec<str> {
     if text.is_empty() { return [] }
     let codes = Vec.new<u32>()
-    for code in text.replace("\r\n", "\n").chars() { codes.push(code) }
+    for code in text.replace("\r\n", "\n").chars() {
+        let n: u32 = code
+        codes.push(n)
+    }
     let breaks = umg_line_breaks(codes.view_of())
     // ARK's box is never narrower than this once a text wraps.
     let box_w = if auto_wrap { std.f32.max(max_width, 0.01f32) } else { 0.0f32 }
-    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, box_w, (0.0f32, 0.0f32))
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, box_w, 0.0f32, 0.0f32)
     let out = Vec.new<str>()
     for (from, to) in flow.lines {
         let line = ""

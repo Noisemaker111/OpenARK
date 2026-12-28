@@ -12,15 +12,14 @@ pub struct UmgTextFlow {
 /// What is blank at the end of a line. A no-break space is not.
 /// @derived u_isWhitespace_53 (ShooterGame.pdb)
 priv fn flow_is_blank(code: u32) -> bool {
-    match code {
-        9u32..=13u32 | 28u32..=32u32 | 0x1680u32 | 0x2000u32..=0x2006u32 | 0x2008u32..=0x200Au32 | 0x2028u32 | 0x2029u32 | 0x205Fu32 | 0x3000u32 => true
-        _ => false
-    }
+    (code >= 9u32 && code <= 13u32) || (code >= 28u32 && code <= 32u32) || code == 0x1680u32 || (code >= 0x2000u32 && code <= 0x200Au32 && code != 0x2007u32)
+        || code == 0x2028u32 || code == 0x2029u32 || code == 0x205Fu32 || code == 0x3000u32
 }
 
 /// How wide the characters `from` up to `to` are. The shadow sticks out behind the last one of a line of the text.
 /// @derived FSlateTextRun::Measure, FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
 priv fn flow_measure(font: UmgFont, codes: [u32], from: u64, to: u64, end: u64, scale: f32, shadow_x: f32) -> f32 {
+    let shadow_x = std.f32.abs(shadow_x)
     let wide = 0.0f32
     for i in from..to {
         if font.glyph_for_char(codes[i]) is .Some(g) { wide += font.char_advance_texels(g) * scale }
@@ -43,13 +42,19 @@ pub fn umg_line_breaks(codes: [u32]) -> Vec<u64> {
     out
 }
 
+/// How high each line of a text is, in pixels. ARK cuts it down to a whole pixel at the screen's scale, again at the font's own, and
+/// once more with the shadow, which falls `shadow_y` pixels.
+/// @derived FSlateFontMeasure::GetMaxCharacterHeight, FSlateTextRun::GetMaxHeight (ShooterGame.pdb)
+pub fn umg_line_height(font: UmgFont, info: UmgFontInfo, ui_scale: f32, shadow_y: f32) -> f32 {
+    let high = std.f32.trunc(font.native_line_height() * ui_scale)
+    std.f32.trunc(std.f32.trunc(high * umg_compute_font_scale(font, info, 1.0f32)) + std.f32.abs(shadow_y))
+}
+
 /// Lays a text out in a box of `box_w` pixels, or in one line for each of its own when that is 0. `breaks` are the places a line
 /// may break at. A part of the text goes on the next line when it does not fit without the spaces behind it, and one too wide
-/// for any line has one to itself. `shadow` is how far the text's shadow falls, in pixels.
+/// for any line has one to itself. A line is `line_h` high, and the text's shadow falls `shadow_x` to the side, in pixels.
 /// @derived FTextLayout::FlowLineLayout, FTextLayout::CreateBreakCandidate, FTextLayout::CreateLineViewBlocks (ShooterGame.pdb)
-pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, box_w: f32, shadow: (f32, f32)) -> UmgTextFlow {
-    let (shadow_x, shadow_y) = (std.f32.abs(shadow.0), std.f32.abs(shadow.1))
-    let line_h = std.f32.trunc(std.f32.floor(font.native_line_height() * scale) + shadow_y)
+pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, box_w: f32, line_h: f32, shadow_x: f32) -> UmgTextFlow {
     let flow = UmgTextFlow { wide: 0.0f32, high: 0.0f32, lines: [] }
     let start = 0u64
     let next = 0u64
@@ -72,7 +77,7 @@ pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, box
         }
         if box_w <= 0.0f32 || parts.is_empty() {
             // A line without a letter is as wide as its shadow, which ARK scales twice there.
-            let wide = if end == start { shadow_x * scale } else { flow_measure(font, codes, start, end, end, scale, shadow_x) }
+            let wide = if end == start { std.f32.abs(shadow_x) * scale } else { flow_measure(font, codes, start, end, end, scale, shadow_x) }
             flow.add((start, end), wide, line_h)
         } else {
             let first = start
