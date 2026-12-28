@@ -61,7 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). A walking creature steps
+   over a low edge, slides along what it cannot pass, and is told of at the speed it really moved (`creature_walls.blood`). The scorer
    counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
