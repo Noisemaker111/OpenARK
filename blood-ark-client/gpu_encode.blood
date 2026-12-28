@@ -428,7 +428,7 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
                     b_exec |= (1u32 << 3u32)
                 }
             }
-            // 2. MM_CheapDistantWater Ocean BEFORE MI_NewIsland Landscape so Hardware Early-Z rejects underwater 44-tex seabed shading!
+            // 2. The sea before the land, so that the land under water is not shaded!
             if !sea && r.wat_pipe != 0u64 && r.wat_ps_bg != 0u64 && r.wat_vs_bg != 0u64 && r.wat_has_vbo && r.wat_vbo != 0u64 {
                 let ws = r.wat_slot.to_u64()
                 if ws < r.max_slot_used && r.scratch_vis[ws] != 0u8 {
