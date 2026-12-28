@@ -75,6 +75,7 @@ class KeptAnswersTest(unittest.TestCase):
 
         # When asker() changed, exact scripts (and 0-script moving bodies) are kept; only non-exact LayEgg is asked!
         with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
+             mock.patch.object(ka, "client_only_set", return_value=set()), \
              mock.patch.object(ka, "asker", return_value="newasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         ask_rows = ka.rows(self.dir / "ask.tsv")
@@ -82,6 +83,7 @@ class KeptAnswersTest(unittest.TestCase):
 
         # When asker() is unchanged, nothing is asked!
         with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
+             mock.patch.object(ka, "client_only_set", return_value=set()), \
              mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         self.assertEqual(ka.rows(self.dir / "ask.tsv"), [])
@@ -95,6 +97,7 @@ class KeptAnswersTest(unittest.TestCase):
             "PrimalEarth/Dinos/Empty_AnimBP": "4" * 40,
         })
         with mock.patch.object(ka, "scripts_by_class", return_value=self.fake_classes), \
+             mock.patch.object(ka, "client_only_set", return_value=set()), \
              mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         ask_rows = ka.rows(self.dir / "ask.tsv")
@@ -197,6 +200,44 @@ class KeptAnswersTest(unittest.TestCase):
         with mock.patch.object(ka, "changed_since", return_value=[]):
             ka.reach(self.dir, v, "abc123", everything=True)
         self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "all")
+
+
+    def test_client_only_scripts_split_and_cache(self):
+        files = ka.Files(self.manifest, self.mods)
+        dodo_pkg = "/Game/PrimalEarth/Dinos/Dodo_BP"
+        dodo_chain = f"{dodo_pkg}|/Game/PrimalEarth/Dinos/Dino_Base"
+        dodo_key = files.key(dodo_chain.split("|"))
+
+        classes = {
+            (dodo_pkg, "APrimalDinoCharacter"): ["ReceiveBeginPlay", "OnRep_HatColor"],
+        }
+        client_only = {(dodo_pkg, "OnRep_HatColor")}
+        verdicts = self.dir / "last.tsv"
+        verdicts.write_text(f"{dodo_pkg}\tReceiveBeginPlay\texact\t10\t10\t2\t\t\n", encoding="utf-8")
+        client_verdicts = self.dir / "client-last.tsv"
+        client_verdicts.write_text(f"{dodo_pkg}\tOnRep_HatColor\texact\t6\t6\t1\t\t\n", encoding="utf-8")
+        index = self.dir / "index.tsv"
+        index.write_text(
+            f"{dodo_pkg}\tReceiveBeginPlay\t{dodo_chain}\t{dodo_key}\toldasker\n"
+            f"{dodo_pkg}\tOnRep_HatColor\t{dodo_chain}\t{dodo_key}\toldasker\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(ka, "scripts_by_class", return_value=classes), \
+             mock.patch.object(ka, "client_only_set", return_value=client_only), \
+             mock.patch.object(ka, "asker", return_value="newasker"):
+            ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
+        # Both server and client-only exact scripts are cached even when asker() changes.
+        self.assertEqual(ka.rows(self.dir / "ask.tsv"), [])
+        self.assertEqual(ka.rows(self.dir / "client-list.tsv"), [[dodo_pkg, "OnRep_HatColor"]])
+
+        # Merge splits server verdicts and client-only verdicts into separate files.
+        out_server = self.dir / "server-out.tsv"
+        out_client = self.dir / "client-out.tsv"
+        fresh = self.dir / "fresh.tsv"
+        fresh.write_text(f"{dodo_pkg}\tOnRep_HatColor\texact\t6\t6\t2\t\t\n", encoding="utf-8")
+        ka.merge(self.dir, verdicts, out_server, [str(fresh)], client_last=client_verdicts, client_out=out_client)
+        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_server)], [(dodo_pkg, "ReceiveBeginPlay")])
+        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_client)], [(dodo_pkg, "OnRep_HatColor")])
 
 
 if __name__ == "__main__":

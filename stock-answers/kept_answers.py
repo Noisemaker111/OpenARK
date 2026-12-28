@@ -24,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 ROOT = HERE.parent
 LIST = ROOT / "ark-server-list/scripts.tsv"
+CLIENT_LIST = ROOT / "ark-client-list/scripts.tsv"
 # What a player's own game runs too: the blueprints of moving bodies, whose scripts say what their nodes show.
 SEEN = ROOT / "ark-client-list/stock.tsv"
 SHELVES, WORKSHOP = 16, 2  # the last two hold what comes from the Steam Workshop, so only one machine fetches that
@@ -36,18 +37,48 @@ NATIVE_ONLY_FILE = re.compile(r"^blood-ark-bpvm/(?:plain_natives|seldom_answers|
 QUOTED_NAME = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{2,})"')
 
 
-def scripts_by_class():
-    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them, ARK's and the mods' alike. A moving body's blueprint has nothing in place of the
-    scripts: all it carries is asked (`carried`)."""
+def _read_list(path):
     out, at = {}, None
-    for line in LIST.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line[0] == "@":
             package, native, _ = line[1:].split("\t")
             at = out.setdefault((package, native), [])
         elif line[0] not in "#-":
             at.append(line.split("\t")[0])
-    moving = {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text(encoding="utf-8").splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
-    return {**{of: scripts for of, scripts in out.items() if of[0] not in moving}, **{(package, ""): None for package in moving}}
+    return out
+
+
+def _moving():
+    return {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text(encoding="utf-8").splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
+
+
+def client_only_set():
+    """`{(package, script)}` listed only for the client (excluding server scripts and moving bodies)."""
+    moving = _moving()
+    server = {(pkg, s) for (pkg, _), scripts in _read_list(LIST).items() for s in scripts}
+    if not CLIENT_LIST.exists():
+        return set()
+    return {(pkg, s) for (pkg, _), scripts in _read_list(CLIENT_LIST).items() if pkg not in moving for s in scripts if (pkg, s) not in server}
+
+
+def scripts_by_class():
+    """`{(package, C++ class): [script]}`, union of `ark-server-list` and `ark-client-list` scripts, ARK's and the mods' alike.
+    A moving body's blueprint has nothing in place of the scripts: all it carries is asked (`carried`)."""
+    moving = _moving()
+    out = {of: list(scripts) for of, scripts in _read_list(LIST).items() if of[0] not in moving}
+    if CLIENT_LIST.exists():
+        for of, scripts in _read_list(CLIENT_LIST).items():
+            if of[0] in moving:
+                continue
+            cur = out.setdefault(of, [])
+            seen = set(cur)
+            for s in scripts:
+                if s not in seen:
+                    seen.add(s)
+                    cur.append(s)
+    for package in moving:
+        out[(package, "")] = None
+    return out
 
 
 def asker():
@@ -105,7 +136,8 @@ def rows(path):
 
 def plan(folder, verdicts, index, manifest, mods, everything):
     files, now, folder = Files(manifest, mods), asker(), Path(folder)
-    exact = {(r[0], r[1]) for r in rows(verdicts) if len(r) >= 3 and r[2] == "exact"}
+    client_only = client_only_set()
+    exact = {(r[0], r[1]) for r in rows(verdicts) + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
     kept = collections.defaultdict(dict)
     for package, script, chain, key, by in rows(index):
         kept[package][script] = key == files.key(chain.split("|")) and (by == now or (package, script) in exact or script == WHOLE)
@@ -127,6 +159,7 @@ def plan(folder, verdicts, index, manifest, mods, everything):
             so_far += c
             f.writelines(f"{part}\t{package}\t{s}\n" for s in lacks)
     (folder / "list.tsv").write_text("".join(f"{p}\t{s}\n" for p, s in listed), encoding="utf-8")
+    (folder / "client-list.tsv").write_text("".join(f"{p}\t{s}\n" for p, s in listed if (p, s) in client_only), encoding="utf-8")
     (folder / "parts").write_text(str(list(range(parts))), encoding="utf-8")
     asked = sum(len(lacks) for _, lacks, _ in ask)
     print(f"{asked} of {len(listed)} to ask of ARK's own interpreter, in {parts} parts")
@@ -249,7 +282,7 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
     mode_parts = mode_raw.split("\t")
     mode, native_names = mode_parts[0], set(mode_parts[1:])
     asked_pkgs = {package for _, package, _ in rows(folder / "ask.tsv")}
-    exact = {(r[0], r[1]) for r in rows(folder / "last.tsv") if len(r) >= 3 and r[2] == "exact"}
+    exact = {(r[0], r[1]) for r in rows(folder / "last.tsv") + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
 
     def fresh():
         return ((head, lines) for path in new for head, lines in classes(path) if files.shelf(head[1]) == shelf)
@@ -324,20 +357,23 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
             nf.write("MODS\n")
 
 
-def merge(folder, last_verdicts, out_verdicts, fresh_paths):
-    """Merges fresh verdicts over `last_verdicts`, keeping only entries still in `list.tsv`, and updates `index.tsv`."""
+def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
+    """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
+    splitting client-only scripts into `client_out` when requested, and updates `index.tsv`."""
     folder = Path(folder)
     listed = {(p, s) for p, s in rows(folder / "list.tsv")}
+    client_listed = {(p, s) for p, s in rows(folder / "client-list.tsv")}
     moving = {p for p, s in listed if s == WHOLE}
     by_key = {}
-    if last_verdicts and Path(last_verdicts).exists():
-        with open(last_verdicts, encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                c = line.rstrip("\n").split("\t")
-                if len(c) >= 3 and ((c[0], c[1]) in listed or c[0] in moving):
-                    by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
+    for prev in (last_verdicts, client_last):
+        if prev and Path(prev).exists():
+            with open(prev, encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    c = line.rstrip("\n").split("\t")
+                    if len(c) >= 3 and ((c[0], c[1]) in listed or c[0] in moving):
+                        by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
     for path in fresh_paths:
         if not Path(path).exists():
             continue
@@ -348,7 +384,12 @@ def merge(folder, last_verdicts, out_verdicts, fresh_paths):
                 c = line.rstrip("\n").split("\t")
                 if len(c) >= 3:
                     by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
-    Path(out_verdicts).write_text("".join(by_key[k] for k in sorted(by_key)), encoding="utf-8")
+    server_keys = sorted(k for k in by_key if k not in client_listed)
+    Path(out_verdicts).write_text("".join(by_key[k] for k in server_keys), encoding="utf-8")
+    if client_out:
+        client_keys = sorted(k for k in by_key if k in client_listed)
+        Path(client_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(client_out).write_text("".join(by_key[k] for k in client_keys), encoding="utf-8")
 
     # Update `index.tsv` by replacing entries for shelves that ran `shelve` and keeping skipped shelves as-is.
     updated_shelves = {}
@@ -382,6 +423,6 @@ if __name__ == "__main__":
     elif cmd == "shelve":
         shelve(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:])
     elif cmd == "merge":
-        merge(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:])
+        merge(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[7:], client_last=sys.argv[5], client_out=sys.argv[6])
     else:
         raise SystemExit(f"unknown command: {cmd}")
