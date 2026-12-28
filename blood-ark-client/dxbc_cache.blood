@@ -141,7 +141,7 @@ pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { s
     for i in 0u64..dxbc.len() { h = (h ^ dxbc[i].to_u64()).wrapping_mul(prime) }
 
     let cpath: Option<str> = if dxbc_wgsl_cache_dir() is .Some(dir) {
-        .Some("$dir/wgsl_v8_${h}_${dxbc.len()}.wgsl")
+        .Some("$dir/wgsl_v9_${h}_${dxbc.len()}.wgsl")
     } else {
         .None
     }
