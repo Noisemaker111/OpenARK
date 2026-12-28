@@ -57,7 +57,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         // PrimalBuff
         | "getbuff" | "getbuffs" | "getbuffwithcustomtag" | "hasbuff"
         | "bpclienthandlenetexeccommand"
-        | "bpserverhandlenetexeccommand" | "getbuffpostprocessmaterial"
+        | "getbuffpostprocessmaterial"
         | "load server settings" | "refresh settings on client"
         // PrimalStructure & StructuresPlus
         | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
@@ -90,7 +90,6 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getremainingtime" | "updateworldindicators" | "updaterequirements"
         | "getallmissiontriggerswithkey" | "spawnmissiondino" | "addcompanionreaction"
         | "getabilityinfo" | "raceplayerdata_gettargetcheckpoint"
-        | "raceplayerdata_indexofcontroller"
         // AIModule & PrimalDinoAIController
         | "finishexecute" | "finishconditioncheck" | "getblackboard"
         | "getblackboardvalueasactor" | "getblackboardvalueasobject"
@@ -402,7 +401,10 @@ pub fn call_primal_thunk(
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "TargetingTeam", .Int(arg_at(args, 0).as_i32())) }
             .None
         }
-        "getcharacterstatuscomponent" => .Some(.Object(target))
+        "getcharacterstatuscomponent" => .Some(.Object(match target {
+            .Some(id) => match host_get_prop_opt(host, id, "MyCharacterStatusComponent") { .Some(.Object(own)) => own, _ => .Some(id) }
+            .None => .None
+        }))
         "setmyinventorycomponent" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "MyInventoryComponent", arg_at(args, 0)) }
             .None
@@ -713,7 +715,7 @@ pub fn call_primal_thunk(
         }
         "setmultiusewheelcategory"
         | "load server settings" | "refresh settings on client" => .None
-        "bpclienthandlenetexeccommand" | "bpserverhandlenetexeccommand" => .Some(.Bool(true))
+        "bpclienthandlenetexeccommand" => .Some(.Bool(true))
         "getbuffpostprocessmaterial" => {
             let mat: Option<ObjectId> = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "PostprocessMaterial") { .Some(pv) => pv.as_object(), .None => .None }
@@ -1155,7 +1157,8 @@ pub fn call_primal_thunk(
         }
         "playanimex" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
-            .Some(.Bool(false))
+            // How long it plays: nothing without one, and how long ours are is not known here.
+            .Some(.Float(0.0f32))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []
@@ -1262,10 +1265,10 @@ pub fn call_primal_thunk(
         // --- Singletons / DayCycle / Biome / Missions ---
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
         "getlevelexperienceramp" => .Some(.Int(0i32))
-        "getdaycyclemanager" => .Some(.Object(.Some(host.singleton_day_cycle)))
+        "getdaycyclemanager" => .Some(.Object(if host.singleton_day_cycle.id == 0u64 { .None } else { .Some(host.singleton_day_cycle) }))
         // @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x289d40), ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd
         "isdaytime" => {
-            let read: [f32; 3] = [43200.0f32, 18900.0f32, 73440.0f32]
+            let read: [f32; 3] = [if host.lists_nobody { 0.0f32 } else { 43200.0f32 }, 18900.0f32, 73440.0f32]
             let names: [str; 3] = ["CurrentTime", "DayTimeStart", "DayTimeEnd"]
             if target is .Some(id) { for i in 0u64..3u64 { if host_get_prop_opt(host, id, names[i]) is .Some(pv) { read[i] = pv.as_f32() } } }
             .Some(.Bool(read[0] > read[1] && read[0] < read[2]))
@@ -1273,7 +1276,7 @@ pub fn call_primal_thunk(
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "getallplayersonmission" | "getallmissionserversidepointswithkey" | "getallmissiontriggerswithkey" => .Some(.Array([]))
         "getcurrentmissionphasename" => .Some(.Name("None"))
-        "getcurrentmissionphaseindex" | "raceplayerdata_indexofcontroller" => .Some(.Int(-1i32))
+        "getcurrentmissionphaseindex" => .Some(.Int(-1i32))
         "getmissionbuff" | "spawnmissiondino" | "raceplayerdata_gettargetcheckpoint" => .Some(.Object(.None))
         "getremainingtime" => .Some(.Float(0.0f32))
         "getmissiondataforcharacter" | "updateworldindicators" | "updaterequirements"

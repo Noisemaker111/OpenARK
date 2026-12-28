@@ -38,15 +38,18 @@ pub fn PlayingAnim.of(book: AnimBook, of: u64, rate: f32, repeats: bool) -> Play
 }
 
 /// A frame of a sequence of which this much is seen.
+pub fn PlayingAnim.step(mut p: PlayingAnim, book: AnimBook, dt: f32, seen: f32, mut moments: AnimMoments) { moments.add(book, p.moves(book, dt), seen) }
+
+/// `dt` seconds later: gives the moments that came.
 /// @derived ShooterGame.pdb UAnimSequenceBase::TickAssetPlayerInstance
-pub fn PlayingAnim.step(mut p: PlayingAnim, book: AnimBook, dt: f32, seen: f32, mut moments: AnimMoments) {
+pub fn PlayingAnim.moves(mut p: PlayingAnim, book: AnimBook, dt: f32) -> Vec<AnimHappens> {
     let a = book.pictures[p.of]
     if a.long < p.at { p.at = a.long }
     let (before, gone) = (p.at, p.rate * a.rate * dt)
-    if gone == 0.0f32 || gone != gone { return }
+    if gone == 0.0f32 || gone != gone { return [] }
     p.at = anim_time_after(before, gone, a.long, p.repeats)
     let of = p.of
-    moments.add(book, a.moments_over(before, gone, p.repeats).map { i => AnimHappens { picture: of, moment: i } }, seen)
+    a.moments_over(before, gone, p.repeats).map { i => AnimHappens { picture: of, moment: i } }
 }
 
 /// Whether what a montage shows is added to what is shown without it.

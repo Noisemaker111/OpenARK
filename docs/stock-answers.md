@@ -31,7 +31,7 @@ length was: what is in it is only as proven as the questions are varied.
 
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
-Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
+Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare

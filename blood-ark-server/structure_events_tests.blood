@@ -1,0 +1,54 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each is heard because its own cooked parents have the script.
+
+priv fn ArkServer.sets_down(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
+    srv.load_structure_class(class)
+    let set = srv.structures.place_structure(PlaceStructureRequest {
+        kind: srv.structures.loaded_kind(class), build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+    }, "Builder", "", srv.collision, mut srv.guid_cache)
+    if set is .Rejected { reason } { srv.log_net("$class refused: $reason") }
+    assert set is .Placed { .. }
+    srv.structures.structures.len() - 1u64
+}
+
+priv fn ArkServer.piece_holds(srv: ArkServer, si: u64, name: str) -> blood_ark_bpvm.Value {
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == srv.structures.structures[si].structure_id { return rt.host.held(srv.structure_scripts.bodies[k].object, name) } }
+    .None
+}
+
+priv fn ArkServer.piece_ran(srv: ArkServer, class: str, event: str) -> bool { match srv.creature_scripts.rt { .Some(rt) => rt.host.has_run(class, event), .None => false } }
+
+@tag("game-files")
+test "structure events: a container's own scripts are told who built it, and keep it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Builder")
+        let si = srv.sets_down("RadioActiveLanternGroundCharge_C")
+        srv.tell_piece_builder(si, 0u64)
+        assert srv.piece_ran("RadioActiveLanternGroundCharge_C", "BPSetPlayerConstructor")
+        assert srv.piece_holds(si, "constructorCharacter").as_object() == .Some(srv.creature_scripts.bodies[0].object)
+    }
+}
+
+@tag("game-files")
+test "structure events: a class with scripts for being placed and switched runs each when it is, and one without is left alone" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Switches")
+        let class = "Structure_DinoLeash_C"
+        let si = srv.sets_down(class)
+        assert !srv.piece_ran(class, "BPPlacedStructure")
+        srv.tell_piece_placed(si, 0u64)
+        assert srv.piece_ran(class, "BPPlacedStructure") && !srv.piece_ran(class, "BPContainerActivated")
+        srv.structures.structures[si].processor.active = true
+        srv.container_switched(si, false)
+        assert srv.piece_ran(class, "BPContainerActivated") && !srv.piece_ran(class, "BPContainerDeactivated")
+        srv.structures.structures[si].processor.active = false
+        srv.container_switched(si, true)
+        assert srv.piece_ran(class, "BPContainerDeactivated")
+        srv.load_structure_class("BeeHive_C")
+        assert !srv.structure_has(srv.structures.loaded_kind("BeeHive_C"), "BPContainerActivated")
+    }
+}

@@ -1,0 +1,437 @@
+/// Plays the graph of an animation blueprint on one body: which of its animations are seen and how much, how far on each is, and
+/// the pose they make together. A frame is `PlayingGraph.step`, then `PlayingGraph.pose`; before the first, `PlayingGraph.begin`.
+/// Checked against ARK's own functions: family `graphs` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// How a node is while it plays.
+priv struct AnimNow {
+    at: f32 = 0.0f32
+    space: PlayingSpace = PlayingSpace {}
+    /// Of one that picks: how much of each pose is seen, the seconds each still slides, and which was picked last.
+    shares: Vec<f32> = []
+    left_s: Vec<f32> = []
+    picked: Option<u64> = .None
+    states: AnimStates = AnimStates {}
+    /// The frames it last began, moved on and was shown in, and what it showed then.
+    begun: u64 = 0u64
+    moved: u64 = 0u64
+    shown: u64 = 0u64
+    kept: Vec<SkelTransform> = []
+}
+
+/// An animation that moves on this frame.
+/// @derived ShooterGame.pdb FAnimTickRecord
+@derive(Copy)
+pub struct AnimTick {
+    pub node: u64
+    /// How much of the body it is seen on.
+    pub seen: f32
+}
+
+/// Those that keep step with each other.
+/// @derived ShooterGame.pdb FAnimGroupInstance
+priv struct AnimTogether {
+    ticks: Vec<AnimTick> = []
+    leader: Option<u64> = .None
+}
+
+/// @derived ShooterGame.pdb UAnimInstance
+pub struct PlayingGraph {
+    /// What the blueprint's script has set in each node.
+    pub set: Vec<AnimSet>
+    /// Where the body stands in the world.
+    pub stands: SkelTransform = SkelTransform { rot_x: 0.0f32, rot_y: 0.0f32, rot_z: 0.0f32, rot_w: 1.0f32, pos_x: 0.0f32, pos_y: 0.0f32, pos_z: 0.0f32, scale_x: 1.0f32, scale_y: 1.0f32, scale_z: 1.0f32 }
+    /// The blueprint's own moments that came since somebody last took them out.
+    pub told: Vec<u64> = []
+    /// This frame's: the animations that moved, and their moments with how much each is seen.
+    pub ticks: Vec<AnimTick> = []
+    pub came: Vec<(AnimHappens, f32)> = []
+    priv now: Vec<AnimNow>
+    priv groups: Vec<AnimTogether>
+    priv frame: u64 = 1u64
+    priv dt: f32 = 0.0f32
+}
+
+pub fn PlayingGraph.of(g: AnimGraph) -> PlayingGraph {
+    PlayingGraph { set: g.nodes.map { n => n.set.clone() }, now: g.nodes.map { _ => AnimNow {} }, groups: Vec.filled(g.groups, AnimTogether {}) }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::InitializeAnimation
+pub fn PlayingGraph.begin(mut p: PlayingGraph, g: AnimGraph, book: AnimBook) {
+    p.frame += 1u64
+    p.begins(g, book, g.root)
+}
+
+/// Goes on by `dt` seconds.
+/// @derived ShooterGame.pdb UAnimInstance::UpdateAnimation
+pub fn PlayingGraph.step(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, dt: f32) {
+    p.ticks = []
+    p.came = []
+    p.dt = dt
+    p.frame += 1u64
+    for i in 0..p.groups.len() { p.groups[i] = AnimTogether {} }
+    p.moves(g, book, g.root, 1.0f32)
+    let alone = p.ticks.clone()
+    for i in 0..p.groups.len() {
+        let all = p.groups[i].ticks.clone()
+        if all.is_empty() { continue }
+        let leader = p.groups[i].leader ?? 0u64
+        let at = p.ticked(g, book, all[leader], .None)
+        for k in 0..all.len() { if k != leader { let _ = p.ticked(g, book, all[k], .Some(at)) } }
+        for k in 0..all.len() { p.ticks.push(all[k]) }
+    }
+    for i in 0..alone.len() { let _ = p.ticked(g, book, alone[i], .None) }
+}
+
+/// The moments that came in the last step, as far as enough is seen of what they are in.
+pub fn PlayingGraph.tells(p: PlayingGraph, book: AnimBook, mut moments: AnimMoments) {
+    for i in 0..p.came.len() { moments.add(book, [p.came[i].0], p.came[i].1) }
+}
+
+/// How far on the animation of a tick is: seconds of a sequence, the part of a space.
+pub fn PlayingGraph.time(p: PlayingGraph, g: AnimGraph, t: AnimTick) -> f32 { if g.nodes[t.node].space is .Some(_) { p.now[t.node].space.at } else { p.now[t.node].at } }
+
+/// The state each of the graph's machines is in, by the machines' nodes.
+pub fn PlayingGraph.states(p: PlayingGraph, g: AnimGraph) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for i in 0..g.nodes.len() { if g.nodes[i].does == .States { out.push((i, p.now[i].states.current)) } }
+    out
+}
+
+/// The sequence a node shows, when it was made for this skeleton.
+priv fn AnimGraph.shown(g: AnimGraph, book: AnimBook, n: u64) -> Option<u64> {
+    let .Some(of) = g.nodes[n].picture else { return .None }
+    if book.pictures[of].skeleton == g.skeleton { .Some(of) } else { .None }
+}
+
+priv fn AnimGraph.shown_space(g: AnimGraph, n: u64) -> Option<u64> {
+    let .Some(of) = g.nodes[n].space else { return .None }
+    if g.spaces[of].skeleton == g.skeleton { .Some(of) } else { .None }
+}
+
+/// How much of what a node adds is seen.
+/// @derived ShooterGame.pdb FInputScaleBias::ApplyTo
+priv fn PlayingGraph.alpha(p: PlayingGraph, g: AnimGraph, n: u64) -> f32 { std.num.clamp(p.set[n].alpha * g.nodes[n].scale + g.nodes[n].bias, 0.0f32, 1.0f32) }
+
+priv fn PlayingGraph.tell(mut p: PlayingGraph, what: Option<u64>) { if what is .Some(m) { p.told.push(m) } }
+
+/// Everything below a node starts anew.
+/// @derived ShooterGame.pdb FAnimNode_SequencePlayer::Initialize, FAnimNode_BlendSpacePlayer::Initialize, FAnimNode_BlendListBase::Initialize, FAnimNode_StateMachine::Initialize, FAnimNode_SaveCachedPose::Initialize
+priv fn PlayingGraph.begins(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at: Option<u64>) {
+    let .Some(n) = at else { return }
+    let x = g.nodes[n]
+    if x.does == .Keeps {
+        if p.now[n].begun == p.frame { return }
+        p.now[n].begun = p.frame
+    }
+    if x.does == .PlaysSequence && x.picture is .Some(of) { p.now[n].at = if book.pictures[of].rate * p.set[n].rate < 0.0f32 { book.pictures[of].long } else { 0.0f32 } }
+    if x.space is .Some(of) { p.now[n].space = PlayingSpace.of(g.spaces[of], p.set[n].rate, x.repeats) }
+    if x.picks() {
+        p.now[n].shares = Vec.filled(x.from.len(), 0.0f32)
+        p.now[n].left_s = Vec.filled(x.from.len(), 0.0f32)
+        p.now[n].picked = .None
+        if !x.from.is_empty() { p.now[n].shares[0] = 1.0f32 }
+    }
+    for i in 0..x.from.len() { p.begins(g, book, x.from[i]) }
+    if x.does != .States { return }
+    let .Some(m) = x.machine else { return }
+    let machine = g.machines[m]
+    p.now[n].states = AnimStates { current: machine.begins_in }
+    if machine.states.is_empty() { return }
+    let first = machine.states[machine.begins_in]
+    if !first.passes { p.begins(g, book, first.root) }
+    p.tell(first.begins)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn AnimNode.picks(n: AnimNode) -> bool { n.does == .PicksByBool || n.does == .PicksByEnum || n.does == .PicksByNumber }
+
+/// Which pose is picked.
+/// @derived ShooterGame.pdb FAnimNode_BlendListByBool::GetActiveChildIndex, FAnimNode_BlendListByEnum::GetActiveChildIndex, FAnimNode_BlendListByInt::GetActiveChildIndex
+@budget(max_heap_allocs: 0)
+priv fn AnimNode.picked(n: AnimNode, by: i64) -> u64 {
+    match n.does {
+        .PicksByBool => if by != 0i64 { 0u64 } else { 1u64 }
+        .PicksByEnum => if by >= 0i64 && by.to_u64() < n.table.len() { n.table[by.to_u64()].to_u64() } else { 0u64 }
+        _ => if by <= 0i64 { 0u64 } else if by.to_u64() < n.from.len() { by.to_u64() } else { n.from.len() - 1u64 }
+    }
+}
+
+/// A node of which `seen` is seen moves on, and with it what of those below it is seen.
+/// @derived ShooterGame.pdb FPoseLinkBase::Update
+priv fn PlayingGraph.moves(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, at: Option<u64>, seen: f32) {
+    let .Some(n) = at else { return }
+    let x = g.nodes[n]
+    match x.does {
+        .Keeps => {
+            if p.now[n].moved == p.frame { return }
+            p.now[n].moved = p.frame
+            p.moves(g, book, x.from[0], seen)
+        }
+        .PlaysSequence => if g.shown(book, n) is .Some(_) { p.ticks_later(x, n, seen) }
+        .PlaysSpace => if g.shown_space(n) is .Some(_) { p.ticks_later(x, n, seen) }
+        .Aims => {
+            if g.shown_space(n) is .Some(_) { p.ticks_later(x, n, seen) }
+            p.moves(g, book, x.from[0], seen)
+        }
+        .Adds => {
+            p.moves(g, book, x.from[0], seen)
+            let share = p.alpha(g, n)
+            if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[1], share * seen) }
+        }
+        .Mixes => {
+            let share = p.alpha(g, n)
+            if share < 0.99999f32 { p.moves(g, book, x.from[0], (1.0f32 - share) * seen) }
+            if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[1], share * seen) }
+        }
+        .States => p.goes_on(g, book, n, seen)
+        _ => if x.picks() { p.slides(g, book, n, seen) } else { for i in 0..x.from.len() { p.moves(g, book, x.from[i], seen) } }
+    }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::CreateUninitializedTickRecord, FAnimGroupInstance::TestTickRecordForLeadership
+priv fn PlayingGraph.ticks_later(mut p: PlayingGraph, x: AnimNode, n: u64, seen: f32) {
+    let t = AnimTick { node: n, seen }
+    let .Some(k) = x.group else { p.ticks.push(t); return }
+    p.groups[k].ticks.push(t)
+    let leads = match x.leads {
+        .Always => true
+        .Never => false
+        .CanLead => if p.groups[k].leader is .Some(l) { seen > p.groups[k].ticks[l].seen } else { true }
+    }
+    if leads { p.groups[k].leader = .Some(p.groups[k].ticks.len() - 1u64) }
+}
+
+/// An animation goes on, by itself or `with` the one it keeps step with; gives how far through it is then.
+/// @derived ShooterGame.pdb UAnimSequenceBase::TickAssetPlayerInstance, UBlendSpaceBase::TickAssetPlayerInstance
+priv fn PlayingGraph.ticked(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, t: AnimTick, with: Option<f32>) -> f32 {
+    let n = t.node
+    let (rate, dt) = (p.set[n].rate, p.dt)
+    if g.nodes[n].space is .Some(of) {
+        p.now[n].space.rate = rate
+        let met = p.now[n].space.step(g.spaces[of], book, dt, p.set[n].x, p.set[n].y, with)
+        for i in 0..met.len() { p.came.push((met[i], t.seen)) }
+        return p.now[n].space.at
+    }
+    let .Some(of) = g.nodes[n].picture else { return 0.0f32 }
+    let long = book.pictures[of].long
+    if with is .Some(part) {
+        p.now[n].at = part * long
+        return part
+    }
+    let one = PlayingAnim { of, at: p.now[n].at, rate, repeats: g.nodes[n].repeats }
+    let met = one.moves(book, dt)
+    for i in 0..met.len() { p.came.push((met[i], t.seen)) }
+    p.now[n].at = one.at
+    one.at / long
+}
+
+/// Slides over to the pose that is picked now.
+/// @derived ShooterGame.pdb FAnimNode_BlendListBase::Update
+priv fn PlayingGraph.slides(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n: u64, seen: f32) {
+    let x = g.nodes[n]
+    if x.from.is_empty() { return }
+    let picked = x.picked(p.set[n].picks)
+    if p.now[n].picked != .Some(picked) {
+        let gap = if p.now[n].picked is .None { 0.0f32 } else { std.num.clamp(std.f32.abs(1.0f32 - p.now[n].shares[picked]), 0.0f32, 1.0f32) }
+        for i in 0..x.from.len() { p.now[n].left_s[i] = gap * x.over_s[picked] }
+        p.now[n].picked = .Some(picked)
+    }
+    let sum = 0.0f32
+    for i in 0..x.from.len() {
+        let (share, left) = tick_blend_weight(p.dt, if i == picked { 1.0f32 } else { 0.0f32 }, p.now[n].shares[i], p.now[n].left_s[i])
+        p.now[n].shares[i] = share
+        p.now[n].left_s[i] = left
+        sum += share
+    }
+    if sum > ANIM_WEIGHT_MIN && std.f32.abs(sum - 1.0f32) > ANIM_WEIGHT_MIN { for i in 0..x.from.len() { p.now[n].shares[i] = 1.0f32 / sum * p.now[n].shares[i] } }
+    for i in 0..x.from.len() {
+        let share = p.now[n].shares[i]
+        if share > ANIM_WEIGHT_MIN { p.moves(g, book, x.from[i], share * seen) }
+    }
+}
+
+/// The state that may follow, and the way there: through those that only lead on.
+/// @derived ShooterGame.pdb FAnimNode_StateMachine::FindValidTransition
+priv fn PlayingGraph.follows(p: PlayingGraph, m: AnimMachine, state: u64, mut been: Vec<u64>) -> Option<(u64, u64)> {
+    if been.contains(state) { return .None }
+    been.push(state)
+    let s = m.states[state]
+    if s.asks is .Some(n) && !p.set[n].may { return .None }
+    for i in 0..s.exits.len() {
+        let e = s.exits[i]
+        let .Some(n) = e.asks else { continue }
+        let .Some(way) = e.way else { continue }
+        if p.set[n].may != e.when { continue }
+        let to = m.ways[way].to
+        if !m.states[to].passes { return .Some((to, way)) }
+        if p.follows(m, to, mut been) is .Some(x) { return .Some(x) }
+    }
+    .None
+}
+
+/// @derived ShooterGame.pdb FAnimNode_StateMachine::Update, FAnimNode_StateMachine::UpdateTransitionStates
+priv fn PlayingGraph.goes_on(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, n: u64, seen: f32) {
+    let .Some(k) = g.nodes[n].machine else { return }
+    let m = g.machines[k]
+    if m.states.is_empty() { return }
+    // At least one way is looked for, whatever the machine says.
+    for _ in 0..std.num.max(g.nodes[n].most, 1u64) {
+        let been: Vec<u64> = []
+        let current = p.now[n].states.current
+        let .Some((to, by)) = p.follows(m, current, mut been) else { break }
+        let fades = p.now[n].states.fades.len()
+        if fades > 0u64 { p.tell(m.ways[p.now[n].states.fades[fades - 1u64].way].breaks) }
+        p.tell(m.states[current].ends)
+        p.tell(m.states[to].begins)
+        let anew = p.now[n].states.go(to, m.ways[by].over_s, by, m.ways[by].linear)
+        p.tell(m.ways[by].begins)
+        if anew { p.begins(g, book, m.states[to].root) }
+    }
+    let done = p.now[n].states.fade(p.dt)
+    let fades = p.now[n].states.fades.clone()
+    let moved: Vec<u64> = []
+    for i in 0..fades.len() {
+        let f = fades[i]
+        if f.elapsed_s >= f.whole_s {
+            if i + 1u64 == fades.len() {
+                p.tell(m.ways[f.way].ends)
+                p.tell(m.states[p.now[n].states.current].alone)
+            }
+            continue
+        }
+        let two = [(f.from, (1.0f32 - f.alpha) * seen), (f.to, seen * f.alpha)]
+        for j in 0u64..2u64 {
+            let (state, share) = two[j]
+            if moved.contains(state) || m.states[state].passes { continue }
+            moved.push(state)
+            p.moves(g, book, m.states[state].root, share)
+        }
+    }
+    p.now[n].states.end(done)
+    let current = p.now[n].states.current
+    if p.now[n].states.fades.is_empty() && !moved.contains(current) && !m.states[current].passes { p.moves(g, book, m.states[current].root, seen) }
+}
+
+/// The pose the graph makes, each bone on its parent.
+/// @derived ShooterGame.pdb UAnimInstance::EvaluateAnimation
+pub fn PlayingGraph.pose(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone]) -> Vec<SkelTransform> { p.shows(g, book, f, bones, g.root) }
+
+/// @derived ShooterGame.pdb FPoseLink::Evaluate
+priv fn PlayingGraph.shows(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> Vec<SkelTransform> {
+    let .Some(n) = at else { return bones_at_rest(bones) }
+    let x = g.nodes[n]
+    match x.does {
+        .HandsOn => p.shows(g, book, f, bones, x.from[0])
+        .Slot => p.shows(g, book, f, bones, x.from[0])
+        .Keeps => {
+            if p.now[n].shown != p.frame {
+                p.now[n].shown = p.frame
+                p.now[n].kept = p.shows(g, book, f, bones, x.from[0])
+            }
+            p.now[n].kept.clone()
+        }
+        .PlaysSequence => p.held(g, book, f, bones, n, p.now[n].at)
+        .HoldsSequence => p.held(g, book, f, bones, n, p.set[n].at)
+        .PlaysSpace => p.spread(g, book, f, bones, n)
+        .Aims => {
+            let added = p.spread(g, book, f, bones, n)
+            let out = p.shows(g, book, f, bones, x.from[0])
+            add_pose_in_body(bones, mut out, added, 1.0f32)
+            out
+        }
+        .Adds => {
+            let out = p.shows(g, book, f, bones, x.from[0])
+            let share = p.alpha(g, n)
+            if share > ANIM_WEIGHT_MIN { add_pose(mut out, p.shows(g, book, f, bones, x.from[1]), share) }
+            out
+        }
+        .Mixes => {
+            let share = p.alpha(g, n)
+            if share <= ANIM_WEIGHT_MIN { return p.shows(g, book, f, bones, x.from[0]) }
+            if share >= 0.99999f32 { return p.shows(g, book, f, bones, x.from[1]) }
+            blend_poses([p.shows(g, book, f, bones, x.from[0]), p.shows(g, book, f, bones, x.from[1])], [1.0f32 - share, share])
+        }
+        .Layers => {
+            let base = p.shows(g, book, f, bones, x.from[0])
+            if x.from.len() < 2u64 { return base }
+            let layers: Vec<Vec<SkelTransform>> = []
+            for i in 1..x.from.len() { layers.push(if p.set[n].shares[i - 1u64] > ANIM_WEIGHT_MIN { p.shows(g, book, f, bones, x.from[i]) } else { bones_at_rest(bones) }) }
+            let shares = p.set[n].shares.clone()
+            blend_layers(bones, base, layers, x.layer.map { l => { let share = shares[l.0] * l.1; if share > ANIM_WEIGHT_MIN { (l.0, share) } else { (0u64, 0.0f32) } } }, x.in_body)
+        }
+        .States => p.between(g, book, f, bones, n)
+        .AddsNothing => Vec.filled(bones.len(), SkelTransform.identity())
+        .ToParents => p.bends(g, book, f, bones, x.from[0]).on_parents(bones)
+        _ => {
+            if !x.picks() { return bones_at_rest(bones) }
+            let (poses, shares): (Vec<Vec<SkelTransform>>, Vec<f32>) = ([], [])
+            for i in 0..x.from.len() {
+                if !(p.now[n].shares[i] > ANIM_WEIGHT_MIN) { continue }
+                shares.push(p.now[n].shares[i])
+                poses.push(p.shows(g, book, f, bones, x.from[i]))
+            }
+            if poses.is_empty() { bones_at_rest(bones) } else { blend_poses(poses, shares) }
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::SequenceEvaluatePose
+priv fn PlayingGraph.held(p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], n: u64, time: f32) -> Vec<SkelTransform> {
+    let .Some(of) = g.shown(book, n) else { return bones_at_rest(bones) }
+    f.pose(bones, f.by_path.lookup(book.pictures[of].path) ?? 0u64, time, AnimHold {})
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::BlendSpaceEvaluatePose
+priv fn PlayingGraph.spread(p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], n: u64) -> Vec<SkelTransform> {
+    let .Some(of) = g.shown_space(n) else { return bones_at_rest(bones) }
+    p.now[n].space.pose(g.spaces[of], book, f, bones)
+}
+
+/// @derived ShooterGame.pdb FAnimNode_StateMachine::Evaluate, FAnimNode_StateMachine::EvaluateState
+priv fn PlayingGraph.between(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], n: u64) -> Vec<SkelTransform> {
+    let .Some(k) = g.nodes[n].machine else { return bones_at_rest(bones) }
+    let states = g.machines[k].states
+    if states.is_empty() { return bones_at_rest(bones) }
+    let poses: Vec<Vec<SkelTransform>> = []
+    for i in 0..states.len() {
+        poses.push(if !p.now[n].states.shows(i) { [] } else if states[i].passes { bones_at_rest(bones) } else { p.shows(g, book, f, bones, states[i].root) })
+    }
+    p.now[n].states.pose(poses.view_of())
+}
+
+/// The pose as the body sees its bones, some of them bent.
+/// @derived ShooterGame.pdb FComponentSpacePoseLink::EvaluateComponentSpace, FAnimNode_SkeletalControlBase::EvaluateComponentSpace
+priv fn PlayingGraph.bends(mut p: PlayingGraph, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], at: Option<u64>) -> AnimInBody {
+    let .Some(n) = at else { return AnimInBody.of(bones_at_rest(bones)) }
+    let x = g.nodes[n]
+    if x.does == .RestsInBody { return AnimInBody.of(bones_at_rest(bones)) }
+    if x.does == .ToBody { return AnimInBody.of(p.shows(g, book, f, bones, x.from[0])) }
+    let b = p.bends(g, book, f, bones, x.from[0])
+    let share = p.alpha(g, n)
+    let .Some(i) = x.bone else { return b }
+    if share < ANIM_WEIGHT_MIN { return b }
+    match x.does {
+        .BendsBone => {
+            let to = b.bent(bones, p.stands, i, x.bend, p.set[n])
+            b.bend(bones, i, to, share)
+        }
+        .CopiesBone => {
+            let .Some(o) = x.other else { return b }
+            if !x.copies[0] && !x.copies[1] && !x.copies[2] { return b }
+            let (from, to) = (b.bone(bones, o), b.bone(bones, i))
+            let place = if x.copies[0] { from } else { to }
+            let turn = if x.copies[1] { from } else { to }
+            let size = if x.copies[2] { from } else { to }
+            b.bend(bones, i, SkelTransform { pos_x: place.pos_x, pos_y: place.pos_y, pos_z: place.pos_z, scale_x: size.scale_x, scale_y: size.scale_y, scale_z: size.scale_z, ..turn }, share)
+        }
+        .LooksAt => {
+            // One that names a bone nobody has looks nowhere.
+            if x.other is .None && x.names_other() { return b }
+            let to = b.looking(bones, p.stands, i, x.other, x.looks_to, x.axis)
+            b.bend(bones, i, to, share)
+        }
+        _ => {}
+    }
+    b
+}

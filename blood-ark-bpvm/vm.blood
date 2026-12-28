@@ -578,7 +578,7 @@ pub fn default_value_for_prop_class(prop_class: str) -> Value {
 pub enum LValue {
     Local { frame_depth: u64, slot: u64 }
     Instance { object: ObjectId, prop: str }
-    StructField { base: Box<LValue>, field: str }
+    StructField { base: Box<LValue>, field: str, of: str }
     ArrayElem { base: Box<LValue>, index: u64 }
 }
 
@@ -598,6 +598,15 @@ pub struct Frame {
     pub most_recent_lvalue: Option<LValue>
     /// The step this frame is in, among those written down when its host is watched.
     step: u64
+    /// The value last worked out was a call on nothing whose size the script does not say: ARK writes nothing then.
+    /// @derived ShooterGameServer.exe UObject::ProcessContextOpcode, FFrame::ReadVariableSize
+    nobody: bool
+}
+
+/// Whether an assignment leaves its variable as it was: its value is that of a call on nothing.
+fn Frame.leaves_it(f: Frame, func: CompiledFunction, from: i32, v: Value) -> bool {
+    let token = func.nodes[from.to_u64()].token
+    f.nobody && (token == OP_CONTEXT || token == OP_CONTEXT_FAIL_SILENT) && v is .None
 }
 
 fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
@@ -612,9 +621,10 @@ fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value f
         .Instance { object, prop } => {
             if host.thunks_enabled { host.get_property(object, prop)? } else { host.memory.get_property(object, prop)? }
         }
-        .StructField { base, field } => {
+        .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
-            parent.get_struct_field(field)
+            // One nobody ever set holds what the struct's own constructor put there.
+            if parent is .None { struct_start(ascii_lower(of), ascii_lower(field)) ?? .None } else { parent.get_struct_field(field) }
         }
         .ArrayElem { base, index } => {
             let arr = read_lvalue(frames, host, base.view())?
@@ -636,9 +646,10 @@ fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, m
         .Instance { object, prop } => {
             host.memory.set_property(object, prop, move val)?
         }
-        .StructField { base, field } => {
+        .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
-            let updated = parent.with_struct_field(field, move val)
+            let whole = if parent is .None { Value.Struct { type_name: of.clone(), fields: [] } } else { parent }
+            let updated = whole.with_struct_field(field, move val)
             write_lvalue(mut frames, mut host, base.view(), move updated)?
         }
         .ArrayElem { base, index } => {
@@ -1301,6 +1312,7 @@ priv fn run_frame(
         pc: 0,
         most_recent_lvalue: .None,
         step: 0u64,
+        nobody: false,
     })
     host.watch_enter(func.name)
 
@@ -1316,7 +1328,10 @@ priv fn run_frame(
             break
         }
         let stmt_id = func.stmts[pc]
-        if host.watched.on { host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id) }
+        if host.watched.on {
+            host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id)
+            turn_branch(vm, mut host, mut frames, mut steps, depth, object, func, stmt_id)
+        }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
 
@@ -1366,6 +1381,7 @@ priv fn run_frame(
                     err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
                     break
                 }
+                frames[depth].nobody = false
                 let rhs_res: Result<Value, VmError> = try {
                     .Ok(eval_fast_rval(vm, mut host, mut frames, mut steps, depth, object, func, stmt.child1.to_u32())?)
                 } catch {
@@ -1373,6 +1389,7 @@ priv fn run_frame(
                 }
                 match rhs_res {
                     .Ok(v) => {
+                        if frames[depth].leaves_it(func, stmt.child1, v) { continue }
                         frames[depth].slots[lhs_node.fast_i32.to_u64()] = move v
                     }
                     .Err(e) => {
@@ -1658,7 +1675,9 @@ fn eval_node(
             if steps > vm.step_limit {
                 fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
             }
+            frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let su = lhs_node.fast_i32.to_u64()
             frames[depth].slots[su] = rhs_val.clone()
             return rhs_val
@@ -1865,7 +1884,7 @@ fn eval_node(
             let base_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
             match base_opt {
                 .Some(base) => {
-                    let member_lv = LValue.StructField { base: Box.new(move base), field: member.name }
+                    let member_lv = LValue.StructField { base: Box.new(move base), field: member.name, of: member.owner ?? "" }
                     frames[depth].most_recent_lvalue = .Some(member_lv.clone())
                     read_lvalue(frames, host, member_lv)?
                 }
@@ -1907,7 +1926,9 @@ fn eval_node(
             frames[depth].most_recent_lvalue = .None
             let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if tok == OP_LET && frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let coerced: Value = if tok == OP_LET_BOOL {
                 .Bool(rhs_val.as_bool())
             } else if tok == OP_LET_OBJ {
@@ -2090,7 +2111,9 @@ fn eval_node(
                 .Some(id) => eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
                 .None => {
                     frames[depth].most_recent_lvalue = .None
-                    rval_prop_default(func, node)
+                    let cleared = rval_prop_default(func, node)
+                    if cleared is .None { frames[depth].nobody = true }
+                    cleared
                 }
             }
         }

@@ -410,7 +410,10 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         }
         "randompointinboundingbox" => {
             let (at, half) = (first.as_vector(), arg_at(args, 1).as_vector())
-            .Some(.Vector(Vec3.new(host.between(at.x - half.x, at.x + half.x), host.between(at.y - half.y, at.y + half.y), host.between(at.z - half.z, at.z + half.z))))
+            // The last is rolled first.
+            let z = host.between(at.z - half.z, at.z + half.z)
+            let y = host.between(at.y - half.y, at.y + half.y)
+            .Some(.Vector(Vec3.new(host.between(at.x - half.x, at.x + half.x), y, z)))
         }
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execVInterpTo_Constant_SnapWithinDist (0x029b0570)
         "vinterpto_constant_snapwithindist" => {
