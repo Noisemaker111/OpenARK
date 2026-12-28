@@ -1,0 +1,293 @@
+namespace openark_ui
+
+// Wires diagnostics, the crash log and game status into the running app.
+
+priv const GENERIC_WRITE: u32 = 1073741824u32
+priv const FILE_SHARE_READ_WRITE: u32 = 3u32
+priv const CREATE_ALWAYS: u32 = 2u32
+priv const FILE_ATTRIBUTE_NORMAL: u32 = 128u32
+priv const STD_ERROR_HANDLE: u32 = 4294967284u32
+priv const PROCESS_QUERY_LIMITED: u32 = 4096u32
+priv const STILL_ACTIVE: u32 = 259u32
+
+/// Sends this process's crash output (a Blood panic or a native fault) to `<dir>\app-stderr.txt`;
+/// the next start turns it into the crash report.
+pub fn arm_crash_capture(dir: str) -> bool needs { std.sys.Fs, WinHostSys } {
+    let ready = try {
+        std.sys.Fs.make_dir_all(dir)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !ready { return false }
+    let wide = win_wide_str("${dir}\\app-stderr.txt")
+    let handle = WinHostSys.create_file(wide.view_of(), GENERIC_WRITE, FILE_SHARE_READ_WRITE, .None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0u64)
+    if handle == WIN_INVALID_HANDLE { return false }
+    WinHostSys.set_std_handle(STD_ERROR_HANDLE, handle) != 0i32
+}
+
+/// The game process the join watch holds open, so its exit code survives it.
+@derive(Copy)
+pub struct ProcHold {
+    pub pid: u64 = 0u64
+    pub handle: u64 = 0u64
+}
+
+pub fn ProcHold.follow(mut p: ProcHold, pid: u64) needs { WinHostSys } {
+    if pid == p.pid || pid == 0u64 || pid > 4294967295u64 { return }
+    p.release()
+    p.pid = pid
+    p.handle = WinHostSys.open_process(PROCESS_QUERY_LIMITED, 0i32, pid.to_u32())
+}
+
+pub fn ProcHold.ended_with(p: ProcHold) -> Option<i64> needs { WinHostSys } {
+    if p.handle == 0u64 { return .None }
+    let code = WinU32 {}
+    if WinHostSys.exit_code(p.handle, mut code) == 0i32 || code.value == STILL_ACTIVE { return .None }
+    .Some(code.value.to_i64())
+}
+
+pub fn ProcHold.release(mut p: ProcHold) needs { WinHostSys } {
+    if p.handle != 0u64 { let _ = WinHostSys.close_handle(p.handle) }
+    p.handle = 0u64
+    p.pid = 0u64
+}
+
+/// Looks at the watched join once a second. True when the screen changed.
+pub fn poll_game_watch(mut s: AppState, mut hold: ProcHold, now_ns: u64, running: bool) -> bool needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+    let .Some(watch) = std.mem.replace(mut s.game, .None) else { return false }
+    if now_ns < watch.next_ns || watch.finished() {
+        s.game = .Some(move watch)
+        return false
+    }
+    watch.next_ns = now_ns + 1000000000u64
+    let before = join_line(watch.snap)
+    let raw = fs_try_read_text("${watch.win64}\\${JOIN_STATE_FILENAME}")
+    if watch.snap.pid is .Some(pid) { hold.follow(pid) }
+    let exit = hold.ended_with()
+    let now_ms = unix_now_ms()
+    let crash: Option<GameCrash> = if running { .None } else { read_game_crash(crash_logs_dir(watch.win64), if watch.started_ms > 5000u64 { watch.started_ms - 5000u64 } else { 0u64 }, now_ms) }
+    if watch.observe(raw, running, exit, crash, now_ms) is .Some(line) {
+        s.trail.push(line)
+        watch.dismissed = false
+    }
+    if watch.finished() { hold.release() }
+    let changed = before != join_line(watch.snap)
+    s.game = .Some(move watch)
+    changed
+}
+
+/// A join that never got as far as ARK.
+pub fn fail_game_watch(mut s: AppState, join_id: str, why: str) {
+    let .Some(watch) = std.mem.replace(mut s.game, .None) else { return }
+    if watch.join_id != join_id {
+        s.game = .Some(move watch)
+        return
+    }
+    // Not a failure: Steam is being opened and the player presses Join again.
+    if why.starts_with("Opening Steam") { return }
+    let at = watch.snap.updated_unix_ms
+    fail_snapshot(mut watch.snap, "unknown", why, "Press Join to try again.", at)
+    s.trail.push("JOIN_STAGE ${std.json.encode(watch.snap)}")
+    watch.logged = "failed/"
+    s.game = .Some(move watch)
+}
+
+/// Turns app events into `app.log` lines and asks for the screen's changes to be written there.
+pub struct TrailMemory {
+    pub error: str = ""
+    pub tiny_error: str = ""
+}
+
+pub fn gather_trail(mut s: AppState, mut memory: TrailMemory) {
+    let error = if s.banner_is_error && s.status_kind != 0u64 { status_text(s) } else { "" }
+    if error != memory.error {
+        if !error.is_empty() { s.trail.push("ERROR [ui] ${error}") }
+        memory.error = error
+    }
+    if s.tiny.error != memory.tiny_error {
+        if !s.tiny.error.is_empty() { s.trail.push("tiny step failed: ${s.tiny.error}") }
+        memory.tiny_error = s.tiny.error.clone()
+    }
+}
+
+pub struct DiagSettings {
+    pub full_dir: Option<str> = .None
+    pub tiny_dir: Option<str> = .None
+    pub steam_root: Option<str> = .None
+}
+
+pub enum DiagCmd {
+    /// The Settings switch.
+    Toggle(DiagSettings)
+    /// Where ARK is now, for the next collection pass.
+    Paths(DiagSettings)
+}
+
+/// Collects and sends every 5 s while the switch is on, and at once when it is turned on. Runs off
+/// the UI thread; a send gives up after its own timeout.
+pub fn run_diag_worker(
+    cmds: std.sync.Channel<DiagCmd>,
+    events: std.sync.Sink<BackendEvent>,
+    dir: str,
+    url: str,
+    host: Vec<str>,
+) needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
+    let paths = DiagSettings {}
+    let known = false
+    loop {
+        match cmds.recv_timeout(5000000000u64) {
+            .Ok(.Toggle(p)) => {
+                paths = move p
+                known = true
+                let ctx = diag_context(dir, paths.full_dir, paths.tiny_dir, paths.steam_root, host)
+                match diag_toggle(ctx) {
+                    .Ok(on) => {
+                        let _ = events.try_send(.DiagnosticsSet { on, note: if on { DIAG_ON_LINE } else { DIAG_OFF_LINE } })
+                    }
+                    .Err(e) => { let _ = events.try_send(.ActionResult { text: e, is_error: true }) }
+                }
+            }
+            .Ok(.Paths(p)) => {
+                paths = move p
+                known = true
+            }
+            .Err(.Timeout) => {}
+            .Err(.Closed) => break
+        }
+        if !known { continue }
+        let ctx = diag_context(dir, paths.full_dir, paths.tiny_dir, paths.steam_root, host)
+        diag_run_once(ctx, url)
+    }
+}
+
+/// Writes the app trail and reports a UI thread blocked for over 2 s. Never runs on the UI thread,
+/// so neither a slow disk nor a frozen window stops it.
+pub fn run_trail_worker(lines: std.sync.Channel<str>, beat_ms: std.sync.Atomic<u64>, dir: str) needs { std.sys.Fs, std.sys.Clock } {
+    let dog = FreezeWatchdog { last_beat_ms: std.sys.Clock.now() / 1000000u64 }
+    let last = ""
+    loop {
+        match lines.recv_timeout(500000000u64) {
+            .Ok(line) => {
+                app_log_note(dir, line)
+                last = line.clone()
+            }
+            .Err(.Timeout) => {}
+            .Err(.Closed) => break
+        }
+        let beat = beat_ms.load(std.sync.Ordering.Relaxed)
+        if beat == 0u64 { continue }
+        if dog.poll(std.sys.Clock.now() / 1000000u64, beat) is .Some(f) {
+            let flag = if f.ongoing { 1u64 } else { 0u64 }
+            let what = if last.len() > 120u64 { last[0u64..last.floor_char_boundary(120u64)].clone() } else { last.clone() }
+            app_log_note(dir, if what.is_empty() { "FREEZE blocked_ms=${f.blocked_ms} ongoing=${flag}" } else { "FREEZE blocked_ms=${f.blocked_ms} ongoing=${flag} last=${what}" })
+        }
+    }
+}
+
+/// `OpenARK.exe diagnostics on|off|status|send-now`.
+pub fn run_diagnostics_cli(verb: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, std.sys.Clock } {
+    let .Some(dir) = app_data_dir() else {
+        std.sys.Stdio.eprintln("LOCALAPPDATA is not set.")
+        return 1u8
+    }
+    if verb != "on" && verb != "off" && verb != "status" && verb != "send-now" {
+        std.sys.Stdio.eprintln("Usage: OpenARK.exe diagnostics on|off|status|send-now")
+        return 2u8
+    }
+    let det = detect_steam_install(std.sys.Env.var("LOCALAPPDATA"))
+    let tiny = det.tiny_dir.clone()
+    let full: Option<str> = if det.ark_kind == "tiny" { Option.None } else { det.ark_dir.clone() }
+    let ctx = diag_context(dir, full, tiny, det.steam_root, host_names())
+    let url = diag_ingest_url()
+    let st = load_diag_state(dir)
+    let now = unix_now_ms() / 1000u64
+    if verb == "on" && !st.enabled {
+        diag_turn_on(mut st, ctx, now)
+        let _ = diag_send_queued(mut st, now, url)
+        if !save_diag_state(dir, st) { return 1u8 }
+    } else if verb == "off" {
+        st.turn_off()
+        if !save_diag_state(dir, st) { return 1u8 }
+    } else if verb == "send-now" {
+        if !st.enabled {
+            std.sys.Stdio.eprintln("Diagnostics are off. Run `OpenARK.exe diagnostics on` first.")
+            return 1u8
+        }
+        diag_run_once(ctx, url)
+        st = load_diag_state(dir)
+    }
+    let line = if st.enabled { "Diagnostics are on. ${st.queue.len()} report(s) waiting, ${st.sent_total} sent, next send in ${st.wait_secs(now)} s." } else { "Diagnostics are off. Nothing is collected or sent." }
+    let detail = if st.last_error is .Some(e) { "\n  last_error: ${e}" } else { "" }
+    let _ = try {
+        std.sys.Stdio.write_out(std.bytes.of_str("${line}${detail}\n").view_of())?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    0u8
+}
+
+/// The join/game strip under the top bar: title, progress and the next thing to do.
+pub fn draw_game_status(s: AppState, mut v: ui.View<Msg>) {
+    let .Some(watch) = s.game else { return }
+    if watch.dismissed || watch.snap.stage == "idle" { return }
+    let snap = watch.snap
+    let bad = snap.stage == "failed" || snap.stage == "crashed" || snap.stuck.is_some()
+    let accent = if bad { c_bad() } else if snap.stage == "in_world" { c_good() } else { c_amber() }
+    let bg = v.style(ui.Style {
+        bg: .Some(c_panel())
+        border: .Some(accent)
+        border_w: 1.0
+        pad: ui.Insets.xy(20.0, 8.0)
+    })
+    v.col("game_status", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: bg }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+            v.text("msg", join_line(snap), st_body(mut v, 12.5, ui.FACE_MEDIUM, accent))
+            v.space()
+            if join_step(snap) is .Some(step) {
+                for i in 0..5u64 {
+                    let col = if i == step { accent } else if i < step { c_ink2() } else { c_ink3() }
+                    v.text("step_${i}", JOIN_STEPS[i], st_body(mut v, 11.0, if i == step { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, col))
+                }
+            }
+            v.row("game_dismiss", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 2.0), radius: 2.0 }) }) { mut v =>
+                v.on_click(.DismissGameStatus)
+                v.text("x", "Dismiss", st_body(mut v, 11.5, ui.FACE_MEDIUM, c_ink2()))
+            }
+        }
+        if join_percent(snap) is .Some(pct) {
+            if snap.stage != "in_world" {
+                let track = v.style(ui.Style { bg: .Some(c_line()) })
+                let fill = v.style(ui.Style { bg: .Some(accent) })
+                v.row("bar", ui.Box { w: .Fixed(400.0), h: .Fixed(3.0), style: track }) { mut v =>
+                    v.rect("fill", ui.Box { w: .Fixed(pct.to_f32() * 4.0), h: .Fixed(3.0), style: fill })
+                }
+            }
+        }
+    }
+}
+
+/// What a click is called in `app.log`. Typing is never named, so no password or search text is
+/// written there.
+pub fn msg_label(m: Msg) -> str {
+    match m {
+        .OpenPage(p) => match p {
+            .Play => "open Play"
+            .Servers => "open Servers"
+            .Mods => "open Mods"
+            .Studio => "open Studio"
+            .Host => "open Host"
+            .Settings => "open Settings"
+        }
+        .JoinSelected => "Join"
+        .JoinWithBloodClient => "Join with Blood client"
+        .InstallOrRepairPatch => "Install or repair"
+        .VerifyPatchFiles => "Verify files"
+        .ConfirmUninstallPatch => "Confirm uninstall"
+        .BrowseArkFolder => "Browse ARK folder"
+        .CheckUpdates => "Check updates"
+        .InstallSelfUpdate => "Update now"
+        .ToggleSetting(i) => "setting ${i}"
+        .ToggleDiagnostics => "Send diagnostics"
+        .ToggleLiveUpdates => "Live updates"
+        .Tiny(_) => "Tiny Install"
+        _ => ""
+    }
+}

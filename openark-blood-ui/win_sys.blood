@@ -40,6 +40,7 @@ pub shareable extern service WinHostSys {
     fn close_handle(handle: u64) -> i32 = "CloseHandle"
     fn module_file_name(module: u64, @ptr mut path: [u16], units: u32) -> u32 = "GetModuleFileNameW"
     fn std_handle(which: u32) -> u64 = "GetStdHandle"
+    fn set_std_handle(which: u32, handle: u64) -> i32 = "SetStdHandle"
     fn attach_console(pid: u32) -> i32 = "AttachConsole"
 
     // kernel32: processes, pipes and jobs

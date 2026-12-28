@@ -1,0 +1,250 @@
+namespace openark_ui
+
+// UE4 crash files (`Saved\Logs\*.dmp` minidump + `*.crashstack` UTF-16 text) read into one report:
+// exception, and frames as module+offset. Players have no PDBs, so names come later from the panel.
+
+priv const CRASH_MAX_FRAMES: u64 = 12u64
+priv const CRASH_PAIR_WINDOW_MS: u64 = 120000u64
+priv const CRASH_DUMP_MAX: u64 = 134217728u64
+
+pub struct GameCrash {
+    pub at_ms: u64 = 0u64
+    pub code: u64 = 0u64
+    pub headline: str = ""
+    pub frames: Vec<str> = []
+    /// Both files are written (or nothing more is coming).
+    pub complete: bool = false
+}
+
+pub fn GameCrash.copy_crash(c: GameCrash) -> GameCrash {
+    let frames: Vec<str> = []
+    for f in c.frames { frames.push(f.clone()) }
+    GameCrash { at_ms: c.at_ms, code: c.code, headline: c.headline.clone(), frames: move frames, complete: c.complete }
+}
+
+priv struct DumpModule {
+    base: u64
+    size: u64
+    name: str
+}
+
+priv struct DumpInfo {
+    modules: Vec<DumpModule> = []
+    code: u64 = 0u64
+    address: u64 = 0u64
+}
+
+priv fn rd_u32(b: [u8], off: u64) -> Option<u64> {
+    if off > b.len() || b.len() - off < 4u64 { return .None }
+    let v = 0u64
+    let i = 4u64
+    while i > 0u64 {
+        i -= 1u64
+        v = (v << 8u64) | b[off + i].to_u64()
+    }
+    .Some(v)
+}
+
+priv fn rd_u64(b: [u8], off: u64) -> Option<u64> {
+    let .Some(lo) = rd_u32(b, off) else { return .None }
+    let .Some(hi) = rd_u32(b, off + 4u64) else { return .None }
+    .Some(lo | (hi << 32u64))
+}
+
+/// UTF-16LE bytes to text, keeping the ASCII that module names and crashstacks are made of.
+priv fn utf16_ascii(b: [u8], from: u64, to: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = from
+    while i + 1u64 < to && i + 1u64 < b.len() {
+        out.push_byte(if b[i + 1u64] == 0u8 && b[i] < 128u8 { b[i] } else { '?' })
+        i += 2u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn file_leaf(path: str) -> str {
+    let norm = path.replace("\\", "/")
+    let parts = norm.split("/")
+    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1u64].clone() }
+}
+
+/// `MINIDUMP_HEADER` / directory / ModuleListStream=4 / ExceptionStream=6, bounds checked.
+priv fn parse_minidump(b: [u8]) -> Option<DumpInfo> {
+    if b.len() < 32u64 || b[0u64] != 'M' || b[1u64] != 'D' || b[2u64] != 'M' || b[3u64] != 'P' { return .None }
+    let .Some(streams) = rd_u32(b, 8u64) else { return .None }
+    let .Some(dir) = rd_u32(b, 12u64) else { return .None }
+    let out = DumpInfo {}
+    let n = if streams < 256u64 { streams } else { 256u64 }
+    for i in 0..n {
+        let e = dir + 12u64 * i
+        let .Some(kind) = rd_u32(b, e) else { return .None }
+        let .Some(rva) = rd_u32(b, e + 8u64) else { return .None }
+        if kind == 4u64 {
+            let .Some(count) = rd_u32(b, rva) else { return .None }
+            let m_count = if count < 4096u64 { count } else { 4096u64 }
+            for m in 0..m_count {
+                let o = rva + 4u64 + 108u64 * m
+                let .Some(base) = rd_u64(b, o) else { return .None }
+                let .Some(size) = rd_u32(b, o + 8u64) else { return .None }
+                let .Some(name_rva) = rd_u32(b, o + 20u64) else { return .None }
+                let .Some(len) = rd_u32(b, name_rva) else { return .None }
+                if len > 1024u64 || name_rva + 4u64 + len > b.len() { return .None }
+                out.modules.push(DumpModule { base, size, name: file_leaf(utf16_ascii(b, name_rva + 4u64, name_rva + 4u64 + len)) })
+            }
+        } else if kind == 6u64 {
+            let .Some(code) = rd_u32(b, rva + 8u64) else { return .None }
+            let .Some(address) = rd_u64(b, rva + 24u64) else { return .None }
+            out.code = code
+            out.address = address
+        }
+    }
+    .Some(out)
+}
+
+pub fn exception_name(code: u64) -> str {
+    let name = if code == 0xC0000005u64 { "access violation" }
+    else if code == 0xC00000FDu64 { "stack overflow" }
+    else if code == 0xC0000409u64 { "fail-fast (stack buffer overrun)" }
+    else if code == 0xC0000374u64 { "heap corruption" }
+    else if code == 0xC000001Du64 { "illegal instruction" }
+    else if code == 0xC0000094u64 { "integer divide by zero" }
+    else if code == 0xC0000096u64 { "privileged instruction" }
+    else if code == 0xC0000006u64 { "in-page error (file read failed)" }
+    else if code == 0x80000003u64 { "breakpoint (UE4 check/assert)" }
+    else if code == 0xE06D7363u64 { "C++ exception" }
+    else { "" }
+    if name.is_empty() { "exception 0x${hex_u64(code, 8u64)}" } else { "${name} (0x${hex_u64(code, 8u64)})" }
+}
+
+pub fn hex_u64(v: u64, min_digits: u64) -> str {
+    let digits = "0123456789abcdef"
+    let rev: Vec<u8> = []
+    let x = v
+    while x > 0u64 || rev.len() < min_digits || rev.is_empty() {
+        rev.push(digits.byte(x & 15u64))
+        x = x >> 4u64
+    }
+    let out = std.bytes.Bytes.new()
+    let i = rev.len()
+    while i > 0u64 {
+        i -= 1u64
+        out.push_byte(rev[i])
+    }
+    out.into_str_lossy()
+}
+
+/// `Module!Function (0x<address>) ...` lines; zero addresses dropped.
+priv fn parse_crashstack(bytes: [u8], mut modules: Vec<str>, mut addresses: Vec<u64>) {
+    let start = if bytes.len() >= 2u64 && bytes[0u64] == 0xFFu8 && bytes[1u64] == 0xFEu8 { 2u64 } else { 0u64 }
+    let wide = start == 2u64 || (bytes.len() >= 2u64 && bytes[1u64] == 0u8 && bytes[0u64] != 0u8)
+    let text = if wide {
+        utf16_ascii(bytes, start, bytes.len())
+    } else {
+        let copy = std.bytes.Bytes.new()
+        copy.push_bytes(bytes)
+        copy.into_str_lossy()
+    }
+    for raw in text.lines() {
+        let line = raw.trim()
+        let bang = line.split("!")
+        let open = line.split("(0x")
+        if bang.len() < 2u64 || open.len() < 2u64 || bang[0u64].contains(" ") { continue }
+        let tail = open[1u64]
+        let addr = 0u64
+        for i in 0..tail.len() {
+            let c = tail.byte(i)
+            let d = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10u8 } else if c >= 'A' && c <= 'F' { c - 'A' + 10u8 } else { break }
+            addr = (addr << 4u64) | d.to_u64()
+        }
+        if addr == 0u64 { continue }
+        modules.push(bang[0u64].clone())
+        addresses.push(addr)
+    }
+}
+
+priv fn frame_label(module: str, address: u64, info: DumpInfo) -> str {
+    for m in info.modules {
+        if address >= m.base && address - m.base < m.size { return "${m.name}+0x${hex_u64(address - m.base, 1u64)}" }
+    }
+    let name = if module.is_empty() { "ShooterGame.exe" } else { module }
+    "${name}!0x${hex_u64(address, 1u64)}"
+}
+
+/// Joins the crashstack and the dump into one report. Either may be missing.
+pub fn build_game_crash(stack: [u8], dump: [u8]) -> GameCrash {
+    let info = parse_minidump(dump) ?? DumpInfo {}
+    let modules: Vec<str> = []
+    let addresses: Vec<u64> = []
+    parse_crashstack(stack, mut modules, mut addresses)
+    if addresses.is_empty() && info.address != 0u64 {
+        modules.push("")
+        addresses.push(info.address)
+    }
+    let frames: Vec<str> = []
+    let i = 0u64
+    while i < addresses.len() && frames.len() < CRASH_MAX_FRAMES {
+        let repeat = 1u64
+        while i + repeat < addresses.len() && addresses[i + repeat] == addresses[i] { repeat += 1u64 }
+        let label = frame_label(modules[i], addresses[i], info)
+        frames.push(if repeat > 1u64 { "${label} x${repeat}" } else { label })
+        i += repeat
+    }
+    let what = if info.code != 0u64 { exception_name(info.code) } else { "fatal error" }
+    let headline = if frames.is_empty() { what } else { "${what} in ${frames[0u64]}" }
+    GameCrash { code: info.code, headline, frames: move frames }
+}
+
+/// `<win64>\..\..\Saved\Logs`.
+pub fn crash_logs_dir(win64: str) -> str {
+    match parent_dir_of(win64) {
+        .Some(binaries) => match parent_dir_of(binaries) {
+            .Some(game) => "${game}\\Saved\\Logs"
+            .None => ""
+        }
+        .None => ""
+    }
+}
+
+priv fn modified_ms(path: str) -> u64 needs { std.sys.Fs } {
+    let ns = try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+    if ns > 0i64 { ns.to_u64() / 1000000u64 } else { 0u64 }
+}
+
+/// The newest crash in `logs` written after `since_ms`, pairing files written within two minutes.
+pub fn read_game_crash(logs: str, since_ms: u64, now_ms: u64) -> Option<GameCrash> needs { std.sys.Fs } {
+    if logs.is_empty() { return .None }
+    let entries = try { std.sys.Fs.list(logs)? } catch { std.sys.IoError { .. } => return .None }
+    let stack = ""
+    let stack_ms = 0u64
+    let dump = ""
+    let dump_ms = 0u64
+    for e in entries {
+        let low = ascii_lower(e.name)
+        let is_stack = low.ends_with(".crashstack")
+        if !is_stack && !low.ends_with(".dmp") { continue }
+        let path = "${logs}\\${e.name}"
+        let at = modified_ms(path)
+        if at <= since_ms { continue }
+        if is_stack {
+            if at >= stack_ms {
+                stack = path
+                stack_ms = at
+            }
+        } else if at >= dump_ms {
+            dump = path
+            dump_ms = at
+        }
+    }
+    let newest = if stack_ms > dump_ms { stack_ms } else { dump_ms }
+    if newest == 0u64 { return .None }
+    if stack_ms + CRASH_PAIR_WINDOW_MS < newest { stack = "" }
+    if dump_ms + CRASH_PAIR_WINDOW_MS < newest { dump = "" }
+    let stack_len = if stack.is_empty() { 0u64 } else { file_len(stack) }
+    let dump_len = if dump.is_empty() { 0u64 } else { file_len(dump) }
+    let stack_bytes = read_file_range(stack, 0u64, if stack_len < 1048576u64 { stack_len } else { 1048576u64 })
+    let dump_bytes = read_file_range(dump, 0u64, if dump_len < CRASH_DUMP_MAX { dump_len } else { CRASH_DUMP_MAX })
+    let crash = build_game_crash(stack_bytes.view_of(), dump_bytes.view_of())
+    crash.at_ms = newest
+    crash.complete = (stack_len > 0u64 && dump_len > 0u64) || now_ms >= newest + CRASH_PAIR_WINDOW_MS
+    .Some(crash)
+}

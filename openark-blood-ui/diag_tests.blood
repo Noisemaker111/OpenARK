@@ -1,0 +1,225 @@
+namespace openark_ui
+
+// Expected values are the v0.1.x app's own test cases where it had them.
+
+
+priv fn clean(text: str) -> str {
+    scrub_text(text, scrub_names(["JonPC", "jdoe", "NoisemakerJon"]))
+}
+
+test "reports lose user folders, secrets, player names, ids, addresses and e-mail" {
+    // Built here so no profile path is written in the source.
+    let users = "Users"
+    assert clean("C:\\${users}\\jdoe\\AppData\\Local\\OpenARK") == "<user>\\AppData\\Local\\OpenARK"
+    assert clean("open D:\\${users}\\Jon Smith\\ark.log failed") == "open <user>\\ark.log failed"
+    assert clean("E:\\SteamLibrary\\steamapps\\common\\ARK") == "E:\\SteamLibrary\\steamapps\\common\\ARK"
+    assert clean("TheIsland?listen?Name=Jon Smith?ServerPassword=hunter2?AdminPassword=x") == "TheIsland?listen?Name=<player>?ServerPassword=<redacted>?AdminPassword=<redacted>"
+    assert clean("{\"password\":\"p@ss word\",\"map\":\"TheIsland\"}") == "{\"password\":\"<redacted>\",\"map\":\"TheIsland\"}"
+    assert clean("join -password=abc123 now") == "join -password=<redacted> now"
+    assert clean("auth token: deadbeef, ok") == "auth token: <redacted>, ok"
+    assert clean("player_name=Bob kicked") == "player_name=<player> kicked"
+    assert clean("map=TheIsland at 12:30:45 frame_ms=210") == "map=TheIsland at 12:30:45 frame_ms=210"
+    assert clean("Welcome NoisemakerJon on JONPC") == "Welcome <name> on <name>"
+    assert clean("JonPCX is a different word") == "JonPCX is a different word"
+    assert clean("kicked 76561198012345678 (id 7656119801234567)") == "kicked <steamid> (id 7656119801234567)"
+    assert clean("connect 203.0.113.166:7777 failed.") == "connect <ip>:7777 failed."
+    assert clean("v1.2.3 ok; 999.1.1.1 not an ip") == "v1.2.3 ok; 999.1.1.1 not an ip"
+    assert clean("bound [fe80::1c2:3]:27015 and ::1") == "bound [<ip>]:27015 and <ip>"
+    assert clean("UWorld::Tick+0x1c (ShooterGame.exe)") == "UWorld::Tick+0x1c (ShooterGame.exe)"
+    assert clean("mail jon.doe+ark@example.com.") == "mail <email>."
+    assert scrub_text("hi zoë!", ["zoë"]) == "hi <name>!"
+}
+
+test "the switch is off until chosen, and only what happens afterwards is reported" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-diag")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let ark = "${dir}\\ARK"
+        let win64 = "${ark}\\ShooterGame\\Binaries\\Win64"
+        let log = "${win64}\\${DIAG_LOG_FILE}"
+        let before = "{\"kind\":\"net_failure\",\"type\":\"ConnectionTimeout\",\"msg\":\"before consent\"}\n"
+        put(log, before)
+        put("${dir}\\app.log", "1 click old\n")
+        let st = load_diag_state(dir)
+        assert !st.enabled && st.queue.is_empty()
+        let ctx = diag_context(dir, .Some(ark), .None, .None, [])
+        // Off: a pass collects and writes nothing.
+        diag_run_once(ctx, "http://127.0.0.1:1/api/diag-report")
+        assert !fs_try_read_text(diag_state_path(dir)).is_some()
+
+        diag_turn_on(mut st, ctx, 1000u64)
+        assert st.enabled && valid_install_id(st.install_id)
+        assert st.queue.len() == 1u64 && st.queue[0u64].events[0u64].kind == "app_step"
+        assert (st.queue[0u64].events[0u64].detail.clone() ?? "") == "switch_on"
+        // The queue survives a restart of the app.
+        assert save_diag_state(dir, st)
+        let again = load_diag_state(dir)
+        assert again.enabled && again.install_id == st.install_id && again.queue.len() == 1u64
+
+        put(log, "${before}{\"kind\":\"modsync_start\",\"msg\":\"1,2,3\",\"ts\":2000}\n{\"kind\":\"net_failure\",\"type\":\"ConnectionTimeout\",\"msg\":\"to 203.0.113.7:27015\",\"ts\":2010}\n{\"kind\":\"hitch\",\"frame_ms\":2500,\"bottleneck\":\"gt\",\"gt_chains\":[\"UWorld::Tick\"],\"ts\":2011}\n")
+        put("${dir}\\app.log", "1 click old\n2020 click Join\n2021 ERROR [ui] could not start\n2022 FREEZE blocked_ms=2500 ongoing=0 last=click Join\n")
+        let built = diag_collect_all(mut again, ctx, 3000u64, false)
+        assert built.len() == 2u64
+        let game = built[0u64]
+        assert game.mode == "full" && game.events.len() == 3u64
+        assert game.events[0u64].kind == "mods_progress" && (game.events[0u64].stats.lookup("total") ?? 0.0f64) == 3.0f64
+        assert game.events[1u64].kind == "join_failure" && game.events[1u64].summary.contains("to <ip>:27015")
+        assert game.events[2u64].kind == "hitches" && game.events[2u64].summary == "1 hitches, worst 2500 ms (UWorld::Tick)"
+        let app = built[1u64]
+        assert app.mode == "app" && app.events.len() == 3u64
+        assert app.events[0u64].kind == "app_step" && app.events[1u64].kind == "app_error"
+        assert app.events[2u64].summary == "UI thread blocked 2.5 s" && (app.events[2u64].detail.clone() ?? "") == "click Join"
+        // Nothing is read twice.
+        assert diag_collect_all(mut again, ctx, 3001u64, false).is_empty()
+
+        again.turn_off()
+        assert !again.enabled && again.queue.is_empty() && again.cursors.len() == 0u64
+    }
+}
+
+priv fn report_of(kind: str) -> DiagReport {
+    let r = DiagReport { install_id: "dr-0123456789abcdef", app_version: "v", mode: "app" }
+    r.events.push(diag_event(kind, 1u64, "x"))
+    r
+}
+
+test "the queue batches, caps and keeps the send limits" {
+    let st = DiagState { enabled: true }
+    st.enqueue(report_of("app_step"))
+    st.enqueue(report_of("app_step"))
+    assert st.queue.len() == 1u64 && st.queue[0u64].events.len() == 2u64
+    assert st.send_budget(100u64) == 1u64
+    st.record_attempt(0u64, .Some("offline"), 100u64)
+    assert st.queue.len() == 1u64 && st.send_budget(130u64) == 0u64 && st.wait_secs(130u64) == 30u64
+    // A crash goes after 5 s instead of 60.
+    st.enqueue(report_of("crash"))
+    assert st.send_budget(104u64) == 0u64 && st.send_budget(105u64) == 1u64
+    st.record_attempt(1u64, .None, 105u64)
+    assert st.queue.is_empty() && st.sent_total == 1u64 && st.sends_last_day(200u64) == 1u64
+    let many = DiagState { enabled: true }
+    for i in 0..70u64 {
+        let r = report_of("app_step")
+        r.mode = "m${i}"
+        many.enqueue(move r)
+    }
+    assert many.queue.len() == DIAG_MAX_QUEUED && many.queue[0u64].mode == "m6"
+}
+
+test "a stage or mod download that stops moving is reported while ARK runs" {
+    let w = StageWatch { stage: "sync_mods", entered_at: 100u64, last_progress_at: 100u64, mods_active: true, mods_ready: 1u64, mods_total: 3u64 }
+    assert check_stuck(mut w, false, 500u64).is_empty()
+    let out = check_stuck(mut w, true, 200u64)
+    assert out.len() == 2u64
+    assert out[0u64].summary == "mods stalled at 1/3 (0 MB) for 100s"
+    assert (out[1u64].detail.clone() ?? "") == "stuck"
+    assert check_stuck(mut w, true, 210u64).is_empty()
+}
+
+test "the app's own crash output becomes a crash report" {
+    // As the Blood runtime writes them.
+    let trap = parse_crash_output("blood trap: bounds_check in openark_ui:openark_ui.main at main.blood:13: index 5 out of bounds for len 1\nbacktrace:\n  #0 OpenARK.exe+0x15a9 (0x7ff6724715a9)\n")
+    let native = parse_crash_output("blood crash: exception 0xc0000005 pc=0x7ffb5d0dbb8f\nbacktrace:\n  #0 RtlMoveMemory + 0xf (0x7ffb5d0dbb8f)\n  #1 OpenARK.exe+0x15a9 (0x7ff6ba0b15a9)\n")
+    if trap is .Some(t) { assert t.kind == "panic" && t.frames.len() == 1u64 } else { assert false }
+    if native is .Some(n) { assert n.kind == "0xc0000005" && n.frames.len() == 2u64 } else { assert false }
+    assert parse_crash_output("a warning\n").is_none()
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-crash")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        app_log_note(dir, "click Join")
+        put("${dir}\\app-stderr.txt", "blood trap: bounds_check in x\n")
+        collect_previous_crash(dir, "v9")
+        let st = DiagState { enabled: true, install_id: "dr-0123456789abcdef" }
+        let pending = take_pending_crash(dir)
+        if pending is .Some(c) {
+            let r = app_crash_report(st, c, [])
+            assert r.events[0u64].kind == "crash" && (r.events[0u64].detail.clone() ?? "") == "app_panic"
+            assert r.events[0u64].frames[0u64].contains("click Join")
+        } else {
+            assert false
+        }
+        assert take_pending_crash(dir).is_none()
+    }
+}
+
+test "ARK's crash files read as module and offset" {
+    let text = "Fatal error!\r\n\r\nShooterGame.exe!UnknownFunction (0x00007ff70cf245f8) + 0 bytes [UnknownFile:0]\r\nShooterGame.exe!UnknownFunction (0x00007ff70af57477) + 0 bytes [UnknownFile:0]\r\nShooterGame.exe!UnknownFunction (0x00007ff70af57477) + 0 bytes [UnknownFile:0]\r\n"
+    let stack = std.bytes.Bytes.new()
+    for c in text.chars() { stack.push_u16_le((c & 65535u32).to_u16()) }
+    let none = std.bytes.Bytes.new()
+    let c = build_game_crash(stack.view_of(), none.view_of())
+    assert c.frames.len() == 2u64
+    assert c.frames[1u64] == "ShooterGame.exe!0x7ff70af57477 x2"
+    assert c.headline == "fatal error in ShooterGame.exe!0x7ff70cf245f8"
+    assert exception_name(0xC0000005u64) == "access violation (0xc0000005)"
+}
+
+test "join status follows the game's stages, failures and exit" {
+    let w = new_game_watch("C:\\x", "j1", 1000u64, "My Server", "TheIsland", false)
+    assert join_line(w.snap) == "Starting ARK"
+    assert w.observe(.None, false, .None, .None, 2000u64).is_some()
+    assert w.snap.stage == "launch_game"
+    let mods = "{\"join_id\":\"j1\",\"seq\":2,\"owner\":\"payload\",\"stage\":\"sync_mods\",\"mods\":{\"ready\":2,\"total\":7},\"progress\":{\"bytes_done\":146800640,\"bytes_expected\":734003200,\"read_bps\":20971520,\"eta_secs\":28},\"updated_unix_ms\":9000}"
+    let line = w.observe(.Some(mods), true, .None, .None, 10000u64)
+    assert line.is_some()
+    assert join_line(w.snap) == "Downloading mods (2/7) · 140 MB / 700 MB · 20% · 20.0 MB/s · 0:28 left"
+    assert (join_percent(w.snap) ?? 0u64) == 20u64 && (join_step(w.snap) ?? 9u64) == 1u64
+    let failed = "{\"join_id\":\"j1\",\"seq\":3,\"owner\":\"payload\",\"stage\":\"failed\",\"failure\":{\"kind\":\"invalid_password\",\"stage\":\"connect_server\",\"summary\":\"Invalid Server Password\",\"next_step\":\"Re-enter the server password and press Join again.\"},\"updated_unix_ms\":11000}"
+    let _ = w.observe(.Some(failed), true, .None, .None, 12000u64)
+    assert w.finished()
+    assert join_line(w.snap) == "Join failed: Invalid Server Password · Re-enter the server password and press Join again."
+
+    let died = new_game_watch("C:\\x", "j2", 1000u64, "s", "Ragnarok", false)
+    let _ = died.observe(.None, true, .None, .None, 2000u64)
+    let _ = died.observe(.None, false, .Some(-5i64), .None, 3000u64)
+    assert died.snap.stage == "closed"
+    assert join_line(died.snap) == "ARK closed · Rejoin the server."
+
+    let crashed = new_game_watch("C:\\x", "j3", 1000u64, "s", "Ragnarok", false)
+    let _ = crashed.observe(.None, true, .None, .None, 2000u64)
+    let _ = crashed.observe(.None, false, .None, .Some(GameCrash { headline: "access violation in a.dll+0x1", code: 0xC0000005u64 }), 3000u64)
+    assert join_title(crashed.snap) == "ARK crashed: access violation in a.dll+0x1"
+
+    let slow = new_game_watch("C:\\x", "j4", 1000u64, "s", "", false)
+    let _ = slow.observe(.None, true, .None, .None, 32000u64)
+    if slow.snap.stuck is .Some(k) { assert k.reason == "payload_not_loaded" } else { assert false }
+}
+
+test "a launch that never starts ARK reads as failed" {
+    let s = AppState {}
+    s.game = .Some(new_game_watch("C:\\x", "j1", 1000u64, "s", "TheIsland", false))
+    apply_backend_event(mut s, .LaunchFailed { join_id: "j1", text: "Select your ARK folder." })
+    if s.game is .Some(w) { assert join_line(w.snap) == "Join failed: Select your ARK folder. · Press Join to try again." } else { assert false }
+    assert s.trail.len() == 1u64 && s.trail[0u64].starts_with("JOIN_STAGE ")
+}
+
+test "Live updates is the options line the game reads, and keeps the other switches" {
+    assert parse_live_updates("") && !parse_live_updates("FPS fixes\nLive updates")
+    assert encode_live_updates("FPS fixes\n", false) == "FPS fixes\nLive updates\n"
+    assert encode_live_updates("FPS fixes\nLive updates\n", true) == "FPS fixes\n"
+}
+
+test "consent and queue saved by the v0.1.x app carry over" {
+    let st = parse_diag_state("{\"enabled\":true,\"install_id\":\"dr-0123456789abcdef\",\"cursors\":{\"c:\\\\ark\":12},\"crash_after\":{},\"app_log_cursor\":null,\"stage_state\":{},\"queue\":[{\"schema\":1,\"source\":\"client\",\"install_id\":\"dr-0123456789abcdef\",\"app_version\":\"v0.1.20\",\"payload_version\":null,\"payload_sha\":null,\"mode\":\"app\",\"sent_at\":5,\"events\":[{\"kind\":\"crash\",\"at\":5,\"map\":null,\"summary\":\"s\",\"detail\":null,\"frames\":[],\"stats\":{\"frames\":2}}]}],\"sent_at\":[1],\"last_attempt\":1,\"last_error\":null,\"sent_total\":4}")
+    assert st.enabled && st.install_id == "dr-0123456789abcdef" && st.sent_total == 4u64
+    assert st.queue.len() == 1u64 && st.has_urgent() && (st.queue[0u64].events[0u64].stats.lookup("frames") ?? 0.0f64) == 2.0f64
+}
+
+test "the watched game's exit code is read after it ends" {
+    provide { std.sys.Host, WinHostSys } {
+        let started = win_spawn_process("C:\\Windows\\System32\\cmd.exe", "cmd.exe /d /c \"ping -n 2 127.0.0.1 >nul & exit 7\"", "", true)
+        if started is .Ok(pid) {
+            let hold = ProcHold {}
+            hold.follow(pid.to_u64())
+            assert hold.ended_with().is_none()
+            let code: Option<i64> = .None
+            let until = std.sys.Clock.now() + 30000000000u64
+            while code.is_none() && std.sys.Clock.now() < until { code = hold.ended_with() }
+            assert (code ?? 0i64) == 7i64
+            hold.release()
+        } else {
+            assert false
+        }
+    }
+}

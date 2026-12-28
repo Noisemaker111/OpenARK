@@ -168,6 +168,9 @@ pub enum Msg {
     HostLogScrollDown
     HostLogClear
     ToggleSetting(u64)
+    ToggleDiagnostics
+    ToggleLiveUpdates
+    DismissGameStatus
     CheckUpdates
     InstallSelfUpdate
     RefreshLive
@@ -509,6 +512,14 @@ pub struct AppState {
     pub pending_password_save: Option<PasswordSave> = .None
     pub pending_password_forget: Vec<str> = []
     pub join_watch: Option<JoinWatch> = .None
+    /// The join or game session shown under the top bar.
+    pub game: Option<GameWatch> = .None
+    /// `app.log` lines waiting to be written.
+    pub trail: Vec<str> = []
+    pub diag_on: bool = false
+    pub pending_diag_toggle: bool = false
+    pub live_updates: bool = true
+    pub pending_live_updates: Option<bool> = .None
     /// Cluster and Steam-history rows, in the order a returning player sees them.
     pub returning_keys: Vec<str> = []
     pub returning_loaded: bool = false
@@ -1937,6 +1948,13 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             s.last_verify = .Some(move rep)
         }
         .Tiny(tiny) => apply_tiny_event(mut s, move tiny)
+        .DiagnosticsSet { on, note } => {
+            s.diag_on = on
+            s.banner_text = note
+            s.banner_is_error = false
+            s.status_kind = 10u64
+        }
+        .LaunchFailed { join_id, text } => fail_game_watch(mut s, join_id, text)
         .PatchUpdated { text, is_error, steam } => {
             merge_steam_detection(mut s, move steam)
             s.uninstall_confirm_armed = false
@@ -2130,7 +2148,20 @@ pub fn resume_pending_join(mut s: AppState) -> bool {
 }
 
 pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let label = msg_label(msg)
+    if !label.is_empty() && s.trail.len() < 200u64 { s.trail.push("click ${label}") }
     match msg {
+        .ToggleDiagnostics => { s.pending_diag_toggle = true }
+        .ToggleLiveUpdates => {
+            s.live_updates = !s.live_updates
+            s.pending_live_updates = .Some(s.live_updates)
+        }
+        .DismissGameStatus => {
+            if std.mem.replace(mut s.game, .None) is .Some(watch) {
+                watch.dismissed = true
+                s.game = .Some(move watch)
+            }
+        }
         .OpenPage(p) => {
             if p == .Studio { s.request_studio_scan() }
             s.page = p

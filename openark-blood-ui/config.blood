@@ -351,6 +351,8 @@ pub fn AppConfig.clone_cfg(cfg: AppConfig) -> AppConfig {
 /// `%LOCALAPPDATA%\OpenARK\options.txt` lists the labels that are OFF. Same order as `SETTINGS`.
 pub const GAME_OPTION_LABELS: [str; 9] = ["FPS fixes", "Graphics fixes", "Faster loading", "Server browser fixes", "Dino collision", "Arrow registration", "Building fixes", "Skip splash screen", "Mod download panel"]
 
+pub const LIVE_UPDATES_LABEL: str = "Live updates"
+
 /// `OPENARK_OPTIONS_PATH` override (tests) or `%LOCALAPPDATA%\OpenARK\options.txt`.
 pub fn resolve_game_options_path() -> Option<str> needs { std.sys.Env } {
     if std.sys.Env.var("OPENARK_OPTIONS_PATH") is .Some(p) {
@@ -400,6 +402,33 @@ pub fn encode_game_options(previous: str, toggles: [bool; 9]) -> str {
 
 pub fn save_game_options_to(path: str, toggles: [bool; 9]) -> bool needs { std.sys.Fs, WinHostSys } {
     atomic_write_json_file(path, encode_game_options(fs_try_read_text(path) ?? "", toggles))
+}
+
+/// The "Live updates" switch: on unless `options.txt` lists it. The game reads it from there.
+pub fn parse_live_updates(raw: str) -> bool {
+    for line in raw.lines() {
+        if line.trim() == LIVE_UPDATES_LABEL { return false }
+    }
+    true
+}
+
+pub fn encode_live_updates(previous: str, on: bool) -> str {
+    let out = ""
+    for line in previous.lines() {
+        let t = line.trim()
+        if t.is_empty() || t == LIVE_UPDATES_LABEL { continue }
+        out.push(t)
+        out.push("\n")
+    }
+    if !on {
+        out.push(LIVE_UPDATES_LABEL)
+        out.push("\n")
+    }
+    out
+}
+
+pub fn save_live_updates_to(path: str, on: bool) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, encode_live_updates(fs_try_read_text(path) ?? "", on))
 }
 
 /// Resolves config file path: `OPENARK_CONFIG_PATH` override (tests) or `%LOCALAPPDATA%\OpenARK\config.json`.

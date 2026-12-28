@@ -44,6 +44,7 @@ pub fn draw_app(s: AppState, mut v: ui.View<Msg>) {
             if s.status_kind != 0u64 {
                 draw_status_banner(s, mut v)
             }
+            draw_game_status(s, mut v)
 
             match s.page {
                 .Play => draw_play_page(s, mut v)

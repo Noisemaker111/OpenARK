@@ -702,6 +702,7 @@ priv enum WorkerCmd {
     OpenUrl { url: str, dry_run: bool }
     SaveConfig { path: str, cfg: AppConfig }
     SaveGameOptions { path: str, toggles: [bool; 9] }
+    SaveLiveUpdates { path: str, on: bool }
     SaveUserServers { path: str, store: UserServersStore }
     SaveHosts { path: str, store: HostPresetsStore }
     BrowseArkFolder { initial_dir: str, local_app_data: Option<str> }
@@ -754,6 +755,17 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 {
     cleanup_stale_old_exe()
 
+    // A crash in the last run becomes a report; from here on this run's crash output is kept.
+    let app_dir = app_data_dir()
+    let crashed_last_time = if app_dir is .Some(d) {
+        collect_previous_crash(d, APP_VERSION)
+        let _ = arm_crash_capture(d)
+        app_log_note(d, "start ${APP_VERSION}")
+        fs_try_read_text("${d}\\app-crash.json").is_some()
+    } else {
+        false
+    }
+
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
@@ -792,7 +804,14 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         if fs_try_read_text(op) is .Some(raw) {
             state.toggles = parse_game_options(raw)
             state.config.toggles = state.toggles
+            state.live_updates = parse_live_updates(raw)
         }
+    }
+    if app_dir is .Some(d) { state.diag_on = load_diag_state(d).enabled }
+    if crashed_last_time {
+        state.banner_text = if state.diag_on { "OpenARK closed because of a bug last time. The report is sent automatically." } else { "OpenARK closed because of a bug last time. Turn on Send diagnostics in Settings to send the report." }
+        state.banner_is_error = true
+        state.status_kind = 10u64
     }
     let user_servers_path = resolve_user_servers_path()
     if user_servers_path is .Some(usp) {
@@ -847,6 +866,23 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         std.sync.Sink.release<BackendEvent>(move tiny_events)
     }
 
+    let diag_ch = std.sync.Channel.new<DiagCmd>(8u64)
+    let diag_sink = diag_ch.sink()
+    let diag_events = ev_ch.sink()
+    let line_ch = std.sync.Channel.new<str>(256u64)
+    let line_sink = line_ch.sink()
+    let beat_ms = std.sync.Atomic.new(0u64)
+    let log_dir = app_dir.clone() ?? ""
+    let diag_url = diag_ingest_url()
+    let diag_host = host_names()
+    defer {
+        std.sync.Sink.release<DiagCmd>(move diag_sink)
+        std.sync.Channel.release<DiagCmd>(move diag_ch)
+        std.sync.Sink.release<BackendEvent>(move diag_events)
+        std.sync.Sink.release<str>(move line_sink)
+        std.sync.Channel.release<str>(move line_ch)
+    }
+
     let mods_ch = std.sync.Channel.new<WorkshopCmd>(32u64)
     let mods_sink = mods_ch.sink()
     let mods_events = ev_ch.sink()
@@ -859,6 +895,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     if state.page == .Mods { state.enter_mod_tab() }
 
     scope {
+        let diag_worker = fork { if !log_dir.is_empty() { run_diag_worker(diag_ch, diag_events, log_dir, diag_url, diag_host) } }
+        let trail_worker = fork { if !log_dir.is_empty() { run_trail_worker(line_ch, beat_ms, log_dir) } }
+
         let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()) }
         let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
         let worker = fork {
@@ -947,8 +986,20 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         // Check, install or repair the patch before anything starts.
                         let ready: Result<str, str> = if dry_run { .Ok("") } else { preflight_join(ark_dir, local_app_data.clone()) }
                         match ready {
-                            .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                            .Err(err) => {
+                                let _ = ev_sink.try_send(.LaunchFailed { join_id, text: err.clone() })
+                                let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true })
+                            }
                             .Ok(_) => {
+                                let asked_id = join_id.clone()
+                                if !dry_run {
+                                    if ark_dir is .Some(adir) {
+                                        // The launch is on record before the game takes the file over.
+                                        let tiny = try { std.sys.Fs.exists("${adir}\\.ark-patcher-stream.json")? } catch { std.sys.IoError { .. } => false }
+                                        let snap = launch_snapshot(join_id, started_unix_ms, server.name, server.map, tiny, unix_now_ms())
+                                        let _ = write_join_snapshot("${adir}\\ShooterGame\\Binaries\\Win64\\${JOIN_STATE_FILENAME}", snap)
+                                    }
+                                }
                                 let plan = build_launch_plan(
                                     server,
                                     LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run },
@@ -969,7 +1020,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                                         let text = if saved { msg } else { "Joining, but the password could not be remembered." }
                                         let _ = ev_sink.try_send(.ActionResult { text, is_error: !saved })
                                     }
-                                    .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
+                                    .Err(err) => {
+                                        let _ = ev_sink.try_send(.LaunchFailed { join_id: asked_id, text: err.clone() })
+                                        let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true })
+                                    }
                                 }
                             }
                         }
@@ -1015,6 +1069,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                             let _ = ev_sink.try_send(.ActionResult { text: "Could not open URL: ${url}", is_error: true })
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 8u64)
+                    }
+                    .SaveLiveUpdates { path, on } => {
+                        if !save_live_updates_to(path, on) {
+                            let _ = ev_sink.try_send(.ActionResult { text: "Could not save the Live updates setting.", is_error: true })
+                        }
                     }
                     .SaveConfig { path, cfg } => {
                         let _ = save_config_to(path, cfg)
@@ -1294,7 +1353,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         let last_host_log_poll_ns: u64 = 0u64
         let last_update_check_ns = std.sys.Clock.now()
         let relaunch_tried = false
+        let proc_hold = ProcHold {}
+        let trail_memory = TrailMemory {}
+        let diag_paths = ""
+        let game_checked_ns = 0u64
         loop {
+            beat_ms.store(std.sys.Clock.now() / 1000000u64, std.sync.Ordering.Relaxed)
             drained_tickets.clear()
             let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
                 t.drain(mut drained_tickets, 32u32)
@@ -1335,11 +1399,50 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
             if resume_pending_join(mut state) { got_backend = true }
             if poll_join_watch(mut state, std.sys.Clock.now()) { got_backend = true }
+            if std.sys.Clock.now() >= game_checked_ns + 1000000000u64 && !dry_run_launch {
+                game_checked_ns = std.sys.Clock.now()
+                let following = if state.game is .Some(w) { !w.finished() } else { false }
+                if following {
+                    let running = win_process_running("ShooterGame.exe")
+                    if poll_game_watch(mut state, mut proc_hold, std.sys.Clock.now(), running) { got_backend = true }
+                } else if state.steam.ark_dir is .Some(adir) {
+                    // A game that was already open, or a join made inside it.
+                    let win64 = "${adir}\\ShooterGame\\Binaries\\Win64"
+                    if fs_try_read_text("${win64}\\${JOIN_STATE_FILENAME}") is .Some(raw) {
+                        if parse_join_snapshot(raw) is .Some(snap) {
+                            let shown = if state.game is .Some(w) { w.snap.join_id == snap.join_id } else { false }
+                            if !shown && (!stage_is_terminal(snap.stage) || snap.stage == "in_world") {
+                                if win_process_running("ShooterGame.exe") {
+                                    state.game = .Some(GameWatch { win64, join_id: snap.join_id.clone(), started_ms: if snap.started_unix_ms > 0u64 { snap.started_unix_ms } else { unix_now_ms() }, snap: move snap, seen_running: true })
+                                    got_backend = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            gather_trail(mut state, mut trail_memory)
+            for line in std.mem.replace(mut state.trail, []) { let _ = line_sink.try_send(line.clone()) }
+            let full_dir: Option<str> = if state.steam.ark_kind == "tiny" { .None } else { state.steam.ark_dir.clone() }
+            let paths_now = "${full_dir.clone() ?? ""}|${state.steam.tiny_dir.clone() ?? ""}|${state.steam.steam_root.clone() ?? ""}"
+            let toggle_diag = std.mem.replace(mut state.pending_diag_toggle, false)
+            if toggle_diag || paths_now != diag_paths {
+                diag_paths = paths_now
+                let settings = DiagSettings { full_dir: move full_dir, tiny_dir: state.steam.tiny_dir.clone(), steam_root: state.steam.steam_root.clone() }
+                let _ = diag_sink.try_send(if toggle_diag { .Toggle(move settings) } else { .Paths(move settings) })
+            }
+            if std.mem.replace(mut state.pending_live_updates, .None) is .Some(on) {
+                if options_path is .Some(op) { let _ = cmd_sink.try_send(.SaveLiveUpdates { path: op.clone(), on }) }
+            }
             for key in std.mem.replace(mut state.pending_password_forget, []) {
                 if password_path is .Some(pp) { let _ = update_saved_password(pp, key, "") }
             }
             if std.mem.replace(mut state.pending_ark_launch, false) {
                 if state.steam.ark_dir is .Some(adir) {
+                    if !dry_run_launch {
+                        let now_ms = unix_now_ms()
+                        state.game = .Some(new_game_watch("${adir}\\ShooterGame\\Binaries\\Win64", "menu-${now_ms}", now_ms, "ARK", "", state.steam.ark_kind == "tiny"))
+                    }
                     let _ = cmd_sink.try_send(.LaunchArkMenu { ark_dir: adir.clone(), skip_intro: state.toggles[7u64], dry_run: dry_run_launch })
                 }
             }
@@ -1357,6 +1460,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     }
                     if save is .Some(p) {
                         if !p.password.is_empty() && !state.remembered_keys.contains(key) { state.remembered_keys.push(key.clone()) }
+                    }
+                    if !dry_run_launch {
+                        if state.steam.ark_dir is .Some(adir) {
+                            state.game = .Some(new_game_watch("${adir}\\ShooterGame\\Binaries\\Win64", join_id, started_unix_ms, sv_copy.name, sv_copy.map, state.steam.ark_kind == "tiny"))
+                        }
                     }
                     if state.steam.d3d11_installed && !dry_run_launch {
                         if state.steam.ark_dir is .Some(adir) {
@@ -1572,8 +1680,13 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let _ = win_terminate_process(pid)
             }
         }
+        proc_hold.release()
         std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        std.sync.Channel.close<DiagCmd>(diag_ch)
+        std.sync.Channel.close<str>(line_ch)
         drop_unread_password_request(state)
+        let _ = std.tasks.Task.join_ok(move diag_worker)
+        let _ = std.tasks.Task.join_ok(move trail_worker)
         tiny_cancel.store(true, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<TinyCmd>(tiny_ch)
         std.sync.Channel.close<WorkshopCmd>(mods_ch)
@@ -1594,6 +1707,9 @@ pub fn main() -> u8 {
     provide { std.Unsafe } { provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinComSys } {
         win_attach_parent_console()
         let args = std.os.args()
+        if args.len() > 0u64 && args[0u64] == "diagnostics" {
+            return run_diagnostics_cli(if args.len() > 1u64 { args[1u64].clone() } else { "status" })
+        }
         if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
         if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
         if has_flag(args, "--status") { return run_status_cli() }
