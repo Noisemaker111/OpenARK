@@ -2485,6 +2485,10 @@ priv fn invoke_call(
                 host.put_function(fn_id, move bp)
                 return .None
             }
+            // Cooked modules end themselves through this virtual call. For example, the
+            // interval timer runs EndModuleAfterInterval, which calls the override here.
+            // Its parent call reaches UNewMissionModuleBase::execHandleMissionModuleEnd.
+            // @runs UNewMissionModuleBase::HandleMissionModuleEnd
             let given = run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?.0
             host.put_function(fn_id, move bp)
             given

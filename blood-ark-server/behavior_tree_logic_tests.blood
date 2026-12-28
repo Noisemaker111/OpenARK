@@ -1,0 +1,71 @@
+namespace blood_ark_server
+
+test "a decorator expression lets either condition take over and only loses both together" {
+    let root = node(.Selector, "root")
+    let first = child(1u64, [3u64, 4u64])
+    first.operations = [.Or(2u64), .Test(0u64), .Test(1u64)]
+    root.children = [move first, child(2u64, [])]
+    let a = node(.Blackboard, "a")
+    a.keys = ["first"]
+    a.abort = BT_ABORT_SELF | BT_ABORT_LOWER
+    let b = node(.Blackboard, "b")
+    b.keys = ["second"]
+    b.abort = BT_ABORT_SELF | BT_ABORT_LOWER
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "chosen"), node(.Task, "other"), move a, move b], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["other"])
+    host.keys.insert("second", 1u64)
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["other", "abort other", "chosen"])
+    host.keys.insert("first", 1u64)
+    let _ = host.keys.remove("second")
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["other", "abort other", "chosen"])
+    let _ = host.keys.remove("first")
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["other", "abort other", "chosen", "abort chosen", "other"])
+}
+
+test "a decorator expression uses the cooked test indices and skips decided tests" {
+    let root = node(.Selector, "root")
+    let first = child(1u64, [2u64, 3u64, 4u64])
+    first.operations = [.And(2u64), .Or(2u64), .Test(1u64), .Test(0u64), .Not, .Test(2u64)]
+    root.children = [move first]
+    let a = node(.Decorator, "a")
+    a.abort = BT_ABORT_SELF
+    let b = node(.Decorator, "b")
+    b.abort = BT_ABORT_SELF
+    let c = node(.Decorator, "c")
+    c.abort = BT_ABORT_SELF
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "work"), move a, move b, move c], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    host.keys.insert("b", 1u64)
+    assert run.permits(tree, mut host, 0u64, 0u64)
+    assert !run.held.contains(2u64)
+    assert run.held.lookup(3u64) == .Some(true)
+    assert run.held.lookup(4u64) == .Some(false)
+    host.keys.insert("c", 1u64)
+    assert !run.permits(tree, mut host, 0u64, 0u64)
+}
+
+@tag("game-files")
+test "a decorator expression reads its ordered tests from the cooked boss tree" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(loaded) = read_behavior_tree(roots, "/Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_BT", { property => "" }) else { assert false; return }
+        let tree = loaded.tree
+        let edge = tree.nodes[tree.root].children[1]
+        assert(edge.operations == [BtOperation.Or(2u64), .Test(0u64), .Test(1u64)])
+        assert edge.decorators.len() == 2u64
+        let host = Told {}
+        let run = BtRun.fresh()
+        assert run.permits(tree, mut host, tree.root, 1u64)
+        host.keys.insert("Target", 1u64)
+        assert run.permits(tree, mut host, tree.root, 1u64)
+        host.keys.insert("CanFireBeam?", 1u64)
+        assert !run.permits(tree, mut host, tree.root, 1u64)
+    }
+}

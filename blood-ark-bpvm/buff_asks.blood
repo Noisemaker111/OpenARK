@@ -45,6 +45,7 @@ pub fn ArkNativeHost.take_pick(mut host: ArkNativeHost, who: ObjectId, player: O
 
 /// How hard the world pulls `who` down, against its usual.
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetGravityZScale bUseBPGetGravity, APrimalBuff bUseGetGravityZScale
+/// @runs APrimalCharacter::BPGetGravityZScale
 pub fn ArkNativeHost.gravity_scale(mut host: ArkNativeHost, who: ObjectId) -> f32 {
     let out = match host.raise_if(who, "bUseBPGetGravity", "BPGetGravityZScale", []) { .Some(v) => v.as_f32(), .None => 1.0f32 }
     let on = host.active_buff_actors(who)
@@ -104,6 +105,7 @@ pub fn ArkNativeHost.falls_its_own_way(host: ArkNativeHost, who: ObjectId) -> bo
 
 /// How fast `who` falls after `dt` more seconds, when it would be `speed`: the newest buff is asked first, its own script last.
 /// @derived ShooterGameServer.pdb APrimalCharacter::OverrideNewFallVelocity
+/// @runs APrimalCharacter::BPOverrideCharacterNewFallVelocity
 pub fn ArkNativeHost.fall_velocity(mut host: ArkNativeHost, who: ObjectId, speed: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
     let out = host.held_to_limit(who, speed, gravity)
     let on = host.active_buff_actors(who)
@@ -126,6 +128,7 @@ fn ArkNativeHost.any_buff_says(mut host: ArkNativeHost, who: ObjectId, flag: str
 
 /// Whether a buff or its own script keeps `who` from starting to walk, swim, fall or fly.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AllowMovementMode (0x0053f3a0), APrimalBuff::PreventInstigatorMovementMode (0x0043f850)
+/// @runs ACharacter::BP_PreventMovementMode
 pub fn ArkNativeHost.buffs_stop_mode(mut host: ArkNativeHost, who: ObjectId, mode: u8) -> bool {
     if host.raise(who, "BP_PreventMovementMode", [.Byte(mode), .Byte(0u8)]) is .Some(v) { if v.as_bool() { return true } }
     host.any_buff_says(who, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", [.Byte(mode), .Byte(0u8)])

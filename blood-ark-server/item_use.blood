@@ -439,7 +439,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     if makes_a_thing(s) && !srv.make_thing_of(owner, s) { return }
     srv.item_script_before_use(owner, it)
     let use = use_of(s, srv.use_case(owner, s, it))
-    if use.eaten { srv.eat_by_hand(owner, it.kind) }
+    if use.eaten { srv.eat_by_hand(owner, it.kind); srv.class_hears_meal(owner, it) }
     srv.gain_affinity(owner, use.affinity)
     srv.absorb(owner, use.values)
     if !use.gives.is_empty() {

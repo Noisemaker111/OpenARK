@@ -1,0 +1,54 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: drops belong to one mission, reach the inventory and notify the key before destruction" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mission keys")
+        let rt = srv.script_runtime()
+        let roots = srv.dino_registry.roots.clone()
+        rt.load_class_chain(roots, SURVIVOR_PAWN)?
+        rt.load_with_needs(roots, "/Game/Genesis/Missions/Buff_MissionData")?
+        rt.host.keep(rt.host.singleton_world_settings, "MissionDataBuff", .Class(.Some("Buff_MissionData_C")))
+        let maze = "/Game/Genesis2/Missions/ModularMission/Maze"
+        for name in ["MissionType_Maze_Base", "PrimalItem_EscapeRoomKey", "DroppedItemMission_EscapeRoomKey"] { rt.load_with_needs(roots, "$maze/$name")? }
+        let at = srv.script_body(mut rt, 0u64)
+        let who = srv.creature_scripts.bodies[at].object
+        let p = rt.host.get_actor_location(who)
+        let .Ok(mission) = rt.host.start_mission("MissionType_Maze_Base_C", .Some(who), p, .None, true) else { assert false; return }
+        let .Ok(other) = rt.host.start_mission("MissionType_Maze_Base_C", .None, p, .None, true) else { assert false; return }
+        let drop_class = "DroppedItemMission_EscapeRoomKey_C"
+        for owner in [other, mission, mission] {
+            let args: Vec<blood_ark_bpvm.Value> = [
+                .Class(.Some("PrimalItem_EscapeRoomKey_C")), .Float(0.0f32), .Bool(true), .Int(1i32), .Bool(false),
+                .Class(.Some(drop_class.clone())), .Vector(p), .Rotator(blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: 37.0f32, roll: 0.0f32 }),
+                .Object(.None), .Vector(blood_ark_bpvm.Vec3.zero()), .Object(.None), .Float(13.0f32),
+            ]
+            let .Some(.Object(.Some(drop))) = rt.host.call_native(.Some(owner), .None, "SpawnMissionItem", mut args)? else { assert false; return }
+            assert rt.host.held(drop, "OwnerMission").as_object() == .Some(owner)
+        }
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.pay_missions()
+        assert srv.structures.ground.len() == 3u64
+        assert std.f32.abs(srv.structures.ground[1].rotation.yaw - 37.0f32) < 0.00001f32 && srv.structures.ground[1].seconds_left == 13.0f32
+        let .Some(key) = srv.structures.ground[1].mission_actor else { assert false; return }
+        let kind = srv.structures.ground[1].item.kind
+        assert srv.pick_up_ground_item(0u64, 0u64, srv.structures.ground[0].actor_guid, MULTI_USE_PICK_UP)
+        assert srv.structures.ground.len() == 3u64 && srv.inventories[0].items.is_empty()
+        assert srv.pick_up_ground_item(0u64, 0u64, srv.structures.ground[1].actor_guid, MULTI_USE_PICK_UP)
+        assert srv.structures.ground.len() == 2u64
+        assert srv.inventories[0].items.len() == 1u64 && srv.inventories[0].items[0].kind == kind
+        let after = srv.script_runtime()
+        assert after.host.has_run(drop_class, "BPOnItemPickedUp")
+        assert !after.host.is_valid_object(key)
+        let .Array(left) = after.host.held(mission, "MissionDroppedItems") else { assert false; return }
+        assert left.len() == 1u64
+        after.host.end_mission(mission)
+        srv.creature_scripts.rt = .Some(move after)
+        srv.pay_missions()
+        srv.step_ground_items(0.1f32)
+        assert srv.structures.ground.len() == 1u64
+        srv.step_ground_items(13.0f32)
+        assert srv.structures.ground.is_empty()
+        for i in 0..srv.net_log.len() { if srv.net_log[i].contains("$NOT11_TAG bp:") { std.sys.Stdio.eprintln(srv.net_log[i]); assert false } }
+    }
+}
