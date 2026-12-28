@@ -57,3 +57,23 @@ test "a creature's buffs change the blows it takes and what it can do, by their 
         }
     }
 }
+
+/// The grenade's puts to sleep, the moth's slows down.
+@tag("game-files")
+test "two buffs of one name in two folders each do their own" {
+    provide { std.sys.Host } {
+        let named: [str; 2] = ["/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_PoisonGrenade", "/Game/ScorchedEarth/Dinos/Moth/Buff_PoisonGrenade"]
+        let srv = lone_survivor("Breather")
+        let dodo = srv.sturdy_dodo(1500.0f32)
+        let (.Some(sleep), .Some(slow)) = (srv.buff_of_class(named[0]), srv.buff_of_class(named[1])) else { assert false; return }
+        srv.give_buff(0u64, sleep, .None)
+        srv.give_buff(dodo, slow, .None)
+        assert srv.script_buff_packages(0u64) == [named[0].clone()]
+        assert srv.script_buff_packages(dodo) == [named[1].clone()]
+        for _ in 0..30 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+        assert srv.gameplay.torpor[0] > 0.0f32
+        assert srv.gameplay.torpor[dodo] == 0.0f32
+        assert srv.gameplay.buff_speed[0] == 1.0f32
+        assert srv.gameplay.buff_speed[dodo] < 1.0f32
+    }
+}

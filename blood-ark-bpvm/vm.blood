@@ -737,6 +737,10 @@ pub struct MemoryHost {
     pub compiles_when_called: bool
     /// The files of those packages, and where in them each function not compiled yet is: file, export.
     sources: Vec<std.bytes.Bytes>
+    /// The package each of those files is.
+    source_packages: Vec<str>
+    /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
+    class_homes: Map<str, str>
     uncompiled: Map<u64, (u64, i32)>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
@@ -756,6 +760,8 @@ priv fn memory_host_empty() -> MemoryHost {
         functions: [],
         compiles_when_called: false,
         sources: [],
+        source_packages: [],
+        class_homes: Map.new(),
         uncompiled: Map.new(),
         localized_strings: Map.new(),
         print_log: [],

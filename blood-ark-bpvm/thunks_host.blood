@@ -772,6 +772,10 @@ pub fn ArkNativeHost.load_package(mut host: ArkNativeHost, data: [u8]) -> Loaded
     load_package_bytes(data, mut host.memory)?
 }
 
+pub fn ArkNativeHost.load_package_named(mut host: ArkNativeHost, data: [u8], package: str) -> LoadedPackage fails { LoaderError } {
+    load_classes_of(data, package, mut host.memory)?
+}
+
 pub fn ArkNativeHost.set_physics_scene(mut host: ArkNativeHost, move scene: PhysicsScene) {
     host.physics = .Some(move scene)
 }
