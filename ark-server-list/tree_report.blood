@@ -1,0 +1,68 @@
+/// The same marks as the whole list, with each tree node's outstanding work, most creatures first.
+namespace ark_server_list
+
+fn Kept.show_trees(k: Kept, ours: OurCode, marks: Vec<State>, exact: Set<str>, scripts: Set<str>, proven: Proven, counts: str) needs { std.sys.Stdio } {
+    let nodes: Map<str, u64> = Map.new()
+    let behaviours: Map<str, u64> = Map.new()
+    let by_class: Map<str, Vec<u64>> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if !e.left_out.is_empty() { continue }
+        if e.kind == "tree node" { nodes.insert(e.key.clone(), i) }
+        if e.kind == "creature behaviour" { behaviours.insert(e.key.clone(), i) }
+        if e.kind == "script" {
+            let package = e.package()
+            let list = by_class.remove(package) ?? Vec.new<u64>()
+            list.push(i)
+            by_class.insert(move package, move list)
+        }
+    }
+    let reach: Map<str, str> = Map.new()
+    let lines = counts.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() == 2u64 && !lines[i].starts_with("#") { reach.insert(c[0].clone(), c[1].clone()) }
+    }
+    // Keep new entries visible even when the reach table has not yet been regenerated.
+    let names = nodes.keys_view()
+    for i in 0..names.len() { if !reach.contains(names[i]) { reach.insert(names[i].clone(), "?") } }
+    say("creatures\tkind\tclass\tstate\tscripts exact/total\tpackage\tstill needed")
+    let order = reach.keys_view()
+    for i in 0..order.len() {
+        let key = order[i].clone()
+        let at = nodes.lookup(key) ?? continue
+        let needs_work = Vec.new<str>()
+        let class = k.entries[at].native.clone()
+        let blueprint = key.starts_with("/Game/")
+        let (same, total) = (0u64, 0u64)
+        if blueprint {
+            if !ours.nodes.contains("Blueprint") { needs_work.push("Blueprint dispatch") }
+            if behaviours.lookup(key) is .Some(b) {
+                class = k.entries[b].native.clone()
+                let ids = k.entries[b].names
+                for n in 0..ids.len() {
+                    let value = k.names[ids[n]]
+                    let cut = value.find("::") catch { NotFound => value.len() }
+                    if cut == value.len() || ours.reads(value[cut + 2u64..value.len()]).is_none() { needs_work.push("read $value") }
+                    if !proven.has(key, value) { needs_work.push("prove $value") }
+                }
+            } else { needs_work.push("behaviour absent") }
+            if by_class.get_view(key) is .Some(ids) {
+                total = ids.len()
+                for s in 0..ids.len() {
+                    let script = k.entries[ids[s]]
+                    if marks[ids[s]] == .Missing { needs_work.push("run ${script.name()}") }
+                    if scripts.contains(script.key) { same += 1u64 } else { needs_work.push("prove ${script.name()}") }
+                }
+            }
+        } else {
+            let name = k.entries[at].node_name()
+            if ours.nodes.get_view(name) is .Some(functions) {
+                if functions.is_empty() { needs_work.push("native answers") }
+                for f in 0..functions.len() { if !exact.contains(functions[f]) { needs_work.push("prove ${functions[f]}") } }
+            } else { needs_work.push("run $name") }
+        }
+        let kind = if blueprint { "Blueprint" } else { "native" }
+        say("${reach.lookup(key) ?? "?"}\t$kind\t$class\t${marks[at]}\t$same/$total\t$key\t${std.text.join(needs_work, ", ")}")
+    }
+}
