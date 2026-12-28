@@ -62,6 +62,22 @@ pub const SENDMSG_GOT: usize = 0x5824d50;
 pub const NET_DRIVER_TICK_FLUSH: usize = 0x2733500;
 pub const NET_DRIVER_TICK_FLUSH_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
 
+/// `FRepLayout::RebuildConditionalProperties(FRepState&, const FRepChangedPropertyTracker&, const FReplicationFlags&)`,
+/// called from `FRepLayout::ReplicateProperties` (`0x27cbb20`) when a connection's `RepFlags` or its tracker's
+/// `ActiveStatusChanged` differ from the last send.
+pub const REP_LAYOUT_REBUILD_CONDITIONAL: usize = 0x27cc200;
+pub const REP_LAYOUT_REBUILD_CONDITIONAL_PROLOGUE: &[u8] = &[
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x28, 0x48, 0x89, 0x4d, 0xb8,
+    0x49, 0x89, 0xd4, 0x49, 0x89, 0xf6, 0x48, 0x89, 0xfb,
+];
+/// Its loop: `ConditionalLifetime` at `[layout+30h]`, 8 bytes each, the condition at `+4` indexing a table whose first
+/// entry (`COND_None`) is always true; the tracker's `Parents` at `[tracker+18h]`, 24 bytes each, `Active` at `+10h`.
+pub const REP_LAYOUT_REBUILD_LOOP: usize = 0x27cc2e0;
+pub const REP_LAYOUT_REBUILD_LOOP_BYTES: &[u8] = &[
+    0x4c, 0x8b, 0x7b, 0x30, 0x43, 0x8b, 0x44, 0xf7, 0x04, 0x80, 0x7c, 0x05, 0xc7, 0x00, 0x74, 0x3d, 0x43, 0x0f, 0xb7, 0x04, 0xf7,
+    0x49, 0x8b, 0x4c, 0x24, 0x18, 0x48, 0x8d, 0x04, 0x40, 0xf6, 0x44, 0xc1, 0x10, 0x01,
+];
+
 pub const GPHYSX_SCENE_MAP_DATA: usize = 0x59a6480;
 pub const GPHYSX_SCENE_MAP_INLINE_HASH: usize = 0x59a64b8;
 pub const GPHYSX_SCENE_MAP_SEC_HASH: usize = 0x59a64c0;
@@ -995,6 +1011,8 @@ pub const VOL_HIBERNATED_ENTITIES: usize = 0x04d0;
 pub const VERIFIED_HOOK_PROLOGUES: &[(&str, usize, &[u8])] = &[
     ("NET_DRIVER_TICK_FLUSH", NET_DRIVER_TICK_FLUSH, NET_DRIVER_TICK_FLUSH_PROLOGUE),
     ("CALL_BY_NAME", CALL_BY_NAME, CALL_BY_NAME_PROLOGUE),
+    ("REP_LAYOUT_REBUILD_CONDITIONAL", REP_LAYOUT_REBUILD_CONDITIONAL, REP_LAYOUT_REBUILD_CONDITIONAL_PROLOGUE),
+    ("REP_LAYOUT_REBUILD_LOOP", REP_LAYOUT_REBUILD_LOOP, REP_LAYOUT_REBUILD_LOOP_BYTES),
     ("FNAME_INIT_ANSI", FNAME_INIT_ANSI, FNAME_INIT_ANSI_PROLOGUE),
     ("FMEMORY_FREE", FMEMORY_FREE, FMEMORY_FREE_PROLOGUE),
     ("FMEMORY_REALLOC", FMEMORY_REALLOC, FMEMORY_REALLOC_PROLOGUE),

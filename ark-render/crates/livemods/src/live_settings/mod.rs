@@ -35,6 +35,22 @@ mod runtime {
         };
     }
 
+    /// Writes `kv` on a replicated actor and sends what it wrote to every player who is on.
+    fn apply_and_send(world: usize, actor: usize, kv: &[(String, Option<usize>, String)], applied: &mut Vec<String>) {
+        let mut written = Vec::new();
+        unsafe { reflect::apply_scalar_uprops(actor, kv, &mut written) };
+        let opened = unsafe { ark_server_abi::netlayout::send_written_to_players(world, actor, &written) };
+        if !opened.is_empty() {
+            eprintln!("livemods: {} settings now also reach players who are already on: {}", opened.len(), opened.join(", "));
+        }
+        force_net_update(actor);
+        for w in written {
+            if !applied.contains(&w) {
+                applied.push(w);
+            }
+        }
+    }
+
     pub fn tick(dir: &Path, gm_hint: usize, ch: &Changed) {
         if !ch.has(LIVE_SETTINGS_KV) && !ch.has(LIVE_DIAG_REQ) {
             return;
@@ -111,13 +127,11 @@ mod runtime {
 
             unsafe { reflect::apply_scalar_uprops(gm, &kv, &mut applied) };
             if ws != 0 {
-                unsafe { reflect::apply_scalar_uprops(ws, &kv, &mut applied) };
-                force_net_update(ws);
+                apply_and_send(world, ws, &kv, &mut applied);
                 retro.world_settings_synced = true;
             }
             if gs != 0 {
-                unsafe { reflect::apply_scalar_uprops(gs, &kv, &mut applied) };
-                force_net_update(gs);
+                apply_and_send(world, gs, &kv, &mut applied);
                 retro.game_state_synced = true;
             }
 

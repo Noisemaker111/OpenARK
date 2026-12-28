@@ -226,7 +226,6 @@ export interface LiveApplyReport {
     map: string;
     title: string;
     live_applied: number;
-    dynamic_config_ok: boolean;
     hot_reload_active: boolean;
   }>;
   restart_reasons: string[];

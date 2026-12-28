@@ -36,7 +36,6 @@ pub fn router(app: Shared) -> Router {
         .route("/auth/google", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
         .route("/invite/{token}", get(auth::invite_page).post(auth::invite_accept))
-        .route("/internal/dynamic-config", get(settings::internal_dynamic_config))
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/me", get(auth::me))
         .route("/api/login", post(auth::login))
@@ -127,7 +126,6 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/auth/google", "sign-in"),
     ("/auth/google/callback", "sign-in"),
     ("/invite/{token}", "sign-in by invite link"),
-    ("/internal/dynamic-config", "loopback config ARK itself reads"),
     ("/api/auth/info", "sign-in"),
     ("/api/me", "sign-in: who the caller is and what they were given"),
     ("/api/login", "sign-in"),

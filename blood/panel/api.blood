@@ -282,11 +282,6 @@ pub service PanelApi {
     @http.headers(accept_encoding: "Accept-Encoding")
     fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    // --- Loopback internal dynamic config for ARK -UseDynamicConfig ---
-    @http.get(path: "/internal/dynamic-config", public: true, summary: "Loopback dynamic config INI for ARK")
-    @http.headers(forwarded_for: "X-Forwarded-For")
-    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError }
-
     // --- Auth & Google OAuth2/PKCE boundary ---
     @http.get(path: "/api/auth/info", public: true, summary: "Sign-in capabilities (Google OAuth / password login toggle)")
     fn auth_info() -> AuthInfoResp fails { PanelError }
@@ -966,20 +961,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
 
     fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {
         serve_media_dir_file("maps-art", file, accept_encoding)?
-    }
-
-    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError } {
-        if forwarded_for is .Some(_) {
-            fail PanelError.Forbidden { message: "loopback only" }
-        }
-        let settings = match (try list_settings()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let body = render_dynamic_config_ini(settings)
-        http.With.ok(body)
-            .with_header("Content-Type", "text/plain; charset=utf-8")
-            .with_header("Cache-Control", "no-store")
     }
 
     fn auth_info() -> AuthInfoResp fails { PanelError } {
