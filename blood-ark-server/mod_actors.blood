@@ -91,8 +91,7 @@ priv fn build_mod_actor_state(
     let handle = 17u16
     let known = true
     for k in 0..packages.len() {
-        let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
         let own = declared_net_properties(pkg, raw.view_of())
         for i in 0..own.len() {
             if !known { break }
@@ -143,8 +142,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         srv.not_1to1("bp:$class", "cooked Blueprint not found; what it spawns is missing")
         return
     }
-    let .Some(raw) = read_cooked_package(roots, package) else { return }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return }
     let named = named_classes(raw, pkg)
     let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
     rt.take_settings(srv.script_settings)

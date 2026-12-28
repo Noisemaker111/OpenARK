@@ -44,6 +44,8 @@ pub struct RangedStats {
     pub harvest: f32
     /// Half-width of a flamethrower's damage sweep.
     pub sweep: f32
+    /// Half as thick as the projectile is: what it flies past within this distance it hits.
+    pub girth: f32
 }
 
 pub struct RangedProfile {
@@ -88,7 +90,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
             life_secs: 0.0f32, origin_error: 0.0f32, hit_marker: false, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
-            bounciness: 0.0f32, harvest: 1.0f32, sweep: 0.0f32,
+            bounciness: 0.0f32, harvest: 1.0f32, sweep: 0.0f32, girth: 0.0f32,
         },
         structure: WeaponDamage { amount: 0.0f32, type_package: "", type_ancestry: Vec.new<str>(), no_friendly: false, impulse: 0.0f32, target_scalers: Vec.new<(str, f32)>() },
         blast_structure: WeaponDamage { amount: 0.0f32, type_package: "", type_ancestry: Vec.new<str>(), no_friendly: false, impulse: 0.0f32, target_scalers: Vec.new<(str, f32)>() },
@@ -320,6 +322,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
         s.projectile = true
         s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
         s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
+        s.girth = projectile_girth(roots, projectile.clone())
         s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
         s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
         s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
@@ -358,6 +361,11 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     out
 }
 
+/// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0x00f14d80) CollisionComp SphereRadius 5
+priv fn projectile_girth(roots: ArkMapRoots, projectile: str) -> f32 needs { std.sys.Fs } {
+    read_cooked_subobject_f32(roots, projectile, "SphereComp", "SphereRadius") ?? 5.0f32
+}
+
 /// A projectile's damage, life and flight onto `s`; returns its direct and blast damage types.
 /// `gravity` is what applies when the Blueprint sets no `ProjectileGravityScale`.
 /// @derived cooked AShooterProjectile WeaponConfig, ProjectileComp InitialSpeed, ProjectileGravityScale
@@ -367,6 +375,7 @@ priv fn read_projectile(roots: ArkMapRoots, projectile: str, gravity: f32, mut s
     s.projectile = true
     s.damage = member_f32(body, "WeaponConfig", "DirectDamage", 0.0f32)
     s.life_secs = member_f32(body, "WeaponConfig", "ProjectileLife", 10.0f32)
+    s.girth = projectile_girth(roots, projectile.clone())
     s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 0.0f32)
     s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 0.0f32) } else { 0.0f32 }
     s.speed_max = read_cooked_subobject_f32(roots, projectile.clone(), "ProjectileComp", "InitialSpeed") ?? 2000.0f32
