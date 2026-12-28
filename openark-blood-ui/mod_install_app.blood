@@ -72,7 +72,7 @@ pub fn missing_server_mods(s: AppState) -> Vec<u64> {
     let out: Vec<u64> = []
     if s.selected_server >= s.servers.len() { return out }
     for id in s.servers[s.selected_server].mod_ids {
-        if !mod_present(s, id) && !s.mods_install.done.contains(id) { out.push(id) }
+        if !is_builtin_mod(id) && !mod_present(s, id) && !s.mods_install.done.contains(id) { out.push(id) }
     }
     out
 }
@@ -355,7 +355,7 @@ pub fn draw_mod_install_strip(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn print_line(text: str) needs { std.sys.Stdio } {
+priv fn print_mods_line(text: str) needs { std.sys.Stdio } {
     let bytes = std.bytes.of_str("${text}\n")
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
@@ -425,26 +425,28 @@ pub fn run_mods_cli(args: Vec<str>) -> u8
     }
     let folders = mod_folders(ark_dir, det.libraries, det.tiny_dir, tool, kept)
     let wanted = wanted_mods(ids, host, query_port)
-    print_line("Mods in ${folders.target}")
+    print_mods_line("Mods in ${folders.target}")
     if verb == "status" {
         for m in wanted {
-            let state = if mod_ready_at(folders.target, m.id, m.hash) {
+            let state = if is_builtin_mod(m.id) {
+                "ships with OpenARK"
+            } else if mod_ready_at(folders.target, m.id, m.hash) {
                 "installed, ${format_bytes_compact(mod_bytes_at(folders.target, m.id))}"
             } else if mod_installed_at(folders.target, m.id) {
                 "the server has another version"
             } else {
                 "not installed"
             }
-            print_line("  ${m.id}  ${state}")
+            print_mods_line("  ${m.id}  ${state}")
         }
         return 0u8
     }
     let cancel = std.sync.Atomic.new(0u64)
     let outcome = install_mods(folders, wanted, false, |fetch: Vec<AdvertisedMod>| {
-        steamcmd_download(folders.steamcmd, fetch, cancel, 0u64, |line: str| { print_line(line) })
-    }, |line: str| { print_line(line) })
-    for id in outcome.installed { print_line("  installed ${id}") }
-    for id in outcome.present { print_line("  already installed ${id}") }
-    for f in outcome.failed { print_line("  failed ${f.id}: ${f.why}") }
+        steamcmd_download(folders.steamcmd, fetch, cancel, 0u64, |line: str| { print_mods_line(line) })
+    }, |line: str| { print_mods_line(line) })
+    for id in outcome.installed { print_mods_line("  installed ${id}") }
+    for id in outcome.present { print_mods_line("  already installed ${id}") }
+    for f in outcome.failed { print_mods_line("  failed ${f.id}: ${f.why}") }
     if outcome.failed.is_empty() { 0u8 } else { 1u8 }
 }

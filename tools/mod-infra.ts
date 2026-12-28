@@ -30,6 +30,7 @@ export const WORKSHOP_GUARDS: Record<string, { file: string; line: string }[]> =
   "ark-render/crates/panel/src/config.rs": [{ file: "ark-render/crates/panel/src/config.rs", line: "ids.retain(|id| id != DINO_BOOKS_MOD_ID);" }],
   "ark-render/crates/panel/src/modinstall.rs": [{ file: "ark-render/crates/panel/src/modinstall.rs", line: "id.to_string() == crate::config::DINO_BOOKS_MOD_ID" }],
   "ark-render/crates/ark-render/src/modsync/anon.rs": [{ file: "ark-render/crates/ark-render/src/modsync.rs", line: "builtin_mods::try_ensure_ready(w.id) || mod_ready(w)" }],
+  "openark-blood-ui/mod_install.blood": [{ file: "openark-blood-ui/mod_install.blood", line: "if is_builtin_mod(m.id) { continue }" }],
   "installer/src/workshop_install.rs": [{ file: "installer/src/workshop_install.rs", line: ".filter(|(id, _, _)| !crate::builtin_mods::is_builtin(*id))" }],
 };
 

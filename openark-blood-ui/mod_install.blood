@@ -42,6 +42,19 @@ pub struct ModOutcome {
     pub failed: Vec<ModFailure>
 }
 
+/// Mods OpenARK ships itself (`BUILTIN_MODS_JSON` in `blood/panel/builtin_mods.blood`). A server
+/// advertises them, but the Workshop has none of them: the in-game client writes them.
+pub fn is_builtin_mod(id: u64) -> bool { id == 999000095u64 }
+
+priv fn workshop_only(wanted: Vec<AdvertisedMod>) -> Vec<AdvertisedMod> {
+    let out: Vec<AdvertisedMod> = []
+    for m in wanted {
+        if is_builtin_mod(m.id) { continue }
+        out.push(wanted_copy(m))
+    }
+    out
+}
+
 pub fn ark_mods_dir(ark_dir: str) -> str { "${ark_dir}\\ShooterGame\\Content\\Mods" }
 
 /// The folders for installing into `ark_dir`. `downloads_root` is `%LOCALAPPDATA%\OpenARK`.
@@ -111,11 +124,12 @@ priv fn wanted_copy(m: AdvertisedMod) -> AdvertisedMod { AdvertisedMod { id: m.i
 /// `report` gets one line per step.
 pub fn install_mods(
     folders: ModFolders,
-    wanted: Vec<AdvertisedMod>,
+    advertised: Vec<AdvertisedMod>,
     refresh: bool,
     download: (Vec<AdvertisedMod>) -> Result<(), str>,
     report: (str) -> (),
 ) -> ModOutcome needs { std.sys.Fs } {
+    let wanted = workshop_only(advertised)
     let out = ModOutcome { installed: [], present: [], failed: [] }
     if !mod_make_dirs(folders.target) {
         for m in wanted { out.failed.push(ModFailure { id: m.id, why: "Could not create ${folders.target}." }) }

@@ -5,6 +5,8 @@ namespace openark_ui
 // recorded 2026-12-27 (other rules left out). Every write goes to a temp folder.
 
 priv const BOOK: u64 = 999000095
+/// A Workshop id (Structures Plus) the book's files are installed under.
+priv const MOD: u64 = 731604991
 priv const BOOK_GUID: str = "9E8A16BF5E9D24B48B9BAD6221DD08B0"
 
 priv fn fixture(name: str) -> Vec<u8> needs { std.sys.Fs } {
@@ -74,7 +76,7 @@ priv fn test_folders(root: str, ark: str) -> ModFolders {
     mod_folders("$root\\$ark", ["$root\\Steam"], .None, "$root\\steamcmd", "$root\\cache")
 }
 
-priv fn book(hash: str) -> Vec<AdvertisedMod> { [AdvertisedMod { id: BOOK, hash: hash.clone() }] }
+priv fn book(hash: str) -> Vec<AdvertisedMod> { [AdvertisedMod { id: MOD, hash: hash.clone() }] }
 
 test "the descriptor built from a mod's own files is the one ARK wrote, byte for byte" {
     provide { std.sys.Host } {
@@ -127,12 +129,12 @@ test "a missing mod downloads once, then comes from this PC with no download" {
             .Ok(())
         }, |_line: str| {})
         assert first.failed.is_empty() && first.installed.len() == 1 && asked.len() == 1
-        let mod_dir = "${folders.target}\\$BOOK"
+        let mod_dir = "${folders.target}\\$MOD"
         assert file_text("$mod_dir\\Maps\\Book.uasset") == "a cooked asset, long enough for several chunks"
         assert file_text("$mod_dir\\PrimalGameData.uasset") == "stored as is"
         assert !mod_path_exists("$mod_dir\\Maps\\Book.uasset.z") && !mod_path_exists("$mod_dir\\Maps\\Book.uasset.z.uncompressed_size")
-        assert mods_dir_guid(folders.target, BOOK) is .Some(g) && g == BOOK_GUID
-        assert mod_bytes_at(folders.target, BOOK) > 0
+        assert mods_dir_guid(folders.target, MOD) is .Some(g) && g == BOOK_GUID
+        assert mod_bytes_at(folders.target, MOD) > 0
 
         // Already right: nothing is asked of Steam.
         let again = install_mods(folders, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
@@ -140,13 +142,13 @@ test "a missing mod downloads once, then comes from this PC with no download" {
 
         // A second ARK (a Tiny Install) copies it from the version cache, then from the first.
         let tiny = test_folders(root, "Tiny")
-        assert plan_mod(tiny, AdvertisedMod { id: BOOK, hash: BOOK_GUID }, false) is .CopyFrom(_)
+        assert plan_mod(tiny, AdvertisedMod { id: MOD, hash: BOOK_GUID }, false) is .CopyFrom(_)
         let copied = install_mods(tiny, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
         assert copied.failed.is_empty() && copied.installed.len() == 1
-        assert file_text("${tiny.target}\\$BOOK\\Maps\\Book.uasset") == "a cooked asset, long enough for several chunks"
+        assert file_text("${tiny.target}\\$MOD\\Maps\\Book.uasset") == "a cooked asset, long enough for several chunks"
         let third = mod_folders("$root\\Third", [], .Some("$root\\Tiny"), "$root\\none", "$root\\no-cache")
-        assert plan_mod(third, AdvertisedMod { id: BOOK, hash: "" }, false) is .CopyFrom(_)
-        assert plan_mod(third, AdvertisedMod { id: BOOK, hash: "" }, true) is .SteamCmd
+        assert plan_mod(third, AdvertisedMod { id: MOD, hash: "" }, false) is .CopyFrom(_)
+        assert plan_mod(third, AdvertisedMod { id: MOD, hash: "" }, true) is .SteamCmd
     }
 }
 
@@ -155,7 +157,7 @@ test "a newer server version fetches again, and a failed download keeps the inst
         let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-new")? } catch { std.sys.IoError { .. } => { assert false; return } }
         defer std.r#test.TempDir.close_quiet(move tmp)
         let folders = test_folders(tmp.path(), "ARK")
-        put_download(folders.steamcmd, BOOK)
+        put_download(folders.steamcmd, MOD)
         let first = install_mods(folders, book(""), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
         assert first.installed.len() == 1
 
@@ -167,15 +169,28 @@ test "a newer server version fetches again, and a failed download keeps the inst
         }, |_line: str| {})
         // The download Steam already made is the best there is, as in v0.1.20.
         assert asked.len() == 1 && second.installed.len() == 1
-        assert mod_installed_at(folders.target, BOOK)
+        assert mod_installed_at(folders.target, MOD)
 
         let refresh = install_mods(folders, book(""), true, |_w: Vec<AdvertisedMod>| { .Err("Steam is away") }, |_line: str| {})
         assert refresh.failed.len() == 1 && refresh.failed[0].why == "Steam is away"
-        assert mod_installed_at(folders.target, BOOK)
+        assert mod_installed_at(folders.target, MOD)
 
         let gone = install_mods(folders, [AdvertisedMod { id: 5, hash: "" }], false, |_w: Vec<AdvertisedMod>| { .Ok(()) }, |_line: str| {})
         assert gone.failed.len() == 1 && gone.failed[0].id == 5
         assert !mod_path_exists("${folders.target}\\5.mod")
+    }
+}
+
+test "a mod OpenARK ships is never asked of the Workshop" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-builtin")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let folders = test_folders(tmp.path(), "ARK")
+        let out = install_mods(folders, [AdvertisedMod { id: BOOK, hash: BOOK_GUID }], false, |_w: Vec<AdvertisedMod>| { .Err("asked Steam") }, |_line: str| {})
+        assert out.failed.is_empty() && out.installed.is_empty() && out.present.is_empty()
+        let state = modded_state()
+        state.servers[0].mod_ids = [BOOK]
+        assert missing_server_mods(state).is_empty()
     }
 }
 
@@ -184,9 +199,9 @@ test "a mod Steam already downloaded is unpacked from its folder" {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-steam")? } catch { std.sys.IoError { .. } => { assert false; return } }
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path()
-        put_download("$root\\Steam", BOOK)
+        put_download("$root\\Steam", MOD)
         let folders = test_folders(root, "ARK")
-        assert plan_mod(folders, AdvertisedMod { id: BOOK, hash: BOOK_GUID }, false) is .Unpack(_)
+        assert plan_mod(folders, AdvertisedMod { id: MOD, hash: BOOK_GUID }, false) is .Unpack(_)
         let out = install_mods(folders, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
         assert out.failed.is_empty() && out.installed.len() == 1
     }
@@ -222,7 +237,7 @@ test "SteamCMD is signed in as anonymous and unpacked inside its own folder" {
 priv fn modded_state() -> AppState {
     let state = AppState { page: .Play }
     let sv = server_from_saved_config(SavedServerConfig { host: "127.0.0.1", game_port: 7777u16, query_port: 27015u16, name: "Modded", map: "The Island" })
-    sv.mod_ids = [BOOK]
+    sv.mod_ids = [MOD]
     sv.queried = true
     state.servers = [move sv]
     state.selected_server = 0
@@ -246,14 +261,14 @@ test "a join waits for the server's mods, then launches once" {
     state.pending_launch = .Some(PendingLaunch { server_idx: 0, password: .Some("pw") })
     dispatch_mod_install(mut state, sink, cancel, false)
     assert state.pending_launch.is_none() && state.mods_install.held_join.is_some()
-    assert state.mods_install.jobs == 1 && state.mods_install.active.contains(BOOK)
+    assert state.mods_install.jobs == 1 && state.mods_install.active.contains(MOD)
     let sent = channel.try_recv()
     assert sent.is_ok()
     if sent is .Ok(job) {
-        assert job.join_seq == 1 && job.query_port == 27015u16 && job.ids.contains(BOOK) && job.ark_dir == "C:\\nowhere"
+        assert job.join_seq == 1 && job.query_port == 27015u16 && job.ids.contains(MOD) && job.ark_dir == "C:\\nowhere"
     }
 
-    apply_backend_event(mut state, job_done([BOOK], [BOOK], 1))
+    apply_backend_event(mut state, job_done([MOD], [MOD], 1))
     assert state.pending_launch is .Some(held) && held.password is .Some(pw) && pw == "pw"
     assert state.mods_install.jobs == 0 && state.mods_install.active.is_empty()
     dispatch_mod_install(mut state, sink, cancel, false)
@@ -266,7 +281,7 @@ test "cancelling a mod download drops the join it was holding" {
     gate_join_on_mods(mut state)
     apply_mod_install_msg(mut state, .Cancel)
     assert state.mods_install.cancel_wanted && state.mods_install.held_join.is_none()
-    apply_backend_event(mut state, job_done([BOOK], [], 1))
+    apply_backend_event(mut state, job_done([MOD], [], 1))
     assert state.pending_launch.is_none()
 
     // A server known to have no mods launches at once.
@@ -291,7 +306,7 @@ test "Mods tab: Install asks for the mod and shows it installing" {
         draw_headless(mut state, mut scene, mut sh)
 
         assert drive_step(mut state, mut scene, mut sh, "click:Install Missing (1)").is_ok()
-        assert state.mods_install.jobs == 1 && state.mods_install.active.contains(BOOK)
+        assert state.mods_install.jobs == 1 && state.mods_install.active.contains(MOD)
         assert drive_step(mut state, mut scene, mut sh, "click:Install").is_ok()
         assert state.mods_install.jobs == 2 && state.mods_install.active.contains(3862392101)
         assert state.mods_install.queued.len() == 2 && state.mods_install.queued[1].ids[0] == 3862392101
