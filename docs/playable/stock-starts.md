@@ -7,3 +7,5 @@ With the [stock answers environment](../stock-answers.md) and `ARK_CONTENT` set 
 This question covers an empty first arrival. It has no other bodies, obstacles or previous start history. It cannot prove a later respawn, character configuration, a full join or the evening by itself.
 
 The headless client supplies the empty world with a fresh clock and a random start draw when the creation request goes out. The same inputs go to ARK. The client still has to receive the actual pawn, its position and its facing over the socket. Reading the server's chosen start would miss mistakes in the wire format.
+
+The stock construction path must register the player subclass of the status component. The engine then initializes its values before possession. The comparison refuses an uninitialized component. ARK fills the network copy of those values separately, when it synchronizes status for the player.
