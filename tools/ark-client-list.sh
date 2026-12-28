@@ -59,6 +59,9 @@ PYTHON
     ark-client-list/scripts.tsv "$work/bound-fields" >"$work/script-bindings.tsv"
   test -s "$work/script-bindings.tsv"
   mv "$work/script-bindings.tsv" ark-client-list/script-bindings.tsv
+  blood run blood-ark-client -- script-meshes "$work/bound-packages" "$@" >"$work/script-meshes.tsv"
+  test -s "$work/script-meshes.tsv"
+  mv "$work/script-meshes.tsv" ark-client-list/script-meshes.tsv
 }
 if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
 

@@ -48,3 +48,39 @@ fn rep_bindings(text: str) -> Set<str> {
     }
     bound
 }
+
+/// A bound mesh belongs to an actor our client can construct. The application names the component,
+/// resolves the animation class and walks its parents to the package implementing the method.
+fn mesh_bindings(client: ark_server_list.Kept, runs: Set<str>, text: str) -> Set<str> {
+    let found: Set<str> = Set.new()
+    if text.is_empty() { return found }
+    let actors: Map<str, bool> = Map.new()
+    let checked: Set<str> = Set.new()
+    for i in 0..client.entries.len() {
+        let e = client.entries[i]
+        if e.kind != "script" || !e.left_out.is_empty() { continue }
+        let package = e.key.split("::")[0].clone()
+        if !checked.insert(package.clone()) { continue }
+        let at = e.native.clone()
+        let character = false
+        for _ in 0..64u64 {
+            if at == "APrimalCharacter" { character = true }
+            if runs.contains("not $at::UserConstructionScript") { break }
+            if at == "AActor" && runs.contains("AActor::UserConstructionScript") { actors.insert(package.clone(), character); break }
+            at = client.bases.lookup(at) ?? break
+        }
+    }
+    for line in text.lines() {
+        let c = line.split("\t")
+        if c.len() != 4u64 || c[1].is_empty() || !c[2].starts_with("/Game/") || !c[3].starts_with("/Game/") { continue }
+        let character = actors.lookup(c[0]) ?? continue
+        let parts = c[3].split("::")
+        if parts.len() != 2u64 { continue }
+        let event = parts[1]
+        if event == "BlueprintInitializeAnimation" || event == "BlueprintUpdateAnimation" ||
+            character && c[1] == "CharacterMesh0" && event.starts_with("AnimNotify_") && event.len() > 11u64 {
+            let _ = found.insert(c[3].clone())
+        }
+    }
+    found
+}

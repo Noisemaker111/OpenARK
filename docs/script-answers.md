@@ -9,7 +9,9 @@ same object in the same state with the same inputs and the same dice. Nobody nam
 Put `/// @runs Class::Event` on the shipped client code that dispatches the event. This covers event
 implementations in derived classes. Use `except Class` for an excluded branch or `/Game/Package::Function`
 for a dispatch specific to one package. A class hook for generated events can name the particular
-kind it dispatches, such as `AActor::AnimNotify_*` or `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+kind it dispatches, such as `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+A mesh dispatch uses `AnimBlueprintGeneratedClass` on the receiving class. Only the fields read from a cooked
+mesh can supply the animation class, and the method belongs to its implementing package after inheritance.
 There is no general wildcard. The client scans its own sources. Server hooks, test code,
 interpreter comparisons and gameplay logs cannot start a chain for it.
 
