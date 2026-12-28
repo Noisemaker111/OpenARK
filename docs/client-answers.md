@@ -41,7 +41,7 @@ Family `effects` has ARK play every particle effect of the game for thirty ticks
 (`bash tools/effect-files.sh`: 290 MB from the free server, seconds, once). The effect is moved, turned and stretched while it
 plays. After some of the ticks both sides say how many particles there are and a sum over every bit of all of them since the
 start, so an effect is the same to the last digit in every tick or it differs. A `%=` line names each effect its answer proves:
-how its particles are born, move, turn, grow, take their colours and die. How they are drawn is not in it. Ours reads the same
+how its particles are born, move, turn, grow, take their colours and die. How they are drawn is family `drawn`. Ours reads the same
 files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
 `particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
 
@@ -60,9 +60,19 @@ fourth, the effect counts as different. ARK's shader file may not go to GitHub, 
 to `client-answers/card-moves.tsv`, which goes in git. It counts on GitHub as long as the particles' code is what it was: after
 a change there, run the second command below and commit that file.
 
+Family `drawn` has ARK draw each of those effects after ticks 3, 8 and 22, and one that shows nothing at any of them after every
+tick until it does, up to tick 120. ARK's own `FParticleSystemSceneProxy::GetDynamicMeshElements` and `GatherSimpleLights` run on
+the playing effect, seen from one place (`particle_draw.py`), and a sum is taken over all they hand the card: every corner of
+every sprite in the order they are drawn, the place, turn and pictures of every mesh, what the shaders are told of the emitter,
+where the card finds the particles it moves, and every light. Ours is `particle_draw.blood` and `particle_draw_mesh.blood`. Two
+things are given, not asked: every material lets light through (ARK sorts only those), and every mesh has one part. The pixels
+themselves are not in it.
+
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
 bash tools/client-answers.sh FFXSystem::SimulateGPUParticles           # those on the card, moved by it, 30 seconds
+bash tools/client-answers.sh FParticleSystemSceneProxy                 # every effect drawn, and its lights, 6 seconds
+bash tools/client-answers.sh ask drawn                                 # asks ARK to draw them again, 4 minutes on 4 cores
 bash tools/client-answers.sh ask effects                               # asks ARK again, 4 and a half minutes on 4 cores
 ```
 

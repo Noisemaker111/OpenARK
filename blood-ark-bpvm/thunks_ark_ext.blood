@@ -631,4 +631,6 @@ priv fn call_ark_ext_world_thunk(
 }
 
 /// Whether a creature is known to be without the part its health is kept in.
-fn ArkNativeHost.has_no_status(host: ArkNativeHost, id: ObjectId) -> bool { host_get_prop_opt(host, id, "MyCharacterStatusComponent") is .Some(.Object(.None)) }
+fn ArkNativeHost.has_no_status(host: ArkNativeHost, id: ObjectId) -> bool {
+    match host_get_prop_opt(host, id, "MyCharacterStatusComponent") { .Some(.Object(own)) => own.is_none(), _ => host.lists_nobody }
+}
