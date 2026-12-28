@@ -1,0 +1,100 @@
+/// What a blow goes on doing after it landed: a dart's torpor, a scorpion's poison, stamina drained by a grab.
+namespace blood_ark_server
+
+/// One entry of a damage type's `DamageCharacterStatusValueModifiers`.
+/// @derived ShooterGameServer.pdb FDamagePrimalCharacterStatusValueModifier
+@derive(Copy)
+pub struct SlowChange {
+    pub status: u8
+    /// Per point of damage, or a fixed amount.
+    pub share: f32
+    pub fixed: f32
+    /// Of a tamed creature's class maximum, in place of either; 0 for none.
+    pub of_most: f32
+    pub speed: f32
+    /// `speed` is how many seconds it takes, not how much comes in one.
+    pub in_seconds: bool
+    pub keeps_on: bool
+    /// Takes the place of the one with the same label.
+    pub replaces: bool
+    pub label: i32
+    /// No more is added while those of its label still have this much to give.
+    pub most: f32
+}
+
+/// @derived ShooterGameServer.pdb UShooterDamageType DamageCharacterStatusValueModifiers ValueType, UseAbsoluteDamageAmount, DamageMultiplierAmountToAdd, SpeedToAdd, bSpeedToAddInSeconds, bContinueOnUnchangedValue, bResetExistingModifierDescriptionIndex, LimitExistingModifierDescriptionToMaxAmount, StatusValueModifierDescriptionIndex, bUsePercentualDamage, PercentualDamage
+priv fn load_slow_changes(roots: ArkMapRoots, package: str) -> Vec<SlowChange> needs { std.sys.Fs } {
+    let out = Vec.new<SlowChange>()
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let s = SlowChange { status: STATUS_NONE, share: 0.0f32, fixed: 0.0f32, of_most: 0.0f32, speed: 0.0f32, in_seconds: false, keeps_on: false, replaces: false, label: 0i32, most: 0.0f32 }
+        let percent = 0.0f32
+        let of_most = false
+        let sets = false
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            let flag = if p.tag is .Bool { value: on } { on != 0u8 } else { false }
+            if name == "ValueType" {
+                if p.value is .Enum { v: e } { s.status = status_named(chain[c].pkg.name(e)) } else if p.value is .Name { v: e } { s.status = status_named(chain[c].pkg.name(e)) }
+            }
+            else if name == "UseAbsoluteDamageAmount" { s.fixed = if cooked_i32(p.value) is .Some(n) { n.to_f32() } else { 0.0f32 } }
+            else if name == "DamageMultiplierAmountToAdd" { s.share = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "SpeedToAdd" { s.speed = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "PercentualDamage" { percent = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "LimitExistingModifierDescriptionToMaxAmount" { s.most = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "StatusValueModifierDescriptionIndex" { s.label = cooked_i32(p.value) ?? 0i32 }
+            else if name == "bSpeedToAddInSeconds" { s.in_seconds = flag }
+            else if name == "bContinueOnUnchangedValue" { s.keeps_on = flag }
+            else if name == "bResetExistingModifierDescriptionIndex" { s.replaces = flag }
+            else if name == "bUsePercentualDamage" { of_most = flag }
+            else if name == "bSetValue" { sets = flag }
+        }
+        // The two stun gauntlets set the walking speed, which their buff does here.
+        if s.status == STATUS_NONE || sets { continue }
+        if of_most { s.of_most = percent }
+        out.push(s)
+    }
+    out
+}
+
+/// Starts what a blow of class `kind` that took `damage` goes on doing to `victim`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80), GetTotalStatusModifierDescriptionIndex (0x00560b20)
+fn ArkServer.leave_changes(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, kind: str) needs { std.sys.Fs } {
+    if kind.is_empty() || damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 { return }
+    if !srv.consumption.blows.contains(kind) {
+        let read = load_slow_changes(srv.dino_registry.roots.clone(), kind)
+        srv.consumption.blows.insert(kind.clone(), move read)
+    }
+    let .Some(changes) = srv.consumption.blows.get_view(kind) else { return }
+    if changes.is_empty() { return }
+    let changes = changes.clone()
+    for k in 0..changes.len() {
+        let c = changes[k]
+        let amount = if c.fixed != 0.0f32 { c.fixed } else { damage * c.share }
+        if c.of_most != 0.0f32 && srv.actors.kind[victim] != KIND_PLAYER && srv.gameplay.targeting_team[victim] > FIRST_OWNED_TEAM {
+            let class = srv.species_stats.get_stats(srv.gameplay.species_id[victim])
+            amount = c.of_most * (if c.status == STATUS_HEALTH { class.max_health } else if c.status == STATUS_STAMINA { class.max_stamina } else if c.status == STATUS_TORPOR { class.max_torpor } else { srv.status_of(victim, c.status).1 })
+        }
+        let speed = if !c.in_seconds { c.speed } else if c.speed > 0.0f32 { std.f32.abs(amount) / c.speed } else { 0.0f32 }
+        if amount == 0.0f32 || speed <= 0.0f32 { continue }
+        let owed = 0.0f32
+        for i in 0..srv.consumption.pending.len() {
+            let p = srv.consumption.pending[i]
+            if p.actor == victim && p.label == c.label { owed += p.left }
+        }
+        if c.most > 0.0f32 && c.label >= 1i32 && owed > c.most { continue }
+        let new = PendingUse { actor: victim, status: c.status, left: amount, speed, stop_near: STATUS_NONE, by: attacker, keeps_on: c.keeps_on, label: c.label }
+        let placed = false
+        if c.replaces {
+            for i in 0..srv.consumption.pending.len() {
+                if !placed && srv.consumption.pending[i].actor == victim && srv.consumption.pending[i].label == c.label { srv.consumption.pending[i] = new; placed = true }
+            }
+        }
+        if !placed { srv.consumption.pending.push(new) }
+    }
+}
