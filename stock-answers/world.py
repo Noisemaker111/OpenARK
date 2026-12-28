@@ -58,7 +58,7 @@ class World:
         a.set(self.world, "UWorld", "FrameCounter", 30000)
         a.set_global("GFrameCounter", struct.pack("<Q", 30000))
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("bIsTearingDown", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
             a.set(self.world, "UWorld", field, value)
         # The game around the map, before a day has begun in it.
         a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
