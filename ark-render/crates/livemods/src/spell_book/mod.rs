@@ -425,11 +425,11 @@ mod tests {
     }
 
     #[test]
-    fn a_discovery_takes_ten_to_sixty_seconds_and_waits_out_walking_away_and_hits() {
+    fn a_discovery_takes_two_to_twelve_seconds_and_waits_out_walking_away_and_hits() {
         let rules = RulesSettings::default();
         let dodo = discover_secs(7, 1, 30.0, &rules);
         let giga = discover_secs(8, 450, 400.0, &rules);
-        assert!((10.0..16.1).contains(&dodo) && (54.0..=60.0).contains(&giga), "{dodo} {giga}");
+        assert!((2.0..3.3).contains(&dodo) && (10.8..=12.0).contains(&giga), "{dodo} {giga}");
         assert_ne!(discover_secs(1, 100, 80.0, &rules), discover_secs(2, 100, 80.0, &rules), "every dino its own");
 
         let mut d = Discovery::new(1, 10.0, 100.0);

@@ -891,6 +891,16 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         std.sync.Channel.release<WorkshopCmd>(move mods_ch)
         std.sync.Sink.release<BackendEvent>(move mods_events)
     }
+    let install_ch = std.sync.Channel.new<ModJob>(32u64)
+    let install_sink = install_ch.sink()
+    let install_events = ev_ch.sink()
+    let install_cancel = std.sync.Atomic.new(0u64)
+    let install_dirs = mod_tool_dirs(local_app_data)
+    defer {
+        std.sync.Sink.release<ModJob>(move install_sink)
+        std.sync.Channel.release<ModJob>(move install_ch)
+        std.sync.Sink.release<BackendEvent>(move install_events)
+    }
     let search_due_ns: Option<u64> = .None
     if state.page == .Mods { state.enter_mod_tab() }
 
@@ -900,6 +910,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
         let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()) }
         let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
+        let install_worker = fork { run_mod_install_worker(install_ch, install_events, install_cancel, local_app_data.clone(), install_dirs) }
         let worker = fork {
             loop {
                 let cmd = try { cmd_ch.recv()? } catch { std.sync.ChannelClosed { .. } => break }
@@ -1447,6 +1458,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
 
+            dispatch_mod_install(mut state, install_sink, install_cancel, dry_run_launch)
             let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
             if pending_l is .Some(req) {
                 if req.server_idx < state.servers.len() {
@@ -1690,8 +1702,11 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         tiny_cancel.store(true, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<TinyCmd>(tiny_ch)
         std.sync.Channel.close<WorkshopCmd>(mods_ch)
+        install_cancel.store(install_cancel.load(std.sync.Ordering.Relaxed) + 1, std.sync.Ordering.Relaxed)
+        std.sync.Channel.close<ModJob>(install_ch)
         let _ = std.tasks.Task.join_ok(move tiny_worker)
         let _ = std.tasks.Task.join_ok(move mods_worker)
+        let _ = std.tasks.Task.join_ok(move install_worker)
         let dropped: Vec<ui.inbox.Completed> = []
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
             t.close_endpoint(ep, mut dropped)

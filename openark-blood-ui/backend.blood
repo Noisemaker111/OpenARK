@@ -61,6 +61,7 @@ pub enum BackendEvent {
     /// A join stopped before ARK started.
     LaunchFailed { join_id: str, text: str }
     WorkshopPageReady { generation: u64, page: u64, result: Result<WorkshopPage, str> }
+    ModInstall(ModInstallEvent)
     /// Steam's facts for items on this PC.
     WorkshopKnown(Vec<WorkshopMod>)
     /// A decoded preview, ready to upload.

@@ -280,7 +280,7 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
     let names: Vec<str> = [
         "FShadowProjectionPS5true",
         "TDeferredLightPSfalsefalsefalsefalsefalse",
-        "TDynamicSkyLightDiffusePS",
+        "TDynamicSkyLightDiffusePS<false>",
         "TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>",
         "FPostProcessTonemapPS0",
         "FPostProcessAntiAliasingPS3",

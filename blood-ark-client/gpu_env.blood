@@ -29,8 +29,9 @@ pub fn gpu_env_init(pp: [u8]) -> GpuEnvState needs { ArkWgpuHost } {
         if w > 0u32 && h > 0u32 { st.width = w; st.height = h }
     }
     if pp.len() >= 192u64 {
-        let cnt = if pp.len() >= 320u64 { 80u64 } else if pp.len() >= 256u64 { 64u64 } else { 48u64 }
-        st.pp_cfg = Vec.filled(80u64, 0.0f32)
+        let nf = pp.len() / 4u64
+        let cnt = if nf > 108u64 { 108u64 } else { nf }
+        st.pp_cfg = Vec.filled(108u64, 0.0f32)
         for i in 0u64..cnt { st.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp, i * 4u64)) }
         st.pp_set = true
     }
@@ -63,7 +64,6 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let fxaa_cb0 = std.bytes.load_u64_le(eb, 40u64)
     let def_light_cb0 = std.bytes.load_u64_le(eb, 48u64)
     let def_light_cb1 = std.bytes.load_u64_le(eb, 56u64)
-    let skylight_cb0 = std.bytes.load_u64_le(eb, 64u64)
     let skylight_cb1 = std.bytes.load_u64_le(eb, 72u64)
     let atmo_fog_cb0 = std.bytes.load_u64_le(eb, 80u64)
     let atmo_fog_cb1 = std.bytes.load_u64_le(eb, 88u64)
@@ -90,7 +90,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let pp_ae_max = if ps && st.pp_cfg[9u64] > 0.05f32 { st.pp_cfg[9u64] } else { 2.9f32 }
     let pp_dir_mult = if ps && st.pp_cfg[10u64] > 0.05f32 { st.pp_cfg[10u64] } else { 6.5f32 }
     let pp_ts_bright = if ps && st.pp_cfg[12u64] > 0.1f32 { st.pp_cfg[12u64] } else { 3.0f32 }
-    let pp_ibl_mult = if ps && st.pp_cfg[17u64] > 0.05f32 { st.pp_cfg[17u64] } else { 0.47f32 }
+    let sky_light = if ps && st.pp_cfg[17u64] > 0.0f32 { st.pp_cfg[17u64] } else { 1.0f32 }
     let pp_atmo_vis = if ps { st.pp_cfg[45u64] } else { 0.0f32 }
     let pp_ts_haze = if ps { st.pp_cfg[46u64] } else { 0.0f32 }
     let uw = if uniforms.len() >= 296u64 { env_clamp(env_f32(uniforms, 73u64), 0.0f32, 1.0f32) } else { 0.0f32 }
@@ -152,11 +152,11 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     if def_light_cb1 != 0u64 { let _ = wgpu_write_f32s(def_light_cb1, dl_cb1.view_of()) }
 
     // TDynamicSkyLightDiffusePS (View.SkyIrradianceEnvironmentMap[0..2], UE4 Z-up L1 + L0 SH)
-    let sky_cb0 = Vec.filled(16u64, 0.0f32)
-    sky_cb0[7u64] = env_clamp(pp_ibl_mult, 0.30f32, 0.65f32)
     let sky_cb1 = Vec.filled(130u64 * 4u64, 0.0f32)
     sky_cb1[187u64] = 1.0f32
-    for c in 0u64..4u64 { sky_cb1[456u64 + c] = 1.0f32 }
+    // Row 114 `SkyLightColor`: white times the day cycle's `SkyLightComponent0.Intensity`.
+    for c in 0u64..3u64 { sky_cb1[456u64 + c] = sky_light }
+    sky_cb1[459u64] = 1.0f32
     let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
     let elev = env_clamp(sy, 0.0f32, 1.0f32)
     let is_day_sky = sy > 0.02f32 && sun_max > 1.0f32
@@ -178,6 +178,13 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
                 sky_cb1[row + k] = st.pp_cfg[49u64 + r * 4u64 + k]
             }
         }
+        // Rows 122..128 are the following capture and row 129.x the weight toward it.
+        if st.pp_cfg.len() >= 108u64 {
+            for k in 0u64..27u64 { sky_cb1[488u64 + k] = st.pp_cfg[80u64 + k] }
+            let snapshot = std.f32.floor(st.pp_cfg[107u64])
+            sky_cb1[516u64] = st.pp_cfg[107u64] - snapshot
+            sky_cb1[517u64] = snapshot
+        }
     } else {
         // UE4 FSkyLightSceneProxy::FSkyLightSceneProxy (rva 0x2cbdf90) SH hemisphere integral for maps without baked snapshots
         let hw = 0.55f32 + 0.11f32 * dusk_t
@@ -198,7 +205,6 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
             sky_cb1[row + 3u64] = l0
         }
     }
-    if skylight_cb0 != 0u64 { let _ = wgpu_write_f32s(skylight_cb0, sky_cb0.view_of()) }
     if skylight_cb1 != 0u64 { let _ = wgpu_write_f32s(skylight_cb1, sky_cb1.view_of()) }
 
     // TAtmosphericFogPS<E_EnableAll>
@@ -308,7 +314,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let tr = Vec.filled(48u64, 0.0f32)
     tr[0u64] = dl_cb1[4u64]; tr[1u64] = dl_cb1[5u64]; tr[2u64] = dl_cb1[6u64]
     tr[3u64] = dl_cb1[8u64]; tr[4u64] = dl_cb1[9u64]; tr[5u64] = dl_cb1[10u64]; tr[6u64] = pp_dir_mult
-    tr[7u64] = sky_cb0[7u64]; tr[8u64] = pp_ibl_mult
+    tr[7u64] = sky_light; tr[8u64] = sky_light
     for i in 0u64..12u64 { tr[9u64 + i] = sky_cb1[460u64 + i] }
     tr[21u64] = pp_atmo_vis; tr[22u64] = pp_ts_haze
     tr[23u64] = af_cb1[420u64]; tr[24u64] = af_cb1[424u64]; tr[25u64] = af_cb1[428u64]

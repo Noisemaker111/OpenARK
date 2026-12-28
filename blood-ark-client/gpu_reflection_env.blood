@@ -1,0 +1,307 @@
+/// The indirect diffuse of stock's tiled reflection environment pass: what the reflection
+/// captures around a pixel saw, and the sky light only where none of them reaches.
+namespace blood_ark_client
+
+/// Floats of one capture record: six vec4s.
+/// @derived FReflectionCaptureData (ShooterGame.pdb)
+priv const RE_RECORD: u64 = 24u64
+
+/// Captures the pass can be handed for one view (stock's `GMaxNumReflectionCaptures`).
+/// @derived GMaxNumReflectionCaptures (ShooterGame.pdb)
+priv const RE_MAX: u64 = 341u64
+
+/// GPU resources of the pass, and every capture's record to pick each frame's from.
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+pub struct GpuReflEnv {
+    pub pipe: u64
+    pub bgl: u64
+    pub bg: u64
+    pub vbo: u64
+    pub view_cb: u64
+    pub cap_buf: u64
+    pub cube_buf: u64
+    pub cube_floats: u64
+    pub records: Vec<f32>
+}
+
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+pub fn gpu_refl_env_empty() -> GpuReflEnv {
+    GpuReflEnv {
+        pipe: 0u64, bgl: 0u64, bg: 0u64, vbo: 0u64, view_cb: 0u64, cap_buf: 0u64, cube_buf: 0u64,
+        cube_floats: 0u64, records: Vec.new<f32>(),
+    }
+}
+
+/// `ReflectionEnvironmentComputeShaders.usf`, the diffuse terms: capture falloff, the captures'
+/// mip 5 in the direction of the normal, and the sky light's two baked harmonics.
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+priv const RE_WGSL: str = "
+struct Sky { c: array<vec4<f32>, 130> }
+struct View { inv: mat4x4<f32>, origin: vec4<f32>, eye: vec4<f32> }
+@group(0) @binding(0) var<uniform> sky: Sky;
+@group(0) @binding(1) var<uniform> view: View;
+@group(0) @binding(2) var<storage, read> caps: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read> cubes: array<vec4<f32>>;
+@group(0) @binding(32) var t_nrm: texture_2d<f32>;
+@group(0) @binding(33) var t_msk: texture_2d<f32>;
+@group(0) @binding(34) var t_alb: texture_2d<f32>;
+@group(0) @binding(35) var t_depth: texture_2d<f32>;
+
+/// @derived FTiledReflectionEnvironmentCS, drawn as one screen triangle
+@vertex fn vs_refl(@location(0) v: vec4<f32>) -> @builtin(position) vec4<f32> {
+  return vec4<f32>(v.xy, 0.0, 1.0);
+}
+
+/// @derived D3D11 TextureCube face selection, as `TextureCubeArray.SampleLevel` in ReflectionEnvironmentComputeShaders.usf
+fn face_uv(d: vec3<f32>) -> vec3<f32> {
+  let a = abs(d);
+  if (a.x >= a.y && a.x >= a.z) {
+    if (d.x >= 0.0) { return vec3<f32>(0.0, -d.z / a.x, -d.y / a.x); }
+    return vec3<f32>(1.0, d.z / a.x, -d.y / a.x);
+  }
+  if (a.y >= a.z) {
+    if (d.y >= 0.0) { return vec3<f32>(2.0, d.x / a.y, d.z / a.y); }
+    return vec3<f32>(3.0, d.x / a.y, -d.z / a.y);
+  }
+  if (d.z >= 0.0) { return vec3<f32>(4.0, d.x / a.z, -d.y / a.z); }
+  return vec3<f32>(5.0, -d.x / a.z, -d.y / a.z);
+}
+
+/// @derived D3D11 TextureCube face layout (the inverse of the face selection)
+fn face_dir(f: i32, u: f32, v: f32) -> vec3<f32> {
+  if (f == 0) { return vec3<f32>(1.0, -v, -u); }
+  if (f == 1) { return vec3<f32>(-1.0, -v, u); }
+  if (f == 2) { return vec3<f32>(u, 1.0, v); }
+  if (f == 3) { return vec3<f32>(u, -1.0, -v); }
+  if (f == 4) { return vec3<f32>(u, -v, 1.0); }
+  return vec3<f32>(-u, -v, -1.0);
+}
+
+// Seamless cube filtering: a texel past a face's edge is the neighbouring face's.
+/// @derived D3D11 seamless cube filtering, FTiledReflectionEnvironmentCS sampler (ShooterGame.pdb)
+fn texel(base: u32, face: i32, x: i32, y: i32) -> vec4<f32> {
+  var f = face;
+  var i = x;
+  var j = y;
+  if (x < 0 || x > 3 || y < 0 || y > 3) {
+    let p = face_uv(face_dir(face, (f32(x) + 0.5) * 0.5 - 1.0, (f32(y) + 0.5) * 0.5 - 1.0));
+    // Bounds of a 4x4 mip-5 face; stock's cube sampler (`FTiledReflectionEnvironmentCS::SetParameters`) filters across faces.
+    f = i32(p.x);
+    i = clamp(i32(floor((p.y + 1.0) * 2.0)), 0, 3);
+    j = clamp(i32(floor((p.z + 1.0) * 2.0)), 0, 3);
+  }
+  return cubes[base + u32(f * 16 + j * 4 + i)];
+}
+
+/// @derived FTiledReflectionEnvironmentCS: captures sampled at mip 5 for diffuse (ShooterGame.pdb)
+fn cube_mip5(base: u32, d: vec3<f32>) -> vec4<f32> {
+  let p = face_uv(d);
+  let f = i32(p.x);
+  let s = (p.yz + vec2<f32>(1.0)) * 2.0 - vec2<f32>(0.5);
+  let c = floor(s);
+  let w = s - c;
+  let x = i32(c.x);
+  let y = i32(c.y);
+  return mix(mix(texel(base, f, x, y), texel(base, f, x + 1, y), w.x),
+             mix(texel(base, f, x, y + 1), texel(base, f, x + 1, y + 1), w.x), w.y);
+}
+
+/// @derived GetSkySHDiffuse, FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+fn sh(row: u32, n: vec3<f32>) -> vec3<f32> {
+  let l = vec4<f32>(n, 1.0);
+  let q = n.xyzz * n.yzzx;
+  let k = n.x * n.x - n.y * n.y;
+  let v = vec3<f32>(dot(sky.c[row], l), dot(sky.c[row + 1u], l), dot(sky.c[row + 2u], l))
+        + vec3<f32>(dot(sky.c[row + 3u], q), dot(sky.c[row + 4u], q), dot(sky.c[row + 5u], q))
+        + sky.c[row + 6u].xyz * k;
+  return max(v, vec3<f32>(0.0));
+}
+
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+@fragment fn fs_refl(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+  let px = vec2<i32>(pos.xy);
+  let b = textureLoad(t_msk, px, 0);
+  var id = b.w;
+  if (id > 0.5) { id -= 0.5; }
+  let model = u32(id * 14.0);
+  if (model == 0u) { discard; }
+  let n = normalize(textureLoad(t_nrm, px, 0).xyz * 2.0 - 1.0);
+  var metal = b.x;
+  if (model == 2u || model == 3u || model == 5u || model == 6u) { metal = 0.0; }
+  let base = textureLoad(t_alb, px, 0).rgb;
+  let diffuse = (base - base * metal) * sky.c[46].w + sky.c[46].xyz;
+
+  let size = vec2<f32>(textureDimensions(t_depth));
+  let ndc = vec2<f32>(pos.x / size.x * 2.0 - 1.0, 1.0 - pos.y / size.y * 2.0);
+  let h = view.inv * vec4<f32>(ndc, textureLoad(t_depth, px, 0).x, 1.0);
+  let m = h.xyz / h.w * 100.0;
+  let world = vec3<f32>(m.x, m.z, m.y) + view.origin.xyz;
+  let far = distance(world, view.eye.xyz);
+
+  let blend = sky.c[129].x;
+  let snap = u32(sky.c[129].y);
+  let next = min(snap + 1u, 31u);
+  var seen = vec3<f32>(0.0);
+  var left = 1.0;
+  var cover = 0.0;
+  let count = u32(view.origin.w);
+  for (var i = 0u; i < count; i++) {
+    let at = i * 6u;
+    let p = caps[at];
+    let rel = world - p.xyz;
+    let len = length(rel);
+    if (len >= p.w) { continue; }
+    let ax = caps[at + 3u];
+    let ay = caps[at + 4u];
+    if (far >= ay.w) { continue; }
+    let k = caps[at + 1u];
+    let e = caps[at + 2u];
+    var weight = 0.0;
+    if (k.z > 0.5) {
+      let local = vec3<f32>(dot(rel, ax.xyz), dot(rel, ay.xyz), dot(rel, caps[at + 5u].xyz));
+      let inner = e.xyz - vec3<f32>(0.5 * e.w);
+      let out_by = max(abs(local) - inner, vec3<f32>(0.0));
+      let d = clamp((out_by.x + out_by.y + out_by.z) / (0.7 * e.w), 0.0, 1.0);
+      weight = 1.0 - (3.0 - 2.0 * d) * d * d;
+    } else {
+      let d = clamp(1.0 - (len / p.w - e.w) / (1.0 - e.w), 0.0, 1.0);
+      weight = select(pow(d, k.w), 1.0, k.w == 0.0);
+    }
+    weight *= 1.0 - clamp((far - ax.w) / max(ay.w - ax.w, 1.0), 0.0, 1.0);
+    let cube = u32(k.y) * 32u * 96u;
+    let s = mix(cube_mip5(cube + snap * 96u, n), cube_mip5(cube + next * 96u, n), blend);
+    seen += s.rgb * k.x * weight * left;
+    left *= 1.0 - s.a * weight;
+    cover = max(cover, weight);
+  }
+
+  let sky_light = mix(sh(115u, n), sh(122u, n), blend) * sky.c[114].xyz * b.z;
+  return vec4<f32>(diffuse * mix(seen, sky_light, 1.0 - cover), 0.0);
+}
+"
+
+/// Builds the pass's pipeline and buffers, loads the island's captures and hands all of it to
+/// the renderer.
+/// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
+pub fn gpu_refl_env_init() needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let scene = load_reflection_scene(root)
+    if scene.captures.is_empty() || scene.cubes.is_empty() { return }
+    let module = WgpuFfi.create_shader_wgsl(std.bytes.of_str(RE_WGSL))
+    if module == 0u64 { return }
+    let bl = std.bytes.Bytes.with_capacity(256u64)
+    wgpu_bgl_push_buf(mut bl, 0u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_buf(mut bl, 1u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_storage_buf(mut bl, 2u32, WGPU_STAGE_FRAGMENT)
+    wgpu_bgl_push_storage_buf(mut bl, 3u32, WGPU_STAGE_FRAGMENT)
+    for i in 0u32..3u32 { wgpu_bgl_push_tex(mut bl, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+    wgpu_bgl_push_tex(mut bl, 35u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_UNFILTERABLE_FLOAT, WGPU_VDIM_2D)
+    let bgl = WgpuFfi.create_bgl(bl.view_of())
+    let lay = std.bytes.Bytes.with_capacity(8u64)
+    lay.push_u64_le(bgl)
+    let pipe = pv_make_fs_pipe(WgpuFfi.create_pipeline_layout(lay.view_of()), module, "vs_refl", module, "fs_refl",
+        16u32, 1u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true, WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE,
+        WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
+    if pipe == 0u64 { return }
+
+    let tri: Vec<f32> = [-1.0f32, -1.0f32, 0.0f32, 1.0f32, 3.0f32, -1.0f32, 0.0f32, 1.0f32, -1.0f32, 3.0f32, 0.0f32, 1.0f32]
+    let vbo = WgpuFfi.create_buffer(48u64, WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    let _ = wgpu_write_f32s(vbo, tri.view_of())
+    let view_cb = WgpuFfi.create_buffer(96u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
+    let cap_buf = WgpuFfi.create_buffer(RE_MAX * RE_RECORD * 4u64, WGPU_BUF_STORAGE | WGPU_BUF_COPY_DST)
+    let cube_buf = WgpuFfi.create_buffer(scene.cubes.len() * 4u64, WGPU_BUF_STORAGE | WGPU_BUF_COPY_DST)
+    let _ = wgpu_write_f32s(cube_buf, scene.cubes.view_of())
+
+    let records = std.bytes.Bytes.with_capacity(scene.captures.len() * RE_RECORD * 4u64)
+    for i in 0u64..scene.captures.len() {
+        let c = scene.captures[i]
+        let (x, y, z) = c.at.pos
+        let (sx, sy, sz) = c.at.scale
+        let (xx, xy, xz) = c.at.ax
+        let (yx, yy, yz) = c.at.ay
+        let (zx, zy, zz) = c.at.az
+        // A sphere's last extent is the fraction of its radius where falloff starts.
+        let v: [f32; 24] = [
+            x, y, z, c.radius,
+            c.brightness, c.cube.to_f32(), if c.is_box { 1.0f32 } else { 0.0f32 }, c.falloff,
+            sx, sy, sz, c.transition,
+            xx, xy, xz, c.fade_start,
+            yx, yy, yz, c.fade_end,
+            zx, zy, zz, 0.0f32,
+        ]
+        for k in 0u64..RE_RECORD { records.push_u32_le(v[k].to_bits()) }
+    }
+
+    let h = std.bytes.Bytes.with_capacity(64u64 + records.len())
+    h.push_u64_le(pipe); h.push_u64_le(bgl); h.push_u64_le(vbo); h.push_u64_le(view_cb)
+    h.push_u64_le(cap_buf); h.push_u64_le(cube_buf); h.push_u64_le(scene.cubes.len())
+    let head = records.view_of()
+    for i in 0u64..(head.len() / 4u64) { h.push_u32_le(std.bytes.load_u32_le(head, i * 4u64)) }
+    let _ = ArkWgpuHost.set_reflection_env(h.view_of())
+}
+
+/// Takes what `gpu_refl_env_init` built.
+/// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
+pub fn gpu_refl_env_set(mut st: GpuReflEnv, h: [u8]) -> i32 {
+    if h.len() < 56u64 { return -1i32 }
+    st.pipe = std.bytes.load_u64_le(h, 0u64); st.bgl = std.bytes.load_u64_le(h, 8u64); st.vbo = std.bytes.load_u64_le(h, 16u64)
+    st.view_cb = std.bytes.load_u64_le(h, 24u64); st.cap_buf = std.bytes.load_u64_le(h, 32u64)
+    st.cube_buf = std.bytes.load_u64_le(h, 40u64); st.cube_floats = std.bytes.load_u64_le(h, 48u64)
+    let records = Vec.new<f32>()
+    let at = 56u64
+    while at + 4u64 <= h.len() {
+        records.push(std.f32.from_bits(std.bytes.load_u32_le(h, at)))
+        at += 4u64
+    }
+    st.records = records
+    0i32
+}
+
+/// Rebinds the pass to the current G-buffer and sky-light constants.
+/// @derived FTiledReflectionEnvironmentCS::SetParameters (ShooterGame.pdb)
+pub fn gpu_refl_env_rebind(mut st: GpuReflEnv, sky_cb: u64, nrm: u64, msk: u64, alb: u64, depth: u64) needs { WgpuFfi } {
+    if st.bg != 0u64 { let _ = WgpuFfi.release(st.bg); st.bg = 0u64 }
+    if st.pipe == 0u64 || sky_cb == 0u64 || nrm == 0u64 || msk == 0u64 || alb == 0u64 || depth == 0u64 { return }
+    let g = std.bytes.Bytes.with_capacity(384u64)
+    wgpu_bg_push_buf(mut g, 0u32, sky_cb, 0u64, 130u64 * 16u64)
+    wgpu_bg_push_buf(mut g, 1u32, st.view_cb, 0u64, 96u64)
+    wgpu_bg_push_buf(mut g, 2u32, st.cap_buf, 0u64, RE_MAX * RE_RECORD * 4u64)
+    wgpu_bg_push_buf(mut g, 3u32, st.cube_buf, 0u64, st.cube_floats * 4u64)
+    wgpu_bg_push_view(mut g, 32u32, nrm)
+    wgpu_bg_push_view(mut g, 33u32, msk)
+    wgpu_bg_push_view(mut g, 34u32, alb)
+    wgpu_bg_push_view(mut g, 35u32, depth)
+    st.bg = WgpuFfi.create_bg(st.bgl, g.view_of())
+}
+
+/// Hands the pass this view and the captures that can reach a pixel of it, smallest first.
+/// `uf` is the renderer's uniform block: view-projection, then camera position at 32.
+/// @derived FDeferredShadingSceneRenderer::SetupReflectionCaptureBuffers (ShooterGame.pdb)
+pub fn gpu_refl_env_update(st: GpuReflEnv, uf: [f32], ox: f32, oy: f32, oz: f32) needs { WgpuFfi } {
+    if st.pipe == 0u64 || uf.len() < 35u64 { return }
+    let ex = uf[32u64] * 100.0f32 + ox
+    let ey = uf[34u64] * 100.0f32 + oy
+    let ez = uf[33u64] * 100.0f32 + oz
+    let picked = Vec.new<f32>()
+    let count = 0u64
+    let total = st.records.len() / RE_RECORD
+    for i in 0u64..total {
+        if count >= RE_MAX { break }
+        let at = i * RE_RECORD
+        let dx = st.records[at] - ex
+        let dy = st.records[at + 1u64] - ey
+        let dz = st.records[at + 2u64] - ez
+        // A capture fades out by the pixel's distance, so one wholly past that distance is unused.
+        let reach = st.records[at + 3u64] + st.records[at + 19u64]
+        if dx * dx + dy * dy + dz * dz >= reach * reach { continue }
+        for k in 0u64..RE_RECORD { picked.push(st.records[at + k]) }
+        count += 1u64
+    }
+    if count > 0u64 { let _ = wgpu_write_f32s(st.cap_buf, picked.view_of()) }
+    let inv = gp_mat4_inv(uf[0u64..16u64])
+    let view = Vec.filled(24u64, 0.0f32)
+    for k in 0u64..16u64 { view[k] = inv[k] }
+    view[16u64] = ox; view[17u64] = oy; view[18u64] = oz; view[19u64] = count.to_f32()
+    view[20u64] = ex; view[21u64] = ey; view[22u64] = ez
+    let _ = wgpu_write_f32s(st.view_cb, view.view_of())
+}

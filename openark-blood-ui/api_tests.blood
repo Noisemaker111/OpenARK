@@ -116,7 +116,15 @@ test "commands about installs and logs answer from the folders they are pointed 
 
         let a = ok_args("servers", ["--no-query"])
         assert api_run(ctx, "servers", a) is .Ok(j) && j.starts_with("[")
-        assert api_run(ctx, "mods install", none) is .Err(e) && e.contains("not in this build")
+
+        let mods = "${root}\\tiny\\ShooterGame\\Content\\Mods"
+        assert api_put("${mods}\\111.mod", "x") && api_put("${mods}\\111\\mod.info", "x")
+        let with_data = temp_ctx(root)
+        with_data.local_app_data = .Some(root.clone())
+        let a = ok_args("mods install", ["--id", "111", "--offline"])
+        assert api_run(with_data, "mods install", a) is .Ok(j) && count(j, "already_installed") == 1u64 && count(j, "installed") == 0u64 && count(j, "errors") == 0u64 && at(j, "target_kind") == "tiny"
+        let a = ok_args("mods install", ["--id", "nope"])
+        assert api_run(with_data, "mods install", a) is .Err(e) && e.contains("Bad Workshop id")
     }
 }
 

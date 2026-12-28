@@ -242,7 +242,7 @@ priv fn umg_looks_tagged(pkg: Ue4Package, data: [u8], r_in: Reader) -> bool {
 
 /// Reads a sequence of UE 4.5 `FPropertyTag` entries until `"None"`.
 /// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_read_tagged(pkg: Ue4Package, data: [u8], mut r: Reader, depth: u32) -> UmgProps fails { Ue4Error } {
+pub fn umg_read_tagged(pkg: Ue4Package, data: [u8], mut r: Reader, depth: u32) -> UmgProps fails { Ue4Error } {
     let out = UmgProps.empty()
     for _ in 0..4096 {
         if r.pos + 8u64 > r.end {

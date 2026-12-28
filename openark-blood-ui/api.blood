@@ -33,7 +33,7 @@ pub fn api_commands() -> Vec<ApiCommand> {
         ApiCommand { name: "tiny status", summary: "Tiny folder, readiness, Steam key/file list, and the next step needed" },
         ApiCommand { name: "tiny install", summary: "Install Tiny without UI when Steam's key and file list are present; otherwise say which Steam step is needed" },
         ApiCommand { name: "mods status", summary: "Subscribed Workshop mods with Steam download sizes and Tiny install state", args: "full~f~Report on the full Steam install instead of Tiny^offline~f~Skip the Steam web API size lookup" },
-        ApiCommand { name: "mods install", summary: "Install subscribed Workshop mods into Tiny", args: "full~f~Install into the full Steam install instead of Tiny^offline~f~Skip the Steam web API size lookup^server~t~Also install the mods this server requires^id~t~Also install these Workshop ids (comma-separated)" },
+        ApiCommand { name: "mods install", summary: "Install subscribed Workshop mods into Tiny (copy, unpack, or download from Steam)", args: "full~f~Install into the full Steam install instead of Tiny^offline~f~Skip the Steam web API size lookup^server~t~Also install the mods this server requires^id~t~Also install these Workshop ids (comma-separated)" },
         ApiCommand { name: "logs", summary: "Tail of the payload log (ark-render.log) and diag events (ark-render-diag.jsonl)", args: "tail~n~Lines/events to return (default 40)^${SIDE_ARGS}" },
         ApiCommand { name: "stream-stats", summary: "Latest stream_stats and heartbeat diag events as JSON", args: SIDE_ARGS },
         ApiCommand { name: "game status", summary: "Live ARK launch/join status: starting, payload, mods, loading, in game or closed", args: "${SIDE_ARGS}^win64~t~Read this ShooterGame/Binaries/Win64 folder instead of --tiny/--full" },
@@ -300,7 +300,7 @@ pub fn api_run(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str>
     if name == "tiny status" { return api_tiny_status(ctx) }
     if name == "tiny install" { return api_tiny_install(ctx) }
     if name == "mods status" { return api_mods_status(ctx, args) }
-    if name == "mods install" { return .Err("`mods install` is not in this build yet. In the app, the Mods tab installs Workshop mods.") }
+    if name == "mods install" { return api_mods_install(ctx, args) }
     if name == "logs" { return api_logs(ctx, args) }
     if name == "stream-stats" { return api_stream_stats(ctx, args) }
     if name == "game status" { return api_game_status(ctx, args) }

@@ -1243,7 +1243,7 @@ priv fn parse_hism_placements(
     added
 }
 
-priv fn resolve_export_outer_game_pkg(pkg: Ue4Package, exp_idx: u64) -> str {
+fn resolve_export_outer_game_pkg(pkg: Ue4Package, exp_idx: u64) -> str {
     let cur = pkg.exports[exp_idx].outer
     for _ in 0..16 {
         if cur > 0i32 && (cur - 1i32).to_u64() < pkg.exports.len() {
@@ -1668,6 +1668,7 @@ priv fn load_tex_from_ref(
                     Ue4Error { .. } => .None
                 }
             }
+            return load_container_texture(content_root, imp_pkg, pkg.resolve_object_name(tref), max_tex)
         }
     }
     .None

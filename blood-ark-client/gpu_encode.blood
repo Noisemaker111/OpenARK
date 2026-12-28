@@ -426,6 +426,23 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
     (r.base_bnd_has_vm, exec_bits)
 }
 
+/// Indirect diffuse: the reflection environment pass when the island's captures are loaded,
+/// else (a map without them) the sky light alone.
+/// @derived FDeferredShadingSceneRenderer::RenderDeferredReflections (ShooterGame.pdb)
+priv fn ge_fs_sky_light(enc: u64, mut r: GpuRenderer, vbg: u64, vbo: u64) -> u32 needs { WgpuFfi } {
+    let re_bg = r.refl_env.bg
+    if re_bg == 0u64 {
+        return ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg, vbo)
+    }
+    let pass = ge_begin_c1(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    WgpuFfi.rpass_set_pipeline(pass, r.refl_env.pipe)
+    WgpuFfi.rpass_set_bg(pass, 0u32, re_bg)
+    WgpuFfi.rpass_set_vb(pass, 0u32, r.refl_env.vbo, 0u64, 0u64)
+    WgpuFfi.rpass_draw(pass, 3u32, 1u32, 0u32, 0u32)
+    WgpuFfi.rpass_end(pass)
+    1u32
+}
+
 /// Encodes Pass 1.25: CSM Shadow Depth (via per-instance culled RenderBundles) + R32 Resolve + `FShadowProjectionPS5true` 6x6 PCF.
 /// @derived FDeferredShadingSceneRenderer::RenderLightFunction (ShooterGame.pdb)
 priv fn ge_fs_light_fn(enc: u64, mut b: std.bytes.Bytes, dst: u64, lf: GpuLightFn) -> u32 needs { WgpuFfi } {
@@ -718,6 +735,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let shadow_m = gr_shadow_distance_m(r.pp_cfg.view_of())
     let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
     gpu_light_fn_update(r.light_fn, r.scratch_uf.view_of())
+    gpu_refl_env_update(r.refl_env, r.scratch_uf.view_of(), r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z)
     if r.last_csm_cb_hash != csm_h {
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(
             r.scratch_uf.view_of(), r.targets.width, r.targets.height, ao_int,
@@ -752,7 +770,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     exec_pb |= ge_encode_shadows(enc, mut r, mut fs)
 
     // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
-    let sl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
+    let sl_d = ge_fs_sky_light(enc, mut r, vbg1, vbo)
     fs.main_draw_calls += sl_d
     if sl_d > 0u32 { exec_pb |= (1u32 << 12u32) }
     if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
@@ -960,6 +978,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         }
         let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
         gpu_light_fn_update(r.light_fn, u_f.view_of())
+        gpu_refl_env_update(r.refl_env, u_f.view_of(), r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z)
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
         let t1 = std.sys.Clock.now()
         let old_b = r.base_bnd; let (has_vm, _bb) = ge_encode_base_passes(enc, mut r, cam_frust, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let hit_b = if old_b != 0u64 && old_b == r.base_bnd { 1u32 } else { 0u32 }
@@ -967,7 +986,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         let old_s = r.sh_bnd[0u64]; let _sb = ge_encode_shadows(enc, mut r, mut fs); let hit_s = if old_s != 0u64 && old_s == r.sh_bnd[0u64] { 1u32 } else { 0u32 }
         let t3 = std.sys.Clock.now()
         let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
-        let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
+        let _ = ge_fs_sky_light(enc, mut r, vbg1, vbo)
         if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.ssao_setup_view, WGPU_LOAD_CLEAR, r.pvs_h[46u64], r.targets.ssao_setup_bg, vbg1, vbo)
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.ssao_view, WGPU_LOAD_CLEAR, r.pvs_h[50u64], r.targets.ssao_bg, vbg1, vbo)
@@ -1027,6 +1046,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     }
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
     gpu_light_fn_update(r.light_fn, u_f.view_of())
+        gpu_refl_env_update(r.refl_env, u_f.view_of(), r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z)
     r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
     if pm == 3u32 {
         let tb0 = std.sys.Clock.now()
@@ -1059,7 +1079,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let t3 = std.sys.Clock.now()
 
     let e3 = WgpuFfi.begin_encoder(); let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
-    let _ = ge_fs_pass(e3, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo)
+    let _ = ge_fs_sky_light(e3, mut r, vbg1, vbo)
     if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
         let _ = ge_fs_pass(e3, mut r.scratch_rp, r.targets.ssao_setup_view, WGPU_LOAD_CLEAR, r.pvs_h[46u64], r.targets.ssao_setup_bg, vbg1, vbo)
         let sp1 = ge_begin_c1(e3, mut r.scratch_rp, r.targets.ssao_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)

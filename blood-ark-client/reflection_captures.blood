@@ -1,0 +1,412 @@
+/// The island's reflection captures and ARK's baked cubemaps for them. Stock's reflection
+/// environment pass takes a pixel's indirect diffuse from the captures around it, and from the
+/// sky light only where no capture reaches.
+namespace blood_ark_client
+
+/// Times of day ARK bakes each capture at, `Snapshot_0..Snapshot_31`.
+/// @derived ADynamicCaptureManager (SeekFree ReflectionCaptures/TheIsland)
+pub const REFL_SNAPSHOTS: u64 = 32u64
+
+/// Texels of one cubemap's mip 5 (six 4x4 faces), the mip stock samples for diffuse.
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
+pub const REFL_TEXELS: u64 = 96u64
+
+/// A component's world transform: position, the three unit axes of its rotation, and scale.
+/// @derived USceneComponent::UpdateComponentToWorld (ShooterGame.pdb)
+pub struct ReflTransform {
+    pub pos: (f32, f32, f32)
+    pub ax: (f32, f32, f32)
+    pub ay: (f32, f32, f32)
+    pub az: (f32, f32, f32)
+    pub scale: (f32, f32, f32)
+}
+
+/// One placed reflection capture, in game units.
+/// @derived FReflectionCaptureProxy::FReflectionCaptureProxy (ShooterGame.pdb)
+pub struct ReflCapture {
+    pub level: str
+    pub actor: str
+    pub parent: str
+    /// The capture actor it is placed on or points at, whose cubemap stock shows for it.
+    pub owner: str
+    /// Where the map holds this component's own cooked cubemap: file, offset, packed length.
+    pub cooked_path: str
+    pub cooked_at: u64
+    pub cooked_len: u64
+    pub is_box: bool
+    pub at: ReflTransform
+    pub radius: f32
+    pub transition: f32
+    pub falloff: f32
+    pub brightness: f32
+    pub use_parent_brightness: bool
+    pub fade_start: f32
+    pub fade_end: f32
+    pub cube: i32
+}
+
+/// Captures, sorted by influence radius as stock sorts them, and the baked mip-5 texels:
+/// `cube * REFL_SNAPSHOTS * REFL_TEXELS * 4` linear floats.
+/// @derived FScene::ReflectionSceneData (ShooterGame.pdb)
+pub struct ReflScene {
+    pub captures: Vec<ReflCapture>
+    pub cubes: Vec<f32>
+}
+
+/// A property of the placed component, else of the blueprint's template component.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_float(own: UmgProps, tpl: UmgProps, name: str, default: f32) -> f32 {
+    if own.float_opt(name) is .Some(v) { return v }
+    if tpl.float_opt(name) is .Some(v) { return v }
+    default
+}
+
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_vec(own: UmgProps, tpl: UmgProps, name: str, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+    if own.vec_opt(name) is .Some(v) { return v }
+    if tpl.vec_opt(name) is .Some(v) { return v }
+    (x, y, z)
+}
+
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_props(fd: std.os.Fd, pkg: Ue4Package, ei: u64) -> UmgProps needs { std.sys.Fs } {
+    let ex = pkg.exports[ei]
+    let raw: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(d) = raw else { return UmgProps.empty() }
+    let r = Reader.at(0u64, d.len())
+    umg_read_tagged(pkg, d.view_of(), mut r, 0u32) catch { Ue4Error { .. } => UmgProps.empty() }
+}
+
+/// The blueprint template's component of the same name, cooked into the same package.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_template(pkg: Ue4Package, comp_name: str, class_name: str) -> Option<u64> {
+    let outer_name = "Default__$class_name"
+    for i in 0u64..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if ex.outer > 0i32 && str_eq_nocase(ex.object_name, comp_name)
+            && str_eq_nocase(pkg.exports[(ex.outer - 1i32).to_u64()].object_name, outer_name) {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+/// The zlib cubemap `UReflectionCaptureComponent::Serialize` cooked after the properties, as
+/// its offset in the package and packed length.
+/// @derived FReflectionCaptureFullHDRDerivedData::Serialize (ShooterGame.pdb)
+priv fn refl_cooked(fd: std.os.Fd, ex: ExportItem) -> (u64, u64) needs { std.sys.Fs } {
+    if ex.serial_size < 100000u64 { return (0u64, 0u64) }
+    // The properties are under a kilobyte; the size pair and the stream follow them.
+    let raw: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, 4096u64)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(d) = raw else { return (0u64, 0u64) }
+    for i in 0u64..(d.len() - 10u64) {
+        if std.bytes.load_u32_le(d.view_of(), i) == 1048560u32 && d[i + 8u64] == 0x78u8 {
+            let packed = std.bytes.load_u32_le(d.view_of(), i + 4u64).to_u64()
+            if i + 8u64 + packed <= ex.serial_size { return (ex.serial_offset + i + 8u64, packed) }
+        }
+    }
+    (0u64, 0u64)
+}
+
+/// Appends every placed capture of one cooked map.
+/// @derived UReflectionCaptureComponent / FReflectionCaptureProxy (ShooterGame.pdb)
+priv fn refl_scan_map(path: str, level: str, mut out: Vec<ReflCapture>) needs { std.sys.Fs } {
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let .Some((fd, pkg, _size)) = move opened else { return }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ei in 0u64..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if ex.outer <= 0i32 { continue }
+        let cls = pkg.resolve_object_name(ex.class_index)
+        let is_box = cls == "BoxReflectionCaptureComponent"
+        if !is_box && cls != "SphereReflectionCaptureComponent" { continue }
+        let actor = pkg.exports[(ex.outer - 1i32).to_u64()]
+        if actor.object_name.starts_with("Default__") { continue }
+        let own = refl_props(fd, pkg, ei)
+        let tpl = if refl_template(pkg, ex.object_name, pkg.resolve_object_name(actor.class_index)) is .Some(ti) {
+            refl_props(fd, pkg, ti)
+        } else {
+            UmgProps.empty()
+        }
+        // Defaults below are `UReflectionCaptureComponent`'s and its two shapes' constructors'.
+        let at = refl_transform(fd, pkg, ei, own, tpl, 0u32)
+        let (sx, sy, sz) = at.scale
+        let transition = if is_box {
+            refl_float(own, tpl, "BoxTransitionDistance", 100.0f32)
+        } else {
+            refl_float(own, tpl, "PercentOfRadiusToStartFalloff", 0.67f32)
+        }
+        // ARK places twins for its two distance-field AO settings; stock's scene keeps these.
+        if (own.text_opt("DFAOOption") ?? "").ends_with("::UsedWithDFAO") { continue }
+        let radius = if is_box {
+            let ax = sx + transition
+            let ay = sy + transition
+            let az = sz + transition
+            std.f32.sqrt(ax * ax + ay * ay + az * az)
+        } else {
+            refl_float(own, tpl, "InfluenceRadius", 3000.0f32)
+        }
+        let parent = own.text_opt("PresistentCaptureParent") ?? (tpl.text_opt("PresistentCaptureParent") ?? "")
+        // `GetParentCapture`: the `CaptureParent` actor, else the actor this one is attached to.
+        let owner = if own.obj_opt("CaptureParent") is .Some(o) {
+            o.name.clone()
+        } else if own.obj_opt("AttachParent") is .Some(o) {
+            if o.export_idx > 0u64 && o.export_idx <= pkg.exports.len() && pkg.exports[o.export_idx - 1u64].outer > 0i32 {
+                pkg.exports[(pkg.exports[o.export_idx - 1u64].outer - 1i32).to_u64()].object_name.clone()
+            } else {
+                ""
+            }
+        } else {
+            ""
+        }
+        let (cooked_at, cooked_len) = refl_cooked(fd, ex)
+        out.push(ReflCapture {
+            level: level.clone(), actor: actor.object_name.clone(), parent: parent,
+            owner: owner, cooked_path: path.clone(), cooked_at: cooked_at, cooked_len: cooked_len,
+            is_box: is_box, at: at, radius: radius, transition: transition,
+            falloff: if is_box { 0.0f32 } else { refl_float(own, tpl, "FallOff", 0.5f32) },
+            brightness: refl_float(own, tpl, "Brightness", 1.0f32),
+            use_parent_brightness: own.bool_opt("bUseParentBrightness") ?? (tpl.bool_opt("bUseParentBrightness") ?? false),
+            fade_start: refl_float(own, tpl, "FadeOutDistanceStart", 8000.0f32),
+            fade_end: refl_float(own, tpl, "FadeOutDistanceEnd", 25000.0f32),
+            cube: -1i32,
+        })
+    }
+}
+
+/// `v` turned by the rotation whose axes are `t`'s.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_turn(t: ReflTransform, v: (f32, f32, f32)) -> (f32, f32, f32) {
+    let (x, y, z) = v
+    let (xx, xy, xz) = t.ax
+    let (yx, yy, yz) = t.ay
+    let (zx, zy, zz) = t.az
+    (x * xx + y * yx + z * zx, x * xy + y * yy + z * zy, x * xz + y * yz + z * zz)
+}
+
+/// A component's world transform: its own `Relative*` on top of whatever it is attached to.
+/// @derived USceneComponent::CalcNewComponentToWorld, FRotationMatrix (ShooterGame.pdb)
+priv fn refl_transform(fd: std.os.Fd, pkg: Ue4Package, ei: u64, own: UmgProps, tpl: UmgProps, depth: u32) -> ReflTransform needs { std.sys.Fs } {
+    let (pitch, yaw, roll) = refl_vec(own, tpl, "RelativeRotation", 0.0f32, 0.0f32, 0.0f32)
+    let to_rad = 3.14159265f32 / 180.0f32
+    let sp = std.f32.sin(pitch * to_rad)
+    let cp = std.f32.cos(pitch * to_rad)
+    let sy = std.f32.sin(yaw * to_rad)
+    let cy = std.f32.cos(yaw * to_rad)
+    let sr = std.f32.sin(roll * to_rad)
+    let cr = std.f32.cos(roll * to_rad)
+    let local = ReflTransform {
+        pos: refl_vec(own, tpl, "RelativeLocation", 0.0f32, 0.0f32, 0.0f32),
+        ax: (cp * cy, cp * sy, sp),
+        ay: (sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, 0.0f32 - sr * cp),
+        az: (0.0f32 - (cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp),
+        scale: refl_vec(own, tpl, "RelativeScale3D", 1.0f32, 1.0f32, 1.0f32),
+    }
+    let .Some(parent) = own.obj_opt("AttachParent") else { return local }
+    if parent.export_idx == 0u64 { return local }
+    let pi = parent.export_idx - 1u64
+    if pi >= pkg.exports.len() || pi == ei || depth >= 8u32 { return local }
+    let up = refl_transform(fd, pkg, pi, refl_props(fd, pkg, pi), UmgProps.empty(), depth + 1u32)
+    let (lx, ly, lz) = local.pos
+    let (sx, syy, sz) = up.scale
+    let (ox, oy, oz) = refl_turn(up, (lx * sx, ly * syy, lz * sz))
+    let (px, py, pz) = up.pos
+    let (cx, ccy, cz) = local.scale
+    ReflTransform {
+        pos: (px + ox, py + oy, pz + oz),
+        ax: refl_turn(up, local.ax), ay: refl_turn(up, local.ay), az: refl_turn(up, local.az),
+        scale: (cx * sx, ccy * syy, cz * sz),
+    }
+}
+
+/// The `level/actor` a baked `ReflectionCaptureData` belongs to.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_key(level: str, actor: str) -> str {
+    umg_ascii_lower("$level/$actor")
+}
+
+/// Reads mip 5 of every cubemap baked into one snapshot file into its capture's slot.
+/// @derived UReflectionCaptureData::Serialize (SeekFree ReflectionCaptures/TheIsland)
+priv fn refl_read_snapshot(path: str, snap: u64, mut keys: Map<str, i32>, mut cubes: Vec<f32>) needs { std.sys.Fs } {
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
+        .Some(open_umap_header(path)?)
+    } catch {
+        Ue4Error { .. } => .None
+    }
+    let .Some((fd, pkg, _size)) = move opened else { return }
+    defer std.sys.Fs.close_quiet(move fd)
+    // A 128-texel FloatRGBA cubemap with all eight mips; mip 5 follows the first five.
+    let cube_bytes = 1048560u64
+    let mip5_at = 6u64 * 8u64 * (16384u64 + 4096u64 + 1024u64 + 256u64 + 64u64)
+    for ei in 0u64..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if ex.serial_size <= cube_bytes { continue }
+        if pkg.resolve_object_name(ex.class_index) != "ReflectionCaptureData" { continue }
+        let head: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size - cube_bytes)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(h) = head else { continue }
+        let r = Reader.at(0u64, h.len())
+        let props = umg_read_tagged(pkg, h.view_of(), mut r, 0u32) catch { Ue4Error { .. } => UmgProps.empty() }
+        let .Some(name) = props.text_opt("ComponentName") else { continue }
+        let parts = umg_ascii_lower(name).split("/")
+        if parts.len() < 2u64 { continue }
+        let key = "${parts[0u64]}/${parts[1u64]}"
+        let slot = keys.get(key) ?? -1i32
+        if slot < 0i32 {
+            slot = keys.len().to_i32()
+            keys.insert(key, slot)
+            for _ in 0u64..(REFL_SNAPSHOTS * REFL_TEXELS * 4u64) { cubes.push(0.0f32) }
+        }
+        let raw: Option<Vec<u8>> = try {
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset + ex.serial_size - cube_bytes + mip5_at, REFL_TEXELS * 8u64)?)
+        } catch {
+            std.sys.IoError { .. } => .None
+        }
+        let .Some(t) = raw else { continue }
+        refl_put(t.view_of(), slot.to_u64(), snap, mut cubes)
+    }
+}
+
+/// Writes one mip 5 of half floats into a cube's slot for one time of day.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_put(t: [u8], slot: u64, snap: u64, mut cubes: Vec<f32>) {
+    let base = slot * REFL_SNAPSHOTS * REFL_TEXELS * 4u64 + snap * REFL_TEXELS * 4u64
+    for i in 0u64..(REFL_TEXELS * 4u64) {
+        cubes[base + i] = refl_half(t[i * 2u64].to_u32() | (t[i * 2u64 + 1u64].to_u32() << 8u32))
+    }
+}
+
+/// A capture ARK does not rebake through the day shows its cooked cubemap at every hour.
+/// @derived FScene::UpdateReflectionCaptureContents (ShooterGame.pdb)
+priv fn refl_read_cooked(c: ReflCapture, slot: u64, mut cubes: Vec<f32>) -> bool needs { std.sys.Fs } {
+    if c.cooked_len == 0u64 { return false }
+    let opened: Option<std.os.Fd> = try {
+        .Some(std.sys.Fs.open(c.cooked_path, std.sys.OpenHow.Read)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    let .Some(fd) = move opened else { return false }
+    let raw: Option<Vec<u8>> = try {
+        .Some(std.sys.Fs.read_exact_at(fd, c.cooked_at, c.cooked_len)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    std.sys.Fs.close_quiet(move fd)
+    let .Some(d) = raw else { return false }
+    let .Some(full) = zlib_inflate(d.view_of(), 1048560u64) else { return false }
+    let mip5_at = 6u64 * 8u64 * (16384u64 + 4096u64 + 1024u64 + 256u64 + 64u64)
+    for _ in 0u64..(REFL_SNAPSHOTS * REFL_TEXELS * 4u64) { cubes.push(0.0f32) }
+    for snap in 0u64..REFL_SNAPSHOTS {
+        refl_put(full[mip5_at..(mip5_at + REFL_TEXELS * 8u64)], slot, snap, mut cubes)
+    }
+    true
+}
+
+/// IEEE half to float.
+/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
+priv fn refl_half(h: u32) -> f32 {
+    let sign = (h & 0x8000u32) << 16u32
+    let exp = (h >> 10u32) & 0x1Fu32
+    let man = h & 0x3FFu32
+    if exp == 0u32 {
+        let v = man.to_f32() * (1.0f32 / 16777216.0f32)
+        return if sign != 0u32 { 0.0f32 - v } else { v }
+    }
+    let e = if exp == 31u32 { 255u32 } else { exp + 112u32 }
+    std.f32.from_bits(sign | (e << 23u32) | (man << 13u32))
+}
+
+/// Loads every capture placed in the island's cooked maps and the cubemaps ARK baked for them.
+/// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
+pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
+    let found = Vec.new<ReflCapture>()
+    let maps = std.path.join(ark_root, "ShooterGame/SeekFreeContent/Maps/theislandsubmaps")
+    let entries = list_dir_entries_safe(maps)
+    for i in 0u64..entries.len() {
+        let name = umg_ascii_lower(entries[i].name)
+        if !name.ends_with(".umap") || name.starts_with("bossarena") || name.starts_with("endgame") { continue }
+        refl_scan_map(std.path.join(maps, entries[i].name), name.split(".")[0u64].clone(), mut found)
+    }
+
+    let keys = Map.new<str, i32>()
+    let cubes = Vec.new<f32>()
+    let baked = std.path.join(ark_root, "ShooterGame/Content/reflectioncaptures/theisland")
+    let levels = list_dir_entries_safe(baked)
+    for li in 0u64..levels.len() {
+        let level_dir = std.path.join(baked, levels[li].name)
+        let managers = list_dir_entries_safe(level_dir)
+        for mi in 0u64..managers.len() {
+            let dir = std.path.join(level_dir, managers[mi].name)
+            for snap in 0u64..REFL_SNAPSHOTS {
+                refl_read_snapshot(std.path.join(dir, "snapshot_$snap.uasset"), snap, mut keys, mut cubes)
+            }
+        }
+    }
+
+    // A child capture shows the cubemap, and may take the brightness, of the capture above it:
+    // its streaming master by name, else the actor it sits on.
+    let by_actor = Map.new<str, u64>()
+    let by_level = Map.new<str, u64>()
+    for i in 0u64..found.len() {
+        by_actor.insert(umg_ascii_lower(found[i].actor), i)
+        by_level.insert(refl_key(found[i].level, found[i].actor), i)
+    }
+    let count = keys.len().to_i32()
+    let captures = Vec.new<ReflCapture>()
+    for i in 0u64..found.len() {
+        let top = i
+        for _ in 0..8 {
+            let up = if !found[top].parent.is_empty() {
+                by_actor.get(umg_ascii_lower(found[top].parent)) ?? top
+            } else if !found[top].owner.is_empty() {
+                by_level.get(refl_key(found[top].level, found[top].owner)) ?? top
+            } else {
+                top
+            }
+            if up == top { break }
+            top = up
+        }
+        let key = refl_key(found[top].level, found[top].actor)
+        let cube = keys.get(key) ?? -1i32
+        if cube < 0i32 && refl_read_cooked(found[top], count.to_u64(), mut cubes) {
+            cube = count
+            keys.insert(key, cube)
+            count += 1i32
+        }
+        if cube < 0i32 { continue }
+        let c = found[i]
+        captures.push(ReflCapture {
+            level: c.level.clone(), actor: c.actor.clone(), parent: c.parent.clone(), owner: c.owner.clone(),
+            cooked_path: c.cooked_path.clone(), cooked_at: c.cooked_at, cooked_len: c.cooked_len,
+            is_box: c.is_box, at: c.at, radius: c.radius, transition: c.transition, falloff: c.falloff,
+            brightness: if c.use_parent_brightness && top != i { found[top].brightness } else { c.brightness },
+            use_parent_brightness: c.use_parent_brightness, fade_start: c.fade_start, fade_end: c.fade_end,
+            cube: cube,
+        })
+    }
+    // Smallest first, so a small capture covers the larger ones around it.
+    let n = captures.len()
+    for a in 0u64..n {
+        let best = a
+        for b in (a + 1u64)..n {
+            if captures[b].radius < captures[best].radius { best = b }
+        }
+        if best != a { captures.swap(a, best) }
+    }
+    ReflScene { captures: captures, cubes: cubes }
+}
