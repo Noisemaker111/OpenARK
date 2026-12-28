@@ -103,6 +103,25 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let given = FParticleAnimTrailEmitterInstance.has_completed(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam" => {
+            let this = FParticleAnimTrailEmitterInstance {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.thing(["arg4"])
+            let arg5 = f.thing(["arg5"])
+            let arg0_at = FBaseParticle { location_x: f.f32(["arg0*.Location.X"]), location_y: f.f32(["arg0*.Location.Y"]), location_z: f.f32(["arg0*.Location.Z"]) }
+            let arg2_at = FBaseParticle { location_x: f.f32(["arg2*.Location.X"]), location_y: f.f32(["arg2*.Location.Y"]), location_z: f.f32(["arg2*.Location.Z"]) }
+            let arg3_at = FAnimTrailTypeDataPayload { tangent_x: f.f32(["arg3*.Tangent.X"]), tangent_y: f.f32(["arg3*.Tangent.Y"]), tangent_z: f.f32(["arg3*.Tangent.Z"]), interpolation_parameter: f.f32(["arg3*.InterpolationParameter"]) }
+            let arg4_at = FBaseParticle { location_x: f.f32(["arg4*.Location.X"]), location_y: f.f32(["arg4*.Location.Y"]), location_z: f.f32(["arg4*.Location.Z"]) }
+            FParticleAnimTrailEmitterInstance.recalculate_tangent_and_interpolation_param(this, arg0, arg1, arg2, arg3, arg4, arg5, arg0_at, arg2_at, mut arg3_at, arg4_at)
+            f.put(["arg3*.Tangent.X"], f.heard.f32(arg3_at.tangent_x))
+            f.put(["arg3*.Tangent.Y"], f.heard.f32(arg3_at.tangent_y))
+            f.put(["arg3*.Tangent.Z"], f.heard.f32(arg3_at.tangent_z))
+            f.put(["arg3*.InterpolationParameter"], f.heard.f32(arg3_at.interpolation_parameter))
+            f.give("-")
+        }
         "FParticleAnimTrailEmitterInstance::SetTrailSourceData" => {
             let this = FParticleAnimTrailEmitterInstance { first_socket_name: f.name(["this.FirstSocketName"]), second_socket_name: f.name(["this.SecondSocketName"]), width: f.f32(["this.Width"]), width_mode: f.number(["this.WidthMode"]).to_u32() }
             let arg0 = f.name(["arg0"])
@@ -323,21 +342,6 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             let arg2 = f.thing(["arg2"])
             let given = UDistributionFloatParameterBase.get_value(this, arg0, arg1, arg2, mut f.heard)
             f.give(f.heard.f32(given))
-        }
-        "UDistributionFloatParticleParameter::GetParamValue" => {
-            let this = UDistributionFloatParticleParameter {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.name(["arg1"])
-            let arg2 = f.f32(["arg2"])
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
-            }
-            let arg0_at = UObject { class: f.thing(["arg0*.Class"]) }
-            let given = UDistributionFloatParticleParameter.get_param_value(this, arg0, arg1, arg2, every_u_class, arg0_at, mut f.heard)
-            f.give(if given { "T" } else { "F" })
         }
         "UDistributionFloatUniformCurve::GetMinMaxValue" => {
             let row1: Vec<FInterpCurvePoint_FVector2D> = []

@@ -23,9 +23,17 @@ pub fn FEngineVersion.is_compatible_with(this: FEngineVersion, arg0: FEngineVers
     true
 }
 
+/// @derived ShooterGame.exe FLightMap2D::FinalizeEncoding
+pub fn FLightMap2D.finalize_encoding(mut this: FLightMap2D, arg0: FVector2D, arg1: FVector2D, arg2: u64) {
+    this.coordinate_scale_x = arg0.x
+    this.coordinate_scale_y = arg0.y
+    this.coordinate_bias_x = arg1.x
+    this.coordinate_bias_y = arg1.y
+}
+
 /// @derived ShooterGame.exe FOutputDevice::VerbosityToString
 pub fn FOutputDevice.verbosity_to_string(arg0: u32) -> u64 {
-    (if (7u32 < (arg0 & 0xfu32)) { ark_place(3, 5) } else { (if ((arg0.to_u8() & 0xfu8) == 0u8) { ark_place(3, 6) } else { (if ((arg0.to_u8() & 0xfu8) == 1u8) { ark_place(3, 7) } else { (if ((arg0.to_u8() & 0xfu8) == 2u8) { ark_place(3, 8) } else { (if ((arg0.to_u8() & 0xfu8) == 3u8) { ark_place(3, 9) } else { (if ((arg0.to_u8() & 0xfu8) == 4u8) { ark_place(3, 10) } else { (if ((arg0.to_u8() & 0xfu8) == 5u8) { ark_place(3, 11) } else { (if ((arg0.to_u8() & 0xfu8) == 6u8) { ark_place(3, 12) } else { ark_place(3, 13) }) }) }) }) }) }) }) })
+    (if (7u32 < (arg0 & 0xfu32)) { ark_place(3, 6) } else { (if ((arg0.to_u8() & 0xfu8) == 0u8) { ark_place(3, 7) } else { (if ((arg0.to_u8() & 0xfu8) == 1u8) { ark_place(3, 8) } else { (if ((arg0.to_u8() & 0xfu8) == 2u8) { ark_place(3, 9) } else { (if ((arg0.to_u8() & 0xfu8) == 3u8) { ark_place(3, 10) } else { (if ((arg0.to_u8() & 0xfu8) == 4u8) { ark_place(3, 11) } else { (if ((arg0.to_u8() & 0xfu8) == 5u8) { ark_place(3, 12) } else { (if ((arg0.to_u8() & 0xfu8) == 6u8) { ark_place(3, 13) } else { ark_place(3, 14) }) }) }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe FPackageName::DLCToAppID
@@ -45,82 +53,82 @@ pub fn FProjectManager.is_restart_required(this: FProjectManager) -> bool {
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<1,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_1_0_1) -> u64 {
-    ark_place(3, 14)
+    ark_place(3, 15)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<1,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_1_1_1) -> u64 {
-    ark_place(3, 15)
+    ark_place(3, 16)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<2,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_2_0_1) -> u64 {
-    ark_place(3, 16)
+    ark_place(3, 17)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<2,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_2_1_1) -> u64 {
-    ark_place(3, 17)
+    ark_place(3, 18)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<3,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_3_0_1) -> u64 {
-    ark_place(3, 18)
+    ark_place(3, 19)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<3,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_3_1_1) -> u64 {
-    ark_place(3, 19)
+    ark_place(3, 20)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<4,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_4_0_1) -> u64 {
-    ark_place(3, 20)
+    ark_place(3, 21)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<4,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_4_1_1) -> u64 {
-    ark_place(3, 21)
+    ark_place(3, 22)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<5,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_5_0_1) -> u64 {
-    ark_place(3, 22)
+    ark_place(3, 23)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<5,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_5_1_1) -> u64 {
-    ark_place(3, 23)
+    ark_place(3, 24)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<6,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_6_0_1) -> u64 {
-    ark_place(3, 24)
+    ark_place(3, 25)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<6,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_6_1_1) -> u64 {
-    ark_place(3, 25)
+    ark_place(3, 26)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<7,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_7_0_1) -> u64 {
-    ark_place(3, 26)
+    ark_place(3, 27)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<7,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_7_1_1) -> u64 {
-    ark_place(3, 27)
+    ark_place(3, 28)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<8,0,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_8_0_1) -> u64 {
-    ark_place(3, 28)
+    ark_place(3, 29)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSection<FRuntimeMeshVertex<8,1,1>_>::GetVertexType
 pub fn FRuntimeMeshSection_FRuntimeMeshVertex_8_1_1.get_vertex_type(this: FRuntimeMeshSection_FRuntimeMeshVertex_8_1_1) -> u64 {
-    ark_place(3, 29)
+    ark_place(3, 30)
 }
 
 /// @derived ShooterGame.exe FRuntimeMeshSectionInternal<1,0>::GetInternalVertexComponents
@@ -266,6 +274,42 @@ pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
     (if (9.0f32 < this.wanted_mips.to_f32()) { (v3 + 64.0f32) } else { v3 })
 }
 
+/// @derived ShooterGame.exe FStreamingTexture::IsStreamingLightmap
+pub fn FStreamingTexture.is_streaming_lightmap(arg0: u64, every_u_class: Map<u64, UClass>, arg0_at: UShadowMapTexture2D, arg0_at_u_light_map_texture2_d: ULightMapTexture2D, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let x2: u64 = 0
+    let way2: u8 = 0
+    let v1 = arg0 == 0u64
+    let v2 = arg0_at.class == 0u64
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            x1 = arg0_at.class
+            loop {
+                let v3 = x1 == ark_place(5, 19)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 19)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    if arg0 != 0u64 {
+        if arg0_at.class != 0u64 {
+            x2 = arg0_at.class
+            loop {
+                let v5 = x2 == ark_place(5, 20)
+                let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 20)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = v6
+            }
+        }
+    }
+    let v7 = if (v1 || (v2 || ((way2 != 1u8) || v1))) { 0u8 } else { (if ((arg0_at.shadowmap_flags & 0x1u8) != 0u8) { 1u8 } else { 0u8 }) }
+    ((if (v1 || (v2 || ((way1 != 1u8) || v1))) { v7 } else { (if ((arg0_at_u_light_map_texture2_d.lightmap_flags & 0x1u32) != 0u32) { 1u8 } else { v7 }) }) != 0u8)
+}
+
 /// @derived ShooterGame.exe FTextHistory_Base::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FTextHistory_Base.serialize(this: FTextHistory_Base, arg0: FArchive, mut heard: Heard) {
@@ -340,6 +384,116 @@ pub fn ULevelStreaming.get_loaded_level(this: ULevelStreaming) -> u64 {
     this.loaded_level
 }
 
+/// @derived ShooterGame.exe ULevelStreamingBounds::ShouldBeLoaded
+/// Holds where a `ALevelBounds` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn ULevelStreamingBounds.should_be_loaded(mut this: ULevelStreamingBounds, arg0: FVector, every_a_level_bounds: Map<u64, ALevelBounds>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_scene_component: Map<u64, USceneComponent>, program: ArkProgram, this_outer: UWorld, this_outer_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.outer == 0u64
+    let v2 = this_outer.class == 0u64
+    let v3 = this_outer_persistent_level.level_bounds_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v4 = this_outer_persistent_level.level_bounds_actor_object_index.to_u32().wrapping_add((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v5 = program.gu_object_array_obj_objects_objects.get_cloned((v4 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v6 = v5.wrapping_add(((v4 & 0xffffu32).to_i32().wrapping_sub((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = ((v4 & 0xffffu32).to_i32().wrapping_sub((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v5) == 0u64
+    let v8 = (this_outer_persistent_level.level_bounds_actor_object_serial_number == 0i32) || ((this_outer_persistent_level.level_bounds_actor_object_index < 0i32) || (!v3 || (((every_fu_object_item.lookup(v6) ?? FUObjectItem {}).serial_number != this_outer_persistent_level.level_bounds_actor_object_serial_number) || v7)))
+    let v9 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v10 = v9 == 0u64
+    let v11 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).object_flags
+    let v12 = v8 || ((v9 != 0u64) && (((v11 & 0x100u32) != 0u32) || ((v11 & 0x4000u32) != 0u32)))
+    let v13 = if v10 { v9 } else { (if ((v11 & 0x4000u32) != 0u32) { 0u64 } else { v9 }) }
+    let v14 = (every_a_level_bounds.lookup(v13) ?? ALevelBounds {}).root_component
+    let v15 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x)
+    let v16 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_x * 0.5f32
+    let v17 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y)
+    let v18 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_y * 0.5f32
+    let v19 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z)
+    let v20 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_z * 0.5f32
+    let v21 = this_outer.persistent_level.wrapping_add(744u64)
+    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+    if this.outer != 0u64 {
+        if this_outer.class != 0u64 {
+            x1 = this_outer.class
+            loop {
+                let v22 = x1 == ark_place(5, 15)
+                let v23 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v22 { 1u8 } else if (x1 != ark_place(5, 15)) && (v23 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v23
+            }
+        }
+    }
+    let v24 = v1 || (v2 || ((way1 != 1u8) || v1))
+    if !v24 {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v12 {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v21)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">ALevelBounds::GetComponentsBoundingBox(${heard.thing((if (v8 || ((v9 != 0u64) && ((v11 & 0x100u32) != 0u32))) { 0u64 } else { (if v3 { (if v7 { 0u64 } else { v13 }) } else { 0u64 }) }))},${"@stack65576;"},${(if false { "T" } else { "F" })})")
+        }
+    }
+    this.b_should_be_loaded = false
+    !(v24 || (v12 || (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x - v16) < arg0.x) || ((((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x + v16) <= arg0.x) || (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y - v18) < arg0.y) || ((((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y + v18) <= arg0.y) || (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z - v20) < arg0.z) || (((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z + v20) <= arg0.z))))))))
+}
+
+/// @derived ShooterGame.exe ULevelStreamingBounds::ShouldBeVisible
+/// Holds where a `ALevelBounds` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULevelStreamingBounds` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn ULevelStreamingBounds.should_be_visible(mut this: ULevelStreamingBounds, arg0: FVector, every_a_level_bounds: Map<u64, ALevelBounds>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_scene_component: Map<u64, USceneComponent>, program: ArkProgram, this_outer: UWorld, this_outer_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.outer == 0u64
+    let v2 = this_outer.class == 0u64
+    let v3 = this_outer_persistent_level.level_bounds_actor_object_index < program.gu_object_array_obj_objects_num_elements
+    let v4 = this_outer_persistent_level.level_bounds_actor_object_index.to_u32().wrapping_add((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v5 = program.gu_object_array_obj_objects_objects.get_cloned((v4 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v6 = v5.wrapping_add(((v4 & 0xffffu32).to_i32().wrapping_sub((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v7 = ((v4 & 0xffffu32).to_i32().wrapping_sub((if (this_outer_persistent_level.level_bounds_actor_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v5) == 0u64
+    let v8 = (this_outer_persistent_level.level_bounds_actor_object_serial_number == 0i32) || ((this_outer_persistent_level.level_bounds_actor_object_index < 0i32) || (!v3 || (((every_fu_object_item.lookup(v6) ?? FUObjectItem {}).serial_number != this_outer_persistent_level.level_bounds_actor_object_serial_number) || v7)))
+    let v9 = (every_fu_object_item.lookup(v6) ?? FUObjectItem {}).object
+    let v10 = v9 == 0u64
+    let v11 = (every_a_level_bounds.lookup(v9) ?? ALevelBounds {}).object_flags
+    let v12 = v8 || ((v9 != 0u64) && (((v11 & 0x100u32) != 0u32) || ((v11 & 0x4000u32) != 0u32)))
+    let v13 = if v10 { v9 } else { (if ((v11 & 0x4000u32) != 0u32) { 0u64 } else { v9 }) }
+    let v14 = (every_a_level_bounds.lookup(v13) ?? ALevelBounds {}).root_component
+    let v15 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x)
+    let v16 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_x * 0.5f32
+    let v17 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y)
+    let v18 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_y * 0.5f32
+    let v19 = std.f32.to_bits((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z)
+    let v20 = (every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_scale3_d_z * 0.5f32
+    let v21 = (((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y - v18) < arg0.y) && (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_y + v18) <= arg0.y) && ((((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z - v20) < arg0.z) && !(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_z + v20) <= arg0.z)))
+    let v22 = !v12 && ((((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x - v16) < arg0.x) && (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x + v16) <= arg0.x) && v21))
+    let v23 = this_outer.persistent_level.wrapping_add(744u64)
+    heard.call(">ULevelStreamingBounds::ShouldBeLoaded(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(16, 0))})")
+    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
+    if this.outer != 0u64 {
+        if this_outer.class != 0u64 {
+            x1 = this_outer.class
+            loop {
+                let v24 = x1 == ark_place(5, 15)
+                let v25 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v24 { 1u8 } else if (x1 != ark_place(5, 15)) && (v25 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v25
+            }
+        }
+    }
+    let v26 = v1 || (v2 || ((way1 != 1u8) || v1))
+    let v27 = !v26 && v22
+    if !v26 {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v23)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if !v12 {
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v23)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">ALevelBounds::GetComponentsBoundingBox(${heard.thing((if (v8 || ((v9 != 0u64) && ((v11 & 0x100u32) != 0u32))) { 0u64 } else { (if v3 { (if v7 { 0u64 } else { v13 }) } else { 0u64 }) }))},${"@stack65624;"},${(if false { "T" } else { "F" })})")
+        }
+    }
+    this.b_should_be_loaded = false
+    this.b_should_be_visible = v27
+    !(v26 || (v12 || !((((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x - v16) < arg0.x) && (!(((every_u_scene_component.lookup(v14) ?? USceneComponent {}).component_to_world_translation_x + v16) <= arg0.x) && v21))))
+}
+
 /// @derived ShooterGame.exe ULevelStreamingKismet::ShouldBeLoaded
 pub fn ULevelStreamingKismet.should_be_loaded(this: ULevelStreamingKismet, arg0: FVector) -> bool {
     this.b_should_be_loaded
@@ -367,9 +521,9 @@ pub fn UObjectBaseUtility.get_typed_outer_u_class(this: UObjectBaseUtility, ever
                 if v2 != 0u64 {
                     x3 = v2
                     loop {
-                        let v4 = x3 == ark_place(5, 11)
+                        let v4 = x3 == ark_place(5, 14)
                         let v5 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 11)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 14)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x3 = v5
                     }
@@ -379,9 +533,9 @@ pub fn UObjectBaseUtility.get_typed_outer_u_class(this: UObjectBaseUtility, ever
             if v2 != 0u64 {
                 x3 = v2
                 loop {
-                    let v6 = x3 == ark_place(5, 11)
+                    let v6 = x3 == ark_place(5, 14)
                     let v7 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 11)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 14)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x3 = v7
                 }

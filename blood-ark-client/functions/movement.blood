@@ -133,6 +133,37 @@ pub fn UCharacterMovementComponent.get_perch_radius_threshold(this: UCharacterMo
     (if (0.0f32 < this.perch_radius_threshold) { this.perch_radius_threshold } else { 0.0f32 })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::HandleSlopeBoosting
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCharacterMovementComponent.handle_slope_boosting(this: UCharacterMovementComponent, arg0: FVector, arg1: FVector, arg2: f32, arg3: FVector, arg4: FHitResult) -> FVector {
+    let v1 = 0.0f32 < arg0.z
+    let v2 = 0.0f32 <= arg1.z
+    let v3 = arg1.z * arg2
+    let v4 = 0.0001f32 < (arg0.z - v3)
+    let v5 = 0.0001f32 < v3
+    let v6 = v3 / arg0.z
+    let v7 = v6 * arg0.x
+    let v8 = arg0.x - v7
+    let v9 = (arg3.x * arg3.x) + (arg3.y * arg3.y)
+    let v10 = (v9 == 1.0f32) || std.f32.is_nan(v9)
+    let v11 = 0.00000001f32 <= v9
+    let v12 = 1.0f32 / std.f32.sqrt(v9)
+    let v13 = 0.5f32 * (v12 * (3.0f32 - ((v9 * v12) * v12)))
+    let v14 = if v10 { arg3.x } else { (if v11 { (arg3.x * v13) } else { 0.0f32 }) }
+    let v15 = if v10 { arg3.y } else { (if v11 { (arg3.y * v13) } else { 0.0f32 }) }
+    let v16 = v6 * arg0.y
+    let v17 = arg0.y - v16
+    let v18 = if v10 { (if ((0.0f32 == arg3.z) || std.f32.is_nan(arg3.z)) { arg3.z } else { 0.0f32 }) } else { 0.0f32 }
+    let v19 = v6 * arg0.z
+    let v20 = (arg0.z - v19) * 0.0f32
+    let v21 = ((v15 * v17) + (v14 * v8)) + (v18 * v20)
+    let v22 = if v4 { (if v5 { (v7 + (v8 - (v14 * v21))) } else { arg0.x }) } else { arg0.x }
+    let v23 = arg4.impact_normal_z < 0.08f32
+    let v24 = if v4 { (if v5 { (v16 + (v17 - (v15 * v21))) } else { arg0.y }) } else { arg0.y }
+    let v25 = if v4 { (if v5 { (v19 + (v20 - (v18 * v21))) } else { arg0.z }) } else { arg0.z }
+    FVector { x: (if v1 { (if v2 { v22 } else { (if v23 { 0.0f32 } else { v22 }) }) } else { arg0.x }), y: (if v1 { (if v2 { v24 } else { (if v23 { 0.0f32 } else { v24 }) }) } else { arg0.y }), z: (if v1 { (if v2 { v25 } else { (if v23 { arg1.z } else { v25 }) }) } else { arg0.z }) }
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
 pub fn UCharacterMovementComponent.has_prediction_data_client(this: UCharacterMovementComponent) -> bool {
     !((this.current_floor_hit_result_phys_material_object_index == 0i32) && (this.current_floor_hit_result_phys_material_object_serial_number == 0i32))
@@ -253,6 +284,30 @@ pub fn UCharacterMovementComponent.launch(mut this: UCharacterMovementComponent,
     this.pending_launch_velocity_x = arg0.x
     this.pending_launch_velocity_y = arg0.y
     this.pending_launch_velocity_z = arg0.z
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::MaintainHorizontalGroundVelocity
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn UCharacterMovementComponent.maintain_horizontal_ground_velocity(mut this: UCharacterMovementComponent) {
+    let was_velocity_x = this.velocity_x
+    let was_velocity_y = this.velocity_y
+    let was_velocity_z = this.velocity_z
+    let v1 = (0.0f32 == was_velocity_z) || std.f32.is_nan(was_velocity_z)
+    let v2 = (was_velocity_x * was_velocity_x) + (was_velocity_y * was_velocity_y)
+    let v3 = (v2 == 1.0f32) || std.f32.is_nan(v2)
+    let v4 = 0.00000001f32 <= v2
+    let v5 = 1.0f32 / std.f32.sqrt(v2)
+    let v6 = 0.5f32 * (v5 * (3.0f32 - ((v2 * v5) * v5)))
+    let v7 = std.f32.sqrt((v2 + (was_velocity_z * was_velocity_z)))
+    if !v1 {
+        if this.b_maintain_horizontal_ground_velocity {
+            this.velocity_z = 0.0f32
+        } else {
+            this.velocity_x = ((if v3 { was_velocity_x } else { (if v4 { (was_velocity_x * v6) } else { 0.0f32 }) }) * v7)
+            this.velocity_y = ((if v3 { was_velocity_y } else { (if v4 { (was_velocity_y * v6) } else { 0.0f32 }) }) * v7)
+            this.velocity_z = ((if v3 { (if v1 { was_velocity_z } else { 0.0f32 }) } else { 0.0f32 }) * v7)
+        }
+    }
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ModifySavedMoveAcceleration_PostRep

@@ -60,3 +60,10 @@ test "a thing the frame names is followed by its name" {
     assert (answer("ULevel::IsPersistentLevel", "$level@this;") ?? "") == "T"
     assert (answer("ULevel::IsPersistentLevel", "$level@;") ?? "") == "F"
 }
+
+test "a struct handed over by pointer is the argument it is, and an address of nothing here is no crash" {
+    let ask = "member|(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|[]|.OutScreenshotData=@;|.ScreenshotRect=(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|.bTakingAScreenShot=T"
+    assert (answer("FSlateRHIRenderer::PrepareToTakeScreenshot", ask) ?? "") == "-|.OutScreenshotData=@arg1;"
+    assert Heard {}.thing(7u64) == "@nobody's;"
+    assert Heard {}.thing(ark_place(3u64, -1i64)) == "@nobody's;"
+}

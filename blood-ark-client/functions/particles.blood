@@ -812,7 +812,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 47)
+    ark_place(3, 48)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -834,6 +834,102 @@ pub fn FParticleAnimTrailEmitterInstance.get_allocated_size(this: FParticleAnimT
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::HasCompleted
 pub fn FParticleAnimTrailEmitterInstance.has_completed(this: FParticleAnimTrailEmitterInstance) -> bool {
     (!this.b_trail_enabled && (this.active_particles == 0i32))
+}
+
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn FParticleAnimTrailEmitterInstance.recalculate_tangent_and_interpolation_param(this: FParticleAnimTrailEmitterInstance, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg0_at: FBaseParticle, arg2_at: FBaseParticle, mut arg3_at: FAnimTrailTypeDataPayload, arg4_at: FBaseParticle) {
+    let v1 = arg0 == 0u64
+    let v2 = arg2_at.location_y - arg4_at.location_y
+    let v3 = arg2_at.location_x - arg4_at.location_x
+    let v4 = arg2_at.location_z - arg4_at.location_z
+    let v5 = std.f32.sqrt((((v2 * v2) + (v3 * v3)) + (v4 * v4)))
+    let v6 = 0.00000001f32 < v5
+    let v7 = 1.0f32 / v5
+    let v8 = arg4 == 0u64
+    let v9 = arg0_at.location_x - arg2_at.location_x
+    let v10 = arg0_at.location_y - arg2_at.location_y
+    let v11 = arg0_at.location_z - arg2_at.location_z
+    let v12 = std.f32.sqrt((((v9 * v9) + (v10 * v10)) + (v11 * v11)))
+    let v13 = 0.00000001f32 < v12
+    let v14 = 1.0f32 / v12
+    let v15 = arg0_at.location_x - arg4_at.location_x
+    let v16 = 0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v15) & 0x7fffffffu32)
+    let v17 = arg0_at.location_y - arg4_at.location_y
+    let v18 = arg0_at.location_z - arg4_at.location_z
+    let v19 = ((v17 * v17) + (v15 * v15)) + (v18 * v18)
+    let v20 = 0.00000001f32 < v19
+    let v21 = 1.0f32 / std.f32.sqrt(v19)
+    let v22 = 0.5f32 * (v21 * (3.0f32 - ((v19 * v21) * v21)))
+    let v23 = if v20 { (v15 * v22) } else { v15 }
+    let v24 = 0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v17) & 0x7fffffffu32)
+    let v25 = 0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v18) & 0x7fffffffu32)
+    let v26 = if v20 { (v17 * v22) } else { v17 }
+    let v27 = if v20 { (v18 * v22) } else { v18 }
+    arg3_at.interpolation_parameter = std.f32.sqrt((if v1 { v5 } else { v12 }))
+    if v1 {
+        if v6 {
+            arg3_at.tangent_x = (v3 * v7)
+            arg3_at.tangent_y = (v2 * v7)
+            arg3_at.tangent_z = (v4 * v7)
+        } else {
+            arg3_at.tangent_x = 0.0f32
+            arg3_at.tangent_y = 0.0f32
+            arg3_at.tangent_z = 0.0f32
+        }
+    } else {
+        if v8 {
+            if v13 {
+                arg3_at.tangent_x = (v9 * v14)
+                arg3_at.tangent_y = (v10 * v14)
+                arg3_at.tangent_z = (v11 * v14)
+            } else {
+                arg3_at.tangent_x = 0.0f32
+                arg3_at.tangent_y = 0.0f32
+                arg3_at.tangent_z = 0.0f32
+            }
+        } else {
+            if v16 {
+                if v20 {
+                    arg3_at.tangent_x = (v15 * v22)
+                    arg3_at.tangent_y = (v17 * v22)
+                    arg3_at.tangent_z = (v18 * v22)
+                } else {
+                    arg3_at.tangent_x = v15
+                    arg3_at.tangent_y = v17
+                    arg3_at.tangent_z = v18
+                }
+            } else {
+                if v24 {
+                    if v20 {
+                        arg3_at.tangent_x = (v15 * v22)
+                        arg3_at.tangent_y = (v17 * v22)
+                        arg3_at.tangent_z = (v18 * v22)
+                    } else {
+                        arg3_at.tangent_x = v15
+                        arg3_at.tangent_y = v17
+                        arg3_at.tangent_z = v18
+                    }
+                } else {
+                    if v25 {
+                        if v20 {
+                            arg3_at.tangent_x = (v15 * v22)
+                            arg3_at.tangent_y = (v17 * v22)
+                            arg3_at.tangent_z = (v18 * v22)
+                        } else {
+                            arg3_at.tangent_x = v15
+                            arg3_at.tangent_y = v17
+                            arg3_at.tangent_z = v18
+                        }
+                    } else {
+                        arg3_at.tangent_x = v15
+                        arg3_at.tangent_y = v17
+                        arg3_at.tangent_z = v18
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::SetTrailSourceData
@@ -861,7 +957,7 @@ pub fn FParticleBeam2EmitterInstance.on_emitter_instance_killed(mut this: FParti
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 48)
+    ark_place(3, 49)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
@@ -1145,7 +1241,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 49)
+    ark_place(3, 50)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -1182,36 +1278,6 @@ pub fn UDistributionFloatParameterBase.get_value(this: UDistributionFloatParamet
     let v1 = if (this.param_mode == 1u8) { std.f32.from_bits(std.f32.to_bits(this.constant) & 0x7fffffffu32) } else { this.constant }
     heard.call(">UDistributionFloatParameterBase::GetParamValue(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)},${heard.name(this.parameter_name)},${"@stack65528;"})")
     (if (this.param_mode == 2u8) { this.constant } else { ((((if (this.min_input <= v1) { (if (this.max_input <= v1) { this.max_input } else { v1 }) } else { this.min_input }) - this.min_input) * (if (this.min_input < this.max_input) { ((this.max_output - this.min_output) / (this.max_input - this.min_input)) } else { 0.0f32 })) + this.min_output) })
-}
-
-/// @derived ShooterGame.exe UDistributionFloatParticleParameter::GetParamValue
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFloatParticleParameter, arg0: u64, arg1: u64, arg2: f32, every_u_class: Map<u64, UClass>, arg0_at: UObject, mut heard: Heard) -> bool {
-    let x1: u64 = 0
-    let way1: u8 = 0
-    let v1 = arg0 == 0u64
-    let v2 = arg0_at.class == 0u64
-    heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
-    if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 22))})")
-        if arg0_at.class != 0u64 {
-            x1 = arg0_at.class
-            loop {
-                let v3 = x1 == ark_place(5, 22)
-                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 22)) && (v4 == 0u64) { 2u8 } else { 0u8 }
-                if way1 != 0u8 { break }
-                x1 = v4
-            }
-        }
-    }
-    let v5 = v2 || (way1 != 1u8)
-    let v6 = v1 || (v5 || v1)
-    if !v6 {
-        heard.call(">one of several functions with the same code()")
-    }
-    !(v6 && (v1 || (v5 || (arg0.to_u8() == 0u8))))
 }
 
 /// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetMinMaxValue
@@ -1317,9 +1383,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
         } else {
             x1 = this_outer.class
             loop {
-                let v2 = x1 == ark_place(5, 23)
+                let v2 = x1 == ark_place(5, 31)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 23)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 31)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -1330,9 +1396,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v5 = x2 == ark_place(5, 24)
+                        let v5 = x2 == ark_place(5, 32)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 24)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 32)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v6
                     }

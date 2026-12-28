@@ -761,6 +761,8 @@ class Reader:
 
     def set_on_the_way(self, at):
         """A constant of a function that lives only inside others: the code that reads it sets it first, from a number of the image."""
+        if not self.inside:
+            return False
         rva, held = self.inside[-1], {}
         for insn in self.p.md.disasm(self.a.read(BASE + rva, self.sizes[rva]), BASE + rva):
             if not insn.mnemonic.startswith("mov") or len(insn.operands) != 2:

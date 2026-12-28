@@ -27,6 +27,15 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "FRotator::SerializeCompressedShort" => {
+            let this = FRotator { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            FRotator.serialize_compressed_short(mut this, arg0, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.give("-")
+        }
         "UActorChannel::ReadyForDormancy" => {
             let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
             let arg0 = f.bool(["arg0"])
@@ -43,6 +52,22 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
             f.give("-")
         }
+        "UChannel::Init" => {
+            let this = UChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.give("-")
+        }
         "UChannel::SetClosingFlag" => {
             let this = UChannel { closing: f.bool(["this.Closing"]) }
             UChannel.set_closing_flag(mut this)
@@ -52,6 +77,23 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
         "UChannel::Tick" => {
             let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
             UChannel.tick(this, mut f.heard)
+            f.give("-")
+        }
+        "UControlChannel::Init" => {
+            let this = UControlChannel { connection: f.thing(["this.Connection"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]), ch_index: f.number(["this.ChIndex"]).to_i32(), opened_locally: f.number(["this.OpenedLocally"]).to_i32(), open_packet_id_first: f.number(["this.OpenPacketId.First"]).to_i32(), open_packet_id_last: f.number(["this.OpenPacketId.Last"]).to_i32(), negotiated_ver: f.number(["this.NegotiatedVer"]).to_i32(), b_needs_endian_inspection: f.bool(["this.bNeedsEndianInspection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.bool(["arg2"])
+            let arg0_at = UNetConnection { negotiated_ver: f.number(["arg0*.NegotiatedVer"]).to_i32() }
+            UControlChannel.init(mut this, arg0, arg1, arg2, arg0_at, mut f.heard)
+            f.put(["this.Connection"], f.heard.thing(this.connection))
+            f.put(["this.StartBecomingDormantTime"], f.heard.f64(this.start_becoming_dormant_time))
+            f.put(["this.ChIndex"], "${this.ch_index}")
+            f.put(["this.OpenedLocally"], "${this.opened_locally}")
+            f.put(["this.OpenPacketId.First"], "${this.open_packet_id_first}")
+            f.put(["this.OpenPacketId.Last"], "${this.open_packet_id_last}")
+            f.put(["this.NegotiatedVer"], "${this.negotiated_ver}")
+            f.put(["this.bNeedsEndianInspection"], if this.b_needs_endian_inspection { "T" } else { "F" })
             f.give("-")
         }
         "UIpNetDriver::IsNetResourceValid" => {
@@ -76,6 +118,11 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.QueuedBytes"], "${this.queued_bytes}")
             f.give("${given}")
         }
+        "UNetConnection::ValidateSendBuffer" => {
+            let this = UNetConnection {  }
+            UNetConnection.validate_send_buffer(this)
+            f.give("-")
+        }
         "UNetDriver::IsServer" => {
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]) }
             let given = UNetDriver.is_server(this)
@@ -91,6 +138,33 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], f.heard.thing(arg1))
             f.give("(NetworkGUID Value=${given.value})")
         }
+        "UPackageMapClient::ObjectLevelHasFinishedLoading" => {
+            let this = UPackageMapClient { connection: f.thing(["this.Connection"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_level: Map<u64, ULevel> = Map.new()
+            every_u_level.insert(ark_place(1u64, 0i64), ULevel { b_is_visible: f.bool(["this.bIsVisible"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_level.insert(f.thing(["$who"]), ULevel { b_is_visible: f.bool(["this.$who.bIsVisible"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            }
+            let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
+            let this_connection_driver = UNetDriver { world: f.thing(["this.Connection.Driver.World"]) }
+            let this_connection_driver_world = UWorld { persistent_level: f.thing(["this.Connection.Driver.World.PersistentLevel"]) }
+            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_class, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "UScriptStruct::TCppStructOps<FDinoSetup>::NetSerialize" => {
             let this = UScriptStruct_TCppStructOps_FDinoSetup {  }
             let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]) }
@@ -101,6 +175,20 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let given = UScriptStruct_TCppStructOps_FDinoSetup.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.put(["arg3*.bNetInfoFromClient"], if arg3_at.b_net_info_from_client { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator {  }
+            let arg0 = FArchive { ar_is_loading: f.bool(["arg0.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
             f.give(if given { "T" } else { "F" })
         }
         _ => return false

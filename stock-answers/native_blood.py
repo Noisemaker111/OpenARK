@@ -29,6 +29,8 @@ RESERVED = {"self", "in", "is", "if", "else", "for", "while", "loop", "match", "
             "return", "break", "continue", "true", "false", "where", "view", "test", "fail", "fails", "needs", "provide", "defer", "const", "trait",
             "impl", "namespace", "linear", "layer", "service", "try", "catch", "fork", "assert", "requires", "ensures", "as", "this", "heard", "and", "or", "not", "dyn", "use", "import", "yield", "await", "async", "spawn", "region", "copy", "extern", "static", "module", "errdefer", "Self", "none", "some", "dbg"}
 FLOATS = {"fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "fround", "from_int", "resize"}
+# What every question is asked in: the engine and the world of its level, under the names the frame gives them.
+STANDS = (".GEngine", ".GWorld.World")
 SIGNED = {"i8": 8, "i16": 16, "i32": 32, "i64": 64}
 
 
@@ -838,7 +840,9 @@ class Made:
                         fn.touched[base][x] = True
         for base, name, kind, changed in fn.params:
             if base == "program":
-                lines.append("let program = ArkProgram {}")
+                # The engine and the world are the ones every question is asked in. The rest is as the program starts.
+                stands = [f"{self.field('ArkProgram', x)}: {self.get(base, x)}" for x in fn.touched.get(base, ()) if x.paths[0] in STANDS]
+                lines.append(f"let program = ArkProgram {{ {', '.join(stands)} }}" if stands else "let program = ArkProgram {}")
             elif base[0] == "*":
                 # The frame shows what the things hold that others may point at: `this`, and those it gives a name.
                 lines.append(f"let {name}: {kind} = Map.new()")

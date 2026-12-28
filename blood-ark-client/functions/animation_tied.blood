@@ -4,6 +4,21 @@ namespace blood_ark_functions
 
 priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "AEFConstantKeyLerp<6>::GetBoneAtomScale" => {
+            let this = AEFConstantKeyLerp_6 {  }
+            let arg0 = FTransform { scale3_d_x: f.f32(["arg0.Scale3D.X"]), scale3_d_y: f.f32(["arg0.Scale3D.Y"]), scale3_d_z: f.f32(["arg0.Scale3D.Z"]), scale3_d_w: f.f32(["arg0.Scale3D.W"]) }
+            let arg1 = UAnimSequence {  }
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.number(["arg3"]).to_i32()
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.f32(["arg5"])
+            AEFConstantKeyLerp_6.get_bone_atom_scale(this, mut arg0, arg1, arg2, arg3, arg4, arg5)
+            f.put(["arg0.Scale3D.X"], f.heard.f32(arg0.scale3_d_x))
+            f.put(["arg0.Scale3D.Y"], f.heard.f32(arg0.scale3_d_y))
+            f.put(["arg0.Scale3D.Z"], f.heard.f32(arg0.scale3_d_z))
+            f.put(["arg0.Scale3D.W"], f.heard.f32(arg0.scale3_d_w))
+            f.give("-")
+        }
         "FAnimMontageInstance::GetCurrentSection" => {
             let this = FAnimMontageInstance { montage: f.thing(["this.Montage"]), position: f.f32(["this.Position"]) }
             let row1: Vec<FCompositeSection> = []
@@ -43,6 +58,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             FAnimNode_TransitionPoseEvaluator.initialize(mut this, arg0)
             f.put(["this.CacheFramesRemaining"], "${this.cache_frames_remaining}")
             f.give("-")
+        }
+        "FAnimSegment::ConvertTrackPosToAnimPos" => {
+            let this = FAnimSegment { anim_reference: f.thing(["this.AnimReference"]), start_pos: f.f32(["this.StartPos"]), anim_start_time: f.f32(["this.AnimStartTime"]), anim_end_time: f.f32(["this.AnimEndTime"]), anim_play_rate: f.f32(["this.AnimPlayRate"]), looping_count: f.number(["this.LoopingCount"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let this_anim_reference = UAnimSequenceBase { rate_scale: f.f32(["this.AnimReference.RateScale"]) }
+            let given = FAnimSegment.convert_track_pos_to_anim_pos(this, arg0, this_anim_reference)
+            f.give(f.heard.f32(given))
         }
         "FAnimSegment::GetLength" => {
             let this = FAnimSegment { anim_reference: f.thing(["this.AnimReference"]), anim_start_time: f.f32(["this.AnimStartTime"]), anim_end_time: f.f32(["this.AnimEndTime"]), anim_play_rate: f.f32(["this.AnimPlayRate"]), looping_count: f.number(["this.LoopingCount"]).to_i32() }
@@ -119,14 +141,14 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
                 let who = f.named[n].clone()
                 every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
             }
-            let every_u_object_base: Map<u64, UObjectBase> = Map.new()
-            every_u_object_base.insert(ark_place(1u64, 0i64), UObjectBase { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            let every_u_drag_drop_operation: Map<u64, UDragDropOperation> = Map.new()
+            every_u_drag_drop_operation.insert(ark_place(1u64, 0i64), UDragDropOperation { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
             for n in 0..f.named.len() {
                 let who = f.named[n].clone()
-                every_u_object_base.insert(f.thing(["$who"]), UObjectBase { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+                every_u_drag_drop_operation.insert(f.thing(["$who"]), UDragDropOperation { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
             }
             let program = ArkProgram {}
-            let given = FUMGDragDropOp.get_operation(this, every_fu_object_item, every_u_object_base, program, mut f.heard)
+            let given = FUMGDragDropOp.get_operation(this, every_fu_object_item, every_u_drag_drop_operation, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UAnimInstance::ConsumeExtractedRootMotion" => {
@@ -253,6 +275,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UBlendSpaceBase.get_grid_sample_internal(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "UBlendSpaceBase::IsTooCloseToExistingSamplePoint" => {
+            let this = UBlendSpaceBase {  }
+            let arg0 = FVector {  }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = UBlendSpaceBase.is_too_close_to_existing_sample_point(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FAnimMontageInstance>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FAnimMontageInstance {  }
