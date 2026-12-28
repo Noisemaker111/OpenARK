@@ -37,6 +37,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         let st = srv.structures.structures[si]
         let container = structure_category_has_inventory(structure_spec(st.kind).category)
         let layout = if compat { build_structure_rep_layout() } else { stock_layout_for(st.kind) }
+        if !compat { srv.extend_turret_layout(st.kind, mut layout) }
         let svals = if compat {
             build_structure_rep_values(layout, st)
         } else {
@@ -44,7 +45,10 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             let capacity = if kind < srv.container_capacities.len() { srv.container_capacities[kind] } else { 0i32 }
             build_stock_structure_values(layout, st, capacity)
         }
-        if !compat { srv.set_switch_values(layout, mut svals, si) }
+        if !compat {
+            srv.set_switch_values(layout, mut svals, si)
+            srv.set_turret_values(layout, mut svals, si)
+        }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {
             set_paint_values(layout, mut svals, st.dyes)
