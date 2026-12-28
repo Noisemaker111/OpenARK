@@ -10,7 +10,7 @@ pub struct AskedOfServer {
 
 fn has_body_thunk(lower_name: str) -> bool {
     match lower_name {
-        "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstopjump" | "onstartrunning" | "onstoprunning"
+        "preventinputtype" | "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstopjump" | "onstartrunning" | "onstoprunning"
         | "gethealth" | "iswatered" | "getbasedragweight" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
@@ -20,7 +20,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "setforcedisableclientgravitysim" | "setpreventsaving" | "forcesettamedaggressionlevel" | "getusescolorizationregion"
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
         | "bpsetrecoveryratestatusvalue" | "setvaluetoaddpersecond" | "convertinttocharacterstatusenum" | "addstatusvaluemodifier" | "setmaxstatusvalue"
-        | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" => true
+        | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" | "newfallvelocity" => true
         _ => false
     }
 }
@@ -122,6 +122,8 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
     let first = arg_at(args, 0)
     .Some(match lower_name {
         // --- Buttons ---
+        // @derived ShooterGameServer.pdb APrimalCharacter::PreventInputType (0x00544e70)
+        "preventinputtype" => .Some(.Bool(host.buffs_stop_input(id, first.as_u8())))
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStartFire (0x004dd390)
         "onstartfire" => { host.hear_button(id, "FirePressed"); host.tell_buffs(id, "bUseBPHandleOnStartFire", "BPHandleOnStartFire", [first]); .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStopFire (0x004dd570)
@@ -357,6 +359,10 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "contextmovereset" => { host.keep(id, "LastTimeStamp", .Float(-1.0f32)); host.keep(id, "LastMoveAtTime", .Double(-1.0)); .None }
         // @derived ShooterGameServer.pdb ACharacter::UnCrouch (0x024ac890)
         "uncrouch" => { host.keep(id, "bWantsToCrouch", .Bool(false)); host.keep(id, "bIsCrouched", .Bool(false)); .None }
+        "newfallvelocity" => {
+            let who = if host.is_a(id, "Character") { id } else { host.get_owner(id) ?? id }
+            .Some(.Vector(host.new_fall_velocity(who, first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32())))
+        }
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::AddForce (0x024cfbc0) PendingForceToApply, worked in over the next frame
         "addforce" => {
             let (push, mass) = (first.as_vector(), host.held_num(id, "Mass"))

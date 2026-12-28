@@ -337,6 +337,8 @@ pub struct ActorGameplay {
     pub buff_speed: f32
     /// What a buff keeps it from: `HOLDS_RUN`, `HOLDS_FLIGHT`.
     pub held_back: u8
+    /// How hard gravity pulls it, against the usual.
+    pub gravity: f32
     pub ride_tag: str
     pub is_female: u8
     pub mating_enabled: u8
@@ -473,6 +475,7 @@ pub fn make_actor_gameplay_row(
         flight: FlightState.fresh(),
         buff_speed: 1.0f32,
         held_back: 0u8,
+        gravity: 1.0f32,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
         mating_enabled: 0u8,
@@ -1322,7 +1325,7 @@ pub fn step_world_tick_grounded_ai(
                 actors.floor_z[i] = gz
                 actors.pz[i] = gz
             } else if actors.mode[i] == MODE_FLYING && gp.fly_cap[i] <= 0.0f32 {
-                fall_from_flight(mut actors, collision, i, dt)
+                fall_from_flight(mut actors, collision, i, gp.gravity[i], dt)
             }
             actors.vx[i] = 0.0f32
             actors.vy[i] = 0.0f32
@@ -1512,7 +1515,7 @@ pub fn step_world_tick_grounded_ai(
             }
         } else {
             // MODE_FALLING
-            vz = vz + GRAVITY_Z * dt
+            vz = vz + GRAVITY_Z * gp.gravity[i] * dt
             if vz < -TERMINAL_VELOCITY { vz = -TERMINAL_VELOCITY }
             px = px + vx * dt
             py = py + vy * dt

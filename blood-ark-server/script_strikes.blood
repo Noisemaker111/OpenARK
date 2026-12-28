@@ -65,6 +65,7 @@ fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f
 /// Tells the buffs on a body what became of it since they last knew.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying, APrimalCharacter::SetSleeping, APrimalCharacter::OnMovementModeChanged
 /// @runs APrimalBuff::BPInstigatorDied APrimalBuff::BPInstigatorSleeped APrimalBuff::BPOnInstigatorMovementModeChangedNotify
+/// @runs APrimalBuff::BPPreventInstigatorMovementMode
 fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
     let (mode, asleep, dead) = (srv.actors.mode[ai], srv.gameplay.unconscious[ai] != 0u8, srv.gameplay.is_dead[ai] != 0u8)
@@ -74,7 +75,32 @@ fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at:
     srv.creature_scripts.bodies[at].dead = dead
     if dead && !had_died { rt.host.buffs_see_death(object); return }
     if asleep != slept { rt.host.buffs_see_sleep(object, asleep) }
-    if mode != was { rt.host.buffs_see_mode(object, was, mode) }
+    if mode != was {
+        if rt.host.buffs_stop_mode(object, mode) {
+            srv.actors.mode[ai] = was
+            srv.creature_scripts.bodies[at].mode = was
+        } else {
+            rt.host.buffs_see_mode(object, was, mode)
+        }
+    }
+}
+
+/// Lets the scripts on a falling body change how fast it falls. It has just moved for `dt`, so it is put where that speed takes it.
+/// A survivor whose game is heard from moves by its own game's word, which runs the same scripts.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::NewFallVelocity, APrimalCharacter::OverrideNewFallVelocity (0x00544830)
+/// @runs APrimalBuff::BPOverrideCharacterNewFallVelocity
+fn ArkServer.steer_fall(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, dt: f32) {
+    let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
+    if srv.actors.mode[ai] != MODE_FALLING || !rt.host.falls_its_own_way(object) { return }
+    let was = blood_ark_bpvm.Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai])
+    let now = rt.host.fall_velocity(object, was, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, GRAVITY_Z * srv.gameplay.gravity[ai]), dt)
+    if srv.actors.kind[ai] == KIND_PLAYER && srv.gameplay.unconscious[ai] == 0u8 { return }
+    srv.actors.px[ai] += (now.x - was.x) * dt
+    srv.actors.py[ai] += (now.y - was.y) * dt
+    srv.actors.pz[ai] = std.f32.max(srv.actors.pz[ai] + (now.z - was.z) * dt, srv.actors.floor_z[ai])
+    srv.actors.vx[ai] = now.x
+    srv.actors.vy[ai] = now.y
+    srv.actors.vz[ai] = now.z
 }
 
 /// Tells the buffs on `ai` that its player is back in control of it.
@@ -85,6 +111,19 @@ fn ArkServer.tell_buffs_possessed(mut srv: ArkServer, ai: u64) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     rt.host.buffs_see_possession(object, srv.creature_scripts.bodies[at].controller)
+    srv.take_body_changes(mut rt, at)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Tells the buffs on `ai` that its player let go of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UnPossessed
+/// @runs APrimalBuff::BPInstigatorUnpossessed
+fn ArkServer.tell_buffs_unpossessed(mut srv: ArkServer, ai: u64) {
+    let .Some(object) = srv.buffed_body(ai) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    rt.host.buffs_see_unpossession(object)
     srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
