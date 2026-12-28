@@ -137,5 +137,7 @@ test "a body grazing the lip of a wall does not stand on the wall" {
     w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
     let shape = CharacterCollisionShape.native()
     let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
-    assert w.body_floor(center, shape, shape.floor_z) is .None
+    // The line down its middle finds the ground under it, never the wall's lip.
+    let .Some((hit, _)) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
+    assert hit.impact_point.z < 1.0f32
 }
