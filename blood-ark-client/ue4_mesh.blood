@@ -974,6 +974,13 @@ pub fn decode_static_mesh(data: [u8]) -> DecodedStaticMesh fails { Ue4Error } {
     decode_static_mesh_native(pkg, ex.object_name, data, native_pos, ex.serial_offset + ex.serial_size)?
 }
 
+/// Goes past a mesh's distance field, which nothing here reads: its half floats, their size, its box and three flags.
+/// @derived operator<<(FArchive&, FDistanceFieldVolumeData&) (ShooterGame.pdb)
+priv fn skip_distance_field(mut r: Reader, data: [u8]) fails { Ue4Error } {
+    let halves = r.count(data, 2u64)?
+    r.skip(halves * 2u64 + 12u64 + 25u64 + 12u64)?
+}
+
 priv fn decode_static_mesh_native(
     pkg: Ue4Package,
     object_name: str,
@@ -1009,6 +1016,10 @@ priv fn decode_static_mesh_native(
     let lods = Vec.with_capacity<StaticMeshLod>(num_lods)
     for _ in 0..num_lods {
         lods.push(decode_static_mesh_lod(mut r, data, pkg.ue4_version)?)
+    }
+    // A cooked mesh says of each level whether its distance field follows.
+    for _ in 0..num_lods {
+        if r.i32(data)? != 0i32 { skip_distance_field(mut r, data)? }
     }
 
     // FBoxSphereBounds (28 bytes)
@@ -1883,6 +1894,8 @@ pub fn encode_cooked_static_mesh_uasset(
     push_raw_index_buffer(mut body, indices, use_32bit_indices)
     let empty_idx: Vec<u32> = []
     push_raw_index_buffer(mut body, empty_idx.view_of(), false)
+
+    push_i32(mut body, 0i32) // no distance field for the one level
 
     // FBoxSphereBounds
     let ox = if vertices.is_empty() { 0.0f32 } else { (min_x + max_x) * 0.5f32 }
