@@ -1342,6 +1342,10 @@ pub struct UmgWidgetNode {
     pub bar: Option<UmgBarStyle> = .None
     pub bar_live: Option<UmgBarLive> = .None
     pub bar_shows_numbers: bool = false
+    /// Of a list's button: what its asset says and what it stands for.
+    /// @derived UDataListEntryButton (ShooterGame.pdb)
+    pub entry: Option<UmgEntryStyle> = .None
+    pub entry_live: Option<UmgEntryLive> = .None
 }
 
 /// Complete decoded cooked UMG `UWidgetBlueprint` document.
@@ -1582,7 +1586,7 @@ priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
 
 /// The values inside the struct called `name`, none when the asset does not write it.
 /// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
-priv fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
+pub fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
     if props.get_idx(name) is .Some(i) {
         if props.entries[i].value is .Struct { props: inner } { return inner.clone() }
     }
@@ -1872,6 +1876,7 @@ priv fn umg_build_widget_node_from_props(
     let brush_pressed = UmgBrush.empty()
     let brush_disabled = UmgBrush.empty()
     let fill_brush = UmgBrush.empty()
+    let entry: Option<UmgEntryStyle> = .None
     let bar: Option<UmgBarStyle> = .None
     let color_and_opacity = UmgColor.white()
     let has_color_and_opacity = false
@@ -1987,8 +1992,13 @@ priv fn umg_build_widget_node_from_props(
                 }
             }
         }
-    } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" {
+    } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || umg_is_entry(cls) {
         is_interactive = true
+        if umg_is_entry(cls) {
+            let style = umg_entry_style(cls, props)
+            umg_push_unique_str(mut doc_fonts, style.text_font.package)
+            entry = .Some(move style)
+        }
         let ws = umg_struct_of(props, "WidgetStyle")
         brush = umg_brush_of(ws, "Normal", UmgBrush.engine("Button", 0.25f32, 0.5f32))
         brush_hovered = umg_brush_of(ws, "Hovered", UmgBrush.engine("Button_Hovered", 0.25f32, 0.7f32))
@@ -2375,6 +2385,7 @@ priv fn umg_build_widget_node_from_props(
         item_equipped: false
         item_durability: -1.0f32
         bar: move bar
+        entry: move entry
     }
 }
 

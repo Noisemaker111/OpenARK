@@ -524,7 +524,8 @@ priv fn umg_emit_straight(
     let cls = n.class_name
     let node_tint = UmgColor.rgba(inherited_tint.r, inherited_tint.g, inherited_tint.b, eff_opacity)
 
-    if n.is_interactive && n.visibility == .Visible {
+    let answers = if n.entry is .Some(e) { umg_entry_can_click(e, n.entry_live.is_some()) } else { true }
+    if n.is_interactive && answers && n.visibility == .Visible {
         let hit_rect = rect.intersect(clip_in)
         if hit_rect.w > 0.5f32 && hit_rect.h > 0.5f32 {
             let hit_seq = out_hits.len()
@@ -541,7 +542,8 @@ priv fn umg_emit_straight(
     }
 
     // Resolve active brush & child tint for interactive buttons
-    let is_btn = cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem"
+    let is_entry = umg_is_entry(cls)
+    let is_btn = cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || is_entry
     let active_brush = if is_btn {
         if n.is_disabled && n.brush_disabled.present {
             n.brush_disabled
@@ -571,7 +573,9 @@ priv fn umg_emit_straight(
         n.child_tint
     }
 
-    if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || is_btn || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+    if is_entry {
+        umg_draw_entry(n, rect, z, node_tint, child_ui_scale, content_root, mut bank, mut quads, clip_in)
+    } else if cls == "Image" || cls == "Border" || cls == "InventoryPanelContainerWidget" || is_btn || cls == "DataListPanel" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         if umg_is_panel_bg_material(active_brush) {
             let bt = if active_brush.use_foreground { foreground_col } else if active_brush.has_tint { active_brush.tint } else { UmgColor.white() }
             let ct = if n.has_color_and_opacity { n.color_and_opacity } else { UmgColor.white() }
@@ -592,7 +596,7 @@ priv fn umg_emit_straight(
             umg_emit_primal_item_slot_overlay(n, rect, z, ui_scale, node_tint, content_root, mut bank, mut quads, item_clip)
         }
     } else if cls == "ProgressBarWidget" {
-        umg_draw_bar(n, rect, z, node_tint, content_root, mut bank, mut quads, clip_in)
+        umg_draw_bar(n, rect, z, node_tint, child_ui_scale, content_root, mut bank, mut quads, clip_in)
     } else if cls == "ProgressBar" {
         // Exact UE 4.5 SProgressBar::OnPaint @ 0x1424f57c0:
         // BackgroundImage drawn across full rect; FillImage drawn at FULL rect size and SCISSOR-CLIPPED

@@ -1,0 +1,24 @@
+/// The buttons of ARK's lists: whose colours count, and what may be clicked.
+namespace blood_ark_client
+
+test "the constructor's values stand where an asset is silent" {
+    let s = umg_entry_style("DataListEntryButton", UmgProps.empty())
+    assert s.disabled_color.r == 0.5f32 && s.wrap_y == -7.0f32 && s.clickable && !s.click_when_empty
+    assert !umg_entry_can_click(s, false) && umg_entry_can_click(s, true)
+    assert umg_entry_style("DataListEntryButton_PrimalFolder", UmgProps.empty()).click_when_empty
+}
+
+test "a keeper's colours take the place of the greyed ones" {
+    let s = umg_entry_style("DataListEntryButton", UmgProps.empty())
+    let parent = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)
+    let (grey, _) = umg_entry_tint(s, .None, false, parent)
+    assert grey.r == 0.5f32 && grey.a == 0.5f32
+    s.provider_color = true
+    let live = UmgEntryLive.new("Flint", "")
+    live.colors = .Some((UmgColor.rgba(0.1f32, 0.2f32, 0.3f32, 0.5f32), UmgColor.rgba(0.4f32, 0.4f32, 0.4f32, 0.85f32)))
+    let (tile, text) = umg_entry_tint(s, .Some(live.clone()), false, parent)
+    assert tile.g == 0.2f32 && tile.a == 0.25f32 && text.r == 1.0f32
+    s.provider_text_color = true
+    let (_, words) = umg_entry_tint(s, .Some(live), false, parent)
+    assert words.r == 0.4f32
+}
