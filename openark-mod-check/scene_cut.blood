@@ -36,11 +36,19 @@ priv fn Cutter.typed_name(mut c: Cutter, s: str) -> str {
     "Name $n"
 }
 
-/// `roots` are object numbers of the save. Objects refer to each other as `@number`, by the save's own numbers.
-pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>) -> str needs { std.sys.Fs } {
+/// `roots` are object numbers of the save, `more` classes nothing in them is made of yet. Objects refer to each other as
+/// `@number`, by the save's own numbers.
+pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>, more: Vec<str>) -> str needs { std.sys.Fs } {
     let owned: Map<u64, Vec<u64>> = Map.new()
     let by_name: Map<str, u64> = Map.new()
     for i in 0..save.objects.len() { by_name.insert(save.name_of(save.objects[i].names[0]), i) }
+    // two levels may use one name for different things: what a thing says is its own part is, whatever the part is called after
+    let part_of: Map<u64, u64> = Map.new()
+    for i in 0..save.objects.len() {
+        for p in save.objects[i].properties {
+            if (save.name_is(p.name, "MyInventoryComponent") || save.name_is(p.name, "MyCharacterStatusComponent")) && blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 { part_of.insert(index.to_u64(), i) }
+        }
+    }
     for i in 0..save.objects.len() {
         let o = save.objects[i]
         let holder: Option<u64> = .None
@@ -48,7 +56,7 @@ pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>
         for p in o.properties {
             if save.name_is(p.name, "OwnerInventory") && blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 { holder = .Some(index.to_u64()) }
         }
-        if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { holder = .Some(h) } }
+        if part_of.lookup(i) is .Some(h) { holder = .Some(h) } else if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { holder = .Some(h) } }
         if holder is .Some(h) {
             let list = owned.lookup(h) ?? []
             list.push(i)
@@ -79,7 +87,7 @@ pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>
         let class_name = save.name_of(o.class_name)
         if !classes.contains(class_name) { classes.push(class_name.clone()) }
         body.push_str("object $i $class_name ${save.name_of(o.names[0])}")
-        if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { body.push_str(" in $h") } }
+        if part_of.lookup(i) is .Some(h) { body.push_str(" in $h") } else if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { body.push_str(" in $h") } }
         if o.location is .Some(t) { body.push_str(" at ${t.x},${t.y},${t.z} ${t.pitch},${t.yaw},${t.roll}") }
         body.push_byte('\n')
         for p in o.properties { c.value_line(mut body, save, p, keep) }
@@ -88,6 +96,7 @@ pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>
     head.push_str("time ${save.game_time}\n")
     let done: Set<str> = Set.new()
     for name in classes { c.class_lines(mut head, name, mut done) }
+    for name in more { c.class_lines(mut head, name, mut done) }
     head.push_bytes(body.view_of())
     head.to_str() ?? ""
 }

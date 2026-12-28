@@ -88,6 +88,9 @@ struct Call { priv key: str, priv block: u64 }
 
 priv fn Game.param(g: Game, c: Call, name: str) -> u64 { if g.slot(c.key, name) is .Some(s) { c.block + s.at } else { c.block } }
 
+priv fn Game.told(g: Game, c: Call, name: str) -> bool needs { std.Unsafe } { if g.slot(c.key, name) is .Some(s) { get8(c.block + s.at) != 0 } else { false } }
+priv fn Game.number_told(g: Game, c: Call, name: str) -> i64 needs { std.Unsafe } { if g.slot(c.key, name) is .Some(s) { std.num.parse_i64(number_text(c.block + s.at, s)) ?? 0 } else { 0 } }
+
 /// `UObject::ProcessEvent`: runs `function` on `object` with the parameters at `block`.
 pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std.Unsafe } {
     let key = g.class_named(function)
@@ -127,6 +130,24 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
         let radius = std.f32.from_bits(get32(g.param(c, "Radius"))).to_f64()
         let near: Vec<u64> = [o for o in g.every(if kind.is_empty() { "PrimalCharacter" } else { kind }) if g.distance(o, at) <= radius]
         g.put_list(g.param(c, "ReturnValue"), near)
+    } else if name == "BPIncrementItemTemplateQuantity" {
+        let how = Taking { blueprint: g.told(c, "bIsBlueprint"), item: get64(g.param(c, "UseSpecificItem")), exact: g.told(c, "bRequireExactClassMatch"), crafted: g.told(c, "bIsCraftingResourceConsumption"), used: g.told(c, "bIsFromUseConsumption"), not_past_most: g.told(c, "bDontExceedMaxItems") }
+        let (left, _) = g.change_kind(object, g.class_named(get64(g.param(c, "ItemTemplate"))), g.number_told(c, "amount"), how)
+        put32(g.param(c, "ReturnValue"), (left & 0xffff_ffff).to_u32())
+    } else if name == "GetCraftingResourceRequirement" {
+        put32(g.param(c, "ReturnValue"), (g.cost_of(object, g.number_told(c, "CraftingResourceIndex")) & 0xffff_ffff).to_u32())
+    } else if name == "RemoteInventoryAllowViewing" {
+        put8(g.param(c, "ReturnValue"), if g.may_open(object, get64(g.param(c, "PC"))) { 1 } else { 0 })
+    } else if name == "ServerCraftItem" {
+        g.ask_craft(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")))
+    } else if name == "ServerMultiUse" {
+        g.use_building(object, get64(g.param(c, "ForObject")), g.number_told(c, "useIndex"))
+    } else if name == "ServerTransferToRemoteInventory" || name == "ServerTransferFromRemoteInventory" {
+        g.move_item(object, get64(g.param(c, "inventoryComp")), get64(g.param(c, "itemID")), g.number_told(c, "requestedQuantity"), name == "ServerTransferFromRemoteInventory")
+    } else if name == "ServerRequestActorItems" || name == "ServerActorCloseRemoteInventory" {
+        // The server sends what is inside, or stops sending it.
+    } else if name == "NetUpdateBoxName" {
+        g.set_string(object, "BoxName", string_at(g.param(c, "NewName")))
     } else if name == "ClientRunLocalConsoleCommand" {
         g.sent.push(string_at(g.param(c, "Command")))
     } else if name.starts_with("Client") || name == "ForceNetUpdate" {
@@ -168,7 +189,7 @@ pub fn Game.read_call(mut g: Game, object: u64, line: str) -> Option<(u64, u64)>
             word = line[from..i].clone()
             i += 1
         }
-        if word.starts_with("@") { put64(block + s.at, hex(word[1..word.len()])) } else if s.kind == "Str" { g.put_string(block + s.at, word) } else if s.kind == "Bool" { put8(block + s.at, if word == "0" || word == "false" { 0 } else { 1 }) } else { put_number(block + s.at, s, word) }
+        if word.starts_with("@") { put64(block + s.at, hex(word[1..word.len()])) } else if s.kind == "Str" { g.put_string(block + s.at, word) } else if s.kind == "Struct" { g.put_fields(block + s.at, s.of, word) } else if s.kind == "Bool" { put8(block + s.at, if word == "0" || word == "false" { 0 } else { 1 }) } else { put_number(block + s.at, s, word) }
     }
     .Some((function, block))
 }
@@ -371,9 +392,8 @@ pub fn Game.forget(mut g: Game, object: u64) needs { std.Unsafe } {
     g.objects[get32(object + OBJECT_NUMBER).to_u64()] = 0
 }
 
-/// UPrimalItem::CanDrop. An item that may only be dropped while its owner sleeps is not told apart here.
 /// UPrimalItem::CanDrop, line by line.
-priv fn Game.can_drop(g: Game, item: u64) -> bool needs { std.Unsafe } {
+pub fn Game.can_drop(g: Game, item: u64) -> bool needs { std.Unsafe } {
     if !g.flag(item, "bAllowRemovalFromInventory") { return false }
     let inventory = g.holding(item)
     let owner = if inventory == 0 { 0 } else { get64(inventory + OBJECT_OUTER) }
@@ -388,7 +408,7 @@ pub fn Game.flag(g: Game, object: u64, field: str) -> bool needs { std.Unsafe } 
 }
 
 /// UPrimalItem::GetItemNetInfo: an item's saved form is the fields `FItemNetInfo` has a place for, and no others.
-priv fn Game.item_text(g: Game, item: u64) -> str needs { std.Unsafe } {
+pub fn Game.item_text(g: Game, item: u64) -> str needs { std.Unsafe } {
     let class_name = g.class_of(item)
     let parts: Vec<str> = []
     for f in g.net_fields() {
@@ -410,7 +430,7 @@ priv fn Game.net_fields(g: Game) -> Vec<str> {
 }
 
 /// UPrimalItem::CreateItemFromNetInfo.
-priv fn Game.item_from(mut g: Game, text: str) -> u64 needs { std.Unsafe } {
+pub fn Game.item_from(mut g: Game, text: str) -> u64 needs { std.Unsafe } {
     let lines = text.lines()
     if lines.len() < 2 || !g.knows(lines[0]) { return 0 }
     let item = g.make(lines[0], "${lines[0]}_${g.objects.len()}", 0)
@@ -444,11 +464,8 @@ pub fn Game.remove_from(mut g: Game, inventory: u64, id1: u32, id2: u32, force: 
         for i in 0..items.len() {
             let item = items[i]
             if get32(item + 0x254) != id1 || get32(item + 0x258) != id2 { continue }
-            if !force && !g.flag(item, "bAllowRemovalFromInventory") { return false }
             if field == "EquippedItems" && !force && !force_worn { return false }
-            g.set_list(inventory, field, [items[k] for k in 0..items.len() if k != i])
-            g.forget(item)
-            return true
+            return g.take_out(inventory, item, force)
         }
     }
     false
