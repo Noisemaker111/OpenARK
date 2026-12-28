@@ -1,0 +1,108 @@
+namespace openark_ui
+
+/// Follows a join the game is carrying out, through `<win64>\openark-join-state.json`: a refused
+/// password is forgotten and asked for again, and a request the game never read is deleted so no
+/// password stays on disk.
+pub const JOIN_STATE_FILENAME: str = "openark-join-state.json"
+const JOIN_REQUEST_HOLD_NS: u64 = 120_000_000_000u64
+const JOIN_WATCH_LIMIT_NS: u64 = 900_000_000_000u64
+
+pub struct JoinWatch {
+    pub win64: str
+    pub join_id: str
+    pub server_key: str
+    pub started_ns: u64
+    /// The request carries a password.
+    pub secret: bool = false
+    pub next_ns: u64 = 0u64
+}
+
+@derive(Copy)
+pub enum JoinVerdict {
+    Waiting
+    WrongPassword
+    Finished
+}
+
+pub fn join_verdict(state_json: str, join_id: str) -> JoinVerdict {
+    let bytes = std.bytes.of_str(state_json)
+    let cur = std.json.Cursor.new(bytes.view_of())
+    let id = json_opt_str_field(cur, "join_id") ?? ""
+    if id != join_id { return .Waiting }
+    let stage = json_opt_str_field(cur, "stage") ?? ""
+    if stage == "failed" {
+        let failure = try { cur.opt_field("failure")? } catch { std.json.Bad { .. } => .None }
+        if failure is .Some(f) {
+            if (json_opt_str_field(f, "kind") ?? "") == "invalid_password" { return .WrongPassword }
+        }
+        return .Finished
+    }
+    if stage == "in_world" || stage == "crashed" || stage == "closed" { .Finished } else { .Waiting }
+}
+
+/// Forgets the refused password and opens the prompt for that server again.
+pub fn reprompt_wrong_password(mut s: AppState, key: str) {
+    forget_server_password(mut s, key)
+    let .Some(idx) = s.find_server_by_key(key) else { return }
+    s.selected_server = idx
+    s.user_selected_server = true
+    s.tiny.open = false
+    s.pw_modal_open = true
+    s.pw_modal_server = idx
+    s.pw_input = ""
+    s.pw_reveal = false
+    s.pw_error = "The server did not accept that password. Try again."
+}
+
+/// Drops the password for `key` now; the main loop removes it from the sealed store.
+pub fn forget_server_password(mut s: AppState, key: str) {
+    let keys: Vec<str> = [key.clone()]
+    if s.find_server_by_key(key) is .Some(i) {
+        keys.push(server_key(s.servers[i].host, 0u16, s.servers[i].query_port))
+    }
+    let kept: Vec<str> = []
+    for k in s.remembered_keys {
+        if !keys.contains(k) { kept.push(k.clone()) }
+    }
+    s.remembered_keys = move kept
+    for k in keys {
+        let _ = s.session_passwords.remove(k)
+        s.pending_password_forget.push(k.clone())
+    }
+}
+
+/// Closing the app takes back an unread request that holds a password, as the v0.1.x app did.
+pub fn drop_unread_password_request(s: AppState) needs { std.sys.Fs } {
+    if s.join_watch is .Some(watch) {
+        if watch.secret { let _ = fs_try_remove("${watch.win64}\\${JOIN_REQUEST_FILENAME}") }
+    }
+}
+
+/// Once a second. True when the screen changed.
+pub fn poll_join_watch(mut s: AppState, now_ns: u64) -> bool needs { std.sys.Fs } {
+    let .Some(watch) = std.mem.replace(mut s.join_watch, .None) else { return false }
+    if now_ns < watch.next_ns {
+        s.join_watch = .Some(move watch)
+        return false
+    }
+    let request = "${watch.win64}\\${JOIN_REQUEST_FILENAME}"
+    if now_ns >= watch.started_ns + JOIN_REQUEST_HOLD_NS { let _ = fs_try_remove(request) }
+    let verdict = match fs_try_read_text("${watch.win64}\\${JOIN_STATE_FILENAME}") {
+        .Some(raw) => join_verdict(raw, watch.join_id)
+        .None => JoinVerdict.Waiting
+    }
+    match verdict {
+        .WrongPassword => {
+            reprompt_wrong_password(mut s, watch.server_key)
+            return true
+        }
+        .Finished => {}
+        .Waiting => {
+            if now_ns < watch.started_ns + JOIN_WATCH_LIMIT_NS {
+                watch.next_ns = now_ns + 1_000_000_000u64
+                s.join_watch = .Some(move watch)
+            }
+        }
+    }
+    false
+}
