@@ -698,7 +698,7 @@ pub fn omc_id_text(out: u64, id: u64) {
 /// A library loaded in its world, ready to be told what a player does.
 pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, priv folder_text: u64, priv blood: Option<blood_mod_host.ModLibrary>, pub beside: str = "", pub made: Map<u64, u64> }
 
-pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
+pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64, kinds: Vec<CreatureKind>) -> Stage needs { Machine, Answers, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
     if !map_program() { fail StageError { why: "the game's addresses are taken in this process" } }
     let g = Game.new(read_fields(fields))
     // always the same time of day, so the same check gives the same answer
@@ -707,6 +707,7 @@ pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresse
     g.place_functions()
     for c in defaults.classes { g.native.insert(c.name.clone(), c.values.clone()) }
     g.start_records()
+    g.learn_kinds(kinds)
     let made = g.build_world(scene, player)
     let game_box = std.hot.box_new<Game>(move g)
     put64(STAGE_AT, game_box)

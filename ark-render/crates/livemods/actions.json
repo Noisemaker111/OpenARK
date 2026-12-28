@@ -26,6 +26,130 @@
    "because": "How often a thing is sent to players goes by how near and how busy it is."
   }
  ],
+ "every_creature": {
+  "name": "Dino Books, one of every creature",
+  "starts": [
+   "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+  ],
+  "away": [
+   "say arkmods spellbook take {key this}",
+   "wait 1.2"
+  ],
+  "back": [
+   "say arkmods spellbook cast {key this}|{spot this 200}|0,0,1|0",
+   "wait 1.2"
+  ],
+  "refuses": "_C cann",
+  "not_filled": [
+   {
+    "fields": [
+     "DinoID1",
+     "DinoID2",
+     "TargetingTeam",
+     "TamingTeamID",
+     "TribeName"
+    ],
+    "because": "They say which dino it is and whose: it is looked for by them."
+   },
+   {
+    "fields": [
+     "bIsDead",
+     "SavedPassengerPerSeat",
+     "SaddleStructures"
+    ],
+    "because": "The book takes no dead dino, none with somebody on it and none with a building on its saddle."
+   },
+   {
+    "fields": [
+     "bHadLinkedSupplyCrate"
+    ],
+    "because": "The game removes a dino that has this and no crate as its map loads, so no tame has it."
+   },
+   {
+    "fields": [
+     "bServerInitializedDino"
+    ],
+    "because": "It is true of every dino in the world."
+   },
+   {
+    "fields": [
+     "Owner",
+     "Instigator"
+    ],
+    "because": "They lead to the dino itself and to the mind the game gives each body."
+   },
+   {
+    "fields": [
+     "MyCharacterStatusComponent",
+     "MyInventoryComponent",
+     "PaintingComponent"
+    ],
+    "because": "Its own parts: each is looked at value by value."
+   },
+   {
+    "fields": [
+     "MyDeathHarvestingComponent"
+    ],
+    "because": "Only a corpse has one."
+   },
+   {
+    "fields": [
+     "SecondaryInventoryComponent"
+    ],
+    "because": "None of the game's creatures has one."
+   },
+   {
+    "fields": [
+     "Inventory InventoryItems",
+     "Inventory EquippedItems",
+     "Inventory ItemSlots",
+     "Inventory CraftingItems",
+     "Inventory ItemCraftQueueEntries"
+    ],
+    "because": "What it carries is left in a bag and what it wears stays on it: the other cases look at that item by item."
+   }
+  ],
+  "may_differ": [
+   {
+    "fields": [
+     "LastEnterStasisTime",
+     "LastUpdatedBabyAgeAtTime",
+     "BabyNextCuddleTime",
+     "LastUpdatedMatingAtTime",
+     "LastEggSpawnChanceTime",
+     "LastInAllyRangeTime"
+    ],
+    "time_away": true,
+    "because": "These stand still in the book, so they are as long ago as they were."
+   },
+   {
+    "fields": [
+     "ExperiencePoints",
+     "CurrentStatusValues"
+    ],
+    "because": "A dino rests in the book: it heals and gains experience with the time it is there."
+   },
+   {
+    "fields": [
+     "BabyCuddleWalkStartingLocation"
+    ],
+    "because": "The walk a baby is on is as long as it was, from where it is set down."
+   },
+   {
+    "fields": [
+     "bIsLatched",
+     "bIsLatchedDownward"
+    ],
+    "because": "The wall it held on to is not where it is set down: it would hang in the air."
+   },
+   {
+    "fields": [
+     "bHadStaticBase"
+    ],
+    "because": "The game works out at every tick whether what is under its feet can move."
+   }
+  ]
+ },
  "cases": [
   {
    "name": "Dino Books",
@@ -103,17 +227,6 @@
        ],
        "most": 0,
        "because": "A dino rests in the book: it heals and gains experience."
-      },
-      {
-       "change": "changed",
-       "thing": "creature",
-       "fields": [
-        "NextAllowedMatingTime",
-        "TamedAtTime"
-       ],
-       "by": 2,
-       "most": 0,
-       "because": "What is counted in the book is kept to the second."
       }
      ],
      "answers": [
@@ -199,17 +312,6 @@
        ],
        "most": 0,
        "because": "A dino rests in the book: it heals and gains experience."
-      },
-      {
-       "change": "changed",
-       "thing": "creature",
-       "fields": [
-        "NextAllowedMatingTime",
-        "TamedAtTime"
-       ],
-       "by": 2,
-       "most": 0,
-       "because": "What is counted in the book is kept to the second."
       }
      ],
      "answers": [
@@ -298,17 +400,6 @@
        ],
        "most": 0,
        "because": "A dino rests in the book: it heals and gains experience."
-      },
-      {
-       "change": "changed",
-       "thing": "creature",
-       "fields": [
-        "NextAllowedMatingTime",
-        "TamedAtTime"
-       ],
-       "by": 2,
-       "most": 0,
-       "because": "What is counted in the book is kept to the second."
       },
       {
        "change": "changed",
@@ -413,22 +504,63 @@
        ],
        "most": 0,
        "because": "A dino rests in the book: it heals and gains experience."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino that follows another",
+   "starts": [
+    "tie 1987 TamedFollowTarget 1594",
+    "stand 2821 300 1594",
+    "stand 1987 600 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store both, then place the one that follows first",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 3",
+      "say arkmods spellbook take {key 1987}",
+      "wait 3",
+      "say arkmods spellbook cast {key 1987}|{spot 1594 700}|0,0,1|0",
+      "wait 3",
+      "say arkmods spellbook cast {key 1594}|{spot 1594 0}|0,0,1|0",
+      "wait 3"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag each of them leaves.",
+       "most": 2
       },
       {
        "change": "changed",
        "thing": "creature",
        "fields": [
-        "NextAllowedMatingTime",
-        "TamedAtTime",
-        "LastUpdatedGestationAtTime"
+        "ExperiencePoints",
+        "CurrentStatusValues"
        ],
-       "by": 2,
        "most": 0,
-       "because": "What is counted in the book is kept to the second."
+       "because": "A dino rests in the book: it heals and gains experience."
       }
      ],
      "answers": [
-      "spellbook res ok|"
+      "spellbook res ok|Deployed"
      ]
     }
    ]
@@ -525,18 +657,6 @@
        ],
        "most": 0,
        "because": "A dino rests in the book: it heals and gains experience."
-      },
-      {
-       "change": "changed",
-       "thing": "creature",
-       "fields": [
-        "NextAllowedMatingTime",
-        "TamedAtTime",
-        "BabyNextCuddleTime"
-       ],
-       "by": 2,
-       "most": 0,
-       "because": "What is counted in the book is kept to the second."
       }
      ],
      "answers": [
