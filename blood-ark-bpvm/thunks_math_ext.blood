@@ -319,46 +319,36 @@ pub fn call_math_ext_thunk(
 ) -> Option<Option<Value>> {
     let v: Option<Value> = match lower_name {
         // --- Random ---
-        "randomfloat" => .Some(.Float(host.rng.next_f32()))
+        "randomfloat" => .Some(.Float(host.chance()))
         "randomfloatinrange" => {
             let lo = arg_at(args, 0).as_f32()
             let hi = arg_at(args, 1).as_f32()
-            .Some(.Float(lo + (hi - lo) * host.rng.next_f32()))
+            .Some(.Float(host.chance() * (hi - lo) + lo))
         }
-        "randominteger" => {
-            let max_v = arg_at(args, 0).as_i32()
-            let r = if max_v <= 0i32 { 0i32 } else { host.rng.range_i32(0i32, max_v - 1i32) }
-            .Some(.Int(r))
-        }
+        "randominteger" => .Some(.Int(host.one_of(arg_at(args, 0).as_i32())))
         "randomintegerinrange" => {
             let lo = arg_at(args, 0).as_i32()
-            let hi = arg_at(args, 1).as_i32()
-            .Some(.Int(host.rng.range_i32(lo, hi)))
+            .Some(.Int(lo.wrapping_add(host.one_of(arg_at(args, 1).as_i32().wrapping_sub(lo).wrapping_add(1i32)))))
         }
-        "randombool" => .Some(.Bool((host.rng.next_u32() & 1u32) != 0u32))
+        "randombool" => .Some(.Bool(host.one_of(2i32) == 1i32))
         "randomboolwithweight" => {
-            let w = clamp_f32_safe(arg_at(args, 0).as_f32(), 0.0f32, 1.0f32)
-            .Some(.Bool(host.rng.next_f32() < w))
+            let w = arg_at(args, 0).as_f32()
+            .Some(.Bool(w > 0.0f32 && host.chance() <= w))
         }
-        "randomunitvector" => {
-            let theta = host.rng.next_f32() * std.f32.TAU
-            let z = host.rng.next_f32() * 2.0f32 - 1.0f32
-            let r2 = 1.0f32 - z * z
-            let r = std.f32.sqrt(if r2 < 0.0f32 { 0.0f32 } else { r2 })
-            let (st, ct) = std.f32.sin_cos(theta)
-            .Some(.Vector(Vec3.new(r * ct, r * st, z)))
-        }
+        "randomunitvector" => .Some(.Vector(host.any_direction()))
         "randomunitvectorincone" => {
             let dir = arg_at(args, 0).as_vector().normalized(1.0e-6f32)
             let ha = arg_at(args, 1).as_f32()
             let cap = if ha < 0.5f32 { ha } else { 0.5f32 }
-            let jitter = (host.rng.next_f32() - 0.5f32) * cap
+            let jitter = (host.chance() - 0.5f32) * cap
             let out = Vec3.new(dir.x + jitter, dir.y - jitter, dir.z).normalized(1.0e-6f32)
             .Some(.Vector(if out.len_sq() > 0.0f32 { out } else { Vec3.new(1.0f32, 0.0f32, 0.0f32) }))
         }
         "randomrotator" => {
-            let roll = if arg_at(args, 0).as_bool() { host.rng.next_f32() * 360.0f32 } else { 0.0f32 }
-            .Some(.Rotator(Rotator.new(host.rng.next_f32() * 360.0f32, host.rng.next_f32() * 360.0f32, roll)))
+            let yaw = host.chance() * 360.0f32
+            let pitch = host.chance() * 360.0f32
+            let roll = if arg_at(args, 0).as_bool() { host.chance() * 360.0f32 } else { 0.0f32 }
+            .Some(.Rotator(Rotator.new(pitch, yaw, roll)))
         }
 
         // --- Double arithmetic, comparisons & conversions ---
@@ -468,7 +458,7 @@ pub fn call_math_ext_thunk(
                     let n = next.len()
                     if n > 1 {
                         for i in 0..n {
-                            let j = host.rng.range_i32(0i32, (n - 1).to_i32()).to_u64()
+                            let j = host.one_of(n.to_i32()).to_u64()
                             if i != j {
                                 let tmp = next[i].clone()
                                 next[i] = next[j].clone()

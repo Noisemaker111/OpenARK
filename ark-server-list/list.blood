@@ -174,6 +174,18 @@ pub fn exact_in(text: str) -> Set<str> {
     out
 }
 
+/// The scripts, as `package::name`, whose every step equals that of ARK's own interpreter, from the lines of
+/// `tools/script-answers.sh` (package, script, state, ...).
+pub fn exact_scripts(text: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() > 2u64 && c[2] == "exact" { let _ = out.insert("${c[0]}::${c[1]}") }
+    }
+    out
+}
+
 pub struct Tally {
     pub kind: str
     pub total: u64

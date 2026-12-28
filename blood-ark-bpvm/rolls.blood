@@ -1,0 +1,43 @@
+/// The dice scripts roll: C's `rand`, a number from 0 to 32767, and what ARK's functions make of one.
+/// @derived ShooterGameServer.exe UKismetMathLibrary::execRandomFloat, execRandomInteger, execRandomIntegerInRange, execRandomFloatInRange, execRandomBool, FMath::VRand
+namespace blood_ark_bpvm
+
+/// The next roll: one of those the host was given, or its own.
+fn ArkNativeHost.roll(mut host: ArkNativeHost) -> f32 {
+    let r = host.dice.pop() catch { std.NotFound { .. } => host.rng.next_u32() >> 17u32 }
+    r.to_f32()
+}
+
+/// From 0 to 1, both included.
+fn ArkNativeHost.chance(mut host: ArkNativeHost) -> f32 { host.roll() * 3.051851e-05f32 }
+
+/// A whole number from 0 up to but not including `n`.
+fn ArkNativeHost.one_of(mut host: ArkNativeHost, n: i32) -> i32 {
+    if n < 1i32 { 0i32 } else { (host.roll() * 3.0517578e-05f32 * n.to_f32()).to_i32() }
+}
+
+fn ArkNativeHost.any_direction(mut host: ArkNativeHost) -> Vec3 {
+    for _ in 0..1000u64 {
+        let x = host.chance() * 2.0f32 - 1.0f32
+        let y = host.chance() * 2.0f32 - 1.0f32
+        let z = host.chance() * 2.0f32 - 1.0f32
+        let far = y * y + x * x + z * z
+        if far > 1.0f32 || far < 0.0001f32 { continue }
+        let scale = 1.0f32 / std.f32.sqrt(far)
+        return Vec3.new(scale * x, scale * y, scale * z)
+    }
+    Vec3.new(1.0f32, 0.0f32, 0.0f32)
+}
+
+/// The rolls of question `seed`, last first.
+/// @derived stock-answers/questions.py dice
+fn dice_from(seed: str) -> Vec<u32> {
+    let state = std.num.parse_u64(seed) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 }
+    let out = Vec.with_capacity<u32>(64)
+    for _ in 0..64u64 {
+        state = state.wrapping_mul(6364136223846793005u64).wrapping_add(1442695040888963407u64)
+        out.push(((state >> 33u64) & 0x7FFFu64).to_u32())
+    }
+    out.reverse()
+    out
+}

@@ -21,7 +21,7 @@ pub fn ArkNativeHost.creature_has_moments(host: ArkNativeHost, class: str) -> bo
 /// @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay BPTimerServerMin, BPTimerServerMax, NextBPTimerServer
 priv fn ArkNativeHost.set_creature_timer(mut host: ArkNativeHost, who: ObjectId) {
     let (least, most) = (host.held_num(who, "BPTimerServerMin"), host.held_num(who, "BPTimerServerMax"))
-    host.keep(who, "NextBPTimerServer", .Double(host.world_time + (least + (most - least) * host.rng.next_f32()).to_f64()))
+    host.keep(who, "NextBPTimerServer", .Double(host.world_time + (least + (most - least) * host.chance()).to_f64()))
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::EnableBPTimerServer (0x00541910)

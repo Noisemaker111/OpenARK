@@ -596,6 +596,8 @@ pub struct Frame {
     pub pc: u64
     /// Last evaluated addressable location.
     pub most_recent_lvalue: Option<LValue>
+    /// The step this frame is in, among those written down when its host is watched.
+    step: u64
 }
 
 fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
@@ -671,6 +673,7 @@ pub enum FunctionTarget {
     Native { class_hint: Option<str>, func_name: str }
 }
 
+@derive(Eq, Show)
 pub struct PropertyEntry {
     pub name: str
     pub val: Value
@@ -1280,7 +1283,9 @@ priv fn run_frame(
         flow_stack: [],
         pc: 0,
         most_recent_lvalue: .None,
+        step: 0u64,
     })
+    host.watch_enter(func.name)
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1288,11 +1293,13 @@ priv fn run_frame(
     let step_limit = vm.step_limit
 
     loop {
+        if host.watched.on { settle_step(vm, mut host, mut frames, mut steps, depth, object, func) }
         let pc = frames[depth].pc
         if pc >= stmt_count {
             break
         }
         let stmt_id = func.stmts[pc]
+        if host.watched.on { host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id) }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
 
@@ -1405,6 +1412,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
+    host.watch_leave()
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()
@@ -2361,6 +2369,7 @@ priv fn invoke_call(
     let (call_args, call_lvals) = eval_call_args(
         vm, mut host, mut frames, mut steps, depth, func, list_start, list_len, strip_array_meta,
     )?
+    host.watch_call(frames[depth].step, callee_name, call_args)
     let before = call_args.clone()
     let .Some((key, target)) = host.find_call(ctx_obj, class_hint, callee_name) else {
         if host.thunks_enabled {

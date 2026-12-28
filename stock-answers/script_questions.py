@@ -1,0 +1,714 @@
+"""Runs every script of a list in ARK's own interpreter and writes down what it did, step by step.
+
+    bash tools/script-answers.sh          (docs/script-answers.md says what is asked and how it is compared)
+
+A script is started from its class's own state on inputs made from its parameters' types, the variables it reads and the
+numbers it names. Inputs are kept when they reach a statement no earlier ones did. Written down per run: every statement in
+order, what each left in the variable it sets, the arguments of each call, and what comes back.
+"""
+import gzip
+import os
+import re
+import struct
+import sys
+from pathlib import Path
+
+import script_code as S
+from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
+from blueprints import OUT, PARM, RETURNED, Blueprints, reader
+from cooked import element_type
+from engine_calls import BUILT_PARTS, name_bytes
+from questions import dice
+from world import GAME_DATA, World
+
+LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
+# How many runs one script gets: each variable alone, then several at once while statements are left.
+ALONE, MIXED, KEPT, STEPS = 60, 30, 24, 3000
+KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
+             "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "ObjectProperty": "UObject *",
+             "ClassProperty": "TSubclassOf<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
+WHOLE = {"int": "i", "unsigned int": "I", "short": "h", "unsigned short": "H", "char": "b", "signed char": "b", "unsigned char": "B", "__int64": "q", "unsigned __int64": "Q"}
+QUIET = "?"
+# What keeps one script from being asked and says so, rather than ending the run: ARK's code stopping, or a value nobody here can lay out.
+FAULTS = (Unanswered, KeyError, ValueError, TypeError, AttributeError, struct.error)
+DODO = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
+# What stands in a variable whose C++ class is only ever the parent of what the game has.
+STANDS_FOR = {"AActor": DODO, "APawn": DODO, "ACharacter": DODO, "APrimalCharacter": DODO, "APrimalDinoCharacter": DODO, "AController": "AShooterPlayerController", "APlayerController": "AShooterPlayerController"}
+
+
+def quoted(text):
+    return re.sub(r"[%\t\r\n;|!()=,\[\]@>]", lambda m: f"%{ord(m[0]):02x}", text)
+
+
+class Teller:
+    """What memory holds, as text both sides can read. `?` is what nobody filled or this cannot read."""
+
+    def __init__(self, w):
+        self.w, self.a, self.b = w, w.ark, w.blueprints
+        self.names, self.props = {}, {}
+
+    def prop(self, at):
+        if at not in self.props:
+            a = self.a
+            kind = a.kind_of(at) or ""
+            if not kind.endswith("Property"):
+                raise Unanswered(f"a variable nobody could make: {a.label(at)}")
+            of = {"kind": kind[1:], "offset": a.get(at, "UProperty", "Offset_Internal"), "size": a.get(at, "UProperty", "ElementSize"), "count": a.get(at, "UProperty", "ArrayDim"), "flags": a.get(at, "UProperty", "PropertyFlags")}
+            if kind == "UBoolProperty":
+                of["at"], of["mask"] = a.get(at, kind, "ByteOffset"), a.get(at, kind, "FieldMask")
+            if kind == "UStructProperty":
+                of["of"] = "F" + self.name(a.read(a.get(at, kind, "Struct") + a.layouts.field("UObject", "Name")[0], 8))
+            if kind == "UArrayProperty":
+                of["inner"] = a.get(at, kind, "Inner")
+            if kind == "UObjectProperty":
+                of["class"] = a.get(at, kind, "PropertyClass")
+            self.props[at] = of
+        return self.props[at]
+
+    def name(self, raw):
+        index, number = struct.unpack("<iI", raw)
+        return self.a.name_of_index.get(index, f"name {index}") + (f"_{number - 1}" if number else "")
+
+    def filled(self, at, size):
+        return not HEAP <= at < HEAP + HEAP_SIZE or 0 not in self.a.filled[at - HEAP:at - HEAP + size]
+
+    def value(self, prop, at):
+        """The value of a variable whose first byte is at `at`."""
+        p = self.prop(prop)
+        kind, size = p["kind"], p["size"]
+        if kind == "BoolProperty":
+            at += p["at"]
+            return ("T" if self.a.read(at, 1)[0] & p["mask"] else "F") if self.filled(at, 1) else QUIET
+        if not self.filled(at, size):
+            return QUIET
+        if kind == "ArrayProperty":
+            data, n = struct.unpack("<Qi", self.a.read(at, 12))
+            each = self.prop(p["inner"])["size"]
+            return "[" + ",".join(self.value(p["inner"], data + each * k) for k in range(n)) + "]" if n <= 256 else QUIET
+        decl = p.get("of") or KIND_DECL.get(kind)
+        return self.typed(decl, at, size) if decl else QUIET
+
+    def typed(self, decl, at, size):
+        a = self.a
+        decl = decl.removeprefix("const ")
+        if not self.filled(at, size):
+            return QUIET
+        raw = a.read(at, size)
+        if decl.startswith("float"):
+            return "f" + raw[3::-1].hex()
+        if decl.startswith("double"):
+            return "d" + raw[7::-1].hex()
+        if decl.startswith("bool"):
+            return "T" if raw[0] else "F"
+        if decl.startswith("TEnumAsByte") or decl.startswith("enum "):
+            return f"{raw[0]}"
+        if "*" in decl or decl.startswith(("TSubclassOf<", "TSubobjectPtr<")):
+            return self.thing(struct.unpack("<Q", raw[:8])[0])
+        if decl.startswith("TWeakObjectPtr<"):
+            index, serial = struct.unpack("<ii", raw[:8])
+            return self.thing(a.u64(a.object_slots + 16 * index) if index > 0 and serial else 0)
+        if decl.startswith("FScriptDelegate"):
+            index, serial = struct.unpack("<ii", raw[:8])
+            return f"#{self.thing(a.u64(a.object_slots + 16 * index) if index > 0 and serial else 0)[1:]}{quoted(self.name(raw[8:16]))};"
+        if decl.startswith("TArray<"):
+            of = element_type(decl) or ("FScriptDelegate" if "FScriptDelegate" in decl else None)
+            data, n = struct.unpack("<Qi", raw[:12])
+            if not n:
+                return "[]"
+            each = self.size_of(of) if of else 0
+            return "[" + ",".join(self.typed(of, data + each * k, each) for k in range(n)) + "]" if each and n <= 256 else QUIET
+        word = decl.split(" ")[0]
+        if word == "FName":
+            return f"n{quoted(self.name(raw[:8]))};"
+        if word == "FString":
+            data, n = struct.unpack("<Qi", raw[:12])
+            return f"s{quoted(a.wide(data)) if n > 1 else ''};"
+        if word == "FTransform":
+            f = struct.unpack("<12f", raw[:48])
+            part = lambda kind, names, v: f"({kind} " + ",".join(f"{n}=f{struct.pack('>f', x).hex()}" for n, x in zip(names, v)) + ")"
+            return f"(Transform Rotation={part('Quat', 'XYZW', f[:4])},Translation={part('Vector', 'XYZ', f[4:7])},Scale3D={part('Vector', 'XYZ', f[8:11])})"
+        form = next((WHOLE[k] for k in sorted(WHOLE, key=len, reverse=True) if re.match(re.escape(k) + r"\b", decl)), None)
+        if form:
+            return str(struct.unpack("<" + form, raw[:struct.calcsize(form)])[0])
+        if word[0] == "F" and word != "FText" and a.layouts.known(word):
+            return f"({word[1:]} " + ",".join(f"{n}={self.field(at, f)}" for n, f in a.layouts.of(word)[1].items()) + ")"
+        return QUIET
+
+    def size_of(self, decl):
+        return {"float": 4, "int": 4, "unsigned int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16, "FScriptDelegate": 16, "double": 8}.get(decl) or (1 if decl.startswith("TEnumAsByte") else 8 if "*" in decl or decl.startswith(("TSubclassOf", "TWeak")) else
+                16 if decl.startswith("TArray") else self.a.layouts.size(decl) if self.a.layouts.known(decl) else 0)
+
+    def field(self, at, f):
+        """A C++ field of the thing at `at`."""
+        offset, size, bit, nbits, decl = f
+        if nbits:
+            offset += bit // 8
+            if not self.filled(at + offset, 1):
+                return QUIET
+            v = self.a.read(at + offset, 1)[0] >> bit % 8 & (1 << nbits) - 1
+            return ("T" if v else "F") if nbits == 1 else str(v)
+        count = re.search(r"\[(\d+)\]$", decl)
+        if count:
+            n = int(count[1])
+            return "[" + ",".join(self.typed(decl, at + offset + size // n * k, size // n) for k in range(n)) + "]" if n <= 64 else QUIET
+        return self.typed(decl, at + offset, size)
+
+    def thing(self, at):
+        """An object, by the name both sides know it by."""
+        if not at:
+            return "@;"
+        a = self.a
+        if at in self.names:
+            return f"@{self.names[at]};"
+        if at in a.class_names:
+            return f"@class {quoted(a.class_names[at])};"
+        note = a.noted.get(at, "")
+        if note.startswith("asset "):
+            return "@asset " + quoted((re.search(r"'([^']*)'", note) or [0, note[6:]])[1]) + ";"
+        if note.startswith("the default "):
+            return f"@default {quoted(note[12:])};"
+        if self.filled(at, 24) and (kind := a.class_names.get(a.u64(at + 0x10))):
+            return f"@new {quoted(kind)};"
+        return f"@asset {quoted(note.split(' (')[0])};" if note.startswith("/") else QUIET
+
+
+# The place of a variable of no object at all: `-`, which the interpreter leaves alone and reads as nothing.
+NOWHERE = (0, 0)
+
+
+class Frame:
+    def __init__(self, function, at, thing):
+        self.function, self.at, self.thing, self.waiting = function, at, thing, None
+
+
+class Follower:
+    """Follows the interpreter through every script it runs, from its reads of their bytecode."""
+
+    def __init__(self, w):
+        self.w, self.a, self.b, self.t = w, w.ark, w.blueprints, Teller(w)
+        self.codes, self.paths, self.frames, self.steps, self.last = {}, {}, [], [], 0
+        # A call that starts over because of a global takes back what it did, and so what is written of it.
+        self.a.notes += [self.frames, self.steps]
+        self.a.hear("UObject::ProcessInternal", self._enter, self._leave)
+        self.a.follow_scripts(self._read)
+        self.fresh()
+
+    def fresh(self):
+        self.frames.clear()
+        self.steps.clear()
+        self.last, self.covered, self.call = 0, set(), ""
+
+    def code(self, path):
+        """The tree of a function's script, by its full path."""
+        if path not in self.codes:
+            _, code, places = self.b.of(path.split(".")[0]).functions[path]
+            self.codes[path] = S.Code(code, places)
+        return self.codes[path]
+
+    def _enter(self, a):
+        frame = a.arg(1)
+        node = a.get(frame, "FFrame", "Node")
+        if node not in self.paths:
+            self.paths[node] = a.noted[node][9:]
+        path = self.paths[node]
+        self.last = 0
+        self.frames.append(Frame(path, frame, a.arg(0)))
+        self.steps.append(">" + quoted(path.rsplit(".", 1)[1]))
+
+    def _leave(self, *_):
+        if self.frames:
+            self._settle(self.frames.pop())
+        self.steps.append("<")
+
+    def _read(self, address):
+        if address == self.last or not self.frames:
+            return
+        self.last = address
+        frame = self.frames[-1]
+        if not hasattr(frame, "base"):
+            frame.base = self.a.u64(self.a.get(frame.at, "FFrame", "Node") + self.a.layouts.field("UFunction", "Script")[0])
+            frame.code = self.code(frame.function)
+        at = address - frame.base
+        n = frame.code.statements.get(at)
+        if n is None:
+            return
+        self._settle(frame)
+        self.covered.add((frame.function, at))
+        frame.waiting = n
+        self.steps.append(str(at))
+        if len(self.steps) > STEPS:
+            raise Unanswered("more steps than are followed")
+        for thing, call in self._calls(n, None):
+            self.call = S.called(call)
+            on = self.t.thing(frame.thing) if not thing else self.said(frame, thing)
+            self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + self.said(frame, x) for x in call.subs if not self._about_a_list(x)) + ")"
+
+    def _about_a_list(self, n):
+        """What a list function is told of its list's type: the compiler puts it there, not the script."""
+        return n.op == S.OBJECT and self.a.kind_of(self.b.named(n.text)) == "UArrayProperty"
+
+    def _calls(self, n, thing):
+        if n.op in (S.FINAL, S.VIRTUAL):
+            yield thing, n
+        for k, s in enumerate(n.subs):
+            yield from self._calls(s, n.subs[0] if n.op in (S.CONTEXT, S.CONTEXT_SILENT) and k == 1 else None)
+
+    def _settle(self, frame):
+        n, frame.waiting = frame.waiting, None
+        if n is not None and n.op in S.CHANGES:
+            place = self.place(frame, n.subs[0], frame.thing)
+            text = "-" if place == NOWHERE else QUIET if place is None else self.t.value(*place)
+            at = next(k for k in range(len(self.steps) - 1, -1, -1) if self.steps[k].split("!")[0] == str(n.at))
+            head, mark, calls = self.steps[at].partition("!")
+            self.steps[at] = f"{head}={text}{mark}{calls}"
+
+    # ---- what an expression means, without running it ----
+
+    def place(self, frame, n, thing):
+        """`(variable, address)` of what an expression names, or nothing."""
+        a = self.a
+        if n.op == S.LOCAL:
+            prop = self.b.named(n.text)
+            return prop, a.get(frame.at, "FFrame", "Locals") + self.t.prop(prop)["offset"]
+        if n.op == S.OUT:
+            prop, at = self.b.named(n.text), a.get(frame.at, "FFrame", "OutParms")
+            while at:
+                if a.get(at, "FOutParmRec", "Property") == prop:
+                    return prop, a.get(at, "FOutParmRec", "PropAddr")
+                at = a.get(at, "FOutParmRec", "NextOutParm")
+        if n.op == S.INSTANCE:
+            if not thing:
+                return NOWHERE
+            prop = self.b.named(n.text)
+            return prop, thing + self.t.prop(prop)["offset"]
+        if n.op in (S.CONTEXT, S.CONTEXT_SILENT):
+            on = self.pointer(frame, n.subs[0], thing)
+            return NOWHERE if on == 0 else self.place(frame, n.subs[1], on) if on else None
+        if n.op == S.MEMBER:
+            inside = self.place(frame, n.subs[0], thing)
+            prop = self.b.named(n.text)
+            return inside if inside in (None, NOWHERE) else (prop, inside[1] + self.t.prop(prop)["offset"])
+        return None
+
+    def pointer(self, frame, n, thing):
+        if n.op == S.SELF:
+            return frame.thing
+        if n.op == S.OBJECT:
+            return self.b.named(n.text)
+        if n.op == S.INTERFACE:
+            return self.pointer(frame, n.subs[0], thing)
+        place = self.place(frame, n, thing)
+        if place == NOWHERE:
+            return 0
+        if place and self.t.prop(place[0])["kind"] in ("ObjectProperty", "ClassProperty", "InterfaceProperty") and self.t.filled(place[1], 8):
+            return self.a.u64(place[1])
+        return None
+
+    def said(self, frame, n):
+        """An argument, or `?` when only running it tells."""
+        fixed = S.constant(n)
+        if fixed is not None:
+            return ("T" if fixed else "F") if n.op in (S.TRUE, S.FALSE) else "f" + struct.pack(">f", fixed).hex() if n.op == S.FLOAT else str(fixed)
+        if n.op == S.SELF:
+            return self.t.thing(frame.thing)
+        if n.op == S.OBJECT:
+            return self.t.thing(self.b.named(n.text))
+        if n.op == S.NO_OBJECT:
+            return "@;"
+        if n.op == S.NAME:
+            return f"n{quoted(n.text[1])};"
+        if n.op in (S.STRING, S.WIDE):
+            return f"s{quoted(n.text)};"
+        if n.op in (S.VECTOR, S.ROTATION):
+            kind, names = ("Vector", "XYZ") if n.op == S.VECTOR else ("Rotator", ("Pitch", "Yaw", "Roll"))
+            return f"({kind} " + ",".join(f"{k}=f{struct.pack('>f', v).hex()}" for k, v in zip(names, n.text)) + ")"
+        place = self.place(frame, n, frame.thing)
+        return "-" if place == NOWHERE else self.t.value(*place) if place else QUIET
+
+
+class Asker:
+    def __init__(self, out):
+        self.w = World()
+        self.a, self.b, self.out = self.w.ark, self.w.blueprints, out
+        # Every part with a place is built whole: scripts ask where things are.
+        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow)Component")
+        self.f = Follower(self.w)
+        self.defaults = []
+        self.a.answer("UClass::GetDefaultObject", self._default)
+        self.t = self.f.t
+
+    def say(self, *cells):
+        self.out.write("\t".join(map(str, cells)) + "\n")
+
+    # ---- one class ----
+
+    def ask_class(self, package, native, scripts):
+        a = self.a
+        mark, before = a.mark(), dict(self.t.names)
+        # A script's own line comes after its class's, and both are said even when the class cannot be made.
+        self.w.cooked.read([package])
+        self.say("package", package, native, "|".join(self.w.cooked.chain(package)))
+        try:
+            made = self.w.thing(native, package)
+            self.thing, self.kind, self.package = made, native, package
+            self.t.names[made] = "self"
+            self.standing = []
+            self.stand("self", made, native, (1200.0, -3400.0, 560.0))
+            self.others = {}
+            self.tell_state("self", made, native, package)
+            for name, *place in self.standing:
+                self.say("stands", name, *place)
+        except FAULTS as e:
+            for name in scripts:
+                self.say("script", name)
+                self.say("blocked", f"making its object: {reason(e)}")
+            return
+        finally:
+            if "made" not in locals():
+                a.release(mark)
+        for name in scripts:
+            self.say("script", name)
+            try:
+                self.ask_script(name)
+            except FAULTS as e:
+                self.say("blocked", reason(e))
+        self.t.names = before
+        for cls in self.defaults:
+            a.unfill(cls + a.layouts.field("UClass", "ClassDefaultObject")[0], 8)
+        self.defaults.clear()
+        a.release(mark)
+
+    def _default(self, a):
+        """The default object of a class: made when ARK's code first asks for it."""
+        cls = a.arg(0)
+        at = a.layouts.field("UClass", "ClassDefaultObject")[0]
+        if not self.t.filled(cls + at, 8):
+            name = a.class_names[cls]
+            waiting, a.journal = a.journal, None
+            try:
+                if name.startswith("/"):
+                    self.w.cooked.read([name])
+                    made = self.w.thing(self.b.native_class(self.w.cooked.native(name)), name)
+                else:
+                    made = self.w.made(name, {})
+            finally:
+                a.journal = waiting
+            a.set(cls, "UClass", "ClassDefaultObject", made)
+            self.defaults.append(cls)
+            self.t.names[made] = "default " + name
+        return a.u64(cls + at)
+
+    def stand(self, name, at, kind, place):
+        """Puts an actor somewhere: its first part with a place is there, turned a quarter right."""
+        a = self.a
+        if kind[0] != "A":
+            return
+        root = a.get(at, kind, "RootComponent")
+        if not root or not self.t.filled(root + a.layouts.field("USceneComponent", "ComponentToWorld")[0], 48):
+            return
+        a.set(root, "USceneComponent", "ComponentToWorld", struct.pack("<12f", 0, 0, 0.5 ** 0.5, 0.5 ** 0.5, *place, 0, 1, 1, 1, 0))
+        a.set(root, "USceneComponent", "RelativeLocation", struct.pack("<3f", *place))
+        a.set(root, "USceneComponent", "RelativeRotation", struct.pack("<3f", 0, 90, 0))
+        self.standing.append((name, *place))
+
+    def tell_state(self, name, at, kind, package=""):
+        a = self.a
+        parts = []
+        self.say("object", name, package or kind, "|".join(self.w.cooked.chain(package)) if package else "")
+        for field, f in a.layouts.of(kind)[1].items():
+            if f[0] < a.layouts.size("UObject"):
+                continue
+            if "*" in f[4] or "TSubobjectPtr" in f[4]:
+                to = a.u64(at + f[0]) if f[1] == 8 and self.t.filled(at + f[0], 8) else 0
+                if to and to not in self.t.names and HEAP <= to < a.top and self.t.filled(to, 24) and (of := a.class_names.get(a.u64(to + 0x10))) and of[0] in "UA":
+                    self.t.names[to] = f"{name}.{field}"
+                    parts.append((f"{name}.{field}", to, of))
+            text = self.t.field(at, f)
+            if text not in (QUIET, "0", "F", "f00000000", "@;", "[]", "nNone;", "s;", "d0000000000000000"):
+                self.say("set", name, field, text)
+        for p in self.w.cooked.chain(package) if package else ():
+            for offset, field, *_ in self.b.lay_out(p)[1]:
+                prop = self.b.things[f"{self.b.class_path(p)}.{field}"]
+                for k in range(self.t.prop(prop)["count"]):
+                    text = self.t.value(prop, at + offset + self.t.prop(prop)["size"] * k)
+                    self.say("set", name, field + (f"[{k}]" if k else ""), text)
+        for part, to, of in parts:
+            if self.t.filled(to, a.layouts.size(of)):
+                self.tell_state(part, to, of)
+            else:
+                self.say("object", part, of)
+
+    # ---- one script ----
+
+    def ask_script(self, name):
+        a = self.a
+        path = next((p for p in self.b.of(self.package).functions if p == f"{self.b.class_path(self.package)}.{name}"), None)
+        if not path:
+            raise Unanswered("the class's file has no such function")
+        function = self.b.named(path)
+        if a.kind_of(function) != "UFunction":
+            raise Unanswered(a.label(function))
+        code = self.f.code(path)
+        need = {(path, at) for at in code.reach()}
+        starts, graph = [(path, None)], None
+        waiting = list(code.graph_calls(code.reach()))
+        seen = set()
+        while waiting:
+            graph_name, entry = waiting.pop()
+            if entry in seen:
+                continue
+            seen.add(entry)
+            graph = f"{self.b.class_path(self.package)}.{graph_name}"
+            if graph not in self.b.of(self.package).functions:
+                raise Unanswered(f"no {graph_name} in the class's own file")
+            inside = self.f.code(graph)
+            found = inside.reach(0) | inside.reach(entry)
+            need |= {(graph, at) for at in found}
+            # What a latent action goes on with is started by itself.
+            for later in inside.later(found):
+                if later not in seen:
+                    waiting.append((graph_name, later))
+                    starts.append((graph, later))
+        asked, stops, runs, tried = set(), {}, 0, 0
+        for start, entry in starts:
+            inputs = self.inputs(start, path, graph, need)
+            for case in self.cases(inputs, lambda: need - asked):
+                tried += 1
+                got = self.run(start, entry, case, tried)
+                if got[0] is None:
+                    fresh = (got[1] & need) - asked
+                    if fresh or runs < 4:
+                        if runs < KEPT or fresh:
+                            asked |= fresh
+                            runs += 1
+                            self.tell_run(start, entry, case, tried, got)
+                else:
+                    stops.setdefault(got[0], 0)
+                    stops[got[0]] += 1
+        self.say("asked", len(asked), len(need), runs, tried)
+        for why, n in sorted(stops.items(), key=lambda x: -x[1])[:6]:
+            self.say("stop", n, why)
+
+    def tell_run(self, start, entry, case, seed, got):
+        self.say("run", start.rsplit(".", 1)[1], "" if entry is None else entry, seed, *(f"{where}{quoted(name)}={text}" for where, name, _, _, text in case))
+        self.say("did", *got[2])
+        self.say("gave", *got[3])
+
+    def inputs(self, start, path, graph, need):
+        """What can be varied: the parameters of the function started and the variables the script reads of its own object."""
+        numbers, names, self.casts, out = set(), set(), [], []
+        reads = {}
+        for of in {path, graph} - {None}:
+            code = self.f.code(of)
+            for at in sorted(at for p, at in need if p == of):
+                for n, own in self._own(code.statements[at], True):
+                    if S.constant(n) is not None and n.op not in (S.TRUE, S.FALSE):
+                        numbers.add(S.constant(n))
+                    elif n.op == S.NAME:
+                        names.add(n.text[1])
+                    elif n.op == S.CAST and n.text not in self.casts:
+                        self.casts.append(n.text)
+                    elif n.op == S.INSTANCE and own:
+                        reads.setdefault(n.text)
+        if start != graph:
+            for name, kind, count, marks, holds in self.b.of(self.package).variables.get(start, ()):
+                if marks & PARM and not marks & RETURNED:
+                    out.append(("p:", name, self.b.named(f"{start}.{name}")))
+        for each in reads:
+            out.append(("v:", each.rsplit(".", 1)[1], self.b.named(each)))
+        found = []
+        for where, name, prop in out:
+            try:
+                p = self.t.prop(prop)
+            except Unanswered:
+                continue
+            tries = self.values(p, numbers, names)
+            if tries:
+                found.append((where, name, prop, tries))
+        return found
+
+    def _own(self, n, own):
+        yield n, own
+        for k, s in enumerate(n.subs):
+            yield from self._own(s, own and not (n.op in (S.CONTEXT, S.CONTEXT_SILENT) and k == 1 and n.subs[0].op != S.SELF))
+
+    def values(self, p, numbers, names):
+        kind = p["kind"]
+        if kind == "BoolProperty":
+            return [True, False]
+        whole = sorted({int(v) for v in numbers if abs(v) < 1 << 30 and v == int(v)})
+        if kind == "ByteProperty":
+            return [bytes([v]) for v in sorted({0, 1, 2, 3, *(v for v in whole if 0 <= v < 256)})[:12]]
+        if kind == "IntProperty":
+            return [struct.pack("<i", v) for v in list(dict.fromkeys([1, 0, -1, 7, *whole, *(v + 1 for v in whole)]))[:14]]
+        if kind == "FloatProperty":
+            some = sorted({float(v) for v in numbers})
+            return [struct.pack("<f", v) for v in list(dict.fromkeys([1.0, 0.0, -1.0, 0.37, 2500.25, *some, *(v + 0.5 for v in some)]))[:16]]
+        if kind == "NameProperty":
+            return [name_bytes(self.a, v) for v in ["None", *sorted(names)][:8]]
+        if kind == "ObjectProperty":
+            return [struct.pack("<Q", at) for at in self.things_of(p["class"])]
+        if kind == "StructProperty" and p["of"] in ("FVector", "FRotator"):
+            return [struct.pack("<3f", *v) for v in ((1.0, 2.0, 3.0), (0.0, 0.0, 0.0), (1000.0, -500.0, 250.5))]
+        return []
+
+    def things_of(self, cls):
+        """Nothing, the object itself where it fits, and another: of each class the script casts to that fits, or of the
+        variable's own."""
+        a = self.a
+        fits = lambda at: at and (at == cls or fits(a.get(at, "UClass", "SuperStruct")))
+        out = [0] + ([self.thing] if fits(a.u64(self.thing + 0x10)) else [])
+        wanted = [c for c in map(self.b.named, self.casts) if c in a.class_names and fits(c)] or ([cls] if cls in a.class_names else [])
+        for c in wanted[:3]:
+            if thing := self.another(c):
+                out.append(thing)
+        return out
+
+    def another(self, cls):
+        """An object of a class, beside the one whose script is asked. A C++ class nothing is made of has a common one of its kind."""
+        a = self.a
+        name = a.class_names[cls]
+        name = STANDS_FOR.get(name, name)
+        if name not in self.others:
+            made = 0
+            try:
+                if name.startswith("/"):
+                    self.w.cooked.read([name])
+                    native = self.b.native_class(self.w.cooked.native(name))
+                    made = self.w.thing(native, name)
+                elif name[0] == "A":
+                    native, made = name, self.w.made(name, {})
+                if made:
+                    called = "other." + name.rsplit("/", 1)[-1]
+                    self.t.names[made] = called
+                    self.stand(called, made, native, (1500.0, -3000.0, 600.0))
+                    self.tell_state(called, made, native, name if name[0] == "/" else "")
+                    for of, *place in self.standing:
+                        if of == called:
+                            self.say("stands", of, *place)
+            except FAULTS as e:
+                self.say("without", name, reason(e))
+                made = 0
+            self.others[name] = made
+        return self.others[name]
+
+    def cases(self, inputs, left):
+        """The class's own state, each variable alone, then several at once for as long as statements are left."""
+        yield []
+        alone = [(where, name, prop, v, "") for where, name, prop, tries in inputs for v in tries]
+        step = max(1, len(alone) // ALONE)
+        for k in range(0, len(alone), step):
+            if not left() and k > 4:
+                return
+            yield [alone[k]]
+        roll = iter(dice(len(alone) + 1, MIXED * (len(inputs) + 1)))
+        for _ in range(MIXED if inputs else 0):
+            if not left():
+                return
+            yield [(where, name, prop, tries[next(roll) % len(tries)], "") for where, name, prop, tries in inputs]
+
+    def run(self, start, entry, case, seed):
+        """One run: `(why it stopped, statements reached, steps, what came back)`, and everything as it was before."""
+        a, f = self.a, self.f
+        function = self.b.named(start)
+        mark, noted = a.mark(), [len(n) for n in a.notes]
+        a.journal, a.began = {}, a.top
+        f.fresh()
+        try:
+            size = a.get(function, "UFunction", "ParmsSize")
+            parms = a.alloc(max(size, 16), note="parameters")
+            for k, (where, name, prop, v, _) in enumerate(case):
+                p = self.t.prop(prop)
+                at = (parms if where == "p:" else self.thing) + p["offset"]
+                if isinstance(v, bool):
+                    old = a.read(at + p["at"], 1)[0]
+                    a.write(at + p["at"], bytes([old | p["mask"] & (255 if p["mask"] != 255 else 1) if v else old & ~p["mask"]]))
+                else:
+                    a.write(at, v)
+                case[k] = (where, name, prop, v, self.t.value(prop, at))
+            if entry is not None:
+                a.write(parms, struct.pack("<i", entry))
+            a.rolls[:] = dice(seed, 64)
+            try:
+                a.call(a.process_event, self.thing, function, parms)
+            except Unanswered as e:
+                return f"{f.call or 'its own steps'}: {reason(e)}", f.covered, None, None
+            back = []
+            for name, kind, count, marks, holds in self.b.of(self.package).variables.get(start, ()):
+                if marks & PARM and marks & (RETURNED | OUT):
+                    prop = self.b.named(f"{start}.{name}")
+                    back.append(f"{'return' if marks & RETURNED else quoted(name)}={self.t.value(prop, parms + self.t.prop(prop)['offset'])}")
+            return None, set(f.covered), list(f.steps), back
+        finally:
+            journal = a.journal
+            a.journal = {} if journal is None else journal
+            a._start_over(mark, [], noted)
+
+
+def reason(e):
+    """What stopped ARK's own code, without the addresses that differ from object to object."""
+    if not isinstance(e, Unanswered):
+        e = f"this program: {e!r}"
+    first, _, rest = str(e).partition(" < ")
+    return re.sub(r"0x[0-9a-f]{6,}", lambda m: m[0] if os.environ.get("PLAIN") else "an address", first.replace("\t", " "))[:220]
+
+
+def scripts_by_class(origin="ARK"):
+    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them."""
+    out, at = {}, None
+    for line in LIST.read_text().splitlines():
+        if line[0] == "@":
+            package, native, of = line[1:].split("\t")
+            at = out.setdefault((package, native), []) if of == origin else None
+        elif line[0] not in "#-" and at is not None:
+            at.append(line.split("\t")[0])
+    return out
+
+
+def missing(classes):
+    """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
+    their scripts name."""
+    from cooked import Cooked, package_file
+    cooked, lacks, near = Cooked(), set(), set()
+    b = Blueprints.__new__(Blueprints)
+    b.packages, b.reader = {}, reader()
+
+    def here(package):
+        while package:
+            cooked.read([package])
+            if cooked.packages[package] is None:
+                lacks.add(package)
+                return
+            package = cooked.parent(package)
+
+    own = {package for (package, _), _ in classes} | {GAME_DATA, DODO}
+    cooked.read(sorted(own))
+    for package in sorted(own):
+        here(package)
+        if package_file(package).exists():
+            for _, _, places in b.of(package).functions.values():
+                near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and what.endswith("_C"))
+    cooked.read(sorted(near))
+    for package in sorted(near):
+        here(package)
+    return sorted(f"ShooterGame/Content/{p[6:]}.uasset" for p in lacks)
+
+
+def main():
+    """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
+    what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+    classes = sorted((k, v) for k, v in scripts_by_class().items() if part in k[0])[share::shares]
+    if what == "files":
+        print("\n".join(missing(classes)))
+        return
+    out = Path(sys.argv[5])
+    half = out.with_suffix(".part")
+    with gzip.open(half, "wt", 5) as f:
+        asker = Asker(f)
+        for (package, native), scripts in classes:
+            asker.ask_class(package, native, scripts)
+    half.replace(out)
+
+
+if __name__ == "__main__":
+    main()

@@ -57,8 +57,20 @@ test "a creature is there only when every value it sets is read, exact only when
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("A1", "here")
     let all_good = subjects_in("/Game/One\tF\t5\t0\t0\n/Game/Both\tF\t5\t0\t0\n")
-    assert(k.marks(ours, exact_in(""), subjects_in("")) == [State.Present, State.Missing])
-    assert(k.marks(ours, exact_in(""), all_good) == [State.Exact, State.Missing])
+    assert(k.marks(ours, exact_scripts(""), subjects_in("")) == [State.Present, State.Missing])
+    assert(k.marks(ours, exact_scripts(""), all_good) == [State.Exact, State.Missing])
+}
+
+test "a script is exact by its own class and name, not by another's of the same C++ class" {
+    let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/One::ReceiveBeginPlay", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [], is_event: true },
+        KeptEntry { kind: "script", key: "/Game/Two::ReceiveBeginPlay", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [], is_event: true },
+    ] }
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    let _ = ours.runs.insert("APrimalDinoCharacter::ReceiveBeginPlay")
+    let proven = exact_scripts("/Game/One\tReceiveBeginPlay\texact\t3\t3\t4\n/Game/Two\tReceiveBeginPlay\tdiffers\t3\t3\t4\n")
+    assert(k.marks(ours, proven, subjects_in("")) == [State.Exact, State.Present])
+    assert(k.marks(ours, exact_in("APrimalDinoCharacter::ReceiveBeginPlay\tz\t5\t0\t0\t"), subjects_in("")) == [State.Present, State.Present])
 }
 
 test "a count in base 36 comes back as it was" {

@@ -34,8 +34,8 @@ fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
 ///  - A creature, item and so on is present when our code reads every value it sets that the server's code reads; one
 ///    left unread and something about it is missing. It is exact when every answer about it is ARK's too.
 ///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
-///    function it calls.
-pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, subjects: Subjects) -> Vec<State> {
+///    function it calls. It is exact when that very script, by its own package and name, did all ARK's interpreter did.
+pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, subjects: Subjects) -> Vec<State> {
     let read = Vec.with_capacity<bool>(k.names.len())
     let runs = Vec.with_capacity<bool>(k.names.len())
     for i in 0..k.names.len() {
@@ -84,8 +84,7 @@ pub fn Kept.marks(k: Kept, ours: OurCode, exact: Set<str>, subjects: Subjects) -
                 let id = k.entries[s].names[n]
                 if !runs[id] && !own.contains(k.names[id]) { break false }
             } else { true }
-            let key = "${k.entries[s].native}::${k.entries[s].name()}"
-            out.push(if !whole { .Missing } else if exact.contains(key) { .Exact } else { .Present })
+            out.push(if !whole { .Missing } else if scripts.contains(k.entries[s].key) { .Exact } else { .Present })
         }
         i = end
     }

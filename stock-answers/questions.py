@@ -107,4 +107,3 @@ class Rows:
                 self._left_out(e)
             self.a.rolls[:] = []
             self.a.release(mark)
-            self.a.layouts.save()
