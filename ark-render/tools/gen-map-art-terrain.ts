@@ -21,45 +21,12 @@ import {
   type UassetExport,
   type UPropVal,
 } from "../../tools/sim/uasset-props.ts";
-import { encodePngRgb, extractTexture2DFromUasset } from "./gen-map-art.ts";
+import { encodePngRgb } from "./gen-map-art.ts";
+import { cooked, layerColours, paintAt, topMip, type TextureMip } from "./landscape-layer-colours.ts";
 
 /** GPS 0..100 on The Island: `LongitudeOrigin` -400000, `LongitudeScale` 800, both axes. */
 const ORIGIN = -400_000;
 const SPAN = 800_000;
-
-/** Diffuse texture of each landscape layer, under `Content/` (`blood-ark-client/landscape_material.blood`). */
-const LAND = "PrimalEarth/Environment/Landscape/";
-export const LAYER_TEXTURES: Record<string, string> = {
-  Beach_Sands_01_LayerInfo: `${LAND}beach/beach_sands_01_d_new`,
-  Beach_Sands_Wet_LayerInfo: `${LAND}beach/beachsands02_d_new`,
-  Beach_Sands_02_LayerInfo: `${LAND}beach/beachsands02_d_new`,
-  Beach_Sands_Dirt_01_LayerInfo: `${LAND}beach/sandsdirt/sandsdirt_d_new`,
-  Beach_Sands_Dirt_02_LayerInfo: `${LAND}beach/sandsdirtv02/sandstwigs_d_new`,
-  Beach_Sands_Pebbles_01_LayerInfo: `${LAND}beach/sandspebles/sandspebles_d_new`,
-  Shared_Grass_01_LayerInfo: `${LAND}shared/grass01_d`,
-  Shared_WetDirt_01_LayerInfo: `${LAND}shared/wetdirt_01_d`,
-  Ground_Pebbles_01_LayerInfo: `${LAND}shared/groundpebbles_01_d`,
-  Shared_Ground_Pebbles_01_LayerInfo: `${LAND}shared/groundpebbles_01_d`,
-  Jungle_Leaves_01_LayerInfo: `${LAND}jungle/ground_leaves01_d`,
-  Jungle_Pebbles_01_LayerInfo: `${LAND}jungle/ground_pebbles01_d`,
-  Shared_Cliffs_01_LayerInfo: `${LAND}shared/cliffs_01_d`,
-  Shared_Cliffs_02_LayerInfo: "PrimalEarth/Environment/Shared/Rocks/Big_Rocks/Tex/T_TiledRock_d",
-  Snow_LayerInfo: `${LAND}snow/t_shallowsnow_bc`,
-  Deep_Snow_LayerInfo: `${LAND}snow/t_shallowsnow_bc`,
-  Ice_LayerInfo: `${LAND}snow/t_shallowsnow_bc`,
-  DeadGrass_LayerInfo: `${LAND}snow/t_deadgrass_bc`,
-  Forest_Floor_LayerInfo: `${LAND}snow/t_forestfloor_bc`,
-  Shared_Ground_Pebbles_02_LayerInfo: `${LAND}Shared/GroundPebbles_02_D`,
-  Shared_Rock_Pebbles_01_LayerInfo: `${LAND}Shared/RockPebbles01_D`,
-  Erosion_LayerInfo: `${LAND}Shared/Cliff_Slope_BC`,
-  Beach_Sands_Black_01_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
-  Beach_Sands_Black_02_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
-  Beach_Sands_Black_Wet_LayerInfo: `${LAND}Beach/Beach_Sands_Blk_D`,
-  Underwater_Grass_LayerInfo: `${LAND}Ocean/Ground_GuiRockyGroundGrass_D`,
-  Underwater_Coral_LayerInfo: `${LAND}Ocean/Rock_BarnacleAlgae_D`,
-  Pine_Needles_LayerInfo: "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
-  Pine_Needles_Path_LayerInfo: "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
-};
 
 export const TREE_KINDS = ["broadleaf", "pine", "palm", "redwood", "swamp", "rock"] as const;
 
@@ -222,59 +189,6 @@ function volume(pkg: ParsedPackage, actor: PropMap, size: number): { poly: [numb
   });
 }
 
-interface TextureMip {
-  width: number;
-  height: number;
-  data: Buffer;
-}
-
-/** The top mip of a cooked `PF_B8G8R8A8` texture export (`UTexture2D` platform data, as `checkCookedTexture` reads it).
- * A `SeekFreeContent` package keeps its pixels in the `Content` package of the same name: bulk flag
- * 0x80, offset from the start of that file (`separate`). */
-function topMip(pkg: ParsedPackage, e: UassetExport, bulkStart: number, separate: () => Buffer): TextureMip {
-  const buf = pkg.buffer;
-  const format = pkg.names.indexOf("PF_B8G8R8A8");
-  const end = e.serialOffset + e.serialSize;
-  for (let at = e.serialOffset; format >= 0 && at + 40 < end; at++) {
-    if (buf.readInt32LE(at) !== format || buf.readInt32LE(at + 4) !== 0) continue;
-    let p = at + 8 + (pkg.ue4Version < 405 ? 4 : 8) + 12;
-    const chars = buf.readInt32LE(p);
-    if (chars !== "PF_B8G8R8A8".length + 1) continue;
-    p += 4 + chars + 4;
-    const mips = buf.readInt32LE(p);
-    if (mips < 1 || mips > 16) continue;
-    p += 4 + 4; // count, bCooked
-    const flags = buf.readUInt32LE(p);
-    const bytes = buf.readInt32LE(p + 8);
-    const offset = Number(buf.readBigInt64LE(p + 12));
-    p += 20;
-    const elsewhere = (flags & 0x80) !== 0;
-    const inline = !elsewhere && (flags & 0x21) === 0;
-    const source = elsewhere ? separate() : buf;
-    const from = elsewhere ? offset : inline ? p : bulkStart + offset;
-    if (inline) p += bytes;
-    const [width, height] = [buf.readInt32LE(p), buf.readInt32LE(p + 4)];
-    if (bytes !== width * height * 4 || from + bytes > source.length) throw new Error(`${e.objectName}: mip of ${bytes} bytes for ${width}x${height}`);
-    return { width, height, data: source.subarray(from, from + bytes) };
-  }
-  throw new Error(`${e.objectName} has no PF_B8G8R8A8 pixels (the dedicated server's files are stripped of them: extract from the client's)`);
-}
-
-/** The client loads a package from `SeekFreeContent`, beside `Content`, before `Content` itself. */
-export function cooked(content: string, path: string): string {
-  const seekFree = join(content, "..", "SeekFreeContent", path);
-  return existsSync(seekFree) ? seekFree : join(content, path);
-}
-
-function layerColour(content: string, layer: string): [number, number, number] | null {
-  const tex = LAYER_TEXTURES[layer];
-  if (!tex) return null;
-  const { rgba } = extractTexture2DFromUasset(readFileSync(cooked(content, `${tex}.uasset`)));
-  const sum = [0, 0, 0];
-  for (let i = 0; i < rgba.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += rgba[i + c]!;
-  return sum.map((v) => v / (rgba.length / 4)) as [number, number, number];
-}
-
 function readLandscape(content: string, file: string, g: Grid) {
   const pkg = parsePackage(readFileSync(file), file);
   // Bulk payloads follow the last export.
@@ -285,8 +199,7 @@ function readLandscape(content: string, file: string, g: Grid) {
   const separate = () => (pixels ??= readFileSync(join(content, "Maps", "TheIslandSubMaps", basename(file))));
   const textures = new Map<number, TextureMip>();
   const mip = (e: UassetExport) => textures.get(e.index) ?? (textures.set(e.index, topMip(pkg, e, bulkStart, separate)), textures.get(e.index)!);
-  const colours = new Map<string, [number, number, number] | null>();
-  const unknown = new Map<string, number>();
+  const colourOf = layerColours(content, pkg, mip);
   let components = 0;
   for (const e of pkg.exports) {
     if (classOf(pkg, e) !== "LandscapeComponent") continue;
@@ -295,6 +208,8 @@ function readLandscape(content: string, file: string, g: Grid) {
     const subQuads = num(p.SubsectionSizeQuads, 127);
     const subs = num(p.NumSubsections, 2);
     const x = transformOf(p);
+    // Where this component's quads sit in the whole landscape.
+    const [baseX, baseY] = [num(p.SectionBaseX), num(p.SectionBaseY)];
     const heightTex = target(pkg, p.HeightmapTexture);
     if (!heightTex) throw new Error(`${e.objectName} names no heightmap`);
     const hm = mip(heightTex);
@@ -303,13 +218,13 @@ function readLandscape(content: string, file: string, g: Grid) {
     const weights = list(p.WeightmapTextures).map((t) => target(pkg, t)).map((t) => (t ? mip(t) : undefined));
     const allocations = list(p.WeightmapLayerAllocations).flatMap((a) => {
       const s = obj(a)!;
-      const layer = refName(s.LayerInfo);
-      if (!colours.has(layer)) colours.set(layer, layerColour(content, layer));
-      const colour = colours.get(layer);
-      if (!colour) {
-        unknown.set(layer, (unknown.get(layer) ?? 0) + 1);
-        return [];
-      }
+      const info = target(pkg, s.LayerInfo);
+      const material = target(pkg, p.MaterialInstance);
+      // The engine's own `DataLayer` (an import) marks holes; it paints nothing.
+      if (!info) return [];
+      if (!material) throw new Error(`${e.objectName} names no material`);
+      const colour = colourOf(material, String(parseExportProperties(pkg, info).LayerName));
+      if (!colour) return [];
       const tex = weights[num(s.WeightmapTextureIndex)];
       // BGRA bytes of channel R, G, B, A.
       return tex ? [{ tex, byte: [2, 1, 0, 3][num(s.WeightmapTextureChannel)]!, colour }] : [];
@@ -339,8 +254,10 @@ function readLandscape(content: string, file: string, g: Grid) {
         for (const a of allocations) {
           const at = (ty[fy < 0.5 ? 0 : 1]! * a.tex.width + tx[fx < 0.5 ? 0 : 1]!) * 4;
           const w = a.tex.data[at + a.byte]!;
+          if (!w) continue;
           total += w;
-          for (let c = 0; c < 3; c++) sum[c] += w * a.colour[c]!;
+          const colour = paintAt(a.colour, baseX + qx, baseY + qy);
+          for (let c = 0; c < 3; c++) sum[c] += w * colour[c]!;
         }
         if (total > 0) for (let c = 0; c < 3; c++) g.albedo[i * 3 + c] = sum[c]! / total;
       }
@@ -348,7 +265,6 @@ function readLandscape(content: string, file: string, g: Grid) {
     components++;
   }
   if (!components) throw new Error(`${file} has no landscape`);
-  for (const [layer, n] of unknown) console.log(`[terrain] layer ${layer} has no known texture (${n} components): left out of the ground colour`);
   console.log(`[terrain] ${components} landscape components`);
 }
 

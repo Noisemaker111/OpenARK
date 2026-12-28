@@ -19,6 +19,7 @@ The payload builds only on Windows. `cargo test -p ark-render map::` there runs 
 
 `ark-render/tools/gen-map-art-terrain.ts` bakes The Island from its own level files: landscape heights and ground layers, sea and water volumes, biome volumes and every placed tree and boulder.
 
+- Ground colours come from the landscape's own cooked material graph (`tools/landscape-layer-colours.ts`): each layer's textures and tints, and the mask that places rock and erosion on the distant mountains. There is no layer-to-texture table to keep.
 - `extract` reads the client's `Content/` (the dedicated server's textures have no pixels) into one grid file; `shade` paints `TheIsland_relief.png` (2048) and `TheIsland_relief_detail.png` (4096) from the grid alone, so the look can be retuned without the game.
 - The client shows the overview, switches the full map to the sharp one from 2x zoom (`map/tiles.rs`), and falls back to the older `terrain` picture when `relief` is not served.
 - Players see the new pictures only once both files are in the server's `maps-art/` folder, which is a publish.
