@@ -19,6 +19,24 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let given = FAnimMontageInstance.get_play_rate(this)
             f.give(f.heard.f32(given))
         }
+        "FAnimNode_ApplyAdditive::CacheBones" => {
+            let this = FAnimNode_ApplyAdditive { base_linked_node: f.thing(["this.Base.LinkedNode"]), base_b_processed: f.bool(["this.Base.bProcessed"]), additive_linked_node: f.thing(["this.Additive.LinkedNode"]), additive_b_processed: f.bool(["this.Additive.bProcessed"]) }
+            let arg0 = FAnimationCacheBonesContext {  }
+            FAnimNode_ApplyAdditive.cache_bones(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "FAnimNode_ConvertComponentToLocalSpace::CacheBones" => {
+            let this = FAnimNode_ConvertComponentToLocalSpace { component_pose_linked_node: f.thing(["this.ComponentPose.LinkedNode"]), component_pose_b_processed: f.bool(["this.ComponentPose.bProcessed"]) }
+            let arg0 = FAnimationCacheBonesContext {  }
+            FAnimNode_ConvertComponentToLocalSpace.cache_bones(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "FAnimNode_RotationOffsetBlendSpace::CacheBones" => {
+            let this = FAnimNode_RotationOffsetBlendSpace { base_pose_linked_node: f.thing(["this.BasePose.LinkedNode"]), base_pose_b_processed: f.bool(["this.BasePose.bProcessed"]) }
+            let arg0 = FAnimationCacheBonesContext {  }
+            FAnimNode_RotationOffsetBlendSpace.cache_bones(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "FAnimNode_TransitionPoseEvaluator::Initialize" => {
             let this = FAnimNode_TransitionPoseEvaluator { evaluator_mode: f.number(["this.EvaluatorMode"]).to_u8(), frames_to_cache_pose: f.number(["this.FramesToCachePose"]).to_i32(), cache_frames_remaining: f.number(["this.CacheFramesRemaining"]).to_i32() }
             let arg0 = FAnimationInitializeContext {  }
@@ -60,6 +78,18 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let this = FCompressedOffsetData { offset_data_count: f.number(["this.OffsetData#num"]).to_i32() }
             let given = FCompressedOffsetData.is_valid(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FPoseLinkBase::CacheBones" => {
+            let this = FPoseLinkBase { linked_node: f.thing(["this.LinkedNode"]), b_processed: f.bool(["this.bProcessed"]) }
+            let arg0 = FAnimationCacheBonesContext {  }
+            FPoseLinkBase.cache_bones(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "FPoseLinkBase::Update" => {
+            let this = FPoseLinkBase { linked_node: f.thing(["this.LinkedNode"]), b_processed: f.bool(["this.bProcessed"]) }
+            let arg0 = FAnimationUpdateContext {  }
+            FPoseLinkBase.update(this, arg0, mut f.heard)
+            f.give("-")
         }
         "FQuatFloat32NoW::ToQuat" => {
             let this = FQuatFloat32NoW { packed: f.number(["this.Packed"]).to_u32() }

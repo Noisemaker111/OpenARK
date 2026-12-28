@@ -50,6 +50,7 @@ pub fn FTrueSkyPlugin.get_active_sequence(this: FTrueSkyPlugin) -> u64 {
 }
 
 /// @derived ShooterGame.exe FTrueSkyPlugin::GetAssetIndex
+/// Holds where a `FTrueSkyPlugin` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FTrueSkyPlugin.get_asset_index(this: FTrueSkyPlugin, arg0: u64, program: ArkProgram, mut heard: Heard) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -65,6 +66,7 @@ pub fn FTrueSkyPlugin.get_asset_index(this: FTrueSkyPlugin, arg0: u64, program: 
 }
 
 /// @derived ShooterGame.exe FTrueSkyPlugin::HasValidSequence
+/// Holds where a `FTrueSkyPlugin` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FTrueSkyPlugin.has_valid_sequence(this: FTrueSkyPlugin, program: ArkProgram, mut heard: Heard) -> bool {
     let v1 = 0i32 < program.actor_cross_thread_properties_active_sequences_count
     heard.call(">FTrueSkyPlugin::GetActiveSequence(${heard.thing(ark_place(1, 0))})")

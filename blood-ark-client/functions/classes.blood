@@ -307,6 +307,26 @@ pub struct FAnimMontageInstance {
     pub play_rate: f32 = 0.0
 }
 
+/// @derived ShooterGame.pdb FAnimNode_ApplyAdditive
+pub struct FAnimNode_ApplyAdditive {
+    pub base_linked_node: u64 = 0
+    pub base_b_processed: bool = false
+    pub additive_linked_node: u64 = 0
+    pub additive_b_processed: bool = false
+}
+
+/// @derived ShooterGame.pdb FAnimNode_ConvertComponentToLocalSpace
+pub struct FAnimNode_ConvertComponentToLocalSpace {
+    pub component_pose_linked_node: u64 = 0
+    pub component_pose_b_processed: bool = false
+}
+
+/// @derived ShooterGame.pdb FAnimNode_RotationOffsetBlendSpace
+pub struct FAnimNode_RotationOffsetBlendSpace {
+    pub base_pose_linked_node: u64 = 0
+    pub base_pose_b_processed: bool = false
+}
+
 /// @derived ShooterGame.pdb FAnimNode_TransitionPoseEvaluator
 pub struct FAnimNode_TransitionPoseEvaluator {
     pub evaluator_mode: u8 = 0
@@ -338,8 +358,14 @@ pub struct FAnimTrack {
     pub anim_segments_count: i32 = 0
 }
 
+/// @derived ShooterGame.pdb FAnimationCacheBonesContext
+pub struct FAnimationCacheBonesContext {}
+
 /// @derived ShooterGame.pdb FAnimationInitializeContext
 pub struct FAnimationInitializeContext {}
+
+/// @derived ShooterGame.pdb FAnimationUpdateContext
+pub struct FAnimationUpdateContext {}
 
 /// @derived ShooterGame.pdb FArchive
 pub struct FArchive {
@@ -1147,6 +1173,12 @@ pub struct FPointDamageEvent {}
 
 /// @derived ShooterGame.pdb FPointerEvent
 pub struct FPointerEvent {}
+
+/// @derived ShooterGame.pdb FPoseLinkBase
+pub struct FPoseLinkBase {
+    pub linked_node: u64 = 0
+    pub b_processed: bool = false
+}
 
 /// @derived ShooterGame.pdb FPrecomputedVisibilityHandler
 pub struct FPrecomputedVisibilityHandler {}

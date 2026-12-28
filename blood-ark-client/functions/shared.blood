@@ -56,6 +56,7 @@ pub fn AActor.get_input_axis_value(this: AActor, arg0: u64, this_input_component
 }
 
 /// @derived ShooterGame.exe AActor::IsInGameplayWorld
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AActor.is_in_gameplay_world(this: AActor, every_u_world: Map<u64, UWorld>, this_outer: ULevel, mut heard: Heard) -> bool {
     let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
     let v2 = (every_u_world.lookup((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v1 { 0u64 } else { this_outer.owning_world }) })) ?? UWorld {}).world_type.wrapping_add(255u8)
@@ -115,7 +116,7 @@ pub fn AMissionType.get_teleported_characters_index(this: AMissionType, arg0: u6
         let v4 = way1 == 1u8
         let v5 = x1 == 0xffffffffu32
         if v4 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bAPawn::GetCharacterController/APawn::GetController%5d(${heard.thing(arg0)})")
             if arg0_at.controller != 0u64 {
                 x2 = 0u32
                 loop {
@@ -127,7 +128,7 @@ pub fn AMissionType.get_teleported_characters_index(this: AMissionType, arg0: u6
             }
         } else {
             if v5 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bAPawn::GetCharacterController/APawn::GetController%5d(${heard.thing(arg0)})")
                 if arg0_at.controller != 0u64 {
                     x3 = 0u32
                     loop {
@@ -156,6 +157,7 @@ pub fn APawn.get_character_controller(this: APawn) -> u64 {
 }
 
 /// @derived ShooterGame.exe APawn::GetControlRotation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APawn.get_control_rotation(this: APawn, this_controller: AController, mut heard: Heard) -> FRotator {
     let v1 = this.controller == 0u64
     if this.controller != 0u64 {
@@ -185,6 +187,7 @@ pub fn APointOfInterestActor.get_my_point_of_interest_data(this: APointOfInteres
 }
 
 /// @derived ShooterGame.exe APrimalBuff_Grappled::GetActorAttachParentChar
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalBuff_Grappled.get_actor_attach_parent_char(arg0: u64, mut heard: Heard) -> u64 {
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
@@ -615,12 +618,14 @@ pub fn APrimalCharacter.is_dragging_character(this: APrimalCharacter) -> bool {
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::IsInputAllowed
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalCharacter.is_input_allowed(this: APrimalCharacter, every_u_class: Map<u64, UClass>, this_controller: AController, mut heard: Heard) -> bool {
     let x1: u64 = 0
     let way1: u8 = 0
     let v1 = this.controller == 0u64
     let v2 = this_controller.class == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this.controller)})")
     if this.controller != 0u64 {
         heard.call(">AShooterPlayerController::StaticClass()")
         heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
@@ -639,13 +644,13 @@ pub fn APrimalCharacter.is_input_allowed(this: APrimalCharacter, every_u_class: 
     let v5 = v1 || ((v2 || (way1 != 1u8)) || v1)
     if v5 {
         if v5 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(ark_place(1, 0))})")
             heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
         }
     } else {
         heard.call(">one of several functions with the same code()")
         if v5 {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(ark_place(1, 0))})")
             heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
         }
     }
@@ -653,6 +658,8 @@ pub fn APrimalCharacter.is_input_allowed(this: APrimalCharacter, every_u_class: 
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::IsOwningClient
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalCharacter.is_owning_client(this: APrimalCharacter, mut heard: Heard) -> bool {
     heard.call(">APawn::IsLocallyControlledByPlayer(${heard.thing(ark_place(1, 0))})")
     if this.controller != 0u64 {
@@ -1028,6 +1035,7 @@ pub fn APrimalDinoCharacter.has_buff_preventing_clear_rider_on_dino_immobilized(
 }
 
 /// @derived ShooterGame.exe APrimalDinoCharacter::IsTaming
+/// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalDinoCharacter.is_taming(this: APrimalDinoCharacter, mut heard: Heard) -> bool {
     if this.b_can_be_tamed {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
@@ -1041,6 +1049,7 @@ pub fn APrimalDinoCharacter.reset_current_attack_index(mut this: APrimalDinoChar
 }
 
 /// @derived ShooterGame.exe APrimalDinoCharacter::UpdateAttackTargets
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalDinoCharacter.update_attack_targets(this: APrimalDinoCharacter, mut heard: Heard) {
     if this.controller != 0u64 {
         heard.call(">one of several functions with the same code()")
@@ -1177,6 +1186,7 @@ pub fn APrimalStructureElevatorPlatform.has_reached_max_weight(this: APrimalStru
 }
 
 /// @derived ShooterGame.exe APrimalStructureTurret::GetTargetAltAimSocket
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn APrimalStructureTurret.get_target_alt_aim_socket(this: APrimalStructureTurret, arg0: u64, mut heard: Heard) -> u64 {
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
@@ -1405,7 +1415,7 @@ pub fn AShooterCharacter.get_shield_item(this: AShooterCharacter, every_u_class:
             let v7 = v6 == 0u64
             let v8 = (this_my_inventory_component_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).my_equipment_type
             if x1.to_i32() != this_my_inventory_component.equipped_items_count {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65592;"})")
                 if (x1.to_i32() != this_my_inventory_component.equipped_items_count) && ((v3 != 0u64) && ((if this_my_inventory_component.b_is_taxidermy_base { (if (v7 || ((v7 || (way1 != 1u8)) || v7)) { v8 } else { 9u8 }) } else { v8 }) == 8u8)) {
                     heard.call(">UPrimalItem::GetActualEquipmentType(${heard.thing(v3)},${"@stack65623;"},${(if !this_my_inventory_component.b_is_taxidermy_base { "T" } else { "F" })})")
                     if this_my_inventory_component.b_is_taxidermy_base {
@@ -1471,7 +1481,7 @@ pub fn AShooterCharacter.has_any_other_buffs_using_consolidated_multi_use(this: 
     loop {
         let v1 = x1.to_i32() == this.buffs_count
         if x1.to_i32() != this.buffs_count {
-            heard.call(">one of several functions with the same code()")
+            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65584;"})")
         }
         way1 = if v1 { 1u8 } else if (x1.to_i32() != this.buffs_count) && ((this_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_use_consolidated_multi_use_wheel && ((this.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) != arg0)) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
@@ -1520,6 +1530,7 @@ pub fn AShooterCharacter.is_controlling_ballista_turret(this: AShooterCharacter,
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::IsUsingClimbingPick
+/// Holds where a `AShooterWeapon` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterCharacter.is_using_climbing_pick(this: AShooterCharacter, mut heard: Heard) -> bool {
     if this.current_weapon != 0u64 {
         heard.call(">one of several functions with the same code()")
@@ -1528,6 +1539,7 @@ pub fn AShooterCharacter.is_using_climbing_pick(this: AShooterCharacter, mut hea
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::IsUsingShield
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterCharacter.is_using_shield(this: AShooterCharacter, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_object_base: Map<u64, UObjectBase>, every_u_primal_item: Map<u64, UPrimalItem>, program: ArkProgram, this_current_weapon: AShooterWeapon, this_my_inventory_component: UPrimalInventoryComponent, this_my_inventory_component_equipped_items_each_at: Vec<UPrimalItem>, mut heard: Heard) -> bool {
     let x1: u32 = 0
     let x2: u64 = 0
@@ -1551,7 +1563,7 @@ pub fn AShooterCharacter.is_using_shield(this: AShooterCharacter, every_fu_objec
             let v12 = v11 == 0u64
             let v13 = (this_my_inventory_component_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).my_equipment_type
             if x1.to_i32() != this_my_inventory_component.equipped_items_count {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65672;"})")
                 if (x1.to_i32() != this_my_inventory_component.equipped_items_count) && ((v8 != 0u64) && ((if this_my_inventory_component.b_is_taxidermy_base { (if (v12 || ((v12 || (way1 != 1u8)) || v12)) { v13 } else { 9u8 }) } else { v13 }) == 8u8)) {
                     heard.call(">UPrimalItem::GetActualEquipmentType(${heard.thing(v8)},${"@stack65703;"},${(if !this_my_inventory_component.b_is_taxidermy_base { "T" } else { "F" })})")
                     if this_my_inventory_component.b_is_taxidermy_base {
@@ -1719,6 +1731,7 @@ pub fn AShooterPlayerController.does_player_own_ping(arg0: u64, arg1: u32, arg0_
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::GetControllerPlayer
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.get_controller_player(this: AShooterPlayerController, mut heard: Heard) -> u64 {
     if this.pawn != 0u64 {
         heard.call(">one of several functions with the same code()")
@@ -1737,6 +1750,7 @@ pub fn AShooterPlayerController.get_shooter_player_state(this: AShooterPlayerCon
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::IsPlayerViewingPing
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.is_player_viewing_ping(arg0: u64, arg1: FPingData, arg0_at: AShooterPlayerController, mut heard: Heard) -> bool {
     if arg0 != 0u64 {
         heard.call(">FPingData::IsValidPingData(${heard.thing(ark_place(17, 0))})")
@@ -1751,6 +1765,7 @@ pub fn AShooterPlayerController.is_player_viewing_ping(arg0: u64, arg1: FPingDat
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::RespondToPing
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn AShooterPlayerController.respond_to_ping(this: AShooterPlayerController, arg0: FReplicatePingData, mut heard: Heard) {
     if !(this.role.to_u32().to_i32() < 3i32) {
         heard.call(">AShooterPlayerController::GetShooterPlayerState(${heard.thing(ark_place(1, 0))})")
@@ -1820,6 +1835,7 @@ pub fn FArchive.total_size(this: FArchive) -> i64 {
 }
 
 /// @derived ShooterGame.exe FArchiveAsync::Seek
+/// Holds where a `FArchiveAsync` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FArchiveAsync.seek(mut this: FArchiveAsync, arg0: i64, mut heard: Heard) {
     heard.call(">FArchiveAsync::TotalSize(${heard.thing(ark_place(1, 0))})")
     this.current_pos = arg0
@@ -1856,6 +1872,7 @@ pub fn FAttachedInstancedHarvestingElement.get_parent(this: FAttachedInstancedHa
 }
 
 /// @derived ShooterGame.exe FAttachedInstancedHarvestingElement::HarvestingComponentHidden
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAttachedInstancedHarvestingElement.harvesting_component_hidden(mut this: FAttachedInstancedHarvestingElement, every_u_class: Map<u64, UClass>, this_additional_component_attachments_each_at: Vec<UActorComponent>, mut heard: Heard) {
     let x1: u32 = 0
     let x2: u64 = 0
@@ -1863,23 +1880,24 @@ pub fn FAttachedInstancedHarvestingElement.harvesting_component_hidden(mut this:
     if this.additional_component_attachments_count != 0i32 {
         x1 = 0u32
         loop {
-            let v1 = (this_additional_component_attachments_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
-            let v2 = v1 == 0u64
+            let v1 = this.additional_component_attachments.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v2 = (this_additional_component_attachments_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
+            let v3 = v2 == 0u64
             if x1.to_i32() < this.additional_component_attachments_count {
                 heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing((this.additional_component_attachments.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))},${heard.thing(ark_place(5, 8))})")
-                if v1 != 0u64 {
-                    x2 = v1
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 8))})")
+                if v2 != 0u64 {
+                    x2 = v2
                     loop {
-                        let v3 = x2 == ark_place(5, 8)
-                        let v4 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v3 { 1u8 } else if (x2 != ark_place(5, 8)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                        let v4 = x2 == ark_place(5, 8)
+                        let v5 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way1 = if v4 { 1u8 } else if (x2 != ark_place(5, 8)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
-                        x2 = v4
+                        x2 = v5
                     }
                 }
-                if (v1 != 0u64) && (way1 == 1u8) {
-                    heard.call(">one of several functions with the same code()")
+                if (v2 != 0u64) && (way1 == 1u8) {
+                    heard.call(">folded%5bAudioDeviceImpl::Id/+17%5d(${heard.thing(v1)})")
                 }
             }
             if !(x1.to_i32() < this.additional_component_attachments_count) { break }
@@ -1890,6 +1908,7 @@ pub fn FAttachedInstancedHarvestingElement.harvesting_component_hidden(mut this:
 }
 
 /// @derived ShooterGame.exe FAttachedInstancedHarvestingElement::HarvestingComponentShown
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAttachedInstancedHarvestingElement.harvesting_component_shown(mut this: FAttachedInstancedHarvestingElement, every_u_class: Map<u64, UClass>, this_additional_component_attachments_each_at: Vec<UActorComponent>, mut heard: Heard) {
     let x1: u32 = 0
     let x2: u64 = 0
@@ -1897,23 +1916,24 @@ pub fn FAttachedInstancedHarvestingElement.harvesting_component_shown(mut this: 
     if this.additional_component_attachments_count != 0i32 {
         x1 = 0u32
         loop {
-            let v1 = (this_additional_component_attachments_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
-            let v2 = v1 == 0u64
+            let v1 = this.additional_component_attachments.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v2 = (this_additional_component_attachments_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UActorComponent {}).class
+            let v3 = v2 == 0u64
             if x1.to_i32() < this.additional_component_attachments_count {
                 heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing((this.additional_component_attachments.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))},${heard.thing(ark_place(5, 8))})")
-                if v1 != 0u64 {
-                    x2 = v1
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 8))})")
+                if v2 != 0u64 {
+                    x2 = v2
                     loop {
-                        let v3 = x2 == ark_place(5, 8)
-                        let v4 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v3 { 1u8 } else if (x2 != ark_place(5, 8)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                        let v4 = x2 == ark_place(5, 8)
+                        let v5 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way1 = if v4 { 1u8 } else if (x2 != ark_place(5, 8)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
-                        x2 = v4
+                        x2 = v5
                     }
                 }
-                if (v1 != 0u64) && (way1 == 1u8) {
-                    heard.call(">one of several functions with the same code()")
+                if (v2 != 0u64) && (way1 == 1u8) {
+                    heard.call(">folded%5bAudioDeviceImpl::Id/+17%5d(${heard.thing(v1)})")
                 }
             }
             if !(x1.to_i32() < this.additional_component_attachments_count) { break }
@@ -2176,10 +2196,10 @@ pub fn FGeometry.get_clipping_rect(this: FGeometry, mut heard: Heard) -> FSlateR
     let v6 = this.absolute_position_y + v2
     let v7 = v5 < v6
     if v4 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65528;"},${"@stack65520;"})")
     }
     if v7 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65524;"},${"@stack65516;"})")
     }
     FSlateRect { left: (if v4 { v1 } else { v3 }), top: (if v7 { v5 } else { v6 }), right: (if v4 { v3 } else { v1 }), bottom: (if v7 { v6 } else { v5 }) }
 }
@@ -4630,10 +4650,10 @@ pub fn SSplitter.get_handle_being_resized_from_mouse_position_0(arg0: f32, arg1:
             let v14 = x1.wrapping_add(1u32)
             let v15 = std.f32.to_bits((arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_y)
             if v9 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65504;"},${"@stack65640;"})")
             }
             if (((arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_size_y * (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_scale) + (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_y) < (v7 + (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_y) {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65500;"},${"@stack65636;"})")
             }
             way1 = if if v11 { (v13 && !(x1.to_i32().wrapping_add(1i32) < arg3.count)) } else { !(x1.to_i32().wrapping_add(1i32) < arg3.count) } { 1u8 } else if v11 && !v13 { 2u8 } else { 0u8 }
             if way1 != 0u8 { break }
@@ -4671,10 +4691,10 @@ pub fn SSplitter.get_handle_being_resized_from_mouse_position_1(arg0: f32, arg1:
             let v14 = x1.wrapping_add(1u32)
             let v15 = std.f32.to_bits((arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_x)
             if (((arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_size_x * (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_scale) + (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_x) < (v7 + (arg3.items.get_cloned(round1) ?? FLayoutGeometry {}).local_to_parent_translation_x) {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65504;"},${"@stack65640;"})")
             }
             if v9 {
-                heard.call(">one of several functions with the same code()")
+                heard.call(">folded%5bExchange<float%3e/Swap<float%3e%5d(${"@stack65500;"},${"@stack65636;"})")
             }
             way1 = if if v11 { (v13 && !(x1.to_i32().wrapping_add(1i32) < arg3.count)) } else { !(x1.to_i32().wrapping_add(1i32) < arg3.count) } { 1u8 } else if v11 && !v13 { 2u8 } else { 0u8 }
             if way1 != 0u8 { break }
@@ -4747,6 +4767,7 @@ pub fn UActorComponent.component_has_tag(this: UActorComponent, arg0: u64, mut h
 }
 
 /// @derived ShooterGame.exe UActorComponent::ExecuteUnregisterEvents
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UActorComponent.execute_unregister_events(mut this: UActorComponent, mut heard: Heard) {
     let was_b_registered = this.b_registered
     let was_b_render_state_created = this.b_render_state_created
@@ -4767,6 +4788,7 @@ pub fn UActorComponent.execute_unregister_events(mut this: UActorComponent, mut 
 }
 
 /// @derived ShooterGame.exe UActorComponent::GetOwner
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UActorComponent.get_owner(mut this: UActorComponent, every_u_object: Map<u64, UObject>, mut heard: Heard) -> u64 {
     let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
@@ -4796,6 +4818,7 @@ pub fn UActorComponent.is_active(this: UActorComponent) -> bool {
 }
 
 /// @derived ShooterGame.exe UActorComponent::RecreatePhysicsState
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UActorComponent.recreate_physics_state(mut this: UActorComponent, arg0: bool, this_world: UWorld, mut heard: Heard) {
     let was_b_physics_state_created = this.b_physics_state_created
     if was_b_physics_state_created {
@@ -4811,6 +4834,7 @@ pub fn UActorComponent.recreate_physics_state(mut this: UActorComponent, arg0: b
 }
 
 /// @derived ShooterGame.exe UActorComponent::RecreateRenderState_Concurrent
+/// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UActorComponent.recreate_render_state_concurrent(mut this: UActorComponent, this_world: UWorld, mut heard: Heard) {
     let was_b_render_state_dirty = this.b_render_state_dirty
     let was_b_render_transform_dirty = this.b_render_transform_dirty
@@ -5383,6 +5407,7 @@ pub fn UProperty.same_type(this: UProperty, arg0: u64, arg0_at: UProperty) -> bo
 }
 
 /// @derived ShooterGame.exe UProperty::ShouldSerializeValue
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u_class: Map<u64, UClass>, this_outer: UObject, mut heard: Heard) -> bool {
     let x1: u64 = 0
     let way1: u8 = 0
@@ -5895,10 +5920,11 @@ pub fn UScriptStruct_TCppStructOps_FAudioComponentParam.construct(this: UScriptS
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBPMapCheckEntry>::Construct
 pub fn UScriptStruct_TCppStructOps_FBPMapCheckEntry.construct(this: UScriptStruct_TCppStructOps_FBPMapCheckEntry, arg0: u64, mut arg0_at: FBPMapCheckEntry, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(24u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
         arg0_at.message_data = 0u64
@@ -6044,6 +6070,7 @@ pub fn UStruct.get_prefix_cpp(this: UStruct) -> u64 {
 }
 
 /// @derived ShooterGame.exe UStruct::InstanceSubobjectTemplates
+/// Holds where a `UProperty` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UStruct.instance_subobject_templates(this: UStruct, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, every_u_property: Map<u64, UProperty>, mut heard: Heard) {
     let x1: u64 = 0
     if this.ref_link != 0u64 {
@@ -6076,6 +6103,7 @@ pub fn UVictoryCore.count_characters_resolving_ground_location_in_sphere(arg0: u
 }
 
 /// @derived ShooterGame.exe UVictoryCore::DisableGCM
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UVictoryCore.disable_gcm(arg0: u64, mut heard: Heard) {
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")

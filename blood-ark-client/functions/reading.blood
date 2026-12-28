@@ -262,6 +262,7 @@ pub fn FStreamingTexture.calc_priority(this: FStreamingTexture) -> f32 {
 }
 
 /// @derived ShooterGame.exe FTextHistory_Base::Serialize
+/// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FTextHistory_Base.serialize(this: FTextHistory_Base, arg0: FArchive, mut heard: Heard) {
     if arg0.ar_is_saving {
         heard.call(">one of several functions with the same code()")
@@ -279,6 +280,7 @@ pub fn FUniqueNetIdSteamOrEOS.get_bytes(this: FUniqueNetIdSteamOrEOS) -> u64 {
 }
 
 /// @derived ShooterGame.exe FUniqueNetIdSteamOrEOS::GetNetSize
+/// Holds where a `FUniqueNetIdSteamOrEOS` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FUniqueNetIdSteamOrEOS.get_net_size(this: FUniqueNetIdSteamOrEOS, mut heard: Heard) -> i32 {
     let v1 = this.original_eos_net_string_count.to_u32().wrapping_add(this.original_eos_net_string_count.to_u32())
     if !this.b_is_eos {

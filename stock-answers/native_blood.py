@@ -572,7 +572,8 @@ class Function:
         self.full = f"{owner}.{self.method}" if owner else self.method
         if owner:
             self.made.types.setdefault(owner, m.kind if m.sig.member else m.name.rsplit("::", 1)[0])
-        head = f"/// @derived ShooterGame.exe {m.name}\npub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
+        told = "".join(f"/// Holds where {x}.\n" for x in sorted(self.made.reader.assumed))
+        head = f"/// @derived ShooterGame.exe {m.name}\n{told}pub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
         return head + (" {\n" + body + "\n}" if body else " {}")
 
     def one(self, kind):

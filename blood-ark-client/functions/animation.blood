@@ -45,6 +45,57 @@ pub fn FAnimMontageInstance.get_play_rate(this: FAnimMontageInstance) -> f32 {
     this.play_rate
 }
 
+/// @derived ShooterGame.exe FAnimNode_ApplyAdditive::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_ApplyAdditive.cache_bones(this: FAnimNode_ApplyAdditive, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    if !this.base_b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 32))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.base_linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+    if !this.additive_b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 56))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.additive_linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
+/// @derived ShooterGame.exe FAnimNode_ConvertComponentToLocalSpace::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_ConvertComponentToLocalSpace.cache_bones(this: FAnimNode_ConvertComponentToLocalSpace, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    if !this.component_pose_b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 32))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.component_pose_linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
+/// @derived ShooterGame.exe FAnimNode_RotationOffsetBlendSpace::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_RotationOffsetBlendSpace.cache_bones(this: FAnimNode_RotationOffsetBlendSpace, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    if !this.base_pose_b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 240))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.base_pose_linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
 /// @derived ShooterGame.exe FAnimNode_TransitionPoseEvaluator::Initialize
 pub fn FAnimNode_TransitionPoseEvaluator.initialize(mut this: FAnimNode_TransitionPoseEvaluator, arg0: FAnimationInitializeContext) {
     if this.evaluator_mode == 1u8 {
@@ -73,6 +124,7 @@ pub fn FAnimSegment.get_valid_play_rate(this: FAnimSegment, this_anim_reference:
 }
 
 /// @derived ShooterGame.exe FAnimTrack::IsAdditive
+/// Holds where a `UAnimSequenceBase` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimTrack.is_additive(this: FAnimTrack, mut heard: Heard) -> bool {
     if 0i32 < this.anim_segments_count {
         if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
@@ -83,6 +135,7 @@ pub fn FAnimTrack.is_additive(this: FAnimTrack, mut heard: Heard) -> bool {
 }
 
 /// @derived ShooterGame.exe FAnimTrack::IsRotationOffsetAdditive
+/// Holds where a `UAnimSequenceBase` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimTrack.is_rotation_offset_additive(this: FAnimTrack, mut heard: Heard) -> bool {
     if 0i32 < this.anim_segments_count {
         if (this.anim_segments.get_cloned(0u64) ?? FAnimSegment {}).anim_reference != 0u64 {
@@ -95,6 +148,34 @@ pub fn FAnimTrack.is_rotation_offset_additive(this: FAnimTrack, mut heard: Heard
 /// @derived ShooterGame.exe FCompressedOffsetData::IsValid
 pub fn FCompressedOffsetData.is_valid(this: FCompressedOffsetData) -> bool {
     (0i32 < this.offset_data_count)
+}
+
+/// @derived ShooterGame.exe FPoseLinkBase::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FPoseLinkBase.cache_bones(this: FPoseLinkBase, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    if !this.b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 16))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
+/// @derived ShooterGame.exe FPoseLinkBase::Update
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FPoseLinkBase.update(this: FPoseLinkBase, arg0: FAnimationUpdateContext, mut heard: Heard) {
+    if !this.b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65560;"},${heard.thing(ark_place(1, 16))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65560;"})")
+        if this.linked_node != 0u64 {
+            heard.call(">one of several functions with the same code()")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
 }
 
 /// @derived ShooterGame.exe FQuatFloat32NoW::ToQuat
@@ -354,13 +435,15 @@ pub fn UScriptStruct_TCppStructOps_FAnimMontageInstance.construct(this: UScriptS
     let was_b_playing = arg0_at.b_playing
     let was_b_interrupted = arg0_at.b_interrupted
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(32u64)
+    let v3 = arg0.wrapping_add(48u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v3)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v3)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v3)})")
     }
     arg0_at.b_pause_on_finish = (v1 && was_b_pause_on_finish)
     arg0_at.b_playing = (v1 && was_b_playing)
@@ -404,10 +487,11 @@ pub fn UScriptStruct_TCppStructOps_FAnimSegment.construct(this: UScriptStruct_TC
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAnimSlotGroup>::Construct
 pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_TCppStructOps_FAnimSlotGroup, arg0: u64, mut arg0_at: FAnimSlotGroup, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(8u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
         arg0_at.group_name = 0x80000005u64
@@ -623,9 +707,9 @@ pub fn UScriptStruct_TCppStructOps_FCollisionResponse.construct(this: UScriptStr
 pub fn UScriptStruct_TCppStructOps_FCompressedOffsetData.construct(this: UScriptStruct_TCppStructOps_FCompressedOffsetData, arg0: u64, mut arg0_at: FCompressedOffsetData, mut heard: Heard) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(arg0)})")
     }
     if arg0 != 0u64 {
         arg0_at.offset_data_data = 0u64
@@ -639,9 +723,9 @@ pub fn UScriptStruct_TCppStructOps_FCompressedOffsetData.construct(this: UScript
 pub fn UScriptStruct_TCppStructOps_FCompressedTrack.construct(this: UScriptStruct_TCppStructOps_FCompressedTrack, arg0: u64, mut arg0_at: FCompressedTrack, mut heard: Heard) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(arg0)})")
     }
     if arg0 != 0u64 {
         arg0_at.byte_stream_data = 0u64
@@ -662,13 +746,14 @@ pub fn UScriptStruct_TCppStructOps_FCompressedTrack.construct(this: UScriptStruc
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct
 pub fn UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.construct(this: UScriptStruct_TCppStructOps_FRawAnimSequenceTrack, arg0: u64, mut arg0_at: FRawAnimSequenceTrack, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(32u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(arg0)})")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
         arg0_at.pos_keys_data = 0u64
@@ -686,10 +771,11 @@ pub fn UScriptStruct_TCppStructOps_FRawAnimSequenceTrack.construct(this: UScript
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FReferencePose>::Construct
 pub fn UScriptStruct_TCppStructOps_FReferencePose.construct(this: UScriptStruct_TCppStructOps_FReferencePose, arg0: u64, mut arg0_at: FReferencePose, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(8u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
         arg0_at.pose_name = 0u64
@@ -702,13 +788,14 @@ pub fn UScriptStruct_TCppStructOps_FReferencePose.construct(this: UScriptStruct_
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FSkeletonToMeshLinkup>::Construct
 pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup, arg0: u64, mut arg0_at: FSkeletonToMeshLinkup, mut heard: Heard) {
     let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(16u64)
     if arg0 != 0u64 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(arg0)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(arg0)})")
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
         arg0_at.skeleton_to_mesh_table_data = 0u64

@@ -738,6 +738,7 @@ class Reader:
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.lists = {}
         self.kinds, self.reads, self.steps, self.inside, self.widths = {"program": "ArkProgram"}, {}, 0, [], {}
+        self.called_on, self.assumed = [], set()
         s = State()
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
@@ -809,19 +810,21 @@ class Reader:
 
     # -- blocks
 
-    def whole(self, rva, s):
+    def whole(self, rva, s, obj=None):
         """All of one function, called or gone on in."""
         if rva not in self.bodies:
             self.bodies[rva] = self.control(rva, self.sizes[rva])
         fn = self.bodies[rva]
         again = rva in self.inside or len(self.inside) > 12
         self.inside.append(rva)
+        self.called_on.append(obj)
         if isinstance(fn, str):
             raise NotPlain(fn)
         if again:
             raise NotPlain("calls itself")
         s = self.run(fn, BASE + rva, s, frozenset()).get(None, (None, None))[1]
         self.inside.pop()
+        self.called_on.pop()
         return s
 
     def call(self, to, s, last=None):
@@ -865,7 +868,7 @@ class Reader:
             entry = BASE + self.inside[-1]
             seen = forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
         s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
-        return self.whole(rva, s)
+        return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None)
 
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
@@ -877,8 +880,14 @@ class Reader:
             if all(n.replace(" __ptr64", "") == one for n, _ in self.p.folded[r]):
                 return one, m
         this, kinds = self.reg(s, "rcx"), set()
-        if this.op == "ptr" and this.a[0] != "stack":
+        if this.op == "ptr" and this.a[0] != "stack" and "." not in this.a[0] and this.a[0][0] != "*":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
+        if not kinds and (obj := self.called_on[-1]) is not None:
+            # A part of the thing its caller was called on.
+            at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \
+                this.a[1].a[0] if this.op == "add" and this.a[0] is obj and this.a[1].op == "const" else -1
+            if 0 <= at <= 1024 * 1024:
+                kinds = self.p.shared_receivers(self.inside[-1], at)
         choices = [(n, m) for n, m in self.p.folded[r] if m and n.rpartition("::")[0] in kinds]
         if len(choices) == 1 and signature(self.p.signatures.get(choices[0][1], "")).member:
             return choices[0]
@@ -1253,6 +1262,7 @@ class Reader:
     def table(self, base):
         """The virtual functions of a thing's class, taken to be the class its pointer names."""
         kind = self.kinds[base]
+        self.assumed.add(f"a `{kind}` is taken to be of that class itself: one of a class made from it may do something else")
         # A class with interfaces has a table for each. Its own, at its start, bears its engine parent's name; where that one is
         # there, the table without a name is a later part's.
         if kind not in self.tables:
@@ -1387,6 +1397,7 @@ class Reader:
                     return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
                 if name.endswith("`local static guard'") or re.fullmatch(r"\$S\d+", name):
                     # A static of a function is taken as set up: it is from the second call on.
+                    self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)
                 return self.global_value(at, n, name, s)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)

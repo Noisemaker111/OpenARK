@@ -36,8 +36,18 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
-it cannot read whole (a loop, a global that changes, a call through a table) is left out, never guessed. A check that ends ARK
-when it fails is taken as held. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
+
+What a function reads beyond its own fields comes in as arguments:
+
+- A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
+- Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
+- The program's globals are the fields of `ArkProgram`. Each begins as it is when ARK has started.
+- A name or a class of the program's own has a fixed number, listed in `things.blood`.
+
+Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
+a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
+an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
 a line there.
 
 ## Asking functions by name in bulk

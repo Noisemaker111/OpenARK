@@ -33,3 +33,22 @@ test "a number too large for its place becomes the lowest one, as on the process
     assert ark_whole_32_32(-2.9f32) == -2i32
     assert ark_signed_divide(-7i64, 2i64) == -3i64
 }
+
+test "a tag is looked for in the whole list" {
+    let two = "|.Tags=[nRex;,nTamed_2;]"
+    assert (answer("AActor::ActorHasTag", "member|nTamed_2;$two") ?? "").starts_with("T")
+    assert (answer("AActor::ActorHasTag", "member|nTamed_1;$two") ?? "").starts_with("F")
+    assert (answer("AActor::ActorHasTag", "member|nRex;|.Tags=[]") ?? "").starts_with("F")
+}
+
+test "a name the program makes itself is the same name when the frame says it" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let own = ark_names()[0].clone()
+    f.values.insert("a", "n$own;")
+    assert f.name(["a"]) == 0x80000000u64
+    assert f.heard.name(0x80000000u64) == "n$own;"
+}
+
+test "a class the frame names has that name" {
+    assert (answer("UProperty::GetID", "member|.Class=@class UProperty;") ?? "") == "nProperty;"
+}
