@@ -174,7 +174,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         back.load_cooked_content("")
         let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
         assert loaded
-        let kept: bool = for i in 0..back.gameplay.len() {
+        let kept: bool = for i in 0..back.gameplay.is_dead.len() {
             if back.gameplay.fortitude[i] == 4.0f32 { break true }
         } else { false }
         assert kept

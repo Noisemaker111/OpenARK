@@ -114,7 +114,7 @@ priv fn ArkServer.drop_creature_item(mut srv: ArkServer, i: u64, kind: u16) need
 priv fn ArkServer.has_mate(srv: ArkServer, i: u64, range: f32) -> bool {
     let reach = range * MATE_OVERLAP
     for j in 0..srv.actors.len() {
-        if j == i || j >= srv.gameplay.len() || srv.gameplay.species_id[j] != srv.gameplay.species_id[i] || srv.actors.kind[j] == KIND_PLAYER { continue }
+        if j == i || j >= srv.gameplay.is_dead.len() || srv.gameplay.species_id[j] != srv.gameplay.species_id[i] || srv.actors.kind[j] == KIND_PLAYER { continue }
         if srv.gameplay.is_female[j] == srv.gameplay.is_female[i] || srv.gameplay.is_baby[j] != 0u8 || srv.gameplay.is_dead[j] != 0u8 { continue }
         if srv.gameplay.targeting_team[j] != srv.gameplay.targeting_team[i] { continue }
         let dx = srv.actors.px[j] - srv.actors.px[i]
@@ -187,7 +187,7 @@ priv fn ArkServer.try_lay(mut srv: ArkServer, i: u64, f: LayFacts) needs { std.s
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) PoopItemFoodConsumptionCache
 pub fn ArkServer.step_laying(mut srv: ArkServer) needs { std.sys.Fs } {
     if srv.tick_count % 30u64 != 0u64 { return }
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] == 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
         if srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }

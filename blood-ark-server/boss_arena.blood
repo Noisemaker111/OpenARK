@@ -488,7 +488,7 @@ fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
 /// terminal and opens the portal.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0); cooked PrimalItem_BossTribute1
 pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) needs { std.sys.Fs } {
-    if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
+    if !srv.terminal_access(ai, t) || ai >= srv.gameplay.is_dead.len() { return }
     // A terminal's listed entries count what it makes itself, then its own tributes: portals at an
     // obelisk, entrances at the cave.
     let tek = srv.bosses.terminals[t].tek
@@ -634,7 +634,7 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
 priv fn ArkServer.living(srv: ArkServer, list: Vec<u64>) -> Vec<u64> {
     let out = Vec.new<u64>()
     for i in 0..list.len() {
-        if list[i] < srv.gameplay.len() && srv.gameplay.is_dead[list[i]] == 0u8 { out.push(list[i]) }
+        if list[i] < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[list[i]] == 0u8 { out.push(list[i]) }
     }
     out
 }
@@ -646,7 +646,7 @@ priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool 
     let t = fight.tribute
     let at = srv.bosses.terminals[fight.terminal].pos
     let reach = srv.bosses.tributes[t].radius * srv.bosses.tributes[t].radius
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.targeting_team[i] != fight.team { continue }
         let dx = srv.actors.px[i] - at.x
         let dy = srv.actors.py[i] - at.y
@@ -721,7 +721,7 @@ priv fn ArkServer.leave_arena(mut srv: ArkServer, fight: BossFight) {
 
 /// @derived cooked BossArenaManager reset of an unbeaten fight
 priv fn ArkServer.remove_boss(mut srv: ArkServer, boss: u64) {
-    if boss >= srv.gameplay.len() || srv.gameplay.is_dead[boss] != 0u8 { return }
+    if boss >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[boss] != 0u8 { return }
     srv.actors.health[boss] = 0.0f32
     srv.gameplay.is_dead[boss] = 1u8
     srv.gameplay.ai_state[boss] = AI_STATE_DEAD

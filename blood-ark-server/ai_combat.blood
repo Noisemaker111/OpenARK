@@ -188,7 +188,8 @@ pub const READ_AI: u8 = 2u8
 
 /// Per-actor gameplay, status (`PrimalCharacterStatusComponent`), AI state machine, and taming
 /// state aligned 1:1 with `WorldActor.SoA` indices. `@derive(std.SoA)` guarantees contiguous
-/// columns and zero heap allocations during the 30 Hz server tick.
+/// columns and zero heap allocations during the 30 Hz server tick. Its own `len()` reads the length of every
+/// column, a third of a whole tick when asked per actor: ask one column (`is_dead.len()`).
 @derive(Eq, std.SoA)
 pub struct ActorGameplay {
     pub species_id: u16
@@ -574,7 +575,7 @@ pub fn apply_damage_and_torpor(
     raw_torpor: f32,
     mults: GameplayMultipliers,
 ) -> CombatHitOutcome {
-    if victim_idx >= actors.len() || victim_idx >= gp.len() || gp.is_dead[victim_idx] != 0u8 {
+    if victim_idx >= actors.len() || victim_idx >= gp.is_dead.len() || gp.is_dead[victim_idx] != 0u8 {
         return CombatHitOutcome {
             damage_dealt: 0.0f32,
             torpor_dealt: 0.0f32,
@@ -708,7 +709,7 @@ pub fn apply_final_damage(
         actors.ay[victim_idx] = 0.0f32
         actors.az[victim_idx] = 0.0f32
         // Record who knocked out the dino as initial taming team candidate
-        if attacker_idx >= 0i32 && attacker_idx.to_u64() < gp.len() {
+        if attacker_idx >= 0i32 && attacker_idx.to_u64() < gp.is_dead.len() {
             gp.taming_team_id[victim_idx] = gp.targeting_team[attacker_idx.to_u64()]
             gp.owner_actor_idx[victim_idx] = attacker_idx
         }
@@ -920,7 +921,7 @@ pub fn step_ai_and_status_tick(
         return counters
     }
     let dt = if dt_raw > 0.05f32 { 0.05f32 } else { dt_raw }
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
 
     // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
     let lists = target_lists(actors, gp)
@@ -1344,7 +1345,7 @@ pub fn step_world_tick_grounded_ai(
         return
     }
     let dt = if dt_raw > 0.05f32 { 0.05f32 } else { dt_raw }
-    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
 
     for i in 0..n {
         // Stock does not move a dino in stasis, nor one just out of it.

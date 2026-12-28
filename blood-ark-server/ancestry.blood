@@ -109,7 +109,7 @@ pub fn ArkServer.handle_ancestry_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRp
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if rpc.args.is_empty() || ai >= srv.gameplay.len() { return true }
+    if rpc.args.is_empty() || ai >= srv.gameplay.is_dead.len() { return true }
     let .Object { v: asked } = rpc.args[0] else { return true }
     let now = srv.last_now_ms.to_f64() / 1000.0
     if now - (srv.ancestors_asked.get(pi) ?? -1000.0) < ANCESTOR_ASK_SECS { return true }

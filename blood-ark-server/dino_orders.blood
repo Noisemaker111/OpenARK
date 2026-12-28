@@ -153,7 +153,7 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         else if name == "ServerCallMoveTo" || name == "ServerDinoOrder" { 255u8 }
         else { return false }
     let .Some(me) = srv.peers[pi].player_actor_idx else { return true }
-    if me >= srv.gameplay.len() || me >= srv.actors.len() { return true }
+    if me >= srv.gameplay.is_dead.len() || me >= srv.actors.len() { return true }
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
 
@@ -187,7 +187,7 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     if only is .Some(one) {
         heard.push(one)
     } else {
-        for i in 0..srv.gameplay.len() {
+        for i in 0..srv.gameplay.is_dead.len() {
             if hears_whistle(srv.actors, srv.gameplay, i, me) && srv.group_allows(srv.player_id(pi), i) { heard.push(i) }
         }
     }
@@ -219,7 +219,7 @@ fn ArkServer.order_actor_arg(srv: ArkServer, pi: u64, rpc: DecodedRpc, k: u64) -
     let .Object { v: guid } = rpc.args[k] else { return .None }
     let found = srv.find_dino_actor_by_guid(pi, guid)
     match found {
-        .Some(i) => if i < srv.gameplay.len() { .Some(i) } else { .None }
+        .Some(i) => if i < srv.gameplay.is_dead.len() { .Some(i) } else { .None }
         .None => .None
     }
 }

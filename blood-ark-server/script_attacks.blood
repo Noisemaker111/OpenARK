@@ -108,7 +108,7 @@ priv fn ArkServer.attack_state(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
 /// Asks about every attack that could be chosen now, for the creatures that choose one this tick.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack (0x0064ff80)
 fn ArkServer.step_script_attacks(mut srv: ArkServer) {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     let held: Option<ServerBpRuntime> = .None
     for i in 0..n {
         let st = srv.gameplay.ai_state[i]

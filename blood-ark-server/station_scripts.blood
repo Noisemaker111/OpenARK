@@ -165,7 +165,7 @@ priv fn read_filled_rule(roots: ArkMapRoots, package: str) -> FilledRule needs {
 priv fn ArkServer.saved_maker(mut srv: ArkServer, save: ArkSave, obj: SaveObject) -> Option<NetworkGuid> {
     let .Some(maker) = ws_read_obj_index(save, obj, "Instigator") else { return .None }
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.save_object_index[i] != maker.to_i64() { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.save_object_index[i] != maker.to_i64() { continue }
         return .Some(srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[i]}"))
     }
     .None

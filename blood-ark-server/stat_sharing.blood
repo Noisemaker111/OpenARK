@@ -177,7 +177,7 @@ fn ArkServer.mark_watched_creatures(mut srv: ArkServer) {
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].viewing_container.is_valid() { continue }
         let .Some(ai) = srv.find_inventory_actor_by_guid(srv.peers[pi].viewing_container) else { continue }
-        if ai >= srv.gameplay.len() { continue }
+        if ai >= srv.gameplay.is_dead.len() { continue }
         let s = srv.gameplay.shared[ai]
         s.watched = 2u8
         srv.gameplay.shared[ai] = s

@@ -217,7 +217,7 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
         for j in 0..at_war.len() { wars.push(at_war[j].value()) }
         let held_groups = srv.tribes.tribes[ti].ark_tribe.rank_groups()
         for j in 0..held_groups.len() { groups.push(held_groups[j].value()) }
-        for i in 0..srv.gameplay.len() {
+        for i in 0..srv.gameplay.is_dead.len() {
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == tid { dinos += 1i32 }
         }
     }
@@ -241,7 +241,7 @@ pub fn ArkServer.replicate_tribe_state(mut srv: ArkServer, pi: u64) {
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_StructureOwnership", .Int32 { v: government[2] })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_DinoTaming", .Int32 { v: government[3] })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyTribeData.TribeGovern_DinoUnclaimAdminOnly", .Int32 { v: government[4] })
-    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
+    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.is_dead.len() {
         let team = srv.gameplay.targeting_team[ai]
         let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
         // A survivor who logs in still naming a tribe that is gone is told they have none.

@@ -119,7 +119,7 @@ priv fn ArkServer.can_mate(srv: ArkServer, i: u64) -> bool {
 /// Advances every ready pair; a finished mating leaves a fertilized egg or a pregnancy.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMating, APrimalDinoCharacter::DoMate
 priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) needs { std.sys.Fs } {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for f in 0..n {
         // Nearly no row has mating on, so that is asked before anything else.
         if srv.gameplay.mating_enabled[f] == 0u8 { continue }
@@ -274,7 +274,7 @@ priv fn ArkServer.step_eggs(mut srv: ArkServer, dt: f32) {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGestation
 priv fn ArkServer.carry_young(mut srv: ArkServer, ei: u64) -> bool {
     let mother = srv.world_events.eggs[ei].mother_dino_id1
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.gameplay.dino_id1[i] != mother || srv.actors.mode[i] == MODE_NONE || srv.gameplay.is_dead[i] != 0u8 { continue }
         srv.world_events.eggs[ei].x = srv.actors.px[i]
         srv.world_events.eggs[ei].y = srv.actors.py[i]
@@ -296,7 +296,7 @@ priv fn ArkServer.bear(mut srv: ArkServer, ei: u64) {
         young = if three < facts.triplets { 3u64 } else if two < facts.twins { 2u64 } else { 1u64 }
         if srv.world_events.eggs[ei].gestating {
             let mother = srv.world_events.eggs[ei].mother_dino_id1
-            for i in 0..srv.gameplay.len() {
+            for i in 0..srv.gameplay.is_dead.len() {
                 if srv.gameplay.dino_id1[i] != mother || srv.actors.mode[i] == MODE_NONE { continue }
                 srv.gameplay.next_allowed_mating_time[i] = srv.world_time_secs().to_f32() + srv.mating_rest(facts)
                 srv.tell_seers(i, "NotifyClientsEmbryoTerminated", Vec.new<RepPropValue>())
@@ -490,7 +490,7 @@ priv fn ArkServer.set_hunger(mut srv: ArkServer, i: u64) {
 /// Babies eat far faster, starve if nobody fills their inventory, and grow up.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70), UPrimalCharacterStatusComponent::TickStatus baby starvation
 fn ArkServer.step_growth(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     let feeding = srv.tick_count % 30u64 == 0u64
     let troughs = if feeding { srv.troughs() } else { Vec.new<u64>() }
     let quicker = if feeding { srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) } else { 1.0f32 }

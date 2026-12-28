@@ -337,7 +337,7 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
         _ => return false
     }
     if steps.is_empty() { return false }
-    if at is .Actor { i } && i < srv.gameplay.len() {
+    if at is .Actor { i } && i < srv.gameplay.is_dead.len() {
         srv.weigh(i)
         if srv.held_slot(i).is_some() {
             for pi in 0..srv.peers.len() {
@@ -353,7 +353,7 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) needs { std.sys.Fs } {
     // Asking a table of this many columns its length is slow, so it is asked once.
-    let rows = srv.gameplay.len()
+    let rows = srv.gameplay.is_dead.len()
     for ai in 0..srv.inventories.len() {
         // A creature in stasis does not tick, so neither does its inventory.
         if ai < rows && srv.gameplay.stasis[ai] != 0u8 { continue }

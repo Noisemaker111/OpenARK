@@ -247,12 +247,12 @@ priv fn attack_child(chain: Vec<ChainLink>, slot: u8) -> u8 {
 /// @derived cooked Dragon_AIController_Bp NaturalTargetingRange 100000 while flying
 priv fn ArkServer.dragon_prey(mut srv: ArkServer, i: u64) -> Option<u64> {
     let held = srv.gameplay.target_actor_idx[i]
-    if held >= 0i32 && held.to_u64() < srv.gameplay.len() && srv.gameplay.is_dead[held.to_u64()] == 0u8 { return .Some(held.to_u64()) }
+    if held >= 0i32 && held.to_u64() < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[held.to_u64()] == 0u8 { return .Some(held.to_u64()) }
     let best: Option<u64> = .None
     let near = 100_000.0f32 * 100_000.0f32
     for p in 0..srv.peers.len() {
         let .Some(a) = srv.peers[p].player_actor_idx else { continue }
-        if a >= srv.gameplay.len() || srv.gameplay.is_dead[a] != 0u8 { continue }
+        if a >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[a] != 0u8 { continue }
         let dx = srv.actors.px[a] - srv.actors.px[i]
         let dy = srv.actors.py[a] - srv.actors.py[i]
         if dx * dx + dy * dy < near { near = dx * dx + dy * dy; best = .Some(a) }
@@ -478,7 +478,7 @@ priv fn ArkServer.fly_dragon(mut srv: ArkServer, mut f: DragonFlight, facts: u64
 /// @derived cooked Dragon_Character_BP_Boss::ReceiveTick
 pub fn ArkServer.step_dragon_flight(mut srv: ArkServer, dt: f32) {
     if srv.bosses.specials.flyers.is_empty() || srv.bosses.lair.paths.is_empty() { return }
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         let species = srv.gameplay.species_id[i]
         let found: Option<u64> = for k in 0..srv.bosses.specials.flyers.len() {
             if srv.bosses.specials.flyers[k].species == species { break .Some(k) }

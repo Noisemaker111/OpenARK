@@ -86,7 +86,7 @@ fn ArkServer.worn_changed(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) n
 pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     if ai >= srv.inventories.len() || args.len() < 3u64 { return false }
-    if ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8) { return false }
+    if ai < srv.gameplay.is_dead.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8) { return false }
     let .Some(first) = parse_item_net_id(args[1].dup()) else { return false }
     let .Some(second) = parse_item_net_id(args[2].dup()) else { return false }
     let .Some(a) = srv.inventories[ai].find_by_id(first) else { return false }

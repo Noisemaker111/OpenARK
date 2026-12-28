@@ -118,7 +118,7 @@ pub fn looks_now(i: u64, tick_num: u64) -> bool { (tick_num + i) % FRAMES_PER_LO
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::OnBegin, OnTick IsCurrentlyPlayingAttackAnimation, EndAnimationState (0x003fe050) SetLastAttackTime; APrimalDinoCharacter::GetWiegthedAttack LastAttackTime + AttackInterval
 pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 needs { std.sys.Fs } {
     let landed = 0u32
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         let bite = srv.gameplay.bite[i]
         if bite.attack == 0u8 { continue }
         let k = bite.attack.to_u64() - 1u64
