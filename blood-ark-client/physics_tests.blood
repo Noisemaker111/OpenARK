@@ -73,8 +73,13 @@ test "grounded survivor walks uphill, sprints downhill, and stays planted on ter
     assert s.z > z_start + 6.5f32
     assert s.y > y_start + 1.8f32
 
-    // Sprint backward (-Z, downhill) for 60 ticks (1.0 second): faster than walk, drains stamina, stays grounded!
-    let sprint_back = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_S | WIN_KEY_SHIFT, mouse_dx: 0i32, mouse_dy: 0i32 }
+    // Backing off with the run key held stays a walk: ARK runs only who goes the way they face.
+    let run_back = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_S | WIN_KEY_SHIFT, mouse_dx: 0i32, mouse_dy: 0i32 }
+    for _ in 0..10 { s.step(run_back, 0.01666667f32, terrain, no_boxes.view_of()) }
+    assert !s.running
+    // Turned round, sprint downhill (-Z) for 60 ticks (1.0 second): faster than walk, drains stamina, stays grounded!
+    s.yaw_rad += std.f32.PI
+    let sprint_back = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W | WIN_KEY_SHIFT, mouse_dx: 0i32, mouse_dy: 0i32 }
     let z_top = s.z
     let stam0 = s.stats.stamina
     for _ in 0..60 {
@@ -83,6 +88,7 @@ test "grounded survivor walks uphill, sprints downhill, and stays planted on ter
         let ty = terrain.sample_y_m(s.x, s.z)
         assert std.f32.abs(s.y - ty) < 0.02f32
     }
+    assert s.running
     assert s.z < z_top - 7.5f32
     assert s.stats.stamina < stam0
 }

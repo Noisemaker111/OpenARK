@@ -1528,7 +1528,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         total_verts += bank.total_verts
         total_tris += bank.total_tris
         write_line(
-            "viewmodel_bank[slots=$vm_slot..$implant_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 fpv_arms=${bank.arms_rig.is_some()} flipbook=${bank.flame_flipbook.is_some()} verts=${bank.total_verts} tris=${bank.total_tris}",
+            "viewmodel_bank[slots=$vm_slot..$implant_slot]: active_slot=${bank.active_hotbar_slot + 1u32} active_weapon='${bank.active_weapon_name}' tools_loaded=${bank.loaded_count}/5 fpv_arms=${bank.arms_rig.is_some()} bare_hands=${bank.bare_hands.is_some()} flipbook=${bank.flame_flipbook.is_some()} verts=${bank.total_verts} tris=${bank.total_tris}",
         )
         audit_log.merge_notes(bank.audit_notes.view_of())
         slot += 8u32
@@ -2111,8 +2111,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             }
             if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                 bank.step_swing(dt)
-                let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
-                if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
+                bank.step_hands(surv.hands_motion(inv_ui_on), dt)
+                if bank.update_frame(cam, sim_t) is .Some((tx, ty, tz)) {
                     env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
                 } else {
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
@@ -2180,7 +2180,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         }
     }
     if vm_bank_opt is .Some(bank) {
-        if bank.update_frame(cam, cfg.anim_time, 1.4f32) is .Some((tx, ty, tz)) {
+        bank.step_hands(HandsMotion { inventory_open: cfg.inventory_ui }, cfg.anim_time)
+        if bank.update_frame(cam, cfg.anim_time) is .Some((tx, ty, tz)) {
             env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
         }
     }

@@ -1,0 +1,69 @@
+/// How often a client hears of each creature it has been shown: the farther off, the less often,
+/// and a little less often still on a full server.
+namespace blood_ark_server
+
+/// When a client last heard of a creature, and what the creature was then.
+@derive(Copy, Eq, Show)
+pub struct CreaturePace {
+    told_at: u64
+    state: u8
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::UActorChannel LastUpdateTime
+pub fn CreaturePace.starting(tick: u64, state: u8) -> CreaturePace { CreaturePace { told_at: tick, state } }
+
+/// Seconds a client goes without word of something `distance` away, on top of the actor's own update
+/// time. `players` are on the server; a creature someone rides is told of more often.
+/// @derived ShooterGameServer.pdb AShooterGameState::GetClientReplicationRateFor (0x00d8dbd0)
+@budget(max_heap_allocs: 0)
+priv fn word_delay(distance: f32, players: u64, spacing: f32, driven: bool) -> f32 {
+    if distance < 700.0f32 { return 0.026f32 }
+    let share = spacing * (if driven { 0.45f32 } else { 1.0f32 })
+    if distance < 1500.0f32 { return 0.125f32 * share }
+    let over = if players > 15u64 { std.num.min(players - 15u64, 55u64) } else { 0u64 }
+    let full = over.to_f32() / 55.0f32
+    let (quiet, crowded) = if distance < 4000.0f32 { (0.24f32, 0.38f32) }
+        else if distance < 10000.0f32 { (0.36f32, 0.57f32) }
+        else if distance < 20000.0f32 { (0.57f32, 0.85f32) }
+        else { (0.84f32, 1.4f32) }
+    ((1.0f32 - full) * quiet + full * crowded) * share
+}
+
+/// What a creature is that a client hears of at once when it changes: dead, asleep, ridden, tamed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping, ACharacter::PossessedBy ForceNetUpdate
+@budget(max_heap_allocs: 0)
+fn creature_state(gp: ActorGameplay.SoA, ai: u64) -> u8 {
+    let s = 0u8
+    if gp.is_dead[ai] != 0u8 { s = s | 1u8 }
+    if gp.unconscious[ai] != 0u8 { s = s | 2u8 }
+    if gp.rider_actor_idx[ai] >= 0i32 { s = s | 4u8 }
+    if gp.is_tamed[ai] != 0u8 { s = s | 8u8 }
+    s
+}
+
+/// Whether client `pi` hears of the creature in its slot `di` this tick, and notes that it does.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) Time - LastUpdateTime <= GetClientReplicationRateFor + 1 / NetUpdateFrequency, bForceNetUpdate
+fn ArkServer.creature_due(mut srv: ArkServer, pi: u64, di: u64, players: u64) -> bool {
+    let ai = srv.peers[pi].dino_actor_indices[di]
+    if ai >= srv.gameplay.len() { return false }
+    let pace = srv.peers[pi].view.dino_pace[di]
+    let state = creature_state(srv.gameplay, ai)
+    if state == pace.state {
+        let viewer = srv.peers[pi].player_actor_idx
+        let away = if viewer is .Some(v) { std.f32.sqrt(srv.dist_sq_from(v, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])) } else { 0.0f32 }
+        let ai_of = srv.gameplay.ai[ai]
+        let wait = word_delay(away, players, ai_of.word_spacing, srv.gameplay.rider_actor_idx[ai] >= 0i32) + 1.0f32 / ai_of.net_updates
+        if (srv.tick_count - pace.told_at).to_f32() * (TICK_PERIOD_NS.to_f32() * 1.0e-9f32) <= wait { return false }
+    }
+    srv.peers[pi].view.dino_pace[di] = CreaturePace.starting(srv.tick_count, state)
+    true
+}
+
+test "a creature is told of every half second at 50 m and every second at 300 m, and less often on a full server" {
+    let own = 1.0f32 / 7.0f32
+    let near = word_delay(5000.0f32, 1u64, 1.0f32, false) + own
+    let far = word_delay(30000.0f32, 1u64, 1.0f32, false) + own
+    assert near > 0.50f32 && near < 0.51f32 && far > 0.98f32 && far < 0.99f32
+    assert word_delay(30000.0f32, 70u64, 1.0f32, false) > 1.39f32
+    assert word_delay(100.0f32, 70u64, 1.0f32, false) == 0.026f32
+}

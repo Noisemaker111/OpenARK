@@ -365,14 +365,16 @@ pub fn BlackboardState.new() -> BlackboardState {
     BlackboardState { values: Map.new() }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct AiControllerState {
     pub target: Option<ObjectId>
     pub stance: u8
+    /// `AggroEntries`: who angered it, by object, and how much.
+    pub aggro: Vec<(u64, f32)>
 }
 
 pub fn AiControllerState.new() -> AiControllerState {
-    AiControllerState { target: .None, stance: 0u8 }
+    AiControllerState { target: .None, stance: 0u8, aggro: [] }
 }
 
 // TribeRegistryState, IniConfigState, and parse_ue_bool live in `host_subsystems.blood`.
