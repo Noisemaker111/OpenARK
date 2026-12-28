@@ -149,6 +149,8 @@ pub struct SoundCue {
     pub pitch: f32 = 1.0f32
     pub falloff: Option<SoundFalloff> = .None
     pub group: Option<SoundGroup> = .None
+    /// The place of that class among all of them (`SoundBoard`), for how loud it is right now.
+    pub class: Option<u64> = .None
 }
 
 /// The two streams of random numbers a sound draws from.
