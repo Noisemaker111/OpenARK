@@ -46,7 +46,7 @@ class Node:
         return f"{self.op}:{self.w}{self.a}"
 
 
-STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
+STRICT = frozenset("""high signed_high top not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
     fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
 
 
@@ -1517,6 +1517,14 @@ class Reader:
             return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
             base, index = base
+            if self.kinds.get(base) in NUMBERS and off + n > (one := SIZES[self.kinds[base]]):
+                # Bytes, or letters, read as something wider: so many of them in a row.
+                out = []
+                while n:
+                    k = min(n, one - off % one)
+                    out.append(self.load(s, (base, add(index, const(off // one, 64))), off % one, k))
+                    off, n = off + k, n - k
+                return cat(*out)
             out = []
             for leaf, lo, hi in self.pieces(base, off, n):
                 if leaf is None:
@@ -2038,6 +2046,11 @@ class Reader:
             return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
         if name in ("mul", "imul") and len(ops) == 1:
             b = get(0)
+            if b.w == 64:
+                a = self.reg(s, "rax")
+                s.flags = None
+                self.set_reg(s, "rax", mul(a, b))
+                return self.set_reg(s, "rdx", node("high" if name == "mul" else "signed_high", 64, a, b))
             if b.w != 32:
                 raise NotPlain("a wide multiplication")
             wide = zext if name == "mul" else sext
@@ -2228,6 +2241,18 @@ class Reader:
                 c = either(nan(x), nan(y)) if kind == "unord" else fcmp("f" + kind, x, y)
                 out.append(sext(no(c) if turn else c, 32))
             return put(cat(*out, ext(a, count * 32, 128 - count * 32)))
+        if name == "movmskpd":
+            a = get(1)
+            return put(zext(cat(ext(a, 63, 1), ext(a, 127, 1)), 8 * ops[0].size))
+        if name == "xchg":
+            a, b = get(0), get(1)
+            put(b)
+            return self.put(ops[1], insn, s, a)
+        if name == "bsr":
+            # The place of the highest bit set. Of nothing there is none, and what was in the register stays.
+            a, none = get(1), same(get(1), const(0, 8 * ops[1].size))
+            s.flags = ("logic", a, None)
+            return put(ite(none, get(0), node("top", a.w, a)))
         if name == "movmskps":
             a = get(1)
             return put(zext(cat(*(ext(a, 32 * i + 31, 1) for i in range(4))), 8 * ops[0].size))

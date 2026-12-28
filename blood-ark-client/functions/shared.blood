@@ -3123,6 +3123,112 @@ pub fn FConsoleVariableRef_int.get_float(this: FConsoleVariableRef_int) -> f32 {
     this.main_value.to_f32()
 }
 
+/// @derived ShooterGame.exe FConstraintInstance::CopyConstraintParamsFrom
+pub fn FConstraintInstance.copy_constraint_params_from(mut this: FConstraintInstance, arg0: u64, arg0_at: FConstraintInstance, mut heard: Heard) {
+    let v1 = arg0 == ark_place(1, 0)
+    heard.call(">FConstraintInstance::operator%3d(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
+    this.constraint_index = arg0_at.constraint_index
+    this.owner_component = arg0_at.owner_component
+    this.constraint_data = arg0_at.constraint_data
+    this.scene_index = arg0_at.scene_index
+    this.joint_name = arg0_at.joint_name
+    this.constraint_bone1 = arg0_at.constraint_bone1
+    this.constraint_bone2 = arg0_at.constraint_bone2
+    this.pos1_x = arg0_at.pos1_x
+    this.pos1_y = arg0_at.pos1_y
+    this.pos1_z = arg0_at.pos1_z
+    this.pri_axis1_x = arg0_at.pri_axis1_x
+    this.pri_axis1_y = arg0_at.pri_axis1_y
+    this.pri_axis1_z = arg0_at.pri_axis1_z
+    this.sec_axis1_x = arg0_at.sec_axis1_x
+    this.sec_axis1_y = arg0_at.sec_axis1_y
+    this.sec_axis1_z = arg0_at.sec_axis1_z
+    this.pos2_x = arg0_at.pos2_x
+    this.pos2_y = arg0_at.pos2_y
+    this.pos2_z = arg0_at.pos2_z
+    this.pri_axis2_x = arg0_at.pri_axis2_x
+    this.pri_axis2_y = arg0_at.pri_axis2_y
+    this.pri_axis2_z = arg0_at.pri_axis2_z
+    this.sec_axis2_x = arg0_at.sec_axis2_x
+    this.sec_axis2_y = arg0_at.sec_axis2_y
+    this.sec_axis2_z = arg0_at.sec_axis2_z
+    this.b_disable_collision = arg0_at.b_disable_collision
+    this.projection_linear_tolerance = arg0_at.projection_linear_tolerance
+    this.projection_angular_tolerance = arg0_at.projection_angular_tolerance
+    this.linear_x_motion = arg0_at.linear_x_motion
+    this.linear_y_motion = arg0_at.linear_y_motion
+    this.linear_z_motion = arg0_at.linear_z_motion
+    this.linear_limit_size = arg0_at.linear_limit_size
+    this.b_linear_limit_soft = arg0_at.b_linear_limit_soft
+    this.linear_limit_stiffness = arg0_at.linear_limit_stiffness
+    this.linear_limit_damping = arg0_at.linear_limit_damping
+    this.b_linear_breakable = arg0_at.b_linear_breakable
+    this.linear_break_threshold = arg0_at.linear_break_threshold
+    this.b_swing_limited_deprecated = arg0_at.b_swing_limited_deprecated
+    this.angular_swing1_motion = arg0_at.angular_swing1_motion
+    this.angular_twist_motion = arg0_at.angular_twist_motion
+    this.angular_swing2_motion = arg0_at.angular_swing2_motion
+    this.b_swing_limit_soft = arg0_at.b_swing_limit_soft
+    this.swing1_limit_angle = arg0_at.swing1_limit_angle
+    this.twist_limit_angle = arg0_at.twist_limit_angle
+    this.swing2_limit_angle = arg0_at.swing2_limit_angle
+    this.swing_limit_stiffness = arg0_at.swing_limit_stiffness
+    this.swing_limit_damping = arg0_at.swing_limit_damping
+    this.twist_limit_stiffness = arg0_at.twist_limit_stiffness
+    this.twist_limit_damping = arg0_at.twist_limit_damping
+    this.angular_rotation_offset_pitch = arg0_at.angular_rotation_offset_pitch
+    this.angular_rotation_offset_yaw = arg0_at.angular_rotation_offset_yaw
+    this.angular_rotation_offset_roll = arg0_at.angular_rotation_offset_roll
+    this.b_angular_breakable = arg0_at.b_angular_breakable
+    this.angular_break_threshold = arg0_at.angular_break_threshold
+    this.b_linear_x_position_drive = arg0_at.b_linear_x_position_drive
+    this.linear_position_target_x = arg0_at.linear_position_target_x
+    this.linear_position_target_y = arg0_at.linear_position_target_y
+    this.linear_position_target_z = arg0_at.linear_position_target_z
+    this.linear_velocity_target_x = arg0_at.linear_velocity_target_x
+    this.linear_velocity_target_y = arg0_at.linear_velocity_target_y
+    this.linear_velocity_target_z = arg0_at.linear_velocity_target_z
+    this.linear_drive_spring = arg0_at.linear_drive_spring
+    this.linear_drive_damping = arg0_at.linear_drive_damping
+    this.linear_drive_force_limit = arg0_at.linear_drive_force_limit
+    this.b_swing_position_drive_deprecated = arg0_at.b_swing_position_drive_deprecated
+    this.angular_position_target_deprecated_x = arg0_at.angular_position_target_deprecated_x
+    this.angular_position_target_deprecated_y = arg0_at.angular_position_target_deprecated_y
+    this.angular_position_target_deprecated_z = arg0_at.angular_position_target_deprecated_z
+    this.angular_position_target_deprecated_w = arg0_at.angular_position_target_deprecated_w
+    this.angular_drive_mode = arg0_at.angular_drive_mode
+    this.angular_orientation_target_pitch = arg0_at.angular_orientation_target_pitch
+    this.angular_orientation_target_yaw = arg0_at.angular_orientation_target_yaw
+    this.angular_orientation_target_roll = arg0_at.angular_orientation_target_roll
+    this.angular_velocity_target_x = arg0_at.angular_velocity_target_x
+    this.angular_velocity_target_y = arg0_at.angular_velocity_target_y
+    this.angular_velocity_target_z = arg0_at.angular_velocity_target_z
+    this.angular_drive_spring = arg0_at.angular_drive_spring
+    this.angular_drive_damping = arg0_at.angular_drive_damping
+    this.angular_drive_force_limit = arg0_at.angular_drive_force_limit
+    this.average_mass = arg0_at.average_mass
+    this.physx_user_data_type = arg0_at.physx_user_data_type
+    this.physx_user_data_payload = arg0_at.physx_user_data_payload
+    if arg0 != ark_place(1, 0) {
+        this.b_enable_projection = arg0_at.b_enable_projection
+        this.b_twist_limited_deprecated = arg0_at.b_twist_limited_deprecated
+        this.b_twist_limit_soft = arg0_at.b_twist_limit_soft
+        this.b_linear_x_velocity_drive_deprecated = arg0_at.b_linear_x_velocity_drive_deprecated
+        this.b_linear_y_position_drive = arg0_at.b_linear_y_position_drive
+        this.b_linear_y_velocity_drive_deprecated = arg0_at.b_linear_y_velocity_drive_deprecated
+        this.b_linear_z_position_drive = arg0_at.b_linear_z_position_drive
+        this.b_linear_z_velocity_drive_deprecated = arg0_at.b_linear_z_velocity_drive_deprecated
+        this.b_linear_position_drive = arg0_at.b_linear_position_drive
+        this.b_linear_velocity_drive = arg0_at.b_linear_velocity_drive
+        this.b_swing_velocity_drive_deprecated = arg0_at.b_swing_velocity_drive_deprecated
+        this.b_twist_position_drive_deprecated = arg0_at.b_twist_position_drive_deprecated
+        this.b_twist_velocity_drive_deprecated = arg0_at.b_twist_velocity_drive_deprecated
+        this.b_angular_slerp_drive_deprecated = arg0_at.b_angular_slerp_drive_deprecated
+        this.b_angular_orientation_drive = arg0_at.b_angular_orientation_drive
+        this.b_angular_velocity_drive = arg0_at.b_angular_velocity_drive
+    }
+}
+
 /// @derived ShooterGame.exe FConstraintInstance::IsTerminated
 pub fn FConstraintInstance.is_terminated(this: FConstraintInstance) -> bool {
     (this.constraint_data == 0u64)

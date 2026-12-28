@@ -3038,6 +3038,405 @@ pub fn UPrimalInventoryComponent.find_ark_tribute_item(this: UPrimalInventoryCom
     (if (way1 == 1u8) { 0u64 } else { (this.ark_tribute_items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) })
 }
 
+/// @derived ShooterGame.exe UPrimalInventoryComponent::FindItem
+pub fn UPrimalInventoryComponent.find_item(this: UPrimalInventoryComponent, arg0: FItemNetID, arg1: bool, arg2: bool, arg3: u64, mut arg3_at: i32, program: ArkProgram, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) -> u64 {
+    let was_arg3_at = arg3_at
+    let x1: u32 = 0
+    let x2: u32 = 0
+    let way1: u8 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let way2: u8 = 0
+    let x5: u32 = 0
+    let x6: u32 = 0
+    let way3: u8 = 0
+    let x7: u32 = 0
+    let x8: u32 = 0
+    let way4: u8 = 0
+    let x9: u32 = 0
+    let way5: u8 = 0
+    let x10: u32 = 0
+    let way6: u8 = 0
+    let x11: u32 = 0
+    let way7: u8 = 0
+    let x12: u32 = 0
+    let way8: u8 = 0
+    let x13: u32 = 0
+    let x14: u32 = 0
+    let way9: u8 = 0
+    let x15: u32 = 0
+    let x16: u32 = 0
+    let way10: u8 = 0
+    let x17: u32 = 0
+    let x18: u32 = 0
+    let way11: u8 = 0
+    let x19: u32 = 0
+    let x20: u32 = 0
+    let way12: u8 = 0
+    let x21: u32 = 0
+    let way13: u8 = 0
+    let x22: u32 = 0
+    let way14: u8 = 0
+    let x23: u32 = 0
+    let way15: u8 = 0
+    let x24: u32 = 0
+    let way16: u8 = 0
+    let v1 = arg3 == 0u64
+    if program.g_world_is_save_game {
+        if arg3 != 0u64 {
+            if !arg2 {
+                if arg1 {
+                    x1 = 0xffffffffu32
+                    x2 = 0u32
+                    loop {
+                        let v2 = x1.wrapping_add(1u32)
+                        let v3 = this.equipped_items_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v4 = x2.to_i32() == this.equipped_items_count
+                        if x2.to_i32() != this.equipped_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66192;"})")
+                        }
+                        way1 = if v4 { 1u8 } else if (x2.to_i32() != this.equipped_items_count) && ((v3 != 0u64) && (((this_equipped_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        let next_x1 = v2
+                        let next_x2 = x2.wrapping_add(1u32)
+                        x1 = next_x1
+                        x2 = next_x2
+                    }
+                } else {
+                    x3 = 0xffffffffu32
+                    x4 = 0u32
+                    loop {
+                        let v5 = x3.wrapping_add(1u32)
+                        let v6 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v7 = x4.to_i32() == this.inventory_items_count
+                        if x4.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65952;"})")
+                        }
+                        way2 = if v7 { 1u8 } else if (x4.to_i32() != this.inventory_items_count) && ((v6 != 0u64) && (((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        let next_x3 = v5
+                        let next_x4 = x4.wrapping_add(1u32)
+                        x3 = next_x3
+                        x4 = next_x4
+                    }
+                }
+            } else {
+                x5 = 0xffffffffu32
+                x6 = 0u32
+                loop {
+                    let v8 = x5.wrapping_add(1u32)
+                    let v9 = this.equipped_items_.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v10 = x6.to_i32() == this.equipped_items_count
+                    if x6.to_i32() != this.equipped_items_count {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66016;"})")
+                    }
+                    way3 = if v10 { 1u8 } else if (x6.to_i32() != this.equipped_items_count) && ((v9 != 0u64) && (((this_equipped_items_each_at.get_cloned(x6.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x6.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way3 != 0u8 { break }
+                    let next_x5 = v8
+                    let next_x6 = x6.wrapping_add(1u32)
+                    x5 = next_x5
+                    x6 = next_x6
+                }
+                let v11 = way3 == 1u8
+                if v11 {
+                    x7 = x5
+                    x8 = 0u32
+                    loop {
+                        let v12 = x7.wrapping_add(1u32)
+                        let v13 = this.inventory_items.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v14 = x8.to_i32() == this.inventory_items_count
+                        if x8.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65984;"})")
+                        }
+                        way4 = if v14 { 1u8 } else if (x8.to_i32() != this.inventory_items_count) && ((v13 != 0u64) && (((this_inventory_items_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x8.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way4 != 0u8 { break }
+                        let next_x7 = v12
+                        let next_x8 = x8.wrapping_add(1u32)
+                        x7 = next_x7
+                        x8 = next_x8
+                    }
+                }
+            }
+        } else {
+            if !arg2 {
+                if arg1 {
+                    x9 = 0u32
+                    loop {
+                        let v15 = this.equipped_items_.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v16 = x9.to_i32() == this.equipped_items_count
+                        if x9.to_i32() != this.equipped_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66048;"})")
+                        }
+                        way5 = if v16 { 1u8 } else if (x9.to_i32() != this.equipped_items_count) && ((v15 != 0u64) && (((this_equipped_items_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x9.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way5 != 0u8 { break }
+                        x9 = x9.wrapping_add(1u32)
+                    }
+                } else {
+                    x10 = 0u32
+                    loop {
+                        let v17 = this.inventory_items.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v18 = x10.to_i32() == this.inventory_items_count
+                        if x10.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66080;"})")
+                        }
+                        way6 = if v18 { 1u8 } else if (x10.to_i32() != this.inventory_items_count) && ((v17 != 0u64) && (((this_inventory_items_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x10.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way6 != 0u8 { break }
+                        x10 = x10.wrapping_add(1u32)
+                    }
+                }
+            } else {
+                x11 = 0u32
+                loop {
+                    let v19 = this.equipped_items_.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v20 = x11.to_i32() == this.equipped_items_count
+                    if x11.to_i32() != this.equipped_items_count {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66144;"})")
+                    }
+                    way7 = if v20 { 1u8 } else if (x11.to_i32() != this.equipped_items_count) && ((v19 != 0u64) && (((this_equipped_items_each_at.get_cloned(x11.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x11.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way7 != 0u8 { break }
+                    x11 = x11.wrapping_add(1u32)
+                }
+                let v21 = way7 == 1u8
+                if v21 {
+                    x12 = 0u32
+                    loop {
+                        let v22 = this.inventory_items.get_cloned(x12.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v23 = x12.to_i32() == this.inventory_items_count
+                        if x12.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66112;"})")
+                        }
+                        way8 = if v23 { 1u8 } else if (x12.to_i32() != this.inventory_items_count) && ((v22 != 0u64) && (((this_inventory_items_each_at.get_cloned(x12.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x12.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way8 != 0u8 { break }
+                        x12 = x12.wrapping_add(1u32)
+                    }
+                }
+            }
+        }
+    } else {
+        if arg3 != 0u64 {
+            if !arg2 {
+                if arg1 {
+                    x13 = 0xffffffffu32
+                    x14 = 0u32
+                    loop {
+                        let v24 = x13.wrapping_add(1u32)
+                        let v25 = this.equipped_items_.get_cloned(x14.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v26 = x14.to_i32() == this.equipped_items_count
+                        if x14.to_i32() != this.equipped_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66176;"})")
+                        }
+                        way9 = if v26 { 1u8 } else if (x14.to_i32() != this.equipped_items_count) && ((v25 != 0u64) && (((this_equipped_items_each_at.get_cloned(x14.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x14.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way9 != 0u8 { break }
+                        let next_x13 = v24
+                        let next_x14 = x14.wrapping_add(1u32)
+                        x13 = next_x13
+                        x14 = next_x14
+                    }
+                } else {
+                    x15 = 0xffffffffu32
+                    x16 = 0u32
+                    loop {
+                        let v27 = x15.wrapping_add(1u32)
+                        let v28 = this.inventory_items.get_cloned(x16.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v29 = x16.to_i32() == this.inventory_items_count
+                        if x16.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66064;"})")
+                        }
+                        way10 = if v29 { 1u8 } else if (x16.to_i32() != this.inventory_items_count) && ((v28 != 0u64) && (((this_inventory_items_each_at.get_cloned(x16.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x16.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way10 != 0u8 { break }
+                        let next_x15 = v27
+                        let next_x16 = x16.wrapping_add(1u32)
+                        x15 = next_x15
+                        x16 = next_x16
+                    }
+                }
+            } else {
+                x17 = 0xffffffffu32
+                x18 = 0u32
+                loop {
+                    let v30 = x17.wrapping_add(1u32)
+                    let v31 = this.equipped_items_.get_cloned(x18.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v32 = x18.to_i32() == this.equipped_items_count
+                    if x18.to_i32() != this.equipped_items_count {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66096;"})")
+                    }
+                    way11 = if v32 { 1u8 } else if (x18.to_i32() != this.equipped_items_count) && ((v31 != 0u64) && (((this_equipped_items_each_at.get_cloned(x18.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x18.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way11 != 0u8 { break }
+                    let next_x17 = v30
+                    let next_x18 = x18.wrapping_add(1u32)
+                    x17 = next_x17
+                    x18 = next_x18
+                }
+                let v33 = way11 == 1u8
+                if v33 {
+                    x19 = x17
+                    x20 = 0u32
+                    loop {
+                        let v34 = x19.wrapping_add(1u32)
+                        let v35 = this.inventory_items.get_cloned(x20.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v36 = x20.to_i32() == this.inventory_items_count
+                        if x20.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65968;"})")
+                        }
+                        way12 = if v36 { 1u8 } else if (x20.to_i32() != this.inventory_items_count) && ((v35 != 0u64) && (((this_inventory_items_each_at.get_cloned(x20.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x20.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way12 != 0u8 { break }
+                        let next_x19 = v34
+                        let next_x20 = x20.wrapping_add(1u32)
+                        x19 = next_x19
+                        x20 = next_x20
+                    }
+                }
+            }
+        } else {
+            if !arg2 {
+                if arg1 {
+                    x21 = 0u32
+                    loop {
+                        let v37 = this.equipped_items_.get_cloned(x21.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v38 = x21.to_i32() == this.equipped_items_count
+                        if x21.to_i32() != this.equipped_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66032;"})")
+                        }
+                        way13 = if v38 { 1u8 } else if (x21.to_i32() != this.equipped_items_count) && ((v37 != 0u64) && (((this_equipped_items_each_at.get_cloned(x21.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x21.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way13 != 0u8 { break }
+                        x21 = x21.wrapping_add(1u32)
+                    }
+                } else {
+                    x22 = 0u32
+                    loop {
+                        let v39 = this.inventory_items.get_cloned(x22.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v40 = x22.to_i32() == this.inventory_items_count
+                        if x22.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66128;"})")
+                        }
+                        way14 = if v40 { 1u8 } else if (x22.to_i32() != this.inventory_items_count) && ((v39 != 0u64) && (((this_inventory_items_each_at.get_cloned(x22.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x22.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way14 != 0u8 { break }
+                        x22 = x22.wrapping_add(1u32)
+                    }
+                }
+            } else {
+                x23 = 0u32
+                loop {
+                    let v41 = this.equipped_items_.get_cloned(x23.to_i32().to_i64().to_u64()) ?? 0u64
+                    let v42 = x23.to_i32() == this.equipped_items_count
+                    if x23.to_i32() != this.equipped_items_count {
+                        heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66160;"})")
+                    }
+                    way15 = if v42 { 1u8 } else if (x23.to_i32() != this.equipped_items_count) && ((v41 != 0u64) && (((this_equipped_items_each_at.get_cloned(x23.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x23.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                    if way15 != 0u8 { break }
+                    x23 = x23.wrapping_add(1u32)
+                }
+                let v43 = way15 == 1u8
+                if v43 {
+                    x24 = 0u32
+                    loop {
+                        let v44 = this.inventory_items.get_cloned(x24.to_i32().to_i64().to_u64()) ?? 0u64
+                        let v45 = x24.to_i32() == this.inventory_items_count
+                        if x24.to_i32() != this.inventory_items_count {
+                            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack66000;"})")
+                        }
+                        way16 = if v45 { 1u8 } else if (x24.to_i32() != this.inventory_items_count) && ((v44 != 0u64) && (((this_inventory_items_each_at.get_cloned(x24.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x24.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                        if way16 != 0u8 { break }
+                        x24 = x24.wrapping_add(1u32)
+                    }
+                }
+            }
+        }
+    }
+    let v46 = way3 == 1u8
+    let v47 = way4 == 1u8
+    let v48 = x7.wrapping_add(1u32)
+    let v49 = x5.wrapping_add(1u32)
+    let v50 = way1 == 1u8
+    let v51 = x1.wrapping_add(1u32)
+    let v52 = way2 == 1u8
+    let v53 = x3.wrapping_add(1u32)
+    let v54 = way11 == 1u8
+    let v55 = way12 == 1u8
+    let v56 = x19.wrapping_add(1u32)
+    let v57 = x17.wrapping_add(1u32)
+    let v58 = way9 == 1u8
+    let v59 = x13.wrapping_add(1u32)
+    let v60 = way10 == 1u8
+    let v61 = x15.wrapping_add(1u32)
+    let v62 = way7 == 1u8
+    let v63 = this.inventory_items.get_cloned(x12.to_i32().to_i64().to_u64()) ?? 0u64
+    let v64 = this.equipped_items_.get_cloned(x11.to_i32().to_i64().to_u64()) ?? 0u64
+    let v65 = this.equipped_items_.get_cloned(x9.to_i32().to_i64().to_u64()) ?? 0u64
+    let v66 = this.inventory_items.get_cloned(x10.to_i32().to_i64().to_u64()) ?? 0u64
+    let v67 = this.inventory_items.get_cloned(x8.to_i32().to_i64().to_u64()) ?? 0u64
+    let v68 = this.equipped_items_.get_cloned(x6.to_i32().to_i64().to_u64()) ?? 0u64
+    let v69 = this.equipped_items_.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+    let v70 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+    let v71 = way15 == 1u8
+    let v72 = this.inventory_items.get_cloned(x24.to_i32().to_i64().to_u64()) ?? 0u64
+    let v73 = this.equipped_items_.get_cloned(x23.to_i32().to_i64().to_u64()) ?? 0u64
+    let v74 = this.equipped_items_.get_cloned(x21.to_i32().to_i64().to_u64()) ?? 0u64
+    let v75 = this.inventory_items.get_cloned(x22.to_i32().to_i64().to_u64()) ?? 0u64
+    let v76 = this.inventory_items.get_cloned(x20.to_i32().to_i64().to_u64()) ?? 0u64
+    let v77 = this.equipped_items_.get_cloned(x18.to_i32().to_i64().to_u64()) ?? 0u64
+    let v78 = this.equipped_items_.get_cloned(x14.to_i32().to_i64().to_u64()) ?? 0u64
+    let v79 = this.inventory_items.get_cloned(x16.to_i32().to_i64().to_u64()) ?? 0u64
+    if program.g_world_is_save_game {
+        if arg3 != 0u64 {
+            if arg2 {
+                if v46 {
+                    if v47 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x7.to_i32().wrapping_add(1i32)
+                    }
+                } else {
+                    arg3_at = x5.to_i32().wrapping_add(1i32)
+                }
+            } else {
+                if arg1 {
+                    if v50 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x1.to_i32().wrapping_add(1i32)
+                    }
+                } else {
+                    if v52 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x3.to_i32().wrapping_add(1i32)
+                    }
+                }
+            }
+        }
+    } else {
+        if arg3 != 0u64 {
+            if arg2 {
+                if v54 {
+                    if v55 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x19.to_i32().wrapping_add(1i32)
+                    }
+                } else {
+                    arg3_at = x17.to_i32().wrapping_add(1i32)
+                }
+            } else {
+                if arg1 {
+                    if v58 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x13.to_i32().wrapping_add(1i32)
+                    }
+                } else {
+                    if v60 {
+                        arg3_at = (-1i32)
+                    } else {
+                        arg3_at = x15.to_i32().wrapping_add(1i32)
+                    }
+                }
+            }
+        }
+    }
+    (if program.g_world_is_save_game { (if v1 { (if arg2 { (if v62 { (if (way8 == 1u8) { 0u64 } else { v63 }) } else { v64 }) } else { (if arg1 { (if (way5 == 1u8) { 0u64 } else { v65 }) } else { (if (way6 == 1u8) { 0u64 } else { v66 }) }) }) } else { (if arg2 { (if v46 { (if v47 { 0u64 } else { v67 }) } else { v68 }) } else { (if arg1 { (if v50 { 0u64 } else { v69 }) } else { (if v52 { 0u64 } else { v70 }) }) }) }) } else { (if v1 { (if arg2 { (if v71 { (if (way16 == 1u8) { 0u64 } else { v72 }) } else { v73 }) } else { (if arg1 { (if (way13 == 1u8) { 0u64 } else { v74 }) } else { (if (way14 == 1u8) { 0u64 } else { v75 }) }) }) } else { (if arg2 { (if v54 { (if v55 { 0u64 } else { v76 }) } else { v77 }) } else { (if arg1 { (if v58 { 0u64 } else { v78 }) } else { (if v60 { 0u64 } else { v79 }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe UPrimalInventoryComponent::FinishedLoadingArkItems
 pub fn UPrimalInventoryComponent.finished_loading_ark_items(mut this: UPrimalInventoryComponent) {
     this.b_receiving_ark_inventory_items = false

@@ -7,6 +7,27 @@ fn ark_remainder(a: u64, b: u64) -> u64 { if b == 0u64 { 0u64 } else { a % b } }
 fn ark_signed_divide(a: i64, b: i64) -> i64 { if b == 0i64 { 0i64 } else if b == -1i64 { 0i64.wrapping_sub(a) } else { a / b } }
 fn ark_signed_remainder(a: i64, b: i64) -> i64 { if b == 0i64 || b == -1i64 { 0i64 } else { a % b } }
 
+/// The upper half of a product too wide for one number.
+fn ark_high(a: u64, b: u64) -> u64 {
+    let (al, ah, bl, bh) = (a & 0xffffffffu64, a >> 32u64, b & 0xffffffffu64, b >> 32u64)
+    let low = al * bl
+    let one = ah * bl + (low >> 32u64)
+    let two = al * bh + (one & 0xffffffffu64)
+    ah * bh + (one >> 32u64) + (two >> 32u64)
+}
+fn ark_signed_high(a: u64, b: u64) -> u64 {
+    let out = ark_high(a, b)
+    if a >> 63u64 == 1u64 { out = out.wrapping_sub(b) }
+    if b >> 63u64 == 1u64 { out = out.wrapping_sub(a) }
+    out
+}
+/// The place of the highest bit set. Nobody asks it of nothing.
+fn ark_top(v: u64) -> u64 {
+    let out = 0u64
+    for i in 0..64 { if (v >> i) & 1u64 == 1u64 { out = i } }
+    out
+}
+
 /// A number too large for its place, or none at all, becomes the lowest one.
 fn ark_whole_32_32(v: f32) -> i32 { if v >= -2147483648.0f32 && v < 2147483648.0f32 { v.to_i32() } else { -2147483648i32 } }
 fn ark_whole_64_32(v: f64) -> i32 { if v > -2147483649.0f64 && v < 2147483648.0f64 { v.to_i32() } else { -2147483648i32 } }

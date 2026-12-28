@@ -133,6 +133,10 @@ class Writer:
             return f"({self.u(n.a[0])} {dict(zip(('and', 'or', 'xor'), '&|^'))[op]} {self.u(n.a[1])})"
         if op in ("shl", "shr"):
             return f"({self.u(n.a[0])} {'<<' if op == 'shl' else '>>'} {self.u(n.a[1])})"
+        if op in ("high", "signed_high"):
+            return f"ark_{op}({self.u(n.a[0])}, {self.u(n.a[1])})"
+        if op == "top":
+            return turned(f"ark_top({turned(self.u(n.a[0]), t, 'u64')})", "u64", t)
         if op == "udiv":
             return turned(f"ark_divide({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
         if op == "urem":

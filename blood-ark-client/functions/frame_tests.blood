@@ -67,3 +67,13 @@ test "a struct handed over by pointer is the argument it is, and an address of n
     assert Heard {}.thing(7u64) == "@nobody's;"
     assert Heard {}.thing(ark_place(3u64, -1i64)) == "@nobody's;"
 }
+
+test "the upper half of a wide product and the highest bit are as the processor makes them" {
+    assert ark_high(0xffffffffffffffffu64, 0xffffffffffffffffu64) == 0xfffffffffffffffeu64
+    assert ark_high(0x8000000000000000u64, 6u64) == 3u64
+    assert ark_signed_high((-600000000i64).to_u64(), 0x1ca213d840baf8u64) == 0xfffffffffffbffffu64
+    assert ark_signed_high((-1i64).to_u64(), (-1i64).to_u64()) == 0u64
+    assert ark_top(1u64) == 0u64
+    assert ark_top(0x80000000u64) == 31u64
+    assert ark_top(0x8000000000000001u64) == 63u64
+}
