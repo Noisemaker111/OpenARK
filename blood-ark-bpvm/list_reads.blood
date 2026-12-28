@@ -60,18 +60,20 @@ fn read_list_in_place(
     let first = list_start.to_u64()
     let counts = eq_ignore_ascii_case(callee, "Array_Length")
     let last = eq_ignore_ascii_case(callee, "Array_LastIndex")
-    if !counts && !last && !eq_ignore_ascii_case(callee, "Array_Get") { return .None }
+    let puts = eq_ignore_ascii_case(callee, "Array_AddUnique")
+    if !counts && !last && !puts && !eq_ignore_ascii_case(callee, "Array_Get") { return .None }
     let list = func.nodes[func.child_ids[first].to_u64()]
     let .Some(at) = list_place(host, frames, depth, func, list)? else {
         // A list of something that is not there: it has no entries, and what the entry goes to stays as it was.
         // @derived ShooterGameServer.pdb UKismetArrayLibrary::GenericArray_Get, execArray_Length, execArray_LastIndex
         if !of_nothing(host, frames, depth, func, list)? { return .None }
         if counts { return .Some(.Int(0i32)) }
-        if last { return .Some(.Int(-1i32)) }
+        if last || puts { return .Some(.Int(-1i32)) }
         if list_len < 4u32 { return .None }
         let caller = frames[depth].object
         return .Some(eval_node(vm, mut host, mut frames, mut steps, depth, caller, func, func.child_ids[first + 3u64])?)
     }
+    if puts { return .None }
     if counts { return read_list(host, frames, at, .None) }
     if last {
         let .Some(count) = read_list(host, frames, at, .None) else { return .None }

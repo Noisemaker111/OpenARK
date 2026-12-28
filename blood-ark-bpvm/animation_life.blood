@@ -507,6 +507,18 @@ fn ArkNativeHost.hands_are_tied(host: ArkNativeHost, who: ObjectId) -> bool {
     false
 }
 
+/// Whether a player's keys do anything now, asked of the survivor or of who plays it.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsGameInputAllowed, ABasePlayerController::IsGameInputAllowed bAllowGameActions, bCinematicMode
+fn ArkNativeHost.keys_count(mut host: ArkNativeHost, on: ObjectId) -> bool {
+    if host.is_a(on, "ShooterCharacter") {
+        return !host.held_flag(on, "bIsSleeping") && !host.held_flag(on, "bIsDead") && !host.hands_are_tied(on) && !host.buffs_stop_input(on, 9u8)
+    }
+    if !host.is_a(on, "Controller") { return true }
+    let forbids = match host.held(on, "bAllowGameActions") { .None => false, v => !v.as_bool() }
+    if host.held_flag(on, "bCinematicMode") || forbids { return false }
+    match host.pawns.lookup(on.id) { .Some(p) => host.keys_count(p), .None => true }
+}
+
 /// @derived ShooterGameServer.pdb UAnimInstance::Montage_JumpToSection, UAnimInstance::Montage_JumpToSectionsEnd, FAnimMontageInstance::JumpToSectionName
 priv fn ArkNativeHost.jump_to_part(mut host: ArkNativeHost, anim: ObjectId, name: str, montage: Option<ObjectId>, end: bool) {
     let due: Vec<u64> = []
@@ -530,13 +542,13 @@ priv fn ArkNativeHost.jump_to_part(mut host: ArkNativeHost, anim: ObjectId, name
 fn has_animation_native(lower: str) -> bool {
     match lower {
         "playanimex" | "playanimmontage" | "stopanimex" | "stopanimmontage" | "ismontageplaying" | "getcurrentmontage" | "montage_play" | "montage_play_withblending" | "montage_stop"
-        | "montage_isplaying" | "montage_isactive" | "montage_jumptosection" | "montage_jumptosectionsend" | "montage_setplayrate" | "getsimplemontageduration" | "isgameinputallowed" => true
+        | "montage_isplaying" | "montage_isactive" | "montage_jumptosection" | "montage_jumptosectionsend" | "montage_setplayrate" | "getsimplemontageduration" => true
         _ => false
     }
 }
 
 /// What a script asks of animations. `None` for a name that is not one of these.
-/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx, ACharacter::StopAnimMontage, ACharacter::GetCurrentMontage, UAnimInstance::Montage_Play, UAnimInstance::Montage_IsActive, UAnimInstance::Montage_SetPlayRate, UVictoryCore::GetSimpleMontageDuration, AShooterCharacter::IsGameInputAllowed, ABasePlayerController::IsGameInputAllowed
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx, ACharacter::StopAnimMontage, ACharacter::GetCurrentMontage, UAnimInstance::Montage_Play, UAnimInstance::Montage_IsActive, UAnimInstance::Montage_SetPlayRate, UVictoryCore::GetSimpleMontageDuration
 fn call_animation_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if !has_animation_native(lower) { return .None }
     let first = arg_at(args, 0).as_object()
@@ -547,7 +559,7 @@ fn call_animation_native(mut host: ArkNativeHost, target: Option<ObjectId>, lowe
     }
     let .Some(on) = target else { return .Some(match lower {
         "playanimex" | "playanimmontage" | "montage_play" | "montage_play_withblending" => .Some(.Float(0.0f32))
-        "ismontageplaying" | "montage_isplaying" | "montage_isactive" | "isgameinputallowed" => .Some(.Bool(false))
+        "ismontageplaying" | "montage_isplaying" | "montage_isactive" => .Some(.Bool(false))
         "getcurrentmontage" => .Some(.Object(.None))
         _ => .None
     }) }
@@ -579,12 +591,6 @@ fn call_animation_native(mut host: ArkNativeHost, target: Option<ObjectId>, lowe
                 host.animated.insert(on.id, move b)
             }
             .None
-        }
-        "isgameinputallowed" => {
-            let pawn: Option<ObjectId> = if host.is_a(on, "Controller") { host.pawns.lookup(on.id) } else { .Some(on) }
-            let mind_lets = !host.is_a(on, "Controller") || (host.held_flag(on, "bAllowGameActions") && !host.held_flag(on, "bCinematicMode"))
-            let body_lets = match pawn { .Some(p) => !host.is_a(p, "ShooterCharacter") || (!host.held_flag(p, "bIsSleeping") && !host.held_flag(p, "bIsDead") && !host.hands_are_tied(p)), .None => true }
-            .Some(.Bool(mind_lets && body_lets))
         }
         _ => .None
     })

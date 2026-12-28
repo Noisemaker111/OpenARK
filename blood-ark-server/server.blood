@@ -1147,6 +1147,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bosses(dt)
     srv.step_script_buffs(dt)
     srv.do_asked()
+    srv.do_asked_shots()
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames

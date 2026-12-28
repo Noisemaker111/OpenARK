@@ -206,6 +206,23 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     srv.tell_weapon(pi, ai, .Reloaded)
 }
 
+/// Has a survivor take one of their things in hand, when it is one that goes there and nothing forbids it.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GivePrimalItemWeapon, StartWeaponSwitch
+fn ArkServer.take_in_hand(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
+    if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) || !srv.may_take_in_hand(ai, id) { return }
+    srv.start_weapon_switch(pi)
+    let _ = srv.inventories[ai].equip_item(id)
+}
+
+/// Gives a survivor back the weapon a script had them put away.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ShowWeapon PreRidingWeaponItemNetID
+fn ArkServer.wield_item(mut srv: ArkServer, pi: u64, ai: u64, item: blood_ark_bpvm.ObjectId) needs { std.sys.Fs } {
+    let .Some(rt) = srv.creature_scripts.rt else { return }
+    let id = rt.host.held(item, "ItemID")
+    srv.take_in_hand(pi, ai, ItemNetId { item_id1: id.get_struct_field("ItemID1").as_i32().to_u32(), item_id2: id.get_struct_field("ItemID2").as_i32().to_u32() })
+}
+
 /// Puts the held weapon away for bare hands: the clients play it, then the weapon goes.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerGiveDefaultWeapon_Implementation (0x00b1fc70), StartWeaponSwitch StartUnequip, FinishWeaponSwitch after WeaponUnequipDelay
 fn ArkServer.put_weapon_away(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {

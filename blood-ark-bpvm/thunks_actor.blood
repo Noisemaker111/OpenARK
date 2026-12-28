@@ -206,18 +206,11 @@ pub fn call_actor_thunk(
             }
             .Some(.Bool(target.is_some()))
         }
+        // @derived ShooterGameServer.pdb APawn::AddMovementInput ControlInputVector
         "addmovementinput" => {
             if target is .Some(id) {
-                let dir = arg_at(args, 0).as_vector()
-                let scale = arg_at(args, 1).as_f32()
-                let mv = host.take_or_init_movement(id)
-                let add = Vec3.new(dir.x * scale, dir.y * scale, dir.z * scale)
-                let len = add.len()
-                let capped = if len > 2048.0f32 && len > 0.0f32 {
-                    Vec3.new(add.x * 2048.0f32 / len, add.y * 2048.0f32 / len, add.z * 2048.0f32 / len)
-                } else { add }
-                mv.velocity = Vec3.new(mv.velocity.x + capped.x, mv.velocity.y + capped.y, mv.velocity.z + capped.z)
-                host.movement.insert(id.id, mv)
+                let (way, by) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_f32())
+                host.push_along(id, Vec3.new(way.x * by, way.y * by, way.z * by))
             }
             .None
         }

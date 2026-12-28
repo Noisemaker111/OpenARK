@@ -23,8 +23,7 @@ pub fn has_inventory_thunk(lower_name: str) -> bool {
         | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
         | "getspoilingtime" | "getclassweight" | "isblueprint" | "isengram"
         | "canstackwithitem" | "bpgetdescriptivename" | "removeitemfrominventory"
-        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo"
-        | "getitemstatvalues" | "setitemstatvalues" => true
+        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo" => true
         _ => false
     }
 }
@@ -710,45 +709,6 @@ pub fn call_inventory_thunk(
                 .None => "PrimalItem"
             }
             .Some(.Str(move name))
-        }
-        "getitemstatvalues" => {
-            let vals: Vec<Value> = []
-            if target is .Some(id) {
-                if host.lookup_item(id) is .Some(it) {
-                    for i in 0..it.stat_values.len() { vals.push(.Float(it.stat_values[i].to_f32())) }
-                }
-            }
-            if !args.is_empty() { args[0] = .Array(vals.clone()) }
-            .Some(.Array(move vals))
-        }
-        "setitemstatvalues" => {
-            let applied = false
-            if target is .Some(id) && arg_at(args, 0) is .Array(values) {
-                if host.item_object_links.lookup(id.id) is .Some(link) {
-                    if host.inventories.remove(link.0.id) is .Some(inv) {
-                        for i in 0..inv.items.len() {
-                            if inv.items[i].id == link.1 {
-                                let n = if inv.items[i].stat_values.len() < values.len() { inv.items[i].stat_values.len() } else { values.len() }
-                                for j in 0..n {
-                                    inv.items[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
-                                }
-                                applied = true
-                            }
-                        }
-                        for i in 0..inv.equipped.len() {
-                            if inv.equipped[i].id == link.1 {
-                                let n = if inv.equipped[i].stat_values.len() < values.len() { inv.equipped[i].stat_values.len() } else { values.len() }
-                                for j in 0..n {
-                                    inv.equipped[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
-                                }
-                                applied = true
-                            }
-                        }
-                        host.inventories.insert(link.0.id, move inv)
-                    }
-                }
-            }
-            .Some(.Bool(applied))
         }
         "removeitemfrominventory" => {
             if target is .Some(id) { host.destroy_actor(id) }

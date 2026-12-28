@@ -746,6 +746,8 @@ pub struct MemoryHost {
     /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
     class_homes: Map<str, str>
     uncompiled: Map<u64, (u64, i32)>
+    /// The parts the construction script of each class makes, by the class's small name, for those that were asked for.
+    parts: Map<str, Vec<MadePart>>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
@@ -769,6 +771,7 @@ priv fn memory_host_empty() -> MemoryHost {
         source_packages: [],
         class_homes: Map.new(),
         uncompiled: Map.new(),
+        parts: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],

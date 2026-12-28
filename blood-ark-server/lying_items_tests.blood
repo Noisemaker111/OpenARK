@@ -36,6 +36,28 @@ test "an item on the ground is the actor its class names and lies as long as tha
 }
 
 @tag("game-files")
+test "a dropped cryopod is told to look like one, and what ARK destroys when it is let go of leaves nothing behind" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Throws")
+        let pod = item_kind_for_package("/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod")
+        let boots = item_kind_for_package("/Game/Extinction/CoreBlueprints/Items/Skin/PrimalItemSkin_HomoDeusBoots")
+        assert pod != ITEM_NONE && boots != ITEM_NONE
+        let lies = dropped(mut srv, pod, 0.0f32)
+        assert srv.structures.ground[lies].shown.mesh == "/Game/Extinction/WeaponDinoCryopod/SM_DinoCryopod.SM_DinoCryopod"
+        assert srv.structures.ground[lies].shown.size == Vec3.new(2.0f32, 2.0f32, 2.0f32)
+        let stone = dropped(mut srv, ITEM_STONE, 0.0f32)
+        assert srv.structures.ground[stone].shown.mesh.is_empty()
+        let holder = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        let _ = holder.add_item(boots, 1u32, -1i32)
+        let _ = holder.add_item(ITEM_STONE, 1u32, -1i32)
+        srv.throw_down(0u64, holder.items[0])
+        assert srv.structures.ground.len() == 2u64
+        srv.throw_down(0u64, holder.items[1])
+        assert srv.structures.ground.len() == 3u64
+    }
+}
+
+@tag("game-files")
 test "pick up all takes what lies near the item and the survivor, but not what fell just now or is far off" {
     provide { std.sys.Host } {
         let srv = lone_survivor("Gathers")

@@ -38,6 +38,10 @@ fn ArkServer.script_key(srv: ArkServer, i: u64) -> u64 {
 /// Loads a Blueprint and everything its scripts name, once each.
 /// @derived ULinkerLoad::CreateImport, UObject::StaticLoadObject
 fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    if !rt.asked_packages.contains("") {
+        let _ = rt.asked_packages.insert("")
+        rt.take_game_data(roots)?
+    }
     let todo: Vec<str> = [package.clone()]
     let at = 0u64
     while at < todo.len() {
