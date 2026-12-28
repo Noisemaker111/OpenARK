@@ -29,26 +29,30 @@ class Made:
         size = a.layouts.size(kind)
         self.a, self.base, self.at = a, ark_image.BASE, a.alloc(size, kind)
         a.call(constructor, self.at)
-        # It is several classes in one, each with a table of its functions and a place of its own in it. A function is
-        # handed the place of the class that declares it; one in no table is handed the whole object.
-        self.places = {}
-        for place in range(self.at, self.at + size, 8):
-            table = a.u64(place) - self.base
-            if "vftable" not in a.names.get(table, ""):
-                continue
-            while (entry := a.u64(self.base + table)) and self.base < entry < ark_image.TRAPS:
-                self.places.setdefault(self._behind_jump(entry), place)
-                table += 8
-                if table in a.names:
-                    break
-
-    def _behind_jump(self, entry):
-        code = self.a.read(entry, 5)
-        return entry + 5 + int.from_bytes(code[1:], "little", signed=True) if code[0] == 0xE9 else entry
+        self.places = receiver_places(a, self.at, size)
 
     def __call__(self, code, *args, returns="float"):
         address = self.base + self.a.rva(code)
         return self.a.call(address, self.places.get(address, self.at), *args, returns=returns)
+
+
+def receiver_places(a, at, size):
+    """Find the base or interface that owns each virtual function, following the linker jumps."""
+    from ark_image import BASE, TRAPS
+    places = {}
+    for place in range(at, at + size - 7, 8):
+        table = a.u64(place) - BASE
+        if "vftable" not in a.names.get(table, ""):
+            continue
+        while (entry := a.u64(BASE + table)) and BASE < entry < TRAPS:
+            code = a.read(entry, 5)
+            if code[0] == 0xE9:
+                entry += 5 + int.from_bytes(code[1:], "little", signed=True)
+            places.setdefault(entry, place)
+            table += 8
+            if table in a.names:
+                break
+    return places
 
 
 def beside(a, name, place=PLACE):
@@ -101,6 +105,7 @@ def install(a):
     from engine_calls import _double, _float, _memcpy, _memset
     # The nearest single to the true value. This box's own `expf` is one off in every two thousandth answer.
     single = lambda name: lambda a: ctypes.c_float(getattr(math, name)(a.farg(0))).value
+    a.class_names, a.classes = {}, {}
     c = "MSVCR120"
     for n in ("tanf", "asinf", "acosf", "sqrtf", "logf"):
         a.handlers[f"{c}!{n}"] = _float(n)

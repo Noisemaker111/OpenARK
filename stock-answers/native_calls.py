@@ -30,9 +30,13 @@ class Calls:
     @lru_cache(maxsize=8192)
     def imported(self, address, length):
         # A call through the import jump must be observed once, at the resolved trap.
-        if length != 6:
+        if length not in (5, 6):
             return False
         op = next(iter(Decoder(64, self.a.read(address, length), ip=address)))
+        if op.flow_control == FlowControl.UNCONDITIONAL_BRANCH:
+            # The incremental linker puts a direct jump in front of library bodies.
+            # Its destination will be traced as a tail call by the next block.
+            return op.near_branch_target-BASE in self.p.names
         if op.flow_control != FlowControl.INDIRECT_BRANCH or not op.is_ip_rel_memory_operand:
             return False
         delta = self.a.u64(op.ip_rel_memory_address) - TRAPS

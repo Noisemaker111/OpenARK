@@ -7,7 +7,7 @@ from ark_image import BASE, Unanswered
 CONFIG = 'FPrimalPlayerCharacterConfigStructReplicated'
 
 
-def actor_request(a, row, expected, limit, index):
+def actor_request(a, row, expected, limit, index, component=None):
     label, bits, numbers = row
     data = bytes(map(int, numbers.split(',')))
     n = int(bits)
@@ -30,8 +30,10 @@ def actor_request(a, row, expected, limit, index):
         if size != n - a.get(reader, 'FBitReader', 'Pos'):
             raise Unanswered('unexpected actor block size')
 
-    if number('FBitReader::SerializeBits', 2) != 2:
-        raise Unanswered('expected a single actor RPC')
+    if number('FBitReader::SerializeBits', 2) != (2 if component is None else 0):
+        raise Unanswered('unexpected actor RPC target')
+    if component is not None:
+        component(reader, number)
     length()
     if number('FBitReader::SerializeInt', limit) != index:
         raise Unanswered('unexpected actor RPC')

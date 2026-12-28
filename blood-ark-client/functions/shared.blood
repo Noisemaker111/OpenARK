@@ -1,0 +1,1133 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "shared".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe AActor::IsPendingKillPending
+pub fn AActor.is_pending_kill_pending(this: AActor) -> bool {
+    (this.b_pending_kill_pending || ((this.object_flags & 0x4000u32) != 0u32))
+}
+
+/// @derived ShooterGame.exe ABasePlayerController::Say
+pub fn ABasePlayerController.say(this: ABasePlayerController, arg0: FString) {}
+
+/// @derived ShooterGame.exe ABasePlayerController::ServerCheat_Validate
+pub fn ABasePlayerController.server_cheat_validate(this: ABasePlayerController, arg0: FString) -> bool {
+    true
+}
+
+/// @derived ShooterGame.exe ACharacter::GetMovementBase
+pub fn ACharacter.get_movement_base(this: ACharacter) -> u64 {
+    this.based_movement_movement_base
+}
+
+/// @derived ShooterGame.exe AController::IsInState
+pub fn AController.is_in_state(this: AController, arg0: u64) -> bool {
+    ((this.state_name.to_u32() == arg0.to_u32()) && ((this.state_name >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()))
+}
+
+/// @derived ShooterGame.exe ADroppedItemMission::GetOwnerMission
+pub fn ADroppedItemMission.get_owner_mission(this: ADroppedItemMission) -> u64 {
+    this.owner_mission
+}
+
+/// @derived ShooterGame.exe ADroppedItemMission::SetupDroppedItemLifeSpan
+pub fn ADroppedItemMission.setup_dropped_item_life_span(this: ADroppedItemMission) {}
+
+/// @derived ShooterGame.exe AMissionType::IsActive
+pub fn AMissionType.is_active(this: AMissionType) -> bool {
+    (this.mission_state == 1u8)
+}
+
+/// @derived ShooterGame.exe APawn::GetCharacterController
+pub fn APawn.get_character_controller(this: APawn) -> u64 {
+    this.controller
+}
+
+/// @derived ShooterGame.exe APlayerController::GetCurrentMultiUseWheelCategory
+pub fn APlayerController.get_current_multi_use_wheel_category(this: APlayerController) -> i32 {
+    (-1i32)
+}
+
+/// @derived ShooterGame.exe APlayerController::GetHUD
+pub fn APlayerController.get_hud(this: APlayerController) -> u64 {
+    this.my_hud
+}
+
+/// @derived ShooterGame.exe APlayerController::GetPawnOrSpectator
+pub fn APlayerController.get_pawn_or_spectator(this: APlayerController) -> u64 {
+    (if (this.pawn == 0u64) { this.spectator_pawn } else { this.pawn })
+}
+
+/// @derived ShooterGame.exe APointOfInterestActor::GetMyPointOfInterestData
+pub fn APointOfInterestActor.get_my_point_of_interest_data(this: APointOfInterestActor) -> u64 {
+    ark_place(1, 1200)
+}
+
+/// @derived ShooterGame.exe APrimalBuff_MissionData::GetActiveMission
+pub fn APrimalBuff_MissionData.get_active_mission(this: APrimalBuff_MissionData) -> u64 {
+    this.active_mission
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::ClearRidingDinoAsPassenger
+pub fn APrimalCharacter.clear_riding_dino_as_passenger(this: APrimalCharacter, arg0: bool) {}
+
+/// @derived ShooterGame.exe APrimalCharacter::DownCallOne
+pub fn APrimalCharacter.down_call_one(mut this: APrimalCharacter) {
+    this.b_is_whistle_targeting_down = true
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::EndDinoPlatformDragging
+pub fn APrimalCharacter.end_dino_platform_dragging(mut this: APrimalCharacter) {
+    this.b_is_being_dragged_by_dino = false
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::GetMyBiomeZoneVolume
+pub fn APrimalCharacter.get_my_biome_zone_volume(this: APrimalCharacter) -> u64 {
+    this.my_biome_zone_volume
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::IsDraggingCharacter
+pub fn APrimalCharacter.is_dragging_character(this: APrimalCharacter) -> bool {
+    this.b_is_dragging
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::IsSimulated
+pub fn APrimalCharacter.is_simulated(this: APrimalCharacter) -> bool {
+    (this.role == 1u8)
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::IsWildSlow
+pub fn APrimalCharacter.is_wild_slow(this: APrimalCharacter) -> bool {
+    (this.targeting_team < 50000i32)
+}
+
+/// @derived ShooterGame.exe APrimalCharacter::ToggleUnderwaterWalking
+pub fn APrimalCharacter.toggle_underwater_walking(mut this: APrimalCharacter, arg0: bool) {
+    if this.role == 3u8 {
+        if this.b_underwater_walking_enabled {
+            this.b_underwater_walking_toggled_on = arg0
+        }
+    }
+}
+
+/// @derived ShooterGame.exe APrimalDinoAIController::GetTarget
+pub fn APrimalDinoAIController.get_target(this: APrimalDinoAIController) -> u64 {
+    this.target
+}
+
+/// @derived ShooterGame.exe APrimalDinoCharacter::ResetCurrentAttackIndex
+pub fn APrimalDinoCharacter.reset_current_attack_index(mut this: APrimalDinoCharacter) {
+    this.current_attack_index = 255u8
+}
+
+/// @derived ShooterGame.exe APrimalStructureElevatorPlatform::CanBeActivated
+pub fn APrimalStructureElevatorPlatform.can_be_activated(this: APrimalStructureElevatorPlatform, mut heard: Heard) -> bool {
+    heard.call(">APrimalStructureElevatorPlatform::HasReachedMaxWeight(${heard.thing(ark_place(1, 0))})")
+    heard.call(">APrimalStructureElevatorPlatform::GetCurrentLiftedWeight(${heard.thing(ark_place(1, 0))})")
+    !(this.max_carry_weight <= this.current_lifted_weight)
+}
+
+/// @derived ShooterGame.exe APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
+pub fn APrimalStructureElevatorPlatform.get_current_lifted_weight(this: APrimalStructureElevatorPlatform) -> f32 {
+    this.current_lifted_weight
+}
+
+/// @derived ShooterGame.exe APrimalStructureElevatorPlatform::HasReachedMaxWeight
+pub fn APrimalStructureElevatorPlatform.has_reached_max_weight(this: APrimalStructureElevatorPlatform, mut heard: Heard) -> bool {
+    heard.call(">APrimalStructureElevatorPlatform::GetCurrentLiftedWeight(${heard.thing(ark_place(1, 0))})")
+    (this.max_carry_weight <= this.current_lifted_weight)
+}
+
+/// @derived ShooterGame.exe APrimalStructureTurretBallista::GetCurrentAmmoType
+pub fn APrimalStructureTurretBallista.get_current_ammo_type(this: APrimalStructureTurretBallista) -> TSubclassOf_UPrimalItem {
+    TSubclassOf_UPrimalItem { class: (if (this.current_ammo_item_template == 0u64) { this.ammo_item_template_class } else { this.current_ammo_item_template }) }
+}
+
+/// @derived ShooterGame.exe APrimalWorldSettings::IsAllowedInLevelBounds
+pub fn APrimalWorldSettings.is_allowed_in_level_bounds(this: APrimalWorldSettings, arg0: FVector) -> bool {
+    !(this.b_use_spawn_level_bounds && ((arg0.x <= this.spawn_level_bounds_min_x) || (!(arg0.x < this.spawn_level_bounds_max_x) || ((arg0.y <= this.spawn_level_bounds_min_y) || !(arg0.y < this.spawn_level_bounds_max_y)))))
+}
+
+/// @derived ShooterGame.exe APrimalWorldSettings::IsEngramGroupValid
+pub fn APrimalWorldSettings.is_engram_group_valid(this: APrimalWorldSettings, arg0: i32) -> bool {
+    ((this.valid_engram_groups_bit_mask == 0i32) || ((arg0.to_u32() & this.valid_engram_groups_bit_mask.to_u32()) != 0u32))
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::CanEquipWeapons
+pub fn AShooterCharacter.can_equip_weapons(this: AShooterCharacter) -> bool {
+    !this.b_prevent_all_weapons
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::ClearSpawnAnim
+pub fn AShooterCharacter.clear_spawn_anim(mut this: AShooterCharacter) {
+    this.b_play_spawn_anim = false
+    this.b_play_first_spawn_anim = false
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetActualTargetingFOV
+pub fn AShooterCharacter.get_actual_targeting_fov(this: AShooterCharacter, arg0: f32, this_current_weapon: AShooterWeapon) -> f32 {
+    (if (this.current_weapon == 0u64) { arg0 } else { (if (0.0f32 < this_current_weapon.override_targeting_fov) { this_current_weapon.override_targeting_fov } else { arg0 }) })
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetCurrentVoiceMode
+pub fn AShooterCharacter.get_current_voice_mode(this: AShooterCharacter) -> u32 {
+    this.current_voice_mode
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetCurrentWeapon
+pub fn AShooterCharacter.get_current_weapon(this: AShooterCharacter) -> u64 {
+    this.current_weapon
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetFirstPersonHandsMesh
+pub fn AShooterCharacter.get_first_person_hands_mesh(this: AShooterCharacter) -> u64 {
+    this.mesh1_p_object
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetSpecifcPawnMesh
+pub fn AShooterCharacter.get_specifc_pawn_mesh(this: AShooterCharacter, arg0: bool) -> u64 {
+    (if arg0 { this.mesh1_p_object } else { this.mesh_object })
+}
+
+/// @derived ShooterGame.exe AShooterGameSession::OnFindSessionsComplete#1
+pub fn AShooterGameSession.on_find_sessions_complete_1(this: AShooterGameSession) -> u64 {
+    ark_place(1, 1552)
+}
+
+/// @derived ShooterGame.exe AShooterGameSession::OnJoinSessionComplete#1
+pub fn AShooterGameSession.on_join_session_complete_1(this: AShooterGameSession) -> u64 {
+    ark_place(1, 1520)
+}
+
+/// @derived ShooterGame.exe AShooterGameState::GetNetworkTimeDelta
+pub fn AShooterGameState.get_network_time_delta(arg0: u64, arg1: f64, arg2: bool, arg0_at: AShooterGameState) -> f64 {
+    let v1 = (arg1 - arg0_at.network_time)
+    let v2 = (arg0_at.network_time - arg1)
+    (if (arg0 == 0u64) { 0.0f64 } else { (if arg2 { (if (0.0f64 <= v1) { v1 } else { 0.0f64 }) } else { (if (0.0f64 <= v2) { v2 } else { 0.0f64 }) }) })
+}
+
+/// @derived ShooterGame.exe AShooterGameState::IsClusterServer
+pub fn AShooterGameState.is_cluster_server(this: AShooterGameState) -> bool {
+    (1i32 < this.cluster_id_count)
+}
+
+/// @derived ShooterGame.exe AShooterGameState::IsValidMassTeleportData
+pub fn AShooterGameState.is_valid_mass_teleport_data(arg0: FMassTeleportData) -> bool {
+    ((arg0.initiated_by_actor != 0u64) && (arg0.my_teleportation_attempt_map_count == arg0.my_teleporting_actors_count.wrapping_add(1i32)))
+}
+
+/// @derived ShooterGame.exe AShooterPlayerCameraManager::EndSurfaceCamera
+pub fn AShooterPlayerCameraManager.end_surface_camera(mut this: AShooterPlayerCameraManager) {
+    this.use_on_surface_camera = false
+}
+
+/// @derived ShooterGame.exe AShooterPlayerCameraManager::GetColorCodedStencil
+pub fn AShooterPlayerCameraManager.get_color_coded_stencil(arg0: u32, arg1: f32) -> u8 {
+    let v1 = ark_whole_32_64((arg1 * 31.0f32))
+    ((arg0.to_u8() & 0x7u8) | ((if (v1.to_u64().to_u32() < 31u32) { (v1.to_u64().to_u8() & 0x1fu8) } else { 31u8 }) << 3u8))
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::CanPingPlayer
+pub fn AShooterPlayerController.can_ping_player(this: AShooterPlayerController, arg0: u64) -> bool {
+    true
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::DoesPlayerOwnPing
+pub fn AShooterPlayerController.does_player_own_ping(arg0: u64, arg1: u32, arg0_at: AShooterPlayerController, arg0_at_player_state: APlayerState, mut heard: Heard) -> bool {
+    let v1 = (arg0 == 0u64)
+    let v2 = (arg0_at.player_state == 0u64)
+    let v3 = (arg1 == 0u32)
+    if arg0 != 0u64 {
+        heard.call(">AShooterPlayerController::GetShooterPlayerState(${heard.thing(arg0)})")
+        if arg0_at.player_state != 0u64 {
+            if arg1 != 0u32 {
+                heard.call(">AShooterPlayerController::GetShooterPlayerState(${heard.thing(arg0)})")
+            }
+        }
+    }
+    !(v1 || (v2 || (v3 || (arg1.to_i32() != arg0_at_player_state.internal_index))))
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::GetShooterHUD
+pub fn AShooterPlayerController.get_shooter_hud(this: AShooterPlayerController) -> u64 {
+    this.my_hud
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::GetShooterPlayerState
+pub fn AShooterPlayerController.get_shooter_player_state(this: AShooterPlayerController) -> u64 {
+    this.player_state
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::SetGodMode
+pub fn AShooterPlayerController.set_god_mode(mut this: AShooterPlayerController, arg0: bool) {
+    this.b_god_mode = arg0
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::SetMissionWaypointVisible
+pub fn AShooterPlayerController.set_mission_waypoint_visible(mut this: AShooterPlayerController, arg0: bool) {
+    this.mission_waypoint_b_waypoint_active = arg0
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ShouldHideGameplayUI
+pub fn AShooterPlayerController.should_hide_gameplay_ui(this: AShooterPlayerController) -> bool {
+    ((this.controlling_dir_track_inst != 0u64) || this.b_force_hide_gameplay_ui)
+}
+
+/// @derived ShooterGame.exe FArchive::Close
+pub fn FArchive.close(this: FArchive) -> bool {
+    !this.ar_is_error
+}
+
+/// @derived ShooterGame.exe FArchive::GetError
+pub fn FArchive.get_error(this: FArchive) -> bool {
+    this.ar_is_error
+}
+
+/// @derived ShooterGame.exe FArchive::GetTotalExtraDataArchives
+pub fn FArchive.get_total_extra_data_archives(this: FArchive) -> i32 {
+    (this.extra_data_archives_mylast.wrapping_sub(this.extra_data_archives_myfirst) >> 4u64).to_u32().to_i32()
+}
+
+/// @derived ShooterGame.exe FArchive::IsCloseComplete
+pub fn FArchive.is_close_complete(this: FArchive, mut arg0: bool) -> bool {
+    arg0 = false
+    true
+}
+
+/// @derived ShooterGame.exe FArchive::IsSaveData
+pub fn FArchive.is_save_data(this: FArchive) -> bool {
+    this.ar_is_save_data
+}
+
+/// @derived ShooterGame.exe FArchive::IsSaveGame
+pub fn FArchive.is_save_game(this: FArchive) -> bool {
+    this.ar_is_save_game
+}
+
+/// @derived ShooterGame.exe FArchive::TotalSize
+pub fn FArchive.total_size(this: FArchive) -> i64 {
+    (-1i64)
+}
+
+/// @derived ShooterGame.exe FArchiveAsync::Tell
+pub fn FArchiveAsync.tell(this: FArchiveAsync) -> i64 {
+    this.current_pos
+}
+
+/// @derived ShooterGame.exe FArchiveAsync::TotalSize
+pub fn FArchiveAsync.total_size(this: FArchiveAsync) -> i64 {
+    this.bulk_data_area_size.wrapping_add(this.uncompressed_file_size)
+}
+
+/// @derived ShooterGame.exe FArrangedChildren::Num
+pub fn FArrangedChildren.num(this: FArrangedChildren) -> i32 {
+    this.array_count
+}
+
+/// @derived ShooterGame.exe FAttachedInstancedHarvestingElement::GetBaseMesh
+pub fn FAttachedInstancedHarvestingElement.get_base_mesh(this: FAttachedInstancedHarvestingElement) -> u64 {
+    this.base_mesh_component
+}
+
+/// @derived ShooterGame.exe FAttachedInstancedHarvestingElement::GetOriginalIndexIntoBase
+pub fn FAttachedInstancedHarvestingElement.get_original_index_into_base(this: FAttachedInstancedHarvestingElement) -> i32 {
+    this.original_index_into_base
+}
+
+/// @derived ShooterGame.exe FAttachedInstancedHarvestingElement::GetParent
+pub fn FAttachedInstancedHarvestingElement.get_parent(this: FAttachedInstancedHarvestingElement) -> u64 {
+    this.parent_harvesting_component
+}
+
+/// @derived ShooterGame.exe FBaseGraphTask::GetSmallTaskAllocator
+pub fn FBaseGraphTask.get_small_task_allocator() -> u64 {
+    ark_place(3, 0)
+}
+
+/// @derived ShooterGame.exe FBitReader::AtEnd
+pub fn FBitReader.at_end(this: FBitReader) -> bool {
+    (this.ar_is_error || !(this.pos < this.num))
+}
+
+/// @derived ShooterGame.exe FBodyInstance::GetCollisionResponse
+pub fn FBodyInstance.get_collision_response(this: FBodyInstance) -> u64 {
+    ark_place(1, 104)
+}
+
+/// @derived ShooterGame.exe FBodyInstance::IsValidBodyInstance
+pub fn FBodyInstance.is_valid_body_instance(this: FBodyInstance) -> bool {
+    let v1 = (this.rigid_actor_sync == 0u64)
+    (if v1 { (this.rigid_actor_async != 0u64) } else { (this.rigid_actor_sync != 0u64) })
+}
+
+/// @derived ShooterGame.exe FBox::BuildAABB
+pub fn FBox.build_aabb(arg0: FVector, arg1: FVector) -> FBox {
+    FBox { min_x: (arg0.x - arg1.x), min_y: (arg0.y - arg1.y), min_z: (arg0.z - arg1.z), max_x: (arg1.x + arg0.x), max_y: (arg1.y + arg0.y), max_z: (arg1.z + arg0.z), is_valid: 1u8 }
+}
+
+/// @derived ShooterGame.exe FBoxSphereBounds::GetBox
+pub fn FBoxSphereBounds.get_box(this: FBoxSphereBounds) -> FBox {
+    FBox { min_x: (this.origin_x - this.box_extent_x), min_y: (this.origin_y - this.box_extent_y), min_z: (this.origin_z - this.box_extent_z), max_x: (this.origin_x + this.box_extent_x), max_y: (this.origin_y + this.box_extent_y), max_z: (this.origin_z + this.box_extent_z), is_valid: 1u8 }
+}
+
+/// @derived ShooterGame.exe FBufferReader::AtEnd
+pub fn FBufferReader.at_end(this: FBufferReader) -> bool {
+    !(this.reader_pos < this.reader_size)
+}
+
+/// @derived ShooterGame.exe FBufferReader::Seek
+pub fn FBufferReader.seek(mut this: FBufferReader, arg0: i64) {
+    this.reader_pos = arg0
+}
+
+/// @derived ShooterGame.exe FBufferReader::Tell
+pub fn FBufferReader.tell(this: FBufferReader) -> i64 {
+    this.reader_pos
+}
+
+/// @derived ShooterGame.exe FBufferReader::TotalSize
+pub fn FBufferReader.total_size(this: FBufferReader) -> i64 {
+    this.reader_size
+}
+
+/// @derived ShooterGame.exe FCanvasItem::SetColor
+pub fn FCanvasItem.set_color(mut this: FCanvasItem, arg0: FLinearColor) {
+    this.color_r = arg0.r
+    this.color_g = arg0.g
+    this.color_b = arg0.b
+    this.color_a = arg0.a
+}
+
+/// @derived ShooterGame.exe FCollisionObjectQueryParams::AddObjectTypesToQuery
+pub fn FCollisionObjectQueryParams.add_object_types_to_query(mut this: FCollisionObjectQueryParams, arg0: u32) {
+    this.object_types_to_query = ((1u32 << (arg0 & 0x1fu32)) | this.object_types_to_query.to_u32()).to_i32()
+}
+
+/// @derived ShooterGame.exe FCollisionShape::MakeBox
+pub fn FCollisionShape.make_box(arg0: FVector) -> FCollisionShape {
+    FCollisionShape { shape_type: 1u32, box_half_extent_x: arg0.x, box_half_extent_y: arg0.y, box_half_extent_z: arg0.z }
+}
+
+/// @derived ShooterGame.exe FCollisionShape::SetSphere
+pub fn FCollisionShape.set_sphere(mut this: FCollisionShape, arg0: f32) {
+    this.shape_type = 2u32
+    this.box_half_extent_x = arg0
+}
+
+/// @derived ShooterGame.exe FConsoleCommandBase::GetFlags
+pub fn FConsoleCommandBase.get_flags(this: FConsoleCommandBase) -> u32 {
+    this.flags
+}
+
+/// @derived ShooterGame.exe FConsoleCommandBase::GetHelp
+pub fn FConsoleCommandBase.get_help(this: FConsoleCommandBase) -> u64 {
+    (if (this.help_count == 0i32) { ark_place(3, 1) } else { this.help_data })
+}
+
+/// @derived ShooterGame.exe FConsoleCommandBase::SetFlags
+pub fn FConsoleCommandBase.set_flags(mut this: FConsoleCommandBase, arg0: u32) {
+    this.flags = arg0
+}
+
+/// @derived ShooterGame.exe FConsoleVariableRef<float>::GetFloat
+pub fn FConsoleVariableRef_float.get_float(this: FConsoleVariableRef_float) -> f32 {
+    this.main_value
+}
+
+/// @derived ShooterGame.exe FConsoleVariableRef<float>::GetInt
+pub fn FConsoleVariableRef_float.get_int(this: FConsoleVariableRef_float) -> i32 {
+    ark_whole_32_32(this.main_value)
+}
+
+/// @derived ShooterGame.exe FConsoleVariableRef<int>::GetFloat
+pub fn FConsoleVariableRef_int.get_float(this: FConsoleVariableRef_int) -> f32 {
+    this.main_value.to_f32()
+}
+
+/// @derived ShooterGame.exe FConstraintInstance::IsTerminated
+pub fn FConstraintInstance.is_terminated(this: FConstraintInstance) -> bool {
+    (this.constraint_data == 0u64)
+}
+
+/// @derived ShooterGame.exe FDamageEvent::IsOfType
+pub fn FDamageEvent.is_of_type(this: FDamageEvent, arg0: i32) -> bool {
+    (arg0 == 0i32)
+}
+
+/// @derived ShooterGame.exe FEventWin::IsManualReset
+pub fn FEventWin.is_manual_reset(this: FEventWin) -> bool {
+    this.manual_reset
+}
+
+/// @derived ShooterGame.exe FFeedbackContextImportDefaults::GetContext
+pub fn FFeedbackContextImportDefaults.get_context(this: FFeedbackContextImportDefaults) -> u64 {
+    this.context
+}
+
+/// @derived ShooterGame.exe FGPUSkinVertexFactoryShaderParameters::GetSize
+pub fn FGPUSkinVertexFactoryShaderParameters.get_size(this: FGPUSkinVertexFactoryShaderParameters) -> u32 {
+    40u32
+}
+
+/// @derived ShooterGame.exe FGPUSkinVertexPassthroughFactoryShaderParameters::GetSize
+pub fn FGPUSkinVertexPassthroughFactoryShaderParameters.get_size(this: FGPUSkinVertexPassthroughFactoryShaderParameters) -> u32 {
+    56u32
+}
+
+/// @derived ShooterGame.exe FGenericPlatformChunkInstall::GetChunkLocation
+pub fn FGenericPlatformChunkInstall.get_chunk_location(this: FGenericPlatformChunkInstall, arg0: u32) -> u32 {
+    3u32
+}
+
+/// @derived ShooterGame.exe FGenericPlatformString::ConvertedLength<wchar_t,char>
+pub fn FGenericPlatformString.converted_length_wchar_t_char(arg0: u64, arg1: i32) -> i32 {
+    arg1
+}
+
+/// @derived ShooterGame.exe FGenericPlatformString::IsValidChar<wchar_t>
+pub fn FGenericPlatformString.is_valid_char_wchar_t(arg0: u16) -> bool {
+    true
+}
+
+/// @derived ShooterGame.exe FGenericSaveGameSystem::GetSavedFiles
+pub fn FGenericSaveGameSystem.get_saved_files(this: FGenericSaveGameSystem, arg0: u64, arg1: i32) -> TArray_FString_TSizedDefaultAllocator_32 {
+    TArray_FString_TSizedDefaultAllocator_32 { data: 0u64, count: 0i32, room: 0i32 }
+}
+
+/// @derived ShooterGame.exe FGeometry::GetAccumulatedRenderTransform
+pub fn FGeometry.get_accumulated_render_transform(this: FGeometry) -> u64 {
+    ark_place(1, 28)
+}
+
+/// @derived ShooterGame.exe FGraphEvent::CheckDontCompleteUntilIsEmpty
+pub fn FGraphEvent.check_dont_complete_until_is_empty(this: FGraphEvent) {}
+
+/// @derived ShooterGame.exe FHUDRichTextOverlayData::SetHUDRichTextOverlayUseAutoWrap
+pub fn FHUDRichTextOverlayData.set_hud_rich_text_overlay_use_auto_wrap(mut this: FHUDRichTextOverlayData, arg0: bool) {
+    this.b_use_auto_wrap = arg0
+}
+
+/// @derived ShooterGame.exe FInputEvent::IsLeftShiftDown
+pub fn FInputEvent.is_left_shift_down(this: FInputEvent) -> bool {
+    this.modifier_keys_b_is_left_shift_down
+}
+
+/// @derived ShooterGame.exe FInputEvent::IsRepeat
+pub fn FInputEvent.is_repeat(this: FInputEvent) -> bool {
+    this.b_is_repeat
+}
+
+/// @derived ShooterGame.exe FInstancedStaticMeshVertexFactoryShaderParameters::GetSize
+pub fn FInstancedStaticMeshVertexFactoryShaderParameters.get_size(this: FInstancedStaticMeshVertexFactoryShaderParameters) -> u32 {
+    72u32
+}
+
+/// @derived ShooterGame.exe FIntBulkData::GetElementSize
+pub fn FIntBulkData.get_element_size(this: FIntBulkData) -> i32 {
+    4i32
+}
+
+/// @derived ShooterGame.exe FItemStatInfo::GetItemStatModifier
+pub fn FItemStatInfo.get_item_stat_modifier(this: FItemStatInfo, arg0: u16) -> f32 {
+    let v1 = ((this.absolute_max_value == 0.0f32) || std.f32.is_nan(this.absolute_max_value))
+    let v2 = (1.0f32 + this.initial_value_constant)
+    let v3 = arg0.to_u32().to_i32().to_f32()
+    let v4 = ((((v2 * this.randomizer_range_multiplier) * this.state_modifier_scale) * v3) + v2)
+    let v5 = (0.0f32 + this.initial_value_constant)
+    let v6 = ((((v5 * this.randomizer_range_multiplier) * this.state_modifier_scale) * v3) + v5)
+    (if this.b_display_as_percent { (if v1 { v4 } else { (if (this.absolute_max_value < v4) { this.absolute_max_value } else { v4 }) }) } else { (if this.b_calculate_as_percent { (if v1 { v4 } else { (if (this.absolute_max_value < v4) { this.absolute_max_value } else { v4 }) }) } else { (if v1 { v6 } else { (if (this.absolute_max_value < v6) { this.absolute_max_value } else { v6 }) }) }) })
+}
+
+/// @derived ShooterGame.exe FLinearColor::IsAlmostBlack
+pub fn FLinearColor.is_almost_black(this: FLinearColor) -> bool {
+    !((0.00001f32 <= (this.r * this.r)) || ((0.00001f32 <= (this.g * this.g)) || (0.00001f32 <= (this.b * this.b))))
+}
+
+/// @derived ShooterGame.exe FLocalVertexFactory::GetType
+pub fn FLocalVertexFactory.get_type(this: FLocalVertexFactory) -> u64 {
+    ark_place(3, 2)
+}
+
+/// @derived ShooterGame.exe FMath::ClosestPointOnSegment
+pub fn FMath.closest_point_on_segment(arg0: FVector, arg1: FVector, arg2: FVector) -> FVector {
+    let v1 = (arg2.y - arg1.y)
+    let v2 = (arg2.x - arg1.x)
+    let v3 = (arg2.z - arg1.z)
+    let v4 = ((((arg0.y - arg1.y) * v1) + ((arg0.x - arg1.x) * v2)) + ((arg0.z - arg1.z) * v3))
+    let v5 = (0.0f32 < v4)
+    let v6 = (((v1 * v1) + (v2 * v2)) + (v3 * v3))
+    let v7 = (v4 < v6)
+    let v8 = (v4 / v6)
+    FVector { x: (if v5 { (if v7 { ((v2 * v8) + arg1.x) } else { arg2.x }) } else { arg1.x }), y: (if v5 { (if v7 { ((v1 * v8) + arg1.y) } else { arg2.y }) } else { arg1.y }), z: (if v5 { (if v7 { ((v3 * v8) + arg1.z) } else { arg2.z }) } else { arg1.z }) }
+}
+
+/// @derived ShooterGame.exe FMath::FInterpConstantTo
+pub fn FMath.f_interp_constant_to(arg0: f32, arg1: f32, arg2: f32, arg3: f32) -> f32 {
+    let v1 = (arg1 - arg0)
+    let v2 = (arg2 * arg3)
+    let v3 = std.f32.from_bits(std.f32.to_bits(v2) ^ 0x80000000u32)
+    (if (0.00000001f32 <= (v1 * v1)) { (if (v3 <= v1) { (if (v2 <= v1) { (v2 + arg0) } else { (v1 + arg0) }) } else { (v3 + arg0) }) } else { arg1 })
+}
+
+/// @derived ShooterGame.exe FMath::FInterpTo
+pub fn FMath.f_interp_to(arg0: f32, arg1: f32, arg2: f32, arg3: f32) -> f32 {
+    let v1 = (arg1 - arg0)
+    let v2 = (arg2 * arg3)
+    (if ((arg3 == 0.0f32) || std.f32.is_nan(arg3)) { arg1 } else { (if (0.00000001f32 <= (v1 * v1)) { (if (0.0f32 <= v2) { (if (1.0f32 <= v2) { ((1.0f32 * v1) + arg0) } else { ((v2 * v1) + arg0) }) } else { ((0.0f32 * v1) + arg0) }) } else { arg1 }) })
+}
+
+/// @derived ShooterGame.exe FMath::VInterpConstantTo
+pub fn FMath.v_interp_constant_to(arg0: FVector, arg1: FVector, arg2: f32, arg3: f32) -> FVector {
+    let v1 = (arg2 * arg3)
+    let v2 = (arg1.x - arg0.x)
+    let v3 = (arg1.y - arg0.y)
+    let v4 = (arg1.z - arg0.z)
+    let v5 = std.f32.sqrt((((v2 * v2) + (v3 * v3)) + (v4 * v4)))
+    let v6 = (v1 < v5)
+    let v7 = (0.0f32 < v1)
+    let v8 = (1.0f32 / v5)
+    FVector { x: (if v6 { (if v7 { (((v8 * v2) * v1) + arg0.x) } else { arg0.x }) } else { arg1.x }), y: (if v6 { (if v7 { (((v8 * v3) * v1) + arg0.y) } else { arg0.y }) } else { arg1.y }), z: (if v6 { (if v7 { (((v8 * v4) * v1) + arg0.z) } else { arg0.z }) } else { arg1.z }) }
+}
+
+/// @derived ShooterGame.exe FMath::VInterpTo
+pub fn FMath.v_interp_to(arg0: FVector, arg1: FVector, arg2: f32, arg3: f32) -> FVector {
+    let v1 = (0.0f32 < arg3)
+    let v2 = (arg1.x - arg0.x)
+    let v3 = (arg1.y - arg0.y)
+    let v4 = (arg1.z - arg0.z)
+    let v5 = (0.0001f32 <= (((v2 * v2) + (v3 * v3)) + (v4 * v4)))
+    let v6 = (arg2 * arg3)
+    let v7 = (0.0f32 <= v6)
+    let v8 = (1.0f32 <= v6)
+    FVector { x: (if v1 { (if v5 { (if v7 { (if v8 { (arg0.x + (1.0f32 * v2)) } else { (arg0.x + (v6 * v2)) }) } else { (arg0.x + (0.0f32 * v2)) }) } else { arg1.x }) } else { arg1.x }), y: (if v1 { (if v5 { (if v7 { (if v8 { (arg0.y + (1.0f32 * v3)) } else { (arg0.y + (v6 * v3)) }) } else { (arg0.y + (0.0f32 * v3)) }) } else { arg1.y }) } else { arg1.y }), z: (if v1 { (if v5 { (if v7 { (if v8 { (arg0.z + (1.0f32 * v4)) } else { (arg0.z + (v6 * v4)) }) } else { (arg0.z + (0.0f32 * v4)) }) } else { arg1.z }) } else { arg1.z }) }
+}
+
+/// @derived ShooterGame.exe FMath::Vector2DInterpTo
+pub fn FMath.vector2_d_interp_to(arg0: FVector2D, arg1: FVector2D, arg2: f32, arg3: f32) -> FVector2D {
+    let v1 = (0.0f32 < arg3)
+    let v2 = (arg1.x - arg0.x)
+    let v3 = (arg1.y - arg0.y)
+    let v4 = (0.0001f32 <= ((v2 * v2) + (v3 * v3)))
+    let v5 = (arg2 * arg3)
+    let v6 = (0.0f32 <= v5)
+    let v7 = (1.0f32 <= v5)
+    FVector2D { x: (if v1 { (if v4 { (if v6 { (if v7 { (arg0.x + (1.0f32 * v2)) } else { (arg0.x + (v5 * v2)) }) } else { (arg0.x + (0.0f32 * v2)) }) } else { arg1.x }) } else { arg1.x }), y: (if v1 { (if v4 { (if v6 { (if v7 { (arg0.y + (1.0f32 * v3)) } else { (arg0.y + (v5 * v3)) }) } else { (arg0.y + (0.0f32 * v3)) }) } else { arg1.y }) } else { arg1.y }) }
+}
+
+/// @derived ShooterGame.exe FMemoryArchive::Seek
+pub fn FMemoryArchive.seek(mut this: FMemoryArchive, arg0: i64) {
+    this.offset = arg0
+}
+
+/// @derived ShooterGame.exe FMemoryArchive::Tell
+pub fn FMemoryArchive.tell(this: FMemoryArchive) -> i64 {
+    this.offset
+}
+
+/// @derived ShooterGame.exe FMessageBus::OnShutdown
+pub fn FMessageBus.on_shutdown(this: FMessageBus) -> u64 {
+    ark_place(1, 56)
+}
+
+/// @derived ShooterGame.exe FMulticastDelegateBase<FWeakObjectPtr>::GetInvocationList
+pub fn FMulticastDelegateBase_FWeakObjectPtr.get_invocation_list(this: FMulticastDelegateBase_FWeakObjectPtr) -> u64 {
+    ark_place(1, 8)
+}
+
+/// @derived ShooterGame.exe FMulticastDelegateBase<FWeakObjectPtr>::LockInvocationList
+pub fn FMulticastDelegateBase_FWeakObjectPtr.lock_invocation_list(mut this: FMulticastDelegateBase_FWeakObjectPtr) {
+    this.invocation_list_lock_count = this.invocation_list_lock_count.wrapping_add(1i32)
+}
+
+/// @derived ShooterGame.exe FMulticastDelegateBase<FWeakObjectPtr>::UnlockInvocationList
+pub fn FMulticastDelegateBase_FWeakObjectPtr.unlock_invocation_list(mut this: FMulticastDelegateBase_FWeakObjectPtr) {
+    this.invocation_list_lock_count = this.invocation_list_lock_count.wrapping_add((-1i32))
+}
+
+/// @derived ShooterGame.exe FNULLSceneInterface::SetFXSystem
+pub fn FNULLSceneInterface.set_fx_system(mut this: FNULLSceneInterface, arg0: u64) {
+    this.fx_system = arg0
+}
+
+/// @derived ShooterGame.exe FNoopCounter::Add
+pub fn FNoopCounter.add(this: FNoopCounter, arg0: i32) -> i32 {
+    0i32
+}
+
+/// @derived ShooterGame.exe FOnlineSessionSearchResult::IsValid
+pub fn FOnlineSessionSearchResult.is_valid(this: FOnlineSessionSearchResult) -> bool {
+    !((this.session_owning_user_id_object == 0u64) || (this.session_session_info_object == 0u64))
+}
+
+/// @derived ShooterGame.exe FOnlineVoiceImpl::GetNumLocalTalkers
+pub fn FOnlineVoiceImpl.get_num_local_talkers(this: FOnlineVoiceImpl) -> i32 {
+    this.local_talkers_count
+}
+
+/// @derived ShooterGame.exe FOutputDevice::CanBeUsedOnAnyThread
+pub fn FOutputDevice.can_be_used_on_any_thread(this: FOutputDevice) -> bool {
+    false
+}
+
+/// @derived ShooterGame.exe FPaintGeometry::GetLocalSize
+pub fn FPaintGeometry.get_local_size(this: FPaintGeometry) -> u64 {
+    ark_place(1, 20)
+}
+
+/// @derived ShooterGame.exe FPingData::IsValidPingData
+pub fn FPingData.is_valid_ping_data(this: FPingData) -> bool {
+    !((this.ping_id == 0u8) || (this.created_by_player_id == 0u32))
+}
+
+/// @derived ShooterGame.exe FPointDamageEvent::IsOfType
+pub fn FPointDamageEvent.is_of_type(this: FPointDamageEvent, arg0: i32) -> bool {
+    !(1u32 < arg0.to_u32())
+}
+
+/// @derived ShooterGame.exe FPointerEvent::GetScreenSpacePosition
+pub fn FPointerEvent.get_screen_space_position(this: FPointerEvent) -> u64 {
+    ark_place(1, 32)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetDistanceFieldInstanceInfo
+pub fn FPrimitiveSceneProxy.get_distance_field_instance_info(this: FPrimitiveSceneProxy, mut arg0: i32, mut arg1: f32) {
+    arg0 = 0i32
+    arg1 = 0.0f32
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetLocalToWorld
+pub fn FPrimitiveSceneProxy.get_local_to_world(this: FPrimitiveSceneProxy) -> u64 {
+    ark_place(1, 96)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetScene
+pub fn FPrimitiveSceneProxy.get_scene(this: FPrimitiveSceneProxy) -> u64 {
+    this.scene
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::IsLocalToWorldDeterminantNegative
+pub fn FPrimitiveSceneProxy.is_local_to_world_determinant_negative(this: FPrimitiveSceneProxy) -> bool {
+    this.b_is_local_to_world_determinant_negative
+}
+
+/// @derived ShooterGame.exe FRHITexture2D::GetSizeX
+pub fn FRHITexture2D.get_size_x(this: FRHITexture2D) -> u32 {
+    this.size_x
+}
+
+/// @derived ShooterGame.exe FRadialDamageEvent::IsOfType
+pub fn FRadialDamageEvent.is_of_type(this: FRadialDamageEvent, arg0: i32) -> bool {
+    (!((arg0.to_u32() & 0x1u32) != 0u32) && ((arg0.to_u32() >> 2u32) == 0u32))
+}
+
+/// @derived ShooterGame.exe FRandomStream::GetFraction
+pub fn FRandomStream.get_fraction(mut this: FRandomStream) -> f32 {
+    let was_seed = this.seed
+    this.seed = was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+    (std.f32.from_bits((was_seed.to_u32().to_u8().wrapping_mul(53u8).wrapping_add(107u8).to_u32() | (((was_seed.to_u32() & 0x7fffffu32).wrapping_mul(0x338435u32).wrapping_add(0x19636bu32) >> 8u32).to_u16().to_u32() << 8u32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits((was_seed.to_u32().to_u8().wrapping_mul(53u8).wrapping_add(107u8).to_u32() | (((was_seed.to_u32() & 0x7fffffu32).wrapping_mul(0x338435u32).wrapping_add(0x19636bu32) >> 8u32).to_u16().to_u32() << 8u32) | (127u16.to_u32() << 23u32)))).to_f32())
+}
+
+/// @derived ShooterGame.exe FReferenceFinder::IsIgnoringArchetypeRef
+pub fn FReferenceFinder.is_ignoring_archetype_ref(this: FReferenceFinder) -> bool {
+    this.b_should_ignore_archetype
+}
+
+/// @derived ShooterGame.exe FReferenceFinder::IsIgnoringTransient
+pub fn FReferenceFinder.is_ignoring_transient(this: FReferenceFinder) -> bool {
+    this.b_should_ignore_transient
+}
+
+/// @derived ShooterGame.exe FRenderCommand::GetSubsequentsMode
+pub fn FRenderCommand.get_subsequents_mode() -> u32 {
+    1u32
+}
+
+/// @derived ShooterGame.exe FRunnableThreadWin::GetThreadID
+pub fn FRunnableThreadWin.get_thread_id(this: FRunnableThreadWin) -> u32 {
+    this.thread_id
+}
+
+/// @derived ShooterGame.exe FSceneViewFamily::ConstructionValues::SetRealtimeUpdate
+pub fn FSceneViewFamily_ConstructionValues.set_realtime_update(mut this: FSceneViewFamily_ConstructionValues, arg0: bool) -> u64 {
+    this.b_realtime_update = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FSingleThreadEvent::Create
+pub fn FSingleThreadEvent.create(mut this: FSingleThreadEvent, arg0: bool) -> bool {
+    this.b_manual_reset = arg0
+    true
+}
+
+/// @derived ShooterGame.exe FSingleThreadEvent::Reset
+pub fn FSingleThreadEvent.reset(mut this: FSingleThreadEvent) {
+    this.b_triggered = false
+}
+
+/// @derived ShooterGame.exe FSingleThreadEvent::Trigger
+pub fn FSingleThreadEvent.trigger(mut this: FSingleThreadEvent) {
+    this.b_triggered = true
+}
+
+/// @derived ShooterGame.exe FSkyTextureCubeResource::GetSizeX
+pub fn FSkyTextureCubeResource.get_size_x(this: FSkyTextureCubeResource) -> u32 {
+    this.size.to_u32()
+}
+
+/// @derived ShooterGame.exe FSlateBrush::SetResourceObject
+pub fn FSlateBrush.set_resource_object(mut this: FSlateBrush, arg0: u64) {
+    this.resource_object = arg0
+}
+
+/// @derived ShooterGame.exe FSlateRect::GetSize
+pub fn FSlateRect.get_size(this: FSlateRect) -> FVector2D {
+    FVector2D { x: (this.right - this.left), y: (this.bottom - this.top) }
+}
+
+/// @derived ShooterGame.exe FSlideData::GetTime
+pub fn FSlideData.get_time(this: FSlideData) -> f32 {
+    this.cur_time
+}
+
+/// @derived ShooterGame.exe FSphere::IsInside
+pub fn FSphere.is_inside(this: FSphere, arg0: FSphere, arg1: f32) -> bool {
+    let v1 = (arg0.w - arg1)
+    let v2 = (this.center_y - arg0.center_y)
+    let v3 = (this.center_x - arg0.center_x)
+    let v4 = (this.center_z - arg0.center_z)
+    let v5 = (v1 - this.w)
+    (!(v1 < this.w) && ((((v2 * v2) + (v3 * v3)) + (v4 * v4)) <= (v5 * v5)))
+}
+
+/// @derived ShooterGame.exe FStringAssetReference::IsValid
+pub fn FStringAssetReference.is_valid(this: FStringAssetReference) -> bool {
+    !((this.asset_long_pathname_count == 0i32) || (((this.asset_long_pathname_count.to_u32().wrapping_add(0xffffffffu32) & 0x80000000u32) != 0u32) || (this.asset_long_pathname_count.to_u32().wrapping_add(0xffffffffu32) == 0u32)))
+}
+
+/// @derived ShooterGame.exe FStubRenderTarget::GetSizeXY
+pub fn FStubRenderTarget.get_size_xy(this: FStubRenderTarget) -> FIntPoint {
+    FIntPoint { x: this.size_xy_x, y: this.size_xy_y }
+}
+
+/// @derived ShooterGame.exe FTaskThreadBase::GetSingleThreadInterface
+pub fn FTaskThreadBase.get_single_thread_interface(this: FTaskThreadBase) -> u64 {
+    ark_place(1, 8)
+}
+
+/// @derived ShooterGame.exe FTextLocalizationManager::IsEnglish
+pub fn FTextLocalizationManager.is_english(this: FTextLocalizationManager) -> bool {
+    this.b_is_english
+}
+
+/// @derived ShooterGame.exe FTickFunction::IsTickFunctionEnabled
+pub fn FTickFunction.is_tick_function_enabled(this: FTickFunction) -> bool {
+    this.b_tick_enabled
+}
+
+/// @derived ShooterGame.exe FTickFunction::IsTickFunctionRegistered
+pub fn FTickFunction.is_tick_function_registered(this: FTickFunction) -> bool {
+    this.b_registered
+}
+
+/// @derived ShooterGame.exe FTransform2D::GetTranslation
+pub fn FTransform2D.get_translation(this: FTransform2D) -> u64 {
+    ark_place(1, 16)
+}
+
+/// @derived ShooterGame.exe FUObjectToken::GetObjectW
+pub fn FUObjectToken.get_object_w(this: FUObjectToken) -> u64 {
+    ark_place(1, 72)
+}
+
+/// @derived ShooterGame.exe FUint32toUint64ID::CombinedNumber
+pub fn FUint32toUint64ID.combined_number(arg0: u32, arg1: u32) -> u64 {
+    (arg1.to_u64() | (arg0.to_u64() << 32u64))
+}
+
+/// @derived ShooterGame.exe FUniformBufferStruct::GetLayout
+pub fn FUniformBufferStruct.get_layout(this: FUniformBufferStruct) -> u64 {
+    ark_place(1, 40)
+}
+
+/// @derived ShooterGame.exe FUniqueNetIdString::GetBytes
+pub fn FUniqueNetIdString.get_bytes(this: FUniqueNetIdString) -> u64 {
+    this.unique_net_id_str_data
+}
+
+/// @derived ShooterGame.exe FUniqueNetIdUInt64::GetHash
+pub fn FUniqueNetIdUInt64.get_hash(this: FUniqueNetIdUInt64) -> u32 {
+    (this.unique_net_id >> 32u64).to_u32().wrapping_mul(23u32).wrapping_add(this.unique_net_id.to_u32())
+}
+
+/// @derived ShooterGame.exe FUniqueNetIdUInt64::GetSize
+pub fn FUniqueNetIdUInt64.get_size(this: FUniqueNetIdUInt64) -> i32 {
+    8i32
+}
+
+/// @derived ShooterGame.exe FUniqueNetIdUInt64::IsValid
+pub fn FUniqueNetIdUInt64.is_valid(this: FUniqueNetIdUInt64) -> bool {
+    (this.unique_net_id != 0u64)
+}
+
+/// @derived ShooterGame.exe FVector::VectorPlaneProject
+pub fn FVector.vector_plane_project(arg0: FVector, arg1: FVector) -> FVector {
+    let v1 = (((arg1.x * arg0.x) + (arg1.y * arg0.y)) + (arg1.z * arg0.z))
+    FVector { x: (arg0.x - (arg1.x * v1)), y: (arg0.y - (arg1.y * v1)), z: (arg0.z - (arg1.z * v1)) }
+}
+
+/// @derived ShooterGame.exe FVectorFieldVisualizationVertexFactory::GetType
+pub fn FVectorFieldVisualizationVertexFactory.get_type(this: FVectorFieldVisualizationVertexFactory) -> u64 {
+    ark_place(3, 3)
+}
+
+/// @derived ShooterGame.exe SColorThemesViewer::OnCurrentThemeChanged
+pub fn SColorThemesViewer.on_current_theme_changed(this: SColorThemesViewer) -> u64 {
+    ark_place(1, 784)
+}
+
+/// @derived ShooterGame.exe SCompoundWidget::GetChildren
+pub fn SCompoundWidget.get_children(this: SCompoundWidget) -> u64 {
+    ark_place(1, 472)
+}
+
+/// @derived ShooterGame.exe SCustomButtonWidget::GetToggledState
+pub fn SCustomButtonWidget.get_toggled_state(this: SCustomButtonWidget) -> bool {
+    this.b_is_toggled_on
+}
+
+/// @derived ShooterGame.exe SCustomButtonWidget::SetIsToggleButton
+pub fn SCustomButtonWidget.set_is_toggle_button(mut this: SCustomButtonWidget, arg0: bool) {
+    this.b_is_toggle_button = arg0
+}
+
+/// @derived ShooterGame.exe SCustomButtonWidget::SetToggledState
+pub fn SCustomButtonWidget.set_toggled_state(mut this: SCustomButtonWidget, arg0: bool) {
+    this.b_is_toggled_on = arg0
+}
+
+/// @derived ShooterGame.exe SDPIScaler::GetChildren
+pub fn SDPIScaler.get_children(this: SDPIScaler) -> u64 {
+    ark_place(1, 496)
+}
+
+/// @derived ShooterGame.exe SHorizontalBox::FSlot::HAlign
+pub fn SHorizontalBox_FSlot.h_align(mut this: SHorizontalBox_FSlot, arg0: u32) -> u64 {
+    this.h_alignment = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SHorizontalBox::FSlot::VAlign
+pub fn SHorizontalBox_FSlot.v_align(mut this: SHorizontalBox_FSlot, arg0: u32) -> u64 {
+    this.v_alignment = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SHyperlink::OnCursorQuery
+pub fn SHyperlink.on_cursor_query(this: SHyperlink, arg0: FGeometry, arg1: FPointerEvent) -> FCursorReply {
+    FCursorReply { b_is_handled: true, mouse_cursor: 9u32 }
+}
+
+/// @derived ShooterGame.exe SLeafWidget::GetChildren
+pub fn SLeafWidget.get_children(this: SLeafWidget) -> u64 {
+    ark_place(3, 4)
+}
+
+/// @derived ShooterGame.exe SListView<TSharedPtr<SWidget,0>_>::Private_HasSelectorFocus
+pub fn SListView_TSharedPtr_SWidget_0.private_has_selector_focus(this: SListView_TSharedPtr_SWidget_0, arg0: TSharedPtr_SWidget_0) -> bool {
+    (this.is_highlightable_getter_delegate_instance == arg0.object)
+}
+
+/// @derived ShooterGame.exe SMultiLineEditableText::OnHScrollBarMoved
+pub fn SMultiLineEditableText.on_h_scroll_bar_moved(mut this: SMultiLineEditableText, arg0: f32) {
+    if 0.0f32 <= arg0 {
+        if 1.0f32 <= arg0 {
+            this.scroll_offset_x = (1.0f32 * this.desired_size_x)
+        } else {
+            this.scroll_offset_x = (arg0 * this.desired_size_x)
+        }
+    } else {
+        this.scroll_offset_x = (0.0f32 * this.desired_size_x)
+    }
+}
+
+/// @derived ShooterGame.exe SMultiLineEditableText::OnVScrollBarMoved
+pub fn SMultiLineEditableText.on_v_scroll_bar_moved(mut this: SMultiLineEditableText, arg0: f32) {
+    if 0.0f32 <= arg0 {
+        if 1.0f32 <= arg0 {
+            this.scroll_offset_y = (1.0f32 * this.desired_size_y)
+        } else {
+            this.scroll_offset_y = (arg0 * this.desired_size_y)
+        }
+    } else {
+        this.scroll_offset_y = (0.0f32 * this.desired_size_y)
+    }
+}
+
+/// @derived ShooterGame.exe SRichTextBlock::FArguments::DecoratorStyleSet
+pub fn SRichTextBlock_FArguments.decorator_style_set(mut this: SRichTextBlock_FArguments, arg0: u64, mut heard: Heard) -> u64 {
+    heard.call(">TSlateBaseNamedArgs<SRichTextBlock%3e::Me(${heard.thing(ark_place(1, 0))})")
+    this.decorator_style_set = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SScrollBarTrack::IsNeeded
+pub fn SScrollBarTrack.is_needed(this: SScrollBarTrack) -> bool {
+    (this.thumb_size_fraction < 0.9999f32)
+}
+
+/// @derived ShooterGame.exe SThrobber::GetPieceBrush
+pub fn SThrobber.get_piece_brush(this: SThrobber) -> u64 {
+    this.piece_image
+}
+
+/// @derived ShooterGame.exe SWidget::GetDesiredSize
+pub fn SWidget.get_desired_size(this: SWidget) -> u64 {
+    ark_place(1, 440)
+}
+
+/// @derived ShooterGame.exe SWidget::GetTag
+pub fn SWidget.get_tag(this: SWidget) -> u64 {
+    this.tag
+}
+
+/// @derived ShooterGame.exe SWidget::IsHovered
+pub fn SWidget.is_hovered(this: SWidget) -> bool {
+    this.b_is_hovered
+}
+
+/// @derived ShooterGame.exe UActorComponent::GetScene
+pub fn UActorComponent.get_scene(this: UActorComponent, this_world: UWorld) -> u64 {
+    (if (this.world == 0u64) { this.world } else { this_world.scene })
+}
+
+/// @derived ShooterGame.exe UActorComponent::IsActive
+pub fn UActorComponent.is_active(this: UActorComponent) -> bool {
+    this.b_is_active
+}
+
+/// @derived ShooterGame.exe UActorComponent::SetTickGroup
+pub fn UActorComponent.set_tick_group(mut this: UActorComponent, arg0: u32) {
+    this.primary_component_tick_tick_group = arg0.to_u8()
+}
+
+/// @derived ShooterGame.exe UArrayProperty::AddCppProperty
+pub fn UArrayProperty.add_cpp_property(mut this: UArrayProperty, arg0: u64) {
+    this.inner = arg0
+}
+
+/// @derived ShooterGame.exe UClass::GetSuperClass
+pub fn UClass.get_super_class(this: UClass) -> u64 {
+    this.super_struct
+}
+
+/// @derived ShooterGame.exe UE4Function_Private::FFunctionStorage::GetBoundObject
+pub fn UE4Function_Private_FFunctionStorage.get_bound_object(this: UE4Function_Private_FFunctionStorage, mut heard: Heard) -> u64 {
+    let v1 = (this.allocated_size == 0i32)
+    if this.allocated_size != 0i32 {
+        heard.call(">TSizedInlineAllocator<2%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<TAlignedBytes<16%2c16%3e %3e::GetInlineElements(${heard.thing(ark_place(1, 0))})")
+    }
+    (if v1 { 0u64 } else { (this.allocator_secondary_data_data | (ark_place(1, 0) & 0i32.wrapping_sub((if (this.allocator_secondary_data_data == 0u64) { 1u8 } else { 0u8 }).to_u32().to_i32()).to_i64().to_u64())) })
+}
+
+/// @derived ShooterGame.exe UHUDPointOfInterestWidget::GetPointOfInterestData
+pub fn UHUDPointOfInterestWidget.get_point_of_interest_data(this: UHUDPointOfInterestWidget) -> u64 {
+    ark_place(1, 1440)
+}
+
+/// @derived ShooterGame.exe UMovieScene::GetPossessableCount
+pub fn UMovieScene.get_possessable_count(this: UMovieScene) -> i32 {
+    this.possessables_count
+}
+
+/// @derived ShooterGame.exe UNavigationSystem::GetMainNavData#1
+pub fn UNavigationSystem.get_main_nav_data_1(this: UNavigationSystem) -> u64 {
+    this.main_nav_data
+}
+
+/// @derived ShooterGame.exe UObjectBase::GetFName
+pub fn UObjectBase.get_f_name(this: UObjectBase) -> u64 {
+    this.name
+}
+
+/// @derived ShooterGame.exe UPaintingTexture::DestroyTexture
+pub fn UPaintingTexture.destroy_texture(mut this: UPaintingTexture) {
+    this.texture = 0u64
+}
+
+/// @derived ShooterGame.exe UPaintingTexture::GetSizeX
+pub fn UPaintingTexture.get_size_x(this: UPaintingTexture) -> i32 {
+    this.size_x
+}
+
+/// @derived ShooterGame.exe UPaintingTexture::GetSizeY
+pub fn UPaintingTexture.get_size_y(this: UPaintingTexture) -> i32 {
+    this.size_y
+}
+
+/// @derived ShooterGame.exe UPreviewImage::GetPreviewWorld
+pub fn UPreviewImage.get_preview_world(this: UPreviewImage) -> u64 {
+    this.preview_world
+}
+
+/// @derived ShooterGame.exe UPrimalItem_Radio::IsRadioActive
+pub fn UPrimalItem_Radio.is_radio_active(this: UPrimalItem_Radio) -> bool {
+    (this.weapon_clip_ammo != 0u32)
+}
+
+/// @derived ShooterGame.exe UPrimitiveComponent::GetDiffuseBoost
+pub fn UPrimitiveComponent.get_diffuse_boost(this: UPrimitiveComponent, arg0: i32) -> f32 {
+    1.0f32
+}
+
+/// @derived ShooterGame.exe UPrimitiveComponent::GetOverrideWalkableZ
+pub fn UPrimitiveComponent.get_override_walkable_z(this: UPrimitiveComponent, arg0: u64) -> f32 {
+    0.0f32
+}
+
+/// @derived ShooterGame.exe UProperty::IsLocalized
+pub fn UProperty.is_localized(this: UProperty) -> bool {
+    ((this.property_flags & 0x8000u64) != 0u64)
+}
+
+/// @derived ShooterGame.exe UProperty::SameType
+pub fn UProperty.same_type(this: UProperty, arg0: u64, arg0_at: UProperty) -> bool {
+    ((arg0 != 0u64) && (this.class == arg0_at.class))
+}
+
+/// @derived ShooterGame.exe UShooterGameInstance::GetIsOnline
+pub fn UShooterGameInstance.get_is_online(this: UShooterGameInstance) -> bool {
+    this.b_is_online
+}
+
+/// @derived ShooterGame.exe UShooterGameViewportClient::IsTakingPNTScreenshot
+pub fn UShooterGameViewportClient.is_taking_pnt_screenshot(this: UShooterGameViewportClient) -> bool {
+    (1i32 < this.requested_pnt_screenshot_count)
+}
+
+/// @derived ShooterGame.exe UStruct::GetPrefixCPP
+pub fn UStruct.get_prefix_cpp(this: UStruct) -> u64 {
+    ark_place(3, 1)
+}
+
+/// @derived ShooterGame.exe UStruct::SetSuperStruct
+pub fn UStruct.set_super_struct(mut this: UStruct, arg0: u64) {
+    this.super_struct = arg0
+}
+
+/// @derived ShooterGame.exe UTexture2D::GetMaterialType
+pub fn UTexture2D.get_material_type(this: UTexture2D) -> u32 {
+    16u32
+}
+
+/// @derived ShooterGame.exe UVictoryCore::CountCharactersResolvingGroundLocationInSphere
+pub fn UVictoryCore.count_characters_resolving_ground_location_in_sphere(arg0: u64, arg1: FVector, arg2: f32) -> i32 {
+    0i32
+}
+
+/// @derived ShooterGame.exe UVictoryCore::IsDistanceLessThan
+pub fn UVictoryCore.is_distance_less_than(arg0: FVector, arg1: FVector, arg2: f32) -> bool {
+    let v1 = (arg1.x - arg0.x)
+    let v2 = (arg1.y - arg0.y)
+    let v3 = (arg1.z - arg0.z)
+    !((arg2 * arg2) <= (((v1 * v1) + (v2 * v2)) + (v3 * v3)))
+}
