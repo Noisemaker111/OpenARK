@@ -91,7 +91,7 @@ def rewards(w, rows):
         for one in props.get(("CustomItemSets", 0), {"value": []})["value"]:
             if chosen := class_package(one.get("ItemSetOverride")):
                 default_object(w, "UPrimalSupplyCrateItemSet", chosen)
-        obj = default_object(w, KIND, package)
+        obj = default_object(w, w.blueprints.native_class(w.cooked.native(package)), package)
         own = a.get(obj, KIND, "HexagonsOnCompletion")
         again = a.between_questions(obj)
         with rows.reading(REWARDS, package, obj, KIND, marks=MARKS):
