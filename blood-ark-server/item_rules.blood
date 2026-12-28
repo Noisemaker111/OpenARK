@@ -152,6 +152,7 @@ fn ArkServer.take_item_numbers(mut srv: ArkServer) needs { std.sys.Fs } {
         let at = srv.item_class(kind)
         if srv.class_book.classes[at].native.is_empty() { continue }
         srv.loads.note_item(kind, srv.class_book.classes[at].on("bSkinAddWeightToSkinnedItem"), srv.class_book.classes[at].number("BaseItemWeight"), weight_of_one(srv.class_book.classes[at], true))
+        srv.item_guids.kept.insert(kind, KeptItem.of(srv.class_book.classes[at]))
         // A mod that changes the item has the last word.
         if srv.workshop_mods.item_overrides.contains(kind) { continue }
         srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {

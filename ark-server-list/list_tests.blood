@@ -346,4 +346,12 @@ test "tree inputs keep the placed asset, resolve inherited controller choices an
     let text = out.lines.to_str() catch { std.Malformed { .. } => "" }
     assert(text.contains("/Game/Root\t5\t/Script/AIModule.BTTask_RunBehavior\t/Game/Back\n"))
     assert(text.contains("/Game/Root\t8\t/Script/AIModule.BTTask_RunBehavior\t/Game/Direct\n"))
+    classes[0].objects.push(("Choice", ""))
+    let cleared = TreeInputs {}
+    cleared.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(cleared.pairs == 2u64 && !cleared.trees.contains("/Game/Back"))
+    classes[0].objects.push(("BehaviourTree", ""))
+    let stopped = TreeInputs {}
+    stopped.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(stopped.trees.is_empty())
 }
