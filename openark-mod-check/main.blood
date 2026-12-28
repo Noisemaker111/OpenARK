@@ -55,7 +55,7 @@ pub fn main() -> u8 {
             if runs.only_values() { std.sys.Stdio.eprintln(runs.values_only_words().trim()) } else { say(runs.code) }
             return 0
         }
-        if args.len() == 5 && args[0] == "mod" { return check_mod(args[1], args[2], args[3], args[4]) }
+        if args.len() == 5 && args[0] == "mod" { provide { std.os.Libc } { return check_mod(args[1], args[2], args[3], args[4]) } }
         if args.len() == 7 && args[0] == "case" {
             let actions = std.json.decode<ModActions>(file(args[3])) catch { std.json.Bad { .. } => { say("not a list of actions"); return 1 } }
             provide { Machine } { provide { Answers } { provide { std.Unsafe } { provide { Jump } { provide { std.mem.Arena } {
@@ -124,38 +124,88 @@ fn verb_in(line: str) -> Option<str> {
     if word.is_empty() || word == "arkmods" || word.ends_with("_") { .None } else { .Some(word) }
 }
 
-/// Every word a mod's sources know for `arkmods`, tests left out.
-fn words_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+/// Every word a mod's sources know for `arkmods`.
+fn words_in(sources: Vec<str>) -> Vec<str> {
     let out: Set<str> = Set.new()
-    let todo: Vec<str> = [folder.clone()]
-    while !todo.is_empty() {
-        let dir = todo.pop() catch { NotFound => break }
-        for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue } {
-            let path = "$dir/${e.name}"
-            if !e.name.contains(".") { todo.push(path); continue }
-            if !e.name.ends_with(".rs") || e.name == "tests.rs" { continue }
-            let text = file(path)
-            let end = text.find("#[cfg(test)]") ?? text.len()
-            let known = text[0..end].clone()
-            for part in known.split("\"") { if verb_in(part) is .Some(v) { let _ = out.insert(v) } }
-            // the functions that take a line apart name the words by themselves
-            for part in known.split("fn parse_") {
-                let name_end = part.find("(") ?? 0
-                if !part[0..name_end].ends_with("_command") { continue }
-                let body = part[0..part.find("\n}") ?? part.len()].clone()
-                let pieces = body.split("\"")
-                for k in 0..pieces.len() { if k % 2 == 1 { if verb_in("arkmods ${pieces[k].trim()}") is .Some(v) { let _ = out.insert(v) } } }
-            }
+    for known in sources {
+        for part in known.split("\"") { if verb_in(part) is .Some(v) { let _ = out.insert(v) } }
+        // the functions that take a line apart name the words by themselves
+        for part in known.split("fn parse_") {
+            let name_end = part.find("(") ?? 0
+            if !part[0..name_end].ends_with("_command") { continue }
+            let body = part[0..part.find("\n}") ?? part.len()].clone()
+            let pieces = body.split("\"")
+            for k in 0..pieces.len() { if k % 2 == 1 { if verb_in("arkmods ${pieces[k].trim()}") is .Some(v) { let _ = out.insert(v) } } }
         }
     }
     [w.clone() for w in out.items_view()]
 }
 
+/// The text of every source of a mod, tests left out.
+fn sources_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let todo: Vec<str> = [folder.clone()]
+    while !todo.is_empty() {
+        let dir = todo.pop() catch { NotFound => break }
+        for e in std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue } {
+            let path = "$dir/${e.name}"
+            if e.kind is .Dir { todo.push(path); continue }
+            if !e.name.ends_with(".rs") || e.name == "tests.rs" { continue }
+            let text = file(path)
+            out.push(text[0..text.find("#[cfg(test)]") ?? text.len()].clone())
+        }
+    }
+    out
+}
+
+/// The capitals `text` starts with, as a constant is named.
+fn constant_at(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() { let c = text.byte(n); if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') { break }; n += 1 }
+    text[0..n].clone()
+}
+
+/// Every file a mod acts on when somebody writes it: the ones it asks `Changes::has` about, and every `..._REQ`.
+fn files_watched(sources: Vec<str>, shared: Vec<str>) -> Vec<str> {
+    let wanted: Set<str> = Set.new()
+    let names: Map<str, str> = Map.new()
+    for text in sources {
+        for part in text.split(".has(") {
+            let at = part.find(")") ?? 0
+            let inside = part[0..at].clone()
+            let tail = inside.split("::")
+            let name = constant_at(tail[tail.len() - 1])
+            if name.len() > 2 && name.len() == tail[tail.len() - 1].len() { let _ = wanted.insert(name) }
+        }
+        let at: u64 = 0
+        while true {
+            let end = text.find_from("_REQ", at) ?? text.len()
+            if end == text.len() { break }
+            let from = end
+            while from > 0 && !constant_at(text[from - 1..from]).is_empty() { from -= 1 }
+            let name = constant_at(text[from..text.len()])
+            if name.contains("_REQ") { let _ = wanted.insert(name) }
+            at = end + 4
+        }
+    }
+    for all in [sources.clone(), shared.clone()] { for text in all { for part in text.split("const ") {
+        let name = constant_at(part)
+        let value = "$name: &str = \""
+        if name.len() > 2 && part.starts_with(value) { names.insert(name, part[value.len()..part.find_from("\"", value.len()) ?? part.len()].clone()) }
+    } } }
+    let out: Vec<str> = []
+    for w in wanted.items_view() { if names.lookup(w) is .Some(f) { out.push(f) } }
+    out
+}
+
 /// What the mod answers to, by its sources and by what it took over as it ran, that no case asks for.
-fn never_asked(actions: ModActions, words: Vec<str>, hooked: Set<str>, called: Set<str>, told: Set<str>) -> Vec<str> {
+fn never_asked(actions: ModActions, words: Vec<str>, files: Vec<str>, hooked: Set<str>, called: Set<str>, told: Set<str>) -> Vec<str> {
     // `arkmods vigil list` says both words
     let said: Set<str> = Set.new()
+    let written: Set<str> = Set.new()
+    for f in actions.settings { let _ = written.insert(f.name.clone()) }
     for c in actions.cases { for a in c.actions { for step in a.does {
+        if step.starts_with("file ") { let _ = written.insert(step.split(" ")[1].clone()) }
         if !step.starts_with("say ") { continue }
         for word in step.split(" ") { let _ = said.insert(word.clone()) }
     } } }
@@ -163,12 +213,13 @@ fn never_asked(actions: ModActions, words: Vec<str>, hooked: Set<str>, called: S
     for n in actions.not_asked { let _ = excused.insert(n.what.clone()) }
     let out: Vec<str> = []
     for w in words { if !said.contains(w) && !told.contains(w) && !excused.contains(w) { out.push("arkmods $w") } }
+    for f in files { if !written.contains(f) && !excused.contains(f) { out.push("a new $f") } }
     for h in hooked.items_view() { if !called.contains(h) && !excused.contains(h) { out.push(h.clone()) } }
     out
 }
 
 /// Every case of a mod, each in a process of its own, several at once.
-fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 needs { std.sys.Host } {
+fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 needs { std.sys.Host, std.os.Libc } {
     // the mods know this folder by heart, and would write in it
     if std.sys.Fs.exists(LIVE_SERVER) ?? true { say("There is a live server on this machine. The check does not run beside one."); return 1 }
     let actions = std.json.decode<ModActions>(file(actions_file)) catch { std.json.Bad { .. } => { say("$actions_file is not a list of actions"); return 1 } }
@@ -212,13 +263,22 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
             std.sys.Stdio.write_out("${actions.cases[i].name}. ${r.report()}") catch { std.sys.IoError { .. } => {} }
         }
     }
-    for what in never_asked(actions, words_in(std.path.join(std.path.parent(actions_file) ?? ".", "src")), hooked, called, told) {
+    // what each wrote is only worth keeping for whoever is reading along
+    if !std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for f in folders { forget(std.path.parent(std.path.parent(f) ?? f) ?? f) } }
+    let own = sources_in(std.path.join(std.path.parent(actions_file) ?? ".", "src"))
+    let shared = sources_in(std.path.join(sources, "helpers/ark-contracts/src"))
+    for what in never_asked(actions, words_in(own), files_watched(own, shared), hooked, called, told) {
         bad += 1
         say("Nothing here asks for \"$what\", which the mod answers to: what it does is not checked.")
     }
     for n in actions.not_asked { say("Not checked: ${n.what}. ${n.because}") }
     if bad == 0 { say("Everything ${if actions.not_asked.is_empty() { "" } else { "else " }}${actions.mod_} does is accounted for.") } else { say("${actions.mod_} cannot be packed or released until this is put right.") }
     if bad == 0 { 0 } else { 1 }
+}
+
+/// A case's folder, once it has been read.
+fn forget(folder: str) needs { std.os.Libc, std.sys.Stdio } {
+    std.os.remove_all(folder) catch { _ => std.sys.Stdio.eprintln("$folder could not be removed") }
 }
 
 /// Where a run broke off, in the program's own words.

@@ -200,3 +200,15 @@ test "over UDP a survivor freezes a tame in a cryopod, throws it out and gets th
     let _ = ccache
     }
 }
+
+@tag("game-files")
+test "killing a creature is worth its cooked KillXPBase raised by its level" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("KillWorth", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        assert srv.gameplay.species_id[0] == SPECIES_DODO
+        // The Dodo cooks 0.5; ARK adds a tenth for each level over the first and pays 4 times that.
+        srv.gameplay.base_level[0] = 11i32
+        assert f32_abs(srv.kill_experience(0u64) - 0.5f32 * 2.0f32 * 4.0f32) < 0.001f32
+    }
+}

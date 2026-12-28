@@ -138,7 +138,7 @@ pub fn GameplayMultipliers.stock() -> GameplayMultipliers {
     }
 }
 
-priv fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, option: str) -> Option<f32> {
+fn parse_bp_ini_f32(host: blood_ark_bpvm.ArkNativeHost, section: str, option: str) -> Option<f32> {
     let .Some(raw) = host.lookup_ini_str(section, option) else { return .None }
     let fv_opt: Option<f64> = try { .Some(std.num.parse_f64(raw.trim())?) } catch {
         std.Malformed { .. } => .None

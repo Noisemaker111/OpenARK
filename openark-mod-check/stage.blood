@@ -33,6 +33,10 @@ pub extern service Answers {
     @c_symbol("omc_strike") fn strike_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_rescale") fn rescale_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_most") fn most_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_split") fn split_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_put_text") fn put_text_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
 }
 
@@ -326,6 +330,51 @@ pub fn omc_strike(actor: u64, amount: f32, _from: u64, _hit: u64, _by: u64, _wit
     }
 }
 
+/// UPrimalCharacterStatusComponent::RescaleAllStats.
+@c_fn("omc_rescale")
+pub fn omc_rescale(stats: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.rescale_all(stats)
+        keep(move g)
+    }
+}
+
+/// UPrimalItem::GetMaxItemQuantity.
+@c_fn("omc_most")
+pub fn omc_most(item: u64, _world: u64) -> i32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let most = g.most_in_stack(item)
+        keep(move g)
+        most.to_i32()
+    }
+}
+
+/// UPrimalInventoryComponent::ServerSplitItemStack.
+@c_fn("omc_split")
+pub fn omc_split(inventory: u64, id: u64, amount: i32) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.split(inventory, id, amount.to_i64())
+        keep(move g)
+    }
+}
+
+/// UProperty::ImportText for one number or yes-or-no: what follows the text, or nothing when it is not one.
+@c_fn("omc_put_text")
+pub fn omc_put_text(field: u64, text: u64, at: u64, _flags: i32, _owner: u64, _errors: u64) -> u64 {
+    provide { std.Unsafe } {
+        let n: u64 = 0
+        let word = std.bytes.Bytes.new()
+        while get32(text + n * 4) != 0 { word.push_byte((get32(text + n * 4) & 0x7f).to_u8()); n += 1 }
+        let g = game()
+        let fine = g.put_number(field, at, word.to_str() ?? "")
+        keep(move g)
+        if fine { text + n * 4 } else { 0 }
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -340,6 +389,8 @@ pub fn omc_unknown(which: u64) -> u64 {
 }
 
 priv const VTABLE_SLOTS: u64 = 1024
+/// UProperty::ImportText_Internal, among a property's own functions.
+priv const IMPORT_TEXT: u64 = 79
 
 /// One of the program's functions: what a mod's library calls it, where it is, and how it begins.
 pub struct ProgramFunction { pub name: str, pub at: u64, pub first_bytes: Vec<u8> }
@@ -402,6 +453,9 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
     answers.insert("RECALC_SPOILING_TIME", Answers.respoil_().raw())
     answers.insert("APPLY_POINT_DAMAGE", Answers.strike_().raw())
+    answers.insert("RESCALE_ALL_STATS", Answers.rescale_().raw())
+    answers.insert("GET_MAX_ITEM_QUANTITY", Answers.most_().raw())
+    answers.insert("SERVER_SPLIT_ITEM_STACK", Answers.split_().raw())
     answers.insert("SET_MODS", Answers.set_mods_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
@@ -426,7 +480,7 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     }
     g.vtable = g.heap.take(VTABLE_SLOTS * 8)
     for i in 0..VTABLE_SLOTS {
-        let code = if i == 34 { go_to(Answers.world_().raw()) } else { go_to_with(unknown, i) }
+        let code = if i == 34 { go_to(Answers.world_().raw()) } else if i == IMPORT_TEXT { go_to(Answers.put_text_().raw()) } else { go_to_with(unknown, i) }
         let at = g.code.here()
         g.code.write(code)
         put64(g.vtable + i * 8, at)
@@ -476,6 +530,8 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
     // AShooterGameMode::AShooterGameMode
     g.set(mode, "UseCorpseLifeSpanMultiplier", "1.0")
     g.set(state, "NetworkTime", "${scene.time}")
+    g.set(mode, "BabyImprintingStatScaleMultiplier", "1.0")
+    for stats in g.every("PrimalCharacterStatusComponent") { g.wake_stats(stats) }
     g.controller = g.log_in(body)
     let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
     let globals = g.make("PrimalGlobals", "PrimalGlobalsBlueprint_C_0", 0)

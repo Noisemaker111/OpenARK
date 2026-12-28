@@ -1,0 +1,181 @@
+/// What the cooked content shows and plays: every material, particle system, sound, animation, mesh and screen that a map
+/// leads to, and the kinds of parts each is made of (`ParticleModuleSize`, `SoundNodeMixer` ...).
+namespace ark_client_list
+
+@derive(Eq, Show)
+pub struct Package {
+    /// `/Game/...`
+    pub name: str
+    pub is_map: bool
+    /// The class of everything in it, once each.
+    pub kinds: Vec<str>
+    /// The packages it refers to.
+    pub uses: Vec<str>
+}
+
+/// A family of content and the class that makes a package one of it.
+pub fn content_families() -> Vec<(str, Vec<str>)> {
+    [
+        ("material", ["Material", "MaterialInstanceConstant"]),
+        ("particle system", ["ParticleSystem"]),
+        ("sound", ["SoundCue", "SoundWave"]),
+        ("moving picture", ["AnimSequence", "AnimMontage", "BlendSpace", "BlendSpace1D", "AimOffsetBlendSpace", "AimOffsetBlendSpace1D", "AnimComposite", "AnimBlueprintGeneratedClass"]),
+        ("mesh", ["StaticMesh", "SkeletalMesh", "DestructibleMesh"]),
+        ("cooked screen", ["WidgetBlueprintGeneratedClass"]),
+    ]
+}
+
+fn find_files(dir: str, game: str, mut out: Vec<(str, str)>) needs { std.sys.Fs } {
+    let here = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for i in 0..here.len() {
+        let name = here[i].name.clone()
+        let path = std.path.join(dir, name)
+        if here[i].kind == .Dir { find_files(path, "$game/$name", mut out); continue }
+        if name.ends_with(".uasset") || name.ends_with(".umap") {
+            let dot = name.rfind(".") catch { NotFound => continue }
+            out.push((path, "$game/${name[0u64..dot]}"))
+        }
+    }
+}
+
+fn package_of(path: str, name: str) -> Package needs { std.sys.Fs } {
+    let out = Package { name: name.clone(), is_map: path.ends_with(".umap"), kinds: [], uses: [] }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(path)) catch { std.sys.IoError { .. } => return out }
+    fill(map.view_of(), mut out)
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    out
+}
+
+fn fill(data: [u8], mut out: Package) {
+    let pkg = blood_ark_core.parse_uasset(data) catch { blood_ark_core.UassetError { .. } => return }
+    let kinds: Set<str> = Set.new()
+    for i in 0..pkg.exports.len() {
+        let kind = pkg.class_of(pkg.exports[i])
+        if kinds.insert(kind.clone()) { out.kinds.push(kind) }
+    }
+    let uses: Set<str> = Set.new()
+    for i in 0..pkg.imports.len() {
+        if pkg.imports[i].outer != 0i32 { continue }
+        let name = pkg.name(pkg.imports[i].object_name)
+        if (name.starts_with("/Game/") || name.starts_with("/Engine/")) && uses.insert(name.clone()) { out.uses.push(name) }
+    }
+    // What it loads only when it is needed is a name in the middle of its data, not in its table of imports.
+    let texts = named_in(data, "/Game/", 1u64)
+    for i in 0..texts.len() { if texts[i] != out.name && uses.insert(texts[i].clone()) { out.uses.push(texts[i].clone()) } }
+}
+
+/// Every package named in `data` as text of `width` bytes a letter, without the object's own name after the dot.
+pub fn named_in(data: [u8], start: str, width: u64) -> Vec<str> {
+    let needle = std.bytes.Bytes.new()
+    for i in 0..start.len() {
+        needle.push_byte(start.byte(i))
+        if width == 2u64 { needle.push_byte(0u8) }
+    }
+    let out = Vec.new<str>()
+    let seen: Set<str> = Set.new()
+    let at = 0u64
+    while at < data.len() {
+        at = std.bytes.find(data, at, data.len(), needle.view_of())
+        if at >= data.len() { break }
+        let name = std.bytes.Bytes.new()
+        while at + width <= data.len() && is_name_letter(data[at]) && (width == 1u64 || data[at + 1u64] == 0u8) {
+            name.push_byte(data[at])
+            at += width
+        }
+        let text = name.to_str() catch { std.Malformed { .. } => continue }
+        if seen.insert(text.clone()) { out.push(text) }
+    }
+    out
+}
+
+fn is_name_letter(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '_' || c == '-' || c == '+' || c == '(' || c == ')' || c == '&' || c == '\''
+}
+
+/// The packages ARK's program itself names.
+pub fn named_by_program(exe: str) -> Vec<str> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let data = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $exe" } }
+    named_in(data.view_of(), "/Game/", 2u64)
+}
+
+/// Reads all packages under a download of ARK's free server and adds a line for each to `file`.
+pub fn note_content(root: str, file: str) -> u64 needs { std.sys.Fs, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    let found = Vec.new<(str, str)>()
+    find_files("$root/ShooterGame/Content", "/Game", mut found)
+    find_files("$root/Engine/Content", "/Engine", mut found)
+    let all = std.tasks.par_map_dynamic(found, 64u64, { f => package_of(f.0, f.1) })
+    let b = std.bytes.Bytes.new()
+    for i in 0..all.len() { b.push_str("${all[i].name}\t${if all[i].is_map { "map" } else { "" }}\t${std.text.join(all[i].kinds, ",")}\t${std.text.join(all[i].uses, ",")}\n") }
+    std.sys.Fs.write(file, std.bytes.Bytes.into_vec(move b)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write $file" } }
+    all.len()
+}
+
+/// The packages of every note in `dir`.
+pub fn read_notes(dir: str) -> Vec<Package> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let out = Vec.new<Package>()
+    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
+    for i in 0..files.len() {
+        if !files[i].name.ends_with(".tsv") { continue }
+        let text = std.sys.Fs.read_text(std.path.join(dir, files[i].name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let lines = text.lines()
+        for k in 0..lines.len() {
+            let c = lines[k].split("\t")
+            if c.len() < 4u64 { continue }
+            out.push(Package { name: c[0u64].clone(), is_map: c[1u64] == "map", kinds: c[2u64].split(","), uses: if c[3u64].is_empty() { [] } else { c[3u64].split(",") } })
+        }
+    }
+    out
+}
+
+/// What the game starts from besides its maps: the data every game mode reads.
+const STARTS: [str; 2] = ["/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP", "/Game/PrimalEarth/CoreBlueprints/PrimalGlobalsBlueprint"]
+
+/// Every package a map, the game's own data or ARK's program (`named`) leads to.
+fn met(all: Vec<Package>, named: Vec<str>) -> Set<str> {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..all.len() { at.insert(std.text.lower(all[i].name), i) }
+    let out: Set<str> = Set.new()
+    let queue = Vec.new<u64>()
+    for i in 0..all.len() {
+        let start = all[i].is_map || for s in 0..STARTS.len() { if all[i].name == STARTS[s] { break true } } else { false }
+        if start && out.insert(std.text.lower(all[i].name)) { queue.push(i) }
+    }
+    for i in 0..named.len() {
+        let name = std.text.lower(named[i])
+        if at.lookup(name) is .Some(q) { if out.insert(name) { queue.push(q) } }
+    }
+    let next = 0u64
+    while next < queue.len() {
+        let p = queue[next]
+        next += 1u64
+        for k in 0..all[p].uses.len() {
+            let name = std.text.lower(all[p].uses[k])
+            if at.lookup(name) is .Some(q) { if out.insert(name) { queue.push(q) } }
+        }
+    }
+    out
+}
+
+/// What a package holds besides what is seen or heard: scripts, and shapes that only walking and path finding ask for.
+fn is_unseen(kind: str) -> bool {
+    kind.ends_with("Property") || for k in ["", "Function", "Blueprint", "BlueprintGeneratedClass", "BodySetup", "SkeletalBodySetup", "NavCollision", "MetaData", "AssetImportData", "ThumbnailInfo", "SceneThumbnailInfo"] { if kind == k { break true } } else { false }
+}
+
+pub fn list_content(all: Vec<Package>, named: Vec<str>) -> Vec<Entry> {
+    let out = Vec.new<Entry>()
+    let reached = met(all, named)
+    let families = content_families()
+    for i in 0..all.len() {
+        if all[i].is_map { continue }
+        for f in 0..families.len() {
+            let is_one = for k in 0..families[f].1.len() { if all[i].kinds.contains(families[f].1[k]) { break true } } else { false }
+            if !is_one { continue }
+            let why = if reached.contains(std.text.lower(all[i].name)) { "" } else { "no map, no game data and nothing in the program leads to it" }
+            let seen = Vec.new<str>()
+            for k in 0..all[i].kinds.len() { if !is_unseen(all[i].kinds[k]) { seen.push(all[i].kinds[k].clone()) } }
+            out.push(Entry { family: families[f].0.clone(), key: "${all[i].name} (${std.text.join(seen, " ")})", left_out: why, leads: seen.len() })
+            break
+        }
+    }
+    out
+}

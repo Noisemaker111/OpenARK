@@ -60,10 +60,11 @@ It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free d
 ## Everything the real client does
 
 Everything the real client does, and which of it the Blood client has: `blood run ark-client-list -- match [--missing [family]]`, from this checkout's source in under a second.
-`bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program and code.
+`bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program, code and content; the first run reads all of ARK's content (16 GB, free with its server) and takes about a quarter of an hour, in steps it carries on from when stopped.
 A family (`families.blood`) is what the functions the engine starts every frame lead to in the machine code: camera, sky, clouds (trueSKY's own library), animation, particles, sound, HUD, widgets, screens, movement, player, network, reading files, drawing, and the shaders they ask for; calls and values on the wire come from their registrations.
+The content families (`content.blood`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
-An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port.
+An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
 `build` names every function our code cites that the list lacks: then the list is too short.
 

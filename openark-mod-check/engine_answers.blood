@@ -83,6 +83,22 @@ pub fn Game.put_fields(mut g: Game, at: u64, shape: str, text: str) needs { std.
     g.put_text(at, Slot { name: "", kind: "Struct", of: shape.clone(), is_array: false, dim: 1, flags: 0, at: 0, size: 0, mask: 0 }, mut r, none)
 }
 
+/// A number or a yes-or-no written as text onto a field, by the field's own record. The answer is whether it was one.
+pub fn Game.put_number(mut g: Game, field: u64, at: u64, text: str) -> bool needs { std.Unsafe } {
+    let kind = g.class_named(get64(field + OBJECT_CLASS))
+    if kind == "BoolProperty" {
+        let word = lower(text)
+        if word != "true" && word != "false" && word != "1" && word != "0" { return false }
+        let mask = get8(field + 0x72)
+        let to = at + get8(field + 0x71).to_u64()
+        put8(to, if word == "true" || word == "1" { get8(to) | mask } else { get8(to) & (mask ^ 0xff) })
+        return true
+    }
+    let number = std.num.parse_f64(text) catch { std.Malformed { .. } => return false }
+    if kind == "FloatProperty" { put32(at, std.f32.to_bits(number.to_f32())) } else if kind == "DoubleProperty" { put64(at, std.f64.to_bits(number)) } else if kind == "IntProperty" { put32(at, (number.to_i64() & 0xffff_ffff).to_u32()) } else if kind == "ByteProperty" { put8(at, (number.to_i64() & 0xff).to_u8()) } else { g.note_unknown("how a $kind is read from text"); return false }
+    true
+}
+
 /// A call's parameters: where each lies in the block the caller filled.
 struct Call { priv key: str, priv block: u64 }
 
@@ -147,9 +163,8 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
     } else if name == "ServerRequestActorItems" || name == "ServerActorCloseRemoteInventory" {
         // The server sends what is inside, or stops sending it.
     } else if name == "UpdatedItem" {
-        // UPrimalItem::UpdatedItem: the rest only shows on something held or worn, or in a player's own game
+        // UPrimalItem::UpdatedItem: the server only tells players; the rest shows on something worn, or in their own game
         if g.told(c, "ResetUploadTime") { g.set(object, "UploadEarliestValidTime", "${g.time}") }
-        if g.whole(object, "SlotIndex") >= 0 { g.note_unknown("what changes on something in a hotbar slot") }
     } else if name == "ServerSendChatMessage" {
         // Everyone in earshot is sent the line; a chatty player is slowed down. Nothing in the world changes.
         g.sent.push("chat ${string_at(g.param(c, "ChatMessage"))}")
@@ -182,6 +197,11 @@ pub fn Game.run(mut g: Game, object: u64, function: u64, block: u64) needs { std
         // how a body is posed is not known here: every bone is where the body stands
         let root = g.get_pointer(get64(object + OBJECT_OUTER), "RootComponent")
         for k in 0..3 { put32(g.param(c, "ReturnValue") + k * 4, if root == 0 { 0 } else { get32(root + 0xe0 + k * 4) }) }
+    } else if name == "ServerSyncReplicatedValues" {
+        g.send_stats(object)
+    } else if name == "NetSyncMaxStatusValues" {
+        // Everyone is sent both lists; the server itself keeps its own.
+        g.sent.push("$name ${std.text.join(g.fields_text(block, key, 0), ",")}")
     } else if name == "HurtMe" {
         g.hurt(object, g.number_told(c, "HowMuch"))
     } else if name == "NetUpdateBoxName" {
@@ -383,6 +403,7 @@ priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
         g.set(dino, "LastInAllyRangeTime", "${g.time}")
         g.set(dino, "UntamedPoopTimeCache", g.value_in(dino, "UntamedPoopTimeMinInterval"))
     }
+    if g.get_pointer(dino, "MyCharacterStatusComponent") != 0 { g.wake_stats(g.get_pointer(dino, "MyCharacterStatusComponent")) }
     if g.slot(class_name, "bServerInitializedDino") is .Some(s) { put8(dino + s.at, get8(dino + s.at) | s.mask) }
     g.add_actor(dino)
     put64(result, dino)
