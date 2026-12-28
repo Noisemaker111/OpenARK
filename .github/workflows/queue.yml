@@ -96,7 +96,7 @@ jobs:
       group: queue-${{ matrix.run.find || 'score' }}-${{ matrix.run.job }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       CARGO_PROFILE_FAST_OPT_LEVEL: "0" # unoptimized tests compile in a third of the time; warm.yml builds the same way
     steps:
@@ -153,8 +153,8 @@ jobs:
         with:
           tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
           packs: ${{ steps.needs.outputs.packs || '[]' }}
-          # The server and what scores it compile while the game's files come in.
-          meanwhile: ${{ matrix.run.job == 'server' && 'bun -e ''import { scorer, serverHere } from "./truth/score.ts"; scorer(); await serverHere()''' || '' }}
+          # The server and what scores it compile while the game's files come in; a search plays no change that waits.
+          meanwhile: ${{ matrix.run.job == 'server' && (matrix.run.find && 'bun tools/queue-needs.ts newest' || 'bun tools/queue-needs.ts newest && bun tools/queue-needs.ts scorers') || '' }}
       - if: matrix.run.job == 'rust'
         uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:

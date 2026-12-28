@@ -334,10 +334,12 @@ pub struct AiControllerState {
     pub stance: u8
     /// `AggroEntries`: who angered it, by object, and how much.
     pub aggro: Vec<(u64, f32)>
+    /// Whether it runs from its target.
+    pub flees: bool
 }
 
 pub fn AiControllerState.new() -> AiControllerState {
-    AiControllerState { target: .None, stance: 0u8, aggro: [] }
+    AiControllerState { target: .None, stance: 0u8, aggro: [], flees: false }
 }
 
 // TribeRegistryState, IniConfigState, and parse_ue_bool live in `host_subsystems.blood`.
@@ -479,6 +481,8 @@ pub struct ArkNativeHost {
     pub float_curves: Map<u64, Vec<(f32, f32)>>
     pub pending_deferred_spawns: Map<u64, Transform>
     pub pending_kill: Set<u64>
+    /// The actors `begin_life` has put in the world.
+    begun: Set<u64> = Set.new<u64>()
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -1022,6 +1026,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
     for i in 0..ids.len() {
         let id = ids[i]
         let _ = host.transforms.remove(id)
+        let _ = host.begun.remove(id)
         let _ = host.owners.remove(id)
         let _ = host.controllers.remove(id)
         let _ = host.pawns.remove(id)
@@ -1140,7 +1145,8 @@ pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, l
         .None => Transform { rotation: Quat.identity(), translation: loc, scale3d: Vec3.one() }
     }
     host.transforms.insert(id.id, tf)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.location = loc
         host.movement.insert(id.id, mv)
     }
@@ -1161,7 +1167,8 @@ pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, r
         .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
     }
     host.transforms.insert(id.id, tf)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.rotation = rot
         host.movement.insert(id.id, mv)
     }
@@ -1175,7 +1182,8 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
 pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {
     host.transforms.insert(id.id, tf)
     let rot = quat_to_rotator_exact(tf.rotation)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.location = tf.translation
         mv.rotation = rot
         host.movement.insert(id.id, mv)

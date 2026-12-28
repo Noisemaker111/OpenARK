@@ -310,7 +310,7 @@ priv fn umg_emit_item_slot_label(
         umg_emit_text_quads_clipped(
             mut quads, z, trect, text, f, fi, bank, sc, color,
             UmgTextStyleOpts {
-                justify, center_vertically: false, auto_wrap: false,
+                justify, center_vertically: false, wrapped_line_h: .None,
                 line_height_pct: 1.0f32, has_shadow: true,
                 shadow_off_x: ui_scale, shadow_off_y: ui_scale,
                 shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32 * color.a),
@@ -728,7 +728,7 @@ priv fn umg_emit_straight(
                     UmgTextStyleOpts {
                         justify: n.justify
                         center_vertically: n.center_vertically
-                        auto_wrap: n.auto_wrap
+                        wrapped_line_h: if n.auto_wrap { .Some(umg_line_height(f, n.font, text_ui_scale, if n.has_shadow { n.shadow_off_y * ui_scale } else { 0.0f32 })) } else { .None }
                         line_height_pct: n.line_height_pct
                         has_shadow: n.has_shadow
                         shadow_off_x: n.shadow_off_x * ui_scale

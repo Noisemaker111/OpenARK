@@ -29,18 +29,26 @@ pub struct DinoAi {
     pub attack_range: f32
     /// `AttackRangeOffset`: what this class's own size takes off the distance to it.
     pub reach_offset: f32
+    /// How deep, in its own capsule half-heights, the water under a target may be before a land creature passes it by.
+    pub water_depth_capsules: f32
     pub melee_damage: f32
     /// `bDamageImpulseOnly` on the dino's primary `MeleeDamageType` (e.g. Diplodocus nudge deals 0 HP).
     pub impulse_only_melee: bool
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    /// `MateBoostDamageGiveMultiplier` and `MateBoostDamageReceiveMultiplier`.
+    pub mate_gives: f32
+    pub mate_takes: f32
+    /// `FleeFromAttackCoolDownTime`: once it has run from being hurt it fights for this long before it runs again.
+    pub flee_rest: f32
     pub fear: FearRules
     /// Health fraction below which the dino runs instead of fighting; 0 means it never does.
     pub flee_health: f32
     pub walk_speed: f32
     pub run_modifier: f32
     pub speeds: CreatureSpeeds
+    pub turning: TurnRules
     /// Its behaviour tree for having an enemy is a flee tree.
     pub flees: bool
     /// Its controller's own script has the last word on whom it hunts, so `ArkServer.step_script_targets` picks its target.
@@ -89,6 +97,9 @@ pub struct DinoAi {
     pub aggro_pack_falloff: f32
     /// It also starts when a packmate only tells it (`bAlwaysStartledWhenAggroedByNeighbor`).
     pub pack_startles: bool
+    pub anger: AngerRules
+    /// `TamedTargetingRange`.
+    pub tamed_range: f32
     /// Cooked `PoopItemClass` and the untamed interval between droppings; none when not cataloged.
     pub poop_item: u16
     pub poop_min: f32
@@ -115,15 +126,20 @@ pub fn DinoAi.unread() -> DinoAi {
         draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
         reach_offset: 0.0f32,
+        water_depth_capsules: 3.0f32,
         melee_damage: 0.0f32,
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        mate_gives: 1.33f32,
+        mate_takes: 0.67f32,
+        flee_rest: 60.0f32,
         fear: FearRules.native(),
         flee_health: 0.0f32,
         walk_speed: 0.0f32,
         run_modifier: SPRINT_SPEED_MULT,
         speeds: CreatureSpeeds.plain(),
+        turning: TurnRules.native(),
         flees: false,
         asks_script: false,
         hunts_players: false,
@@ -151,6 +167,8 @@ pub fn DinoAi.unread() -> DinoAi {
         aggro_pack_share: 0.5f32,
         aggro_pack_falloff: 1.0f32,
         pack_startles: false,
+        anger: AngerRules.native(),
+        tamed_range: 3000.0f32,
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
@@ -285,7 +303,10 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
     let (hunts_players, hunts) = if read_cooked_class_bool(roots, dino.clone(), "bTargetEverything") ?? false { (true, std.u64.MAX) } else { team_targets(teams, team) }
 
-    let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
+    // The tree that runs from an attacker is the controller's own; with none there is nothing to run.
+    // @derived cooked PrimalEarth/CoreAI/Dino_BT BTTask_RunBehavior_13 ControllerProperty FleeFromAttackTree
+    let flee_on_critical = (read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false)
+        && !chain_object(controller, "FleeFromAttackTree").is_empty()
     let (reach, melee, impulse_only) = first_attack(roots, body)
     let (attacks, attack_count) = read_ai_attacks(roots, body)
     let poop_item = roots.item_kind(package_of_class_path(chain_object(body, "PoopItemClass")))
@@ -312,11 +333,15 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
         reach_offset: chain_f32(body, "AttackRangeOffset", 0i32, 0.0f32),
+        water_depth_capsules: chain_f32(controller, "LandDinoMaxWaterTargetDepthCapsuleMultiplier", 0i32, 3.0f32),
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
         impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        mate_gives: chain_f32(body, "MateBoostDamageGiveMultiplier", 0i32, 1.33f32),
+        mate_takes: chain_f32(body, "MateBoostDamageReceiveMultiplier", 0i32, 0.67f32),
+        flee_rest: chain_f32(controller, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
@@ -334,6 +359,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
         speeds: read_creature_speeds(body),
+        turning: read_turning(roots, dino.clone(), body),
         asks_script: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false,
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
@@ -354,11 +380,32 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_share: chain_f32(controller, "AggroNotifyNeighborsMultiplier", 0i32, 0.5f32),
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
+        anger: read_anger(roots, dino, chain_object(body, "AIControllerClass"), controller),
+        tamed_range: chain_f32(controller, "TamedTargetingRange", 0i32, 3000.0f32),
         poop_item,
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
     })
+}
+
+/// What the controller of `dino` says of anger, and the family `dino` is of.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0), APrimalDinoAIController::SetTarget (0x005afe70); cooked AIController Blueprints
+priv fn read_anger(roots: ArkMapRoots, dino: str, brain: str, controller: Vec<ChainLink>) -> AngerRules needs { std.sys.Fs } {
+    let a = AngerRules.native()
+    a.keeps_none = !(read_cooked_class_bool(roots, brain.clone(), "bUseAggro") ?? true)
+    a.least = chain_f32(controller, "MinAggroValue", 0i32, a.least)
+    a.on_drop = chain_f32(controller, "AggroToAddUponRemovingTarget", 0i32, a.on_drop)
+    a.on_take = chain_f32(controller, "AggroToAddUponAcquiringTarget", 0i32, a.on_take)
+    a.calls_unhurt = read_cooked_class_bool(roots, brain.clone(), "bNotifyNeighborsWithoutDamage") ?? false
+    let line = blueprint_line(roots, dino.clone())
+    for k in 0..std.num.min(line.len(), KIN_SLOTS) { a.line[k] = kin_number(line[k]) }
+    if chain_value(controller, "AggroNotifyNeighborsClasses", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for k in 0..std.num.min(items.len(), NAMED_KIN_SLOTS) {
+            if items[k] is .Object { index } && index != 0i32 { a.named[k] = kin_number(import_package_path(controller[c].pkg, index)) }
+        }
+    }
+    a
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0), cooked Dino and AIController Blueprints
@@ -509,12 +556,13 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
 @budget(max_heap_allocs: 0)
 pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim: u64, attacker: i32, damage: f32) {
     if attacker < 0i32 || attacker.to_u64() >= actors.len() || attacker.to_u64() == victim { return }
+    let rules = gp.ai[victim].anger
     assist_attacker(actors, mut gp, victim, attacker.to_u64())
     let max_health = actors.max_health[victim]
     if max_health <= 0.0f32 { return }
     let amount = damage / max_health * gp.ai[victim].aggro_per_damage
     let list = gp.aggro[victim]
-    list.add(attacker, amount)
+    list.feed(rules, attacker, amount)
     gp.aggro[victim] = list
     startle(mut gp, victim)
     if gp.is_tamed[victim] != 0u8 {
@@ -533,11 +581,13 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     let range = gp.ai[victim].notify_range
     let range2 = range * range
     start_reaction(actors, mut gp, victim, attacker)
-    if range <= 0.0f32 { return }
+    if range <= 0.0f32 || rules.keeps_none || (damage <= 0.0f32 && !rules.calls_unhurt) { return }
+    let team = gp.targeting_team[victim]
+    let meat = (gp.ai[victim].traits.marks & TRAIT_CARNIVORE) != 0u8
     for j in 0..gp.is_dead.len() {
         if j == victim || j >= actors.len() || j == attacker.to_u64() { continue }
-        if gp.species_id[j] != gp.species_id[victim] || gp.targeting_team[j] != gp.targeting_team[victim] { continue }
-        if gp.is_tamed[j] != 0u8 || gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || actors.kind[j] == KIND_PLAYER { continue }
+        if !rules.calls_on(team, meat, gp.ai[j].anger, gp.targeting_team[j], (gp.ai[j].traits.marks & TRAIT_CARNIVORE) != 0u8) { continue }
         let dx = actors.px[j] - actors.px[victim]
         let dy = actors.py[j] - actors.py[victim]
         let dz = actors.pz[j] - actors.pz[victim]
@@ -547,7 +597,7 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
         let falloff = gp.ai[victim].aggro_pack_falloff
         let weight = if falloff == 1.0f32 { near } else { std.f32.pow(near, falloff) }
         let heard = gp.aggro[j]
-        heard.add(attacker, amount * gp.ai[victim].aggro_pack_share * weight)
+        heard.feed(gp.ai[j].anger, attacker, amount * gp.ai[victim].aggro_pack_share * weight)
         gp.aggro[j] = heard
         if gp.ai[j].pack_startles { startle(mut gp, j) }
         if gp.ai_state[j] != AI_STATE_AGGRO_CHASE && gp.ai_state[j] != AI_STATE_MELEE_ATTACK && heard.of(attacker) > 0.0f32 {
@@ -556,10 +606,19 @@ pub fn react_to_hit(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victi
     }
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::ShouldForceFlee (0x005c9d80)
+/// A hurt fighter runs for `FleeFromAttackTimeLimit`, and then not again until `FleeFromAttackCoolDownTime` has passed.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::NotifyTakeDamage (0x005bab30), APrimalDinoAIController::RunBehaviorTree (0x0058ebd0) FleeCoolDownTime, FleeTimeLimit; cooked Dino_BT BTDecorator_Cooldown_4, BTDecorator_TimeLimit_16
 priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, attacker: i32) {
     let hurt = gp.ai[i].flee_health > 0.0f32 && actors.health[i] < actors.max_health[i] * gp.ai[i].flee_health
-    if gp.temperament[i] == TEMPER_PASSIVE_FLEE || hurt {
+    let f = gp.fear[i]
+    let runner = gp.temperament[i] == TEMPER_PASSIVE_FLEE
+    // On such a run already, another hit changes nothing.
+    if !runner && f.fleeing_hurt && gp.ai_state[i] == AI_STATE_FLEE { return }
+    let rested = f.since_fled >= gp.ai[i].flee_secs + gp.ai[i].flee_rest
+    if runner || hurt && rested {
+        f.fleeing_hurt = !runner
+        if !runner { f.since_fled = 0.0f32 }
+        gp.fear[i] = f
         gp.ai_state[i] = AI_STATE_FLEE
         gp.target_actor_idx[i] = attacker
         gp.ai_state_timer[i] = gp.ai[i].flee_secs

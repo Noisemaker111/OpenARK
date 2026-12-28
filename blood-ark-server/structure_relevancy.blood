@@ -49,7 +49,7 @@ fn ArkServer.structure_in_view(srv: ArkServer, viewer: u64, si: u64) -> bool {
 /// Puts quiet structures to sleep, forgets destroyed and distant ones, and gives those now in range a
 /// channel; returns the slots opened now, which still need their spawn bunch.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) bDoDormantSpatialCheck
-pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<u64> {
+pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<u64> needs { std.sys.Fs } {
     let opened = Vec.new<u64>()
     let .Some(viewer) = srv.peers[pi].player_actor_idx else {
         srv.peers[pi].view.structure_sleep.looked_from = .None
@@ -126,6 +126,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
             continue
         }
         let si = ordered[i].index
+        srv.start_structure(si)
         let st = srv.structures.structures[si]
         let slot = 0u64
         while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }

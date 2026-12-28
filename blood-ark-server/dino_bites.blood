@@ -136,6 +136,7 @@ pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 n
             }
             srv.gameplay.attack_cooldown[i] = clip.lasts
             srv.gameplay.held_by_attack[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_STILL) != 0u32 { 1u8 } else { 0u8 }
+            srv.gameplay.faces_held[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_FACING) != 0u32 { 1u8 } else { 0u8 }
             srv.gameplay.attack_ready[i][k] = clip.closes + srv.gameplay.ai[i].attacks[k].interval
             bite.lands_in = clip.opens
         } else {
@@ -168,7 +169,8 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
     let damage = attack.damage * dino_power(srv.gameplay, i)
     let dealt = armor_reduce(mut srv.gameplay, t, damage * attack_power(srv.actors, srv.gameplay, i.to_i32(), srv.multipliers))
     let hit = srv.take_blow(t, i.to_i32(), dealt, 0.0f32, 0.0f32, kind.clone(), .None)
-    srv.strike(srv.creature_blow(i, attack.slot.to_u64(), t, damage * srv.share_of_hit(t, i.to_i32(), kind), hit.damage_dealt))
+    let (before, after) = srv.share_of_hit(t, i.to_i32(), kind)
+    srv.strike(srv.creature_blow(i, attack.slot.to_u64(), t, damage * before * after, hit.damage_dealt))
     // A survivor's own client moves its body.
     let gap = std.f32.sqrt(dx * dx + dy * dy)
     if push > 0.0f32 && gap > 1.0f32 && srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 && srv.actors.kind[t] != KIND_PLAYER {

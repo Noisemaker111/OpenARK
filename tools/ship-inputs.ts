@@ -1,5 +1,5 @@
 // What each player-facing ship is built from: the paths whose change means players or servers get an update.
-// Read from the sources (Cargo path deps, `include_bytes!`, the built-in mod list), never kept by hand: the hand-kept lists
+// Read from the sources (Cargo path deps, `include_bytes!`, the Blood a build.rs builds, the built-in mod list), never kept by hand: the hand-kept lists
 // missed the Blood panel and the built-in mods, so `ship` called a finished mod "not player-facing" (#246, Dec 26).
 // Tools, docs and tests alone are in none of them, so they make no build.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { PAYLOAD_MODS } from "./payload-mods.ts";
 export const MAP_PICTURES = "ark-render/maps-art";
 
 /** The desktop app, and the native client it downloads and knows by hash. */
-const APP_INPUTS = ["openark-blood-ui", "blood-ark-client"];
+const APP_INPUTS = ["openark-blood-ui", "blood-ark-client", "blood-ark-bpvm"];
 
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];
@@ -67,9 +67,19 @@ export function embeddedFiles(root: string, dirs: string[]): string[] {
   return [...out].sort();
 }
 
+/** The Blood packages a crate's build.rs makes into the libraries it carries: the folders it names. */
+export function carriedPackages(root: string, dirs: string[]): string[] {
+  const named = dirs.flatMap((dir) => {
+    const build = join(root, dir, "build.rs");
+    if (!existsSync(build)) return [];
+    return [...readFileSync(build, "utf8").matchAll(/"((?:\.\.\/)+blood-mods\/[\w-]+)"/g)].map((m) => posix.normalize(posix.join(dir, m[1]!)));
+  });
+  return [...new Set(named)].sort();
+}
+
 const crateInputs = (root: string, crates: string[]) => {
   const dirs = pathDepClosure(root, crates);
-  return [...dirs, ...embeddedFiles(root, dirs), ...RUST_WORKSPACE];
+  return [...dirs, ...embeddedFiles(root, dirs), ...carriedPackages(root, dirs), ...RUST_WORKSPACE];
 };
 /** What `ark` and `arkswarm` compile from. */
 export const panelRustInputs = (root: string) => crateInputs(root, PANEL_CRATES);

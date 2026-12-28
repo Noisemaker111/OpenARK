@@ -92,12 +92,8 @@ def page(a, export):
     return texture
 
 
-@family("texts")
-def texts_family(a, s):
-    asked = texts()
-    files = {p: f"ShooterGame/Content/{p.removeprefix('/Game/')}.uasset" for p in {t[0] for t in asked}}
-    exports = packages(list(files.values()))
-    s.function(MEASURE, "draw.scalar scale font.height kerning characters...", "x y")
+def answer_font_calls(a):
+    """The few calls a font makes out of ARK's own code."""
     a.answer("FUntypedBulkData::Lock", lambda a: a.get(a.arg(0), "FUntypedBulkData", "BulkData"))
     a.answer("FUntypedBulkData::Unlock", lambda a: None)
     # Windows' own list of white space.
@@ -105,15 +101,39 @@ def texts_family(a, s):
     a.answer("FFreeTypeInterface::FFreeTypeInterface", lambda a: a.arg(0))
     # Where in ARK's own picture of its characters one lands says nothing of its size.
     a.answer("FSlateTextureAtlas::AddTexture", lambda a: a.alloc(a.layouts.size("FAtlasedTextureSlot")))
+
+
+def font_cache(a):
+    """An empty `FSlateFontCache`."""
+    cache = a.alloc(a.layouts.size("FSlateFontCache"), "FSlateFontCache")
+    a.call("FSlateFontCache::FSlateFontCache", cache, a.alloc(16))
+    atlas = a.alloc(0x100)
+    a.write(cache + a.layouts.field("FSlateFontCache", "FontAtlases")[0], a.read(array(a, struct.pack("<QQ", atlas, 0), 1), 16))
+    return cache
+
+
+def characters(font, letters):
+    """(code, width, height) of each of those characters in the font's table: one it does not have is its last."""
+    out = []
+    for c in letters:
+        row = font.rows[c] if c < len(font.rows) and (font.rows[c][3] or c < 32) else font.rows[127]
+        out.append((c, row[2], row[3]))
+    return out
+
+
+@family("texts")
+def texts_family(a, s):
+    asked = texts()
+    files = {p: f"ShooterGame/Content/{p.removeprefix('/Game/')}.uasset" for p in {t[0] for t in asked}}
+    exports = packages(list(files.values()))
+    s.function(MEASURE, "draw.scalar scale font.height kerning characters...", "x y")
+    answer_font_calls(a)
     fonts = {p: Font(a, p, exports[f]) for p, f in files.items()}
 
     def ask(subject):
         package, scalar, scale, written = subject
         font = fonts[package]
-        cache = a.alloc(a.layouts.size("FSlateFontCache"), "FSlateFontCache")
-        a.call("FSlateFontCache::FSlateFontCache", cache, a.alloc(16))
-        atlas = a.alloc(0x100)
-        a.write(cache + a.layouts.field("FSlateFontCache", "FontAtlases")[0], a.read(array(a, struct.pack("<QQ", atlas, 0), 1), 16))
+        cache = font_cache(a)
         measure = a.alloc(a.layouts.size("FSlateFontMeasure"), "FSlateFontMeasure")
         a.write(measure + a.layouts.field("FSlateFontMeasure", "FontCache")[0], struct.pack("<QQ", cache, 0))
         info = a.alloc(a.layouts.size("FSlateFontInfo"), "FSlateFontInfo")
@@ -126,10 +146,7 @@ def texts_family(a, s):
             count = len(letters) // 2
             # The kerning flag asks for no letter before the first: it only keeps ARK from answering out of its own store of texts.
             a.call(MEASURE, measure, out, array(a, letters + b"\0\0", count + 1), 0, count, info, 1, float(scale), -1, 0, last)
-            table = []
-            for c in struct.unpack(f"<{count}H", letters):
-                row = font.rows[c] if c < len(font.rows) and (font.rows[c][3] or c < 32) else font.rows[127]
-                table += [c, row[2], row[3]]
+            table = [n for row in characters(font, struct.unpack(f"<{count}H", letters)) for n in row]
             s.add(MEASURE, package.rsplit("/", 1)[1], [float(scalar), float(scale), highest, font.kerning, *table], list(struct.unpack("<2f", a.read(out, 8))))
     groups = {}
     for package, scalar, text in asked:

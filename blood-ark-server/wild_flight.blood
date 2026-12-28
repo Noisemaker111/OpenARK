@@ -136,15 +136,14 @@ priv fn landing_spot(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: 
 /// Speeds a flyer towards `goal`, or to a hover when it has none.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFlying, MaxAcceleration
 @budget(max_heap_allocs: 0)
-fn fly_toward(mut actors: WorldActor.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
+fn fly_toward(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, goal: Option<Vec3>, speed: f32, dt: f32) {
     let v = Vec3.new(actors.vx[i], actors.vy[i], actors.vz[i])
     let want = Vec3.zero()
     if goal is .Some(to) {
         let way = to.sub(Vec3.new(actors.px[i], actors.py[i], actors.pz[i])).normalize_or(Vec3.zero())
-        want = way.scale(speed)
-        if way.x != 0.0f32 || way.y != 0.0f32 {
-            actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(way.y, way.x) * (180.0f32 / std.f32.PI), 360.0f32)
-        }
+        turn_toward(mut actors, mut gp, i, way.x, way.y, dt)
+        let (x, y) = push_direction(actors, gp, i, way.x, way.y)
+        want = Vec3.new(x, y, way.z).scale(speed)
     }
     let push = want.sub(v).scale(1.0f32 / dt)
     let hard = std.f32.sqrt(push.len_sq())
@@ -247,7 +246,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     }
     gp.flight[i] = s
     let ahead: Option<Vec3> = if gp.ai_state[i] == AI_STATE_WANDER || s.landing { .Some(goal) } else { .None }
-    fly_toward(mut actors, i, ahead, f.top_speed, dt)
+    fly_toward(mut actors, mut gp, i, ahead, f.top_speed, dt)
     true
 }
 

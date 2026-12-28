@@ -1353,7 +1353,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
     defer close_opt_session(move pre_live_sess)
 
     // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
-    //    from landscapesublevel.umap with distance-based LOD0/LOD1/LOD2 meshes and per-tile frustum AABBs!
+    //    from landscapesublevel.umap: the ground's heights and layer weights. What is drawn of it is `open_land`'s.
+    let _ = ArkWgpuHost.open_land(dirs.content_root, ls_path.replace(dirs.content_root, dirs.seekfree_root))
     let vista = load_island_multitile_vista(
         ls_path, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu, 0.01f32,
     ) catch {
@@ -1364,30 +1365,13 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
     }
     let terrain = vista.terrain
 
-    let total_verts = vista.total_tile_verts + terrain.ocean_mesh.vertex_count.to_u64()
-    let total_tris = vista.total_tile_tris + terrain.ocean_mesh.index_count.to_u64() / 3u64
+    let total_verts = terrain.ocean_mesh.vertex_count.to_u64()
+    let total_tris = terrain.ocean_mesh.index_count.to_u64() / 3u64
     let slot = 0u32
 
-    let land_bc = ArkWgpuHost.has_bc() != 0i32
-    let land = upload_landscape(dirs.content_root, vista, cfg.max_tex, land_bc, mut gpu_passes.land) catch {
-        Ue4Error { detail } => {
-            write_line("error: landscape: $detail")
-            return 5u8
-        }
-    }
-    let land_tex_loaded = land.len()
     // Cliff textures also skin cooked rock meshes that reference them.
     let cliff_diff_fallback = load_cliff_texture(dirs.content_root, "cliffs_01_d", cfg.max_tex)
     let cliff_norm_fallback = load_cliff_texture(dirs.content_root, "cliffs_01_n", cfg.max_tex)
-
-    // Upload each real LandscapeComponent tile into its own frustum-cullable GPU mesh slot
-    for ti in 0..vista.tile_batches.len() {
-        let tb = vista.tile_batches[ti]
-        if !upload_slot(slot, tb.mesh) { continue }
-        gpu_land_upload_vbo(gpu_passes.land, slot, tb.mesh.vertex_bytes.view_of()); let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_LANDSCAPE)
-        let _ = ArkWgpuHost.set_slot_bounds(slot, tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z)
-        slot += 1u32
-    }
 
     // Upload full-vista depth-aware Ocean water mesh at true TheIsland sea level
     if !upload_slot(slot, terrain.ocean_mesh) { return 5u8 }
@@ -2193,17 +2177,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             terrain, BuildOrigin { x: terrain.origin_ue_x, y: terrain.origin_ue_y, z: terrain.origin_ue_z }, dirs, cfg.max_tex,
         )
     }
-    let cpu_frustum = Frustum.from_view_proj(cam.view_proj_matrix())
-    let cpu_vis_tiles = 0u64
-    let cpu_culled_tiles = 0u64
-    for ti in 0..vista.tile_batches.len() {
-        let tb = vista.tile_batches[ti]
-        if cpu_frustum.intersects_aabb(tb.min_x, tb.min_y, tb.min_z, tb.max_x, tb.max_y, tb.max_z) {
-            cpu_vis_tiles += 1u64
-        } else {
-            cpu_culled_tiles += 1u64
-        }
-    }
     if vm_bank_opt is .Some(bank) {
         bank.step_hands(HandsMotion { inventory_open: cfg.inventory_ui }, cfg.anim_time)
         if bank.update_frame(cam, cfg.anim_time) is .Some((tx, ty, tz)) {
@@ -2299,7 +2272,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
     let peak_ram_mb = ArkAudioHost.peak_rss_bytes().to_f64() / (1024.0f64 * 1024.0f64)
     write_line("adapter=$adapter hw_bc=$has_bc resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "theisland_vista: landscape_tiles=${terrain.component_count} (lod0=${vista.lod0_tiles} lod1=${vista.lod1_tiles} lod2=${vista.lod2_tiles} frustum_vis_tiles=$cpu_vis_tiles frustum_culled_tiles=$cpu_culled_tiles) sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} land_pbr_maps=$land_tex_loaded splat=${vista.splatmap_w}x${vista.splatmap_h} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} live_raptors=$n_raptors live_dodos=$n_dodos mounted_argents=$n_argents obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
+        "theisland_vista: landscape_tiles=${terrain.component_count} sublevels=$sublevels_loaded weightmap_texs=${terrain.weightmap_tex_count} weightmap_layers=${terrain.weightmap_layer_count} static_actors=$total_world_actors hism_props=$total_hism_props instanced_props=$total_instanced_props culled_uw_foliage=$total_culled_uw_foliage unique_prop_meshes=$total_unique_prop_meshes colliders=${all_colliders.len()} live_raptors=$n_raptors live_dodos=$n_dodos mounted_argents=$n_argents obelisk=${ob_rep.loaded} supply_drop=${drop_rep.loaded} hud_icons=$hud_icons_loaded hotbar_icons=$hotbar_icons_loaded",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",

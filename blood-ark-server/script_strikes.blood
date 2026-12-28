@@ -11,6 +11,8 @@ const HOLDS_HIDDEN: u8 = 4u8
 const HOLDS_CHOICE: u8 = 8u8
 /// Whom it goes for has to be asked of buffs, its own or those of somebody near.
 const ASKS_BUFFS: u8 = 16u8
+/// A buff lets it regain stamina afloat.
+const RESTS_AFLOAT: u8 = 32u8
 
 /// Marks every hunter whose choice a buff has a say in: `script_desire` asks for those, and the native search leaves them alone.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls GetBaseTargetingDesire of the prey and each buff's BPOverrideTargetingDesire
@@ -34,12 +36,12 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
 /// its own. `kind` is the damage type's package; `blast` the middle of an explosion.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170)
 /// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
-/// @runs UShooterDamageType::BPAdjustDamage
+/// @runs UShooterDamageType::BPAdjustDamage APrimalCharacter::BPAdjustDamage
 fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
-    let share = srv.share_of_hit(victim, attacker, kind)
-    let (damage, torpor) = (damage * share, torpor * share)
+    let (before, after) = srv.share_of_hit(victim, attacker, kind)
+    let (damage, torpor) = (damage * before * after, torpor * before * after)
     let health = if victim < srv.actors.len() { std.num.max(srv.actors.health[victim], 0.0f32) } else { 0.0f32 }
-    let hit = srv.land_blow(victim, attacker, damage, torpor_share, torpor, kind.clone(), blast)
+    let hit = srv.land_blow(victim, attacker, damage, after, torpor_share, torpor, kind.clone(), blast)
     if attacker >= 0i32 && attacker.to_u64() != victim && hit.damage_dealt > 0.0f32 { srv.strike_back(victim, attacker.to_u64(), std.num.min(hit.damage_dealt, health), kind.clone()) }
     // A creature whose own script settles its damage takes it at the end of the tick.
     if !hit.killed { srv.leave_changes(victim, attacker, if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }, kind) }
@@ -60,11 +62,11 @@ priv fn ArkServer.strike_back(mut srv: ArkServer, victim: u64, attacker: u64, de
     let _ = srv.take_blow(attacker, victim.to_i32(), dealt * rules.strikes_back, 0.0f32, 0.0f32, rules.strikes_with.clone(), .None)
 }
 
-/// The blow itself.
+/// The blow itself; `after` is what of its share counts once its damage type's script has spoken.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
-priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
+priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, after: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
     let speaks = if kind.is_empty() { false } else { let own = srv.class_book.find(srv.dino_registry.roots, kind); srv.class_book.classes[own].on("bUseBPAdjustDamage") }
-    if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.buffed_body(victim).is_none()) {
+    if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.gameplay.bp_hooked[victim] == 0u8 && srv.buffed_body(victim).is_none()) {
         return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, damage, damage * torpor_share + torpor)
     }
     let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
@@ -77,11 +79,15 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
     let object = srv.creature_scripts.bodies[at].object
     let causer: Option<blood_ark_bpvm.ObjectId> = if attacker >= 0i32 && attacker.to_u64() < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, attacker.to_u64()); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
     let from = blast ?? (if causer.is_some() { Vec3.new(srv.actors.px[attacker.to_u64()], srv.actors.py[attacker.to_u64()], srv.actors.pz[attacker.to_u64()]) } else { Vec3.zero() })
-    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some() }
-    let left = rt.host.buffs_meet_blow(object, damage, blow)
+    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some(), after }
+    let left = rt.host.buffs_meet_blow(object, if after == 0.0f32 { 0.0f32 } else { damage / after }, blow)
     rt.host.buffs_see_blow(object, left, blow)
     srv.take_body_changes(mut rt, at)
+    // The scripts have had their say: it is not held back for them again.
+    let own = srv.gameplay.bp_hooked[victim]
+    srv.gameplay.bp_hooked[victim] = 0u8
     let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, left, left * torpor_share + torpor)
+    srv.gameplay.bp_hooked[victim] = own
     if left > 0.0f32 { rt.host.buffs_feel_blow(object, left, blow) }
     srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)

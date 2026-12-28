@@ -931,8 +931,7 @@ pub fn WorkshopModState.effective_max_stack(state: WorkshopModState, kind: u16) 
 
 /// @derived ShooterGameServer.pdb UPrimalItem::GetMaxItemQuantity
 priv fn WorkshopModState.multiplied_stack(state: WorkshopModState, size: u32) -> u32 {
-    if size < 2u32 { return size }
-    std.num.max(std.f32.floor(size.to_f32() * state.stack_multiplier).to_u32(), 1u32)
+    stack_of(size.to_i32(), state.stack_multiplier).to_u32()
 }
 
 /// Returns effective per-unit weight for `kind`, honoring loaded Workshop weight overrides.

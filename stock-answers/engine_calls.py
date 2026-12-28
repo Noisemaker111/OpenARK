@@ -47,6 +47,12 @@ def _memcmp(a):
     return (x > y) - (x < y)
 
 
+def _wcsnicmp(a):
+    lower = lambda t: "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in t[:a.arg(2)])
+    x, y = lower(a.wide(a.arg(0))), lower(a.wide(a.arg(1)))
+    return (x > y) - (x < y)
+
+
 def _strncpy(a):
     to, source, n = a.arg(0), a.arg(1), a.arg(2)
     a.write(to, a.text(source)[:n].ljust(n, b"\0"))
@@ -388,6 +394,9 @@ def install(a):
         a.handlers[f"{c}!{n}"] = _double(n)
     for n in ("pow", "atan2", "fmod"):
         a.handlers[f"{c}!{n}"] = _double(n, 2)
+    # The program never leaves the C locale, where only these letters have two cases.
+    a.handlers[f"{c}!towupper"] = lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0)
+    a.handlers[f"{c}!_wcsnicmp"] = _wcsnicmp
     a.handlers[f"{c}!memcpy"] = a.handlers[f"{c}!memmove"] = _memcpy
     a.handlers[f"{c}!strncpy"] = _strncpy
     a.handlers[f"{c}!strlen"] = lambda a: len(a.text(a.arg(0)))

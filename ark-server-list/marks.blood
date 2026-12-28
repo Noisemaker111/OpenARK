@@ -1,20 +1,49 @@
 /// Marks the cooked half: what of each creature, item and script our server has.
 namespace ark_server_list
 
-pub struct Subjects {
+/// The values of things that ARK's own functions read while every answer they gave was ours too.
+pub struct Proven {
+    /// `/Game/Package Value`
     pub good: Set<str>
     pub bad: Set<str>
 }
 
-/// The answer check's `verdicts-by-subject.tsv`: subject, function, same, differ, not asked.
-pub fn subjects_in(text: str) -> Subjects {
-    let out = Subjects { good: Set.new(), bad: Set.new() }
+/// The answer check's `verdicts-by-value.tsv`: subject, value, function, same, differ, not asked.
+pub fn proven_in(text: str) -> Proven {
+    let out = Proven { good: Set.new(), bad: Set.new() }
     let lines = text.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() < 5u64 || lines[i].starts_with("#") { continue }
-        if c[2] != "0" && c[3] == "0" && c[4] == "0" { let _ = out.good.insert(c[0].clone()) } else { let _ = out.bad.insert(c[0].clone()) }
+        if c.len() < 6u64 || lines[i].starts_with("#") { continue }
+        let value = "${c[0]} ${c[1]}"
+        if c[3] != "0" && c[4] == "0" && c[5] == "0" { let _ = out.good.insert(move value) } else { let _ = out.bad.insert(move value) }
     }
+    out
+}
+
+/// Whether what `package` sets for `value` (`Class::Value`) is proven.
+pub fn Proven.has(p: Proven, package: str, value: str) -> bool {
+    let at = value.find("::") catch { NotFound => return false }
+    let key = "$package ${value[at + 2u64..value.len()]}"
+    p.good.contains(key) && !p.bad.contains(key)
+}
+
+/// The settings (`Class::Value`) that are exact: proven for every thing that sets them, so one thing not yet asked about
+/// keeps a setting open.
+pub fn Kept.exact_settings(k: Kept, proven: Proven) -> Set<str> {
+    let open: Set<str> = Set.new()
+    let some: Set<str> = Set.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if e.kind == "script" || !e.left_out.is_empty() { continue }
+        for n in 0..e.names.len() {
+            let value = k.names[e.names[n]]
+            if proven.has(e.key, value) { let _ = some.insert(value.clone()) } else { let _ = open.insert(value.clone()) }
+        }
+    }
+    let out: Set<str> = Set.new()
+    let names = some.items_view()
+    for i in 0..names.len() { if !open.contains(names[i]) { let _ = out.insert(names[i].clone()) } }
     out
 }
 
@@ -30,19 +59,51 @@ fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
     false
 }
 
+/// By name: whether our script machine has that native function.
+fn Kept.has_natives(k: Kept) -> Vec<bool> {
+    let out = Vec.with_capacity<bool>(k.names.len())
+    for i in 0..k.names.len() { out.push(blood_ark_bpvm.is_supported_thunk(.None, k.names[i])) }
+    out
+}
+
+/// Marks as started, among one class's scripts from entry `first` on, every one that a started one calls.
+fn Kept.follow_calls(k: Kept, first: u64, mut started: Vec<bool>) {
+    let reached: Set<str> = Set.new()
+    for s in 0..started.len() { if started[s] { let ids = k.entries[first + s].names; for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) } } }
+    let grew = true
+    while grew {
+        grew = false
+        for s in 0..started.len() {
+            if started[s] || !reached.contains(k.entries[first + s].name()) { continue }
+            started[s] = true
+            grew = true
+            let ids = k.entries[first + s].names
+            for n in 0..ids.len() { let _ = reached.insert(k.names[ids[n]].clone()) }
+        }
+    }
+}
+
+/// Whether script `s` has everything it calls.
+fn Kept.lacks_nothing(k: Kept, s: u64, runs: Vec<bool>, own: Set<str>) -> bool {
+    for n in 0..k.entries[s].names.len() {
+        let id = k.entries[s].names[n]
+        if !runs[id] && !own.contains(k.names[id]) { break false }
+    } else { true }
+}
+
 /// The state of every entry of the cooked half, in its order.
 ///  - A creature, item and so on is present when our code reads every value it sets that the server's code reads; one
-///    left unread and something about it is missing. It is exact when every answer about it is ARK's too.
+///    left unread and something about it is missing. It is exact when each of those values was read by a function of ARK's
+///    whose every answer about the thing is ours too. A thing that sets none has nothing to prove.
 ///  - A script is present when our code starts it (or a script of its class we start calls it) and has every native
 ///    function it calls. It is exact when that very script, by its own package and name, did all ARK's interpreter did.
-pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, subjects: Subjects) -> Vec<State> {
+pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, proven: Proven) -> Vec<State> {
     let read = Vec.with_capacity<bool>(k.names.len())
-    let runs = Vec.with_capacity<bool>(k.names.len())
+    let runs = k.has_natives()
     for i in 0..k.names.len() {
         let n = k.names[i]
         let at = n.find("::") catch { NotFound => n.len() }
         read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
-        runs.push(blood_ark_bpvm.is_supported_thunk(.None, n))
     }
     let own: Set<str> = Set.new()
     for i in 0..k.entries.len() { if k.entries[i].kind == "script" { let _ = own.insert(k.entries[i].name()) } }
@@ -54,8 +115,8 @@ pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, subjects: Subjects)
             let have = 0u64
             for n in 0..e.names.len() { if read[e.names[n]] { have += 1u64 } }
             let whole = have == e.names.len()
-            let proven = whole && subjects.good.contains(e.key) && !subjects.bad.contains(e.key)
-            out.push(if !whole { .Missing } else if proven { .Exact } else { .Present })
+            let every = whole && for n in 0..e.names.len() { if !proven.has(e.key, k.names[e.names[n]]) { break false } } else { !e.names.is_empty() }
+            out.push(if !whole { .Missing } else if every { .Exact } else { .Present })
             i += 1u64
             continue
         }
@@ -63,27 +124,10 @@ pub fn Kept.marks(k: Kept, ours: OurCode, scripts: Set<str>, subjects: Subjects)
         let end = i
         while end < k.entries.len() && k.entries[end].kind == "script" && k.entries[end].package() == e.package() { end += 1u64 }
         let started = Vec.new<bool>()
-        let reached: Set<str> = Set.new()
+        for s in i..end { started.push(k.is_started(ours, k.entries[s])) }
+        k.follow_calls(i, mut started)
         for s in i..end {
-            let on = k.is_started(ours, k.entries[s])
-            started.push(on)
-            if on { for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) } }
-        }
-        let grew = true
-        while grew {
-            grew = false
-            for s in i..end {
-                if started[s - i] || !reached.contains(k.entries[s].name()) { continue }
-                started[s - i] = true
-                grew = true
-                for n in 0..k.entries[s].names.len() { let _ = reached.insert(k.names[k.entries[s].names[n]].clone()) }
-            }
-        }
-        for s in i..end {
-            let whole = started[s - i] && for n in 0..k.entries[s].names.len() {
-                let id = k.entries[s].names[n]
-                if !runs[id] && !own.contains(k.names[id]) { break false }
-            } else { true }
+            let whole = started[s - i] && k.lacks_nothing(s, runs, own)
             out.push(if !whole { .Missing } else if scripts.contains(k.entries[s].key) { .Exact } else { .Present })
         }
         i = end

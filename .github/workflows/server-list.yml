@@ -35,6 +35,7 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
           # Only the answers of ARK's own functions make an entry exact; the check that compares ours with them writes them down.
+          [ "$ANSWERS" != stock-answers ] || bash tools/stock-answers.sh files
           bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).

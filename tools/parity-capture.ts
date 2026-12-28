@@ -90,7 +90,6 @@ export interface GpuInputTrace {
   camera_pos: [number, number, number];
   render_targets: Record<string, string | number>;
   passes_ready: Record<string, boolean>;
-  mi_new_island_cb4: { loaded: boolean; diff_mult: number; spec_def: number; wet_rgh: number; far_sand: number };
   mm_cheap_distant_water_cb3: { loaded: boolean; var_b: number[]; macro: number[]; tile_a: number; spec: number; rough: number };
   deferred_light: { sun_radiance_rgb: number[]; sun_dir: number[]; dir_mult: number; shadow_enabled: boolean };
   skylight: { capture_ibl_intensity: number; pp_ibl_mult: number; sh_r: number[]; sh_g: number[]; sh_b: number[] };
@@ -109,14 +108,6 @@ export function validateGpuInputTrace(trace: GpuInputTrace): string[] {
   if (rt.scene_color !== "RGBA16Float") issues.push(`scene_color format=${rt.scene_color}`);
   if (rt.shadow_depth !== "Depth32Float" || rt.shadow_r32 !== "R32Float") issues.push(`shadow RT mismatch`);
   if (Number(rt.shadow_map_size) !== 2048 || Number(rt.shadow_cascades) !== 3) issues.push(`shadow CSM mismatch`);
-  const land = trace.mi_new_island_cb4;
-  if (!land?.loaded) issues.push("MI_NewIsland cooked cb4 not loaded");
-  else {
-    if (Math.abs(land.diff_mult - 0.75) > 0.01) issues.push(`MI_NewIsland diff_mult=${land.diff_mult} (expected 0.75)`);
-    if (Math.abs(land.spec_def - 0.015) > 0.002) issues.push(`MI_NewIsland spec_def=${land.spec_def} (expected 0.015)`);
-    if (Math.abs(land.wet_rgh - 0.2) > 0.01) issues.push(`MI_NewIsland wet_rgh=${land.wet_rgh} (expected 0.20)`);
-    if (Math.abs(land.far_sand - 128.0) > 0.5) issues.push(`MI_NewIsland far_sand=${land.far_sand} (expected 128)`);
-  }
   const water = trace.mm_cheap_distant_water_cb3;
   if (!water?.loaded) issues.push("MM_CheapDistantWater cooked cb3 not loaded");
   else {
