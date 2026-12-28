@@ -67,7 +67,7 @@ fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) ->
     let key = srv.script_key(i)
     let at = match srv.creature_scripts.by_key.lookup(key) {
         .Some(known) => known
-        .None => srv.make_script_body(mut rt, i, key)
+        .None => srv.make_script_body(mut rt, i, key, .None)
     }
     if srv.creature_scripts.bodies[at].shown != srv.tick_count || srv.creature_scripts.bodies[at].row != i {
         srv.creature_scripts.bodies[at].row = i
@@ -80,7 +80,7 @@ fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) ->
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SpawnActor, APawn::SpawnDefaultController (AIControllerClass)
-priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, key: u64) -> u64 {
+priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, key: u64, replacing: Option<u64>) -> u64 {
     let slot = srv.gameplay.species_id[i].to_u64()
     let (class, mind) = if srv.actors.kind[i] == KIND_PLAYER {
         (class_name_of(SURVIVOR_PAWN), "ShooterPlayerController")
@@ -97,7 +97,10 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     rt.host.keep(capsule, "CapsuleHalfHeight", .Float(shape.half_height))
     rt.host.keep(object, "CapsuleComponent", .Object(.Some(capsule)))
     rt.host.keep(object, "RootComponent", .Object(.Some(capsule)))
-    let controller = rt.host.memory.spawn_object("Controller_$key", mind)
+    let controller = match replacing {
+        .Some(at) => srv.creature_scripts.bodies[at].controller
+        .None => rt.host.memory.spawn_object("Controller_$key", mind)
+    }
     rt.host.controllers.insert(object.id, controller)
     rt.host.pawns.insert(controller.id, object)
     let _ = rt.host.memory.try_set_property(object, "MyCharacterStatusComponent", .Object(.Some(object)))
@@ -106,8 +109,9 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     if srv.creature_scripts.saved.remove(key) is .Some(saved) {
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
-    let at = srv.creature_scripts.bodies.len()
-    srv.creature_scripts.bodies.push(ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None })
+    let at = replacing ?? srv.creature_scripts.bodies.len()
+    let body = ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None }
+    if replacing.is_some() { srv.creature_scripts.bodies[at] = move body } else { srv.creature_scripts.bodies.push(move body) }
     srv.creature_scripts.by_key.insert(key, at)
     srv.creature_scripts.by_object.insert(object.id, at)
     at
@@ -274,4 +278,32 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     srv.creature_scripts.by_key = move by_key
     srv.creature_scripts.by_object = move by_object
     let _ = rt.host.flush_pending_kill()
+}
+
+/// Respawn reuses a server row and its controller, but the mission must see the new pawn.
+/// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer, OnShooterCharacterSpawned
+fn ArkServer.new_survivor_body(mut srv: ArkServer, ai: u64) {
+    let key = srv.script_key(ai)
+    let .Some(at) = srv.creature_scripts.by_key.lookup(key) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let was = srv.creature_scripts.bodies[at].object
+    let _ = srv.creature_scripts.by_object.remove(was.id)
+    let _ = rt.host.controllers.remove(was.id)
+    for slot in 0u64..256u64 {
+        if srv.creature_scripts.states.remove((was.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
+    }
+    let left = rt.host.active_buff_actors(was)
+    for i in 0..left.len() { rt.host.lose_buff(left[i]) }
+    rt.host.drop_animated_body(was)
+    rt.host.leave_world(was)
+    let _ = srv.make_script_body(mut rt, ai, key, .Some(at))
+    let who = srv.creature_scripts.bodies[at].object
+    let _ = srv.script_body(mut rt, ai)
+    let mode = rt.host.singleton_game_mode
+    let _ = rt.vm.broadcast_multicast_delegate(mut rt.host, mode, "OnShooterCharacterSpawned", [.Object(.Some(who))]) catch { e => {
+        srv.not_1to1("bp:OnShooterCharacterSpawned", "$e")
+        0u64
+    } }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
 }

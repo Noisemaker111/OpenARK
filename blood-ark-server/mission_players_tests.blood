@@ -1,0 +1,44 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: new pawn rejoins only while its controller is on the mission" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mission respawn")
+        let roots = srv.dino_registry.roots.clone()
+        let world = srv.script_runtime()
+        let data = "/Game/Genesis/Missions/Buff_MissionData"
+        world.load_with_needs(roots, data)?
+        world.host.keep(world.host.singleton_world_settings, "MissionDataBuff", .Class(.Some(class_name_of(data))))
+        srv.creature_scripts.rt = .Some(move world)
+        let package = "/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight"
+        let .Ok(id) = srv.begin_mission(0u64, package, .None, true) else { assert false; return }
+        let class = class_name_of(package)
+        let previous = srv.creature_scripts.bodies[0].object
+        let mind = srv.creature_scripts.bodies[0].controller
+        let .Some(before) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(previous)), .Vector(before.host.get_actor_location(previous)), .Rotator(blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })]
+        let _ = before.host.call_native(.Some(id), .None, "SetReverseTeleportReturnLocation", mut args)?
+        assert !before.host.has_run(class, "BPOnMissionPlayerRespawned")
+        srv.creature_scripts.rt = .Some(move before)
+        srv.new_survivor_body(0u64)
+        let now = srv.creature_scripts.bodies[0].object
+        assert now != previous && srv.creature_scripts.bodies[0].controller == mind
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert rt.host.has_run(class, "BPOnMissionPlayerRespawned")
+        for field in ["PlayersOnMission", "TeleportedCharacters"] {
+            let .Array(rows) = rt.host.held(id, field) else { assert false; return }
+            assert rows.len() == 1u64 && rows[0].get_struct_field("Character").as_object() == .Some(now)
+            assert rows[0].get_struct_field("Controller").as_object() == .Some(mind)
+        }
+        let .Some(book) = rt.host.mission_book(now, false) else { assert false; return }
+        assert rt.host.held(book, "ActiveMission").as_object() == .Some(id)
+        assert rt.host.held(book, "CurrentMissions") is .Array(active) && active.len() == 1u64 && active[0].get_struct_field("Mission").as_object() == .Some(id)
+        rt.host.leave_mission(id, now, false)
+        assert rt.host.held(book, "CurrentMissions") is .Array(left) && left.is_empty()
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.new_survivor_body(0u64)
+        let .Some(after) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert after.host.mission_book(srv.creature_scripts.bodies[0].object, false).is_none()
+        for i in 0..srv.net_log.len() { if srv.net_log[i].contains("$NOT11_TAG bp:") { std.sys.Stdio.eprintln(srv.net_log[i]); assert false } }
+    }
+}
