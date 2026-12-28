@@ -187,12 +187,6 @@ pub fn ArkServer.set_hexagons(mut srv: ArkServer, pi: u64, count: i32) -> bool n
     kept
 }
 
-/// @derived ShooterGameServer.pdb AShooterGameState::HexagonCostMultiplier (+0xaec), bHexStoreAllowOnlyEngramTradeOption
-fn ArkServer.game_rule(srv: ArkServer, key: str) -> f32 {
-    for i in 0..srv.game_rules.len() { if srv.game_rules[i].key == key { return srv.game_rules[i].held } }
-    0.0f32
-}
-
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerNotificationSingle (text, Red, 1.0, 7.0)
 priv fn ArkServer.warn_in_red(mut srv: ArkServer, pi: u64, text: str) {
     let red: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: 1.0f32 }].to_vec() }
@@ -299,9 +293,9 @@ fn ArkServer.trade_hexagons(mut srv: ArkServer, pi: u64, index: i32, times: i32)
     if times < 1i32 || times > MOST_AT_ONCE || index < 0i32 || index.to_u64() >= srv.hexagon_store.options.len() { return }
     let option = srv.hexagon_store.options[index.to_u64()].clone()
     if option.most > 0i32 && option.most < times { return }
-    if srv.game_rule("bHexStoreAllowOnlyEngramTradeOption") != 0.0f32 && !option.engrams { return }
+    if srv.rule_value("bHexStoreAllowOnlyEngramTradeOption") != 0.0f32 && !option.engrams { return }
     let each = srv.offer_cost(pi, ai, option).to_f32()
-    let rate = srv.game_rule("HexagonCostMultiplier")
+    let rate = srv.rule_value("HexagonCostMultiplier")
     let have = srv.hexagons_of(pi).to_f32()
     let price = each * times.to_f32() * rate
     if have - price < 0.0f32 { return }
