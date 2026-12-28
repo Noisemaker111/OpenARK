@@ -67,3 +67,18 @@ test "Structures Plus tells its player what can be pulled, as the replacing mod'
         assert fields[0].val == .Str("Metal Ingot") && fields[2].val == .Class(.Some("PrimalItemResource_MetalIngot_C"))
     }
 }
+
+@tag("game-files")
+test "a mod's class is one class, though its folder has a number and its files say the mod's name" {
+    provide { std.sys.Host } {
+        let roots = lone_survivor("Named").dino_registry.roots.clone()
+        // ARK's own bee hive, as a mod that lies in a folder of another name would have it.
+        roots.mod_folders.insert("namedmod", "${roots.content_root}/PrimalEarth/Structures/BeeHive")
+        let hive = "/Game/Mods/NamedMod/BeeHive"
+        let rt = ServerBpRuntime.new(false)
+        let failed: Option<str> = try { rt.load_class_chain(roots, hive)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        assert failed.is_none()
+        assert rt.host.memory.class_of_package(hive) == "BeeHive_C"
+        assert rt.host.memory.classes.contains("beehive_c")
+    }
+}
