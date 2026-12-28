@@ -36,7 +36,7 @@ The payload builds only on Windows. `cargo test -p ark-render map::` there runs 
 `ark-render/tools/gen-map-art-terrain.ts --map <name>` bakes a map from its own level files, framed by its world settings: landscape heights and ground layers, sea and water volumes, biome volumes and every placed tree and boulder.
 
 - Ground colours come from the landscape's own cooked material graph (`tools/landscape-layer-colours.ts`): each layer's textures and tints, and the mask that places rock and erosion on the distant mountains. There is no layer-to-texture table to keep.
-- `extract` reads the client's `Content/` (the dedicated server's textures have no pixels) into one grid file; `shade` paints `<Map>_relief.png` (2048) and `<Map>_relief_detail.png` (4096) from the grid alone, so the look can be retuned without the game.
+- `extract` reads the client's `Content/` and `SeekFreeContent/` (only the landscape level must be the client's: the dedicated server's has no pixels) into one grid file; `shade` paints `<Map>_relief.png` (2048) and `<Map>_relief_detail.png` (4096) from the grid alone, so the look can be retuned without the game.
 - The client shows the overview, switches the full map to the sharp one from 2x zoom (`map/tiles.rs`), and falls back to the older `terrain` picture when `relief` is not served.
-- Players see the new pictures only once both files are in the server's `maps-art/` folder, which is a publish.
+- The baked pictures are in `ark-render/maps-art/` as JPEG. A release puts them in the server's `maps-art/` folder with everything else; add a map's two files there and it ships.
 - Only The Island is baked. The level reading also covers Ragnarok, Aberration_P, Extinction, Genesis and Gen2 (checked on the server's files, heights from the collision meshes), but their ground colours need the client's texture pixels, so they keep the older pictures until each is baked from a client install.
