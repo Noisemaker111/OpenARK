@@ -580,7 +580,8 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.actors.vy[ai] = 0.0f32
     srv.actors.vz[ai] = 0.0f32
     srv.actors.yaw[ai] = yaw
-    srv.actors.floor_z[ai] = pt.z
+    // PlayerStart locates the capsule centre. The cached floor is the surface below it.
+    srv.actors.floor_z[ai] = pt.z - SURVIVOR_CAPSULE_HALF_HEIGHT - CHARACTER_FLOOR_DIST
     srv.actors.mode[ai] = MODE_WALKING
     srv.weigh(ai)
 
