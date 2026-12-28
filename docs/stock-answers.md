@@ -311,11 +311,11 @@ The default is the native constructor's result before any Blueprint or owner ove
 
 ### Class queries in the Blood server
 
-Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods with no arguments, writes, calls or execution assumptions. Each input must be a named boolean, signed integer or float on the receiver and occur in the full list of settings. The generator uses the full list so an exact verdict cannot remove a function from the product.
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods that have no writes, calls or execution assumptions. Each method must read at least one listed setting. Other receiver inputs can be direct boolean, signed integer or float fields such as a container's activation state. Arguments can be scalars or pointer identities. Dereferencing a pointer needs additional state and is outside this pass. The generator uses the full list so an exact verdict cannot remove a function from the product.
 
 The class loader follows the native hierarchy before applying cooked overrides. Where its existing constructor table lacks a class or has an empty row, the generator runs that class's constructor for the scalar inputs, checking member offsets and initialized storage. A constructor it cannot run is reported and supplies no extra row. This covers only fields needed by these queries.
 
-Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
+Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. For a method with arguments, `query_with` checks the argument count and types before dispatch. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
 
 ### Comparing class queries through the server loader
 

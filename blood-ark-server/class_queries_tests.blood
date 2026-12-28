@@ -1,0 +1,16 @@
+namespace blood_ark_server
+
+test "native class queries require the right receiver, argument count and type" {
+    let bow = native_settings("PrimalWeaponBow")
+    let clamp = "APrimalWeaponBow::ServerClampProjectileSpeed"
+    assert bow.query(clamp) == .None
+    assert bow.query_with(clamp, [.Bool { v: true }]) == .None
+    assert bow.query_with(clamp, [.Float { v: 0.0f32 }, .Float { v: 1.0f32 }]) == .None
+    let lower = bow.number("MinimumInitialSpeed")
+    let upper = bow.number("MaximumInitialSpeed")
+    assert upper > lower
+    assert bow.query_with(clamp, [.Float { v: lower - 1.0f32 }]) == .Some(.Number { v: lower })
+    assert bow.query_with(clamp, [.Float { v: upper + 1.0f32 }]) == .Some(.Number { v: upper })
+    let other = native_settings("PrimalCharacter")
+    assert other.query_with(clamp, [.Float { v: lower }]) == .None
+}
