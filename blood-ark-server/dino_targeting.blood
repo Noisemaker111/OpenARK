@@ -2,10 +2,24 @@
 /// fleeing. Returns the AI state to run.
 namespace blood_ark_server
 
+/// Where row `i`'s middle is: a walker is kept at its feet, everything else at its centre.
+priv fn middle_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, shapes: Vec<CharacterCollisionShape>, i: u64) -> Vec3 {
+    let up = if actors.mode[i] == MODE_WALKING { character_collision_shape(shapes, gp.species_id[i]).half_height } else { 0.0f32 }
+    Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + up)
+}
+
+/// Nothing is a target with the world between: stock traces a line to 80 over its middle, and passes it by on a hit.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheckTraces (on unless cooked off), LineTraceSingle ECC_GameTraceChannel11
+priv fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
+    let from = middle_of(actors, gp, shapes, i)
+    let to = middle_of(actors, gp, shapes, j).add(Vec3.new(0.0f32, 0.0f32, 80.0f32))
+    collision.sweep_sphere(from, to.sub(from), 1.0f32, 1.0f32).is_none()
+}
+
 /// A sleeping creature's parts are out of the world, so no search finds it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
-pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64, lists: TargetLists) -> u8 {
+pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, tick_num: u64, lists: TargetLists) -> u8 {
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
@@ -62,7 +76,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                         if d2 > reach * reach { continue }
                         if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
                     }
-                    if d2 < best_d2 {
+                    if d2 < best_d2 && in_sight(actors, gp, collision, shapes, i, j) {
                         best_d2 = d2
                         best_pi = j.to_i32()
                     }
