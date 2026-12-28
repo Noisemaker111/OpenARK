@@ -94,6 +94,8 @@ pub struct TransferredItem {
     pub clip: WeaponClip
     /// A blueprint must come back as one, never as the item it makes.
     pub is_blueprint: bool
+    /// A grinder leaves it alone.
+    pub never_ground: bool
     /// Skin and weapon attachment (version 5).
     pub skin: u16
     pub accessory: u16
@@ -254,7 +256,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         b.push_u32_le(it.quantity)
         b.push_u32_le(it.slot_index.to_u32())
         push_f32(mut b, it.durability)
-        b.push_byte((if it.equipped { 1u8 } else { 0u8 }) | (if it.is_blueprint { 2u8 } else { 0u8 }))
+        b.push_byte((if it.equipped { 1u8 } else { 0u8 }) | (if it.is_blueprint { 2u8 } else { 0u8 }) | (if it.never_ground { 4u8 } else { 0u8 }))
         push_len_str(mut b, it.pod)
         b.push_u64_le(it.spoil_utc.to_bits())
         b.push_u64_le(it.spoil_period.to_bits())
@@ -397,6 +399,7 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
             durability,
             equipped: (flags & 1u8) != 0u8,
             is_blueprint: (flags & 2u8) != 0u8,
+            never_ground: (flags & 4u8) != 0u8,
             pod: move pod,
             pod_id: 0u32,
             spoil_utc,
@@ -911,6 +914,7 @@ pub fn snapshot_inventory_for_cluster(inv: ActorInventory, eggs: Vec<FertilizedE
             spoil_period: it.last_spoil,
             clip: it.clip,
             is_blueprint: it.is_blueprint,
+            never_ground: it.never_ground,
             skin: it.skin,
             accessory: it.accessory,
             colors: it.colors, own_colors: it.own_colors, roll: it.roll, egg: egg_in(eggs, it.egg),
@@ -1043,6 +1047,7 @@ pub fn insert_transferred_item(mut inv: ActorInventory, ti: TransferredItem, wor
     inv.items[slot].clip = ti.clip
     inv.items[slot].equipped = ti.equipped
     inv.items[slot].is_blueprint = ti.is_blueprint
+    inv.items[slot].never_ground = ti.never_ground
     inv.items[slot].skin = ti.skin
     inv.items[slot].accessory = ti.accessory
     inv.items[slot].colors = ti.colors
@@ -1114,7 +1119,7 @@ pub fn transferred_copy(t: TransferredItem) -> TransferredItem {
     TransferredItem {
         kind: t.kind, quantity: t.quantity, slot_index: t.slot_index, durability: t.durability, equipped: t.equipped,
         pod: t.pod.clone(), pod_id: t.pod_id,
-        spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint, skin: t.skin, accessory: t.accessory, colors: t.colors, own_colors: t.own_colors, roll: t.roll, egg: copy_egg(t.egg),
+        spoil_utc: t.spoil_utc, spoil_period: t.spoil_period, clip: t.clip, is_blueprint: t.is_blueprint, never_ground: t.never_ground, skin: t.skin, accessory: t.accessory, colors: t.colors, own_colors: t.own_colors, roll: t.roll, egg: copy_egg(t.egg),
     }
 }
 

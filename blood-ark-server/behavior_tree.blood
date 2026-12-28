@@ -1,0 +1,420 @@
+/// ARK's creature behaviour trees, run as the engine runs them: which node is next, what may start, what
+/// stops what. It knows nothing of creatures; a `BtHost` answers for the nodes that do something.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::ProcessExecutionRequest, UBTCompositeNode::FindChildToExecute (0x0226b8f0), UBTCompositeNode::GetNextChild (0x0226c8f0)
+namespace blood_ark_server
+
+pub const BT_SUCCEEDED: u8 = 0u8
+pub const BT_FAILED: u8 = 1u8
+pub const BT_RUNNING: u8 = 2u8
+
+/// `EBTFlowAbortMode`.
+pub const BT_ABORT_SELF: u8 = 2u8
+pub const BT_ABORT_LOWER: u8 = 1u8
+
+@derive(Copy, Eq, Show)
+pub enum BtKind {
+    Selector
+    Sequence
+    /// Another tree run in this place (`UBTTask_RunBehavior`): its one child decides.
+    Subtree
+    Wait
+    /// A task the host carries out, native or Blueprint.
+    Task
+    /// `UBTDecorator_Blackboard`: a key is set, or with `inverse` it is not.
+    Blackboard
+    TimeLimit
+    ForceSuccess
+    Cooldown
+    Loop
+    /// A decorator the host answers for.
+    Decorator
+    Service
+}
+
+pub struct BtChild {
+    pub node: u64
+    pub decorators: Vec<u64>
+}
+
+pub struct BtNode {
+    pub kind: BtKind
+    /// Its export name in the cooked tree.
+    pub name: str
+    /// Its class, and for a Blueprint node the package it comes from.
+    pub class: str
+    pub package: str
+    pub children: Vec<BtChild> = []
+    pub services: Vec<u64> = []
+    /// `WaitTime`, `TimeLimit`, `CoolDownTime` or a service's `Interval`; `NumLoops` for a loop, 0 for ever.
+    pub value: f32 = 0.0f32
+    /// A service's `RandomDeviation`.
+    pub spread: f32 = 0.0f32
+    /// The blackboard key it asks about, or the keys a Blueprint decorator watches.
+    pub keys: Vec<str> = []
+    pub inverse: bool = false
+    pub abort: u8 = 0u8
+    /// A Blueprint decorator whose own tick asks its condition again.
+    pub ticks: bool = false
+}
+
+pub struct BehaviorTree {
+    pub nodes: Vec<BtNode>
+    pub root: u64
+    /// The nodes nothing here can run, by class.
+    pub unrun: Vec<str>
+}
+
+/// When a host hears of a service or a decorator.
+pub const BT_BEGINS: u8 = 0u8
+pub const BT_TICKS: u8 = 1u8
+pub const BT_ENDS: u8 = 2u8
+
+pub trait BtHost {
+    fn condition(mut h: Self, tree: BehaviorTree, node: u64) -> bool
+    fn execute(mut h: Self, tree: BehaviorTree, node: u64) -> u8
+    fn tick_task(mut h: Self, tree: BehaviorTree, node: u64, dt: f32) -> u8
+    fn abort_task(mut h: Self, tree: BehaviorTree, node: u64)
+    fn tell(mut h: Self, tree: BehaviorTree, node: u64, phase: u8, dt: f32)
+    /// A number from 0 to 1.
+    fn roll(mut h: Self) -> f32
+    fn key_set(mut h: Self, key: str) -> bool
+    fn key_float(mut h: Self, key: str) -> f32
+    /// Differs when the value of `key` has changed.
+    fn key_stamp(mut h: Self, key: str) -> u64
+    /// The services a script asked to tick again at once (`UBTService::ResetInterval`).
+    fn take_resets(mut h: Self, tree: BehaviorTree) -> Vec<u64>
+}
+
+/// One composite that is being run, and which of its children.
+@derive(Copy, Eq, Show)
+struct BtStep {
+    composite: u64
+    child: u64
+    /// The child's decorators let it in and it is under way.
+    entered: bool
+    /// When it was let in, for `TimeLimit`.
+    since: f32
+    /// Runs of this child still to come, for `Loop`, and whether this is one of them.
+    loops: u32
+    again: bool
+}
+
+/// What one creature's tree is doing.
+pub struct BtRun {
+    path: Vec<BtStep> = []
+    /// The task in progress is the child of the last step.
+    busy: bool = false
+    /// Seconds a `Wait` still has.
+    waiting: f32 = 0.0f32
+    pub clock: f32 = 0.0f32
+    /// Seconds to a service's next tick, by node, and since its last.
+    due: Map<u64, f32> = Map.new<u64, f32>()
+    quiet: Map<u64, f32> = Map.new<u64, f32>()
+    /// When a `Cooldown` child last ended.
+    ended: Map<u64, f32> = Map.new<u64, f32>()
+    /// What an aborting decorator last saw: its keys, and its answer.
+    seen: Map<u64, u64> = Map.new<u64, u64>()
+    held: Map<u64, bool> = Map.new<u64, bool>()
+}
+
+pub fn BtRun.fresh() -> BtRun { BtRun {} }
+
+/// The name of the task in progress, if there is one.
+pub fn BtRun.task(run: BtRun, tree: BehaviorTree) -> Option<u64> {
+    if !run.busy || run.path.is_empty() { return .None }
+    let top = run.path[run.path.len() - 1u64]
+    .Some(tree.nodes[top.composite].children[top.child].node)
+}
+
+fn BehaviorTree.composite(tree: BehaviorTree, node: u64) -> bool {
+    let kind = tree.nodes[node].kind
+    kind == .Selector || kind == .Sequence || kind == .Subtree
+}
+
+/// The child after `last` ended as `result`; `.None` when the composite itself is over.
+/// @derived ShooterGameServer.pdb UBTComposite_Selector::GetNextChildHandler (0x02270060), UBTComposite_Sequence::GetNextChildHandler (0x02270170)
+pub fn bt_next_child(kind: BtKind, children: u64, last: u64, result: u8) -> Option<u64> {
+    let goes_on = (kind == .Selector && result == BT_FAILED) || (kind == .Sequence && result == BT_SUCCEEDED)
+    if goes_on && last + 1u64 < children { .Some(last + 1u64) } else { .None }
+}
+
+/// What the decorator at `node` answers now.
+fn BtRun.allows<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> bool {
+    let d = tree.nodes[node].kind
+    if d == .Blackboard {
+        let set = !tree.nodes[node].keys.is_empty() && host.key_set(tree.nodes[node].keys[0].clone())
+        return set != tree.nodes[node].inverse
+    }
+    if d == .Cooldown {
+        // @derived ShooterGameServer.pdb UBTDecorator_Cooldown::CalculateRawConditionValue (0x02273740)
+        let last = run.ended.lookup(node) ?? return true
+        return run.clock - last >= run.seconds(tree, mut host, node)
+    }
+    if d == .Decorator { return host.condition(tree, node) != tree.nodes[node].inverse }
+    true
+}
+
+/// A time limit or cooldown: its own number, or the blackboard's when that is 0.
+fn BtRun.seconds<H: BtHost>(run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> f32 {
+    if tree.nodes[node].value > 0.0f32 || tree.nodes[node].keys.is_empty() { return tree.nodes[node].value }
+    host.key_float(tree.nodes[node].keys[0].clone())
+}
+
+fn BtRun.watch<H: BtHost>(run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> u64 {
+    let stamp = 0u64
+    for k in 0..tree.nodes[node].keys.len() { stamp = stamp.wrapping_mul(1099511628211u64) ^ host.key_stamp(tree.nodes[node].keys[k].clone()) }
+    stamp
+}
+
+/// Whether an aborting decorator's answer is to be asked for again, and what it now is.
+/// @derived ShooterGameServer.pdb UBTDecorator_BlueprintBase::OnBlackboardChange, UBTDecorator_BlueprintBase::TickNode (0x02271960)
+fn BtRun.changed<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) -> Option<bool> {
+    if tree.nodes[node].kind != .Blackboard {
+        let stamp = run.watch(tree, mut host, node)
+        if !tree.nodes[node].ticks && run.seen.lookup(node) == .Some(stamp) { return .None }
+        run.seen.insert(node, stamp)
+    }
+    let now = run.allows(tree, mut host, node)
+    let was = run.held.lookup(node)
+    run.held.insert(node, now)
+    if was == .Some(now) { .None } else { .Some(now) }
+}
+
+fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64, answer: bool) {
+    if tree.nodes[node].abort == 0u8 { return }
+    if tree.nodes[node].kind != .Blackboard { run.seen.insert(node, run.watch(tree, mut host, node)) }
+    run.held.insert(node, answer)
+}
+
+fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
+    run.path.push(BtStep { composite: node, child: 0u64, entered: false, since: 0.0f32, loops: 0u32, again: false })
+    for k in 0..tree.nodes[node].services.len() {
+        let s = tree.nodes[node].services[k]
+        // A service ticks as soon as it is in play, and then at its interval.
+        run.due.insert(s, 0.0f32)
+        run.quiet.insert(s, 0.0f32)
+        host.tell(tree, s, BT_BEGINS, 0.0f32)
+    }
+}
+
+fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+    let step = run.path.pop() catch { NotFound => return }
+    for k in 0..tree.nodes[step.composite].services.len() {
+        let s = tree.nodes[step.composite].services[k]
+        let _ = run.due.remove(s)
+        host.tell(tree, s, BT_ENDS, 0.0f32)
+    }
+}
+
+/// Ends the child of the last step: its decorators hear of it and may change the result.
+fn BtRun.close_child<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, result: u8) -> u8 {
+    let at = run.path.len() - 1u64
+    let step = run.path[at]
+    let out = result
+    for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
+        let d = tree.nodes[step.composite].children[step.child].decorators[k]
+        let kind = tree.nodes[d].kind
+        if kind == .ForceSuccess { out = BT_SUCCEEDED }
+        if kind == .Cooldown && step.entered { run.ended.insert(d, run.clock) }
+        if kind == .Decorator && step.entered { host.tell(tree, d, BT_ENDS, 0.0f32) }
+    }
+    out
+}
+
+/// The child of the last step ended as `result`: moves on to what comes next, leaving every composite that is over.
+fn BtRun.finish<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, result: u8) {
+    let now = result
+    run.busy = false
+    while !run.path.is_empty() {
+        let at = run.path.len() - 1u64
+        now = run.close_child(tree, mut host, now)
+        let step = run.path[at]
+        if step.entered && step.loops > 0u32 {
+            let again = step
+            again.entered = false
+            again.loops = step.loops - 1u32
+            again.again = true
+            run.path[at] = again
+            return
+        }
+        if bt_next_child(tree.nodes[step.composite].kind, tree.nodes[step.composite].children.len(), step.child, now) is .Some(next) {
+            run.path[at] = BtStep { composite: step.composite, child: next, entered: false, since: 0.0f32, loops: 0u32, again: false }
+            return
+        }
+        run.leave_composite(tree, mut host)
+    }
+}
+
+/// Looks for the next task from where the tree stands and starts it.
+/// @derived ShooterGameServer.pdb UBTCompositeNode::FindChildToExecute (0x0226b8f0), UBTTask_Wait::ExecuteTask (0x0227bd90)
+fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+    if run.path.is_empty() {
+        if tree.nodes.is_empty() { return }
+        run.enter_composite(tree, mut host, tree.root)
+    }
+    // A tree none of whose tasks may start is searched once and left for the next tick.
+    for _ in 0..256u64 {
+        if run.path.is_empty() { return }
+        let at = run.path.len() - 1u64
+        let step = run.path[at]
+        if step.child >= tree.nodes[step.composite].children.len() {
+            run.leave_composite(tree, mut host)
+            if !run.path.is_empty() { run.finish(tree, mut host, BT_FAILED) }
+            continue
+        }
+        let child = tree.nodes[step.composite].children[step.child].node
+        if !step.entered {
+            let open = true
+            for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
+                let d = tree.nodes[step.composite].children[step.child].decorators[k]
+                let answer = run.allows(tree, mut host, d)
+                run.remember(tree, mut host, d, answer)
+                if !answer { open = false; break }
+            }
+            // One going round a `Loop` again has been let in already.
+            if !open {
+                let refused = step
+                refused.loops = 0u32
+                run.path[at] = refused
+                run.finish(tree, mut host, BT_FAILED)
+                continue
+            }
+            let entered = step
+            entered.entered = true
+            entered.since = run.clock
+            for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
+                let d = tree.nodes[step.composite].children[step.child].decorators[k]
+                // @derived ShooterGameServer.pdb UBTDecorator_Loop::OnNodeActivation (0x02275260)
+                if tree.nodes[d].kind == .Loop && !step.again {
+                    let times = tree.nodes[d].value.to_i64().to_u32()
+                    entered.loops = if times == 0u32 { std.u32.MAX } else { times - 1u32 }
+                }
+                if tree.nodes[d].kind == .Decorator { host.tell(tree, d, BT_BEGINS, 0.0f32) }
+            }
+            run.path[at] = entered
+        }
+        if tree.composite(child) {
+            run.enter_composite(tree, mut host, child)
+            continue
+        }
+        let result = if tree.nodes[child].kind == .Wait {
+            run.waiting = tree.nodes[child].value
+            BT_RUNNING
+        } else {
+            host.execute(tree, child)
+        }
+        if result == BT_RUNNING { run.busy = true } else { run.finish(tree, mut host, result) }
+        return
+    }
+}
+
+/// Stops the task in progress and everything above it down to `depth` composites.
+fn BtRun.unwind<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, depth: u64) {
+    if run.task(tree) is .Some(task) {
+        if tree.nodes[task].kind != .Wait { host.abort_task(tree, task) }
+        run.busy = false
+    }
+    while run.path.len() > depth + 1u64 {
+        let _ = run.close_child(tree, mut host, BT_FAILED)
+        run.leave_composite(tree, mut host)
+    }
+}
+
+/// Stops the whole tree, as when its controller stops it.
+pub fn BtRun.stop<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+    if run.path.is_empty() { return }
+    run.unwind(tree, mut host, 0u64)
+    let _ = run.close_child(tree, mut host, BT_FAILED)
+    run.leave_composite(tree, mut host)
+}
+
+/// The first decorator that stops what is running, from the root down: a higher child that may now start, a
+/// running child that no longer may, or one out of time.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::RequestExecution, UBTDecorator_TimeLimit::TickNode (0x02275860)
+fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+    for depth in 0..run.path.len() {
+        if depth >= run.path.len() { return }
+        let step = run.path[depth]
+        let composite = step.composite
+        // A sequence has nothing lower to put aside for a higher child.
+        if tree.nodes[composite].kind == .Selector {
+            for c in 0..step.child {
+                let takes = false
+                for k in 0..tree.nodes[composite].children[c].decorators.len() {
+                    let d = tree.nodes[composite].children[c].decorators[k]
+                    if (tree.nodes[d].abort & BT_ABORT_LOWER) == 0u8 { continue }
+                    if run.changed(tree, mut host, d) == .Some(true) { takes = true }
+                }
+                if !takes { continue }
+                let all = true
+                for k in 0..tree.nodes[composite].children[c].decorators.len() {
+                    if !run.allows(tree, mut host, tree.nodes[composite].children[c].decorators[k]) { all = false; break }
+                }
+                if !all { continue }
+                run.unwind(tree, mut host, depth)
+                let _ = run.close_child(tree, mut host, BT_FAILED)
+                run.path[depth] = BtStep { composite, child: c, entered: false, since: 0.0f32, loops: 0u32, again: false }
+                return
+            }
+        }
+        if !step.entered { continue }
+        for k in 0..tree.nodes[composite].children[step.child].decorators.len() {
+            let d = tree.nodes[composite].children[step.child].decorators[k]
+            let stops = if tree.nodes[d].kind == .TimeLimit {
+                let limit = run.seconds(tree, mut host, d)
+                limit > 0.0f32 && run.clock - step.since >= limit
+            } else {
+                (tree.nodes[d].abort & BT_ABORT_SELF) != 0u8 && run.changed(tree, mut host, d) == .Some(false)
+            }
+            if !stops { continue }
+            run.unwind(tree, mut host, depth)
+            let gone = run.path[depth]
+            gone.loops = 0u32
+            run.path[depth] = gone
+            run.finish(tree, mut host, BT_FAILED)
+            return
+        }
+    }
+}
+
+/// One tick: services that are due, decorators that stop something, then the task in progress or the search for one.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::TickComponent, UBTService::TickNode, UBTTask_Wait::TickTask (0x0227bda0)
+pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: f32) {
+    run.clock = run.clock + dt
+    let resets = host.take_resets(tree)
+    for k in 0..resets.len() { if run.due.contains(resets[k]) { run.due.insert(resets[k], 0.0f32) } }
+    for depth in 0..run.path.len() {
+        let step = run.path[depth]
+        for k in 0..tree.nodes[step.composite].services.len() {
+            let s = tree.nodes[step.composite].services[k]
+            let left = (run.due.lookup(s) ?? 0.0f32) - dt
+            let since = (run.quiet.lookup(s) ?? 0.0f32) + dt
+            if left > 0.0f32 {
+                run.due.insert(s, left)
+                run.quiet.insert(s, since)
+                continue
+            }
+            let low = std.f32.max(tree.nodes[s].value - tree.nodes[s].spread, 0.0f32)
+            run.due.insert(s, low + host.roll() * (tree.nodes[s].value + tree.nodes[s].spread - low))
+            run.quiet.insert(s, 0.0f32)
+            host.tell(tree, s, BT_TICKS, since)
+        }
+        if !step.entered { continue }
+        for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
+            let d = tree.nodes[step.composite].children[step.child].decorators[k]
+            if tree.nodes[d].ticks { host.tell(tree, d, BT_TICKS, dt) }
+        }
+    }
+    run.aborts(tree, mut host)
+    if run.task(tree) is .Some(task) {
+        let result = if tree.nodes[task].kind == .Wait {
+            run.waiting = run.waiting - dt
+            if run.waiting <= 0.0f32 { BT_SUCCEEDED } else { BT_RUNNING }
+        } else {
+            host.tick_task(tree, task, dt)
+        }
+        if result != BT_RUNNING { run.finish(tree, mut host, result) }
+        return
+    }
+    run.search(tree, mut host)
+}

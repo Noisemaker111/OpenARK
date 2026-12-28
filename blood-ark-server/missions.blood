@@ -146,6 +146,7 @@ pub fn read_mission_pay(roots: ArkMapRoots, package: str) -> MissionPay needs { 
         max_level: s.whole("MaxPlayerLevel"),
         gives_loot: s.on("bAutoRewardFromCustomItemSets"),
         loot: LootRules {
+            amount: 1.0f32, even: 1.0f32,
             min_sets: s.number("MinItemSets"),
             max_sets: s.number("MaxItemSets"),
             sets_power: s.number("NumItemSetsPower"),

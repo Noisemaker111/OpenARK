@@ -436,7 +436,7 @@ fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<Ea
         }
         for k in 0..held.len() {
             let food: EatenFood = for f in 0..eats.len() { if eats[f].kind == held[k] { break eats[f] } } else { continue }
-            if own && food.left_alone { continue }
+            if !food.by_itself || own && food.left_alone { continue }
             if !food.no_wait {
                 let s = srv.item_settings(food.kind)
                 if !srv.cooldown_over(eater_key(at), s) { continue }

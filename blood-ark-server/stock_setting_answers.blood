@@ -66,7 +66,10 @@ fn AskedSettings.answer(mut s: AskedSettings, roots: ArkMapRoots, q: StockAnswer
         let lies = Vec.new<Option<EatenFood>>()
         for i in 0..s.bag.len() {
             let .Some(item) = s.items.get_view(s.bag[i]) else { continue }
-            lies.push(if item.looked_at(Vec.new<str>()) && !item.left_alone { eaten_food(s.base, s.extra, item, false) } else { .None })
+            lies.push(match eaten_food(s.base, s.extra, item, false, Vec.new<str>()) {
+                .Some(e) => if e.by_itself && !e.left_alone { .Some(e) } else { .None }
+                .None => .None
+            })
         }
         taken = eaten_next(lies)
     } else {
