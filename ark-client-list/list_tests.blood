@@ -47,3 +47,12 @@ test "every family of the kept list has entries, and a name our code cites is pr
         assert(ours.place(Entry { family: "drawing", key: "FScene::Release", left_out: "", leads: 1u64 }) == .None)
     }
 }
+
+test "only what stands otherwise than before is told" {
+    let now: Map<str, str> = Map.new()
+    now.insert("sky\tA", "exact")
+    now.insert("sky\tB", "there")
+    now.insert("sky\tC", "there")
+    assert(changes("there\tsky\tA\nthere\tsky\tB\nexact\tsky\tD\n", now) == "exact, was there: sky A\nthere, was missing: sky C\nLOST, was exact: sky D")
+    assert(changes("exact\tsky\tA\nthere\tsky\tB\nthere\tsky\tC\n", now) == "nothing on the list changed")
+}

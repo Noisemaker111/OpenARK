@@ -43,14 +43,16 @@ jobs:
           bash tools/${{ matrix.answers }}.sh >"$RUNNER_TEMP/answers.txt"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           [ -s ${{ matrix.answers }}/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
-          blood run ${{ matrix.package }} -- match --json "$RUNNER_TEMP/totals.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          blood run ${{ matrix.package }} -- match --json "$RUNNER_TEMP/totals.json" ${{ matrix.side == 'client' && '--marks "$RUNNER_TEMP/marks.tsv"' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
       - if: steps.new.outputs.yes
         run: |
           commit=$(git rev-parse HEAD)
           said=$(jq -r '"\(.matched) of \(.total) proven, \(.present) more there"' "$RUNNER_TEMP/totals.json")
           jq --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" '. + {commit: $commit, at: $at}' "$RUNNER_TEMP/totals.json" >"$RUNNER_TEMP/score.json"
           blob=$(git hash-object -w "$RUNNER_TEMP/score.json")
-          tree=$(printf '100644 blob %s\tscore.json\n' "$blob" | git mktree)
+          # What of it is there, by name: `bash tools/client-list.sh` tells a change apart from trunk by it.
+          marks=; [ ! -s "$RUNNER_TEMP/marks.tsv" ] || marks=$(git hash-object -w "$RUNNER_TEMP/marks.tsv")
+          tree=$({ [ -z "$marks" ] || printf '100644 blob %s\tmarks.tsv\n' "$marks"; printf '100644 blob %s\tscore.json\n' "$blob"; } | git mktree)
           git fetch -q origin ${{ matrix.branch }} && parent=$(git rev-parse FETCH_HEAD) || parent=
           new=$(git -c user.name=server-list -c user.email=server-list@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "ARK ${{ matrix.side }}, whole list: $said at ${commit:0:9}")
           git push -q origin "$new:refs/heads/${{ matrix.branch }}"
