@@ -326,6 +326,7 @@ pub fn ArkServer.saddle_dino(mut srv: ArkServer, di: u64, item_id: ItemNetId) ne
 pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool needs { std.sys.Fs } {
     srv.prepare_ride(di)
     if srv.peer_playing(rider) is .Some(pi) && !srv.rank_allows_tame(pi, di, true) { return false }
+    if di < srv.gameplay.len() && rider < srv.gameplay.len() && !srv.creature_agrees(rider, di, .Rides) { return false }
     if srv.cryo_sick(di) || !(request_mount_dino(mut srv.actors, mut srv.gameplay, rider, di) is .Mounted { .. }) { return false }
     // Only the survivor who raised it gets the imprint's bonus from the saddle.
     let own = rider < srv.metadata.len() && di < srv.metadata.len() && srv.metadata[di].care.imprinter_id != 0u64

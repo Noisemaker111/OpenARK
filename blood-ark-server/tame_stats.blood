@@ -98,6 +98,7 @@ fn TameParams.levels_gained(p: TameParams, level: i32, effective: f32) -> i32 {
 /// them, and works out what it can reach now. A stat that gets a point fills up; the others stay as they were.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTamed (0x0057f230), SetBaseLevel (0x0057e250)
 fn ArkServer.grow_by_taming(mut srv: ArkServer, i: u64) {
+    srv.gameplay.newly_tamed[i] = 0u8
     let species = srv.gameplay.species_id[i]
     let gained = srv.gameplay.tame[i].levels_gained(srv.gameplay.base_level[i], srv.gameplay.taming_effectiveness[i])
     let new = srv.roll_wild_points(species, gained + 1i32)

@@ -1,0 +1,12 @@
+namespace blood_ark_server
+
+test "a creature past the built-in ones lies as long as its own class says, not as long as a survivor" {
+    let spans = CorpseLifespans.stock()
+    let gacha = DINO_SPECIES_LAST + 3u16
+    while spans.wild.len() <= gacha.to_u64() { spans.wild.push(700.0f32); spans.tamed.push(900.0f32); spans.fixed.push(true) }
+    assert spans.of(gacha, false) == 700.0f32 && spans.of(gacha, true) == 900.0f32
+    // It ignores the owner's setting, which others follow; no setting is one.
+    assert spans.scaled(gacha, false, 3.0f32) == 700.0f32
+    assert spans.scaled(SPECIES_DODO, false, 3.0f32) == 3.0f32 * STOCK_CORPSE_LIFESPAN
+    assert spans.scaled(SPECIES_DODO, false, 0.0f32) == STOCK_CORPSE_LIFESPAN
+}

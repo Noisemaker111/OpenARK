@@ -1037,17 +1037,6 @@ pub fn ActorInventory.total_weight(inv: ActorInventory) -> f32 {
     w
 }
 
-/// Computes total inventory weight honoring active Workshop mod weight overrides (e.g. UltraStacks).
-pub fn ActorInventory.total_weight_modded(inv: ActorInventory, mods: WorkshopModState) -> f32 {
-    let w = 0.0f32
-    for i in 0..inv.items.len() {
-        if inv.items[i].is_engram { continue }
-        let each = if inv.items[i].is_blueprint { 0.01f32 } else { mods.effective_item_weight(inv.items[i].kind) }
-        w = w + each * inv.items[i].quantity.to_f32()
-    }
-    w
-}
-
 pub fn ActorInventory.find_by_id(inv: ActorInventory, id: ItemNetId) -> Option<u64> {
     for i in 0..inv.items.len() {
         if inv.items[i].id == id {

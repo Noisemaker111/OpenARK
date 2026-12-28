@@ -59,9 +59,8 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
 
     srv.gameplay.taming_team_id[di] = team
     srv.gameplay.owner_actor_idx[di] = me.to_i32()
-    let before = srv.inventories[me].total_weight_modded(srv.workshop_mods)
     let .Some((_, left, _)) = srv.inventories[me].remove_by_id(id, units) else { return false }
-    srv.apply_weight_delta(me, before, srv.inventories[me].total_weight_modded(srv.workshop_mods))
+    srv.weigh(me)
     srv.tell_spent(.Actor { i: me }, [(id, left)].to_vec(), true)
     srv.gameplay.food[di] = std.f32.min(srv.gameplay.food[di] + food.food * p.waking_food * units.to_f32(), srv.gameplay.max_food[di])
     let gain = food.affinity * units.to_f32() * srv.multipliers.taming_speed_mult * 4.0f32 * p.waking_affinity

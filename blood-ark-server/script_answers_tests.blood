@@ -153,7 +153,8 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             if !ark { no += 1u64 }
             if ours == ark { same += 1u64 } else { std.sys.Stdio.eprintln("$hunter, attack $slot, $who at ${answer_f32(q[27])}, ${q[31]}: ARK $ark, ours $ours") }
         }
-        assert asked > 12000u64 && no > 5000u64 && spoiled < 200u64
+        // A box holds three in four of the creatures on the sheet; the whole game answers over 12,000.
+        assert asked > 8000u64 && no > 3000u64 && spoiled < 200u64
         assert same == asked
     }
 }

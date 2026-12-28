@@ -312,6 +312,7 @@ pub struct ArkServer {
     pub battery_floors: Map<str, Option<f32>>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
+    pub loads: LoadBook
     pub structure_spoil: Vec<SpoilProfile>
     pub species_spoil: Vec<SpoilProfile>
     /// Dino classes beyond the built-in ids, loaded on first sight.
@@ -623,6 +624,7 @@ pub fn ArkServer.new(
         devices: Vec.new<DeviceSpec>(),
         battery_floors: Map.new<str, Option<f32>>(),
         spoil_book: SpoilBook.empty(),
+        loads: LoadBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
         dino_registry: DinoRegistry.empty(),
@@ -964,7 +966,7 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
         }
     }
     let .Some((body_guid, inv_guid, moved)) = srv.leave_body(ai) else { return .None }
-    srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+    srv.weigh(ai)
     srv.total_death_bags_dropped += 1u64
     // Notify owning peer that their inventory items now belong to the corpse
     for pi in 0..srv.peers.len() {
@@ -1125,9 +1127,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
+            if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
-                srv.grow_by_taming(i)
                 srv.tell_tamed(i)
                 srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32

@@ -7,6 +7,8 @@ namespace blood_ark_server
 fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: u8) needs { std.sys.Fs } {
     if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
     let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
+    let which = if attack_index == MOUNT_ATTACK_SECONDARY { 1i32 } else { 0i32 }
+    if !srv.creature_agrees(ai, di, .Attacks { which }) { return }
     let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
     let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
@@ -35,7 +37,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
             if got.depleted_now { srv.note_foliage_depleted() }
             if di < srv.inventories.len() {
                 for i in 0..got.items.len() { srv.give_mount_item(pi, di, got.items[i].0, got.items[i].1) }
-                srv.gameplay.weight[di] = srv.inventories[di].total_weight()
+                srv.weigh(di)
             }
             let _ = srv.add_experience(di, got.xp, false, .Harvest)
         }
@@ -44,7 +46,7 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
         srv.give_mount_item(pi, di, out.item1_kind, out.item1_qty)
         srv.give_mount_item(pi, di, out.item2_kind, out.item2_qty)
         srv.give_mount_item(pi, di, out.item3_kind, out.item3_qty)
-        srv.gameplay.weight[di] = srv.inventories[di].total_weight()
+        srv.weigh(di)
     }
     let _ = srv.add_experience(di, out.xp_gained, false, .Harvest)
 }

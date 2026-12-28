@@ -12,6 +12,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     // A seated gunner stays on the turret.
     if srv.seat_of(pi) is .Some(_) { return }
+    let mount = if ai < srv.gameplay.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
+    let body = if mount >= 0i32 { mount.to_u64() } else { ai }
+    let stood = srv.actors.mode[body] == MODE_WALKING
     srv.peers[pi].view_pitch = mv.pitch()
     let auth_pos = Vec3.zero()
     let auth_vel = Vec3.zero()
@@ -224,6 +227,17 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
+    if stood && srv.actors.mode[body] == MODE_FALLING && (mv.compressed_move_flags & FLAG_JUMP) != 0u8 { srv.tell_jumped(pi, mount) }
+}
+
+/// Whoever sees a survivor or their mount hears that it jumped.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnJumped_Implementation (0x004eef20) NetOnJumped
+fn ArkServer.tell_jumped(mut srv: ArkServer, pi: u64, mount: i32) {
+    if mount < 0i32 {
+        srv.multicast_pawn_rpc(pi, "NetOnJumped", Vec.new<RepPropValue>())
+        return
+    }
+    for q in 0..srv.peers.len() { let _ = srv.send_dino_rpc(q, mount.to_u64(), "NetOnJumped", Vec.new<RepPropValue>()) }
 }
 
 /// Runs UE4 `UCharacterMovementComponent::ForcePositionUpdate` (`0x24d5420`) for falling

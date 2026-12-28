@@ -97,6 +97,12 @@ test "over UDP a creature carries its tamer's names, asks for a rank, answers a 
         assert marked.len() == 1u64 && marked[0] is .Vector { v: there } && there.sub(spot).len_sq() < 1.0f32
         assert srv.gameplay.ai_state[dodo] == AI_STATE_ORDERED_MOVE
 
+        // Whoever sees a mount hears that it jumped.
+        srv.tell_jumped(1u64, dodo.to_i32())
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("NetOnJumped").is_some()
+
         ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(guid, MULTI_USE_DINO_UNCLAIM))?
         polls += 1u64; srv.poll_udp(qfd, gfd, polls)
         ember.listen(one)

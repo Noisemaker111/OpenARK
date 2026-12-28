@@ -188,9 +188,8 @@ priv fn ArkServer.put_down_script(mut srv: ArkServer, pi: u64, ai: u64, n: u64, 
 /// A script used up the weapon itself.
 /// @derived ShooterGameServer.pdb UPrimalItem::IncrementItemQuantity
 priv fn ArkServer.use_up_weapon(mut srv: ArkServer, ai: u64, id: ItemNetId, count: u32) {
-    let before = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, count) else { return }
-    srv.apply_weight_delta(ai, before, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.weigh(ai)
     srv.tell_spent(.Actor { i: ai }, [(id, left)].to_vec(), false)
 }
 

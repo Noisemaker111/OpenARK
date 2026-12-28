@@ -40,6 +40,12 @@ pub struct SpoilMultiplier {
     pub multiplier: f32
 }
 
+/// Whether the entry's class is the item's or one it descends from; `PrimalItem` itself is every item's.
+/// @derived UE4.5 UObjectBaseUtility::IsA, UStruct::IsChildOf
+fn SpoilMultiplier.covers(m: SpoilMultiplier, item: SpoilRule) -> bool {
+    m.item_package == "primalitem" || item.ancestry.contains(m.item_package)
+}
+
 /// What one kind of container, creature or survivor does to the items it holds.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0)
 @derive(Eq, Show)
@@ -108,7 +114,7 @@ pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, a
     let out = 1.0f32
     if kind.to_u64() >= book.rules.len() || (profile.only_when_active && !active) { return out }
     for i in 0..profile.multipliers.len() {
-        if book.rules[kind.to_u64()].ancestry.contains(profile.multipliers[i].item_package.clone()) {
+        if profile.multipliers[i].covers(book.rules[kind.to_u64()]) {
             out = out * profile.multipliers[i].multiplier
         }
     }
