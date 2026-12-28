@@ -6,6 +6,11 @@ const FLOOR_EDGE: f32 = 0.15f32
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500) MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
 const FLOOR_REACH: f32 = 2.4001f32
 
+/// A walking capsule floats this far off its floor; outside the band it is put in the middle.
+/// @derived UE4.5 UCharacterMovementComponent::AdjustFloorHeight MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
+const FLOOR_GAP_MIN: f32 = 1.9f32
+const FLOOR_GAP_MAX: f32 = 2.4f32
+
 /// Whether a hit counts as floor beneath a body of `radius` at `center`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) IsWithinEdgeTolerance
 @budget(max_heap_allocs: 0)
@@ -22,12 +27,27 @@ priv fn PhysHit.is_under(h: PhysHit, center: Vec3, radius: f32) -> bool {
 @budget(max_heap_allocs: 0)
 priv fn PhysHit.is_level(h: PhysHit, need: f32) -> bool { h.impact_normal.z >= need }
 
-/// The floor under a walking body at `center`, and whether it is a mesh rather than terrain. The body
+/// What a body found under it: the surface, whether that is a mesh rather than terrain, and how far the capsule floats
+/// above it. Less than nothing when the capsule is sunk into it.
+pub struct BodyFloor {
+    pub hit: PhysHit
+    pub mesh: bool
+    pub gap: f32
+}
+
+/// How far starting to walk lifts or lowers the body: into the middle of the band it may float in, or not at all inside it.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90) MIN_FLOOR_DIST 1.9, MAX_FLOOR_DIST 2.4
+@budget(max_heap_allocs: 0)
+fn BodyFloor.settling(f: BodyFloor) -> f32 {
+    if f.gap >= FLOOR_GAP_MIN && f.gap <= FLOOR_GAP_MAX { 0.0f32 } else { CHARACTER_FLOOR_DIST - f.gap }
+}
+
+/// The floor under a walking body at `center`. The body
 /// is swept down a little shorter than it is, and again narrower and far shorter when that began inside
 /// something or met an edge.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
 @budget(max_heap_allocs: 0)
-fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool)> {
+fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<BodyFloor> {
     let reach = shape.step_height + FLOOR_REACH
     let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
     let radius = shape.radius
@@ -47,13 +67,54 @@ fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCo
                 .Some(m) => m.face_index == hit.face_index && m.t == hit.t
                 .None => false
             }
-            return .Some((hit, mesh))
+            let gap = f32_max(hit.t * (reach + shrink) - shrink, -shape.radius)
+            return .Some(BodyFloor { hit, mesh, gap })
         }
         if turn == 1 { break }
         radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
         shrink = barrel * 0.9f32
     }
     .None
+}
+
+/// How a creature stands since it woke. Until its first step it is where the save left it; the first step looks for the floor
+/// under its body and settles it there; after that it stays as it is until it walks.
+pub const SEAT_WALKS: u8 = 0u8
+pub const SEAT_WAITS: u8 = 1u8
+pub const SEAT_SETTLED: u8 = 2u8
+/// Settled on a piece somebody built, which is no part of the map.
+pub const SEAT_ON_BUILDING: u8 = 3u8
+
+/// Takes the first step of every creature that has been awake long enough. One with nothing under it falls. One sunk into a
+/// slope stays there, since only a line finds the ground then and no line lifts a body.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking (0x024cac60), FindFloor (0x024d1500), AdjustFloorHeight (0x024ccc90), StartFalling (0x024ca800)
+fn ArkServer.seat_woken_creatures(mut srv: ArkServer, dt: f32) {
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.len() || srv.gameplay.seat[i] != SEAT_WAITS || srv.gameplay.stasis[i] != 0u8 { continue }
+        srv.gameplay.still_for[i] = srv.gameplay.still_for[i] - dt
+        if srv.gameplay.still_for[i] > 0.0f32 { continue }
+        srv.gameplay.seat[i] = SEAT_WALKS
+        if srv.actors.mode[i] != MODE_WALKING { continue }
+        let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i])
+        let walkable = if srv.gameplay.is_tamed[i] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
+        let center = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + shape.half_height + CHARACTER_FLOOR_DIST)
+        srv.gameplay.seat[i] = SEAT_SETTLED
+        if srv.structures.floor_under(Vec3.new(center.x, center.y, center.z - shape.step_height), shape.half_height).is_some() {
+            srv.gameplay.seat[i] = SEAT_ON_BUILDING
+            continue
+        }
+        if srv.collision.body_floor(center, shape, walkable) is .Some(floor) {
+            srv.actors.pz[i] += floor.settling()
+            srv.actors.floor_z[i] = srv.actors.pz[i]
+            continue
+        }
+        let down = Vec3.new(0.0f32, 0.0f32, -(shape.half_height + shape.step_height + FLOOR_REACH))
+        if srv.collision.raycast(center, down, 1.0f32).is_none() {
+            srv.actors.pz[i] += CHARACTER_FLOOR_DIST
+            srv.actors.mode[i] = MODE_FALLING
+            srv.gameplay.seat[i] = SEAT_WALKS
+        }
+    }
 }
 
 /// @derived UE4.5 FPlane (test ground)
@@ -71,9 +132,9 @@ test "a body stands on the ledge its side is over, not on what lies under its mi
     w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
     let shape = CharacterCollisionShape.native()
     let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
-    let .Some((hit, mesh)) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
-    assert mesh
-    assert hit.impact_point.z > 1.0f32
+    let .Some(floor) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
+    assert floor.mesh
+    assert floor.hit.impact_point.z > 1.0f32
 }
 
 test "a body grazing the lip of a wall does not stand on the wall" {

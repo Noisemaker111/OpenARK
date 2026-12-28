@@ -217,6 +217,9 @@ pub struct ActorGameplay {
     pub shared: SharedStats
     /// Set on a wild dino no survivor is near: it neither thinks nor hungers until one comes.
     pub stasis: u8
+    /// Seconds until a creature that has just woken takes its first step, and how it has stood since (`standing_on.blood`).
+    pub still_for: f32
+    pub seat: u8
     pub aggro_range: f32
     pub attack_range: f32
     pub follow_stop_dist: f32
@@ -359,6 +362,8 @@ pub fn make_actor_gameplay_row(
         gave_items: 0u8,
         shared: SharedStats.none(),
         stasis: 0u8,
+        still_for: 0.0f32,
+        seat: SEAT_WALKS,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
         follow_stop_dist: DEFAULT_FOLLOW_STOP_DIST_CM,
@@ -1226,8 +1231,13 @@ pub fn step_world_tick_grounded_ai(
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
 
     for i in 0..n {
-        // Stock does not move a dino in stasis.
+        // Stock does not move a dino in stasis, nor one just out of it.
         if gp.stasis[i] != 0u8 { continue }
+        if gp.seat[i] == SEAT_WAITS { continue }
+        if gp.seat[i] != SEAT_WALKS {
+            if actors.mode[i] == MODE_WALKING && actors.vx[i] == 0.0f32 && actors.vy[i] == 0.0f32 && actors.ax[i] == 0.0f32 && actors.ay[i] == 0.0f32 { continue }
+            gp.seat[i] = SEAT_WALKS
+        }
         if actors.mode[i] == MODE_NONE || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 {
             if actors.mode[i] == MODE_WALKING && actors.kind[i] != KIND_PLAYER {
                 let gz = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 40.0f32, actors.floor_z[i])

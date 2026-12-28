@@ -67,6 +67,7 @@ priv fn ArkServer.send_crate_matinee(mut srv: ArkServer, pi: u64, i: u64, flags:
         if srv.peers[pi].view.matinees[k].crate_id == id { break .Some(k) }
     } else { .None }
     if known is .Some(k) {
+        if !srv.has_room(pi, true) { return }
         let due = playing && srv.tick_count >= srv.peers[pi].view.matinees[k].told + MATINEE_UPDATE_TICKS
         if !due && playing == srv.peers[pi].view.matinees[k].playing { return }
     }

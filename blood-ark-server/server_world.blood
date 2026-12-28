@@ -216,21 +216,23 @@ pub fn ArkServer.load_world_from_save_file(
     }
     srv.load_script_values(parsed)
     srv.world_save = .Some(move parsed)
-    // Snap walking actors to current collision ground height if terrain is loaded,
-    // and mark submerged non-player actors as swimming.
+    // Creatures stay at the height they were saved at, asleep, and look for their floor on the first step after they wake.
+    // A submerged one swims. A survivor under the terrain is put on it.
+    // @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0), UCharacterMovementComponent::TickComponent LastExitStasisTime
     for i in 0..srv.actors.len() {
         if srv.actors.mode[i] == MODE_WALKING {
             let is_dino = srv.actors.kind[i] != KIND_PLAYER
             let half = if is_dino && i < srv.gameplay.len() {
                 character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
             } else { 0.0f32 }
-            // A creature is saved at its capsule centre; walking simulation keeps pz at feet.
-            let stood = if is_dino { srv.actors.pz[i] - half } else { srv.actors.floor_z[i] }
+            // A creature is saved at its capsule centre; walking simulation keeps pz at the floor under it.
+            let stood = if is_dino { srv.actors.pz[i] - half - CHARACTER_FLOOR_DIST } else { srv.actors.floor_z[i] }
+            if is_dino && i < srv.gameplay.len() { srv.gameplay.stasis[i] = 1u8 }
             if !srv.collision.extra_tiles.is_empty() {
                 let probe_z = if srv.actors.kind[i] == KIND_FLYER { srv.actors.pz[i] } else { srv.actors.pz[i] + 500.0f32 }
                 let probe_fallback = if srv.actors.kind[i] == KIND_FLYER { -1_000_000.0f32 } else { stood }
                 let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], probe_z, probe_fallback)
-                srv.actors.floor_z[i] = if gz > -900_000.0f32 { gz } else { stood }
+                srv.actors.floor_z[i] = if gz > -900_000.0f32 && !is_dino { gz } else { stood }
                 if is_dino {
                     let (sub_thresh, land_mode) = if i < srv.gameplay.len() {
                         let sp = srv.gameplay.species_id[i].to_u64()
@@ -249,8 +251,6 @@ pub fn ArkServer.load_world_from_save_file(
                     } else if srv.actors.kind[i] == KIND_FLYER && (i >= srv.gameplay.len() || srv.gameplay.is_tamed[i] == 0u8) && srv.actors.pz[i] > gz + half + 15.0f32 {
                         srv.actors.mode[i] = MODE_FLYING
                     } else {
-                        // @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0): keep exact saved capsule Z while in stasis;
-                        // grounded dinos snap to floor_z on their first awake tick, replicating ReplicatedMovement as stock does.
                         srv.actors.pz[i] = stood
                         // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90)
                         if land_mode == MODE_FALLING {
@@ -262,6 +262,7 @@ pub fn ArkServer.load_world_from_save_file(
                 }
             } else if is_dino {
                 srv.actors.pz[i] = stood
+                srv.actors.floor_z[i] = stood
             }
         }
     }

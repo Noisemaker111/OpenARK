@@ -25,8 +25,8 @@ pub const CH_IDX_JOIN_DINOS: u32 = 4u32
 pub const NO_ACTOR: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
 
 /// New actors one client is sent per tick, nearest first, while its send queue keeps up: stock
-/// stops opening channels on a saturated connection. Only unreliable calls follow the byte budget
-/// (`NetConnection.is_net_ready`) so far; for new actors these two counts still stand in for it.
+/// opens them however full the line is, over the ticks its workers take to look at them all, which
+/// these two counts stand in for.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) UNetConnection::IsNetReady
 pub const ACTOR_OPENS_PER_TICK: u64 = 8u64
 pub const NET_BACKLOG_BUNCHES: u64 = 64u64
@@ -36,6 +36,13 @@ pub const NET_BACKLOG_BUNCHES: u64 = 64u64
 struct Waiting {
     dist_sq: f32
     index: u64
+}
+
+/// Whether peer `pi` is sent an actor's changes now. An actor they have not seen always goes out; one they have waits, with
+/// everything that changed meanwhile, until the line has room.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) IsNetReady or a new channel, else ForceNetUpdate
+fn ArkServer.has_room(srv: ArkServer, pi: u64, opened: bool) -> bool {
+    !opened || srv.peers[pi].conn.is_net_ready()
 }
 
 /// @derived ShooterGameServer.pdb UNetConnection::IsNetReady
@@ -326,7 +333,7 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
         let _ = srv.dino_bases.remove(id)
         return
     }
-    if srv.actors.mode[ai] == MODE_WALKING && (ai >= srv.gameplay.len() || srv.gameplay.stasis[ai] == 0u8) {
+    if srv.actors.mode[ai] == MODE_WALKING && srv.on_map_floor(ai) {
         let path = srv.floor_path_under(ai)
         if !path.is_empty() {
             let guid = srv.guid_cache.register_static_path(path, Guid.zero())
@@ -350,8 +357,9 @@ priv fn ArkServer.floor_path_under(srv: ArkServer, ai: u64) -> str {
     // Stock lifts a walker onto whatever its body meets. Ours walks the terrain through a rock beside it,
     // so a mesh is what holds a body up only where the terrain does not.
     let on_terrain = if land is .Some(lz) { f32_abs(pz - lz) <= FLOOR_REACH } else { false }
-    if srv.collision.body_floor(center, shape, walkable) is .Some((hit, mesh)) {
-        if !mesh {
+    if srv.collision.body_floor(center, shape, walkable) is .Some(floor) {
+        let hit = floor.hit
+        if !floor.mesh {
             let tile = landscape_tile_name_at(srv.collision, hit.impact_point.x, hit.impact_point.y)
             if !tile.is_empty() { return landscape_base_path(tile) }
         } else if !on_terrain {
@@ -492,9 +500,6 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     if arriving { d_vals = srv.arriving_boss_props(ai, d_guid) }
     srv.leave_out_unsent(ai, mut d_vals)
     let spawn_pos = srv.dino_replicated_pos(ai)
-    if srv.actors.kind[ai] == KIND_DINO && srv.actors.mode[ai] == MODE_WALKING && ai < srv.gameplay.len() && srv.gameplay.stasis[ai] == 0u8 {
-        spawn_pos.z = spawn_pos.z - CHARACTER_FLOOR_DIST
-    }
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),

@@ -140,7 +140,7 @@ pub fn ArkServer.replicate_other_players(mut srv: ArkServer, pi: u64) {
             if slot == srv.peers[pi].view.pawns.len() { srv.peers[pi].view.pawns.push(move pawn) } else { srv.peers[pi].view.pawns[slot] = move pawn }
         }
         srv.peers[pi].view.pawns[slot].seen = srv.tick_count
-        if !srv.peers[pi].view.pawns[slot].ch.opened || srv.tick_count % PAWN_UPDATE_TICKS == 0u64 {
+        if !srv.peers[pi].view.pawns[slot].ch.opened || (srv.tick_count % PAWN_UPDATE_TICKS == 0u64 && srv.has_room(pi, true)) {
             srv.send_pawn(pi, q, actor, slot)
         }
     }

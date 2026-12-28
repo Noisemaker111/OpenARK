@@ -162,7 +162,7 @@ pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
             // A projectile's client simulates it; only a bounce or rest changes what it needs.
             let turned = want.vel.sub(srv.peers[pi].view.observed[slot].vel).len_sq() > 250000.0f32
                 || (want.vel.len_sq() == 0.0f32 && srv.peers[pi].view.observed[slot].vel.len_sq() > 0.0f32)
-            if (!want.weapon && !want.buff && turned) || (want.buff && want.active != srv.peers[pi].view.observed[slot].active) {
+            if srv.has_room(pi, true) && ((!want.weapon && !want.buff && turned) || (want.buff && want.active != srv.peers[pi].view.observed[slot].active)) {
                 srv.peers[pi].view.observed[slot].active = want.active
                 srv.send_observed(pi, slot, want)
             }

@@ -280,6 +280,7 @@ priv fn ArkServer.send_level_actor(mut srv: ArkServer, pi: u64, path: str, layou
         srv.peers[pi].view.weather.push(WeatherChannel { actor_guid: actor, ch: move ch })
         srv.peers[pi].view.weather.len() - 1u64
     }
+    if !srv.has_room(pi, srv.peers[pi].view.weather[at].ch.opened) { return }
     if (try {
         srv.peers[pi].view.weather[at].ch.replicate_properties(
             ActorSpawnHeader.stably_named(actor), Vec.new<NetworkGuid>(), layout, vals, flags,
