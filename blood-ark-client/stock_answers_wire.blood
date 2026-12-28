@@ -1,0 +1,170 @@
+/// The calls and values that cross the wire, asked the way `client-answers/wire_questions.py` asks ARK: a value is told in numbers
+/// of sixteen bits, a text and a list with their length first.
+namespace blood_ark_client
+
+/// Where in the numbers of a question the reader is.
+struct ToldWire { at: u64 }
+
+fn ToldWire.next(mut t: ToldWire, n: [f32]) -> u64 {
+    t.at += 1u64
+    if t.at <= n.len() { n[t.at - 1u64].to_u64() } else { 0u64 }
+}
+
+fn ToldWire.whole(mut t: ToldWire, n: [f32], words: u64) -> u64 {
+    let v = 0u64
+    for i in 0u64..words { v = v | t.next(n) << 16u64 * i }
+    v
+}
+
+fn ToldWire.text(mut t: ToldWire, n: [f32]) -> str {
+    // Read as the client reads a text of wide letters.
+    let count = t.next(n)
+    let w = ClientBitWriter.new()
+    w.write_i32(0i32 - count.to_i32())
+    for _ in 0u64..count { w.write_u16(t.next(n).to_u16()) }
+    let r = ClientBitReader.new(w.num_bits)
+    r.read_text(w.buf.view_of()) catch { ClientNetError { .. } => "?" }
+}
+
+fn wire_told_words(t: WireType) -> u64 {
+    match t.kind {
+        .I64 => 4u64
+        .U64 => 4u64
+        .F64 => 4u64
+        .I32 => 2u64
+        .U32 => 2u64
+        .F32 => 2u64
+        .Object => 2u64
+        _ => 1u64
+    }
+}
+
+fn ToldWire.value(mut at: ToldWire, n: [f32], t: WireType) -> WireValue {
+    match t.kind {
+        .Text => wire_text(at.text(n))
+        .Said => wire_said(at.text(n))
+        .Name => {
+            let v = wire_name(at.text(n))
+            v.n = at.whole(n, 2u64)
+            v
+        }
+        .List => {
+            let v = wire_group([])
+            for _ in 0u64..at.next(n) { v.parts.push(at.value(n, t.parts[0].ty)) }
+            v
+        }
+        .Group => {
+            if t.group == "UniqueNetIdRepl" { return wire_text(at.text(n)) }
+            let v = wire_group([])
+            for p in t.parts { v.parts.push(at.value(n, p.ty)) }
+            v
+        }
+        _ => {
+            let words = wire_told_words(t)
+            WireValue { n: at.whole(n, words), text: "", parts: [] }
+        }
+    }
+}
+
+fn ToldWire.items(mut at: ToldWire, n: [f32]) -> WireItems {
+    let items = WireItems.none()
+    for _ in 0u64..at.next(n) {
+        let object = at.whole(n, 2u64).to_u32()
+        let rounds = at.whole(n, 2u64).to_u32()
+        let hardness = std.f32.from_bits(at.whole(n, 2u64).to_u32())
+        items.known.push(WireItem { object, rounds, hardness, scores: at.next(n) != 0u64 })
+    }
+    items
+}
+
+fn wire_tell_text(mut out: Vec<f32>, s: str) {
+    let units = Vec.new<f32>()
+    for c in s.chars() {
+        if c > 65535u32 {
+            units.push((55296u32 + (c - 65536u32 >> 10u32)).to_f32())
+            units.push((56320u32 + (c - 65536u32 & 1023u32)).to_f32())
+            continue
+        }
+        units.push(c.to_f32())
+    }
+    out.push(units.len().to_f32())
+    for u in units { out.push(u) }
+}
+
+fn wire_tell_whole(mut out: Vec<f32>, n: u64, words: u64) { for i in 0u64..words { out.push((n >> 16u64 * i & 65535u64).to_f32()) } }
+
+fn WireType.tell(t: WireType, mut out: Vec<f32>, v: WireValue) {
+    match t.kind {
+        .Text => wire_tell_text(mut out, v.text)
+        .Said => wire_tell_text(mut out, v.text)
+        .Name => {
+            wire_tell_text(mut out, v.text)
+            wire_tell_whole(mut out, v.n, 2u64)
+        }
+        .List => {
+            out.push(v.parts.len().to_f32())
+            for p in v.parts { t.parts[0].ty.tell(mut out, p) }
+        }
+        .Group => {
+            if t.group == "UniqueNetIdRepl" { wire_tell_text(mut out, v.text) }
+            for i in 0u64..t.parts.len() { t.parts[i].ty.tell(mut out, v.parts[i]) }
+        }
+        _ => wire_tell_whole(mut out, v.n, wire_told_words(t))
+    }
+}
+
+/// What the client makes of a call or a value, `AActor::ServerDoThis`. Nothing where it could not read it.
+fn wire_like_ark(function: str, subject: str, n: Vec<f32>) -> Vec<f32> {
+    let names = subject.split("::")
+    let class = wire_class(names[0])
+    if function == "FClassNetCacheMgr::GetClassNetCache" {
+        for c in class.calls { if c.name == names[1] { return [c.field.to_f32(), class.fields.to_f32()] } }
+        for i in 0u64..class.values.len() { if class.values[i].name == names[1] { return [class.numbers[i].to_f32(), class.fields.to_f32()] } }
+        return []
+    }
+    let at = ToldWire { at: 0u64 }
+    let items = at.items(n)
+    let out = Vec.new<f32>()
+    if function == "FRepLayout::SendPropertiesForRPC" {
+        let .Some(call) = class.call(names[1]) else { return out }
+        let words = Vec.new<WireValue>()
+        for w in call.words { words.push(at.value(n, w.ty)) }
+        let w = ClientBitWriter.new()
+        call.write(mut w, words, items) catch { ClientNetError { .. } => return [] }
+        out.push(w.num_bits.to_f32())
+        for i in 0u64..(w.buf.len() + 1u64) / 2u64 { out.push((w.buf[2u64 * i].to_u32() | (if 2u64 * i + 1u64 < w.buf.len() { w.buf[2u64 * i + 1u64].to_u32() << 8u32 } else { 0u32 })).to_f32()) }
+        return out
+    }
+    let bits = at.next(n)
+    let raw = Vec.new<u8>()
+    for i in at.at..n.len() {
+        raw.push((n[i].to_u32() & 255u32).to_u8())
+        raw.push((n[i].to_u32() >> 8u32).to_u8())
+    }
+    let r = ClientBitReader.new(bits)
+    if function == "FRepLayout::ReceivePropertiesForRPC" {
+        let .Some(call) = class.call(names[1]) else { return out }
+        let words = call.read(mut r, raw.view_of(), items) catch { ClientNetError { .. } => return [] }
+        if !r.at_end() { return [] }
+        for i in 0u64..words.len() { call.words[i].ty.tell(mut out, words[i]) }
+        if words.is_empty() { out.push(0.0f32) }
+        return out
+    }
+    let state = Vec.new<WireValue>()
+    for v in class.values { state.push(v.ty.nothing()) }
+    let told = class.take(mut state, mut r, raw.view_of(), items) catch { ClientNetError { .. } => return [] }
+    if !r.at_end() { return [] }
+    for i in 0u64..class.values.len() {
+        if class.values[i].name != names[1] || class.values[i].which > 0u32 { continue }
+        let k = class.keeps(i)
+        out.push(k.to_f32())
+        out.push(told.len().to_f32())
+        while true {
+            class.values[k].ty.tell(mut out, state[k])
+            k += 1u64
+            if k >= class.values.len() || class.values[k].which == 0u32 { break }
+        }
+        return out
+    }
+    out
+}

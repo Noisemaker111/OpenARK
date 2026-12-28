@@ -3,13 +3,6 @@
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallFollow/Stay/Passive/Neutral, AShooterPlayerState::ServerRequestCreateNewTribe
 namespace blood_ark_client
 
-pub const CHAR_PAWN_MAX_FIELD_INDEX: u32 = 222u32
-pub const RPC_CHAR_SERVER_CALL_FOLLOW: u32 = 106u32
-pub const RPC_CHAR_SERVER_CALL_FOLLOW_ONE: u32 = 108u32
-pub const RPC_CHAR_SERVER_CALL_NEUTRAL: u32 = 111u32
-pub const RPC_CHAR_SERVER_CALL_PASSIVE: u32 = 112u32
-pub const RPC_CHAR_SERVER_CALL_STAY: u32 = 115u32
-pub const RPC_PS_SERVER_REQUEST_CREATE_NEW_TRIBE: u32 = 83u32
 pub const UMG_TEX_THEISLAND_MAP_VPATH: str = "/Game/PrimalEarth/UI/Textures/Host/TheIslandPreview"
 
 /// One marker plotted on the live `M`-key TheIsland map overlay.
@@ -50,20 +43,15 @@ pub fn ue_xy_to_theisland_lat_lon(ue_x: f32, ue_y: f32) -> (f32, f32) {
 
 /// Encodes a `ShooterCharacter` whistle RPC (`ServerCallFollow`/`Stay`/`Passive`/`Neutral`/`FollowOne`).
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache PlayerPawnTest_C (max 222)
-pub fn build_char_whistle_rpc_bunch(rpc_idx: u32, target_dino_guid: u32) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    if rpc_idx == RPC_CHAR_SERVER_CALL_FOLLOW_ONE {
-        params.write_bit(target_dino_guid != 0u32)
-        if target_dino_guid != 0u32 { params.write_u32(target_dino_guid) }
-    }
-    wrap_actor_rpc_block(rpc_idx, CHAR_PAWN_MAX_FIELD_INDEX, params)
+pub fn build_char_whistle_rpc_bunch(call: str, target_dino_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", call, if call == "ServerCallFollowOne" { [wire_object(target_dino_guid)] } else { [] })
 }
 
 /// Sends a live reliable whistle RPC on `CLIENT_CH_SHOOTER_CHARACTER`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallFollow_Implementation
-pub fn LiveUdpSession.send_whistle_rpc(mut sess: LiveUdpSession, rpc_idx: u32, target_dino_guid: u32) -> bool needs { std.sys.Net } {
+pub fn LiveUdpSession.send_whistle_rpc(mut sess: LiveUdpSession, call: str, target_dino_guid: u32) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
-    let body = build_char_whistle_rpc_bunch(rpc_idx, target_dino_guid)
+    let body = build_char_whistle_rpc_bunch(call, target_dino_guid)
     let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_SHOOTER_CHARACTER, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
         std.sys.IoError { .. } => 0u64
@@ -74,12 +62,8 @@ pub fn LiveUdpSession.send_whistle_rpc(mut sess: LiveUdpSession, rpc_idx: u32, t
 /// Encodes `AShooterPlayerState::ServerRequestCreateNewTribe(TribeName)` (RPC 83, max 106).
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation
 pub fn build_server_create_tribe_rpc_bunch(tribe_name: str) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    let b = std.bytes.of_str(tribe_name)
-    params.write_u32((b.len() + 1u64).to_u32())
-    for i in 0..b.len() { params.write_u8(b[i]) }
-    params.write_u8(0u8)
-    wrap_actor_rpc_block(RPC_PS_SERVER_REQUEST_CREATE_NEW_TRIBE, PS_CLASS_NET_CACHE_MAX_INDEX, params)
+    // How the tribe is run is asked of its owner later: all of it starts at nothing.
+    wire_send("AShooterPlayerState", "ServerRequestCreateNewTribe", [wire_text(tribe_name), wire_type("{TribeGovernment}").nothing()])
 }
 
 /// Sends `ServerRequestCreateNewTribe` on `CLIENT_CH_PLAYER_STATE`.
@@ -144,16 +128,16 @@ pub fn handle_live_whistles_and_map(
                 }
             }
         }
-        let whistle_rpc = if (newly & WIN_KEY_J) != 0u32 { RPC_CHAR_SERVER_CALL_FOLLOW }
-            else if (newly & WIN_KEY_U) != 0u32 { RPC_CHAR_SERVER_CALL_STAY }
-            else if (newly & WIN_KEY_T) != 0u32 { RPC_CHAR_SERVER_CALL_FOLLOW_ONE }
-            else if (newly & WIN_KEY_SEMI) != 0u32 { RPC_CHAR_SERVER_CALL_PASSIVE }
-            else if (newly & WIN_KEY_MINUS) != 0u32 { RPC_CHAR_SERVER_CALL_NEUTRAL }
-            else { 0u32 }
-        if whistle_rpc != 0u32 {
+        let whistle_rpc = if (newly & WIN_KEY_J) != 0u32 { "ServerCallFollow" }
+            else if (newly & WIN_KEY_U) != 0u32 { "ServerCallStay" }
+            else if (newly & WIN_KEY_T) != 0u32 { "ServerCallFollowOne" }
+            else if (newly & WIN_KEY_SEMI) != 0u32 { "ServerCallPassive" }
+            else if (newly & WIN_KEY_MINUS) != 0u32 { "ServerCallNeutral" }
+            else { "" }
+        if !whistle_rpc.is_empty() {
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
-                    let target_dg = if whistle_rpc == RPC_CHAR_SERVER_CALL_FOLLOW_ONE {
+                    let target_dg = if whistle_rpc == "ServerCallFollowOne" {
                         let px = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
                         let py = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
                         find_nearest_live_dino_guid(sess.actors, px, py, 2000.0f32) ?? 0u32
@@ -349,17 +333,17 @@ pub fn run_extended_playtest_rpcs(mut sess: LiveUdpSession) -> (bool, bool, bool
             break
         }
     }
-    let whistle_ok = sess.send_whistle_rpc(RPC_CHAR_SERVER_CALL_FOLLOW, 0u32)
-        && sess.send_whistle_rpc(RPC_CHAR_SERVER_CALL_STAY, 0u32)
+    let whistle_ok = sess.send_whistle_rpc("ServerCallFollow", 0u32)
+        && sess.send_whistle_rpc("ServerCallStay", 0u32)
     (engram_ok, place_ok, cont_ok, whistle_ok)
 }
 
 test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
-    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_FOLLOW, 0u32).num_bits > 16u64
-    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_STAY, 0u32).num_bits > 16u64
-    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_PASSIVE, 0u32).num_bits > 16u64
-    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_NEUTRAL, 0u32).num_bits > 16u64
-    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_FOLLOW_ONE, 42u32).num_bits > 48u64
+    assert build_char_whistle_rpc_bunch("ServerCallFollow", 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch("ServerCallStay", 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch("ServerCallPassive", 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch("ServerCallNeutral", 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch("ServerCallFollowOne", 42u32).num_bits > 48u64
     assert build_server_create_tribe_rpc_bunch("Tribe of Survivor").num_bits > 120u64
     let (lat, lon) = ue_xy_to_theisland_lat_lon(0.0f32, 0.0f32)
     assert std.f32.abs(lat - 50.0f32) < 0.01f32 && std.f32.abs(lon - 50.0f32) < 0.01f32
