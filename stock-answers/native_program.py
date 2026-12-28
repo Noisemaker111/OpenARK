@@ -1,7 +1,7 @@
 """The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 import re
 import shutil
 import subprocess
@@ -47,6 +47,23 @@ class Signature:
     params: tuple
     owner: str = ""
     constructor: bool = False
+
+
+def owner(name):
+    """Class part of a qualified method, including constructors that repeat nested template arguments."""
+    depth = 0
+    for i in range(len(name)-1, 0, -1):
+        if name[i] == ">":
+            depth += 1
+        elif name[i] == "<":
+            depth -= 1
+        elif not depth and name[i-1:i+1] == "::":
+            return name[:i-1]
+    return ""
+
+
+def layout_key(name):
+    return re.sub(r"\b(?:enum|const|__ptr64)\b|\s+", "", name)
 
 
 def signature(text):
@@ -140,6 +157,66 @@ class Program:
                         todo.append((child, delta-at))
         return found
 
+    @cached_property
+    def virtual_slots(self):
+        return image.cached("native-virtual-slots", native_codeview.virtual_slots)
+
+    @lru_cache(maxsize=8192)
+    def virtual_target(self, table, slot, r):
+        """Match the observed slot to one declaration and the implementation in this class or a base."""
+        label = self.a.names.get(table, "")
+        if not label.endswith("::`vftable'"):
+            return None
+        kind = label.rsplit("::", 1)[0]
+        if not self.a.layouts.known(kind) or self.a.u64(BASE+table+slot) != BASE+r:
+            return None
+        chain = [kind] + [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0]
+        entries = {entry for t in chain for entry in self.virtual_slots.get((t, slot), ())}
+        if len(entries) != 1:
+            return None
+        method, (_, result, params, declared, _) = entries.pop()
+        for t in chain:
+            matches = []
+            for name, m in self.folded[r]:
+                if name != t+"::"+method:
+                    continue
+                try:
+                    sig = self.prototype(r, name, m)
+                except Unanswered:
+                    continue
+                if sig.member and clean(result) == clean(sig.result) and tuple(map(clean, params)) == tuple(map(clean, sig.params)):
+                    matches.append((name, m))
+            if len(matches) == 1:
+                return matches[0]
+            if matches or t == declared:
+                break
+        return None
+
+    @cached_property
+    def layout_aliases(self):
+        names = defaultdict(list)
+        for t in self.a.layouts.places:
+            names[layout_key(t)].append(t)
+        return names
+
+    @lru_cache(maxsize=4096)
+    def shared_receivers(self, caller, offset):
+        """A nested receiver is proven only by subobjects common to every possible caller layout."""
+        shared = None
+        kinds = {owner(k) for k, _ in self.folded.get(caller, (self.names[caller],))}
+        for kind in sorted(kinds):
+            layouts = [kind] if self.a.layouts.known(kind) else self.layout_aliases.get(layout_key(kind))
+            if not layouts:
+                return frozenset()
+            for layout in layouts:
+                if not self.a.layouts.known(layout) or not 0 <= offset < self.a.layouts.size(layout):
+                    return frozenset()
+                here = self.receivers(layout, offset)
+                shared = here if shared is None else shared & here
+                if not shared:
+                    return frozenset()
+        return frozenset(shared or ())
+
     def callee(self, r, frame):
         """Resolve linker folding only when a single PDB signature fits the actual receiver."""
         if r not in self.folded:
@@ -157,6 +234,10 @@ class Program:
         for obj, kind, size in frame.buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
+        if not kinds and frame.trace.parent:
+            caller, base = frame.trace.parent
+            if base and 0 <= this-base <= 1024*1024:
+                kinds = self.shared_receivers(caller, this-base)
         choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
         if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
             return choices[0]

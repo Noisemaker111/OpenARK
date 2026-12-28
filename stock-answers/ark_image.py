@@ -321,6 +321,15 @@ class Ark:
     def table_of(self, kind):
         """The virtual functions of a class. One that also has interfaces has several lists, and its own bears its engine parent's name."""
         head = f"??_7{kind}@@6B"
+        # With multiple inheritance the unnamed table can belong to a secondary
+        # interface. Prefer the table for a base whose PDB offset is zero.
+        if self.layouts.known(kind):
+            primary = {self.by_mangled[head + base + "@@@"] for offset, base in self.layouts.of(kind)[2]
+                       if offset == 0 and head + base + "@@@" in self.by_mangled}
+            if len(primary) > 1:
+                raise Unanswered(f"ambiguous primary virtual table of {kind}")
+            if primary:
+                return primary.pop()
         if head + "@" in self.by_mangled:
             return self.by_mangled[head + "@"]
         own = [rva for name, rva in self.by_mangled.items() if name.startswith(head) and not re.match("I[A-Z]", name[len(head):])]

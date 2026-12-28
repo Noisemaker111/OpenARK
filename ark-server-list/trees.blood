@@ -178,8 +178,7 @@ pub fn Kept.mark_nodes(k: Kept, ours: OurCode, exact: Set<str>, mut marks: Vec<S
             marks[i] = if !ours.nodes.contains("Blueprint") { .Missing } else if behaviours.lookup(key) is .Some(b) { marks[b] } else { .Missing }
             continue
         }
-        let dot = key.find(".") catch { NotFound => 0u64 }
-        marks[i] = match ours.nodes.get_view(key[std.num.min(dot + 1u64, key.len())..key.len()]) {
+        marks[i] = match ours.nodes.get_view(k.entries[i].node_name()) {
             .Some(functions) => {
                 let all = !functions.is_empty() && for f in 0..functions.len() { if !exact.contains(functions[f]) { break false } } else { true }
                 if all { .Exact } else { .Present }
@@ -187,4 +186,9 @@ pub fn Kept.mark_nodes(k: Kept, ours: OurCode, exact: Set<str>, mut marks: Vec<S
             .None => .Missing
         }
     }
+}
+
+fn KeptEntry.node_name(e: KeptEntry) -> str {
+    let dot = e.key.find(".") catch { NotFound => return e.key.clone() }
+    e.key[dot + 1u64..e.key.len()].clone()
 }

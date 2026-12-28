@@ -17,6 +17,7 @@ priv struct IslandClient {
     priv position: Vec3
     priv velocity: Vec3
     priv moves: u32
+    priv earned: bool
     priv initial_weapon: str
     priv held: NetworkGuid
     priv weapon: Vec<RepPropValue>
@@ -43,7 +44,7 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
         pc: NetworkGuid.invalid(), ps: NetworkGuid.invalid(), pawn: NetworkGuid.invalid(),
         controller: build_player_controller_layout().client_values(), state: build_player_state_layout().client_values(),
         body: build_shooter_character_layout().client_values(), parts: move parts,
-        position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32,
+        position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32, earned: false,
         initial_weapon: "", held: NetworkGuid.invalid(), weapon: build_shooter_weapon_layout().client_values(), got_items: false,
         creation: false, possessed: false, watching: false, other_joined: false, zone, events: Vec.new<str>(),
     }
@@ -175,6 +176,38 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let at = c.position
             let v = c.velocity
             c.events.push("walk\t${target_guid.val}\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${v.x.to_bits()}\t${v.y.to_bits()}\t${v.z.to_bits()}")
+        } else if rpc.function_name == "RPCStayAlive" {
+            if ch != CH_IDX_PLAYER_CONTROLLER || !rpc.args.is_empty() { fail nerr("invalid keepalive") }
+        } else if rpc.function_name == "ClientNotifyLevelUpAvailable" {
+            if ch != CH_IDX_PLAYER_STATE || !rpc.args.is_empty() { fail nerr("unexpected level notice") }
+            c.events.push("available")
+            c.earned = true
+        } else if rpc.function_name == "ClientPlayLocalSound" {
+            let .Object { v: sound } = rpc.args[0] else { fail nerr("missing sound") }
+            let .Bool { v: attached } = rpc.args[1] else { fail nerr("missing sound option") }
+            let .Some(name) = c.cache.full_path(sound) else { fail nerr("unmapped sound") }
+            if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong sound channel") }
+            c.events.push("sound\t$name\t$attached")
+        } else if rpc.function_name == "ClientNotifyLevelUp" {
+            if ch == CH_IDX_SHOOTER_CHARACTER && rpc.args.is_empty() {
+                c.events.push("raised")
+            } else {
+                if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong level channel") }
+                let .Object { v: who } = rpc.args[0] else { fail nerr("missing level owner") }
+                let .Int32 { v: extra } = rpc.args[1] else { fail nerr("missing level count") }
+                c.events.push("progress\t${who == c.pawn}\t$extra")
+            }
+        } else if rpc.function_name == "ClientSyncMaxStatusValues" {
+            if ch != CH_IDX_SHOOTER_CHARACTER || target_guid != c.parts[0].guid { fail nerr("wrong status component") }
+            for k in 0..rpc.args.len() {
+                let .Array { items } = rpc.args[k] else { fail nerr("missing stat values") }
+                let values = Vec.new<str>()
+                for i in 0..items.len() {
+                    let .Float { v } = items[i] else { fail nerr("invalid maximum") }
+                    values.push("${v.to_bits()}")
+                }
+                c.events.push("maxima\t$k\t${std.text.join(values, ",")}")
+            }
         } else if rpc.function_name == "NotifyPlayerJoined" {
             let .Str { v } = rpc.args[0] else { fail nerr("missing joining player") }
             if ch != CH_IDX_PLAYER_STATE || v != "River" || c.other_joined || c.stage < 4u8 { fail nerr("unexpected player joined") }
@@ -425,6 +458,44 @@ priv fn IslandClient.walk(mut c: IslandClient) fails { NetError } {
     c.moves = frame
 }
 
+priv fn IslandClient.experience(mut c: IslandClient, label: str) fails { NetError } {
+    let layout = c.parts[0].layout
+    let props = c.parts[0].props
+    let .Some(.Float { v: xp }) = layout.get_by_name(props, "ReplicatedExperiencePoints") else { fail nerr("missing experience") }
+    let .Some(.Int32 { v: level }) = layout.get_by_name(props, "BaseCharacterLevel") else { fail nerr("missing level") }
+    let .Some(.UInt16 { v: extra }) = layout.get_by_name(props, "ExtraCharacterLevel") else { fail nerr("missing extra levels") }
+    c.events.push("$label\t${xp.to_bits()}\t$level\t$extra")
+}
+
+priv fn IslandClient.spend_level(mut c: IslandClient) fails { NetError } {
+    let status = c.parts[0].guid
+    let .Some(entry) = c.cache.get_cloned(status) else { fail nerr("missing status component") }
+    if entry.outer != c.pawn || entry.path_name != c.parts[0].name_hint { fail nerr("wrong level target") }
+    let pc = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, c.pc, build_player_controller_layout())
+    let (b, _) = pc.build_client_rpc_bunch(build_player_controller_net_cache(), c.pc, "ServerRequestLevelUp",
+        encode_server_request_level_up_args(status, 0u8), mut c.pm, c.cache)?
+    c.events.push("status-id\t${status.val}")
+    c.payload("spend", b)
+    c.conn.send_bunch(move b)?
+    c.stage = 8u8
+}
+
+priv fn IslandClient.after_level(mut c: IslandClient) fails { NetError } {
+    c.experience("after")?
+    let state = build_player_state_layout()
+    let .Some(.Int32 { v: total }) = state.get_by_name(c.state, "TotalEngramPoints") else { fail nerr("missing total points") }
+    let .Some(.Int32 { v: free }) = state.get_by_name(c.state, "FreeEngramPoints") else { fail nerr("missing free points") }
+    c.events.push("points\t$total\t$free")
+    for key in ["MaxStatusValues", "ReplicatedCurrentStatusValues", "ReplicatedBaseLevelMaxStatusValues"] {
+        let values = Vec.new<str>()
+        for i in 0u64..12u64 {
+            let .Some(.Float { v }) = c.parts[0].layout.get_by_name(c.parts[0].props, status_value_name(key, i)) else { fail nerr("missing $key") }
+            values.push("${v.to_bits()}")
+        }
+        c.events.push("$key\t${std.text.join(values, ",")}")
+    }
+}
+
 /// A second local account observes the first over its own connection. It knows
 /// the other pawn by the actor ID both clients received, never by a server row.
 priv struct IslandObserver {
@@ -521,6 +592,22 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     srv.load_survivor_items(roots)
     if c.zone == 0i32 {
         srv.dino_registry.roots = roots.clone()
+        srv.load_player_level_rules(roots)
+        let (book, sheet) = read_engram_book(roots)
+        if book.level_xp.is_empty() || book.level_points.is_empty() || srv.player_levels.is_none() { fail nerr("missing cooked levels") }
+        srv.engrams = move book
+        srv.add_engrams(move sheet)
+        if !srv.engrams.is_loaded() { fail nerr("missing cooked engrams") }
+        // Initial replication omits unchanged defaults. Read the client's own copy.
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, PLAYER_STATUS_BLUEPRINT, mut chain)
+        let player_status = build_player_status_component_layout()
+        for k in 0u64..12u64 {
+            let key = status_value_name("MaxStatusValues", k)
+            let .Some(.Float { v }) = c.parts[0].layout.get_by_name(c.parts[0].props, key) else { fail nerr("missing default maximum") }
+            let value = chain_f32(chain, "MaxStatusValues", k.to_u32().to_i32(), v)
+            let _ = player_status.set_by_name(mut c.parts[0].props, key, .Float { v: value })
+        }
         srv.load_stamina_rules()
         srv.load_survivor_body()
         if !(srv.environment.stamina.walk_speed > 0.0f32) { fail nerr("missing movement rules") }
@@ -550,7 +637,8 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     let giving_choice = false
     let elapsed = 0u64
-    for turn in 1u64..=60u64 {
+    let idle = 0u64
+    for turn in 1u64..=360u64 {
         let packets = c.conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
         if c.stage >= 4u8 {
@@ -564,7 +652,10 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         }
         let now = std.sys.Clock.wall().ns
         let utc = (now / 1_000_000_000i64).to_u32()
-        let ms = turn * 1000u64 / 30u64
+        // Advance idle time in seconds. No XP grants or inventory edits.
+        let frames = if c.stage == 7u8 || c.stage == 8u8 { 30u64 } else { 1u64 }
+        idle += frames - 1u64
+        let ms = (turn + idle) * 1000u64 / 30u64
         if giving_choice {
             // The same clock and CRT draw are inputs to the stock function. No result comes from srv.
             let draw = (now.to_u64() & 32767u64).to_u32()
@@ -574,12 +665,13 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         }
         srv.poll_udp_dated(qfd, gfd, ms, utc)
         if c.stage >= 4u8 {
-            let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
-            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-            elapsed += 1u64
+            let dt = frames.to_f32() / 30.0f32
+            let _ = srv.tick_blueprints_aot(dt)
+            let _ = srv.step_simulation_tick(dt)
+            elapsed += frames
         }
         srv.replicate_tick_ms(gfd, ms)
-        if c.stage >= 4u8 { srv.tick_count += 1u64 }
+        if c.stage >= 4u8 { srv.tick_count += frames }
         loop () {
             rx.clear()
             let got = std.sys.Net.recv_from(fd, mut rx, 4096u64) catch { std.sys.IoError { .. } => break }
@@ -600,13 +692,23 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
                 srv.wild.given.push(nearby_draw(srv.player_starts, c.zone, c.position)?)
             }
         }
+        if c.stage == 8u8 {
+            c.after_level()?
+            return
+        }
+        if c.stage == 7u8 {
+            c.experience("idle")?
+            if c.earned { c.spend_level()? }
+        }
         if c.stage == 6u8 {
             if !c.other_joined { fail nerr("no observer join notice") }
             c.events.push(observer.motion()?)
             let .Some(.Float { v: stamina }) = c.parts[0].layout.get_by_name(c.parts[0].props, "ReplicatedCurrentStatusValues[1]") else { fail nerr("missing stamina") }
             c.events.push("stamina\t${stamina.to_bits()}")
-            if c.moves == 8u32 { return }
-            c.walk()?
+            if c.moves == 8u32 {
+                c.experience("rest")?
+                c.stage = 7u8
+            } else { c.walk()? }
         }
         if c.stage == 5u8 && c.held.is_valid() && elapsed >= 18u64 {
             let .Some(.Object { v }) = build_shooter_character_layout().get_by_name(c.body, "CurrentWeapon") else { fail nerr("missing current weapon") }
@@ -630,7 +732,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             giving_choice = true
         }
     }
-    fail nerr("Island client stopped at stage ${c.stage} after 60 network turns")
+    fail nerr("Island client stopped at stage ${c.stage} after 360 network turns")
 }
 
 fn island_evening() -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } {

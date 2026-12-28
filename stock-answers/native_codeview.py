@@ -62,7 +62,7 @@ def procedures(stream, sections):
             at = after
 
 
-def decode(data):
+def decode(data, slots=False):
     """Index TPI once. Resolve only the records actually used by a procedure."""
     _, at, low, high, length = unpack_from("<5I", data)
     end = at+length
@@ -127,7 +127,7 @@ def decode(data):
             raise Unanswered("variadic or incomplete argument list")
         params = tuple(spelling(i) for i in unpack_from(f"<{count}I", data, arg_at+8))
         return bool(owner), spelling(result), params, owner, bool(flags & 2)
-    return procedure
+    return slot_table(data, offsets, record, procedure) if slots else procedure
 
 
 def signatures(ark):
@@ -145,3 +145,81 @@ def signatures(ark):
             if out.setdefault((r, name), types[tid]) != types[tid]:
                 out[r, name] = "ambiguous CodeView procedure"
         return out
+
+
+def virtual_slots():
+    """Map the introducing declaration of each virtual slot to its CodeView method signature."""
+    with image.PROGRAM.with_suffix(".pdb").open("rb") as f, mmap(f.fileno(), 0, access=ACCESS_READ) as data:
+        return decode(streams(data)(2), slots=True)
+
+
+def slot_table(data, offsets, record, procedure):
+    def after_number(at):
+        leaf, = unpack_from("<H", data, at)
+        if leaf < 0x8000:
+            return at+2
+        sizes = {0x8000: 1, 0x8001: 2, 0x8002: 2, 0x8003: 4, 0x8004: 4, 0x8009: 8, 0x800a: 8}
+        if leaf not in sizes:
+            raise Unanswered("unknown CodeView field offset")
+        return at+2+sizes[leaf]
+
+    def method(at, step):
+        attrs, = unpack_from("<H", data, at)
+        tid, = unpack_from("<I", data, at+step)
+        at += step + 4
+        if (attrs >> 2) & 7 in (4, 6):  # intro or pureintro, followed by the byte offset
+            slot, = unpack_from("<I", data, at)
+            return at+4, (slot, tid)
+        return at, None
+
+    def fields(pos, end):
+        while pos+8 <= end:
+            kind, = unpack_from("<H", data, pos)
+            if kind in (0x1400, 0x151a):  # base class
+                pos = after_number(pos+8)
+            elif kind in (0x1404, 0x1409):  # continuation index or vftable
+                pos += 8
+            elif kind in (0x150d, 0x150e, 0x1510):  # member, static member or nested type
+                at = after_number(pos+8) if kind == 0x150d else pos+8
+                pos = data.index(0, at, end)+1
+            elif kind in (0x1511, 0x150f):  # one method or an overload list
+                if kind == 0x1511:
+                    at, entry = method(pos+2, 2)
+                    entries = [entry]
+                else:
+                    count, tid = unpack_from("<HI", data, pos+2)
+                    q, leaf = record(tid)
+                    if leaf != 0x1206:
+                        return
+                    limit = q+2+unpack_from("<H", data, q)[0]
+                    q += 4
+                    entries = []
+                    for _ in range(count):
+                        q, entry = method(q, 4)
+                        if q > limit:
+                            return
+                        entries.append(entry)
+                    at = pos+8
+                pos = data.index(0, at, end)+1
+                for entry in entries:
+                    if entry:
+                        yield data[at:pos-1].decode(errors="replace"), *entry
+            else:
+                return
+            pos = (pos+3) & ~3
+
+    table = {}
+    for start in offsets:
+        if not start:
+            continue
+        length, kind = unpack_from("<HH", data, start)
+        if kind != 0x1203:
+            continue
+        for name, slot, tid in fields(start+4, start+2+length):
+            try:
+                sig = procedure(tid)
+            except Unanswered:
+                continue
+            if sig[0]:
+                table.setdefault((sig[3], slot), set()).add((name, sig))
+    return table

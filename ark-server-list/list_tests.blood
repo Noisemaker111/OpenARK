@@ -88,6 +88,13 @@ test "a behaviour whose script does not run is missing however many of its value
     assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Present, State.Missing])
     let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
     assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present, State.Present])
+    let proven = proven_in("/Game/Deco\tNodeName\tF\t1\t0\t0\n")
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    let scripts = exact_scripts("/Game/Deco\tPerformConditionCheck\texact\n")
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
+    k.entries[0].kind = "creature mind"
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
 }
 
 test "a script is exact by its own class and name, not by another's of the same C++ class" {
@@ -183,6 +190,13 @@ test "a structure need not have what only players' games make of it: its pieces 
     // What a hit looks and sounds like; what a hit does to it stays.
     assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
     assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
+}
+
+test "a value only a screen, a saved world or nobody looks at is no part of the server, and one a script may ask about stays" {
+    let all = looked_at_only_by()
+    for i in 0..all.len() { assert(!passed_reason(all[i].0).is_empty()) }
+    assert(passed_reason("USceneComponent::bHiddenInGame").is_empty() && passed_reason("UPrimalItem::bUseBPGetItemIcon").is_empty())
+    assert(own_name("AActor::UniqueGuidId") == "UniqueGuidId")
 }
 
 test "which part is which decides nothing, alone or in a list" {
