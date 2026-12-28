@@ -47,6 +47,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     check_screen_rules(from.server_code, functions, types.bases)?
     check_unmade_rule(from.server_code, functions)?
     check_idle_rule(from.server_code, functions)?
+    check_passed_rule(from.server_code, functions)?
     let symbols = text_or_empty(from.tables)
     let tables = read_tables(symbols)
     if tables.is_empty() { fail ReadFault { what: "no function tables in ${from.tables}" } }
@@ -95,6 +96,7 @@ fn relist(server_code: str, types_file: str, content: str) needs { std.sys.Fs, s
     check_screen_rules(server_code, functions, types.bases)?
     check_unmade_rule(server_code, functions)?
     check_idle_rule(server_code, functions)?
+    check_passed_rule(server_code, functions)?
     let kept = read_content_list(FOLDER)?
     let classes = Vec.new<ClassFacts>()
     if !content.is_empty() { let read = read_content(content); for i in 0..read.len() { for k in 0..read[i].classes.len() { classes.push(read[i].classes[k].clone()) } } }
@@ -105,6 +107,7 @@ fn relist(server_code: str, types_file: str, content: str) needs { std.sys.Fs, s
     let out = Vec.with_capacity<Entry>(entries.len())
     let idle = still_idle(set)
     for k in 0..idle.len() { for i in 0..entries.len() { if entries[i].kind == "setting" && entries[i].key == idle[k].value { entries[i].left_out = IDLE_WHY.clone() } } }
+    for i in 0..entries.len() { if entries[i].kind == "setting" && entries[i].left_out.is_empty() { entries[i].left_out = passed_reason(entries[i].key) } }
     for i in 0..entries.len() { if entries[i].kind != "setting" || !entries[i].left_out.is_empty() || set.contains(entries[i].key) { out.push(entries[i].clone()) } }
     say("${entries.len() - out.len()} settings nothing that counts sets any more")
     write_list(LIST, out)?
