@@ -1,0 +1,327 @@
+/// The Hexagon store: what a survivor may buy with hexagons, at what price, and what they get. Every offer is a
+/// cooked class of its own; the map's day cycle lists some and the game data the rest. An offer whose class decides
+/// something itself (engram points, loot crates) has its own cooked script asked.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode MaxHexagonsPerCharacter 2000000000, AShooterCharacter::SetPlayerHexagonCount (0x00bb3590)
+priv const MOST_HEXAGONS: i32 = 2_000_000_000i32
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770) Quantity
+priv const MOST_AT_ONCE: i32 = 200_000i32
+
+/// One `UHexagonTradableOption` class.
+pub struct TradeOption {
+    pub package: str
+    pub item: str
+    pub cost: i32
+    pub quantity: i32
+    /// The most one purchase may take; without a limit when not above 0.
+    pub most: i32
+    pub engrams: bool
+    /// Its script says whether it may be bought, what it costs, and what buying it does.
+    pub asks_allowed: bool
+    pub asks_cost: bool
+    pub acts_itself: bool
+}
+
+pub struct HexagonStore {
+    pub options: Vec<TradeOption>
+    /// `EngramPointPurchaseRanges`: up to how many bought engram points a set costs how much.
+    pub engram_steps: Vec<(i32, i32)>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::CoreTradableOptions, empty until cooked content is read
+pub fn HexagonStore.new() -> HexagonStore { HexagonStore { options: Vec.new<TradeOption>(), engram_steps: Vec.new<(i32, i32)>() } }
+
+/// @derived ShooterGameServer.pdb UHexagonTradableOption::UHexagonTradableOption (0x002d1d90) Quantity 1, MaxItemPurchaseTimes -1
+priv fn read_trade_option(roots: ArkMapRoots, package: str) -> TradeOption needs { std.sys.Fs } {
+    let links = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut links)
+    TradeOption {
+        package: package.clone(),
+        item: chain_object(links, "ItemClass"),
+        cost: chain_count(links, "ItemCost", 0i32),
+        quantity: chain_count(links, "Quantity", 1i32),
+        most: chain_count(links, "MaxItemPurchaseTimes", -1i32),
+        engrams: chain_mark(links, "bIsEngramTradeOption", false),
+        asks_allowed: chain_mark(links, "bUseBPAllowedToBePurchased", false),
+        asks_cost: chain_mark(links, "bUseBPGetItemCost", false),
+        acts_itself: chain_mark(links, "bOverrideTradeAction", false),
+    }
+}
+
+/// The offers of a map whose day cycle is of `day_cycle`'s class, in the order a client numbers them.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770) ADayCycleManager::GenesisTradableOptions, then UPrimalGameData::CoreTradableOptions
+pub fn read_hexagon_store(roots: ArkMapRoots, day_cycle: str) -> HexagonStore needs { std.sys.Fs } {
+    let store = HexagonStore.new()
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut data)
+    let packages = Vec.new<str>()
+    if !day_cycle.is_empty() {
+        let own = Vec.new<ChainLink>()
+        push_class_chain(roots, day_cycle, mut own)
+        if chain_value(own, "GenesisTradableOptions", 0i32) is .Some((c, v)) { packages = cooked_packages(own[c].pkg, v) }
+    }
+    if chain_value(data, "CoreTradableOptions", 0i32) is .Some((c, v)) {
+        let core = cooked_packages(data[c].pkg, v)
+        for i in 0..core.len() { packages.push(core[i].clone()) }
+    }
+    for i in 0..packages.len() { store.options.push(read_trade_option(roots, packages[i])) }
+    if chain_value(data, "EngramPointPurchaseRanges", 0i32) is .Some((c, .Array { items })) {
+        for i in 0..items.len() {
+            let .Struct { props } = items[i] else { continue }
+            let step = (0i32, 0i32)
+            for k in 0..props.props.len() {
+                if data[c].pkg.name_is(props.props[k].name, "Range") { step.0 = cooked_i32(props.props[k].value) ?? 0i32 }
+                if data[c].pkg.name_is(props.props[k].name, "Value") { step.1 = cooked_i32(props.props[k].value) ?? 0i32 }
+            }
+            store.engram_steps.push(step)
+        }
+    }
+    store
+}
+
+/// The class of a level's day cycle when it is a Blueprint of its own; empty for ARK's plain one.
+/// @derived ShooterGameServer.pdb UPrimalGlobals::GetDayCycleManager
+priv fn day_cycle_class(roots: ArkMapRoots) -> str needs { std.sys.Fs } {
+    let levels = discover_map_umaps(roots, 0u64)
+    for i in 0..levels.len() {
+        let raw: Vec<u8> = try { std.sys.Fs.read(levels[i].0)? } catch { std.sys.IoError { .. } => continue }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { continue }
+        for k in 0..pkg.exports.len() {
+            let class = pkg.class_of(pkg.exports[k])
+            if class == "DayCycleManager" { return "" }
+            if class.starts_with("DayCycleManager") { return import_package_path(pkg, pkg.exports[k].class_index) }
+        }
+    }
+    ""
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::Initialize (0x0072b530)
+fn ArkServer.load_hexagon_store(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    if roots.content_root.is_empty() { return }
+    // The Island's day cycle is ARK's plain one, and its level is too big to read once more for that.
+    let day_cycle = if srv.a2s_state.map_name == "TheIsland" { "" } else { day_cycle_class(roots) }
+    srv.hexagon_store = read_hexagon_store(roots, day_cycle)
+}
+
+/// What a set of engram points costs one who has bought `bought`: nothing without steps, -1 when no more are sold.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint (0x00f0c620)
+pub fn HexagonStore.engram_cost(store: HexagonStore, bought: i32) -> i32 {
+    let steps = store.engram_steps
+    if steps.is_empty() { return 0i32 }
+    for i in 0..steps.len() { if bought < steps[i].0 { return steps[i].1 } }
+    -1i32
+}
+
+/// @derived cooked PrimalPlayerDataBP_Base HexagonCount
+pub fn ArkProfile.hexagons(p: ArkProfile) -> i32 {
+    if p.container.objects.is_empty() { return 0i32 }
+    let .Some(prop) = p.container.objects[0].properties.find_cloned("HexagonCount") else { return 0i32 }
+    prop.as_i32() ?? 0i32
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::PurchaseEngramPoint (0x00ed8700) PlayerState_PurchasedEngramPoints, PlayerState_TotalEngramPoints
+pub fn ArkProfile.add_bought_engram_points(mut p: ArkProfile, more: i32) fails { SaveError } {
+    let .Some(md) = p.my_data() else { fail serr("MyData struct not found") }
+    let .Some(kept) = md.find_cloned("MyPersistentCharacterStats") else { fail serr("MyPersistentCharacterStats struct not found") }
+    let st = kept.as_struct_props()?
+    let bought = p.purchased_engram_points() ?? 0i32
+    let total = p.total_engram_points() ?? 0i32
+    st.upsert(StrProperty.new_i32("PlayerState_PurchasedEngramPoints", bought + more))
+    st.upsert(StrProperty.new_i32("PlayerState_TotalEngramPoints", total + more))
+    md.replace_struct("MyPersistentCharacterStats", st)?
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetPlayerHexagonCount (0x00bb3750); cooked PlayerPawnTest BPGetPlayerHexagonCount
+pub fn ArkServer.hexagons_of(srv: ArkServer, pi: u64) -> i32 {
+    match srv.profiles.get_view(srv.peers[pi].handshake.steam_id) { .Some(p) => p.hexagons(), .None => 0i32 }
+}
+
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::PlayerState_PurchasedEngramPoints
+fn ArkServer.bought_engram_points(srv: ArkServer, pi: u64) -> i32 {
+    match srv.profiles.get_view(srv.peers[pi].handshake.steam_id) { .Some(p) => p.purchased_engram_points() ?? 0i32, .None => 0i32 }
+}
+
+/// The same for the survivor who is actor `ai`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::TotalEngramPoints
+fn ArkServer.engram_points_bought_by(srv: ArkServer, ai: u64) -> i32 {
+    for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(ai) { return srv.bought_engram_points(pi) } }
+    0i32
+}
+
+/// @derived ShooterGame/Content PlayerPawnTest PlayerHexagonCount (replicated)
+fn ArkServer.set_hexagon_prop(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: u64) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) { let _ = srv.layout_char.set_by_name(mut vals, "PlayerHexagonCount", .Int32 { v: srv.hexagons_of(pi) }) }
+    }
+}
+
+/// Changes the survivor's saved data, which a new survivor gets here, and saves it.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::SavePlayerData (0x00878d10)
+priv fn ArkServer.change_profile(mut srv: ArkServer, pi: u64, change: (mut ArkProfile) -> bool) -> bool needs { std.sys.Fs } {
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let name = srv.peers[pi].handshake.player_name.clone()
+    if !srv.profiles.contains(steam_id) { srv.save_peer_profile(steam_id, name.clone(), srv.peers[pi].profile_xp) }
+    let .Some(prof) = srv.profiles.remove(steam_id) else { return false }
+    let changed = change(mut prof)
+    srv.profiles.insert(steam_id, move prof)
+    if changed { srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp) }
+    changed
+}
+
+/// Sets how many hexagons a survivor has and tells everyone who sees them.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetPlayerHexagonCount (0x00bb3590); cooked PlayerPawnTest BPSetPlayerHexagonCount (MulticastProperty PlayerHexagonCount, SavePlayerData)
+pub fn ArkServer.set_hexagons(mut srv: ArkServer, pi: u64, count: i32) -> bool needs { std.sys.Fs } {
+    let n = std.num.max(0i32, std.num.min(count, MOST_HEXAGONS))
+    let kept = srv.change_profile(pi) { prof =>
+        if prof.container.objects.is_empty() { return false }
+        prof.container.objects[0].properties.upsert(StrProperty.new_i32("HexagonCount", n))
+        true
+    }
+    if kept {
+        let v = n.to_u32()
+        let bytes: Vec<u8> = [(v & 255u32).to_u8(), ((v >> 8u32) & 255u32).to_u8(), ((v >> 16u32) & 255u32).to_u8(), (v >> 24u32).to_u8()]
+        srv.multicast_survivor_value(srv.peers[pi].char_guid, "PlayerHexagonCount", bytes)
+    }
+    kept
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameState::HexagonCostMultiplier (+0xaec), bHexStoreAllowOnlyEngramTradeOption
+fn ArkServer.game_rule(srv: ArkServer, key: str) -> f32 {
+    for i in 0..srv.game_rules.len() { if srv.game_rules[i].key == key { return srv.game_rules[i].held } }
+    0.0f32
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ClientServerNotificationSingle (text, Red, 1.0, 7.0)
+priv fn ArkServer.warn_in_red(mut srv: ArkServer, pi: u64, text: str) {
+    let red: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: 1.0f32 }].to_vec() }
+    let none = RepPropValue.Object { v: NetworkGuid.invalid() }
+    let _ = srv.send_pc_rpc(pi, "ClientServerNotificationSingle", [RepPropValue.Str { v: text.clone() }, red, .Float { v: 1.0f32 }, .Float { v: 7.0f32 }, none.clone(), none, .Int32 { v: 0i32 }].to_vec())
+}
+
+/// Asks an offer's own script `event` about the survivor. What it gave and used of the items it hands out, and how many
+/// engram points it granted, come back beside its answer.
+/// @derived ShooterGameServer.pdb UHexagonTradableOption::BPAllowedToBePurchased, BPGetItemCost, BPOverrideTradeAction
+priv fn ArkServer.ask_offer(mut srv: ArkServer, pi: u64, ai: u64, option: TradeOption, event: str) -> Option<OfferSaid> needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let loaded = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_class_chain(roots, option.package)?; true } catch { BpRuntimeError { detail } => { srv.not_1to1("bp:${class_name_of(option.package)}", detail); false } }
+    let said: Option<OfferSaid> = .None
+    if loaded {
+        let at = srv.script_body(mut rt, ai)
+        let (object, controller) = (srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
+        let st = rt.host.take_or_init_status(object)
+        st.base_character_level = srv.gameplay.base_level[ai]
+        st.extra_character_level = srv.gameplay.extra_level[ai]
+        rt.host.statuses.insert(object.id, move st)
+        let state = rt.host.memory.spawn_object("HexagonStoreState", "ShooterPlayerState")
+        // The script's own view of what the survivor carries waits while an empty bag takes what this offer gives.
+        let carried = rt.host.inventories.remove(object.id)
+        rt.host.inventories.insert(object.id, blood_ark_bpvm.InventoryState.new(300u64, 1_000_000.0f32))
+        let _ = rt.host.memory.try_set_property(state, "HexCostToPurchaseNextEngramPoint", .Int(srv.hexagon_store.engram_cost(srv.bought_engram_points(pi))))
+        let _ = rt.host.memory.try_set_property(controller, "PlayerState", .Object(.Some(state)))
+        let offer = rt.spawn_bp_actor(class_name_of(option.package), Vec3.zero(), .None)
+        // A Blueprint writes down only what it changes; this is what ARK's constructor gives the rest.
+        let _ = rt.host.memory.try_set_property(offer, "Quantity", .Int(option.quantity))
+        let before = std.mem.take(mut rt.host.asked)
+        if srv.ask_script(mut rt, offer, event, [.Object(.Some(controller))]) is .Some(answer) {
+            let out = OfferSaid { answer, items: Vec.new<(str, u32)>(), used: Vec.new<str>(), points: 0i32 }
+            if rt.host.inventories.get_view(object.id) is .Some(inv) { for i in 0..inv.items.len() { out.items.push((inv.items[i].class_name.clone(), inv.items[i].quantity)) } }
+            let asked = std.mem.take(mut rt.host.asked)
+            for i in 0..asked.len() {
+                if asked[i].what == "PurchaseEngramPoint" { out.points += asked[i].amount }
+                if asked[i].what == "Use" { out.used.push(rt.host.memory.get_class_name(asked[i].who) ?? "") }
+            }
+            said = .Some(out)
+        }
+        rt.host.asked = move before
+        let _ = rt.host.inventories.remove(object.id)
+        if carried is .Some(own) { rt.host.inventories.insert(object.id, move own) }
+        rt.host.destroy_actor(offer)
+        rt.host.destroy_actor(state)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    said
+}
+
+/// What an offer's script did.
+priv struct OfferSaid {
+    answer: blood_ark_bpvm.Value
+    items: Vec<(str, u32)>
+    used: Vec<str>
+    points: i32
+}
+
+/// @derived ShooterGameServer.pdb UHexagonTradableOption::GetItemCost (0x002d2180)
+priv fn ArkServer.offer_cost(mut srv: ArkServer, pi: u64, ai: u64, option: TradeOption) -> i32 needs { std.sys.Fs } {
+    if !option.asks_cost { return option.cost }
+    match srv.ask_offer(pi, ai, option, "BPGetItemCost") { .Some(said) => said.answer.as_i32(), .None => -1i32 }
+}
+
+/// The item class goes into the survivor's own inventory.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity
+priv fn ArkServer.give_bought(mut srv: ArkServer, pi: u64, ai: u64, class: str, many: u32) needs { std.sys.Fs } {
+    let kind = srv.load_item_class(class)
+    if kind == ITEM_NONE || many == 0u32 { return }
+    srv.grant_player_item_and_replicate(pi, ai, kind, many)
+}
+
+/// @derived ShooterGameServer.pdb UHexagonTradableOption::TradeAction (0x002d1ed0)
+priv fn ArkServer.hand_over(mut srv: ArkServer, pi: u64, ai: u64, option: TradeOption, times: i32) needs { std.sys.Fs } {
+    if !option.acts_itself {
+        srv.give_bought(pi, ai, class_name_of(option.item), std.num.max(option.quantity * times, 0i32).to_u32())
+        return
+    }
+    for _ in 0..times {
+        let .Some(said) = srv.ask_offer(pi, ai, option, "BPOverrideTradeAction") else { return }
+        for i in 0..said.items.len() { srv.give_bought(pi, ai, said.items[i].0.clone(), said.items[i].1) }
+        for i in 0..said.used.len() {
+            let kind = srv.load_item_class(said.used[i].clone())
+            let slot: Option<u64> = for k in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[k].kind == kind { break .Some(k) } } else { .None }
+            if slot is .Some(k) { srv.consume_item(pi, ai, srv.inventories[ai].items[k].id) }
+        }
+        if said.points > 0i32 {
+            let points = said.points
+            let kept = srv.change_profile(pi) { prof => try { prof.add_bought_engram_points(points)?; true } catch { SaveError { .. } => false } }
+            if kept { srv.replicate_engram_state(pi) }
+        }
+        if !said.answer.as_bool() { return }
+    }
+}
+
+/// `ServerRequestHexagonTrade(RequestedTradableItemIndex, Quantity)`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade_Implementation (0x00bb3770)
+fn ArkServer.trade_hexagons(mut srv: ArkServer, pi: u64, index: i32, times: i32) needs { std.sys.Fs } {
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    if srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 || srv.actors.mode[ai] != MODE_WALKING { return }
+    if times < 1i32 || times > MOST_AT_ONCE || index < 0i32 || index.to_u64() >= srv.hexagon_store.options.len() { return }
+    let option = srv.hexagon_store.options[index.to_u64()].clone()
+    if option.most > 0i32 && option.most < times { return }
+    if srv.game_rule("bHexStoreAllowOnlyEngramTradeOption") != 0.0f32 && !option.engrams { return }
+    let each = srv.offer_cost(pi, ai, option).to_f32()
+    let rate = srv.game_rule("HexagonCostMultiplier")
+    let have = srv.hexagons_of(pi).to_f32()
+    let price = each * times.to_f32() * rate
+    if have - price < 0.0f32 { return }
+    if each * rate <= 0.0f32 {
+        srv.warn_in_red(pi, "You've already purchased the maximum amount of this item.")
+        return
+    }
+    if option.asks_allowed {
+        let allowed = match srv.ask_offer(pi, ai, option, "BPAllowedToBePurchased") { .Some(said) => said.answer.as_bool(), .None => false }
+        if !allowed { return }
+    }
+    if !srv.set_hexagons(pi, (have - price).to_i32()) { return }
+    srv.hand_over(pi, ai, option, times)
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerRequestHexagonTrade
+fn ArkServer.handle_hexagon_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerRequestHexagonTrade" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if rpc.args.len() == 2u64 && rpc.args[0] is .Int32 { v: index } && rpc.args[1] is .Int32 { v: times } { srv.trade_hexagons(pi, index, times) }
+    true
+}
