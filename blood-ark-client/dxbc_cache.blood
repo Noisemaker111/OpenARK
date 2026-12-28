@@ -422,7 +422,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     let gsc_mem: Option<Vec<u8>> = .None
 
     // Deferred lighting, shadow projection, skylight, atmo fog, tonemap, FXAA, bloom, SSAO
-    dxbc_reg_gsc(gsc, "FShadowProjectionPS3false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
+    dxbc_reg_gsc(gsc, "FShadowProjectionPS5true", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FShadowProjectionPS1false", "fs_shproj_dxbc", dxbc_def_bm("fs_shproj_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "TDeferredLightPSfalsefalsefalsefalsefalse", "fs_lit_dxbc", dxbc_def_bm("fs_lit_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "TDeferredLightPSfalsetruefalsefalsefalse", "fs_pt_dxbc", dxbc_def_bm("fs_pt_dxbc"), mut gsc_mem)
@@ -468,7 +468,7 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
 
     // Sky-dome, Ocean, HeightFog & PointLight shaders are transpiled directly in Blood (gpu_sky/ocean/fog/point_light.blood)
 
-    // Landscape, World/Foliage/FX & 3-Cascade CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
+    // Landscape, World/Foliage/FX & CSM Shadow shaders are transpiled directly in Blood (gpu_land/world/shadow.blood)
 }
 
 /// Initializes the pure-Blood GPU renderer (`ArkWgpuHostBlood` + `gpu_post_vs` + `gpu_eye` + `gpu_atmo` + `gpu_slate`).

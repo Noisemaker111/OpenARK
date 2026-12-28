@@ -278,7 +278,7 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
     let .Some(root) = dxbc_find_ark_root() else { return out }
     let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
     let names: Vec<str> = [
-        "FShadowProjectionPS3false",
+        "FShadowProjectionPS5true",
         "TDeferredLightPSfalsefalsefalsefalsefalse",
         "TDynamicSkyLightDiffusePS",
         "TAtmosphericFogPS<EAtmosphereRenderFlag::E_EnableAll>",
