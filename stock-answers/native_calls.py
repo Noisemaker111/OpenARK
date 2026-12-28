@@ -5,6 +5,7 @@ from iced_x86 import Decoder, FlowControl
 from ark_image import BASE, TRAPS, XMM, Unanswered
 from native_program import signature
 from script_questions import quoted
+from ark_image import HEAP, HEAP_SIZE
 
 
 class Calls:
@@ -65,4 +66,10 @@ class Calls:
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
-            yield self.frame.describe(t, value & ((1 << (8*n))-1))
+            value &= (1 << (8*n))-1
+            # Optimisation can leave an old pointer in the register of an
+            # unused scalar. Reject that input instead of recording an address.
+            if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
+                if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
+                    raise Unanswered(f"heap address in scalar call argument {i} of {self.a.where()}")
+            yield self.frame.describe(t, value)
