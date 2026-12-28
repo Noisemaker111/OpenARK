@@ -26,7 +26,8 @@ async function list(tools: string): Promise<void> {
   const prs = [...waiting(open, "main"), ...waiting(open, "main", true)];
   const door = JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8"));
   const [rustCheck, ...others] = door.queue.check as { when: string[] }[];
-  const reads = globs([...others, ...door.truthPack].flatMap((s: { when?: string[] }) => s.when ?? []));
+  // A change of a scorer is judged by playing it, so what a score locks needs the same machine as what it reads.
+  const reads = globs([...others, ...door.truthPack].flatMap((s: { when?: string[]; locked?: string[] }) => [...(s.when ?? []), ...(s.locked ?? [])]));
   const direct = door.queue.direct as string[];
   let heavy = false;
   let rust = false;
