@@ -4,17 +4,20 @@ import struct
 
 from content_questions import LIST, default_object, listed
 from cooked import class_package
-from engine_calls import construct
+from engine_calls import class_of, construct
 from questions import family
 
-BAG, ITEM = "UPrimalInventoryComponent", "UPrimalItem"
+BAG, ITEM, RIDDEN = "UPrimalInventoryComponent", "UPrimalItem", "APrimalDinoCharacter"
 HOLDS, TAKES, BEARS, GIVES = (f"{BAG}::{f}" for f in ("GetMaxInventoryItems", "RemoteInventoryAllowAddItems", "AllowAddInventoryItem", "RemoteInventoryAllowRemoveItems"))
-WEARS, MAKES, MENDS = (f"{BAG}::{f}" for f in ("AllowEquippingItemType", "RemoteInventoryAllowCraftingItems", "RemoteInventoryAllowRepairingItems"))
+WEARS, MAKES, MENDS = (f"{BAG}::{f}" for f in ("CanEquipItem", "RemoteInventoryAllowCraftingItems", "RemoteInventoryAllowRepairingItems"))
 LIGHTENS, KEEPS, CRAFTS = f"{BAG}::GetItemWeightMultiplier", f"{BAG}::GetSpoilingTimeMultiplier", f"{BAG}::IsCraftingAllowed"
 # In no list of most inventories.
 STRANGERS = ("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood",)
 LISTS = ("RemoteAddItemOnlyAllowItemClasses", "RemoteAddItemPreventItemClasses", "ForceAllowItemStackings", "OnlyAllowCraftingItemClasses")
 PRICED = ("MaxItemTemplateQuantities", "ItemClassWeightMultipliers", "ItemSpoilingTimeMultipliers")
+# Joins the lists of an inventory's own things into one, before anything is asked of it.
+CREATED = f"{BAG}::OnComponentCreated"
+PLACES = 12  # a hat to an augment
 # How each case differs from ten of an item, weighing 2 each, going into an empty inventory:
 # as a blueprint; how many are asked for; how many stacks are in it already, less than it holds; whether one of them has room;
 # how much less than it bears is in it already; how many of a class it counts are in it.
@@ -31,14 +34,20 @@ def bag_rules(w, rows):
     for f in (TAKES, BEARS):
         rows.head(f, ["item", "cases"], [f"many.{k}" for k in range(len(CASES))])
     rows.head(GIVES, ["how"], ["may"])
-    rows.head(WEARS, ["place"], ["may"])
+    rows.head(WEARS, ["item"], [f"place.{k}" for k in range(PLACES)])
     for f in (MAKES, MENDS):
         rows.head(f, ["whose", "runs"], ["may"])
     for f in (LIGHTENS, KEEPS):
         rows.head(f, ["item"], ["times"])
     rows.head(CRAFTS, ["item"], ["may"])
     owner, player = construct(a, "APrimalStructureItemContainer"), construct(a, "AShooterPlayerController")
+    a.set(owner, "APrimalStructureItemContainer", "Class", class_of(a, "APrimalStructureItemContainer"))
     item = construct(a, ITEM)
+    # Who an item can say wears it: nobody in particular, the owner of these inventories, or another.
+    named = {}
+    for whose, kind in (("owner", "APrimalStructureItemContainer"), ("another", RIDDEN)):
+        named[whose] = a.alloc(8, note="who wears it")
+        a.write(named[whose], struct.pack("<Q", class_of(a, kind)))
     # Whether someone may look into it is a question of its own, and so are the items and the scripts in it.
     a.answer(f"{BAG}::RemoteInventoryAllowViewing", lambda a: 1)
     a.answer(f"{BAG}::GetOwnerController", lambda a: world["whose"])
@@ -51,7 +60,8 @@ def bag_rules(w, rows):
     a.answer("AShooterPlayerController::GetPlayerInventoryComponent", lambda a: world["bag"])
     for asked in ("BPAllowAddInventoryItem", "BPCustomRemoteInventoryAllowAddItems", "BPCustomRemoteInventoryAllowRemoveItems", "BPRemoteInventoryAllowRemoveItems", "BPIsCraftingAllowed", "BPRemoteInventoryAllowCrafting"):
         a.answer(f"{BAG}::{asked}", lambda a: 1)
-    a.answer(f"{BAG}::BPPreventEquipItemType", lambda a: 0)
+    for asked in (f"{BAG}::BPPreventEquipItemType", f"{BAG}::BPPreventEquipItem", f"{ITEM}::BPPreventEquip"):
+        a.answer(asked, lambda a: 0)
     many = a.alloc(4, note="how many")
     shared = a.keep(item)
 
@@ -76,11 +86,12 @@ def bag_rules(w, rows):
         def holds():
             again()
             with rows.reading(HOLDS, package, bag, BAG, marks=("bIgnoreMaxInventoryItems",)):
-                a.call(f"{BAG}::OnComponentCreated", bag)
+                a.call(CREATED, bag)
                 rows.add(HOLDS, package, ["new"], [float(a.call(HOLDS, bag, 0, returns="i32"))])
 
         def adding(function, marks, times, *names):
             again()
+            a.call(CREATED, bag)
             limit = a.call(HOLDS, bag, 0, returns="i32")
             holds = {TAKES: limit if limit > 0 else 300, BEARS: a.get(bag, BAG, "AbsoluteMaxInventoryItems")}[function]
             bears_here = bears * times if bears > 0 else 1000.0
@@ -90,6 +101,7 @@ def bag_rules(w, rows):
                     kind, asked, got = a.get(item, ITEM, "Class"), [], []
                     for blueprint, wanted, left, room, spare, counted in CASES:
                         again()
+                        a.call(CREATED, bag)
                         for field, value in (("Class", kind), ("ItemQuantity", 10), ("bIsBlueprint", blueprint)):
                             a.set(item, ITEM, field, value)
                         stacks = 0 if left == EMPTY else max(holds - left, 0)
@@ -108,9 +120,17 @@ def bag_rules(w, rows):
 
         def wears():
             again()
-            with rows.reading(WEARS, package, bag, BAG):
-                for place in range(12):
-                    rows.add(WEARS, package, [place], [float(a.call(WEARS, bag, place) & 0xFF)])
+            with rows.reading(WEARS, package, bag, BAG, marks=("bCanEquipItems", "bIsTaxidermyBase", "bEquipmentMustRequireExplicitOwnerClass", "bEquipmentForceIgnoreExplicitOwnerClass")):
+                for of in ("plain", "owner", "another", "never_shown"):
+                    got = []
+                    for place in range(PLACES):
+                        again()
+                        for field, value in (("bAllowEquppingItem", 1), ("MyItemType", 1), ("MyEquipmentType", place), ("ItemDurability", 50.0), ("bPreventEquipOnTaxidermyBase", int(of == "never_shown"))):
+                            a.set(item, ITEM, field, value)
+                        if of in named:
+                            a.set(item, ITEM, "EquipRequiresExplicitOwnerClasses", struct.pack("<Qii", named[of], 1, 1))
+                        got.append(float(a.call(WEARS, bag, item) & 0xFF))
+                    rows.add(WEARS, package, [of], got)
 
         def works():
             for function, marks in ((MAKES, ("bAllowRemoteCrafting", "bCraftingEnabled")), (MENDS, ("bAllowRemoteRepairing", "bRepairingEnabled"))):
