@@ -308,7 +308,7 @@ pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: De
     if srv.creating.contains(ai) {
         let sid = srv.peers[pi].handshake.steam_id
         let user = srv.peers[pi].handshake.player_name.clone()
-        let survivor = srv.player_id(pi).to_u64()
+        let survivor = srv.new_survivor_id(sid)
         let character = if chosen.is_empty() { user.clone() } else { chosen.clone() }
         let .Bool { v: female } = fields[0] else { return true }
         let profile = ArkProfile.new_minimal("$sid", survivor, user.clone(), character.clone(), .None, srv.a2s_state.map_name)
