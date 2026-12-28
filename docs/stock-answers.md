@@ -300,3 +300,17 @@ Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` wit
 The class loader follows the native hierarchy before applying cooked overrides. Where its existing constructor table lacks a class or has an empty row, the generator runs that class's constructor for the scalar inputs, checking member offsets and initialized storage. A constructor it cannot run is reported and supplies no extra row. This covers only fields needed by these queries.
 
 Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
+
+### Comparing class queries through the server loader
+
+With the private server program, symbols and cooked content in place, run the following commands from the checkout root.
+
+```sh
+bash tools/stock-answers.sh files
+/var/tmp/stock-answers/venv/bin/python stock-answers/class_query_sheet.py
+bash tools/stock-answers.sh class.
+```
+
+The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type and new value. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
+
+Blood loads the class and part from disk and runs the product's method for all three states. A missing property, wrong type or unchanged input leaves the trial unanswered. Run the comparison without a filter to write the verdicts used by the whole list. A matching method on one class cannot cover a missing trial on another class.
