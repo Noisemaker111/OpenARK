@@ -349,7 +349,7 @@ fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm
             let b = -turn * 0.7 + i as f32 / 6.0 * TAU;
             p.thread(&[at(radius * 0.74, b), at(radius * 0.94, b + 0.14), at(radius * 0.76, b + 0.27), at(radius * 0.94, b + 0.36)], 0.07, WHITE, held * 0.85);
         }
-        if channel > 0.05 {
+        if channel > 0.05 && open > 0.5 {
             // Threads running from the pages into the seal.
             for i in 0..3u64 {
                 let head = (t * 0.8 + i as f32 / 3.0).fract();

@@ -101,7 +101,11 @@ carries stock's arm bones with the book under the right wrist, so stock's animat
 While the holder learns, stores or places a dino, `dino-motion/src/spell_book/` takes over both arms and the
 book: it opens and its pages turn while learning, claps shut when done, is offered to a dino being taken
 back, and is drawn in and thrown open with the free hand casting when one is placed. The hands stay behind
-the open pages; a test holds every finger joint and tip off them.
+the open pages; a test holds every finger joint and tip off them, and another keeps both hands in the
+picture at every beat. The right hand grips the outer edge. The left is raised beside the pages drawing from
+them, slaps down on the cover as it shuts, and is flung out palm first to cast, each with a turning seal of
+script at the hand. These wrists may roll and bend further than the older cast scenes' (`max_roll`,
+`max_bend`).
 
 ```bash
 python art/books.py /tmp/books      # from ark-render/tools/mod/spell-book; needs bpy 4.5 and numpy

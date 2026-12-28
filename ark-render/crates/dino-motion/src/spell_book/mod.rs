@@ -52,6 +52,9 @@ struct Frame {
 
 /// The free hand raised beside the pages, drawing from them.
 const CHANNEL_PALM: [f32; 3] = [30.0, -19.0, 1.0];
+/// Where the drawing and the clapped-down palms come out once the arm has reached for them.
+const CHANNEL_LIGHT: [f32; 3] = [30.0, -14.0, 3.5];
+const CLASP_LIGHT: [f32; 3] = [27.0, -3.0, -6.0];
 /// The free hand flung out, camera (forward, right, up) cm.
 const CAST_PALM: [f32; 3] = [31.0, -14.0, 2.0];
 
@@ -61,7 +64,8 @@ pub struct BookLight {
     /// The spread of pages, and how far open the book is.
     pub pages: [f32; 3],
     pub open: f32,
-    /// The free hand's palm, and how much it is drawing from the pages or flung out to cast.
+    /// The free hand's palm, and how much it is working the book (drawing from it or sealing it shut)
+    /// or flung out to cast.
     pub palm: [f32; 3],
     pub channel: f32,
     pub cast: f32,
@@ -77,9 +81,10 @@ pub fn book_light(act: BookAct) -> BookLight {
         BookAct::Store { t } => span(0.62, 0.95, t),
         BookAct::Learn { .. } | BookAct::Place { .. } => None,
     };
-    let k = f.cast / (f.cast + f.channel).max(1e-3);
-    let palm = core::array::from_fn(|i| CHANNEL_PALM[i] + (CAST_PALM[i] - CHANNEL_PALM[i]) * k);
-    BookLight { pages: f.at, open: f.open * f.weight, palm, channel: f.channel * f.weight, cast: f.cast * f.weight, snap }
+    let all = (f.channel + f.clasp + f.cast).max(1e-3);
+    let palm = core::array::from_fn(|i| (CHANNEL_LIGHT[i] * f.channel + CLASP_LIGHT[i] * f.clasp + CAST_PALM[i] * f.cast) / all);
+    let channel = f.channel.max(f.clasp) * f.weight;
+    BookLight { pages: f.at, open: f.open * f.weight, palm, channel, cast: f.cast * f.weight, snap }
 }
 
 const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 };
