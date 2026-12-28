@@ -21,6 +21,15 @@ NAMES_READY = 0x498A1B9
 PROFILES_READY = 0x498E96D
 OBJECT_SLOTS = 32768
 
+# The offline counter used during construction. A question can observe
+# this one reading, never a made-up progression of samples.
+COUNTER_SAMPLE = struct.pack("<Q", 10**10)
+
+
+def performance_counter(a):
+    a.write(a.arg(0), COUNTER_SAMPLE)
+    return 1
+
 
 def use_client():
     """Client addresses of the startup flags read by FName::Init and UCollisionProfile::Get."""
@@ -647,23 +656,30 @@ def install(a):
     a.building, a.sealed = False, []
     a.assets, a.unreadable = {}, {}
     c = "MSVCR120"
+    a.scalar_services = {}
+
+    def scalar(name, types, handler):
+        label = f"{c}!{name}"
+        a.handlers[label] = handler
+        a.scalar_services[label] = (types, handler)
+
     for n in ("sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "sqrtf", "floorf", "expf", "logf", "log10f"):
-        a.handlers[f"{c}!{n}"] = _float(n)
+        scalar(n, ("float",), _float(n))
     for n in ("powf", "atan2f", "fmodf"):
-        a.handlers[f"{c}!{n}"] = _float(n, 2)
+        scalar(n, ("float", "float"), _float(n, 2))
     for n in ("sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "floor", "ceil", "exp", "log", "log10", "fabs"):
-        a.handlers[f"{c}!{n}"] = _double(n)
+        scalar(n, ("double",), _double(n))
     for n in ("pow", "atan2", "fmod"):
-        a.handlers[f"{c}!{n}"] = _double(n, 2)
+        scalar(n, ("double", "double"), _double(n, 2))
     # The program never leaves the C locale, where only these letters have two cases.
-    a.handlers[f"{c}!towupper"] = lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0)
-    a.handlers[f"{c}!towlower"] = lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0)
+    scalar("towupper", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0))
+    scalar("towlower", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0))
     a.handlers[f"{c}!_wtoi"] = lambda a: _whole(a.wide(a.arg(0)), 10, 31)
     a.handlers[f"{c}!_wtof"] = lambda a: Double(float((re.match(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)", a.wide(a.arg(0))) or [0, 0])[1]))
     a.handlers[f"{c}!free"] = lambda a: None
     # Who listens to a program's own notes, and how long something took: nobody here asks for either.
     a.handlers["KERNEL32!OutputDebugStringW"] = lambda a: None
-    a.handlers["KERNEL32!QueryPerformanceCounter"] = lambda a: a.write(a.arg(0), struct.pack("<Q", 10**10)) or 1
+    a.handlers["KERNEL32!QueryPerformanceCounter"] = performance_counter
     a.handlers[f"{c}!_wcstoi64"] = lambda a: _whole_and_rest(a, 63)
     a.handlers[f"{c}!_wcstoui64"] = lambda a: _whole_and_rest(a, 64)
     a.handlers[f"{c}!wcsstr"] = lambda a: a.arg(0) + 2 * at if (at := a.wide(a.arg(0)).find(a.wide(a.arg(1)))) >= 0 else 0
@@ -677,15 +693,15 @@ def install(a):
     a.handlers[f"{c}!_vsnwprintf"] = _printf
     a.handlers[f"{c}!memcmp"] = _memcmp
     a.handlers[f"{c}!rand"] = _dice
-    a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
-    a.handlers[f"{c}!_finite"] = lambda a: int(math.isfinite(a.darg(0)))
+    scalar("_isnan", ("double",), lambda a: int(math.isnan(a.darg(0))))
+    scalar("_finite", ("double",), lambda a: int(math.isfinite(a.darg(0))))
     a.handlers["KERNEL32!GetCurrentThreadId"] = lambda a: 1
     # What the one thread keeps for itself. What is kept there may be gone with a question: whoever starts one empties it.
     a.kept_by_thread, a.thread_slots = {}, itertools.count(1)
     a.handlers["KERNEL32!TlsAlloc"] = lambda a: next(a.thread_slots)
     a.handlers["KERNEL32!TlsGetValue"] = lambda a: a.kept_by_thread.get(a.arg(0) & 0xFFFFFFFF, 0)
     a.handlers["KERNEL32!TlsSetValue"] = lambda a: a.kept_by_thread.update({a.arg(0) & 0xFFFFFFFF: a.arg(1)}) or 1
-    a.handlers["MSVCR120!iswspace"] = lambda a: int(chr(a.arg(0) & 0xFFFF) in " \t\n\v\f\r")
+    scalar("iswspace", ("wchar_t",), lambda a: int(chr(a.arg(0) & 0xFFFF) in " \t\n\v\f\r"))
     # Everything here runs on the game's own thread, as in a server.
     a.set_global("GGameThreadId", struct.pack("<I", 1))
     a.set_global("GIsGameThreadIdInitialized", b"\1")
