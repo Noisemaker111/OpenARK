@@ -69,6 +69,8 @@ It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free d
 Run `blood run ark-client-list -- match [--missing [family]]` to see what the Blood client has on the whole list.
 `bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program, code and content; the first run reads all of ARK's content (16 GB, free with its server) and takes about a quarter of an hour, in steps it carries on from when stopped.
 A family (`families.blood`) is what the functions the engine starts every frame lead to in the machine code: camera, sky, clouds (trueSKY's own library), animation, particles, sound, HUD, widgets, screens, movement, player, network, reading files, drawing, and the shaders they ask for; calls and values on the wire come from their registrations.
+A function is left out too when no code a player's game can run calls it. `stock-answers/client_reach.py` walks ARK's client from its start, with the class at each call through a table, and stops at what only the editor, phones or developers use; `ark-client-list/unreached.tsv` holds what it never came to. A doubt counts as reached. It judges functions, never the messages between server and player. About 120 it does not reach were proven already: those stay on the list and count.
+
 The content families (`ark-client-list/kinds/`, their parts in `ark-client-list/parts/`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
 
