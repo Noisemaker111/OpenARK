@@ -76,3 +76,16 @@ and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks 
 name, and only when it is also present (something of ours starts it and it lacks no native function).
 
 A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
+
+## Client actor dispatch
+
+The gameplay window and the local world use the same Blueprint host for the lifetime of a connection.
+A replicated actor's opening bunch supplies its mounted package, position, rotation and velocity.
+The client loads the class and its parents, function libraries and script types. It runs construction and component
+initialization, applies decoded actor fields, then begins play. An actor coming back from dormancy keeps its
+object. A closed channel that ends the actor sends destruction and end play. The frame drives enabled ticks,
+timers and latent continuations with the client flags.
+
+The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
+A call aimed at the server cannot run the server body in the client. A network actor opening does not
+start level scripts, and an unloaded class cannot dispatch an event.

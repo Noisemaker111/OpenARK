@@ -29,6 +29,9 @@ pub struct LoadedPackage {
     pub super_packages: Vec<str>
     /// Imported `/Game/...` package paths for Blueprint classes, function libraries, structs, and components.
     pub dep_packages: Vec<str>
+    /// Imports needed to run methods, apart from parents. Class references in defaults may name thousands
+    /// of other actors whose own scripts are only needed when those actors are made.
+    pub script_packages: Vec<str> = []
 }
 
 pub fn LoadedPackage.empty() -> LoadedPackage {
@@ -1581,6 +1584,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
 
     // 6. Collect `/Game/...` Blueprint/Struct/Component dependency package paths for recursive loading
     let seen_deps: Set<str> = Set.new()
+    let script_deps: Set<str> = Set.new()
     for i in 0..pkg.exports.len() {
         let idx = i.to_i32() + 1i32
         if fields.get_view(idx) is .Some(df) {
@@ -1615,6 +1619,10 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         let imp_idx = -(i.to_i32() + 1i32)
         if import_root_game_pkg(pkg, imp_idx) is .Some(gp) {
             let low_gp = ascii_lower(gp)
+            if (cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
+                || ascii_lower(pkg_name(pkg, imp.object_name)).starts_with("default__")) && script_deps.insert(low_gp.clone()) {
+                summary.script_packages.push(gp.clone())
+            }
             if seen_deps.insert(move low_gp) {
                 summary.dep_packages.push(move gp)
             }

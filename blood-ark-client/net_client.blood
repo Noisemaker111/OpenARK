@@ -466,15 +466,10 @@ priv fn read_packed_vec3_c(mut r: ClientBitReader, buf: [u8], max_bits: u32) -> 
     read_packed_vec3_scaled(mut r, buf, max_bits, 1.0f32)?
 }
 
-priv fn read_rotator_short_yaw(mut r: ClientBitReader, buf: [u8]) -> f32 fails { ClientNetError } {
-    if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
-    let yaw = if r.read_bit(buf)? {
-        r.read_u16(buf)?.to_f32() * (360.0f32 / 65536.0f32)
-    } else {
-        0.0f32
-    }
-    if r.read_bit(buf)? { let _ = r.read_u16(buf)? }
-    yaw
+priv fn read_spawn_turn(mut r: ClientBitReader, buf: [u8]) -> blood_ark_bpvm.Rotator fails { ClientNetError } {
+    let axes = [0.0f32, 0.0f32, 0.0f32]
+    for i in 0..3u64 { if r.read_bit(buf)? { axes[i] = r.read_u16(buf)?.to_f32() * (360.0f32 / 65536.0f32) } }
+    blood_ark_bpvm.Rotator.new(axes[0], axes[1], axes[2])
 }
 
 /// Client-side replicated `UPrimalCharacterStatusComponent` + `UPrimalInventoryComponent` values
@@ -594,6 +589,8 @@ pub struct ClientNetGuidCache {
     /// The class of ARK's behind each of those, nothing where the files do not tell.
     pub natives: Map<str, str>
     pub waiting: Vec<WireWaiting>
+    /// Ordered actor changes, consumed once by the gameplay frame after reading the network.
+    priv script_events: Vec<ClientActorEvent> = []
 }
 
 pub fn ClientNetGuidCache.new() -> ClientNetGuidCache {
@@ -1026,6 +1023,7 @@ pub struct LiveUdpSession {
     pub items_asked_of: u32
     /// The game's own files, once one was asked for.
     priv files: Option<DropContent> = .None
+    priv scripts: Option<ClientScripts> = .None
 }
 
 /// Decodes one real UE 4.5 `UActorChannel` bunch (`blood-ark-server` Slice 3-8 wire format)
@@ -1044,6 +1042,8 @@ pub fn decode_actor_channel_bunch_full_into(
 ) -> (u64, u64, u64, u64) fails { ClientNetError } {
     let r = ClientBitReader.new(b.num_bits)
     let buf = b.data.view_of()
+    let opening: Option<ClientSpawn> = .None
+    let changed = Vec.new<WireNews>()
     let spawns = 0u64
     let sub_props = 0u64
     let dino_updates = 0u64
@@ -1070,9 +1070,14 @@ pub fn decode_actor_channel_bunch_full_into(
         if ag > 1u32 && (ag & 1u32) == 0u32 {
             let arch_guid = read_object_ref_depth_c(mut r, buf, 0u32)?
             let (lx, ly, lz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
-            let yaw = read_rotator_short_yaw(mut r, buf)?
+            let rotation = read_spawn_turn(mut r, buf)?
+            let yaw = rotation.yaw
             let (vx, vy, vz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
             let arch_path = guid_cache.full_path(arch_guid); guid_cache.made.insert(ag, arch_path.clone()); record_held_weapon_open(mut rpc_events, b.ch_index, ag, arch_path)
+            if arch_path.starts_with("/Game/") {
+                opening = .Some(ClientSpawn { guid: ag, archetype: arch_path.clone(), location: blood_ark_bpvm.Vec3.new(lx, ly, lz),
+                    rotation, velocity: blood_ark_bpvm.Vec3.new(vx, vy, vz) })
+            }
             if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
                 let _net_player_idx = r.read_u8(buf)?
             }
@@ -1187,6 +1192,7 @@ pub fn decode_actor_channel_bunch_full_into(
         let made = guid_cache.made.lookup(target_guid) ?? ""
         if !is_actor && made.is_empty() && guid_cache.made.lookup(actor_guid) is .Some(whole) && !sub_name.is_empty() { made = "$whole:$sub_name" }
         let news = guid_cache.hear(target_guid, made, usual, mut pr, pbuf, mut rpc_events.items_known)
+        if is_actor && made.starts_with("/Game/") { for value in news { changed.push(value.clone()) } }
 
         if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
             if is_actor {
@@ -1245,6 +1251,10 @@ pub fn decode_actor_channel_bunch_full_into(
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
             rpc_events.hear_game(news, mut server_day_time_secs)
         }
+    }
+    if opening is .Some(spawn) { guid_cache.script_events.push(.Opened(move spawn, move changed)) }
+    else if !changed.is_empty() {
+        guid_cache.script_events.push(.Changed(actor_guid, move changed))
     }
     (spawns, sub_props, dino_updates, struct_updates)
 }

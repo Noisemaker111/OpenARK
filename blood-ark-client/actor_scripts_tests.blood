@@ -1,0 +1,108 @@
+namespace blood_ark_client
+
+fn sample_spawn(path: str) -> ClientSpawn {
+    ClientSpawn { guid: 12u32, archetype: path.clone(), location: blood_ark_bpvm.Vec3.new(14.0f32, 15.0f32, 16.0f32),
+        rotation: blood_ark_bpvm.Rotator.zero(), velocity: blood_ark_bpvm.Vec3.new(2.0f32, 0.0f32, 0.0f32) }
+}
+
+/// A Blueprint that copies an instance field to another. The copies expose which values each dispatch saw.
+fn copy_on(mut scripts: ClientScripts, event: str, field: str) {
+    let table = blood_ark_bpvm.CompileSymbols.empty()
+    table.syms.insert(1i32, blood_ark_bpvm.SymbolRef.named(event))
+    table.syms.insert(2i32, blood_ark_bpvm.SymbolRef.named(field))
+    let put = blood_ark_bpvm.RawExpr { token: 0x01u8, args: [.Obj(1i32)] }
+    let take = blood_ark_bpvm.RawExpr { token: 0x01u8, args: [.Obj(2i32)] }
+    let assign = blood_ark_bpvm.RawExpr { token: 0x0fu8, args: [.Expr(Box.new(move put)), .Expr(Box.new(move take))] }
+    let code = blood_ark_bpvm.RawScript { memory_size: blood_ark_bpvm.calc_raw_expr_mem_size(assign).to_i32(), exprs: [move assign] }
+    let f = blood_ark_bpvm.compile_raw_script(event, "Parent", 0u32, [], [], code, table)
+    let _ = scripts.host.memory.add_blueprint_function("Parent", move f)
+}
+
+test "client scripts construct before initial values, begin once, tick and end on the same actor" {
+    let s = ClientScripts.new("TestLevel")
+    assert(!s.host.is_server && !s.host.is_dedicated_server)
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor"))
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "bPreventOnDedicatedServer", val: .Bool(true) })
+    parent.defaults.push(blood_ark_bpvm.PropertyEntry { name: "TargetingTeam", val: .Int(4i32) })
+    s.host.memory.register_class(move parent)
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Child", .Some("Parent")))
+    for name in ["UserConstructionScript", "ReceiveBeginPlay", "ReceiveTick", "ReceiveDestroyed", "ReceiveEndPlay"] {
+        copy_on(mut s, name, "TargetingTeam")
+    }
+    let said = WireSaid.new()
+    let wire = values_said_by_server("APrimalDinoCharacter", [("TargetingTeam", 0u32, wire_whole(76i32))])
+    let r = ClientBitReader.new(wire.num_bits)
+    let items = WireItems.none()
+    let news = said.hear(12u32, "APrimalDinoCharacter", mut r, wire.buf.view_of(), mut items)?
+    let a = sample_spawn("/Game/Child.Default__Child_C")
+    s.open_actor(a, "Child", said, news)
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.get_actor_location(id) == a.location && s.host.get_actor_velocity(id) == a.velocity)
+    assert(s.host.held(id, "UserConstructionScript").as_i32() == 4i32)
+    assert(s.host.held(id, "ReceiveBeginPlay").as_i32() == 76i32)
+    s.host.keep(id, "TargetingTeam", .Int(51i32))
+    s.open_actor(a, "Child", said, [])
+    s.frame(0.125f32)
+    assert(s.actors.len() == 1u64 && s.host.held(id, "ReceiveBeginPlay").as_i32() == 76i32)
+    assert(s.host.held(id, "ReceiveTick").as_i32() == 51i32)
+    s.host.keep(id, "bCanEverTick", .Bool(false))
+    s.host.keep(id, "TargetingTeam", .Int(36i32))
+    s.frame(0.125f32)
+    assert(s.host.held(id, "ReceiveTick").as_i32() == 51i32)
+    s.close_actor(a.guid)
+    assert(s.actors.is_empty() && !s.host.is_valid_object(id))
+    assert(s.host.held(id, "ReceiveDestroyed").as_i32() == 36i32 && s.host.held(id, "ReceiveEndPlay").as_i32() == 36i32)
+    assert(s.host.script_faults.is_empty())
+}
+
+test "only a mounted package may supply a replicated class" {
+    assert(mounted_blueprint("/Game/Mods/Here/Actor"))
+    assert(!mounted_blueprint("/Game/../Other") && !mounted_blueprint("/Game/C:\\Other") && !mounted_blueprint("/Other/File"))
+}
+
+@tag("game-files")
+test "client scripts run construction and begin play from a cooked actor" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let s = ClientScripts.new("Aberration_P")
+        let path = "/Game/Aberration/Boss/Rockwell/BP_RockwellSpawnPoint"
+        let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+        s.open_actor(sample_spawn("$path.Default__BP_RockwellSpawnPoint_C"), class, WireSaid.new(), [])
+        assert(s.host.script_faults.is_empty())
+        assert(s.host.has_run(class, "UserConstructionScript"))
+        assert(s.host.has_run(class, "ReceiveBeginPlay"))
+        assert(s.actors.len() == 1u64)
+    }
+}
+
+test "a network actor opens its cooked class once with the replicated transform" {
+    let guids = ClientNetGuidCache.new()
+    guids.paths.insert(3u32, "/Game/Test/BP")
+    guids.outers.insert(5u32, 3u32)
+    guids.paths.insert(5u32, "Default__BP_C")
+    let payload = ClientBitWriter.new()
+    payload.write_u32(12u32)
+    payload.write_u32(5u32)
+    for i in 0..2u64 {
+        payload.write_int_wrapped(0u32, 24u32)
+        for n in [3u32, 2u32, 1u32] { payload.write_int_wrapped(n, 4u32) }
+        if i == 0u64 {
+            payload.write_bit(false)
+            payload.write_bit(true)
+            payload.write_u16(16384u16)
+            payload.write_bit(false)
+        }
+    }
+    let b = ClientBunch { ch_index: CLIENT_CH_FIRST_DINO, ch_type: NET_CH_ACTOR, open: true, close: false, has_guids: false,
+        has_must_be_mapped_guids: false, num_bits: payload.num_bits, data: move payload.buf }
+    let status = ReplicatedPlayerStatus.default_empty()
+    let channels = Map.new<u32, u32>()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day: Option<f32> = .None
+    let _ = decode_actor_channel_bunch_with_structures_into(b, mut guids, mut channels, mut status, mut actors, mut structures, mut day)?
+    assert(guids.script_events.len() == 1u64)
+    let .Opened(a, _) = guids.script_events[0] else { assert false; return }
+    assert(a.archetype == "/Game/Test/BP.Default__BP_C" && a.guid == 12u32)
+    assert(a.location.x == 0.1f32 && a.velocity.z == -0.1f32 && a.rotation.yaw == 90.0f32)
+}

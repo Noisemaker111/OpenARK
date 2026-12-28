@@ -1993,6 +1993,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     }
                     let updated = sess.poll(32u64)
                     sess.learn_class(dirs.content_root)
+                    sess.step_scripts(dirs.content_root, dt)
                     if updated > 0u64 {
                         if sess.rpc_events.items_received != prev_inv_count {
                             prev_inv_count = sess.rpc_events.items_received
