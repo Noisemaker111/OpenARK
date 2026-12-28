@@ -66,6 +66,11 @@ sets, puts in itself. What a new item then rolls for itself is another function'
 (`AShooterCharacter::ServerRequestHexagonTrade_Implementation`) is asked for what the survivor is left with and given; one
 that decides by its own script is not compared, and stays open.
 
+Every structure (`structure_questions.py`, ours in `blood-ark-server/structure_class.blood`) is asked for its health, name, first look and
+paintable parts, when it has decayed, whether it may be taken back and as what, what tearing it down gives, and what is left where it breaks.
+Who may open one or wake in one is given to both sides, and what its own scripts answer too. On a dedicated server
+`PlayDying` stops before the broken mesh, so `DestroyedMesh` is noted as looked at, not as proven.
+
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A

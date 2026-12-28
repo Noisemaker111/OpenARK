@@ -1,0 +1,124 @@
+/// What a structure's class decides about every one of it, as ARK's own code reads it. The server and the questions about
+/// all structures (`stock-answers/structure_questions.py`) ask here.
+namespace blood_ark_server
+
+/// The health one stands up with, which is also the most it can have.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::PostInitializeComponents (0x00a6a3d0) MaxHealth = the class's Health
+fn full_health(s: ClassSettings) -> f32 { s.number("Health") }
+
+/// The look a new one wears: none of its own, or the first when it may not be without.
+/// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay (0x008e81d0) bPreventDefaultVariant, Variants
+fn first_look(s: ClassSettings, saved: i32) -> i32 {
+    if saved == -1i32 && s.on("bPreventDefaultVariant") && !s.list("Variants").is_empty() { 0i32 } else { saved }
+}
+
+/// Whether one is taken out of the world as it stands up, because its class is no longer in the game.
+/// An event could keep one (`UndeprecatedStructuresDuringEvent`), but no map's cooked events name any.
+/// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay (0x008e81d0), IsDeprecated (0x0096c010) bDeprecateStructure
+fn is_retired(s: ClassSettings) -> bool { s.on("bDeprecateStructure") }
+
+/// Whether part `part` of one takes paint.
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) AllowStructureColorSets, AllowColoringBy (0x009595f0) bAllowStructureColors
+fn takes_paint(s: ClassSettings, part: i32) -> bool {
+    if part < 0i32 || part >= PAINT_REGIONS || !s.on("bAllowStructureColors") { return false }
+    s.whole(setting_key("AllowStructureColorSets", part)) != 0i32
+}
+
+/// Stands structure `si` up as its class says, new or out of a save. False when its class is no longer in the game: it is gone.
+/// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay (0x008e81d0) CurrentVariant, IsDeprecated, AShooterGameMode::bAllowDeprecatedStructures
+fn ArkServer.stand_up(mut srv: ArkServer, si: u64) -> bool needs { std.sys.Fs } {
+    let s = srv.structure_settings(srv.structures.structures[si].kind)
+    srv.structures.structures[si].look = first_look(s, srv.structures.structures[si].look)
+    if !is_retired(s) || srv.mode_flag("ServerSettings", "AllowDeprecatedStructures", false) { return true }
+    srv.structures.structures[si].destroyed = true
+    srv.structures.rep_revision += 1u64
+    false
+}
+
+/// What appears where structure `si` broke. Players' own games make the effects themselves, so only a thing everyone is told
+/// of would be the server's to make, and no structure of the game or of our mods leaves one.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::PlayDying (0x00a707a0) SpawnActor DestructionActorTemplate; cooked PrimalEmitterSpawnable without bReplicates
+fn ArkServer.leave_where_broken(mut srv: ArkServer, si: u64, by: str) needs { std.sys.Fs } {
+    let s = srv.structure_settings(srv.structures.structures[si].kind)
+    let kind = if by.is_empty() { ClassSettings.known_by(["damagetype"].to_vec()) } else { srv.settings_of(by) }
+    let left = left_where_broken(s, kind)
+    if !left.is_empty() && srv.settings_of(left).on("bReplicates") { srv.not_1to1("broken-leaves:$left", "what it leaves behind where it broke is not made") }
+}
+
+/// The class of what appears where one broke, empty for nothing. `by` is the package of the kind of damage that did it,
+/// empty when none is known.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::PlayDying (0x00a707a0) bIgnoreDestructionEffects, DestructionActorTemplate, USilentDamageType
+fn left_where_broken(s: ClassSettings, by: ClassSettings) -> str {
+    if s.on("bIgnoreDestructionEffects") || by.line.is_empty() || by.is_a("SilentDamageType") { return "" }
+    package_of_class_path(s.text("DestructionActorTemplate"))
+}
+
+/// How long after its tribe was last near anyone may tear one down, in seconds. `times` is the server's own setting.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetStructureDemolishTime (0x00969100) PvEStructureDecayPeriodMultiplier
+fn decays_after(s: ClassSettings, rules: ClassSettings, times: f32) -> f32 {
+    s.number("DecayDestructionPeriod") * s.number("DecayDestructionPeriodMultiplier") * rules.number_or("DecayDestructionPeriodMultiplier", 1.0f32) * times
+}
+
+/// What the server allows of taking a new piece back, and how one stands.
+struct TakeBack {
+    /// The share of its health it has left.
+    pub share: f32 = 1.0f32
+    /// `AlwaysAllowStructurePickup`, and whether `StructurePickupTimeAfterPlacement` leaves any time at all.
+    pub always: bool = false
+    pub ever: bool = true
+    /// Whether that time has not run out for this one.
+    pub in_time: bool = false
+}
+
+/// Whether a new one may still be taken back.
+/// @derived ShooterGameServer.pdb APrimalStructure::CanPickupStructureFromRecentPlacement (0x0095ec00)
+fn may_take_new_back(s: ClassSettings, t: TakeBack) -> bool {
+    if (s.on("bUsesHealth") && t.share < WHOLE_SHARE) || !s.on("bAllowPickingUpStructureAfterPlacement") { return false }
+    t.always || (t.ever && t.in_time)
+}
+
+/// How one stands to a survivor of its tribe who would take it up.
+struct TakeUp {
+    /// Whether it may still be taken back as new.
+    pub recent: bool = false
+    /// Whether they may open it, wake in it, and its own script says they may take it.
+    pub opens: bool = true
+    pub wakes: bool = true
+    pub script_allows: bool = false
+    /// Whether somebody sits in it, or it has caught something.
+    pub in_use: bool = false
+}
+
+/// Whether its owners may take one up. A bed asks only who may wake in it.
+/// @derived ShooterGameServer.pdb APrimalStructure::AllowPickupForItem (0x0095ea40) bPickupGiveItemRequiresAccess, bUseBPAllowPickupGiveItem; APrimalStructureBed::AllowPickupForItem (0x00983a00), APrimalStructureDoor::AllowPickupForItem (0x00990b60), APrimalStructureSeating::AllowPickupForItem (0x00a0b660), APrimalStructureBearTrap::AllowPickupForItem (0x009813b0)
+fn may_take_up(s: ClassSettings, t: TakeUp) -> bool {
+    if s.is_a("PrimalStructureBed") { return t.wakes }
+    if s.is_a("PrimalStructureDoor") && !t.opens { return false }
+    if (s.is_a("PrimalStructureSeating") || s.is_a("PrimalStructureBearTrap")) && t.in_use { return false }
+    t.recent || ((!s.on("bPickupGiveItemRequiresAccess") || t.opens) && (!s.on("bUseBPAllowPickupGiveItem") || t.script_allows))
+}
+
+/// The item one becomes when taken up, by its package; empty for none.
+/// @derived ShooterGameServer.pdb APrimalStructure::PickupStructure (0x0097a630) PickupGivesItem, ConsumesPrimalItem
+fn taken_up_as(s: ClassSettings, recent: bool) -> str {
+    let own = package_of_class_path(s.text("PickupGivesItem"))
+    if !own.is_empty() || !recent { own } else { package_of_class_path(s.text("ConsumesPrimalItem")) }
+}
+
+/// What comes back when one with `share` of its health is torn down: ingredients of the item it was built with, and how many.
+/// @derived ShooterGameServer.pdb APrimalStructure::Demolish (0x00950720) ConsumesPrimalItem, DemolishGiveItemCraftingResourcePercentage / ItemQuantity * GetHealthPercentage, bResourcePreventGivingFromDemolition
+fn torn_into(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, share: f32) -> Vec<(CookedIngredient, u32)> needs { std.sys.Fs } {
+    let out = Vec.new<(CookedIngredient, u32)>()
+    let built_with = s.text("ConsumesPrimalItem")
+    if built_with.is_empty() { return out }
+    let at = book.find(roots, package_of_class_path(built_with))
+    let item = book.classes[at].clone()
+    let each = s.number("DemolishGiveItemCraftingResourcePercentage") / std.num.max(item.whole("ItemQuantity"), 1i32).to_f32() * share
+    let needs_of = asked_items(roots, mut book, item, "BaseCraftingResourceRequirements")
+    for i in 0..needs_of.len() {
+        let of = book.find(roots, needs_of[i].package_path)
+        let back = std.f32.floor(each * needs_of[i].qty.to_f32())
+        if back >= 1.0f32 && !book.classes[of].on("bResourcePreventGivingFromDemolition") { out.push((needs_of[i].clone(), back.to_u32())) }
+    }
+    out
+}
