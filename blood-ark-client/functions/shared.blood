@@ -5439,6 +5439,22 @@ pub fn FTribeWar.can_be_rejected(this: FTribeWar, arg0: u64, arg0_at: UWorld, ar
     !(this.b_is_approved && (v1 || !(arg0_at_game_state.b_pv_e_allow_tribe_war_cancel && (v1 || (!this.b_is_approved || ((if (this.start_day_number < arg0_at_game_state.day_number) { v2 } else { (if (arg0_at_game_state.day_number == this.start_day_number) { (if (arg0_at_game_state.day_time <= this.start_day_time) { 0u8 } else { v2 }) } else { 0u8 }) }) == 0u8))))))
 }
 
+/// @derived ShooterGame.exe FTribeWar::HasWarStarted
+pub fn FTribeWar.has_war_started(this: FTribeWar, arg0: u64, arg0_at: UWorld, arg0_at_game_state: AShooterGameState) -> bool {
+    !((arg0_at.game_state == 0u64) || (!(this.start_day_number < arg0_at_game_state.day_number) && ((arg0_at_game_state.day_number != this.start_day_number) || (arg0_at_game_state.day_time <= this.start_day_time))))
+}
+
+/// @derived ShooterGame.exe FTribeWar::IsCurrentlyActive
+pub fn FTribeWar.is_currently_active(this: FTribeWar, arg0: u64, arg0_at: UWorld, arg0_at_game_state: AShooterGameState) -> bool {
+    !((arg0_at.game_state == 0u64) || ((this.end_day_number < arg0_at_game_state.day_number) || ((arg0_at_game_state.day_number == this.end_day_number) && !(arg0_at_game_state.day_time <= this.end_day_time))))
+}
+
+/// @derived ShooterGame.exe FTribeWar::IsTribeWarOn
+pub fn FTribeWar.is_tribe_war_on(this: FTribeWar, arg0: u64, arg0_at: UWorld, arg0_at_game_state: AShooterGameState) -> bool {
+    let v1 = if (arg0_at_game_state.day_number < this.end_day_number) { 1u8 } else { (if (arg0_at_game_state.day_number == this.end_day_number) { (if (arg0_at_game_state.day_time < this.end_day_time) { 1u8 } else { 0u8 }) } else { 0u8 }) }
+    !((arg0_at.game_state == 0u64) || (!this.b_is_approved || ((if (this.start_day_number < arg0_at_game_state.day_number) { v1 } else { (if (arg0_at_game_state.day_number == this.start_day_number) { (if (arg0_at_game_state.day_time <= this.start_day_time) { 0u8 } else { v1 }) } else { 0u8 }) }) == 0u8)))
+}
+
 /// @derived ShooterGame.exe FUObjectArray::IsValid
 pub fn FUObjectArray.is_valid(this: FUObjectArray, arg0: u64, every_fu_object_item: Map<u64, FUObjectItem>, arg0_at: UObjectBase, program: ArkProgram) -> bool {
     let v1 = arg0_at.internal_index.to_u32().wrapping_add((if (arg0_at.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
@@ -8147,6 +8163,11 @@ pub fn UWorld.get_net_mode(this: UWorld, program: ArkProgram, this_net_driver: U
         heard.call(">UNetDriver::IsServer(${heard.thing(this.net_driver)})")
     }
     (if v1 { 0u32 } else { (if (this_net_driver.server_connection == 0u64) { (if program.g_is_client { 1u8 } else { 0u8 }).to_u32().wrapping_add(1u32) } else { 3u32 }) })
+}
+
+/// @derived ShooterGame.exe UWorld::GetRealTimeSeconds
+pub fn UWorld.get_real_time_seconds(this: UWorld) -> f64 {
+    this.real_time_seconds
 }
 
 /// @derived ShooterGame.exe UWorld::GetTimeSeconds

@@ -285,6 +285,19 @@ pub fn FSceneViewProjectionData.set_view_rectangle(mut this: FSceneViewProjectio
     this.constrained_view_rect_max_y = arg0.max_y
 }
 
+/// @derived ShooterGame.exe FTribeWar::IsValidWar
+pub fn FTribeWar.is_valid_war(this: FTribeWar, arg0: u64, arg0_at: UWorld, arg0_at_game_state: AShooterGameState, mut heard: Heard) -> bool {
+    let v1 = arg0_at.game_state == 0u64
+    let v2 = v1 || ((this.end_day_number < arg0_at_game_state.day_number) || ((arg0_at_game_state.day_number == this.end_day_number) && !(arg0_at_game_state.day_time <= this.end_day_time)))
+    heard.call(">FTribeWar::IsCurrentlyActive(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
+    if !v2 {
+        if !this.b_is_approved {
+            heard.call(">FTribeWar::HasWarStarted(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)})")
+        }
+    }
+    !(v2 || (!this.b_is_approved && !(v1 || (!(this.start_day_number < arg0_at_game_state.day_number) && ((arg0_at_game_state.day_number != this.start_day_number) || (arg0_at_game_state.day_time <= this.start_day_time))))))
+}
+
 /// @derived ShooterGame.exe SConstraintCanvas::GetCachedGeometry
 pub fn SConstraintCanvas.get_cached_geometry(this: SConstraintCanvas) -> FGeometry {
     FGeometry { size_x: this.cached_geometry_size_x, size_y: this.cached_geometry_size_y, scale: this.cached_geometry_scale, absolute_position_x: this.cached_geometry_absolute_position_x, absolute_position_y: this.cached_geometry_absolute_position_y, position_x: this.cached_geometry_position_x, position_y: this.cached_geometry_position_y, accumulated_render_transform_m_m_0: this.cached_geometry_accumulated_render_transform_m_m_0, accumulated_render_transform_m_m_1: this.cached_geometry_accumulated_render_transform_m_m_1, accumulated_render_transform_m_m_2: this.cached_geometry_accumulated_render_transform_m_m_2, accumulated_render_transform_m_m_3: this.cached_geometry_accumulated_render_transform_m_m_3, accumulated_render_transform_trans_x: this.cached_geometry_accumulated_render_transform_trans_x, accumulated_render_transform_trans_y: this.cached_geometry_accumulated_render_transform_trans_y }

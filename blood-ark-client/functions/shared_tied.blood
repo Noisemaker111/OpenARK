@@ -2364,6 +2364,30 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTribeWar.can_be_rejected(this, arg0, arg0_at, arg0_at_game_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "FTribeWar::HasWarStarted" => {
+            let this = FTribeWar { start_day_number: f.number(["this.StartDayNumber"]).to_i32(), start_day_time: f.f32(["this.StartDayTime"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { day_number: f.number(["arg0*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg0*.GameState.DayTime"]) }
+            let given = FTribeWar.has_war_started(this, arg0, arg0_at, arg0_at_game_state)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTribeWar::IsCurrentlyActive" => {
+            let this = FTribeWar { end_day_number: f.number(["this.EndDayNumber"]).to_i32(), end_day_time: f.f32(["this.EndDayTime"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { day_number: f.number(["arg0*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg0*.GameState.DayTime"]) }
+            let given = FTribeWar.is_currently_active(this, arg0, arg0_at, arg0_at_game_state)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTribeWar::IsTribeWarOn" => {
+            let this = FTribeWar { start_day_number: f.number(["this.StartDayNumber"]).to_i32(), end_day_number: f.number(["this.EndDayNumber"]).to_i32(), start_day_time: f.f32(["this.StartDayTime"]), end_day_time: f.f32(["this.EndDayTime"]), b_is_approved: f.bool(["this.bIsApproved"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { game_state: f.thing(["arg0*.GameState"]) }
+            let arg0_at_game_state = AShooterGameState { day_number: f.number(["arg0*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg0*.GameState.DayTime"]) }
+            let given = FTribeWar.is_tribe_war_on(this, arg0, arg0_at, arg0_at_game_state)
+            f.give(if given { "T" } else { "F" })
+        }
         "FUObjectArray::IsValid" => {
             let this = FUObjectArray {  }
             let arg0 = f.thing(["arg0"])
@@ -2540,6 +2564,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsToggleButton"], if this.b_is_toggle_button { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "SCustomButtonWidget::SetToggledState" => {
             let this = SCustomButtonWidget { b_is_toggled_on: f.bool(["this.bIsToggledOn"]) }
             let arg0 = f.bool(["arg0"])
@@ -2559,13 +2590,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             f.put(["this.HAlignment"], "${this.h_alignment}")
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "SHorizontalBox::FSlot::VAlign" => {
             let this = SHorizontalBox_FSlot { v_alignment: f.number(["this.VAlignment"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -2796,7 +2820,7 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
         }
         "UEngine::GetWorldContexts" => {
             let this = UEngine {  }
-            let program = ArkProgram {}
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
             let given = UEngine.get_world_contexts(this, program)
             f.give(f.heard.thing(given))
         }
@@ -3030,6 +3054,13 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalAbility.get_cooldown_duration(this)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalEngramEntry::GetEngramBitFlag" => {
             let row1: Vec<u8> = []
             for i in 0..f.count("this.AdditionalEngramGroups") {
@@ -3059,13 +3090,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UPrimalGameData.get_dino_baby_setup(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalGameData::GetItemQualityIndex" => {
             let row1: Vec<FPrimalItemQuality> = []
             for i in 0..f.count("this.ItemQualityDefinitions") {
@@ -3432,7 +3456,7 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let arg2 = f.thing(["arg2"])
             let arg1_at = USoundAttenuation { attenuation_b_attenuate: f.bool(["arg1*.Attenuation.bAttenuate"]), attenuation_attenuation_shape: f.number(["arg1*.Attenuation.AttenuationShape"]).to_u8(), attenuation_attenuation_shape_extents_x: f.f32(["arg1*.Attenuation.AttenuationShapeExtents.X"]), attenuation_attenuation_shape_extents_y: f.f32(["arg1*.Attenuation.AttenuationShapeExtents.Y"]), attenuation_attenuation_shape_extents_z: f.f32(["arg1*.Attenuation.AttenuationShapeExtents.Z"]), attenuation_falloff_distance: f.f32(["arg1*.Attenuation.FalloffDistance"]) }
             let arg2_at = FAttenuationSettings { attenuation_shape: f.number(["arg2*.AttenuationShape"]).to_u8(), attenuation_shape_extents_x: f.f32(["arg2*.AttenuationShapeExtents.X"]), attenuation_shape_extents_y: f.f32(["arg2*.AttenuationShapeExtents.Y"]), attenuation_shape_extents_z: f.f32(["arg2*.AttenuationShapeExtents.Z"]), falloff_distance: f.f32(["arg2*.FalloffDistance"]) }
-            let program = ArkProgram {}
+            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
             let program_g_engine = UEngine { audio_device: f.thing(["program.GEngine.AudioDevice"]) }
             let row1: Vec<FListener> = []
             for i in 0..f.count("program.GEngine.AudioDevice.Listeners") {
@@ -3660,6 +3684,11 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.get_net_mode(this, program, this_net_driver, mut f.heard)
             f.give("${given}")
         }
+        "UWorld::GetRealTimeSeconds" => {
+            let this = UWorld { real_time_seconds: f.f64(["this.RealTimeSeconds"]) }
+            let given = UWorld.get_real_time_seconds(this)
+            f.give(f.heard.f64(given))
+        }
         "UWorld::GetTimeSeconds" => {
             let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
             let given = UWorld.get_time_seconds(this)
@@ -3675,6 +3704,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UWorld.is_game_world(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UWorld::TimeSince" => {
             let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
             let arg0 = f.f64(["arg0"])
