@@ -16,6 +16,8 @@ pub struct PostVolume {
     /// `(setting index, value)` for the numeric settings named in `pv_setting_index`.
     pub values: Vec<(u32, f32)>
     pub shadow_tint: Option<(f32, f32, f32)>
+    pub scene_tint: Option<(f32, f32, f32)>
+    pub white_point: Option<(f32, f32, f32)>
     /// `/Game/...` package of the overridden `ColorGradingLUT`, or empty.
     pub lut: str
 }
@@ -125,6 +127,10 @@ priv fn pv_read_settings(pkg: Ue4Package, d: [u8], at: u64, mut v: PostVolume) {
             v.values.push((ix, pv_f32(d, t.at)))
         } else if t.name == "FilmShadowTint" && t.size >= 12u64 {
             v.shadow_tint = .Some((pv_f32(d, t.at), pv_f32(d, t.at + 4u64), pv_f32(d, t.at + 8u64)))
+        } else if t.name == "SceneColorTint" && t.size >= 12u64 {
+            v.scene_tint = .Some((pv_f32(d, t.at), pv_f32(d, t.at + 4u64), pv_f32(d, t.at + 8u64)))
+        } else if t.name == "FilmWhitePoint" && t.size >= 12u64 {
+            v.white_point = .Some((pv_f32(d, t.at), pv_f32(d, t.at + 4u64), pv_f32(d, t.at + 8u64)))
         } else if t.name == "ColorGradingLUT" && t.size >= 4u64 {
             v.lut = referenced_object_package(pkg, std.bytes.load_i32_le(d, t.at))
         }
@@ -230,7 +236,7 @@ pub fn load_post_volumes(seekfree_root: str) -> Vec<PostVolume> needs { std.sys.
         let v = PostVolume {
             name: pkg.exports[ei].object_name.clone(), verts: Vec.new<math.Vec3>(),
             priority: 0.0f32, blend_radius: 100.0f32, blend_weight: 1.0f32, unbound: false, enabled: true,
-            values: Vec.new<(u32, f32)>(), shadow_tint: .None, lut: "",
+            values: Vec.new<(u32, f32)>(), shadow_tint: .None, scene_tint: .None, white_point: .None, lut: "",
         }
         let d = raw.view_of()
         let (tags, _end) = pv_tags(pkg, d, 0u64)
@@ -243,7 +249,7 @@ pub fn load_post_volumes(seekfree_root: str) -> Vec<PostVolume> needs { std.sys.
             else if t.name == "bEnabled" { v.enabled = t.flag }
             else if t.name == "Settings" { pv_read_settings(pkg, d, t.at, mut v) }
         }
-        if !v.enabled || (v.values.len() == 0u64 && v.shadow_tint.is_none() && v.lut.is_empty()) { continue }
+        if !v.enabled || (v.values.len() == 0u64 && v.shadow_tint.is_none() && v.scene_tint.is_none() && v.white_point.is_none() && v.lut.is_empty()) { continue }
         if pv_child(pkg, ei, "BrushComponent") is .Some(bc) {
             let at = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
             let rot = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
@@ -344,6 +350,11 @@ pub fn post_volume_weight(v: PostVolume, p: math.Vec3) -> f32 {
 /// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 priv fn pv_mix(a: f32, b: f32, w: f32) -> f32 { a + (b - a) * w }
 
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
+priv fn pv_mix3(a: (f32, f32, f32), b: (f32, f32, f32), w: f32) -> (f32, f32, f32) {
+    (pv_mix(a.0, b.0, w), pv_mix(a.1, b.1, w), pv_mix(a.2, b.2, w))
+}
+
 /// Blends every volume covering `p` into `ms` and returns the colour-grading LUTs in play as
 /// `(package, weight)`, starting from the global enhance LUT at the intensity the global volume gives it.
 /// @derived FFinalPostProcessSettings::LerpTo (ShooterGame.exe rva 0x2c69ae0) / FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
@@ -378,6 +389,8 @@ pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Ve
             ms.shadow_tint_g = pv_mix(ms.shadow_tint_g, g, w)
             ms.shadow_tint_b = pv_mix(ms.shadow_tint_b, b, w)
         }
+        if vols[i].scene_tint is .Some(t) { ms.scene_tint = pv_mix3(ms.scene_tint, t, w) }
+        if vols[i].white_point is .Some(t) { ms.white_point = pv_mix3(ms.white_point, t, w) }
         if !vols[i].lut.is_empty() {
             // FFinalPostProcessSettings::ContributingLUTs.LerpTo
             let lw = intensity * w
