@@ -73,8 +73,14 @@ fn script_vec(v: Vec3) -> blood_ark_bpvm.Vec3 { blood_ark_bpvm.Vec3.new(v.x, v.y
 /// Does to the world what a script just did to anyone in it.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues
 fn ArkServer.take_all_changes(mut srv: ArkServer, mut rt: ServerBpRuntime) {
-    for at in 0..srv.creature_scripts.bodies.len() {
-        if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) }
+    let written = std.mem.replace(mut rt.host.written, Set.new<u64>())
+    let due = Vec.new<u64>()
+    let ids = written.items_view()
+    for k in 0..ids.len() { if srv.creature_scripts.by_object.lookup(ids[k]) is .Some(at) { due.push(at) } }
+    due.sort()
+    for k in 0..due.len() {
+        if srv.creature_scripts.bodies[due[k]].row >= srv.actors.len() { let _ = rt.host.written.insert(srv.creature_scripts.bodies[due[k]].object.id) }
+        else if srv.is_changed(rt, due[k]) { srv.take_body_changes(mut rt, due[k]) }
     }
     srv.tell_script_faults(mut rt)
 }

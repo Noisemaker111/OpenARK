@@ -103,7 +103,7 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         srv.change_hunger(rt, at, dt)
         if !has { let _ = rt.host.status_extras.remove(object.id) }
     }
-    for at in 0..srv.creature_scripts.bodies.len() { if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) } }
+    srv.take_all_changes(mut rt)
     srv.mark_buff_hunters()
     // What scripts call on players' games is not sent from here yet (`docs/blood-ark-server-gaps.md`).
     rt.host.remote_calls.clear()

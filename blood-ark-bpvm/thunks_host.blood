@@ -447,6 +447,8 @@ pub struct ArkNativeHost {
     pub transforms: Map<u64, Transform>
     pub movement: Map<u64, CharacterMovementState>
     pub statuses: Map<u64, CharacterStatusState>
+    /// Whose status was written since the server last took what scripts changed.
+    pub written: Set<u64>
     pub inventories: Map<u64, InventoryState>
     pub buff_actors: Map<u64, Vec<ObjectId>>
     pub tribes: TribeRegistryState
@@ -555,6 +557,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         transforms: move tfs,
         movement: Map.new(),
         statuses: Map.new(),
+        written: Set.new<u64>(),
         inventories: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
@@ -619,6 +622,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         transforms: Map.new(),
         movement: Map.new(),
         statuses: Map.new(),
+        written: Set.new<u64>(),
         inventories: Map.new(),
         buff_actors: Map.new(),
         tribes: TribeRegistryState.new(),
@@ -1181,6 +1185,7 @@ pub fn ArkNativeHost.take_or_init_movement(mut host: ArkNativeHost, id: ObjectId
 }
 
 pub fn ArkNativeHost.take_or_init_status(mut host: ArkNativeHost, id: ObjectId) -> CharacterStatusState {
+    let _ = host.written.insert(id.id)
     match host.statuses.remove(id.id) {
         .Some(st) => st
         .None => {
