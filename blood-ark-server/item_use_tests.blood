@@ -75,3 +75,33 @@ test "wear counts by the class, stops at nothing and breaks the thing once" {
         assert !srv.wear_item(0u64, wood.id, -1.0f32)
     }
 }
+
+@tag("game-files")
+test "a raft goes on the water in front of a survivor who stands in it, theirs at once, and is not spent on land" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Rafts")
+        srv.collision = CollisionWorld.empty()
+        srv.collision.has_water_plane = true
+        srv.collision.ocean_water_z = 9100.0f32
+        let kind = srv.load_item_class("PrimalItemRaft_C")
+        assert kind != ITEM_NONE
+        let s = srv.item_settings(kind)
+        // The water's top is 1 m over the middle of the body: out along the look, on the surface.
+        let .Some(at) = srv.boat_spot(0u64, s, 0.0f32) else { panic("no room for a raft on open water") }
+        assert std.f32.abs(at.x - 500.0f32) < 1.0f32 && std.f32.abs(at.y - 1100.0f32) < 1.0f32 && at.z == 9100.0f32
+        let before = srv.actors.len()
+        assert srv.make_thing_of(0u64, s)
+        assert srv.actors.len() == before + 1u64
+        assert srv.metadata[before].class_name.starts_with("Raft_BP")
+        assert srv.actors.pz[before] == 9100.0f32 && srv.actors.yaw[before] == srv.actors.yaw[0]
+        srv.tame_at_once(before, 0u64)
+        assert srv.gameplay.is_tamed[before] == 1u8 && srv.gameplay.owner_actor_idx[before] == 0i32
+        // Out of the water, or with its top too far off, there is no place, no raft, and it may not be used.
+        srv.collision.ocean_water_z = 8900.0f32
+        assert srv.boat_spot(0u64, s, 0.0f32).is_none() && !srv.make_thing_of(0u64, s)
+        let raft = given(mut srv, kind, 1u32)
+        assert !srv.can_use_item(0u64, raft, false)
+        srv.collision.ocean_water_z = 9100.0f32
+        assert srv.can_use_item(0u64, raft, false)
+    }
+}
