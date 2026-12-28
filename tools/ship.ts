@@ -6,7 +6,8 @@
 //   openark ship --dry-run   what players would get that they do not have, what was never tried in the real game, and each
 //                            program it sends. Changes nothing: this is the list to show Jon
 //   openark ship             releases main
-//   openark ship vX.Y.Z      releases that build again: the way back to an older one
+//   openark ship back        takes the last release back: the server and players' offers as they were before it
+//   openark ship vX.Y.Z      releases that build again
 import { resolve } from "node:path";
 import { versionCode } from "./release-version.ts";
 import { type Build, COMPILED } from "./server-build.ts";
@@ -22,9 +23,9 @@ export function askedBuild(args: string[]): string | null {
   if (args.length <= 1) {
     if (a === "--dry-run") return null;
     if (a === undefined) return "newest";
-    if (/^v\d+\.\d+\.\d+$/.test(a)) return a;
+    if (a === "back" || /^v\d+\.\d+\.\d+$/.test(a)) return a;
   }
-  throw new Error(`"${args.join(" ")}" is no release: nothing for all of main, vX.Y.Z for that build, or --dry-run`);
+  throw new Error(`"${args.join(" ")}" is no release: nothing for all of main, back to undo the last one, vX.Y.Z for that build, or --dry-run`);
 }
 
 export interface Change { title: string; body: string; files: string[] }
@@ -160,7 +161,7 @@ if (import.meta.main) {
     if (!ask) await plan();
     else {
       await out("gh", "workflow", "run", "release.yml", "-R", REPO, "--ref", "main", "-f", `version=${ask}`);
-      console.log(`releasing ${ask === "newest" ? "main" : ask}; follow it with: gh run list -R ${REPO} --workflow release.yml`);
+      console.log(`${ask === "back" ? "taking the last release back" : `releasing ${ask === "newest" ? "main" : ask}`}; follow it with: gh run list -R ${REPO} --workflow release.yml`);
     }
   } catch (e) {
     console.error(`ship: ${(e as Error).message}`);
