@@ -6,9 +6,9 @@ import re
 import struct
 from pathlib import Path
 
-from ark_image import BASE, weak
+from ark_image import BASE, GoOn
 from ask import family, floats, read_floats
-from engine_calls import construct, register
+from engine_calls import construct, name_bytes
 
 FILES = Path.home() / ".cache/openark/sounds"
 # The kinds of node, in the order both sides number them.
