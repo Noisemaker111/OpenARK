@@ -338,6 +338,8 @@ pub struct ArkServer {
     pub cuddle_foods: Vec<u16>
     pub wild: WildSpawner
     pub swaps: CreatureSwaps
+    /// The game data's `ColorDefinitions` names (`creature_colours.blood`).
+    pub colour_names: Vec<str>
     pub respawns: ResourceRespawns
     pub harvest: HarvestBook
     pub dino_anims: DinoAnims
@@ -619,6 +621,7 @@ pub fn ArkServer.new(
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
         swaps: CreatureSwaps.empty(),
+        colour_names: Vec.new<str>(),
         breeding: Vec.new<Option<BreedingFacts>>(),
         blows: Vec.new<Blow>(),
         care_facts: Vec.new<Option<CareFacts>>(),
