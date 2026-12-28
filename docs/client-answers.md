@@ -110,7 +110,10 @@ ambiguous destination. A disagreement leaves the input unanswered.
 
 For a method called inside another method the asker also tracks the caller's receiver on the live stack.
 When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
-can identify the next method. This includes the allocator inside an array on the stack. Returning or reusing
+can identify the next method. This includes the allocator inside an array on the stack.
+Private PDB signatures can also identify a single matching method when the public symbol is missing.
+The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
+is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
 the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
@@ -135,7 +138,7 @@ The level owns its actor array. Its first entry is the game's own world settings
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
 remain unplaced. The frame names these objects, records the fields touched on each (for example
 .level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
-standalone case with no streaming levels or network driver. It does not exercise a loaded map.
+standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment

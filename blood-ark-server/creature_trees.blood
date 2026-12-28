@@ -100,19 +100,26 @@ fn ServerBpRuntime.make_tree_node(mut rt: ServerBpRuntime, node: BtNode, values:
 }
 
 /// Runs one of a node's events, when its class has a script for it, and gives what it finished with.
-priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, event: str, dt: Option<f32>) -> Option<bool> {
+priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, event: str, extra: Option<blood_ark_bpvm.Value>) -> Option<bool> {
     let .Some(object) = srv.tree_object(tree, node) else { return .None }
     let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
     let out: Option<bool> = .None
-    if rt.has_script(tree.nodes[node].class, event) {
+    // A tick-only task also starts with a fresh result. A delayed completion belongs to this
+    // invocation until the component consumes it, even when the node has a tick handler.
+    if event == "ReceiveExecute" || event == "ReceiveConditionCheck" {
         let _ = rt.host.memory.try_set_property(object, "__BTReturn", .None)
+    }
+    if rt.has_script(tree.nodes[node].class, event) {
         let args = Vec.new<blood_ark_bpvm.Value>()
         args.push(.Object(.Some(blood_ark_bpvm.ObjectId { id: srv.creature_trees.controller })))
-        if dt is .Some(seconds) { args.push(.Float(seconds)) }
-        let _ = srv.ask_script(mut rt, object, event, args)
-        out = try {
+        if extra is .Some(value) { args.push(value.clone()) }
+        let ran = srv.ask_script(mut rt, object, event, args)
+        out = if ran.is_none() { .Some(false) } else { try {
             match rt.host.memory.get_property(object, "__BTReturn")? { .Bool(b) => .Some(b), _ => .None }
-        } catch { _ => .None }
+        } catch { _ => .None } }
+    } else if event == "ReceiveExecute" && !tree.nodes[node].ticks {
+        // @derived ShooterGameServer.pdb UBTTask_BlueprintBase::ExecuteTask returns Failed with neither event.
+        out = .Some(false)
     }
     srv.creature_trees.rt = .Some(move rt)
     out
@@ -216,8 +223,8 @@ impl BtHost for ArkServer {
 
     fn tick_task(mut h: ArkServer, tree: BehaviorTree, node: u64, dt: f32) -> u8 {
         if tree.nodes[node].class == "BTTask_MoveDirectlyToward" { return h.walk_toward(node, false) }
-        let ticked = h.tree_event(tree, node, "ReceiveTick", .Some(dt))
-        let finished = if ticked.is_some() { ticked } else { h.tree_finished(tree, node) }
+        let finished = h.tree_finished(tree, node)
+        if finished.is_none() && tree.nodes[node].ticks { finished = h.tree_event(tree, node, "ReceiveTick", .Some(.Float(dt))) }
         match finished { .Some(done) => if done { BT_SUCCEEDED } else { BT_FAILED }, .None => BT_RUNNING }
     }
 
@@ -228,18 +235,22 @@ impl BtHost for ArkServer {
             if h.gameplay.tree_walk[i] == TREE_WALKS { h.gameplay.tree_walk[i] = TREE_STANDS }
             return
         }
-        let _ = h.tree_event(tree, node, "ReceiveAbort", .None)
         let .Some(object) = h.tree_object(tree, node) else { return }
         let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
         rt.host.latent_manager.forget(object)
         h.creature_trees.rt = .Some(move rt)
+        let _ = h.tree_event(tree, node, "ReceiveAbort", .None)
     }
 
-    fn tell(mut h: ArkServer, tree: BehaviorTree, node: u64, phase: u8, dt: f32) {
+    /// @derived ShooterGameServer.pdb UBTDecorator_BlueprintBase::OnNodeDeactivation, UBTService_BlueprintBase::TickNode
+    fn tell(mut h: ArkServer, tree: BehaviorTree, node: u64, notice: BtNotice) {
         let service = tree.nodes[node].kind == .Service
-        if phase == BT_BEGINS { let _ = h.tree_event(tree, node, if service { "ReceiveActivation" } else { "ReceiveExecutionStart" }, .None) }
-        else if phase == BT_TICKS { let _ = h.tree_event(tree, node, "ReceiveTick", .Some(dt)) }
-        else { let _ = h.tree_event(tree, node, if service { "ReceiveDeactivation" } else { "ReceiveExecutionFinish" }, .None) }
+        let _ = match notice {
+            .Begins => h.tree_event(tree, node, if service { "ReceiveActivation" } else { "ReceiveExecutionStart" }, .None)
+            .Tick(dt) => h.tree_event(tree, node, "ReceiveTick", .Some(.Float(dt)))
+            .Ends(result) => h.tree_event(tree, node, "ReceiveExecutionFinish", .Some(.Byte(result)))
+            .Deactivate => h.tree_event(tree, node, "ReceiveDeactivation", .None)
+        }
     }
 
     fn roll(mut h: ArkServer) -> f32 { h.tree_roll() }

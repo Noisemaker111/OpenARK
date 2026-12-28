@@ -94,6 +94,11 @@ Every item is let go of (family `item_dropped`): whether it lands or is gone, as
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
 
+Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
+show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
+And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
+ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
+
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A

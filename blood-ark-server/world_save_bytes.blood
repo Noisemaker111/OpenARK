@@ -198,6 +198,13 @@ fn hydrate_inventory_from_save_object(
         if kind_u16 == ITEM_NONE {
             continue
         }
+        if items.kept.lookup(kind_u16) is .Some(rule) {
+            // A Blood checkpoint names no version: its items were looked over when they first came here.
+            let version = if ours { rule.oldest } else { (ws_read_u64(save, item_obj, "ItemVersion", 0i32) ?? 0u64).to_i32() }
+            let on_hotbar = (ws_read_i64(save, item_obj, "SlotIndex", 0i32) ?? -1i64) != -1i64
+            let is_worn = ri >= bag || (ws_read_bool(save, item_obj, "bEquippedItem", 0i32) ?? false)
+            if !rule.keeps(version, ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false, on_hotbar, is_worn) { continue }
+        }
         let qty = match ws_read_u64(save, item_obj, "ItemQuantity", 0i32) {
             .Some(q) => q.to_u32()
             .None => items.cooked_quantity.lookup(kind_u16) ?? 1u32
