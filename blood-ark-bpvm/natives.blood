@@ -614,7 +614,8 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "degtan" => .Float(single_tan(arg_at(args, 0).as_f32() * 0.017453292f32))
         "degreestoradians" => .Float(deg_to_rad(arg_at(args, 0).as_f32()))
         "radianstodegrees" => .Float(rad_to_deg(arg_at(args, 0).as_f32()))
-        "sqrt" => .Float(std.f32.sqrt(arg_at(args, 0).as_f32()))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execSqrt: of nothing or less it is nothing
+        "sqrt" => { let x = arg_at(args, 0).as_f32(); .Float(if x > 0.0f32 { std.f32.sqrt(x) } else { 0.0f32 }) }
         "square" => {
             let x = arg_at(args, 0).as_f32()
             .Float(x * x)

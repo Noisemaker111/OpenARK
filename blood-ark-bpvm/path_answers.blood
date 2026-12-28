@@ -1,0 +1,458 @@
+/// Paths laid through the world: their points, the curve between them, and how far along it one is.
+namespace blood_ark_bpvm
+
+fn has_path_answer(lower: str) -> bool {
+    match lower {
+        "getnumsplinepoints" | "getsplinelength" | "getworldlocationatsplinepoint" | "getlocallocationandtangentatsplinepoint"
+        | "getworldlocationatdistancealongspline" | "getworldtangentatdistancealongspline" | "getworlddirectionatdistancealongspline"
+        | "getworldrotationatdistancealongspline" | "getinputkeyatdistancealongspline" | "getdistancealongsplineatsplinepoint"
+        | "findinputkeyclosesttoworldlocation" | "findlocationclosesttoworldlocation" | "finddirectionclosesttoworldlocation"
+        | "findlocationanddirectionclosesttoworldlocation" | "clearsplinepoints" | "addsplineworldpoint" | "addsplinelocalpoint"
+        | "setsplineworldpoints" | "setsplinelocalpoints" | "setworldlocationatsplinepoint" | "settangentatsplinepoint"
+        | "getsplinepointtype" | "setsplinepointtype" => true
+        _ => false
+    }
+}
+
+/// One point of a path: how the path comes in, how it leaves, and how it bends (0 straight, 1 by itself, 2 not at all, 3 as told, 5 without overshooting).
+@derive(Copy)
+priv struct PathPoint { key: f32, at: Vec3, comes: Vec3, leaves: Vec3, bend: u8 }
+
+/// How far one has gone when the path's key is so much.
+@derive(Copy)
+priv struct PathMark { far: f32, key: f32 }
+
+priv fn added(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x + b.x, a.y + b.y, a.z + b.z) }
+priv fn times(a: Vec3, by: f32) -> Vec3 { Vec3.new(a.x * by, a.y * by, a.z * by) }
+priv fn square_far(a: Vec3) -> f32 { a.y * a.y + a.x * a.x + a.z * a.z }
+
+/// A path starts as two points, a hundred apart.
+/// @derived ShooterGameServer.pdb USplineComponent::USplineComponent SplineInfo
+priv fn ArkNativeHost.path_points(host: ArkNativeHost, id: ObjectId) -> Vec<PathPoint> {
+    let out = Vec.new<PathPoint>()
+    if host.held(id, "SplineInfo").get_struct_field("Points") is .Array(l) {
+        for i in 0..l.len() {
+            out.push(PathPoint {
+                key: l[i].get_struct_field("InVal").as_f32(), at: l[i].get_struct_field("OutVal").as_vector(),
+                comes: l[i].get_struct_field("ArriveTangent").as_vector(), leaves: l[i].get_struct_field("LeaveTangent").as_vector(),
+                bend: l[i].get_struct_field("InterpMode").as_i32().to_u8(),
+            })
+        }
+        return move out
+    }
+    let on = Vec3.new(100.0f32, 0.0f32, 0.0f32)
+    out.push(PathPoint { key: 0.0f32, at: Vec3.zero(), comes: on, leaves: on, bend: 1u8 })
+    out.push(PathPoint { key: 1.0f32, at: on, comes: on, leaves: on, bend: 1u8 })
+    move out
+}
+
+priv fn ArkNativeHost.path_steps(host: ArkNativeHost, id: ObjectId) -> i32 { host.held_or(id, "ReparamStepsPerSegment", 10.0f32).to_i32() }
+
+priv fn ArkNativeHost.path_marks(host: ArkNativeHost, id: ObjectId, points: Vec<PathPoint>) -> Vec<PathMark> {
+    let out = Vec.new<PathMark>()
+    if host.held(id, "SplineReparamTable").get_struct_field("Points") is .Array(l) {
+        for i in 0..l.len() { out.push(PathMark { far: l[i].get_struct_field("InVal").as_f32(), key: l[i].get_struct_field("OutVal").as_f32() }) }
+        return move out
+    }
+    marks_along(points, host.path_steps(id))
+}
+
+/// How long a stretch of the path is, up to a part of it, by five places looked at along the way.
+/// @derived ShooterGameServer.pdb USplineComponent::GetSegmentLength
+priv fn stretch_length(a: PathPoint, b: PathPoint, part: f32) -> f32 {
+    let looks: Vec<(f32, f32)> = [
+        (0.0f32, 0.5688889026641846f32), (-0.5384693145751953f32, 0.47862866520881653f32), (0.5384693145751953f32, 0.47862866520881653f32),
+        (-0.9061798453330994f32, 0.2369268834590912f32), (0.9061798453330994f32, 0.2369268834590912f32),
+    ]
+    let sum = 0.0f32
+    for i in 0..looks.len() {
+        let t = (looks[i].0 + 1.0f32) * part * 0.5f32
+        let x = pace(a.at.x, b.at.x, a.leaves.x, b.comes.x, t)
+        let y = pace(a.at.y, b.at.y, a.leaves.y, b.comes.y, t)
+        let z = pace(a.at.z, b.at.z, a.leaves.z, b.comes.z, t)
+        sum = sum + std.f32.sqrt(y * y + x * x + z * z) * looks[i].1
+    }
+    sum * part * 0.5f32
+}
+
+priv fn pace(p: f32, q: f32, leaves: f32, comes: f32, t: f32) -> f32 {
+    ((comes + leaves + (p - q) * 2.0f32) * 3.0f32 * t + (((q - p) * 6.0f32 - leaves * 4.0f32) - comes * 2.0f32)) * t + leaves
+}
+
+/// @derived ShooterGameServer.pdb USplineComponent::UpdateSpline SplineReparamTable, ReparamStepsPerSegment
+priv fn marks_along(points: Vec<PathPoint>, steps: i32) -> Vec<PathMark> {
+    let out = Vec.new<PathMark>()
+    if points.len() < 2u64 { return move out }
+    let gone = 0.0f32
+    for i in 0..points.len() - 1u64 {
+        for step in 0..steps {
+            let part = step.to_f32() / steps.to_f32()
+            let far = if step == 0i32 { gone } else { stretch_length(points[i], points[i + 1u64], part) + gone }
+            put_mark(mut out, PathMark { far, key: i.to_f32() + part })
+        }
+        gone = gone + stretch_length(points[i], points[i + 1u64], 1.0f32)
+    }
+    put_mark(mut out, PathMark { far: gone, key: (points.len() - 1u64).to_f32() })
+    move out
+}
+
+priv fn put_mark(mut marks: Vec<PathMark>, one: PathMark) {
+    let at: u64 = 0u64
+    while at < marks.len() && marks[at].far < one.far { at = at + 1u64 }
+    marks.push(one)
+    let i = marks.len() - 1u64
+    while i > at { marks[i] = marks[i - 1u64]; i = i - 1u64 }
+    marks[at] = one
+}
+
+/// Where in a rising list a number falls: before all of it is none.
+priv fn key_at(marks: Vec<PathMark>, far: f32) -> f32 {
+    let n = marks.len()
+    if n == 0u64 { return 0.0f32 }
+    if !(marks[0].far <= far) { return marks[0].key }
+    if !(far <= marks[n - 1u64].far) { return marks[n - 1u64].key }
+    let low: u64 = 0u64
+    let high = n
+    while high - low > 1u64 {
+        let mid = (low + high) / 2u64
+        if marks[mid].far <= far { low = mid } else { high = mid }
+    }
+    if low + 1u64 >= n { return marks[n - 1u64].key }
+    let wide = marks[low + 1u64].far - marks[low].far
+    if !(wide > 0.0f32) { return marks[low].key }
+    (marks[low + 1u64].key - marks[low].key) * ((far - marks[low].far) / wide) + marks[low].key
+}
+
+/// Which stretch a key falls on: -1 is before the first point, the last point's own number is past the end.
+priv fn stretch_of(points: Vec<PathPoint>, key: f32) -> i32 {
+    let n = points.len()
+    if !(points[0].key <= key) { return -1i32 }
+    if !(key <= points[n - 1u64].key) { return (n - 1u64).to_i32() }
+    let low: u64 = 0u64
+    let high = n
+    while high - low > 1u64 {
+        let mid = (low + high) / 2u64
+        if points[mid].key <= key { low = mid } else { high = mid }
+    }
+    low.to_i32()
+}
+
+/// The place between two points of a bent path.
+priv fn between(p: Vec3, leaves: Vec3, q: Vec3, comes: Vec3, wide: f32, t: f32) -> Vec3 {
+    let two = t * t
+    let three = two * t
+    let (in_, to, out, from) = (three - two, three * -2.0f32 + two * 3.0f32, (three - two * 2.0f32) + t, (three * 2.0f32 - two * 3.0f32) + 1.0f32)
+    Vec3.new(
+        wide * leaves.x * out + from * p.x + wide * comes.x * in_ + to * q.x,
+        wide * leaves.y * out + from * p.y + wide * comes.y * in_ + to * q.y,
+        wide * leaves.z * out + from * p.z + wide * comes.z * in_ + to * q.z,
+    )
+}
+
+/// @derived ShooterGameServer.pdb FInterpCurve<FVector>::Eval
+priv fn place_at(points: Vec<PathPoint>, key: f32) -> Vec3 {
+    if points.is_empty() { return Vec3.zero() }
+    let on = stretch_of(points, key)
+    if on < 0i32 { return points[0].at }
+    let i = on.to_u64()
+    if i + 1u64 >= points.len() { return points[points.len() - 1u64].at }
+    let (a, b) = (points[i], points[i + 1u64])
+    let wide = b.key - a.key
+    if wide <= 0.0f32 || a.bend == 2u8 { return a.at }
+    let t = (key - a.key) / wide
+    if a.bend == 0u8 { return added(times(minus(b.at, a.at), t), a.at) }
+    between(a.at, a.leaves, b.at, b.comes, wide, t)
+}
+
+/// How the path runs at a key. Where it does not move at all, ARK says the place itself.
+/// @derived ShooterGameServer.pdb FInterpCurve<FVector>::EvalDerivative
+priv fn run_at(points: Vec<PathPoint>, key: f32) -> Vec3 {
+    if points.is_empty() { return Vec3.zero() }
+    let on = stretch_of(points, key)
+    if on < 0i32 { return points[0].leaves }
+    let i = on.to_u64()
+    if i + 1u64 >= points.len() { return points[points.len() - 1u64].comes }
+    let (a, b) = (points[i], points[i + 1u64])
+    let wide = b.key - a.key
+    if wide <= 0.0f32 || a.bend == 2u8 { return a.at }
+    if a.bend == 0u8 { return minus(b.at, a.at) }
+    run_between(a, b, wide, (key - a.key) / wide)
+}
+
+priv fn run_between(a: PathPoint, b: PathPoint, wide: f32, t: f32) -> Vec3 {
+    Vec3.new(
+        run_one(a.at.x, b.at.x, wide * a.leaves.x, wide * b.comes.x, t),
+        run_one(a.at.y, b.at.y, wide * a.leaves.y, wide * b.comes.y, t),
+        run_one(a.at.z, b.at.z, wide * a.leaves.z, wide * b.comes.z, t),
+    )
+}
+
+priv fn run_one(p: f32, q: f32, leaves: f32, comes: f32, t: f32) -> f32 {
+    leaves + ((p * 6.0f32 + leaves * 3.0f32 + comes * 3.0f32) - q * 6.0f32) * (t * t) + (q * 6.0f32 + ((p * -6.0f32 - leaves * 4.0f32) - comes * 2.0f32)) * t
+}
+
+/// The key of the place on one stretch nearest to somewhere, and how far off that is, squared.
+/// @derived ShooterGameServer.pdb FInterpCurve<FVector>::InaccurateFindNearestOnSegment
+priv fn nearest_on(a: PathPoint, b: PathPoint, to: Vec3) -> (f32, f32) {
+    if a.bend == 2u8 {
+        let (here, there) = (square_far(minus(a.at, to)), square_far(minus(b.at, to)))
+        return if there <= here { (b.key, there) } else { (a.key, here) }
+    }
+    let wide = b.key - a.key
+    if a.bend == 0u8 {
+        let way = minus(b.at, a.at)
+        let off = minus(a.at, to)
+        let t = (-1.0f32 / square_far(way)) * (off.y * way.y + off.x * way.x + off.z * way.z)
+        let part = if 0.0f32 <= t { if t < 1.0f32 { t } else { 1.0f32 } } else { 0.0f32 }
+        return (part * wide + a.key, square_far(minus(added(times(way, part), a.at), to)))
+    }
+    // Three tries, from the start, the middle and the end, each stepping three times towards the place.
+    let half = added(added(added(times(times(a.leaves, wide), 0.125f32), times(a.at, 0.5f32)), times(times(b.comes, wide), -0.125f32)), times(b.at, 0.5f32))
+    let starts: Vec<(f32, Vec3)> = [(0.0f32, a.at), (0.5f32, half), (1.0f32, b.at)]
+    let found = Vec.new<(f32, f32)>()
+    for i in 0..3u64 {
+        let (t, here) = starts[i]
+        let most = 1.0f32
+        for _ in 0..3u64 {
+            most = most * 0.75f32
+            let run = run_between(a, b, wide, t)
+            let step = ((to.y - here.y) * run.y + (to.x - here.x) * run.x + (to.z - here.z) * run.z) / (run.y * run.y + run.x * run.x + run.z * run.z)
+            step = if -most <= step { if most <= step { most } else { step } } else { -most }
+            t = step + t
+            t = if 0.0f32 <= t { if 1.0f32 <= t { 1.0f32 } else { t } } else { 0.0f32 }
+            most = std.f32.abs(step)
+            here = near_place(a, b, wide, t)
+        }
+        found.push((t * wide + a.key, square_far(minus(here, to))))
+    }
+    if found[1].1 < found[0].1 || found[2].1 < found[0].1 { return if found[2].1 < found[1].1 { found[2] } else { found[1] } }
+    found[0]
+}
+
+/// `between`, added up in the order the search does.
+priv fn near_place(a: PathPoint, b: PathPoint, wide: f32, t: f32) -> Vec3 {
+    let two = t * t
+    let three = two * t
+    let (in_, to, out, from) = (three - two, three * -2.0f32 + two * 3.0f32, (three - two * 2.0f32) + t, (three * 2.0f32 - two * 3.0f32) + 1.0f32)
+    Vec3.new(
+        to * b.at.x + wide * b.comes.x * in_ + from * a.at.x + wide * a.leaves.x * out,
+        to * b.at.y + wide * b.comes.y * in_ + from * a.at.y + wide * a.leaves.y * out,
+        to * b.at.z + wide * b.comes.z * in_ + from * a.at.z + wide * a.leaves.z * out,
+    )
+}
+
+/// @derived ShooterGameServer.pdb USplineComponent::FindInputKeyClosestToWorldLocation, FInterpCurve<FVector>::InaccurateFindNearest
+priv fn nearest_key(points: Vec<PathPoint>, to: Vec3) -> f32 {
+    if points.is_empty() { return 0.0f32 }
+    if points.len() == 1u64 { return points[0].key }
+    let best = nearest_on(points[0], points[1], to)
+    for i in 1u64..points.len() - 1u64 {
+        let one = nearest_on(points[i], points[i + 1u64], to)
+        if one.1 < best.1 { best = one }
+    }
+    best.0
+}
+
+priv fn bends(bend: u8) -> bool { bend == 1u8 || (bend >= 3u8 && bend <= 5u8) }
+
+/// Points that bend by themselves run from the one before to the one after.
+/// @derived ShooterGameServer.pdb FInterpCurve<FVector>::AutoSetTangents, ComputeClampableFloatVectorCurveTangent<FVector> bStationaryEndpoints
+priv fn bend_points(mut points: Vec<PathPoint>, still_ends: bool) {
+    let n = points.len()
+    for i in 0..n {
+        let one = points[i]
+        let itself = one.bend == 1u8 || one.bend == 5u8
+        if i == 0u64 && still_ends {
+            if n <= 1u64 || itself { one.leaves = Vec3.zero() }
+        } else if i + 1u64 < n || !still_ends {
+            let before = points[if i == 0u64 { 0u64 } else { i - 1u64 }]
+            let after = points[if i + 1u64 < n { i + 1u64 } else { n - 1u64 }]
+            if itself {
+                if bends(before.bend) {
+                    let wide = after.key - before.key
+                    let by = 1.0f32 / (if 0.0001f32 < wide { wide } else { 0.0001f32 })
+                    let run = added(minus(one.at, before.at), minus(after.at, one.at))
+                    one.comes = Vec3.new(by * run.x, by * run.y, by * run.z)
+                    one.leaves = one.comes
+                } else if before.bend == 2u8 {
+                    one.comes = Vec3.zero()
+                    one.leaves = Vec3.zero()
+                }
+            }
+        } else if itself { one.comes = Vec3.zero() }
+        points[i] = one
+    }
+}
+
+/// Keeps the points and what follows from them.
+priv fn ArkNativeHost.keep_path(mut host: ArkNativeHost, id: ObjectId, mut points: Vec<PathPoint>) {
+    let old = host.path_marks(id, points)
+    bend_points(mut points, host.held_flag(id, "bStationaryEndpoints"))
+    let marks = if points.len() > 1u64 { marks_along(points, host.path_steps(id)) } else { move old }
+    host.write_path(id, points, marks)
+}
+
+priv fn ArkNativeHost.write_path(mut host: ArkNativeHost, id: ObjectId, points: Vec<PathPoint>, marks: Vec<PathMark>) {
+    let rows = Vec.new<Value>()
+    for i in 0..points.len() {
+        let p = points[i]
+        rows.push(.Struct { type_name: "InterpCurvePoint", fields: [
+            StructFieldEntry { name: "InVal", val: .Float(p.key) }, StructFieldEntry { name: "OutVal", val: .Vector(p.at) },
+            StructFieldEntry { name: "ArriveTangent", val: .Vector(p.comes) }, StructFieldEntry { name: "LeaveTangent", val: .Vector(p.leaves) },
+            StructFieldEntry { name: "InterpMode", val: .Byte(p.bend) },
+        ] })
+    }
+    host.keep(id, "SplineInfo", .Struct { type_name: "InterpCurve", fields: [StructFieldEntry { name: "Points", val: .Array(move rows) }] })
+    let far = Vec.new<Value>()
+    for i in 0..marks.len() {
+        far.push(.Struct { type_name: "InterpCurvePoint", fields: [
+            StructFieldEntry { name: "InVal", val: .Float(marks[i].far) }, StructFieldEntry { name: "OutVal", val: .Float(marks[i].key) },
+            StructFieldEntry { name: "ArriveTangent", val: .Float(0.0f32) }, StructFieldEntry { name: "LeaveTangent", val: .Float(0.0f32) },
+            StructFieldEntry { name: "InterpMode", val: .Byte(0u8) },
+        ] })
+    }
+    host.keep(id, "SplineReparamTable", .Struct { type_name: "InterpCurve", fields: [StructFieldEntry { name: "Points", val: .Array(move far) }] })
+}
+
+/// A point goes before the first that has its key or more.
+priv fn put_point(mut points: Vec<PathPoint>, key: f32, at: Vec3) {
+    let before: u64 = 0u64
+    while before < points.len() && points[before].key < key { before = before + 1u64 }
+    let one = PathPoint { key, at, comes: Vec3.zero(), leaves: Vec3.zero(), bend: 1u8 }
+    points.push(one)
+    let i = points.len() - 1u64
+    while i > before { points[i] = points[i - 1u64]; i = i - 1u64 }
+    points[before] = one
+}
+
+priv fn stretched(v: Vec3, by: Vec3) -> Vec3 { Vec3.new(v.x * by.x, v.y * by.y, v.z * by.z) }
+
+fn ArkNativeHost.path_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    if lower == "findlocationanddirectionclosesttoworldlocation" {
+        // @derived ShooterGameServer.pdb AMissionSpline::FindLocationAndDirectionClosestToWorldLocation SplineComponent
+        if !host.is_a(id, "MissionSpline") { return .None }
+        let (at, way, key, ok) = (Vec3.zero(), Vec3.new(1.0f32, 0.0f32, 0.0f32), 0.0f32, false)
+        if host.held(id, "SplineComponent").as_object() is .Some(path) {
+            let points = host.path_points(path)
+            let here = host.get_actor_transform(path)
+            key = nearest_key(points, here.untransform_position(first.as_vector()))
+            at = here.transform_position(place_at(points, key))
+            way = here.transform_direction(run_at(points, key).direction())
+            ok = !(bad_number(way.x) || bad_number(way.y) || bad_number(way.z))
+        }
+        if args.len() > 1u64 { args[1] = .Vector(at) }
+        if args.len() > 2u64 { args[2] = .Vector(way) }
+        if args.len() > 3u64 { args[3] = .Float(key) }
+        return .Some(.Some(.Bool(ok)))
+    }
+    if !host.is_a(id, "SplineComponent") { return .None }
+    let points = host.path_points(id)
+    let here = host.get_actor_transform(id)
+    let at = first.as_i32()
+    let has = at >= 0i32 && at.to_u64() < points.len()
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb USplineComponent::GetNumSplinePoints SplineInfo
+        "getnumsplinepoints" => .Some(.Int(points.len().to_i32()))
+        // @derived ShooterGameServer.pdb USplineComponent::GetSplineLength SplineReparamTable
+        "getsplinelength" => {
+            let marks = host.path_marks(id, points)
+            .Some(.Float(if marks.is_empty() { 0.0f32 } else { marks[marks.len() - 1u64].far }))
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::GetWorldLocationAtSplinePoint SplineInfo
+        "getworldlocationatsplinepoint" => .Some(.Vector(if has { here.transform_position(points[at.to_u64()].at) } else { Vec3.zero() }))
+        // @derived ShooterGameServer.pdb USplineComponent::GetLocalLocationAndTangentAtSplinePoint SplineInfo
+        "getlocallocationandtangentatsplinepoint" => {
+            if args.len() > 1u64 { args[1] = .Vector(if has { points[at.to_u64()].at } else { Vec3.zero() }) }
+            if args.len() > 2u64 { args[2] = .Vector(if has { points[at.to_u64()].leaves } else { Vec3.zero() }) }
+            .None
+        }
+        "getinputkeyatdistancealongspline" => .Some(.Float(key_at(host.path_marks(id, points), first.as_f32())))
+        // @derived ShooterGameServer.pdb USplineComponent::GetWorldLocationAtDistanceAlongSpline SplineReparamTable, SplineInfo
+        "getworldlocationatdistancealongspline" => .Some(.Vector(here.transform_position(place_at(points, key_at(host.path_marks(id, points), first.as_f32())))))
+        // @derived ShooterGameServer.pdb USplineComponent::GetWorldTangentAtDistanceAlongSpline SplineReparamTable, SplineInfo
+        "getworldtangentatdistancealongspline" => .Some(.Vector(here.transform_direction(stretched(run_at(points, key_at(host.path_marks(id, points), first.as_f32())), here.scale3d))))
+        // @derived ShooterGameServer.pdb USplineComponent::GetWorldDirectionAtDistanceAlongSpline, execGetWorldRotationAtDistanceAlongSpline
+        "getworlddirectionatdistancealongspline" | "getworldrotationatdistancealongspline" => {
+            let way = here.transform_direction(run_at(points, key_at(host.path_marks(id, points), first.as_f32())).direction())
+            if lower == "getworlddirectionatdistancealongspline" { return .Some(.Some(.Vector(way))) }
+            let yaw = radians_of(way.y, way.x) * 180.0f32 * 0.31830987f32
+            let pitch = radians_of(way.z, std.f32.sqrt(way.x * way.x + way.y * way.y)) * 180.0f32 * 0.31830987f32
+            .Some(.Rotator(Rotator.new(pitch, yaw, 0.0f32)))
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::execGetDistanceAlongSplineAtSplinePoint ReparamStepsPerSegment, SplineReparamTable
+        "getdistancealongsplineatsplinepoint" => {
+            let marks = host.path_marks(id, points)
+            let step = if has { (host.path_steps(id) * at).to_u64() } else { marks.len() }
+            .Some(.Float(if step < marks.len() { marks[step].far } else { 0.0f32 }))
+        }
+        "findinputkeyclosesttoworldlocation" => .Some(.Float(nearest_key(points, here.untransform_position(first.as_vector()))))
+        // @derived ShooterGameServer.pdb USplineComponent::FindLocationClosestToWorldLocation, GetLocationAtSplineInputKey
+        "findlocationclosesttoworldlocation" => {
+            let on = place_at(points, nearest_key(points, here.untransform_position(first.as_vector())))
+            .Some(.Vector(if arg_at(args, 1).as_i32() == 1i32 { here.transform_position(on) } else { on }))
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::FindDirectionClosestToWorldLocation, GetDirectionAtSplineInputKey
+        "finddirectionclosesttoworldlocation" => {
+            let way = run_at(points, nearest_key(points, here.untransform_position(first.as_vector()))).direction()
+            .Some(.Vector(if arg_at(args, 1).as_i32() == 1i32 { here.transform_direction(way) } else { way }))
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::execClearSplinePoints SplineInfo, SplineReparamTable
+        "clearsplinepoints" => { host.write_path(id, Vec.new<PathPoint>(), Vec.new<PathMark>()); .None }
+        // @derived ShooterGameServer.pdb USplineComponent::AddSplineWorldPoint, AddSplineLocalPoint SplineInfo
+        "addsplineworldpoint" | "addsplinelocalpoint" => {
+            let to = first.as_vector()
+            put_point(mut points, points.len().to_f32(), if lower == "addsplineworldpoint" { here.untransform_position(to) } else { to })
+            host.keep_path(id, mut points)
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::SetSplineWorldPoints, SetSplineLocalPoints SplineInfo
+        "setsplineworldpoints" | "setsplinelocalpoints" => {
+            let laid = Vec.new<PathPoint>()
+            if first is .Array(l) {
+                for i in 0..l.len() { put_point(mut laid, i.to_f32(), if lower == "setsplineworldpoints" { here.untransform_position(l[i].as_vector()) } else { l[i].as_vector() }) }
+            }
+            host.keep_path(id, mut laid)
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::SetWorldLocationAtSplinePoint SplineInfo
+        "setworldlocationatsplinepoint" => {
+            if has {
+                let one = points[at.to_u64()]
+                one.at = here.untransform_position(arg_at(args, 1).as_vector())
+                points[at.to_u64()] = one
+                host.keep_path(id, mut points)
+            }
+            .None
+        }
+        // ARK turns a slope of the world as if it were a place in it.
+        // @derived ShooterGameServer.pdb USplineComponent::SetTangentAtSplinePoint SplineInfo
+        "settangentatsplinepoint" => {
+            if has {
+                let one = points[at.to_u64()]
+                let run = arg_at(args, 1).as_vector()
+                one.comes = if arg_at(args, 2).as_i32() == 1i32 { here.untransform_position(run) } else { run }
+                one.leaves = one.comes
+                one.bend = 3u8
+                points[at.to_u64()] = one
+                host.keep_path(id, mut points)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb USplineComponent::execGetSplinePointType, execSetSplinePointType SplineInfo InterpMode
+        "getsplinepointtype" => .Some(.Byte(if has { match points[at.to_u64()].bend { 0u8 => 0u8, 1u8 => 1u8, 3u8 => 4u8, 5u8 => 3u8, _ => 2u8 } } else { 2u8 }))
+        "setsplinepointtype" => {
+            if has {
+                let one = points[at.to_u64()]
+                one.bend = match arg_at(args, 1).as_i32() { 0i32 => 0u8, 1i32 => 1u8, 2i32 => 2u8, 3i32 => 5u8, 4i32 => 3u8, _ => 6u8 }
+                // One that may not overshoot is bent by a rule not written here yet.
+                if one.bend == 5u8 { return .None }
+                points[at.to_u64()] = one
+                host.keep_path(id, mut points)
+            }
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}

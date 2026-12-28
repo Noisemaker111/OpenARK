@@ -78,8 +78,8 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         assert srv.actors.stamina[ai] == 0.0f32
         // Winded: a sprint move only gets the slowed walk.
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-        srv.environment.move_stamps.insert(ai, 10.0f32)
-        srv.handle_server_move(0u64, walk_to(from.add(Vec3.new(89.2f32, 0.0f32, 0.0f32)), 10.1f32, FLAG_SPRINT))
+        assert srv.peers[0].view.move_clock.accepts(ai, 10.0f32)
+        srv.take_client_move(0u64, ai, "ServerMove", walk_to(from.add(Vec3.new(89.2f32, 0.0f32, 0.0f32)), 10.1f32, FLAG_SPRINT))
         assert std.f32.abs(srv.actors.px[ai] - from.x - 492.8f32 * 0.7f32 * 0.1f32) < 0.5f32
         srv.actors.vx[ai] = 0.0f32
         srv.actors.flags[ai] = 0u8
@@ -93,7 +93,7 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         srv.weigh(ai)
         assert srv.survivor_speed_modifier(ai) == 0.0f32
         let held = srv.actors.px[ai]
-        srv.handle_server_move(0u64, walk_to(Vec3.new(held + 49.0f32, srv.actors.py[ai], srv.actors.pz[ai]), 10.2f32, 0u8))
+        srv.take_client_move(0u64, ai, "ServerMove", walk_to(Vec3.new(held + 49.0f32, srv.actors.py[ai], srv.actors.pz[ai]), 10.2f32, 0u8))
         assert std.f32.abs(srv.actors.px[ai] - held) < 0.01f32
 
         // A swing costs 1.5 stamina; what is missing turns to torpor. A connecting stone hatchet

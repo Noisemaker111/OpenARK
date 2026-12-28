@@ -98,6 +98,8 @@ class Teller:
     def typed(self, decl, at, size):
         a = self.a
         decl = decl.removeprefix("const ")
+        if size <= 0:  # the symbols do not say how much of it there is
+            return QUIET
         # A struct is as well known as each of its fields: what lies between them nobody writes.
         kind = decl.split(" ")[0]
         whole = kind[0] == "F" and kind not in ("FName", "FString", "FText", "FTransform", "FScriptDelegate") and "*" not in decl and self.a.layouts.known(kind)

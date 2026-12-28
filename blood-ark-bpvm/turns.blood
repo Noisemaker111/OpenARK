@@ -83,6 +83,28 @@ fn turned_towards(from: Rotator, to: Rotator, step: Option<f32>, share: f32) -> 
     Rotator.new(settled(share * p + from.pitch), settled(share * y + from.yaw), settled(share * r + from.roll))
 }
 
+/// Each of the three turns at its own pace. Where none has a pace it is there at once.
+/// @derived ShooterGameServer.pdb FMath::RInterpTo, FMath::RInterpConstantTo
+fn rotator_towards_each(from: Rotator, to: Rotator, delta: f32, speed: Rotator, constant: bool) -> Rotator {
+    if delta == 0.0f32 || (from.pitch == to.pitch && from.yaw == to.yaw && from.roll == to.roll) { return from }
+    let (sp, sy, sr) = (at_least_none(speed.pitch), at_least_none(speed.yaw), at_least_none(speed.roll))
+    if still_turn(sp) && still_turn(sy) && still_turn(sr) { return to }
+    let (p, y, r) = (settled(to.pitch - from.pitch), settled(to.yaw - from.yaw), settled(to.roll - from.roll))
+    if constant {
+        let (mp, my, mr) = (sp * delta, sy * delta, sr * delta)
+        return Rotator.new(settled(from.pitch + clamp_f32_safe(p, -mp, mp)), settled(from.yaw + clamp_f32_safe(y, -my, my)), settled(from.roll + clamp_f32_safe(r, -mr, mr)))
+    }
+    if std.f32.abs(p) < 0.0001f32 && std.f32.abs(y) < 0.0001f32 && std.f32.abs(r) < 0.0001f32 { return to }
+    let (bp, by, br) = (clamp_f32_safe(sp * delta, 0.0f32, 1.0f32), clamp_f32_safe(sy * delta, 0.0f32, 1.0f32), clamp_f32_safe(sr * delta, 0.0f32, 1.0f32))
+    Rotator.new(settled(p * bp + from.pitch), settled(y * by + from.yaw), settled(r * br + from.roll))
+}
+
+priv fn at_least_none(x: f32) -> f32 { if x < 0.0f32 { 0.0f32 } else { x } }
+priv fn still_turn(x: f32) -> bool {
+    let left = x - (x / 360.0f32).to_i32().to_f32() * 360.0f32
+    std.f32.abs(if left > 180.0f32 { left - 360.0f32 } else { left }) < 0.0001f32
+}
+
 /// `RInterpTo` and, with `constant`, `RInterpTo_Constant`.
 fn rotator_towards(from: Rotator, to: Rotator, delta: f32, speed: f32, constant: bool) -> Rotator {
     if delta == 0.0f32 || (from.pitch == to.pitch && from.yaw == to.yaw && from.roll == to.roll) { return from }

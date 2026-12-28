@@ -1318,6 +1318,7 @@ fn ArkServer.poll_udp_dated(
     utc_secs: u32,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.utc_secs = utc_secs
+    srv.bp_runtime.host.utc_secs = utc_secs
     srv.pick_season()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)

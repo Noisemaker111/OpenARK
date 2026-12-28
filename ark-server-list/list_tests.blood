@@ -185,6 +185,13 @@ test "a structure need not have what only players' games make of it: its pieces 
     assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
 }
 
+test "a value only a screen, a saved world or nobody looks at is no part of the server, and one a script may ask about stays" {
+    let all = looked_at_only_by()
+    for i in 0..all.len() { assert(!passed_reason(all[i].0).is_empty()) }
+    assert(passed_reason("USceneComponent::bHiddenInGame").is_empty() && passed_reason("UPrimalItem::bUseBPGetItemIcon").is_empty())
+    assert(own_name("AActor::UniqueGuidId") == "UniqueGuidId")
+}
+
 test "which part is which decides nothing, alone or in a list" {
     assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
     assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
