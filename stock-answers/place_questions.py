@@ -130,7 +130,7 @@ def floor(w, rows):
         swimmer_left_out(body)
         found = body.moves + a.layouts.field(body.moves_kind, "CurrentFloor")[0]
         shell = body.capsule + a.layouts.field("UPrimitiveComponent", "BodyInstance")[0]
-        collides = float(a.get(shell, "FBodyInstance", "CollisionEnabled") != a.layouts.enum("ECollisionEnabled")["NoCollision"])
+        collides = int(a.get(shell, "FBodyInstance", "CollisionEnabled") != a.layouts.enum("ECollisionEnabled::Type")["NoCollision"])
         for over, rise_x, rise_y in HOVERING:
             ground.lay((0.0, 0.0, 300.0, rise_x, rise_y))
             at = (0.0, 0.0, 300.0 + body.half + over)

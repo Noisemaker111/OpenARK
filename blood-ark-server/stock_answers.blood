@@ -75,7 +75,7 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
 priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
-    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { 0.0f32 }) }
+    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
     if function == "APrimalCharacter::DoFindGoodSpot" {
         let w = sloping_ground(n[3], n[4], n[6], n[7], n[8])
@@ -84,6 +84,8 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     }
     let floor = function == "UCharacterMovementComponent::FindFloor"
     if floor || function == "UCharacterMovementComponent::AdjustFloorHeight" {
+        // A body that meets nothing finds no floor and stays where it is.
+        if n[10] == 0.0f32 { return .Some(if floor { [0.0f32, 0.0f32] } else { [n[6]] }) }
         let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
         let found = w.body_floor(Vec3.new(n[4], n[5], n[6]), shape, n[3])
@@ -135,15 +137,37 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         }
         return .Some([chosen])
     }
+    if function == "APrimalDinoCharacter::GetWiegthedAttack" {
+        let target = q.inputs[1]
+        let at_player = target == "Player" || target == "Asleep"
+        // One `read_ai_attacks` leaves out is never used.
+        if n[8] != 0.0f32 || n[3] <= 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        let a = AttackSpec.none()
+        a.weight = n[2]
+        a.range = n[3]
+        a.min_range = n[4]
+        a.interval = n[5]
+        a.flags = trait_mark(n[9], ATTACK_SKIP_TAMED) | trait_mark(n[10], ATTACK_SKIP_UNTAMED) | trait_mark(n[11], ATTACK_SKIP_TAMED)
+            | trait_mark(n[12], ATTACK_PLAYERS_ONLY) | trait_mark(n[13], ATTACK_PLAYERS_ONLY) | trait_mark(n[14], ATTACK_SKIP_FLYERS)
+        let ai = DinoAi.unread()
+        ai.attacks[0u64] = a
+        ai.attack_count = 1u8
+        let since = n[30]
+        let ready_in: [f32; 8] = [0.0f32; 8]
+        if since >= 0.0f32 { ready_in[0u64] = f32_max(a.interval - since, 0.0f32) }
+        if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u8 { ready_in[0u64] = 1.0f32 }
+        let picked = choose_attack(ai, ready_in, f32_abs(n[27] - n[28]), n[32] != 0.0f32, at_player, 0.0f32)
+        return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
+    }
     .None
 }
 
 /// The mark a question's column of 0 or 1 stands for.
-/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS, attack_questions.py MARKS
 priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
 
-/// Whether a column is a word or a whole number and not one of ARK's floats.
-priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" || column.ends_with(".who") }
+/// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
+priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
@@ -167,7 +191,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>
     s.subjects.insert(q.subject.clone(), (right_before + s.outputs.len() - wrong, wrong_before + wrong))
     if !differs { return }
     let asked = std.bytes.Bytes.new()
-    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if is_plain(inputs[i]) { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
+    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if is_plain(inputs[i], q.inputs[i]) { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
     s.lines.push("${q.subject}\t${asked.to_str() catch { std.Malformed { .. } => "" }}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 
