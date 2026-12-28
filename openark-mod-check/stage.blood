@@ -28,6 +28,7 @@ pub extern service Answers {
     @c_symbol("omc_ready") fn ready_() -> std.ffi.CFn<Code>
     @c_symbol("omc_die") fn die_() -> std.ffi.CFn<Code>
     @c_symbol("omc_id_text") fn id_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_respoil") fn respoil_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
@@ -283,6 +284,16 @@ pub fn omc_die(body: u64) {
     }
 }
 
+/// UPrimalItem::RecalcSpoilingTime.
+@c_fn("omc_respoil")
+pub fn omc_respoil(item: u64, now: f64, left: f32, inventory: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.set_spoiling(item, now, left.to_f64(), inventory)
+        keep(move g)
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -357,6 +368,7 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("LINUX_WORLD_LINE_TRACE_SINGLE", Answers.trace_().raw())
     answers.insert("LINUX_QUERY_PARAMS_CTOR", Answers.ready_().raw())
     answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
+    answers.insert("RECALC_SPOILING_TIME", Answers.respoil_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
     for turn in 0..3 {
@@ -430,7 +442,10 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
     g.set(state, "NetworkTime", "${scene.time}")
     g.controller = g.log_in(body)
     let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
-    put64(0x599_58f8, engine)
+    let globals = g.make("PrimalGlobals", "PrimalGlobalsBlueprint_C_0", 0)
+    g.set_pointer(engine, "GameSingleton", globals)
+    g.set_pointer(globals, "PrimalGameData", g.default_of("PrimalGameData_BP_C"))
+    put64(ENGINE, engine)
     made
 }
 
@@ -472,6 +487,9 @@ pub fn Game.log_in(mut g: Game, body: u64) -> u64 needs { std.Unsafe } {
     g.set_list(state, "PlayerArray", players)
     controller
 }
+
+/// GEngine.
+pub const ENGINE: u64 = 0x599_58f8
 
 pub const FIRST_STEAM_ID: u64 = 76561197960265729
 
