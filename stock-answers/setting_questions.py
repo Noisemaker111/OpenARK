@@ -78,7 +78,7 @@ def receiver(ask, objects, kind):
     if kind not in objects:
         a = ask.a
         mark = a.mark()
-        ask.budget = 30000
+        ask.budget = 500000
         try:
             obj = ask.make(kind)
             objects[kind] = obj, a.keep(mark[0])
