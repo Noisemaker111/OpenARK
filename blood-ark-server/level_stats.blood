@@ -153,14 +153,26 @@ pub fn ArkServer.spawned_species_level(srv: ArkServer, species: u16, from: Spawn
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
+/// A species' rules as this server's settings have them: each gain by its stat's multiplier, and a flyer's speed
+/// levelled where the owner allows it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::Serialize (0x005831b0) CanLevelUpValue[9] from bAllowFlyerSpeedLeveling, per-level multipliers
 priv fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
     let slot = species.to_u64()
-    if slot < srv.dino_rules.len() {
-        if srv.dino_rules[slot] is .Some(rules) {
-            return LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, extra_tamed_health_mult: rules.levels.extra_tamed_health_mult, entries: rules.levels.entries.clone(), fixed: rules.levels.fixed, final_scale: rules.levels.final_scale }
+    let found: Option<LevelRules> = if slot < srv.dino_rules.len() {
+        match srv.dino_rules[slot] {
+            .Some(rules) => .Some(LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, extra_tamed_health_mult: rules.levels.extra_tamed_health_mult, entries: rules.levels.entries.clone(), fixed: rules.levels.fixed, final_scale: rules.levels.final_scale }),
+            .None => .None,
         }
+    } else { .None }
+    let out = match found { .Some(r) => r, .None => LevelRules.native() }
+    for k in 0u64..7u64 {
+        let stat = status_index(k).to_i64().to_u64()
+        out.gain[k] = out.gain[k] * srv.multipliers.wild_level[stat]
+        out.tamed_gain[k] = out.tamed_gain[k] * srv.multipliers.tamed_level[stat]
     }
-    LevelRules.native()
+    let (flies, _) = srv.species_stats.locomotion(species)
+    if flies && srv.rule_value("bAllowFlyerSpeedLeveling") != 0.0f32 { out.levelled[POINT_SPEED] = 1u8 }
+    out
 }
 
 /// Each level above the first puts one point in a random stat the species can level.
@@ -244,22 +256,22 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         let hp_wild = (st.max_health + rules.raise(POINT_HEALTH, st.max_health, points)) * wild_scale
         // @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode PerLevelStatsMultiplier_DinoTamed/_Add/_Affinity
         let hp_base = if is_tamed {
-            let h = hp_wild * tp.health_multiplier + tp.health_add * 0.14f32
-            let h2 = if tp.health_taming_multiplier > 0.0f32 { h * (1.0f32 + tp.health_taming_multiplier * 0.44f32 * eff) } else { h }
+            let h = hp_wild * tp.health_multiplier + tp.health_add * srv.multipliers.tamed_add[0]
+            let h2 = if tp.health_taming_multiplier > 0.0f32 { h * (1.0f32 + tp.health_taming_multiplier * srv.multipliers.tamed_affinity[0] * eff) } else { h }
             h2 * imp
         } else { hp_wild }
         let stam_base = st.max_stamina + rules.raise(POINT_STAMINA, st.max_stamina, points)
         let food_wild = st.max_food + rules.raise(POINT_FOOD, st.max_food, points)
         let food_base = if is_tamed {
             let f = food_wild * imp
-            if tp.food_taming_multiplier > 0.0f32 { f * (1.0f32 + tp.food_taming_multiplier * eff) } else { f }
+            if tp.food_taming_multiplier > 0.0f32 { f * (1.0f32 + tp.food_taming_multiplier * srv.multipliers.tamed_affinity[4] * eff) } else { f }
         } else { food_wild }
         let oxy_base = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
         let tpts = if i < srv.metadata.len() { srv.metadata[i].tamed_points } else { [0u16; 7] }
         if !counted && rules.levelled[POINT_SPEED] == 0u8 && tpts[POINT_SPEED] > 0u16 {
             if srv.gameplay.extra_level[i] >= tpts[POINT_SPEED] { srv.gameplay.extra_level[i] -= tpts[POINT_SPEED] }
         }
-        let hp_max = hp_base * (1.0f32 + rules.tamed_gain[POINT_HEALTH] * rules.extra_tamed_health_mult * 0.2f32 * tpts[POINT_HEALTH].to_u32().to_f32())
+        let hp_max = hp_base * (1.0f32 + rules.tamed_gain[POINT_HEALTH] * rules.extra_tamed_health_mult * tpts[POINT_HEALTH].to_u32().to_f32())
         let stam_max = stam_base * (1.0f32 + rules.tamed_gain[POINT_STAMINA] * tpts[POINT_STAMINA].to_u32().to_f32())
         let food_max = food_base * (1.0f32 + rules.tamed_gain[POINT_FOOD] * tpts[POINT_FOOD].to_u32().to_f32())
         let oxy_max = oxy_base * (1.0f32 + rules.tamed_gain[POINT_OXYGEN] * tpts[POINT_OXYGEN].to_u32().to_f32())
@@ -268,13 +280,13 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         let weight = wt_base * (1.0f32 + rules.tamed_gain[POINT_WEIGHT] * tpts[POINT_WEIGHT].to_u32().to_f32())
         let melee_wild = 1.0f32 + rules.raise(POINT_MELEE, 0.0f32, points)
         let melee_base = if is_tamed {
-            let m = melee_wild * imp + tp.melee_add * 0.14f32
-            if tp.melee_taming_multiplier > 0.0f32 { m * (1.0f32 + tp.melee_taming_multiplier * 0.44f32 * eff) } else { m }
+            let m = melee_wild * imp + tp.melee_add * srv.multipliers.tamed_add[8]
+            if tp.melee_taming_multiplier > 0.0f32 { m * (1.0f32 + tp.melee_taming_multiplier * srv.multipliers.tamed_affinity[8] * eff) } else { m }
         } else { melee_wild }
-        let melee_max = melee_base * (1.0f32 + rules.tamed_gain[POINT_MELEE] * 0.17f32 * tpts[POINT_MELEE].to_u32().to_f32())
-        let speed_base = if is_tamed { (1.0f32 + tp.speed_add) * imp - 1.0f32 } else { 0.0f32 }
+        let melee_max = melee_base * (1.0f32 + rules.tamed_gain[POINT_MELEE] * tpts[POINT_MELEE].to_u32().to_f32())
+        let speed_base = if is_tamed { (1.0f32 + tp.speed_add * srv.multipliers.tamed_add[9]) * imp - 1.0f32 } else { 0.0f32 }
         let tamed_speed_pts = if rules.levelled[POINT_SPEED] != 0u8 { tpts[POINT_SPEED] } else { 0u16 }
-        let speed_max = (1.0f32 + speed_base) * (1.0f32 + rules.tamed_gain[POINT_SPEED] * tamed_speed_pts.to_u32().to_f32())
+        let speed_max = (1.0f32 + speed_base + rules.raise(POINT_SPEED, 0.0f32, points)) * (1.0f32 + rules.tamed_gain[POINT_SPEED] * tamed_speed_pts.to_u32().to_f32())
         if i < srv.metadata.len() {
             srv.metadata[i].base_max_status = [
                 hp_base, stam_base, srv.gameplay.max_torpor[i], oxy_base, food_base,

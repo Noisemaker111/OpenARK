@@ -1,7 +1,12 @@
 namespace openark_ui
 
-// The app's worker: everything a click asks for that reads a disk, a network or a process. It sleeps
-// until the window sends it a command.
+// The app's workers: everything a click asks for that reads a disk, a network or a process. Each lane is one
+// worker that sleeps until the window sends it a command; commands in one lane run in order, and no lane waits for
+// another, so a slow download never holds up a save or a join.
+
+priv fn could_not_save(what: str, path: str) -> str {
+    "Could not save ${what}: the disk is full, or Windows does not let OpenARK write ${path}."
+}
 
 pub enum WorkerCmd {
     /// Startup and the sync button: check this PC's files and bring them up to date.
@@ -58,6 +63,82 @@ pub enum WorkerCmd {
     RunSelfUpdate { release: Option<ReleaseMeta> }
 }
 
+/// The lanes' command queues, as the window sees them.
+pub struct AppLanes {
+    pub quick: std.sync.Sink<WorkerCmd>
+    pub servers: std.sync.Sink<WorkerCmd>
+    pub game: std.sync.Sink<WorkerCmd>
+    pub downloads: std.sync.Sink<WorkerCmd>
+    pub picker: std.sync.Sink<WorkerCmd>
+}
+
+pub fn AppLanes.release(move lanes: AppLanes) {
+    let AppLanes { quick, servers, game, downloads, picker } = move lanes
+    std.sync.Sink.release<WorkerCmd>(move quick)
+    std.sync.Sink.release<WorkerCmd>(move servers)
+    std.sync.Sink.release<WorkerCmd>(move game)
+    std.sync.Sink.release<WorkerCmd>(move downloads)
+    std.sync.Sink.release<WorkerCmd>(move picker)
+}
+
+pub fn AppLanes.send(lanes: AppLanes, move cmd: WorkerCmd) {
+    let _ = match cmd {
+        // Anything that writes the game's folder, so an update and a join never touch it at once.
+        .SyncFixes { .. } | .LookForFixes { .. } | .SyncStatus { .. } | .ExecuteLaunch { .. } | .LaunchArkMenu { .. }
+        | .VerifyPatch { .. } | .InstallPatch { .. } | .UninstallPatch { .. } => lanes.game.try_send(move cmd)
+        .InitialLoad { .. } | .RefreshServers { .. } | .ProbeSingleServer { .. } | .ProbeServerBatch { .. }
+        | .ProbeAndAddServer { .. } | .CheckRelease | .SendRconCommand { .. } => lanes.servers.try_send(move cmd)
+        .RunSelfUpdate { .. } | .LaunchWorldSlice { .. } | .ExecuteBloodClientLaunch { .. } | .LoadHero { .. }
+        | .ScanStudioAssets { .. } | .ValidateWorkshopMod { .. } | .RunModPackAudit { .. } => lanes.downloads.try_send(move cmd)
+        // Open for as long as the player looks.
+        .BrowseArkFolder { .. } | .BrowseHostSaveDir { .. } => lanes.picker.try_send(move cmd)
+        _ => lanes.quick.try_send(move cmd)
+    }
+}
+
+/// One line for the player at the foot of the window.
+priv fn tell(ev_sink: std.sync.Sink<BackendEvent>, text: str, is_error: bool) {
+    let _ = ev_sink.try_send(.ActionResult { text: text.clone(), is_error })
+}
+
+priv fn tell_result(ev_sink: std.sync.Sink<BackendEvent>, result: Result<str, str>) {
+    match result {
+        .Ok(text) => tell(ev_sink, text, false)
+        .Err(why) => tell(ev_sink, why, true)
+    }
+}
+
+/// The hosted server's state: it runs when it has a `pid`.
+priv fn host_is(ev_sink: std.sync.Sink<BackendEvent>, pid: Option<u32>, status_line: str, is_error: bool) {
+    let _ = ev_sink.try_send(.HostServerState { running: pid.is_some(), pid, status_line: status_line.clone(), is_error })
+}
+
+/// The game fixes were checked: `note` says what changed, if anything did.
+priv fn fixes_changed(ev_sink: std.sync.Sink<BackendEvent>, result: Result<Option<str>, str>, local_app_data: Option<str>, ark_dir: Option<str>) needs { std.sys.Fs, WinHostSys } {
+    match result {
+        .Ok(.Some(note)) => {
+            let det = detect_steam_install_with_override(local_app_data, ark_dir)
+            let _ = ev_sink.try_send(.PatchUpdated { text: note.clone(), is_error: false, steam: move det })
+        }
+        .Ok(.None) => {}
+        .Err(why) => tell(ev_sink, why, true)
+    }
+}
+
+priv fn mods_on(reply: Option<LiveServerReply>) -> Vec<u64> {
+    let ids: Vec<u64> = []
+    if reply is .Some(r) && r.rules is .Some(rules) {
+        for m in rules.mods { push_unique_id(mut ids, m.id) }
+    }
+    ids
+}
+
+/// Looks up the Workshop names of `ids`.
+priv fn name_mods(ev_sink: std.sync.Sink<BackendEvent>, ids: Vec<u64>) needs { WinHostSys } {
+    if ids.is_empty() { return }
+    let _ = ev_sink.try_send(.WorkshopReady(fetch_workshop_details(ids)))
+}
+
 pub fn run_app_worker(
     cmd_ch: std.sync.Channel<WorkerCmd>,
     ev_sink: std.sync.Sink<BackendEvent>,
@@ -77,33 +158,17 @@ pub fn run_app_worker(
             .ProbeSingleServer { target } => {
                 let k = server_key(target.host, target.game_port, target.query_port)
                 let rep = query_server_live(target.host, target.query_port, 1600u64)
-                let new_mods: Vec<u64> = []
-                if rep is .Some(r) {
-                    if r.rules is .Some(rules) {
-                        for m in rules.mods { push_unique_id(mut new_mods, m.id) }
-                    }
-                }
+                let new_mods = mods_on(rep)
                 let _ = ev_sink.try_send(.ServerReplyByKey { key: k, reply: move rep })
-                if new_mods.len() > 0u64 {
-                    let det = fetch_workshop_details(new_mods)
-                    let _ = ev_sink.try_send(.WorkshopReady(move det))
-                }
+                name_mods(ev_sink, new_mods)
             }
             .ProbeServerBatch { targets } => {
                 let new_mods = probe_servers_and_emit(ev_sink, targets)
-                if new_mods.len() > 0u64 {
-                    let det = fetch_workshop_details(new_mods)
-                    let _ = ev_sink.try_send(.WorkshopReady(move det))
-                }
+                name_mods(ev_sink, new_mods)
             }
             .ProbeAndAddServer { addr, join_after_probe } => {
                 let rep = query_server_live(addr.host, addr.query_port, 1800u64)
-                let new_mods: Vec<u64> = []
-                if rep is .Some(r) {
-                    if r.rules is .Some(rules) {
-                        for m in rules.mods { push_unique_id(mut new_mods, m.id) }
-                    }
-                }
+                let new_mods = mods_on(rep)
                 let _ = ev_sink.try_send(.AddedServerProbed {
                     host: addr.host
                     game_port: addr.game_port
@@ -112,30 +177,13 @@ pub fn run_app_worker(
                     save_to_config: true
                     join_after_probe
                 })
-                if new_mods.len() > 0u64 {
-                    let det = fetch_workshop_details(new_mods)
-                    let _ = ev_sink.try_send(.WorkshopReady(move det))
-                }
+                name_mods(ev_sink, new_mods)
             }
             .SyncFixes { custom_ark_dir, local_app_data } => {
-                match sync_this_pc(custom_ark_dir, local_app_data) {
-                    .Ok(.Some(note)) => {
-                        let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
-                        let _ = ev_sink.try_send(.PatchUpdated { text: note, is_error: false, steam: move det })
-                    }
-                    .Ok(.None) => {}
-                    .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
-                }
+                fixes_changed(ev_sink, sync_this_pc(custom_ark_dir, local_app_data), local_app_data, custom_ark_dir)
             }
             .LookForFixes { custom_ark_dir, local_app_data } => {
-                match look_for_fixes(custom_ark_dir, local_app_data) {
-                    .Ok(.Some(note)) => {
-                        let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
-                        let _ = ev_sink.try_send(.PatchUpdated { text: note, is_error: false, steam: move det })
-                    }
-                    .Ok(.None) => {}
-                    .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
-                }
+                fixes_changed(ev_sink, look_for_fixes(custom_ark_dir, local_app_data), local_app_data, custom_ark_dir)
             }
             .SyncStatus { custom_ark_dir, local_app_data } => {
                 let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
@@ -149,107 +197,68 @@ pub fn run_app_worker(
                 let _ = ev_sink.try_send(.ReleaseReady(move rel))
             }
             .ExecuteLaunch { server, skip_intro, patch_installed, password, ark_dir, dry_run, join_id, started_unix_ms, save, store_path } => {
-                // Check, install or repair the patch before anything starts.
-                let ready: Result<LaunchReady, str> = if dry_run { .Ok(LaunchReady { note: "", offline: false }) } else { preflight_join(ark_dir, local_app_data.clone()) }
-                match ready {
-                    .Err(err) => {
-                        let _ = ev_sink.try_send(.LaunchFailed { join_id, text: err.clone() })
-                        let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true })
-                    }
-                    .Ok(checked) => {
-                        let asked_id = join_id.clone()
-                        let running = if dry_run { [] } else { api_pids_named("ShooterGame.exe") }
-                        // A running ARK writes its own join state; only a launch is put on record here.
-                        if !dry_run && running.is_empty() {
-                            if ark_dir is .Some(adir) {
-                                // The launch is on record before the game takes the file over.
-                                let tiny = try { std.sys.Fs.exists("${adir}\\.ark-patcher-stream.json")? } catch { std.sys.IoError { .. } => false }
-                                let snap = launch_snapshot(join_id, started_unix_ms, server.name, server.map, tiny, unix_now_ms())
-                                let _ = write_join_snapshot("${adir}\\ShooterGame\\Binaries\\Win64\\${JOIN_STATE_FILENAME}", snap)
-                            }
-                        }
-                        let sent: Option<Result<str, str>> = if running.is_empty() { .None } else { Option<Result<str, str>>.Some(join_running_ark(running, server, password ?? "", join_id)) }
-                        let plan = build_launch_plan(
-                            server,
-                            LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run, offline: checked.offline },
-                            password,
-                            started_unix_ms,
-                            join_id,
-                        )
-                        match sent ?? execute_launch_plan(plan, ark_dir, dry_run) {
-                            .Ok(msg) => {
-                                // Only a join that started saves the password.
-                                let saved = match save {
-                                    .Some(sv) => match store_path {
-                                        .Some(path) => dry_run || update_saved_password(path, sv.key, sv.password)
-                                        .None => false
-                                    }
-                                    .None => true
-                                }
-                                let text = if !saved { "Joining, but the password could not be remembered." }
-                                    else if checked.note.contains("Restart Steam") { "${msg} ${checked.note}" }
-                                    else { msg }
-                                let _ = ev_sink.try_send(.ActionResult { text, is_error: !saved })
-                            }
-                            .Err(err) => {
-                                let _ = ev_sink.try_send(.LaunchFailed { join_id: asked_id, text: err.clone() })
-                                let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true })
-                            }
-                        }
+                let join = JoinAsk { server, skip_intro, patch_installed, password, ark_dir, dry_run, join_id: join_id.clone(), started_unix_ms, save, store_path }
+                match join_server(join, local_app_data.clone()) {
+                    .Ok((text, is_error)) => tell(ev_sink, text, is_error)
+                    .Err(why) => {
+                        let _ = ev_sink.try_send(.LaunchFailed { join_id, text: why.clone() })
+                        tell(ev_sink, why, true)
                     }
                 }
             }
             .LaunchArkMenu { ark_dir, skip_intro, dry_run } => {
+                win_begin_writing()
+                defer { win_end_writing() }
                 let ready: Result<LaunchReady, str> = if dry_run { .Ok(LaunchReady { note: "", offline: false }) } else { preflight_join(.Some(ark_dir.clone()), local_app_data.clone()) }
                 let launched: Result<str, str> = match ready {
                     .Ok(checked) => execute_menu_launch(ark_dir, LaunchConfig { skip_intro, offline: checked.offline }, dry_run)
                     .Err(e) => .Err(e)
                 }
-                match launched {
-                    .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
-                    .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
-                }
+                tell_result(ev_sink, launched)
             }
             .ExecuteBloodClientLaunch { plan, dry_run } => {
-                match execute_blood_client_launch(plan, dry_run) {
-                    .Ok(msg) => { let _ = ev_sink.try_send(.ActionResult { text: msg, is_error: false }) }
-                    .Err(err) => { let _ = ev_sink.try_send(.ActionResult { text: err, is_error: true }) }
-                }
+                tell_result(ev_sink, execute_blood_client_launch(plan, dry_run))
             }
             .CopyClipboardText { text, confirm_banner } => {
                 if win_clipboard_set(text) {
-                    let _ = ev_sink.try_send(.ActionResult { text: confirm_banner, is_error: false })
+                    tell(ev_sink, confirm_banner, false)
                 } else {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not access Windows clipboard.", is_error: true })
+                    tell(ev_sink, "Could not access Windows clipboard.", true)
                 }
             }
             .OpenUrl { url, dry_run } => {
                 if dry_run {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Dry-run validated URI: ${url}", is_error: false })
+                    tell(ev_sink, "Dry-run validated URI: ${url}", false)
                 } else if win_shell_open_uri(url) {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Opened ${url}", is_error: false })
+                    tell(ev_sink, "Opened ${url}", false)
                 } else {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not open URL: ${url}", is_error: true })
+                    tell(ev_sink, "Could not open URL: ${url}", true)
                 }
             }
             .SaveLiveUpdates { path, on } => {
                 if !save_live_updates_to(path, on) {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not save the Live updates setting.", is_error: true })
+                    tell(ev_sink, could_not_save("the Live updates setting", path), true)
                 }
             }
             .SaveConfig { path, cfg } => {
-                let _ = save_config_to(path, cfg)
+                if !save_config_to(path, cfg) {
+                    tell(ev_sink, could_not_save("your settings", path), true)
+                }
             }
             .SaveGameOptions { path, toggles } => {
                 if !save_game_options_to(path, toggles) {
-                    let _ = ev_sink.try_send(.ActionResult { text: "Could not save the in-game settings to ${path}.", is_error: true })
+                    tell(ev_sink, could_not_save("the in-game settings", path), true)
                 }
             }
             .SaveUserServers { path, store } => {
-                let _ = save_user_servers_to(path, store)
+                if !save_user_servers_to(path, store) {
+                    tell(ev_sink, could_not_save("your servers", path), true)
+                }
             }
             .SaveHosts { path, store } => {
-                let _ = save_hosts_to(path, store)
+                if !save_hosts_to(path, store) {
+                    tell(ev_sink, could_not_save("your server setups", path), true)
+                }
             }
             .BrowseHostSaveDir { initial_dir } => {
                 if win_pick_folder("Select World Save Directory for Blood ARK Server", initial_dir) is .Some(picked) {
@@ -258,7 +267,7 @@ pub fn run_app_worker(
                             let _ = ev_sink.try_send(.HostSaveDirSelected { path: clean })
                         }
                         .Err(e) => {
-                            let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                            tell(ev_sink, e, true)
                         }
                     }
                 }
@@ -266,76 +275,36 @@ pub fn run_app_worker(
             .StartHostServer { plan, rcon_password, dry_run } => {
                 match execute_host_launch_with_rcon(plan, rcon_password, dry_run) {
                     .Ok(.Some(pid)) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: true
-                            pid: .Some(pid)
-                            status_line: "Blood ARK Server running (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}"
-                            is_error: false
-                        })
+                        host_is(ev_sink, .Some(pid), "Blood ARK Server running (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}", false)
                     }
                     .Ok(.None) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: false
-                            pid: .None
-                            status_line: "Dry-run host launch validated: ${plan.command_preview}"
-                            is_error: false
-                        })
+                        host_is(ev_sink, .None, "Dry-run host launch validated: ${plan.command_preview}", false)
                     }
                     .Err(err) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: false
-                            pid: .None
-                            status_line: err.clone()
-                            is_error: true
-                        })
+                        host_is(ev_sink, .None, err.clone(), true)
                     }
                 }
             }
             .RestartHostServer { old_pid, plan, rcon_password, dry_run } => {
                 match execute_host_restart_with_rcon(old_pid, plan, rcon_password, dry_run) {
                     .Ok(.Some(pid)) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: true
-                            pid: .Some(pid)
-                            status_line: "Restarted Blood ARK Server (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}"
-                            is_error: false
-                        })
+                        host_is(ev_sink, .Some(pid), "Restarted Blood ARK Server (PID ${pid}) — UDP ${plan.preset.game_port}, A2S ${plan.preset.query_port}, RCON ${plan.preset.rcon_port}", false)
                     }
                     .Ok(.None) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: false
-                            pid: .None
-                            status_line: "Dry-run host restart validated: ${plan.command_preview}"
-                            is_error: false
-                        })
+                        host_is(ev_sink, .None, "Dry-run host restart validated: ${plan.command_preview}", false)
                     }
                     .Err(err) => {
-                        let _ = ev_sink.try_send(.HostServerState {
-                            running: false
-                            pid: .None
-                            status_line: err.clone()
-                            is_error: true
-                        })
+                        host_is(ev_sink, .None, err.clone(), true)
                     }
                 }
             }
             .StopHostServer { pid } => {
                 win_close_process_output()
                 if win_terminate_process(pid) {
-                    let _ = ev_sink.try_send(.HostServerState {
-                        running: false
-                        pid: .None
-                        status_line: "Stopped local Blood ARK Server (PID ${pid})."
-                        is_error: false
-                    })
+                    host_is(ev_sink, .None, "Stopped local Blood ARK Server (PID ${pid}).", false)
                 } else {
                     let alive = win_process_alive(pid)
-                    let _ = ev_sink.try_send(.HostServerState {
-                        running: alive
-                        pid: if alive { .Some(pid) } else { .None }
-                        status_line: if alive { "Could not terminate server process (PID ${pid})." } else { "Server process (PID ${pid}) had already exited." }
-                        is_error: alive
-                    })
+                    host_is(ev_sink, if alive { .Some(pid) } else { .None }, if alive { "Could not terminate server process (PID ${pid})." } else { "Server process (PID ${pid}) had already exited." }, alive)
                 }
             }
             .CheckHostServerStatus { pid } => {
@@ -343,12 +312,7 @@ pub fn run_app_worker(
                 if !alive {
                     win_close_process_output()
                 }
-                let _ = ev_sink.try_send(.HostServerState {
-                    running: alive
-                    pid: if alive { .Some(pid) } else { .None }
-                    status_line: if alive { "Blood ARK Server is running (PID ${pid})." } else { "Stopped — previous server process (PID ${pid}) exited." }
-                    is_error: false
-                })
+                host_is(ev_sink, if alive { .Some(pid) } else { .None }, if alive { "Blood ARK Server is running (PID ${pid})." } else { "Stopped — previous server process (PID ${pid}) exited." }, false)
             }
             .PollHostLog => {
                 let chunk = win_poll_process_output()
@@ -422,7 +386,7 @@ pub fn run_app_worker(
                                 let _ = ev_sink.try_send(.FolderSelected { path: picked, steam: move det })
                             }
                             .Err(e) => {
-                                let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
+                                tell(ev_sink, e, true)
                             }
                         }
                     }
@@ -434,49 +398,93 @@ pub fn run_app_worker(
                 let _ = ev_sink.try_send(.PatchVerified(move rep))
             }
             .InstallPatch { ark_dir, steam_root, local_app_data } => {
-                match install_latest_fixes(ark_dir, steam_root, local_app_data, win_process_running("ShooterGame.exe")) {
-                    .Ok(sum) => {
-                        let det = detect_steam_install_with_override(local_app_data, .Some(ark_dir))
-                        let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
-                    }
-                    .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
-                }
+                let done = install_latest_fixes(ark_dir, steam_root, local_app_data, win_process_running("ShooterGame.exe"))
+                fixes_changed(ev_sink, message_of(done), local_app_data, .Some(ark_dir))
             }
             .UninstallPatch { ark_dir, steam_root, local_app_data, custom_ark_dir } => {
-                match uninstall_fixes(ark_dir, steam_root, win_process_running("ShooterGame.exe")) {
-                    .Ok(sum) => {
-                        let det = detect_steam_install_with_override(local_app_data, custom_ark_dir)
-                        let _ = ev_sink.try_send(.PatchUpdated { text: sum.message, is_error: false, steam: move det })
-                    }
-                    .Err(e) => {
-                        let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true })
-                    }
-                }
+                let done = uninstall_fixes(ark_dir, steam_root, win_process_running("ShooterGame.exe"))
+                fixes_changed(ev_sink, message_of(done), local_app_data, custom_ark_dir)
             }
             .RunSelfUpdate { release } => {
-                match release {
-                    .Some(rel) => {
-                        if rel.asset_url.is_empty() || !is_valid_sha256_hex(rel.asset_sha256) {
-                            let _ = ev_sink.try_send(.ActionResult { text: "Latest release ${rel.tag} has no SHA-256 pinned Windows asset.", is_error: true })
-                        } else {
-                            match win_current_exe_path() {
-                                .Some(exe) => {
-                                    match download_probe_and_stage(SelfUpdate { url: rel.asset_url.clone(), sha256: rel.asset_sha256.clone(), current_exe: exe, tag: rel.tag.clone(), state_path: update_state_path(local_app_data.clone()) }) {
-                                        .Ok(msg) => { let _ = ev_sink.try_send(.UpdateStaged { tag: rel.tag, message: msg }) }
-                                        .Err(e) => { let _ = ev_sink.try_send(.ActionResult { text: e, is_error: true }) }
-                                    }
-                                }
-                                .None => {
-                                    let _ = ev_sink.try_send(.ActionResult { text: "Could not locate running executable path for self-update.", is_error: true })
-                                }
-                            }
-                        }
-                    }
-                    .None => {
-                        let _ = ev_sink.try_send(.ActionResult { text: "Check for updates first to fetch release metadata.", is_error: true })
-                    }
+                match update_app(release, local_app_data) {
+                    .Ok((tag, message)) => { let _ = ev_sink.try_send(.UpdateStaged { tag, message }) }
+                    .Err(why) => tell(ev_sink, why, true)
                 }
             }
+        }
+    }
+}
+
+priv fn message_of(done: Result<PatchActionSummary, str>) -> Result<Option<str>, str> {
+    match done {
+        .Ok(sum) => .Ok(.Some(sum.message.clone()))
+        .Err(why) => .Err(why.clone())
+    }
+}
+
+/// Downloads `release` over this exe; the tag and what to say about it.
+priv fn update_app(release: Option<ReleaseMeta>, local_app_data: Option<str>) -> Result<(str, str), str> needs { std.sys.Fs, WinHostSys } {
+    let .Some(rel) = release else { return .Err("Look for an update first.") }
+    if rel.asset_url.is_empty() || !is_valid_sha256_hex(rel.asset_sha256) { return .Err("OpenARK ${rel.tag} has no Windows download yet. Try again later.") }
+    let .Some(exe) = win_current_exe_path() else { return .Err("Windows does not say where OpenARK.exe is, so it cannot be updated. Download it again from the website.") }
+    match download_probe_and_stage(SelfUpdate { url: rel.asset_url.clone(), sha256: rel.asset_sha256.clone(), current_exe: exe, tag: rel.tag.clone(), state_path: update_state_path(local_app_data.clone()) }) {
+        .Ok(message) => .Ok((rel.tag.clone(), message))
+        .Err(why) => .Err(why)
+    }
+}
+
+/// One press of Play on a server.
+priv struct JoinAsk {
+    server: ServerInfo
+    skip_intro: bool
+    patch_installed: bool
+    password: Option<str>
+    ark_dir: Option<str>
+    dry_run: bool
+    join_id: str
+    started_unix_ms: u64
+    save: Option<PasswordSave>
+    store_path: Option<str>
+}
+
+/// Brings the game fixes up to date, then sends an open ARK to the server or starts ARK there. What to say, and
+/// whether it is a problem.
+priv fn join_server(ask: JoinAsk, local_app_data: Option<str>) -> Result<(str, bool), str>
+    needs { std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys, WinDpapiSys }
+{
+    // Play, then closing OpenARK, still starts the game.
+    win_begin_writing()
+    defer { win_end_writing() }
+    let checked = LaunchReady { note: "", offline: false }
+    if !ask.dry_run {
+        match preflight_join(ask.ark_dir, local_app_data) {
+            .Ok(ready) => { checked = ready }
+            .Err(why) => return .Err(why)
+        }
+    }
+    let running = if ask.dry_run { [] } else { api_pids_named("ShooterGame.exe") }
+    // A running ARK writes its own join state; a launch is put on record before the game takes the file over.
+    if !ask.dry_run && running.is_empty() && ask.ark_dir is .Some(adir) {
+        let tiny = try { std.sys.Fs.exists("${adir}\\.ark-patcher-stream.json")? } catch { std.sys.IoError { .. } => false }
+        let snap = launch_snapshot(ask.join_id, ask.started_unix_ms, ask.server.name, ask.server.map, tiny, unix_now_ms())
+        let _ = write_join_snapshot("${adir}\\ShooterGame\\Binaries\\Win64\\${JOIN_STATE_FILENAME}", snap)
+    }
+    let started = if running.is_empty() {
+        let config = LaunchConfig { skip_intro: ask.skip_intro, patch_installed: ask.patch_installed || !ask.dry_run, offline: checked.offline }
+        execute_launch_plan(build_launch_plan(ask.server, config, ask.password, ask.started_unix_ms, ask.join_id), ask.ark_dir, ask.dry_run)
+    } else {
+        join_running_ark(running, ask.server, ask.password ?? "", ask.join_id)
+    }
+    match started {
+        .Err(why) => .Err(why)
+        .Ok(msg) => {
+            // Only a join that started saves the password.
+            if ask.save is .Some(sv) && !ask.dry_run {
+                let saved = ask.store_path is .Some(path) && update_saved_password(path, sv.key, sv.password)
+                if !saved { return .Ok(("Joining, but the password could not be remembered.", true)) }
+            }
+            if checked.note.contains("Restart Steam") { return .Ok(("${msg} ${checked.note}", false)) }
+            .Ok((msg, false))
         }
     }
 }

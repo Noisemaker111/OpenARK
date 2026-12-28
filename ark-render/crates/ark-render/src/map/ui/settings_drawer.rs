@@ -4,8 +4,7 @@
 //! never reads the options file, and toggling merges with the launcher before saving.
 
 use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect};
-use crate::hud::ark_ui::{draw_ark_box, draw_ark_divider};
-use crate::hud::canvas::{FontKind, palette};
+use ::ark_ui::paper_map::{self, INK, INK_SOFT};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::settings::{
     FPS_CAP_PRESETS, FPS_SLIDER_CAP_MAX_FRAC, LayerFilter, MapImageryMode, MapSettings, MinimapAnchor, MinimapShape,
@@ -37,7 +36,7 @@ pub(super) fn settings_content_min_height(tab: SettingsTab) -> f32 {
     let header = 8.0 + 64.0 + 28.0; // top pad + FPS cap section + tab buttons
     match tab {
         SettingsTab::Performance => header + 20.0 + OPTIONS.len() as f32 * 21.0 + 8.0,
-        SettingsTab::Map => header + 15.0 * 21.0 + 24.0 + 8.0,
+        SettingsTab::Map => header + 16.0 * 21.0 + 24.0 + 8.0,
         SettingsTab::Layers => header + 16.0 + LayerFilter::layer_names().len() as f32 * 20.0 + 8.0,
         SettingsTab::Pings => header + 6.0 * 21.0 + 8.0,
         SettingsTab::Hud => header + 5.0 * 21.0 + 8.0,
@@ -112,8 +111,6 @@ impl MapUiState {
         h: f32,
         cfg: &MapSettings,
     ) {
-        draw_ark_box(ctx, x + 2.0, y, w - 4.0, h, false);
-
         let pad = 8.0;
         let iw = w - pad * 2.0;
         let mut cy = y + 8.0;
@@ -150,7 +147,7 @@ impl MapUiState {
                 } else {
                     "Applies next launch"
                 };
-                ctx.draw_text(x + pad, cy, note, FontKind::Small, 0.74, palette::TEXT_MUTED);
+                paper_map::letter(ctx, x + pad, cy + 6.0, note, TextStyle::UiSemiBold, 0.84, paper_map::INK_SOFT, TextAlign::Left);
                 cy += 20.0;
                 // Compact rows when the drawer is shorter than the full-height
                 // layout (tiny logical viewport) so every toggle stays inside
@@ -287,7 +284,7 @@ impl MapUiState {
                     if cfg.minimap.imagery == MapImageryMode::Terrain {
                         "Terrain"
                     } else {
-                        "Stylized"
+                        "Drawn"
                     },
                     HitId::SetMinimapImagery,
                 );
@@ -311,6 +308,8 @@ impl MapUiState {
                     cfg.fullmap.enabled,
                     HitId::SetFullmapToggle,
                 );
+                let picture = if cfg.fullmap.imagery == MapImageryMode::Terrain { "Terrain" } else { "Drawn" };
+                self.draw_cycle_row(ctx, x + pad, &mut cy, iw, "Map Picture", picture, HitId::SetFullmapImagery);
                 self.draw_stepper_row(
                     ctx,
                     x + pad,
@@ -341,26 +340,12 @@ impl MapUiState {
                 );
             }
             SettingsTab::Layers => {
-                ctx.draw_text(x + pad, cy, "Layer", FontKind::Small, 0.74, palette::TEXT_MUTED);
-                ctx.draw_text(
-                    x + pad + iw - 92.0,
-                    cy,
-                    "Mini",
-                    FontKind::Small,
-                    0.74,
-                    palette::TEXT_MUTED,
-                );
-                ctx.draw_text(
-                    x + pad + iw - 42.0,
-                    cy,
-                    "Full",
-                    FontKind::Small,
-                    0.74,
-                    palette::TEXT_MUTED,
-                );
+                paper_map::letter(ctx, x + pad, cy + 6.0, "Layer", TextStyle::UiSemiBold, 0.84, paper_map::INK_SOFT, TextAlign::Left);
+                paper_map::letter(ctx, x + pad + iw - 92.0, cy + 6.0, "Mini", TextStyle::UiSemiBold, 0.84, paper_map::INK_SOFT, TextAlign::Left);
+                paper_map::letter(ctx, x + pad + iw - 42.0, cy + 6.0, "Full", TextStyle::UiSemiBold, 0.84, paper_map::INK_SOFT, TextAlign::Left);
                 cy += 16.0;
                 for (i, name) in LayerFilter::layer_names().iter().enumerate() {
-                    ctx.draw_text(x + pad, cy + 2.0, name, FontKind::Small, 0.74, palette::TEXT_PRIMARY);
+                    paper_map::letter(ctx, x + pad, cy + 2.0 + 6.0, name, TextStyle::UiSemiBold, 0.84, paper_map::INK, TextAlign::Left);
                     let m_on = cfg.minimap_layers.get(i);
                     let f_on = cfg.fullmap_layers.get(i);
                     self.draw_btn(
@@ -505,32 +490,12 @@ impl MapUiState {
     fn draw_fps_cap_section(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, cfg: &MapSettings) {
         let val_text = fps_cap_label(cfg.fps_cap);
         let val_col = if cfg.fps_cap.is_some() {
-            palette::ARK_HEADER_TEXT
+            paper_map::INK
         } else {
-            palette::ARK_MUTED_TEXT
+            paper_map::INK_SOFT
         };
-        ctx.draw_styled_text(
-            x,
-            *cy + 7.0,
-            "Frame Rate Cap",
-            TextStyle::UiSemiBold,
-            FontKind::Small,
-            0.76,
-            palette::ARK_UI_TEXT,
-            TextAlign::Left,
-            true,
-        );
-        ctx.draw_styled_text(
-            x + w,
-            *cy + 7.0,
-            &val_text,
-            TextStyle::StatValue,
-            FontKind::Small,
-            0.76,
-            val_col,
-            TextAlign::Right,
-            true,
-        );
+        paper_map::letter(ctx, x, *cy + 7.0, "Frame Rate Cap", TextStyle::UiSemiBold, 0.84, paper_map::INK, TextAlign::Left);
+        paper_map::letter(ctx, x + w, *cy + 7.0, &val_text, TextStyle::StatValue, 0.84, val_col, TextAlign::Right);
         *cy += 16.0;
 
         // Smooth ARK-native draggable slider (`30..=360` FPS + `Unlimited` at the right edge).
@@ -543,7 +508,7 @@ impl MapUiState {
         self.last_fps_slider_rect = [track_x, hit_y, track_w, hit_h];
 
         let frac = fps_cap_to_slider_frac(cfg.fps_cap);
-        ctx.fill_rect(track_x, track_y, track_w, track_h, palette::ARK_DURA_BG);
+        ctx.fill_rect(track_x, track_y, track_w, track_h, INK.with_alpha(0.10));
         if frac > 0.0 {
             let fill_w = ((track_w - 2.0) * frac).clamp(0.0, track_w - 2.0);
             if fill_w > 0.5 {
@@ -552,15 +517,15 @@ impl MapUiState {
                     track_y + 1.0,
                     fill_w,
                     track_h - 2.0,
-                    palette::ARK_HUD_FILL,
+                    INK_SOFT,
                 );
             }
         }
-        ctx.stroke_rect(track_x, track_y, track_w, track_h, 1.0, palette::ARK_RIM);
+        ctx.stroke_rect(track_x, track_y, track_w, track_h, 1.0, INK_SOFT);
 
         // Subtle vertical tick at `360 FPS` marking the boundary to `Unlimited`.
         let cap_tick_x = track_x + track_w * FPS_SLIDER_CAP_MAX_FRAC;
-        ctx.fill_rect(cap_tick_x, track_y - 1.0, 1.0, track_h + 2.0, palette::ARK_BEVEL);
+        ctx.fill_rect(cap_tick_x, track_y - 1.0, 1.0, track_h + 2.0, INK);
 
         let hover = self.dragging_fps_slider
             || (self.is_cursor_active() && point_in_rect(self.cursor[0], self.cursor[1], x, hit_y, w, hit_h));
@@ -570,12 +535,11 @@ impl MapUiState {
         let thumb_x = thumb_cx - thumb_w * 0.5;
         let thumb_y = hit_y + (hit_h - thumb_h) * 0.5;
         let thumb_col = if hover {
-            palette::ARK_HIGHLIGHT
+            paper_map::RED_INK
         } else {
-            palette::ARK_UI_TEXT
+            paper_map::INK
         };
         ctx.fill_rect(thumb_x, thumb_y, thumb_w, thumb_h, thumb_col);
-        ctx.stroke_rect(thumb_x, thumb_y, thumb_w, thumb_h, 1.0, palette::OUTLINE_DARK);
         self.hit_boxes.push(HitBox {
             x,
             y: hit_y,
@@ -604,7 +568,7 @@ impl MapUiState {
         }
         *cy += 22.0;
 
-        draw_ark_divider(ctx, x, *cy, w);
+        paper_map::rule(ctx, x, *cy, w);
         *cy += 6.0;
     }
 }
