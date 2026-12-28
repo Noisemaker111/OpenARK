@@ -56,8 +56,8 @@ pub fn main() -> u8 {
         if find_positional_deep_link(args) is .Some(uri) {
             return run_join_uri_cli(uri, args, has_flag(args, "--dry-run"))
         }
-        if find_flag_value(args, "--screenshot-all") is .Some(dir) { return write_pictures("all", dir, has_flag(args, "--offline")) }
-        if find_flag_value(args, "--screenshot") is .Some(out) { return write_pictures(find_flag_value(args, "--screenshot-tab") ?? "play", out, has_flag(args, "--offline")) }
+        if find_flag_value(args, "--screenshot-all") is .Some(dir) { return write_pictures("all", dir, has_flag(args, "--offline"), find_flag_value(args, "--size")) }
+        if find_flag_value(args, "--screenshot") is .Some(out) { return write_pictures(find_flag_value(args, "--screenshot-tab") ?? "play", out, has_flag(args, "--offline"), find_flag_value(args, "--size")) }
         if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") || is_tiny_cli(args) {
             return run_install_cli(args)
         }

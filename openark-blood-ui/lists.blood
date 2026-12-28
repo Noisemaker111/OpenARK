@@ -3,7 +3,7 @@ namespace openark_ui
 // The two long lists, servers and mods: what is in them, in what order, and which rows show.
 
 /// Rows that fit between the bars above and below the server list.
-pub fn AppState.servers_per_page(s: AppState) -> u64 { rows_that_fit(s.viewport_h - 154.0, SERVER_ROW_H + 2.0) }
+pub fn AppState.servers_per_page(s: AppState) -> u64 { rows_that_fit(s.viewport_h - 118.0 - 36.0 * server_filter_lines(s), SERVER_ROW_H + 2.0) }
 
 pub fn AppState.mods_per_page(s: AppState) -> u64 {
     rows_that_fit(s.viewport_h - (if s.mod_tab == .SelectedServer { 110.0 } else { 154.0 }), MOD_ROW_H + 2.0)

@@ -44,9 +44,9 @@ Usage:
   OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
   OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
   OpenARK.exe --drive tree|state|act <click:<label>|key:<name>|type:<text>>... [--page p] [--live]
-  OpenARK.exe --screenshot <out.png> [--screenshot-tab first-run|play|servers|favorites|add-server|share-list|password|mods|mod-details|studio|host|settings] [--offline]
+  OpenARK.exe --screenshot <out.png> [--screenshot-tab first-run|play|servers|favorites|add-server|share-list|password|mods|mod-details|studio|host|settings] [--size 1920x1080] [--offline]
   OpenARK.exe --screenshot-studio <out.png>
-  OpenARK.exe --screenshot-all <out_dir> [--offline]
+  OpenARK.exe --screenshot-all <out_dir> [--size 1920x1080] [--offline]
 """
     let bytes = std.bytes.of_str(text)
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
@@ -318,7 +318,7 @@ pub fn find_positional_deep_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--size" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
             i += 2u64
             continue
         }
@@ -335,7 +335,7 @@ pub fn find_positional_cluster_link(args: Vec<str>) -> Option<str> {
     let i: u64 = 0u64
     while i < args.len() {
         let a = args[i]
-        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
+        if a == "--page" || a == "--server" || a == "--engine" || a == "--password" || a == "--screenshot-all" || a == "--screenshot" || a == "--size" || a == "--screenshot-tab" || a == "--join" || a == "--import-cluster" || a == "--mod-id" || a == "--mode" || a == "--out" || a == "--map" || a == "--name" || a == "--game-port" || a == "--query-port" || a == "--rcon-port" || a == "--max-players" || a == "--mods" || a == "--save-dir" || a == "--panel-url" {
             i += 2u64
             continue
         }
