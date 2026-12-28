@@ -89,12 +89,12 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let found = w.body_floor_gap(Vec3.new(n[4], n[5], n[6]), shape, n[3])
         if floor {
             return match found {
-                .Some((_, _, gap)) => .Some([1.0f32, gap])
+                .Some((_, _, gap, _)) => .Some([1.0f32, gap])
                 .None => .Some([0.0f32, 0.0f32])
             }
         }
         return match found {
-            .Some((_, _, gap)) => .Some([settled_height(n[6], gap)])
+            .Some((_, _, gap, from_line)) => .Some([settled_height(n[6], gap, from_line)])
             .None => .Some([n[6]])
         }
     }
