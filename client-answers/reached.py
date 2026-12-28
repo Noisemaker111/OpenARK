@@ -1,8 +1,8 @@
 """Which of ARK's functions the answers about its screens and effects hang on.
 
-    python client-answers/reached.py <screens|effects|wire> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
-    python client-answers/reached.py <screens|effects|wire> without                    does one again with each of them made to do nothing
-    python client-answers/reached.py <screens|effects|wire> write                      writes them down with the answers
+    python client-answers/reached.py <screens|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
+    python client-answers/reached.py <screens|effects|wire|animations> without                    does one again with each of them made to do nothing
+    python client-answers/reached.py <screens|effects|wire|animations> write                      writes them down with the answers
 
 Each goes on where it was stopped, from what it keeps in /var/tmp/stock-answers.
 
@@ -145,6 +145,70 @@ class Wire:
         return out
 
 
+class Animations:
+    """The game's animations: graphs that play, what lies between several, montages in their slots, and sequences by themselves.
+    Every graph and every mix of several, and of the others each way of being packed and every twentieth."""
+    least = 1
+    most = 20
+
+    def __init__(self):
+        sys.argv = ["ask"]
+        import ask
+        import graph_questions
+        import pose_questions
+        import space_questions
+        from ark_image import Ark
+        self.ask, self.graphs, self.spaces, self.poses = ask, graph_questions, space_questions, pose_questions
+        self.ark = Ark()
+        self.all = graph_questions.Graphs(self.ark)
+        self.sheets = {graph_questions.STEP: "graphs.tsv", graph_questions.POSE: "graphs.tsv", pose_questions.POSES: "poses.tsv", pose_questions.SLOT: "slots.tsv",
+                       **{n: "spaces.tsv" for n in (space_questions.WHERE, space_questions.NEAR, space_questions.SLIDE, space_questions.LONG, space_questions.WHOLE, space_questions.TICK, space_questions.POSE)}}
+        self.kind = {n: kind for kind, names in (("sequence", pose_questions.names("AnimSequence")), ("montage", pose_questions.names("AnimMontage")), ("space", space_questions.names()), ("graph", graph_questions.names())) for n in names}
+        # Answers of one function are all as long as the longest.
+        self.long = {}
+        for file in set(self.sheets.values()):
+            for line in (HERE / "answers" / file).read_text().splitlines():
+                if line.startswith("# "):
+                    name, _, says = line[2:].split("\t")
+                    self.long[name] = len(says.split(" "))
+
+    def subjects(self):
+        out, having = [], {}
+        told = ("KeyEncodingFormat", "RotationCompressionFormat", "TranslationCompressionFormat", "ScaleCompressionFormat", "AdditiveAnimType", "RefPoseType")
+        packed = lambda n: tuple(sorted((p["name"], p["value"]) for e in self.dumps[n]["exports"] if e["class"] == "AnimSequence" for p in e["props"] if p["name"] in told))
+        self.dumps = self.poses.dumps_of([n for n, kind in self.kind.items() if kind == "sequence"])
+        for k, (name, kind) in enumerate(self.kind.items()):
+            way = packed(name) if name in self.dumps else ()
+            if kind in ("graph", "space") or k % 20 == 0 or way and having.get(way, 0) < 12:
+                having[way] = having.get(way, 0) + 1
+                out.append(name)
+        self.dumps = {}
+        return out
+
+    def told(self, name):
+        a, all_of, kind, mark = self.ark, self.all, self.kind[name], self.ark.mark()
+        # A graph keeps what it has made for its nodes; nothing of the last subject is left.
+        all_of.bodies, all_of.among, all_of.numbers, all_of.spaces = {}, {}, {}, {}
+        if kind == "graph":
+            all_of.dumps = self.graphs.dumps_for([name])
+            said, steps, posed = all_of.ask(name)
+            rows = [(self.graphs.STEP, steps), (self.graphs.POSE, posed)]
+        else:
+            all_of.dumps = self.poses.dumps_of([name])
+            if kind != "sequence":
+                all_of.dumps.update(self.poses.dumps_of(sorted(set(re.findall(r"AnimSequence'([^'.]*)", str(all_of.dumps))))))
+            if kind == "space":
+                rows = [(f, numbers) for f, _, numbers in self.spaces.Spaces.ask(all_of, name)]
+            else:
+                rows = [(self.poses.POSES, all_of.poses(name)[1]) if kind == "sequence" else (self.poses.SLOT, all_of.montage(name)[1])]
+        a.release(mark)
+        out = {}
+        for f, numbers in rows:
+            numbers = [f"{self.ask.bits(v):08x}" if isinstance(v, float) else str(v) for v in numbers]
+            out.setdefault(f, []).append(" ".join(numbers + ["0"] * (self.long[f] - len(numbers))))
+        return {f: sorted(rows) for f, rows in out.items()}
+
+
 def listed():
     """Every function on the client's list, by its name there."""
     rows = [line.split("\t") for line in (HERE.parent / "ark-client-list/stock.tsv").read_text().splitlines() if not line.startswith("#")]
@@ -207,7 +271,7 @@ def without(job):
     threading.Thread(target=end, daemon=True).start()
     try:
         told, right = KIND.told(package), ALONE.get(package) or {f: ANSWERS[f][package] for f in KIND.sheets if package in ANSWERS[f]}
-        said = " ".join(f for f in right if told.get(f) != right[f]) or "same"
+        said = " ".join(f for f in right if sorted(told.get(f, [])) != sorted(right[f])) or "same"
     except Exception as e:  # noqa: BLE001 - whatever stops it, ARK's own does this one
         said = "none: " + str(e)[:120]
     done.set()
@@ -264,7 +328,6 @@ def write():
         sheet = HERE / "answers" / file
         kept = [line for line in sheet.read_text().splitlines() if not (line.startswith("%= ") and ask.names_functions(line))]
         sheet.write_text("\n".join(kept + rows) + "\n")
-    ask.leave_generated(HERE / "answers", set(runs))
     print(f"{len(by)} functions asked, {len(runs)} of them where ours answers the same")
 
 
@@ -319,7 +382,7 @@ if __name__ == "__main__":
     KEPT, FORK = Path("/var/tmp/stock-answers"), multiprocessing.get_context("fork")
     RAN, WITHOUT = KEPT / f"reached-{kind}.jsonl", KEPT / f"without-{kind}.jsonl"
     PROCESSES = 2 if kind == "screens" else os.cpu_count()
-    KIND = {"screens": Screens, "effects": Effects, "wire": Wire}[kind]()
+    KIND = {"screens": Screens, "effects": Effects, "wire": Wire, "animations": Animations}[kind]()
     from ark_image import Unanswered
     PLACES = places(KIND.ark)
     if mode == "ran":
