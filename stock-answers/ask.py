@@ -23,6 +23,7 @@ import item_questions  # noqa: F401
 import item_rule_questions  # noqa: F401
 import level_questions  # noqa: F401
 import mission_questions  # noqa: F401
+import mission_rule_questions  # noqa: F401
 import place_questions  # noqa: F401 - each file adds its families
 import status_questions  # noqa: F401
 import target_questions  # noqa: F401

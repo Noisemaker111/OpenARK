@@ -112,6 +112,23 @@ test "a server never makes an effect, but makes a buff, which decides for itself
     assert(unmade_reason(bases, deciders, "APrimalBuff").is_empty() && unmade_reason(bases, deciders, "APrimalBuff_Grappled").is_empty() && unmade_reason(bases, deciders, "AEmitter").is_empty())
 }
 
+test "a value only an idle script pays with counts no more, until something turns the script on" {
+    let bonus = "AMissionType::FirstTimeCompletionHexagonRewardBonus"
+    let made = [
+        ContentEntry { kind: "mission", key: "/Game/A", native: "AMissionType", from: "ARK", left_out: "", names: [bonus.clone(), "AMissionType::HexagonsOnCompletion"].to_vec(), is_event: false },
+        ContentEntry { kind: "mission", key: "/Game/B", native: "AMissionType", from: "ARK", left_out: "", names: [bonus.clone()].to_vec(), is_event: false },
+        ContentEntry { kind: "script", key: "/Game/A::BPGenerateMissionRewards", native: "AMissionType", from: "ARK", left_out: "", names: Vec.new<str>(), is_event: true },
+    ].to_vec()
+    let idle = made.clone()
+    leave_out_idle(mut idle)
+    assert(idle[0].names == ["AMissionType::HexagonsOnCompletion"].to_vec())
+    assert(idle[0].left_out.is_empty())
+    assert(!idle[1].left_out.is_empty() && !idle[2].left_out.is_empty())
+    made[1].names.push("AMissionType::bUseBPGenerateMissionRewards")
+    leave_out_idle(mut made)
+    assert(made[0].names.contains(bonus) && made[2].left_out.is_empty())
+}
+
 test "which part is which decides nothing, alone or in a list" {
     assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
     assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
