@@ -2324,6 +2324,23 @@
       "job": "server",
       "commit": "f89baffc05990e391eb3f13043b115a6f04497b7",
       "pr": 678
+    },
+    {
+      "broken": true,
+      "tracing": true,
+      "from": "5df56c49e0b12e7733f5d3636b4a04eca3d7c7b2",
+      "to": "ede31068e50c1a2c284045d6fad724244d13d03e",
+      "tip": "ede31068e50c1a2c284045d6fad724244d13d03e",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "building the server (this source has not been scored before)",
+        "truth: compute --here -- blood failed:",
+        "[load] rejected duplicate_definition: `blood_ark_bpvm.place_of` is declared in blood-ark-bpvm/map_actors.blood and blood-ark-bpvm/script_answers.blood (blood-ark-bpvm/script_answers.blood) at blood-ark-bpvm/script_answers.blood:573:1",
+        "   --> blood-ark-bpvm/script_answers.blood:573:1",
+        "    |",
+        "573 | priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { .. } => 0.0 }).to_f32() }"
+      ],
+      "job": "client"
     }
   ],
   "judged": {
@@ -2333,5 +2350,5 @@
     "game-files": "20189ad0083b528a82add7d715ee930e2d497954"
   },
   "commit": "5df56c49e0b12e7733f5d3636b4a04eca3d7c7b2",
-  "at": "2026-12-28T14:52:27.416Z"
+  "at": "2026-12-28T14:52:59.789Z"
 }
