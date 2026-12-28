@@ -13,18 +13,6 @@ pub struct Package {
     pub uses: Vec<str>
 }
 
-/// A family of content and the class that makes a package one of it.
-pub fn content_families() -> Vec<(str, Vec<str>)> {
-    [
-        ("material", ["Material", "MaterialInstanceConstant"]),
-        ("particle system", ["ParticleSystem"]),
-        ("sound", ["SoundCue", "SoundWave"]),
-        ("moving picture", ["AnimSequence", "AnimMontage", "BlendSpace", "BlendSpace1D", "AimOffsetBlendSpace", "AimOffsetBlendSpace1D", "AnimComposite", "AnimBlueprintGeneratedClass"]),
-        ("mesh", ["StaticMesh", "SkeletalMesh", "DestructibleMesh"]),
-        ("cooked screen", ["WidgetBlueprintGeneratedClass"]),
-    ]
-}
-
 /// One thing there is to compare about a file of ARK's, and the functions of ARK's whose answers compare it: none when
 /// nothing asks it yet.
 pub struct ContentPart {
@@ -32,17 +20,58 @@ pub struct ContentPart {
     pub by: Vec<str>
 }
 
-/// All there is to compare about a file of this kind. A file is exact only when every part of it is.
-pub fn content_parts(key: str) -> Vec<ContentPart> {
-    // The kinds in a screen are its elements, and one of them can be called like a kind of another family.
-    if screen_parts(key) is .Some(parts) { return parts }
-    if acoustic_parts(key) is .Some(parts) { return parts }
-    if animation_parts(key) is .Some(parts) { return parts }
-    if blend_space_parts(key) is .Some(parts) { return parts }
-    if blueprint_parts(key) is .Some(parts) { return parts }
-    if particle_parts(key) is .Some(parts) { return parts }
-    if material_parts(key) is .Some(parts) { return parts }
-    []
+/// A package can contain kinds from several families. The first matching kind wins,
+/// so the elements in a screen never make it a sound or an animation.
+struct PartRule {
+    kind: str
+    also: str
+    part: ContentPart
+}
+
+/// Read once for the whole list, in filename order regardless of filesystem order.
+fn read_rows(dir: str, minimum: u64) -> Vec<Vec<str>> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot list $dir" } }
+    let names = Vec.new<str>()
+    for i in 0..files.len() { if files[i].name.ends_with(".tsv") { names.push(files[i].name.clone()) } }
+    names.sort()
+    let rows = Vec.new<Vec<str>>()
+    for i in 0..names.len() {
+        let path = std.path.join(dir, names[i])
+        let text = std.sys.Fs.read_text(path) catch {
+            std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $path" },
+            std.Malformed { .. } => fail ark_server_list.ReadFault { what: "$path is not text" }
+        }
+        let lines = text.lines()
+        if text.trim().is_empty() { fail ark_server_list.ReadFault { what: "empty file $path" } }
+        for j in 0..lines.len() {
+            let cells = lines[j].split("\t")
+            if cells.len() < minimum || cells.contains("") { fail ark_server_list.ReadFault { what: "invalid row in $path at line ${j+1u64}" } }
+            rows.push(move cells)
+        }
+    }
+    if rows.is_empty() { fail ark_server_list.ReadFault { what: "no rows in $dir" } }
+    rows
+}
+
+/// The kind, an optional second kind, the part and the functions that prove it.
+fn read_parts(dir: str) -> Vec<PartRule> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let rows = read_rows(dir, 3u64)?
+    let rules = Vec.new<PartRule>()
+    for i in 0..rows.len() {
+        let by = Vec.new<str>()
+        for k in 3u64..rows[i].len() { by.push(rows[i][k].clone()) }
+        rules.push(PartRule { kind: rows[i][0].clone(), also: rows[i][1].clone(), part: ContentPart { name: rows[i][2].clone(), by: move by } })
+    }
+    rules
+}
+
+fn content_parts(rules: Vec<PartRule>, key: str) -> Vec<ContentPart> {
+    let kind = for i in 0..rules.len() { if key.contains(rules[i].kind) { break rules[i].kind.clone() } } else { return [] }
+    let parts = Vec.new<ContentPart>()
+    for i in 0..rules.len() {
+        if rules[i].kind == kind && (rules[i].also == "-" || key.contains(rules[i].also)) { parts.push(rules[i].part.clone()) }
+    }
+    parts
 }
 
 pub fn Entry.is_call(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" }
@@ -220,19 +249,19 @@ fn is_unseen(kind: str) -> bool {
     kind.ends_with("Property") || for k in ["", "Function", "Blueprint", "BlueprintGeneratedClass", "BodySetup", "SkeletalBodySetup", "NavCollision", "MetaData", "AssetImportData", "ThumbnailInfo", "SceneThumbnailInfo"] { if kind == k { break true } } else { false }
 }
 
-pub fn list_content(all: Vec<Package>, named: Vec<str>) -> Vec<Entry> {
+/// Each row names a family followed by the classes that identify it.
+fn list_content(all: Vec<Package>, named: Vec<str>, families: Vec<Vec<str>>) -> Vec<Entry> {
     let out = Vec.new<Entry>()
     let reached = met(all, named)
-    let families = content_families()
     for i in 0..all.len() {
         if all[i].is_map { continue }
         for f in 0..families.len() {
-            let is_one = for k in 0..families[f].1.len() { if all[i].kinds.contains(families[f].1[k]) { break true } } else { false }
+            let is_one = for k in 1u64..families[f].len() { if all[i].kinds.contains(families[f][k]) { break true } } else { false }
             if !is_one { continue }
             let why = if reached.contains(std.text.lower(all[i].name)) { "" } else { "no map, no game data and nothing in the program leads to it" }
             let seen = Vec.new<str>()
             for k in 0..all[i].kinds.len() { if !is_unseen(all[i].kinds[k]) { seen.push(all[i].kinds[k].clone()) } }
-            out.push(Entry { family: families[f].0.clone(), key: "${all[i].name} (${std.text.join(seen, " ")})", left_out: why, leads: seen.len() })
+            out.push(Entry { family: families[f][0].clone(), key: "${all[i].name} (${std.text.join(seen, " ")})", left_out: why, leads: seen.len() })
             break
         }
     }
