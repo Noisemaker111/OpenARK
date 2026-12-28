@@ -1,0 +1,210 @@
+/// Replicated Blueprints live with the connection. Each network id owns one VM object through dormancy,
+/// and the same VM runs the object's construction, events, timers and latent continuations.
+namespace blood_ark_client
+
+struct ClientSpawn {
+    guid: u32
+    archetype: str
+    location: blood_ark_bpvm.Vec3
+    rotation: blood_ark_bpvm.Rotator
+    velocity: blood_ark_bpvm.Vec3
+}
+
+enum ClientActorEvent {
+    Opened(ClientSpawn, Vec<WireNews>)
+    Changed(u32, Vec<WireNews>)
+    Closed(u32)
+}
+
+struct ClientScripts {
+    host: blood_ark_bpvm.ArkNativeHost
+    actors: Map<u32, blood_ark_bpvm.ObjectId>
+    loaded: Set<str>
+    faults: Set<str> = Set.new<str>()
+}
+
+fn ClientScripts.new(level: str) -> ClientScripts {
+    let host = blood_ark_bpvm.ArkNativeHost.new()
+    host.is_server = false
+    host.is_dedicated_server = false
+    host.memory.compiles_when_called = true
+    if !level.is_empty() { host.map_name = level.clone() }
+    ClientScripts { host: move host, actors: Map.new(), loaded: Set.new() }
+}
+
+/// A name from the connection must stay within a mounted package. Never treat it as a file path.
+fn mounted_blueprint(package: str) -> bool {
+    if !package.starts_with("/Game/") || package.contains(".") || package.contains("\\") || package.contains(":") || package.contains("//") { return false }
+    package.len() > 6u64 && !package.ends_with("/")
+}
+
+/// @derived ShooterGame.pdb ULinkerLoad::CreateImport, FPackageName::LongPackageNameToFilename
+fn ClientScripts.load_class(mut s: ClientScripts, files: DropContent, package: str) -> Option<str> needs { std.sys.Fs } {
+    if !mounted_blueprint(package) { return .None }
+    let todo = [package.clone()].to_vec()
+    while !todo.is_empty() {
+        let name = todo.pop() catch { NotFound => break }
+        if !mounted_blueprint(name) || !s.loaded.insert(name.lower()) { continue }
+        let data = drop_read(files, name)
+        let .Ok(raw) = data else {
+            s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: name.clone(), detail: "cannot read cooked package" })
+            continue
+        }
+        let loaded = s.host.load_package_named(raw.view_of(), name) catch {
+            blood_ark_bpvm.LoaderError { detail } => {
+                s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: name.clone(), detail: detail.clone() })
+                continue
+            }
+        }
+        for dep in loaded.super_packages { if !s.loaded.contains(dep.lower()) { todo.push(dep.clone()) } }
+        for dep in loaded.script_packages { if !s.loaded.contains(dep.lower()) { todo.push(dep.clone()) } }
+    }
+    let class = s.host.memory.class_of_package(package)
+    let def = s.host.memory.classes.get_view(class.lower()) ?? return .None
+    if !def.path.lower().starts_with("${package.lower()}.") { return .None }
+    .Some(class)
+}
+
+/// Give scripts the typed replicated value. A reference that has not arrived cannot be resolved by name.
+fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<blood_ark_bpvm.Value> {
+    match t.kind {
+        .Bit => .Some(.Bool(v.n != 0u64))
+        .Choice => .Some(.Byte(v.n.to_u8()))
+        .I8 => .Some(.Int(v.n.to_u8().to_i8().to_i32()))
+        .I16 => .Some(.Int(v.n.to_u16().to_i16().to_i32()))
+        .U16 | .I32 | .U32 => .Some(.Int(v.i32()))
+        .I64 | .U64 => .Some(.Int64(v.n.to_i64()))
+        .F32 => .Some(.Float(v.f32()))
+        .F64 => .Some(.Double(v.f64()))
+        .Text => .Some(.Str(v.text.clone()))
+        .Said => .Some(.Text(blood_ark_bpvm.FText.from_string(v.text)))
+        .Name => .Some(.Name(v.text.clone()))
+        .Object => {
+            if v.n == 0u64 { return .Some(.Object(.None)) }
+            let object = s.actors.lookup(v.n.to_u32()) ?? return .None
+            .Some(.Object(.Some(object)))
+        }
+        .List => {
+            let items = Vec.new<blood_ark_bpvm.Value>()
+            for part in v.parts { items.push(s.value(t.parts[0].ty, part) ?? return .None) }
+            .Some(.Array(move items))
+        }
+        .Group => {
+            if t.parts.len() != v.parts.len() { return .None }
+            if t.group.starts_with("Vector") && v.parts.len() == 3u64 {
+                return .Some(.Vector(blood_ark_bpvm.Vec3.new(v.part_f32(0), v.part_f32(1), v.part_f32(2))))
+            }
+            if t.group == "Rotator" && v.parts.len() == 3u64 {
+                return .Some(.Rotator(blood_ark_bpvm.Rotator.new(v.part_f32(0), v.part_f32(1), v.part_f32(2))))
+            }
+            let fields = Vec.new<blood_ark_bpvm.StructFieldEntry>()
+            for i in 0..t.parts.len() {
+                let value = s.value(t.parts[i].ty, v.parts[i]) ?? return .None
+                fields.push(blood_ark_bpvm.StructFieldEntry { name: t.parts[i].name.clone(), val: move value })
+            }
+            .Some(.Struct { type_name: t.group.clone(), fields: move fields })
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb FRepLayout::CallRepNotifies, UProperty::RepNotifyFunc
+/// @runs AActor::RepNotifyFunc except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: WireSaid, news: Vec<WireNews>) {
+    let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
+    let queued: Set<str> = Set.new()
+    for n in news {
+        let class = said.classes.get_view(n.class) ?? continue
+        let part = class.values[n.index]
+        let value = s.value(part.ty, n.v) ?? continue
+        if n.name == "ReplicatedMovement" {
+            s.host.set_actor_location(id, value.get_struct_field("Location").as_vector())
+            s.host.set_actor_rotation(id, value.get_struct_field("Rotation").as_rotator())
+            let motion = s.host.take_or_init_movement(id)
+            motion.velocity = value.get_struct_field("LinearVelocity").as_vector()
+            s.host.movement.insert(id.id, move motion)
+        }
+        if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
+        let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
+        let previous = if array || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
+        if previous is .None && !array && !part.notify.is_empty() {
+            previous = s.value(part.ty, part.ty.nothing()) ?? .None
+        }
+        if array {
+            let items = match previous { .Array(a) => a.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
+            while items.len() <= n.which.to_u64() { items.push(.None) }
+            items[n.which.to_u64()] = move value
+            value = .Array(move items)
+        }
+        if !part.notify.is_empty() && previous != value && queued.insert(part.notify.clone()) {
+            notices.push((part.notify.clone(), move previous))
+        }
+        s.host.keep(id, n.name, move value)
+    }
+    // Finish every write in this update before the first listener can read the object.
+    for notice in notices { let _ = s.host.raise(id, notice.0, [notice.1.clone()]) }
+}
+
+/// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit
+/// @runs AActor::UserConstructionScript AActor::BPPreInitializeComponents AActor::BPPostInitializeComponents AActor::ReceiveBeginPlay except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str, said: WireSaid, news: Vec<WireNews>) {
+    if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
+    let transform = blood_ark_bpvm.Transform { translation: actor.location, rotation: blood_ark_bpvm.rotator_to_quat(actor.rotation), scale3d: blood_ark_bpvm.Vec3.one() }
+    let id = s.host.spawn_actor_with_transform(class, transform, .None)
+    s.actors.insert(actor.guid, id)
+    let movement = blood_ark_bpvm.CharacterMovementState.at(actor.location)
+    movement.rotation = actor.rotation
+    movement.velocity = actor.velocity
+    s.host.movement.insert(id.id, move movement)
+    s.host.construct_actor(id)
+    if !s.host.is_valid_object(id) { return }
+    s.apply(id, said, news)
+    let _ = s.host.post_net_init(id)
+}
+
+/// @derived ShooterGame.pdb UActorChannel::CleanUp, AActor::Destroyed, AActor::EndPlay
+/// @runs AActor::ReceiveDestroyed AActor::ReceiveEndPlay except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
+    if s.actors.remove(guid) is .Some(id) && s.host.is_valid_object(id) { s.host.leave_world(id) }
+}
+
+/// @derived ShooterGame.pdb AActor::Tick, FLatentActionManager::ProcessLatentActions, FTimerManager::Tick
+/// @runs AActor::ReceiveTick except ALevelScriptActor AGameMode AAIController
+fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
+    s.host.tick_actors(dt)
+    let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut s.host, dt) catch { e => {
+        s.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: "world tick", detail: "$e" })
+        return
+    } }
+}
+
+fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) needs { std.sys.Fs } {
+    if sess.scripts is .None && sess.guid_cache.script_events.is_empty() { return }
+    let pending: Set<str> = Set.new()
+    for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
+    for made in pending.items_view() { sess.resolve_class(content, made) }
+    let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    if sess.files is .None { sess.files = .Some(drop_content(content)) }
+    if sess.files is .Some(files) {
+        for event in std.mem.take(mut sess.guid_cache.script_events) {
+            match event {
+                .Opened(actor, news) => {
+                    let package = actor.archetype.split(".")[0].clone()
+                    let class = s.load_class(files, package) ?? continue
+                    s.open_actor(actor, class, sess.guid_cache.said, news)
+                }
+                .Changed(guid, news) => {
+                    let id = s.actors.lookup(guid) ?? continue
+                    if s.host.is_valid_object(id) { s.apply(id, sess.guid_cache.said, news) }
+                }
+                .Closed(guid) => { s.close_actor(guid) }
+            }
+        }
+    }
+    s.frame(dt)
+    for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
+    for call in std.mem.take(mut s.host.remote_calls) {
+        let class = s.host.memory.get_class_name(call.object) ?? "?"
+        let _ = s.faults.insert("$class::${call.function}  no outgoing script RPC encoder")
+    }
+    sess.scripts = .Some(move s)
+}

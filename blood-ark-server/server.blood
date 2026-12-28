@@ -374,6 +374,7 @@ pub struct ArkServer {
     pub dino_anims: DinoAnims
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
+    pub passengers: Passengers
     pub creature_trees: CreatureTrees
     pub shot_scripts: ShotScripts
     pub weapon_scripts: WeaponScripts
@@ -398,6 +399,8 @@ pub struct ArkServer {
     pub corpses: Vec<Corpse>
     /// Every `[NOT-1:1]` shortcut taken so far.
     pub shortcuts: ShortcutTally
+    /// Live native actor fields and timer callbacks executed by generated server functions.
+    pub native_runtime: NativeServerRuntime
 }
 
 pub fn ArkServer.new(
@@ -685,6 +688,7 @@ pub fn ArkServer.new(
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
+        passengers: Passengers {},
         creature_trees: CreatureTrees.none(),
         shot_scripts: ShotScripts.none(),
         weapon_scripts: WeaponScripts.none(),
@@ -703,6 +707,7 @@ pub fn ArkServer.new(
         corpse_lifespans: CorpseLifespans.stock(),
         corpses: Vec.new<Corpse>(),
         shortcuts: ShortcutTally.new(),
+        native_runtime: NativeServerRuntime.new(),
         total_tek_turret_shots: 0u64,
         total_artifacts_picked_up: 0u64,
         total_explorer_notes_unlocked: 0u64,
@@ -982,8 +987,9 @@ pub fn ArkServer.kill_player_actor(mut srv: ArkServer, ai: u64) -> Option<(Netwo
         return .None
     }
     if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
-        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+        let _ = srv.get_off(ai, 1i32)
     }
+    srv.leave_back_seat(ai, false)
     srv.actors.health[ai] = 0.0f32
     srv.gameplay.is_dead[ai] = 1u8
     srv.gameplay.ai_state[ai] = AI_STATE_DEAD
@@ -1059,6 +1065,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         srv.gameplay.bp_hooked[i] = if dino { 1u8 } else { 0u8 }
     }
     srv.step_bp_events()
+    srv.step_native_timers()
     srv.tick_forced_player_falls(dt)
     let is_day = srv.day_clock.is_day(srv.day_time_secs)
     for i in 0..n {
@@ -1089,6 +1096,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_creature_trees(dt)
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     cnt.wakeups += woke
+    srv.step_class_turns()
     srv.step_strolls()
     srv.step_ally_calls()
     srv.step_frights()
@@ -1139,6 +1147,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     // Tick supply drop beacons & dino breeding / egg incubation / baby maturation!
     srv.step_day_clock(dt)
+    srv.step_passengers()
     srv.step_touches()
     srv.step_bag_news()
     srv.step_bag_scripts()

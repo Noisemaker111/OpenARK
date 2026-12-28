@@ -23,7 +23,7 @@ priv fn ArkServer.played_row(srv: ArkServer, q: u64) -> Option<u64> {
 }
 
 priv fn ArkServer.shown_character(srv: ArkServer, q: u64) -> str {
-    match srv.played_row(q) { .Some(ai) => srv.name_in_logs(ai), .None => NO_CHARACTER.clone() }
+    match srv.played_row(q) { .Some(ai) => srv.survivor_in_logs(ai), .None => NO_CHARACTER.clone() }
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerGetPlayerConnectedData_Implementation (0x00ef3e00)
@@ -70,7 +70,7 @@ priv fn ArkServer.alive_rows(srv: ArkServer) -> Vec<RepPropValue> {
         if srv.peers[q].handshake.state != .Joined { continue }
         let .Some(ai) = srv.played_row(q) else { continue }
         out.push(.Struct { fields: [
-            RepPropValue.Str { v: srv.name_in_logs(ai) }, .Str { v: "" }, .UInt64 { v: srv.linked_player_id(ai) },
+            RepPropValue.Str { v: srv.survivor_in_logs(ai) }, .Str { v: "" }, .UInt64 { v: srv.linked_player_id(ai) },
             .Str { v: srv.metadata[ai].tribe_name.clone() }, .UInt64 { v: srv.gameplay.targeting_team[ai].to_i64().to_u64() },
         ].to_vec() })
     }

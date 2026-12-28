@@ -1832,13 +1832,13 @@ pub fn UPackageMapClient.object_level_has_finished_loading(this: UPackageMapClie
                         heard.call(">Cast<ULevel%3e(${heard.thing(x1)})")
                         if x1 != 0u64 {
                             heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 36))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(x1)},${heard.thing(ark_place(5, 40))})")
                             if v6 != 0u64 {
                                 x2 = v6
                                 loop {
-                                    let v9 = x2 == ark_place(5, 36)
+                                    let v9 = x2 == ark_place(5, 40)
                                     let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                    way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 36)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                                    way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 40)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x2 = v10
                                 }

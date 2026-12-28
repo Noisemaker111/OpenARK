@@ -1,0 +1,118 @@
+/// What the stats of somebody in the made-up world answer, from the fields of the part that holds them. A live server keeps
+/// them in a form of its own (`ArkNativeHost.statuses`), and answers from that.
+namespace blood_ark_bpvm
+
+fn has_stat_answer(lower: str) -> bool {
+    match lower {
+        "gethealth" | "getmaxhealth" | "gethealthpercentage" | "getbasestatusvalue" | "bpgetmaxstatusvalue" | "modifycurrentstatusvalue" => true
+        _ => false
+    }
+}
+
+/// One of the twelve numbers in a list of a part, or nothing when it has no such list.
+priv fn ArkNativeHost.stat_of(host: ArkNativeHost, part: ObjectId, list: str, stat: i32) -> Option<f32> {
+    if stat < 0i32 || stat > 11i32 { return .None }
+    let .Array(rows) = host.held(part, list) else { return .None }
+    if stat.to_u64() < rows.len() { .Some(rows[stat.to_u64()].as_f32()) } else { .None }
+}
+
+fn call_stat_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if !host.lists_nobody { return .None }
+    let .Some(id) = target else { return .None }
+    let own = host.held(id, "MyCharacterStatusComponent").as_object()
+    let stat = arg_at(args, 0).as_i32()
+    .Some(match lower {
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetHealth, GetMaxHealth: without stats there is none
+        "gethealth" | "getmaxhealth" => match own {
+            .None => .Some(.Float(0.0f32))
+            .Some(part) => .Some(.Float(host.stat_of(part, if lower == "gethealth" { "CurrentStatusValues" } else { "MaxStatusValues" }, 0i32) ?? return .None))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetHealthPercentage Role, ReplicatedCurrentHealth, ReplicatedMaxHealth
+        "gethealthpercentage" => {
+            if host.held(id, "Role").as_i32() != 3i32 { return .Some(.Some(.Float(host.held_num(id, "ReplicatedCurrentHealth") / host.held_num(id, "ReplicatedMaxHealth")))) }
+            let part = own ?? return .None
+            .Some(.Float((host.stat_of(part, "CurrentStatusValues", 0i32) ?? return .None) / (host.stat_of(part, "MaxStatusValues", 0i32) ?? return .None)))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetBaseStatusValue: what its class starts with
+        "getbasestatusvalue" => {
+            let .Some(part) = own else { return .Some(.Some(.Float(0.0f32))) }
+            if stat < 0i32 || stat > 11i32 { return .Some(.Some(.Float(0.0f32))) }
+            .Some(.Float(host.stat_of(part, "MaxStatusValues", stat) ?? return .None))
+        }
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::BPGetMaxStatusValue
+        "bpgetmaxstatusvalue" => .Some(.Float(host.stat_of(id, "MaxStatusValues", stat) ?? return .None))
+        "modifycurrentstatusvalue" => .Some(.Float(host.move_stat(id, stat, args) ?? return .None))
+        _ => return .None
+    })
+}
+
+/// How much of a change to a stat is left once buffs and the stat's own rules had their say, or nothing where that takes more
+/// than is kept here.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification
+/// @runs APrimalBuff::BPAdjustStatusValueModification
+priv fn ArkNativeHost.adjusted_change(mut host: ArkNativeHost, part: ObjectId, stat: i32, by: f32, kind: Value, manual: bool) -> Option<f32> {
+    let left = by
+    let who = host.held(part, "CachedOwner").as_object()
+    if who is .Some(w) {
+        if host.held(w, "Buffs") is .Array(buffs) {
+            for i in 0..buffs.len() {
+                let .Some(buff) = buffs[i].as_object() else { continue }
+                if !host.held_flag(buff, "bBPAdjustStatusValueModification") || host.held_flag(buff, "bDeactivated") { continue }
+                left = (host.raise(buff, "BPAdjustStatusValueModification", [.Object(.Some(part)), .Byte(stat.to_u8()), .Float(left), kind.clone(), .Bool(manual)]) ?? .Float(0.0f32)).as_f32()
+            }
+        }
+        if host.held(w, "MyBiomeZoneVolume").as_object().is_some() { return .None }
+    }
+    if stat == 2i32 {
+        if who is .Some(w) { if !host.held_flag(w, "bCanBeTorpid") { left = 0.0f32 } }
+        let bears = f32_max_val((host.stat_of(part, "CurrentStatusValues", 10i32) ?? return .None) + (host.stat_of(part, "AdditionalStatusValues", 10i32) ?? 0.0f32), 0.0f32)
+        if left < 0.0f32 {
+            if who is .Some(w) { if host.is_a(w, "PrimalDinoCharacter") { return .None } }
+            left = left * (host.held_num(part, "FortitudeTorpidityDecreaseMultiplier") * 1.33f32 * bears + 1.0f32)
+        } else if left > 0.0f32 {
+            if host.held_flag(part, "bApplyingStatusValueModifiers") { return .None }
+            if host.held(part, "CurrentStatusStates") is .Array(states) { for i in 0..states.len() { if states[i].as_i32() != 0i32 { return .None } } }
+            left = left * (1.0f32 / (host.held_num(part, "FortitudeTorpidityIncreaseResistance") * 1.33f32 * bears + 1.0f32))
+        }
+        return .Some(left)
+    }
+    if left < 0.0f32 && (stat == 1i32 || stat == 4i32 || stat == 5i32) { return .None }
+    .Some(left)
+}
+
+/// Changes one of somebody's stats and gives what it is then.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue bFreezeStatusValues, bInfiniteFood
+/// @runs UPrimalCharacterStatusComponent::BPAdjustStatusValueModification
+priv fn ArkNativeHost.move_stat(mut host: ArkNativeHost, part: ObjectId, stat: i32, args: Vec<Value>) -> Option<f32> {
+    let now = host.stat_of(part, "CurrentStatusValues", stat) ?? return .None
+    let most = host.stat_of(part, "MaxStatusValues", stat) ?? return .None
+    let by = arg_at(args, 1).as_f32()
+    let (sets, manual, kind) = (arg_at(args, 5).as_bool(), arg_at(args, 4).as_bool(), arg_at(args, 6))
+    if host.held_flag(part, "bFreezeStatusValues") || (host.held_flag(part, "bInfiniteFood") && by < 0.0f32 && stat == 4i32) { return .Some(now) }
+    let when: Value = .Double(host.world_time_seconds())
+    if sets {
+        if by == now && !arg_at(args, 8).as_bool() { return .Some(by) }
+    } else {
+        if by != 0.0f32 { let _ = host.put_row(part, if by >= 0.0f32 { "LastIncreasedStatusValuesTimes" } else { "LastDecreasedStatusValuesTimes" }, stat, when.clone()) }
+        if (by > 0.0f32 && most <= now) || (by < 0.0f32 && now <= 0.0f32) || by == 0.0f32 { return .Some(now) }
+    }
+    let left = host.adjusted_change(part, stat, by, kind, manual) ?? return .None
+    if host.held_flag(part, "bUseBPAdjustStatusValueModification") {
+        left = (host.raise(part, "BPAdjustStatusValueModification", [.Byte(stat.to_u8()), .Float(left), kind.clone(), .Bool(manual)]) ?? .Float(0.0f32)).as_f32()
+        if left == 0.0f32 && !sets { return .Some(0.0f32) }
+    }
+    if sets {
+        let _ = host.put_row(part, if now <= left { "LastIncreasedStatusValuesTimes" } else { "LastDecreasedStatusValuesTimes" }, stat, when.clone())
+        let _ = host.put_row(part, "CurrentStatusValues", stat, .Float(left))
+    } else {
+        if arg_at(args, 2).as_bool() { left = left * most } else if arg_at(args, 3).as_bool() { left = left * now }
+        left = f32_max_val(now + left, 0.0f32)
+        if left > most { left = most }
+        let _ = host.put_row(part, "CurrentStatusValues", stat, .Float(left))
+        if left == 0.0f32 { let _ = host.put_row(part, "LastDepletedStatusValuesTimes", stat, when.clone()) }
+        else if left == most { let _ = host.put_row(part, "LastMaxedStatusValuesTimes", stat, when.clone()) }
+    }
+    // One with no health left dies of it, which is more than a number.
+    if stat == 0i32 && left <= 0.0f32 && !arg_at(args, 7).as_bool() { return .None }
+    .Some(left)
+}

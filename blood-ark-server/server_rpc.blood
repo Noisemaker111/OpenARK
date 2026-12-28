@@ -50,6 +50,9 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
+    let pc_classes: Vec<str> = ["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"]
+    if !srv.validate_native_rpc(pc_classes.clone(), srv.peers[pi].pc_guid, rpc.clone()) { return }
+    let _ = srv.exec_native_rpc(pc_classes, srv.peers[pi].pc_guid, rpc.clone())
     if srv.handle_controller_call(pi, rpc) || srv.handle_spectator_call(pi, rpc) || srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
@@ -134,6 +137,13 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         return
     }
     if srv.handle_transfer_rpc(pi, rpc) { return }
+    // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRemovePassenger_Implementation
+    if rpc.function_name == "ServerRemovePassenger" {
+        srv.total_gameplay_rpcs += 1u64
+        srv.peers[pi].gameplay_rpcs_handled += 1u64
+        if srv.peers[pi].player_actor_idx is .Some(ai) { srv.leave_back_seat(ai, true) }
+        return
+    }
     if rpc.function_name == "ServerStartWeaponFire" || rpc.function_name == "ServerStartWeaponAltFire" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
@@ -258,17 +268,18 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
             if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
                 srv.note_use(pi)
-                if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                if !srv.held_in_saddle(ai) && srv.get_off(ai, 1i32) is .Dismounted { .. } {
                     let char_guid = srv.peers[pi].char_guid
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                 }
                 return
             }
             if srv.find_dino_actor_by_guid(pi, for_obj) is .Some(di) {
+                if srv.pick_seat(ai, di, use_idx) { srv.note_use(pi); return }
                 if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
                 if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
                     srv.note_use(pi)
-                    if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                    if !srv.held_in_saddle(ai) && srv.get_off(ai, 1i32) is .Dismounted { .. } {
                         let char_guid = srv.peers[pi].char_guid
                         let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                     }

@@ -104,6 +104,7 @@ fn ArkServer.growth_rules(srv: ArkServer, i: u64) -> GrowthRules {
 /// A game mode number from the owner's settings, zero included.
 /// @derived ShooterGameServer.pdb AShooterGameMode::GetFloatOptionIni
 fn ArkServer.mode_number(srv: ArkServer, name: str, native: f32) -> f32 {
+    if srv.config_scalar("ShooterGameMode", name) is .Some(value) { return value.as_number() }
     let .Some(raw) = srv.bp_runtime.host.lookup_ini_str("/script/shootergame.shootergamemode", name) else { return native }
     let .Some(v) = rcon_parse_f64(raw.trim()) else { return native }
     if std.f64.is_finite(v) { v.to_f32() } else { native }

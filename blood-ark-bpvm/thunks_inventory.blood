@@ -395,6 +395,11 @@ pub fn call_inventory_thunk(
             .Some(.Object(obj))
         }
         "getownerplayer" => {
+            // @derived ShooterGameServer.pdb UPrimalItem::GetOwnerPlayer, GetOwnerActor OwnerInventory: whoever has the inventory it is in, when that is a survivor
+            if host.lists_nobody {
+                let who: Option<ObjectId> = match target { .Some(id) => match host.held(id, "OwnerInventory").as_object() { .Some(bag) => host.held(bag, "CachedOwner").as_object(), .None => .None }, .None => .None }
+                return .Some(.Some(.Object(match who { .Some(w) => if host.is_a(w, "ShooterCharacter") { .Some(w) } else { .None }, .None => .None })))
+            }
             let owner: Option<ObjectId> = match target {
                 .Some(id) => match host.get_owner(id) {
                     .Some(inv) => match host.get_owner(inv) { .Some(o) => .Some(o), .None => .Some(inv) }

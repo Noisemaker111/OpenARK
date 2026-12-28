@@ -5,14 +5,16 @@ namespace blood_ark_server
 /// How a body is named in the logs and to other people. A wild creature is `a Dodo - Lvl 5`, somebody's own is
 /// named first and then its kind.
 /// @derived ShooterGameServer.pdb AShooterCharacter::GetDescriptiveName (0x00b54e00), APrimalDinoCharacter::GetDescriptiveName (0x00625ab0), GetCurrentDinoName (0x00626c20), GetDinoDescriptiveName (0x0068f260)
-fn ArkServer.name_in_logs(srv: ArkServer, i: u64) -> str {
+/// @runs APrimalDinoCharacter::BP_OverrideDinoName
+fn ArkServer.name_in_logs(mut srv: ArkServer, i: u64) -> str {
     if i >= srv.gameplay.is_dead.len() || i >= srv.metadata.len() { return "" }
+    if srv.actors.kind[i] == KIND_PLAYER { return srv.survivor_in_logs(i) }
     let level = srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_i32()
-    if srv.actors.kind[i] == KIND_PLAYER { return "${srv.metadata[i].player_name} - Lvl $level" }
     let slot = srv.gameplay.species_id[i].to_u64()
     let species = if slot < srv.kill_worth.len() && !srv.kill_worth[slot].called.is_empty() { srv.kill_worth[slot].called.clone() } else { srv.metadata[i].class_name.clone() }
     let own = srv.metadata[i].tamed_name.trim().clone()
     let name = if own.len() < 2u64 { species.clone() } else { own }
+    if srv.class_says(i, "bUseBP_OverrideDinoName", "BP_OverrideDinoName", [.It { v: .Str(name.clone()) }, .It { v: .Object(.None) }]) is .Some(said) { name = said.return_value.as_str_value() }
     let whole = if slot < srv.kill_worth.len() && srv.kill_worth[slot].vehicle { name } else {
         let stage = if srv.gameplay.is_baby[i] == 0u8 { "" }
             else if srv.gameplay.baby_age[i] < 0.1f32 { "Baby " }
@@ -27,6 +29,10 @@ fn ArkServer.name_in_logs(srv: ArkServer, i: u64) -> str {
     let vowel = for v in ["A", "E", "I", "O", "U", "a", "e", "i", "o", "u"] { if whole.starts_with(v) { break true } } else { false }
     if vowel { "an $whole" } else { "a $whole" }
 }
+
+/// A survivor by name and level.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetDescriptiveName (0x00b54e00)
+fn ArkServer.survivor_in_logs(srv: ArkServer, i: u64) -> str { "${srv.metadata[i].player_name} - Lvl ${srv.gameplay.base_level[i] + srv.gameplay.extra_level[i].to_i32()}" }
 
 /// The tribe over a body's head.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TribeName

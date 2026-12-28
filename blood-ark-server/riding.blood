@@ -205,6 +205,18 @@ pub fn request_dismount_dino(
     sw: StructureWorld,
     rider_idx: u64,
     side_dir: i32,
+) -> MountOutcome { put_rider_down(mut actors, mut gp, col, sw, rider_idx, side_dir, .None, .None) }
+
+/// The same, off to `way` or at `spot` when the creature's class says so; `spot` is where the survivor's middle comes.
+fn put_rider_down(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    rider_idx: u64,
+    side_dir: i32,
+    way: Option<Vec3>,
+    spot: Option<Vec3>,
 ) -> MountOutcome {
     let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
     if rider_idx >= n {
@@ -219,10 +231,10 @@ pub fn request_dismount_dino(
     let yaw_rad = actors.yaw[dino_idx] * (std.f32.PI / 180.0f32)
     let sign = if side_dir < 0i32 { -1.0f32 } else { 1.0f32 }
     // Perpendicular offset from dino heading
-    let off_x = -std.f32.sin(yaw_rad) * (prof.capsule_radius + 75.0f32) * sign
-    let off_y = std.f32.cos(yaw_rad) * (prof.capsule_radius + 75.0f32) * sign
+    let side = way ?? Vec3.new(-std.f32.sin(yaw_rad) * sign, std.f32.cos(yaw_rad) * sign, 0.0f32)
+    let far = prof.capsule_radius + 75.0f32
     let dpos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
-    let want = Vec3.new(dpos.x + off_x, dpos.y + off_y, dpos.z)
+    let want = if spot is .Some(there) { Vec3.new(there.x, there.y, there.z - SURVIVOR_CAPSULE_HALF_HEIGHT) } else { Vec3.new(dpos.x + side.x * far, dpos.y + side.y * far, dpos.z) }
     let (land, _) = resolve_move_with_structures(col, sw, dpos, want, 34.0f32, 62.0f32)
 
     gp.rider_actor_idx[dino_idx] = -1i32
@@ -269,6 +281,25 @@ pub fn request_dismount_dino(
     actors.vz[rider_idx] = 0.0f32
     actors.mode[rider_idx] = MODE_WALKING
     .Dismounted { rider_idx, dino_idx, landing_pos: land }
+}
+
+/// Takes survivor `ai` off what they ride, to where its class says or else to its side.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDino bUseBPGetRiderUnboardLocation, APrimalCharacter::OnDetachedFromCharacter bUseBPGetRiderUnboardDirection
+/// @runs APrimalDinoCharacter::BPGetRiderUnboardLocation APrimalDinoCharacter::BPGetRiderUnboardDirection
+fn ArkServer.get_off(mut srv: ArkServer, ai: u64, side: i32) -> MountOutcome {
+    let mount = if ai < srv.gameplay.is_dead.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
+    let spot: Option<Vec3> = .None
+    let way: Option<Vec3> = .None
+    if mount >= 0i32 {
+        let di = mount.to_u64()
+        if srv.class_says(di, "bUseBPGetRiderUnboardLocation", "BPGetRiderUnboardLocation", [.Body { i: ai }]) is .Some(said) { let v = said.return_value.as_vector(); spot = .Some(Vec3.new(v.x, v.y, v.z)) }
+        if srv.class_says(di, "bUseBPGetRiderUnboardDirection", "BPGetRiderUnboardDirection", [.Body { i: ai }]) is .Some(said) {
+            let v = said.return_value.as_vector()
+            let long = std.f32.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+            if long > 0.0001f32 { way = .Some(Vec3.new(v.x / long, v.y / long, v.z / long)) }
+        }
+    }
+    put_rider_down(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, side, way, spot)
 }
 
 // ============================================================================

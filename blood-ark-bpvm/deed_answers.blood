@@ -6,7 +6,7 @@ fn has_deed_answer(lower: str) -> bool {
     match lower {
         "deactivatemission" | "cleanupinvalidplayers" | "addmissionleaderboardrow"
         | "setdinoainavigationtargetactor" | "setdinoaiforcedtargetactor" | "spawnmissionweapon" | "carrycharacter" | "bpconsumeinventoryfooditem"
-        | "removedinoreferencefromlatchingstructure" | "updatemateboost" | "isindoorsatloc" | "vtraceshapemultibp" | "capsulesweepmulti" | "serversearchfoliage"
+        | "removedinoreferencefromlatchingstructure" | "updatemateboost" | "isindoorsatloc" | "vtraceshapemultibp" | "vtracemultibp_ignoreactorsarray" | "capsulesweepmulti" | "serversearchfoliage"
         | "isinputpressed" | "tryactivation" | "canbeactivated" | "showmultiuseuifor" | "setskytextureindices" | "lineofsightto" | "k2_linetracecomponent"
         | "ispassengerseatavailable" | "getpassengersandseatindexes" | "hideweapon" | "showweapon" | "handlemissiongetperplayerindicators" | "givesaddle"
         | "getplayercharactername" | "cantakepassenger" | "setmissionwaypointvisible" | "multicastdrawdebugcapsulewithextents" | "trymultiuse"
@@ -41,14 +41,14 @@ priv fn ArkNativeHost.led_by(host: ArkNativeHost, id: ObjectId) -> Option<Object
 
 fn no_class(v: Value) -> bool { let n = class_arg_name(v); n.is_empty() || eq_ignore_ascii_case(n, "None") }
 
-priv fn held_many(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<Value> { match host.held(id, prop) { .Array(l) => l.clone(), _ => [] } }
+fn held_many(host: ArkNativeHost, id: ObjectId, prop: str) -> Vec<Value> { match host.held(id, prop) { .Array(l) => l.clone(), _ => [] } }
 
 fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let who = first.as_object()
     let answer: Option<Value> = match lower {
         // @derived ShooterGameServer.pdb AMissionType::DeactivateMission, ChangeMissionState, MultiMissionStateChange_Implementation MissionState
-        // @runs AMissionType::BPOnMissionDeactivated
+        // @runs AMissionType::BPOnMissionDeactivated AActor::ReceiveDestroyed
         "deactivatemission" => {
             let was = host.held(id, "MissionState").as_u8()
             if was == 3u8 { return .Some(.None) }
@@ -57,6 +57,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if was == 0u8 { host.keep(id, "MissionState", .Byte(3u8)) }
             let _ = host.raise(id, "BPOnMissionDeactivated", [])
             host.keep(id, "MissionState", .Byte(3u8))
+            let _ = host.raise(id, "ReceiveDestroyed", [])
             host.leave_world(id)
             .None
         }
@@ -107,7 +108,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost bHasMateBoost, bUseBPNotifyMateBoostChanged
         // @runs APrimalDinoCharacter::BPNotifyMateBoostChanged
         "updatemateboost" => {
-            if !host.lists_nobody { return .None }
+            if !host.lists_nobody { host.asked.push(AskedOfServer { what: "UpdateMateBoost", who: id }); return .Some(.None) }
             let had = host.held_flag(id, "bHasMateBoost")
             host.keep(id, "bHasMateBoost", .Bool(false))
             if had && host.held_flag(id, "bUsesGender") && !host.held_flag(id, "bIsBaby") { let _ = host.raise_if(id, "bUseBPNotifyMateBoostChanged", "BPNotifyMateBoostChanged", []) }
@@ -116,7 +117,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // Where nothing stands nothing is hit, nor is anybody under a roof.
         // @derived ShooterGameServer.pdb AShooterCharacter::IsIndoorsAtLoc, UVictoryCore::VTraceShapeMultiBP, UVictoryCore::CapsuleSweepMulti, UVictoryCore::ServerSearchFoliage
         "isindoorsatloc" => if host.lists_nobody { .Some(.Bool(false)) } else { return .None }
-        "vtraceshapemultibp" | "capsulesweepmulti" => {
+        "vtraceshapemultibp" | "capsulesweepmulti" | "vtracemultibp_ignoreactorsarray" => {
             if !host.lists_nobody { return .None }
             if args.len() > 1u64 { args[1] = .Array([]) }
             .Some(.Bool(false))
@@ -142,6 +143,10 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.is_a(id, "PrimalStructureItemContainer") { return .None }
             if host.held_flag(id, "bDisableActivationUnderwater") && host.held_flag(id, "bIsUnderwater") && !host.held_flag(id, "bContainerActivated") { return .Some(.Some(.Bool(false))) }
             if host.held_flag(id, "bUseBPCanBeActivated") && !(host.raise(id, "BPCanBeActivated", []) ?? .Bool(false)).as_bool() { return .Some(.Some(.Bool(false))) }
+            let (wet, fed, spares) = (host.held_flag(id, "bIsUnderwater"), host.held_flag(id, "bHasFuel") || host.held(id, "CurrentFuelTimeCache").as_f64() > 0.0, host.held_flag(id, "bFuelAllowActivationWhenNoPower"))
+            let (powered, other) = (host.held_flag(id, "bIsPowered"), wet && host.held_flag(id, "bUseAlternateFuelWhenUnderwater"))
+            let burns = (other || !held_many(host, id, "ActiveRequiresFuelItems").is_empty()) && (!other || !held_many(host, id, "AlternateActiveRequiresFuelItems").is_empty())
+            if host.lists_nobody && (burns && !fed && !(spares && powered) || host.held_flag(id, "bActiveRequiresPower") && !powered && !(spares && fed)) { return .Some(.Some(.Bool(false))) }
             .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryActivation bContainerActivated

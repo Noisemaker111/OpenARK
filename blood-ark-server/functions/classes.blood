@@ -1,0 +1,464 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: the classes its functions work on, with the fields they touch.
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+/// @derived ShooterGameServer.pdb AActor
+pub struct AActor {
+    pub object_flags: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb ABasePlayerController
+pub struct ABasePlayerController {}
+
+/// @derived ShooterGameServer.pdb AController
+pub struct AController {
+    pub remote_role: u8 = 0
+    pub role: u8 = 0
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItemEgg
+pub struct ADroppedItemEgg {}
+
+/// @derived ShooterGameServer.pdb AFadingDestructibleActor
+pub struct AFadingDestructibleActor {
+    pub root_component: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb AGameState
+pub struct AGameState {
+    pub primary_actor_tick_target: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb AHazardTrigger
+pub struct AHazardTrigger {}
+
+/// @derived ShooterGameServer.pdb AMissionDispatcher
+pub struct AMissionDispatcher {}
+
+/// @derived ShooterGameServer.pdb AMissionType
+pub struct AMissionType {
+    pub current_mission_music: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb APawn
+pub struct APawn {
+    pub object_flags: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb APlayerController
+pub struct APlayerController {
+    pub player: u64 = 0
+    pub acknowledged_pawn: u64 = 0
+    pub b_is_admin: bool = false
+    pub mute_list_b_has_voice_handshake_completed: bool = false
+    pub b_acknowledged_client_received_actor: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff
+pub struct APrimalBuff {
+    pub object_flags: u32 = 0
+    pub b_deactivated: bool = false
+    pub buff_start_time: f64 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff_Companion
+pub struct APrimalBuff_Companion {
+    pub debug_bypass_vr_teleport_restrictions: bool = false
+    pub forced_monologue_cheat: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData
+pub struct APrimalBuff_MissionData {}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter
+pub struct APrimalCharacter {
+    pub class: u64 = 0
+    pub role: u8 = 0
+    pub creation_time: f64 = 0.0
+    pub controller: u64 = 0
+    pub b_is_sleeping: bool = false
+    pub b_is_dead: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter
+pub struct APrimalDinoCharacter {
+    pub object_flags: u32 = 0
+    pub controller: u64 = 0
+    pub b_use_colorization: bool = false
+    pub prevent_colorization_regions_0: u8 = 0
+    pub prevent_colorization_regions_1: u8 = 0
+    pub prevent_colorization_regions_2: u8 = 0
+    pub prevent_colorization_regions_3: u8 = 0
+    pub prevent_colorization_regions_4: u8 = 0
+    pub prevent_colorization_regions_5: u8 = 0
+    pub color_set_indices_0: u8 = 0
+    pub color_set_indices_1: u8 = 0
+    pub color_set_indices_2: u8 = 0
+    pub color_set_indices_3: u8 = 0
+    pub color_set_indices_4: u8 = 0
+    pub color_set_indices_5: u8 = 0
+    pub tribe_group_pet_ordering_rank: u8 = 0
+    pub tribe_group_pet_riding_rank: u8 = 0
+    pub b_taking_off: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalProjectileNetGun
+pub struct APrimalProjectileNetGun {
+    pub b_start_dissolve_fx: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure
+pub struct APrimalStructure {
+    pub b_ignore_destruction_effects: bool = false
+    pub b_allow_picking_up_structure_after_placement: bool = false
+    pub pickup_allowed_before_network_time: f64 = 0.0
+    pub tribe_group_structure_rank: u8 = 0
+    pub b_client_received_structures_placed_on_floor: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureElevatorTrack
+pub struct APrimalStructureElevatorTrack {
+    pub b_has_base: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureExplosive
+pub struct APrimalStructureExplosive {
+    pub b_ignore_destruction_effects: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer
+pub struct APrimalStructureItemContainer {
+    pub object_flags: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructurePortableLadder
+pub struct APrimalStructurePortableLadder {}
+
+/// @derived ShooterGameServer.pdb APrimalStructureSeating
+pub struct APrimalStructureSeating {
+    pub object_flags: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureTurret
+pub struct APrimalStructureTurret {
+    pub b_warned: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalWeaponBoomerang
+pub struct APrimalWeaponBoomerang {
+    pub my_pawn: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb APrimalWeaponBow
+pub struct APrimalWeaponBow {}
+
+/// @derived ShooterGameServer.pdb APrimalWeaponGPS
+pub struct APrimalWeaponGPS {
+    pub b_use_compass_instead_of_gps: bool = false
+}
+
+/// @derived ShooterGameServer.pdb ASOTFNotification
+pub struct ASOTFNotification {}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter
+pub struct AShooterCharacter {
+    pub object_flags: u32 = 0
+    pub controller: u64 = 0
+    pub b_is_carried_as_passenger: bool = false
+    pub b_is_dead: bool = false
+    pub carrying_dino_object_index: i32 = 0
+    pub carrying_dino_object_serial_number: i32 = 0
+    pub my_character_status_component: u64 = 0
+    pub my_inventory_component: u64 = 0
+    pub current_voice_mode_as_u_int32: u32 = 0
+    pub voice_mode_for_culling_tests: u32 = 0
+    pub current_voice_mode: u32 = 0
+    pub b_is_actively_talking: bool = false
+    pub b_was_already_yelling: bool = false
+    pub b_play_spawn_anim: bool = false
+    pub b_play_first_spawn_anim: bool = false
+    pub last_fired_boomerang: u64 = 0
+    pub grap_hook_pulled_rope_distance: f32 = 0.0
+    pub b_releasing_grap_hook: bool = false
+    pub server_seated_view_rotation_yaw: f32 = 0.0
+    pub server_seated_view_rotation_pitch: f32 = 0.0
+    pub last_requested_tribe_time: f64 = 0.0
+    pub pre_inventory_weapon_item_net_id_item_id1: u32 = 0
+    pub pre_inventory_weapon_item_net_id_item_id2: u32 = 0
+    pub seating_structure_object_index: i32 = 0
+    pub seating_structure_object_serial_number: i32 = 0
+    pub b_normalize_head_position: bool = false
+    pub expected_base_id: u32 = 0
+    pub last_expected_base_time: f64 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameState
+pub struct AShooterGameState {
+    pub class: u64 = 0
+    pub network_time: f64 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController
+pub struct AShooterPlayerController {
+    pub object_flags: u32 = 0
+    pub class: u64 = 0
+    pub role: u8 = 0
+    pub player_state: u64 = 0
+    pub pawn: u64 = 0
+    pub player: u64 = 0
+    pub b_cinematic_mode: bool = false
+    pub b_is_admin: bool = false
+    pub b_allow_game_actions: bool = false
+    pub last_controlled_player_character_object_index: i32 = 0
+    pub last_controlled_player_character_object_serial_number: i32 = 0
+    pub last_inv_drop_request_time: f64 = 0.0
+    pub b_server_is_painting: bool = false
+    pub b_server_painting_success: bool = false
+    pub b_suppress_admin_icon: bool = false
+    pub personal_dino_tame_count: i32 = 0
+    pub b_enable_ping_system: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerState
+pub struct AShooterPlayerState {
+    pub object_flags: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile
+pub struct AShooterProjectile {}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon
+pub struct AShooterWeapon {
+    pub b_do_melee_swing: bool = false
+    pub b_client_already_reloaded: bool = false
+    pub b_colorize_regions_0: bool = false
+    pub b_colorize_regions_1: bool = false
+    pub b_colorize_regions_2: bool = false
+    pub b_colorize_regions_3: bool = false
+    pub b_colorize_regions_4: bool = false
+    pub b_colorize_regions_5: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Activated
+pub struct AShooterWeapon_Activated {
+    pub role: u8 = 0
+    pub my_pawn: u64 = 0
+    pub b_is_activated: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Climb
+pub struct AShooterWeapon_Climb {
+    pub my_pawn: u64 = 0
+    pub b_climbing_left_arm: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower
+pub struct AShooterWeapon_FlameThrower {}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Instant
+pub struct AShooterWeapon_Instant {
+    pub role: u8 = 0
+    pub my_pawn: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_InstantCharging
+pub struct AShooterWeapon_InstantCharging {
+    pub charge_start_time: f64 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_Placer
+pub struct AShooterWeapon_Placer {
+    pub b_hide_left_arm_fpv: bool = false
+    pub current_ammo_in_clip: i32 = 0
+    pub b_hide_left_arm_fpv_when_no_ammo: bool = false
+    pub b_waiting_for_placement: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterWeapon_PlacerTransGPS
+pub struct AShooterWeapon_PlacerTransGPS {
+    pub b_show_transponders_info: bool = false
+}
+
+/// @derived ShooterGameServer.pdb ATestBeaconClient
+pub struct ATestBeaconClient {}
+
+/// @derived ShooterGameServer.pdb ArkProgram
+pub struct ArkProgram {
+    pub g_is_console_server: bool = false
+    pub g_world_is_save_game: bool = false
+    pub gu_object_array_obj_objects_objects: Vec<u64> = []
+    pub gu_object_array_obj_objects_num_elements: i32 = 32768
+}
+
+/// @derived ShooterGameServer.pdb FHitResult
+pub struct FHitResult {}
+
+/// @derived ShooterGameServer.pdb FItemNetID
+pub struct FItemNetID {
+    pub item_id1: u32 = 0
+    pub item_id2: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb FLinearColor
+pub struct FLinearColor {}
+
+/// @derived ShooterGameServer.pdb FNetExecParams
+pub struct FNetExecParams {}
+
+/// @derived ShooterGameServer.pdb FNetworkGUID
+pub struct FNetworkGUID {}
+
+/// @derived ShooterGameServer.pdb FReplicatePingData
+pub struct FReplicatePingData {}
+
+/// @derived ShooterGameServer.pdb FRotator
+pub struct FRotator {}
+
+/// @derived ShooterGameServer.pdb FString
+pub struct FString {
+    pub count: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb FTransform
+pub struct FTransform {}
+
+/// @derived ShooterGameServer.pdb FUObjectItem
+pub struct FUObjectItem {
+    pub object: u64 = 0
+    pub serial_number: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb FVector
+pub struct FVector {}
+
+/// @derived ShooterGameServer.pdb FVector_NetQuantize100
+pub struct FVector_NetQuantize100 {}
+
+/// @derived ShooterGameServer.pdb FVector_NetQuantizeNormal
+pub struct FVector_NetQuantizeNormal {}
+
+/// @derived ShooterGameServer.pdb TArray<FPaintItem,TSizedDefaultAllocator<32>>
+pub struct TArray_FPaintItem_TSizedDefaultAllocator_32 {}
+
+/// @derived ShooterGameServer.pdb TArray<FServerCustomFolder,TSizedDefaultAllocator<32>>
+pub struct TArray_FServerCustomFolder_TSizedDefaultAllocator_32 {}
+
+/// @derived ShooterGameServer.pdb TArray<unsigned char,TSizedDefaultAllocator<32>>
+pub struct TArray_unsigned_char_TSizedDefaultAllocator_32 {}
+
+/// @derived ShooterGameServer.pdb TAutoWeakObjectPtr<APlayerController>
+pub struct TAutoWeakObjectPtr_APlayerController {
+    pub object_index: i32 = 0
+    pub object_serial_number: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb TSubclassOf<APrimalEmitterSpawnable>
+pub struct TSubclassOf_APrimalEmitterSpawnable {}
+
+/// @derived ShooterGameServer.pdb TSubclassOf<ULocalMessage>
+pub struct TSubclassOf_ULocalMessage {}
+
+/// @derived ShooterGameServer.pdb UChannel
+pub struct UChannel {
+    pub b_pending_dormancy: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent
+pub struct UCharacterMovementComponent {}
+
+/// @derived ShooterGameServer.pdb UCheatManager
+pub struct UCheatManager {}
+
+/// @derived ShooterGameServer.pdb UChildConnection
+pub struct UChildConnection {
+    pub state: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UClass
+pub struct UClass {
+    pub super_struct: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>
+pub struct UE4Function_Private_TFunctionRefAsserter_void_cdecl_void {}
+
+/// @derived ShooterGameServer.pdb ULevel
+pub struct ULevel {
+    pub object_flags: u32 = 0
+    pub owning_world: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UMeshComponent
+pub struct UMeshComponent {
+    pub class: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection
+pub struct UNetConnection {
+    pub package_map: u64 = 0
+    pub state: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UObject
+pub struct UObject {
+    pub class: u64 = 0
+    pub outer: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UObjectBase
+pub struct UObjectBase {
+    pub object_flags: u32 = 0
+    pub class: u64 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent
+pub struct UPrimalCharacterStatusComponent {
+    pub b_freeze_status_values: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent
+pub struct UPrimalInventoryComponent {
+    pub outer: u64 = 0
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub inventory_items: Vec<u64> = []
+    pub inventory_items_count: i32 = 0
+    pub equipped_items: Vec<u64> = []
+    pub equipped_items_count: i32 = 0
+    pub b_free_crafting_mode: bool = false
+    pub tribe_group_inventory_rank: u8 = 0
+    pub next_item_spoiling_id_item_id1: u32 = 0
+    pub next_item_spoiling_id_item_id2: u32 = 0
+    pub next_item_consumption_id_item_id1: u32 = 0
+    pub next_item_consumption_id_item_id2: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem
+pub struct UPrimalItem {
+    pub item_id_item_id1: u32 = 0
+    pub item_id_item_id2: u32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UShooterGameInstance
+pub struct UShooterGameInstance {}
+
+/// @derived ShooterGameServer.pdb UStructurePaintingComponent
+pub struct UStructurePaintingComponent {
+    pub outer: u64 = 0
+    pub b_has_cached_owner: bool = false
+    pub cached_owner: u64 = 0
+    pub world: u64 = 0
+    pub b_is_extra_dino_saddle_canvas: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent
+pub struct UWheeledVehicleMovementComponent {}
+
+/// @derived ShooterGameServer.pdb UWorld
+pub struct UWorld {
+    pub game_state: u64 = 0
+    pub player_controller_list_data: u64 = 0
+    pub player_controller_list: Vec<TAutoWeakObjectPtr_APlayerController> = []
+    pub player_controller_list_count: i32 = 0
+    pub time_seconds: f64 = 0.0
+}

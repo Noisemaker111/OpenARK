@@ -13,9 +13,11 @@ import struct
 import subprocess
 from pathlib import Path
 
+from unicorn import UcError
+
 from ark_image import BASE, KEEP, Unanswered
 from cooked import _bytes, asset, element_type, package_file
-from engine_calls import class_of, name_bytes, register
+from engine_calls import class_of, construct, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
 READER_CODE = hashlib.sha256(b"".join((BPVM / f"{name}.blood").read_bytes() for name in ("loader", "opcodes"))).hexdigest()[:16]
@@ -25,10 +27,11 @@ NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProp
            "UInt16Property": ("unsigned short", 2), "Int16Property": ("short", 2), "Int8Property": ("signed char", 1), "UInt64Property": ("unsigned __int64", 8), "Int64Property": ("__int64", 8),
            "NameProperty": ("FName", 8), "ObjectProperty": ("UObject *", 8), "ClassProperty": ("TSubclassOf<UObject>", 8), "WeakObjectProperty": ("TWeakObjectPtr<UObject>", 8)}
 # Kinds that are nothing when all their bytes are zero, but own memory.
-OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16)}
+OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16),
+          "AssetClassProperty": ("TAssetSubclassOf<UObject>", 32), "AssetObjectProperty": ("TAssetPtr<UObject>", 32)}
 MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), (r"bool\b", "BoolProperty"), (r"int\b", "IntProperty"), (r"unsigned int\b", "UInt32Property"),
                 (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"short\b", "Int16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"__int64\b", "Int64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"), (r"FText\b", "TextProperty"), (r"TScriptInterface<", "InterfaceProperty"),
-                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"TSubobjectPtr<", "ObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
+                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TAssetSubclassOf<", "AssetClassProperty"), (r"TAssetPtr<", "AssetObjectProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"TSubobjectPtr<", "ObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
 
 
 def reader():
@@ -175,10 +178,17 @@ class Blueprints:
             if inside[0].startswith("Default__"):
                 # What a C++ class's static functions are called on: they never look at it.
                 kind = self.native_class(inside[0][9:])
-                at = a.alloc(a.layouts.size("UObject"), "UObject", note=f"the default {kind}", zero=False, keep=True)
+                if "Library" not in kind and (made := self._default_of(kind)):
+                    return made
+                at = a.alloc(a.layouts.size(kind), kind, note=f"the default {kind}", zero=False, keep=True)
+                if kind[0] == "A":
+                    # Whether a call of one is made here is asked of it all the same.
+                    a.set(at, kind, "Role", 3)
+                    a.set(at, kind, "RemoteRole", 0)
                 a.write(at, struct.pack("<Q", BASE + a.table_of(kind)))
                 a.set(at, "UObject", "ObjectFlags", 0)
                 a.set(at, "UObject", "Class", class_of(a, kind))
+                a.set(at, "UObject", "Outer", 0)
                 return at
             if len(inside) == 1 and not self.is_class(inside[0]) and a.layouts.known("F" + inside[0]):
                 return self.named(f"/Script/CoreUObject.Object.{inside[0]}")
@@ -205,6 +215,14 @@ class Blueprints:
             a.write(at, struct.pack("<Q", BASE + a.table_of("UBlueprintFunctionLibrary")))
             a.set(at, "UObject", "ObjectFlags", 0)
             a.set(at, "UObject", "Class", self.w.blueprint_class(package))
+            return at
+        if inside and inside[0].startswith("Default__"):
+            # The same for any other class whose functions need no object.
+            native = self.native_class(self.w.cooked.native(package))
+            at = a.alloc(a.layouts.size(native), native, note=f"the default {package}", zero=False, keep=True)
+            a.write(at, struct.pack("<Q", BASE + a.table_of(native)))
+            for field, value in (("ObjectFlags", 0), ("Class", self.w.blueprint_class(package)), ("Outer", 0), *((("Role", 3), ("RemoteRole", 0)) if native[0] == "A" else ())):
+                a.set(at, native, field, value)
             return at
         if path in cooked.classes:
             return self.w.blueprint_class(package)
@@ -265,6 +283,21 @@ class Blueprints:
         if kind == "UUserDefinedEnum":
             self._shown_names(at, path)
             a.layouts.types["enum " + path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
+        return at
+
+    def _default_of(self, kind):
+        """The object a C++ class starts from, as its own constructor leaves it, or nothing when that needs what is not here."""
+        a = self.a
+        keeping, a.keeping = a.keeping, True
+        try:
+            at = construct(a, kind)
+        except (Unanswered, UcError, KeyError):
+            return None
+        finally:
+            a.keeping = keeping
+        a.noted[at] = f"the default {kind}"
+        for field, value in (("ObjectFlags", 0), ("Outer", 0), *((("Role", 3), ("RemoteRole", 0)) if kind[0] == "A" else ())):
+            a.set(at, kind, field, value)
         return at
 
     def _shown_names(self, at, path):

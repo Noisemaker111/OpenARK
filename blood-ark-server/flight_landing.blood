@@ -3,12 +3,14 @@
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::StartLanding LandingLocation, ClientStartLanding
+/// @runs APrimalDinoCharacter::BP_OnStartLandingNotify
 fn ArkServer.start_landing(mut srv: ArkServer, pi: u64, di: u64) {
     if srv.landing.contains(di) { return }
     let ground = srv.collision.ground_z_at(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di] + 80.0f32, srv.actors.floor_z[di])
     let spot = Vec3.new(srv.actors.px[di], srv.actors.py[di], ground + ride_of(srv.gameplay, di).capsule_half_height)
     let _ = srv.landing.insert(di)
     let _ = srv.send_dino_rpc(pi, di, "ClientStartLanding", [RepPropValue.Vector { v: spot }])
+    let _ = srv.class_says(di, "bUseBP_OnStartLandingNotify", "BP_OnStartLandingNotify", [])
 }
 
 /// The client reached the spot: flight ends and the dino stands, or drops the rest of the way.
@@ -40,6 +42,7 @@ fn ArkServer.send_dino_rpc(mut srv: ArkServer, pi: u64, di: u64, func_name: str,
     while slot < srv.peers[pi].dino_actor_indices.len() && srv.peers[pi].dino_actor_indices[slot] != di { slot += 1u64 }
     if slot == srv.peers[pi].dino_actor_indices.len() { return false }
     let guid = srv.peers[pi].dino_guids[slot]
+    srv.apply_native_outbound_rpc(["APrimalDinoCharacter", "APrimalCharacter", "AActor"], guid, func_name, args.clone())
     let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             srv.peers[pi].dino_channels[slot].ch_index, guid, srv.dino_net_cache, guid, NetworkGuid.invalid(), false,

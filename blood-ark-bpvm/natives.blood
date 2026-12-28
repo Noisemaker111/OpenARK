@@ -858,8 +858,8 @@ priv fn call_math_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opti
         "selecttransform" => .Transform(if arg_at(args, 2).as_bool() { arg_at(args, 0).as_transform() } else { arg_at(args, 1).as_transform() })
 
         // Object / Class / Name / String select & eq
-        "equalequal_objectobject" => .Bool(arg_at(args, 0).as_object() == arg_at(args, 1).as_object())
-        "notequal_objectobject" => .Bool(arg_at(args, 0).as_object() != arg_at(args, 1).as_object())
+        "equalequal_objectobject" => .Bool(same_one(arg_at(args, 0), arg_at(args, 1)))
+        "notequal_objectobject" => .Bool(!same_one(arg_at(args, 0), arg_at(args, 1)))
         "equalequal_classclass" => .Bool(same_class(arg_at(args, 0), arg_at(args, 1)))
         "notequal_classclass" => .Bool(!same_class(arg_at(args, 0), arg_at(args, 1)))
         "equalequal_namename" => .Bool(same_name(arg_str_at(args, 0), arg_str_at(args, 1)))
@@ -1499,4 +1499,13 @@ priv fn same_class(a: Value, b: Value) -> bool {
 priv fn same_name(a: str, b: str) -> bool {
     if a.is_empty() || eq_ignore_ascii_case(a, "None") { return b.is_empty() || eq_ignore_ascii_case(b, "None") }
     eq_ignore_ascii_case(a, b)
+}
+
+/// Whether two things are one: a class is an object as well, and never the same as nothing.
+/// @derived ShooterGameServer.pdb UKismetMathLibrary::EqualEqual_ObjectObject
+fn same_one(a: Value, b: Value) -> bool {
+    let (of_a, of_b): (Option<str>, Option<str>) = (match a { .Class(c) => c.clone(), _ => .None }, match b { .Class(c) => c.clone(), _ => .None })
+    if of_a.is_none() && of_b.is_none() { return a.as_object() == b.as_object() }
+    let (.Some(x), .Some(y)) = (of_a, of_b) else { return false }
+    eq_ignore_ascii_case(x, y)
 }

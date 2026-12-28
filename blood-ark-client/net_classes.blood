@@ -7,6 +7,7 @@ pub struct WireWaiting {
     pub guid: u32
     /// What it is made from: `/Game/A/B.Default__B_C`, or one of its parts, `/Game/A/B.Default__B_C:Part`.
     pub made: str
+    priv event: Option<u64> = .None
     priv bits: u64
     priv raw: Vec<u8>
 }
@@ -88,11 +89,27 @@ fn ClientNetGuidCache.forget(mut c: ClientNetGuidCache, guid: u32) {
 /// Looks up one class the values of something wait for in the game's files, and takes those values in.
 pub fn LiveUdpSession.learn_class(mut sess: LiveUdpSession, content_root: str) needs { std.sys.Fs } {
     if sess.guid_cache.waiting.is_empty() { return }
-    let made = sess.guid_cache.waiting[0].made.clone()
+    sess.resolve_class(content_root, sess.guid_cache.waiting[0].made.clone())
+}
+
+/// Finish deferred actor updates in their original place, before construction hands off to BeginPlay.
+/// Subobjects that do not drive actor scripts can still be learned a class at a time.
+fn LiveUdpSession.resolve_class(mut sess: LiveUdpSession, content_root: str, made: str) needs { std.sys.Fs } {
     if sess.files is .None { sess.files = .Some(drop_content(content_root)) }
     let .Some(files) = sess.files else { return }
     let halves = made.split(":")
     let class = native_class_of(files, halves[0].split(".")[0], if halves.len() > 1u64 { halves[1] } else { "" }, 24u32)
+    if !class.is_empty() && made.starts_with("/Game/") && halves.len() == 1u64 {
+        let scripts = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+        if scripts.load_class(files, halves[0].split(".")[0]) is .Some(blueprint) {
+            let layout = scripts.net_layout(class, blueprint)
+            if layout is .Some(wire) {
+                sess.guid_cache.said.classes.insert(made.clone(), move wire)
+                class = made.clone()
+            }
+        }
+        sess.scripts = .Some(move scripts)
+    }
     sess.guid_cache.natives.insert(made.clone(), class.clone())
     let all = std.mem.take(mut sess.guid_cache.waiting)
     for w in all {
@@ -103,10 +120,21 @@ pub fn LiveUdpSession.learn_class(mut sess: LiveUdpSession, content_root: str) n
         if class.is_empty() { continue }
         let r = ClientBitReader.new(w.bits)
         let news = sess.guid_cache.said.hear(w.guid, class, mut r, w.raw.view_of(), mut sess.rpc_events.items_known) catch { ClientNetError { .. } => continue }
+        if w.event is .Some(at) { sess.guid_cache.finish_update(at, w.guid, news) }
         if sess.structures.remove(w.guid) is .Some(st) {
             let told = st.clone()
             told.hear(news)
             sess.structures.insert(w.guid, told)
         }
+    }
+}
+
+fn ClientNetGuidCache.finish_update(mut c: ClientNetGuidCache, at: u64, guid: u32, news: Vec<WireNews>) {
+    if at >= c.script_events.len() { return }
+    let event = c.script_events[at]
+    match event {
+        .Opened(a, _) => if a.guid == guid { c.script_events[at] = .Opened(a.clone(), news.clone()) }
+        .Changed(id, _) => if id == guid { c.script_events[at] = .Changed(id, news.clone()) }
+        .Closed(_) => {}
     }
 }

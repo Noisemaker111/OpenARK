@@ -1,0 +1,708 @@
+/// What ARK's own functions answer that only a few scripts ask: each does what ARK's code does for what the object holds, and
+/// stays unanswered where that goes on into something not written yet.
+namespace blood_ark_bpvm
+
+fn has_seldom_answer(lower: str) -> bool {
+    match lower {
+        "getdistancetocollision" | "getcurrentstateelapsedtime" | "multimissionspawncosmetic" | "isinvincible" | "clearridingdinoaspassenger" | "canjump"
+        | "serversendsimpleexeccommandtoeveryone" | "serversendexeccommandtoeveryone" | "serversenditemexeccommandtoeveryone" | "serversenditemexeccommandtoplayer"
+        | "serverrequesttoggleweapon" | "giveitemtocharacter" | "gettemperatureatlocation" | "getwindatlocation" | "staticgetrandomwanderdestination"
+        | "sortmissionworldindicatorarraybydistance" | "shouldorbitpointofinterest" | "setstructurecolorvalue" | "setgrapplestate" | "setcharacterstatustameable"
+        | "setallowedpaintingcolorregion" | "resetgroundspeed" | "resetrotationuseacceleration" | "resetbraincomponent" | "stopbraincomponent" | "removeplantedcrop"
+        | "netaddfloatingdamagetext" | "visuallog_linesegment" | "drawdebugcapsulewithextents" | "drawdebugcoordinatesystem"
+        | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugpoint" | "matcheswildcard" | "ismissiontypeactive" | "getrandomweighteddinosetup"
+        | "getplayerusableitems" | "getowningpawn" | "getnumbones" | "getbonename" | "getdinosetupdinotype" | "getdinostaticclass" | "getdinosetupcapsulesize"
+        | "getbiomemissiontag" | "bpisallowedtobuildex" | "vinterpto_snappastdist" | "toggleactive" | "shouldreplicateownerinputs" | "setpreventequipallweapons"
+        | "setmultiuseentrypriority" | "setclimbingtarget" | "serverrequestequipmissionitem" | "serverinterruptlanding" | "sp_getemptyinventoryslotcount"
+        | "resetownerclientpositionerrortolerance" | "resetlifespan" | "randomboolfromstream" | "playercommand" | "orderedtoland" | "onfoundpoi"
+        | "normalizerotator" | "isusingmultiuseradialselector" | "isusingclimbingpick" | "isplayingmontage" | "isplayingcompanionreaction" | "isofficialserver"
+        | "isinsidewaterpressureinsulatingstructures" | "isinvacuumsealedspace" | "isintekshield" | "isgrappletethervalid" | "isactivationanimplaying"
+        | "initializeability" | "hasunlockedallexplorernotes" | "hasbuffpreventingflight" | "getworldindicatorsformission" | "getviewportclient"
+        | "getstateofplayedanimationattack" | "getriftspawningvolumes" | "getpendingmovementinputvector" | "getpaintingtexture" | "getnearbycharacters"
+        | "getmultiuseradialselection" | "getmissionactoroftypes" | "getlaunchoptionfloat" | "getharvestingcomponentfromhitbodyindex" | "getforcetickpose"
+        | "getfocusactor" | "getcurrentgrapplestate" | "getcurshipfuelinfo" | "getblendablefrommic" | "getbitmaskforbuffs" | "getbpdinoancestorsfromnonbp"
+        | "getallexplorernotesinworld" | "findworldactors" | "fedwakingtamedino" | "divide_doublefloat" | "displaygrapplesystemhudnotification"
+        | "clienthudnotificationtypeparams" | "clearseats" | "cleardinoainavigationtargetactor" | "cancelmassteleport" | "cansyncgrappletetherlengths"
+        | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
+        | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
+        | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
+        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller"
+        | "isgrappledcharhardattached" | "getuntamedtargetingteam" | "getphysmattypefromhit" | "getmintetherlength" | "getlastinventoryretrievaltime" | "getgameworld" | "getallattachedchars" | "findsocketclosesttodirection" | "allowdinotame" | "vnewobjectfromblueprintouter" | "tinterpto" | "shouldtetherbreak" | "isvalidailocation" | "isrepairallowed" | "isfriendly" | "hasreachedmaxweight" | "getuniquename" | "getrootyawspeed" | "getkillxp" | "getgrappletetherroottag" | "getcapsuletoplocation" | "getactorenablecollision" | "getactorrelativescale3d" | "convertrotatorfromworldtolocal" | "conv_vector2dtostring" | "converttransformtorelative" | "mapanglerangetocurveclamped" | "calcxpratio" | "manualaddpointofinterestactor" | "addgrappletether" | "canpullchar" | "allowwakingtame" | "canorder" | "getdescriptivename" | "getexplorernoteentry" | "arevector2dsnearlyequal" | "bpisdinoidequal" | "bpflerpfastpure" | "conv_vectortovectornetquantizenormal" | "canconsumefuel" | "raceplayerdata_fixupcontrollers" | "getqualitylevelpostprocessing" => true
+        _ => false
+    }
+}
+
+/// Whether a text is what a pattern asks for: `*` stands for anything, `?` for one letter.
+/// @derived ShooterGameServer.pdb FString::MatchesWildcard
+fn fits_pattern(text: str, pattern: str, same_case: bool) -> bool {
+    let (t, p) = (if same_case { text.clone() } else { ascii_lower(text) }, if same_case { pattern.clone() } else { ascii_lower(pattern) })
+    let (i, j, star, mark) = (0u64, 0u64, p.len(), 0u64)
+    while i < t.len() {
+        if j < p.len() && p[j..j + 1u64] == "*" { star = j; mark = i; j += 1u64 }
+        else if j < p.len() && (p[j..j + 1u64] == "?" || p[j..j + 1u64] == t[i..i + 1u64]) { i += 1u64; j += 1u64 }
+        else if star < p.len() { mark += 1u64; i = mark; j = star + 1u64 }
+        else { return false }
+    }
+    while j < p.len() && p[j..j + 1u64] == "*" { j += 1u64 }
+    j == p.len()
+}
+
+/// Whether a rope of a grapple holds somebody.
+/// @derived ShooterGameServer.pdb FGrappleTether::IsValidTether TetherTag, GrappleOwner, MasterGrappleBuff
+priv fn rope_holds(host: ArkNativeHost, rope: Value) -> bool {
+    let tag = rope.get_struct_field("TetherTag").as_str_value()
+    if tag.is_empty() || eq_ignore_ascii_case(tag, "NONE") { return false }
+    let (by, of) = (rope.get_struct_field("GrappleOwner").as_object(), rope.get_struct_field("MasterGrappleBuff").as_object())
+    match by { .Some(b) => host.is_valid_object(b) && match of { .Some(m) => host.is_valid_object(m), .None => false }, .None => false }
+}
+
+/// The class a line of a table of creatures stands for, or nothing when it names none.
+priv fn names_no_creature(setup: Value) -> bool {
+    no_class(setup.get_struct_field("DinoType")) && no_class(setup.get_struct_field("DinoSoftReference"))
+        && setup.get_struct_field("DinoBlueprintPath").as_str_value().is_empty() && setup.get_struct_field("DinoName").as_str_value().is_empty()
+}
+
+/// What a wind or warmth is where no biome changes it.
+priv fn ArkNativeHost.plain_weather(mut host: ArkNativeHost, day: ObjectId, what: str) -> f32 { host.held(day, what).as_f32() }
+
+fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let who = first.as_object()
+    // One script by itself, in a world of the few things it was told of and without players.
+    let alone = host.lists_nobody
+    let answer: Option<Value> = match lower {
+        // Lines and signs for whoever looks: a server draws none, and tells nobody where nobody plays.
+        // @derived ShooterGameServer.pdb UVictoryCore::MulticastDrawDebugCoordinateSystem, UVictoryCore::MulticastDrawDebugPoint, UKismetSystemLibrary::DrawDebugCoordinateSystem, UPrimalItem::ApplyColorsToMesh
+        "visuallog_linesegment" | "drawdebugcapsulewithextents" | "drawdebugcoordinatesystem" | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugpoint" | "applycolorstomesh" => .None
+        // @derived ShooterGameServer.pdb AActor::ServerSendSimpleExecCommandToEveryone, AActor::ServerSendExecCommandToEveryone, UPrimalItem::ServerSendItemExecCommandToEveryone, AShooterGameState::NetAddFloatingDamageText
+        "serversendsimpleexeccommandtoeveryone" | "serversendexeccommandtoeveryone" | "serversenditemexeccommandtoeveryone" | "netaddfloatingdamagetext"
+        | "clienthudnotificationtypeparams" => if alone { .None } else { return .None }
+        "serversenditemexeccommandtoplayer" => if alone && host.held(id, "OwnerInventory").as_object().is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetDistanceToCollision, UPrimitiveComponent::GetDistanceToCollision
+        "getdistancetocollision" => if who.is_none() { .Some(.Float(0.0f32)) } else { return .None }
+        // A state machine is in its first state for no time yet.
+        // @derived ShooterGameServer.pdb UAnimInstance::GetCurrentStateElapsedTime
+        "getcurrentstateelapsedtime" => if alone { .Some(.Float(0.0f32)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::MultiMissionSpawnCosmetic_Implementation
+        // @runs AMissionType_ModularMissionBase::MissionSpawnCosmetic
+        "multimissionspawncosmetic" => { let _ = host.raise(id, "MissionSpawnCosmetic", [first.clone(), arg_at(args, 1), arg_at(args, 2), arg_at(args, 3)]); .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsInvincible, AShooterGameState::IsTeamIDInvincible bPreventOfflinePvP
+        "isinvincible" => {
+            let team = host.held(id, "TargetingTeam").as_i32()
+            if !host.held_flag(host.singleton_game_state, "bPreventOfflinePvP") || team < 50000i32 || team == 2000000000i32 { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDinoAsPassenger RidingDino, APrimalDinoCharacter::ClearRidingDinoAsPassenger MountedDino
+        "clearridingdinoaspassenger" => if host.held(id, "RidingDino").as_object().is_none() && host.held(id, "MountedDino").as_object().is_none() && !host.held_flag(id, "bIsMounted") { .None } else { return .None }
+        // @derived ShooterGameServer.pdb ACharacter::CanJump, ACharacter::CanJumpInternal_Implementation
+        // @runs ACharacter::CanJumpInternal
+        "canjump" => {
+            if host.raise(id, "CanJumpInternal", []) is .Some(v) { return .Some(.Some(.Bool(v.as_bool()))) }
+            let on = match host.held(id, "CharacterMovement").as_object() { .Some(m) => host.held(m, "MovementMode").as_u8(), .None => 0u8 }
+            if alone && on != 1u8 && on != 2u8 { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb AMissionType::ServerRequestToggleWeapon_Implementation MissionInventory, APrimalBuff_MissionData::ServerRequestToggleWeapon_Implementation
+        "serverrequesttoggleweapon" => {
+            let on_buff = host.is_a(id, "PrimalBuff_MissionData")
+            let body: Option<ObjectId> = if on_buff { host.held(id, "Instigator").as_object() } else { who }
+            let .Some(b) = body else { return .Some(.None) }
+            if on_buff && who.is_some() || !on_buff && host.held(id, "MissionInventory").as_object().is_some() || !no_class(host.held(b, "DefaultWeapon")) { return .None }
+            .None
+        }
+        "serverrequestequipmissionitem" => if who.is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::GiveItemToCharacter MyInventoryComponent
+        "giveitemtocharacter" => {
+            let bag: Option<ObjectId> = match who { .Some(w) => host.held(w, "MyInventoryComponent").as_object(), .None => .None }
+            if bag.is_none() { .Some(.Array([])) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb ADayCycleManager::GetTemperatureAtLocation BaseTemperature
+        // @runs ADayCycleManager::BPAdjustTemperature
+        "gettemperatureatlocation" => {
+            if !alone || arg_at(args, 1).as_object().is_some() { return .None }
+            let plain = host.plain_weather(id, "BaseTemperature")
+            let warm = match host.raise(id, "BPAdjustTemperature", [.Float(plain), .Object(.None), first.clone(), .Object(.None)]) { .Some(v) => v.as_f32(), .None => 0.0f32 }
+            if warm != 0.0f32 { return .None }
+            .Some(.Float(0.0f32))
+        }
+        // @derived ShooterGameServer.pdb ADayCycleManager::GetWindAtLocation BaseWind
+        "getwindatlocation" => { if !alone || arg_at(args, 1).as_object().is_some() { return .None }; .Some(.Float(host.plain_weather(id, "BaseWind"))) }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination
+        "staticgetrandomwanderdestination" => .Some(.Vector(Vec3.zero()))
+        // @derived ShooterGameServer.pdb AMissionType::SortMissionWorldIndicatorArrayByDistance
+        "sortmissionworldindicatorarraybydistance" => match arg_at(args, 3) { .Array(l) => if l.len() < 2u64 { .None } else { return .None }, _ => return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::ShouldOrbitPointOfInterest MyPlayer, CompanionOrbitWithinRange
+        "shouldorbitpointofinterest" => {
+            let far = first.get_struct_field("PointCompanionBehavior").get_struct_field("CompanionOrbitWithinRange").as_f32()
+            if far <= 0.0f32 || host.held(id, "MyPlayer").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::SetStructureColorValue StructureColors
+        "setstructurecolorvalue" => { host.keep_at(id, "StructureColors", first.as_i32(), .Int(arg_at(args, 1).as_i32())); .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetAllowedPaintingColorRegion AllowPaintingColorRegions
+        "setallowedpaintingcolorregion" => { let at = first.as_i32(); if at >= 0i32 && at < 6i32 { host.keep_at(id, "AllowPaintingColorRegions", at, arg_at(args, 1)) }; .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::SetGrappleState GrappleState_Current, GrappleState_Previous
+        // @runs APrimalBuff_Grappled::CanChangeGrappleState
+        "setgrapplestate" => {
+            let .Some(may) = host.raise(id, "CanChangeGrappleState", [first.clone()]) else { return .None }
+            let now = host.held(id, "GrappleState_Current")
+            if !may.as_bool() || first.as_u8() == now.as_u8() && !arg_at(args, 1).as_bool() { return .Some(.Some(.Bool(false))) }
+            return .None
+        }
+        "getcurrentgrapplestate" => {
+            if first.get_struct_field("GrappleOwner").as_object().is_none() { .Some(.Byte(0u8)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetCharacterStatusTameable bCheatForceTameRide, bCanBeTamed, bIsTrapTamed
+        "setcharacterstatustameable" => {
+            if host.held_flag(id, "bCheatForceTameRide") { host.keep(id, "bCanBeTamed", .Bool(true)) }
+            if !host.held_flag(id, "bCanBeTamed") && !host.held_flag(id, "bIsTrapTamed") || host.held(id, "TargetingTeam").as_i32() > 49999i32 { .None } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::ResetGroundSpeed MaxWalkSpeed, APrimalDinoAIController::ResetRotationUseAcceleration bUseRotationAcceleration
+        "resetgroundspeed" | "resetrotationuseacceleration" => {
+            let .Some(body) = host.held(id, "Pawn").as_object() else { return .Some(.None) }
+            let (.Some(legs), .Some(class)) = (host.held(body, "CharacterMovement").as_object(), host.memory.get_class_name(body)) else { return .None }
+            let plain = host.default_object(class)
+            let name = if lower == "resetgroundspeed" { "MaxWalkSpeed" } else { "bUseRotationAcceleration" }
+            let .Some(own) = host.held(plain, "CharacterMovement").as_object() else { return if alone { .Some(.None) } else { .None } }
+            host.keep(legs, name, host.held(own, name))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ResetBrainComponent, APrimalDinoAIController::StopBrainComponent BrainComponent
+        "resetbraincomponent" | "stopbraincomponent" => {
+            let mind: Option<ObjectId> = if lower == "stopbraincomponent" { .Some(id) } else { host.held(id, "Controller").as_object() }
+            match mind { .Some(m) => if host.held(m, "BrainComponent").as_object().is_none() { .None } else { return .None }, .None => .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RemovePlantedCrop PlantedCrop, CurrentCropPhase, CropPhaseFertilizerCache, bIsSeeded
+        "removeplantedcrop" => {
+            if no_class(host.held(id, "PlantedCrop")) { return .Some(.None) }
+            if !alone { return .None }
+            host.keep(id, "CurrentCropPhase", .Byte(0u8))
+            host.keep(id, "CropPhaseFertilizerCache", .Float(0.0f32))
+            host.keep(id, "PlantedCrop", .Class(.None))
+            host.keep(id, "bIsSeeded", .Bool(false))
+            .None
+        }
+        "matcheswildcard" => .Some(.Bool(fits_pattern(first.as_str_value(), arg_at(args, 1).as_str_value(), arg_at(args, 2).as_i32() == 0i32)))
+        // @derived ShooterGameServer.pdb APrimalBuff_MissionData::IsMissionTypeActive ActiveMission, UVictoryCore::ObjectIsChildOf
+        "ismissiontypeactive" => {
+            let .Some(now) = host.held(id, "ActiveMission").as_object() else { return .Some(.Some(.Bool(false))) }
+            let class = class_arg_name(first)
+            let .Some(own) = host.memory.get_class_name(now) else { return .None }
+            .Some(.Bool(!class.is_empty() && (if arg_at(args, 1).as_bool() { eq_ignore_ascii_case(own, class) } else { host.class_is_child_of(own, class) })))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetRandomWeightedDinoSetup, UVictoryCore::GetDinoStaticClass, UVictoryCore::GetDinoSetupCapsuleSize
+        "getrandomweighteddinosetup" => match first { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => return .None }
+        "getdinosetupdinotype" | "getdinostaticclass" => if names_no_creature(first) { .Some(.Class(.None)) } else { return .None }
+        "getdinosetupcapsulesize" => if names_no_creature(first) { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::GetPlayerUsableItems PlayerUsableItems
+        "getplayerusableitems" => {
+            let has = match host.held(id, "PlayerUsableItems") { .Array(l) => !l.is_empty(), _ => false }
+            if who.is_some() && has { return .None }
+            if args.len() > 1u64 { args[1] = .Array([]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AHUD::GetOwningPawn PlayerOwner
+        "getowningpawn" => .Some(.Object(match host.held(id, "PlayerOwner").as_object() { .Some(p) => host.held(p, "Pawn").as_object(), .None => .None }))
+        // @derived ShooterGameServer.pdb USkinnedMeshComponent::GetNumBones, USkinnedMeshComponent::GetBoneName SkeletalMesh
+        "getnumbones" => if host.held(id, "SkeletalMesh").as_object().is_none() { .Some(.Int(0i32)) } else { return .None }
+        "getbonename" => if host.held(id, "SkeletalMesh").as_object().is_none() || first.as_i32() < 0i32 { .Some(.Name("None")) } else { return .None }
+        "bpvalidbonetounhide" => if first.as_i32() < 0i32 { .Some(.Bool(false)) } else { return .None }
+        // No biome covers a world without volumes.
+        // @derived ShooterGameServer.pdb APrimalBuff_MissionData::GetBiomeMissionTag, ABiomeZoneVolume::GetBiomeZoneVolume
+        "getbiomemissiontag" => if alone { .Some(.Name("None")) } else { return .None }
+        "bpgetbiometemperature" => if who.is_none() { .Some(.Float(0.0f32)) } else { return .None }
+        // @runs APrimalStructure::BPIsAllowedToBuildEx
+        "bpisallowedtobuildex" => .Some(host.raise(id, "BPIsAllowedToBuildEx", args.clone()) ?? .Int(0i32))
+        "vinterpto_snappastdist" => if first.as_vector() == arg_at(args, 1).as_vector() { .Some(arg_at(args, 1)) } else { return .None }
+        // @derived ShooterGameServer.pdb UActorComponent::ToggleActive bIsActive
+        "toggleactive" => { host.keep(id, "bIsActive", .Bool(!host.held_flag(id, "bIsActive"))); .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ShouldReplicateOwnerInputs_Implementation, APrimalCharacter::IsOwningClient: never on a server
+        "shouldreplicateownerinputs" => {
+            .Some(.Bool(false))
+        }
+        // Only the player's own machine keeps count of how far off it may be.
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::ResetOwnerClientPositionErrorTolerance_Implementation, APrimalCharacter::IsOwningClient
+        "resetownerclientpositionerrortolerance" => .None
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::SyncGrappleTetherLengths, APrimalBuff_Grappled::GetAverageTetherEndLocation CurrentGrappleTethers, bHasAnyValidTethers
+        "syncgrappletetherlengths" => {
+            if host.held(id, "CurrentGrappleTethers") is .Array(ropes) { for i in 0..ropes.len() { if rope_holds(host, ropes[i]) { return .None } } }
+            .None
+        }
+        "getaveragetetherendlocation" => {
+            let any = host.held_flag(id, "bHasAnyValidTethers")
+            if any && host.held(id, "CurrentGrappleTethers") is .Array(ropes) { for i in 0..ropes.len() { if rope_holds(host, ropes[i]) { return .None } } }
+            .Some(.Vector(Vec3.zero()))
+        }
+        "isgrappletethervalid" => .Some(.Bool(rope_holds(host, first)))
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::DisplayGrappleSystemHudNotification_Implementation
+        "displaygrapplesystemhudnotification" => {
+            if host.held(id, "CurrentGrappleTethers") is .Array(ropes) { for i in 0..ropes.len() { if rope_holds(host, ropes[i]) { return .None } } }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanSyncGrappleTetherLengths_Implementation GrappleState_Current, LastGrappleTetherLengthSyncTime, SyncGrappleTetherLengthInterval
+        "cansyncgrappletetherlengths" => {
+            let since = host.world_time_seconds() - host.held(id, "LastGrappleTetherLengthSyncTime").as_f64()
+            .Some(.Bool(host.held(id, "GrappleState_Current").as_u8() != 0u8 && host.held(id, "SyncGrappleTetherLengthInterval").as_f32().to_f64() <= since))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::CanOwnerGrappleSwing_Implementation, APrimalBuff_Grappled::CanBeGrappledAgainstSurface_Implementation MyOwner, GrappleState_Current
+        "canownergrappleswing" => match host.held(id, "MyOwner").as_object() { .Some(o) => .Some(.Bool(host.moves_by(o, MOVE_FALLING))), .None => .Some(.Bool(false)) }
+        "canbegrappledagainstsurface" => {
+            let legs: Option<ObjectId> = match host.held(id, "MyOwner").as_object() { .Some(o) => host.held(o, "CharacterMovement").as_object(), .None => .None }
+            if legs.is_none() { .Some(.Bool(false)) } else if host.held(id, "GrappleState_Current").as_u8() == 1u8 { .Some(.Bool(true)) } else { return .None }
+        }
+        "isownerlookingatagainstsurface" => if host.held(id, "MyOwner").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterCharacter::SetPreventEquipAllWeapons bPreventAllWeapons, DefaultWeapon
+        "setpreventequipallweapons" => {
+            if host.held_flag(id, "bPreventAllWeapons") == first.as_bool() { return .Some(.None) }
+            if first.as_bool() && !no_class(host.held(id, "DefaultWeapon")) { return .None }
+            host.keep(id, "bPreventAllWeapons", .Bool(first.as_bool()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SetMultiUseEntryPriority UseIndex, Priority
+        "setmultiuseentrypriority" => {
+            let .Array(given) = first else { return .Some(.Some(.Bool(false))) }
+            let (list, at, found) = (given.clone(), arg_at(args, 2).as_i32(), given.len())
+            if arg_at(args, 1).as_bool() { for i in 0..list.len() { if list[i].get_struct_field("UseIndex").as_i32() == at { found = i; break } } } else if at >= 0i32 && at.to_u64() < list.len() { found = at.to_u64() }
+            if found >= list.len() { return .Some(.Some(.Bool(false))) }
+            list[found] = list[found].with_struct_field("Priority", .Int(arg_at(args, 3).as_i32()))
+            args[0] = .Array(move list)
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb UShooterCharacterMovement::SetClimbingTarget
+        "setclimbingtarget" => {
+            host.keep(id, "MovementModeCustomClimbing_TargetPosition", first.clone())
+            host.keep(id, "MovementModeCustomClimbing_TargetRotation", arg_at(args, 1))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::InterruptLanding bIsLanding, LandingLocation
+        // @runs APrimalDinoCharacter::BP_OnLandingInterruptedNotify
+        "serverinterruptlanding" => {
+            if host.held(id, "Role").as_u8() != 3u8 { return .Some(.None) }
+            if !alone || host.held_flag(id, "bHasRider") { return .None }
+            host.keep(id, "bIsLanding", .Bool(false))
+            host.keep(id, "LandingLocation", .Vector(Vec3.zero()))
+            let _ = host.raise(id, "BP_OnLandingInterruptedNotify", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb UStructuresPlus::SP_GetEmptyInventorySlotCount DefaultInventoryItems, MaxInventoryItems, AbsoluteMaxInventoryItems, InventoryItems
+        "sp_getemptyinventoryslotcount" => {
+            let .Some(bag) = who else { return .Some(.Some(.Int(0i32))) }
+            let own = held_many(host, bag, "DefaultInventoryItems").len().to_i32() + held_many(host, bag, "DefaultInventoryItems2").len().to_i32() + held_many(host, bag, "DefaultInventoryItems3").len().to_i32() + held_many(host, bag, "DefaultInventoryItems4").len().to_i32()
+            let room = host.held(bag, if arg_at(args, 1).as_bool() { "AbsoluteMaxInventoryItems" } else { "MaxInventoryItems" }).as_i32()
+            .Some(.Int(room - (held_many(host, bag, "InventoryItems").len().to_i32() - own)))
+        }
+        // @derived ShooterGameServer.pdb ADroppedItem::ResetLifeSpan DroppedLifeSpanOverride
+        "resetlifespan" => {
+            if host.held(id, "Role").as_u8() != 3u8 { return .Some(.None) }
+            if !alone { return .None }
+            host.keep(id, "DroppedLifeSpanOverride", first.clone())
+            .None
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execRandomBoolFromStream
+        "randomboolfromstream" => {
+            let seed = next_seed(bits_of(first.get_struct_field("Seed").as_i32()))
+            if !args.is_empty() { args[0] = first.with_struct_field("Seed", .Int(int_of(seed))) }
+            .Some(.Bool(seed & 0x40_0000u32 != 0u32))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::PlayerCommand_Implementation
+        "playercommand" => if host.is_a(id, "PrimalCharacter") { .Some(.Str("")) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::OrderedToLand ShouldLand
+        "orderedtoland" => if host.held(id, "Pawn").as_object().is_none() || alone { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::OnFoundPoI_Implementation, FPointOfInterestData::IsPointValid
+        "onfoundpoi" => if first.get_struct_field("PointData").get_struct_field("PointTag").as_str_value() == "None" { .None } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::NormalizeRotator, FRotator::NormalizeAxis
+        "normalizerotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(short_way(r.pitch), short_way(r.yaw), short_way(r.roll)))) }
+        // @derived ShooterGameServer.pdb AShooterHUD::IsUsingMultiUseRadialSelector CurrentRadialSelector, MultiUseRadialSelector
+        "isusingmultiuseradialselector" => { let now = host.held(id, "CurrentRadialSelector").as_object(); .Some(.Bool(now.is_some() && now == host.held(id, "MultiUseRadialSelector").as_object())) }
+        "getmultiuseradialselection" => if host.held(id, "MultiUseRadialSelector").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        "isusingclimbingpick" => match host.held(id, "CurrentWeapon").as_object() { .None => .Some(.Bool(false)), .Some(_) => return .None }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::IsPlayingMontage
+        "isplayingmontage" => if who.is_none() || alone { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::IsPlayingCompanionReaction ReactionStack
+        "isplayingcompanionreaction" => match host.held(id, "ReactionStack") { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => .Some(.Bool(false)) }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsOfficialServer GIsOfficialServer
+        "isofficialserver" => .Some(.Bool(false))
+        // Where nothing stands nobody is inside of anything.
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsInsideWaterPressureInsulatingStructures, APrimalCharacter::IsInVacuumSealedSpace
+        "isinsidewaterpressureinsulatingstructures" | "isinvacuumsealedspace" => if alone { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::IsInTekShield LastTempDampenMovementInputAccelerationFrame
+        "isintekshield" => match host.held(id, "LastTempDampenMovementInputAccelerationFrame") { .None => .Some(.Bool(false)), v => if v.as_i32() == -1000i32 { .Some(.Bool(false)) } else { return .None } }
+        "isactivationanimplaying" => if alone { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalAbility::InitializeAbility_Implementation OwnerActor, OwningAbilityComp
+        "initializeability" => { host.keep(id, "OwnerActor", first.clone()); host.keep(id, "OwningAbilityComp", arg_at(args, 1)); .None }
+        // @derived ShooterGameServer.pdb UPrimalPlayerData::HasUnlockedAllExplorerNotes MyData
+        "hasunlockedallexplorernotes" => .Some(.Bool(host.held(id, "MyData").get_struct_field("MyPersistentCharacterStats").get_struct_field("bHasUnlockedAllExplorerNotes").as_bool()))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::HasBuffPreventingFlight Buffs
+        "hasbuffpreventingflight" => match host.held(id, "Buffs") { .Array(l) => if l.is_empty() { .Some(.Bool(false)) } else { return .None }, _ => if alone { .Some(.Bool(false)) } else { return .None } }
+        "getworldindicatorsformission" => if who.is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetViewportClient
+        "getviewportclient" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetStateOfPlayedAnimationAttack AttackIndexOfPlayedAnimation, AttackInfos
+        "getstateofplayedanimationattack" => {
+            let many = match host.held(id, "AttackInfos") { .Array(l) => l.len(), _ => 0u64 }
+            if host.held(id, "AttackIndexOfPlayedAnimation").as_i32().to_u64() >= many || alone { .Some(.Object(.None)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APawn::GetPendingMovementInputVector ControlInputVector
+        "getpendingmovementinputvector" => .Some(.Vector(host.held(id, "ControlInputVector").as_vector()))
+        // @derived ShooterGameServer.pdb APrimalStructure::GetPaintingTexture, APrimalCharacter::GetPaintingTexture PaintingComponent
+        "getpaintingtexture" => if alone || host.held(id, "PaintingComponent").as_object().is_none() { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::GetNearbyCharacters, UVictoryCore::GetRiftSpawningVolumes, UVictoryCore::FindWorldActors, UVictoryCore::GetMissionActorOfTypes, APrimalBuff_Companion::GetAllExplorerNotesInWorld
+        "getnearbycharacters" | "getriftspawningvolumes" => { if !alone { return .None }; if args.len() > 1u64 { args[1] = .Array([]) }; .None }
+        "findworldactors" => { if !alone { return .None }; if args.len() > 1u64 { args[1] = .Array([]) }; .Some(.Bool(false)) }
+        "getmissionactoroftypes" => if alone { .Some(.Object(.None)) } else { return .None }
+        "getallexplorernotesinworld" => if alone { .Some(.Array([])) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameMode::GetLaunchOptionFloat, AShooterGameMode::GetPlayerData PlayerDatas
+        "getlaunchoptionfloat" => if alone { .Some(.Bool(false)) } else { return .None }
+        "getplayerdata" => {
+            let with = if host.is_a(id, "GameMode") { id } else { host.singleton_game_mode }
+            let any = match host.held(with, "PlayerDatas") { .Array(l) => !l.is_empty(), _ => false }
+            if alone && !any { .Some(.Object(.None)) } else { return .None }
+        }
+        "getharvestingcomponentfromhitbodyindex" => if who.is_none() { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetForceTickPose bForceTickPose
+        "getforcetickpose" => .Some(.Bool(match host.held(id, "Mesh").as_object() { .Some(m) => host.held_flag(m, "bForceTickPose"), .None => false }))
+        // @derived ShooterGameServer.pdb AAIController::GetFocusActor FocusInformation
+        "getfocusactor" => if alone { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalStingerShip::GetCurShipFuelInfo CurFuelInfo
+        "getcurshipfuelinfo" => .Some(host.held(id, "CurFuelInfo"))
+        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::GetBlendableFromMIC GlobalPostProcessVolume
+        "getblendablefrommic" => if host.held(host.singleton_world_settings, "GlobalPostProcessVolume").as_object().is_none() { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalGameData::GetBitmaskForBuffs, UPrimalGameData::GetBPDinoAncestorsFromNonBP
+        "getbitmaskforbuffs" => match first { .Array(l) => if l.is_empty() { .Some(.Int(0i32)) } else { return .None }, _ => return .None }
+        "getbpdinoancestorsfromnonbp" => match first { .Array(l) => if l.is_empty() { .Some(.Array([])) } else { return .None }, _ => return .None }
+        "flocktickleaders" => match first { .Array(l) => if l.is_empty() { .None } else { return .None }, _ => return .None }
+        "boidsetalive" => match arg_at(args, 1) { .Array(l) => if first.as_i32() < 0i32 || first.as_i32().to_u64() >= l.len() { .None } else { return .None }, _ => return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::FedWakingTameDino_Implementation LastWakingTameFedTime, bUseBPFedWakingTameEvent
+        // @runs APrimalDinoCharacter::BPFedWakingTameEvent
+        "fedwakingtamedino" => {
+            host.keep(id, "LastWakingTameFedTime", .Double(host.world_time_seconds()))
+            let _ = host.raise_if(id, "bUseBPFedWakingTameEvent", "BPFedWakingTameEvent", [.Object(.None)])
+            .None
+        }
+        "divide_doublefloat" => { let by = arg_at(args, 1).as_f32().to_f64(); .Some(.Double(if by == 0.0 { 0.0 } else { first.as_f64() / by })) }
+        // @derived ShooterGameServer.pdb APrimalStructureSeating::ClearSeats CharacterPerSeat, SeatedCharacter
+        "clearseats" => {
+            if host.held(id, "CharacterPerSeat") is .Array(l) { for i in 0..l.len() { if l[i].as_object().is_some() { return .None } } }
+            if host.held(id, "SeatedCharacter").as_object().is_none() { .None } else { return .None }
+        }
+        "cleardinoainavigationtargetactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameState::CancelMassTeleport MassTeleportQueue, MassTeleportQueueToAdd
+        "cancelmassteleport" => if who.is_none() || alone { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::CanSpoil bIsBlueprint, OwnerInventory, SpoilingTime
+        "canspoil" => .Some(.Bool(!host.held_flag(id, "bIsBlueprint") && host.held(id, "OwnerInventory").as_object().is_some() && host.held(id, "SpoilingTime").as_f32() > 0.0f32))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanDragCharacter, APrimalCharacter::CanDragCharacter bCanDrag, bIsImmobilized, bIsCarried, bIsMounted
+        // @runs APrimalDinoCharacter::BPCanDragCharacter
+        "candragcharacter" => {
+            if host.raise_if(id, "bUseBPCanDragCharacter", "BPCanDragCharacter", [first.clone()]) is .Some(v) { if !v.as_bool() { return .Some(.Some(.Bool(false))) } }
+            let shut = !host.held_flag(id, "bCanDrag") || host.held_flag(id, "bIsImmobilized") || host.held_flag(id, "bIsCarried") || host.held_flag(id, "bIsMounted")
+            if shut || host.held(id, "MyCharacterStatusComponent").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::CanBeStoredByExosuit_Implementation bCanBeStoredByExosuit, APrimalStructure::CanAttachToExosuit_Implementation bCanAttachToExosuit
+        "canbestoredbyexosuit" => if host.held_flag(id, "bCanBeStoredByExosuit") { return .None } else { .Some(.Bool(false)) }
+        "canattachtoexosuit" => if host.held_flag(id, "bCanAttachToExosuit") { return .None } else { .Some(.Bool(false)) }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::CalculateAndSetWonderingAIState
+        // @runs APrimalDinoAIController::CalculateAndSetWonderingAIStateEvent
+        "calculateandsetwonderingaistate" => .Some(.Bool((host.raise(id, "CalculateAndSetWonderingAIStateEvent", [first.clone()]) ?? .Bool(false)).as_bool()))
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::IsGrappledCharHardAttached_Implementation, GetMinTetherLength_Implementation, ShouldTetherBreak_Implementation, CanPullChar_Implementation, AddGrappleTether
+        "isgrappledcharhardattached" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        "getmintetherlength" => if !rope_holds(host, first) { .Some(.Float(-1.0f32)) } else { return .None }
+        "shouldtetherbreak" => if arg_at(args, 1).as_object().is_none() || !rope_holds(host, first) || first.get_struct_field("TetherLength_Current").as_f32() <= 0.0f32 { .Some(.Bool(true)) } else { return .None }
+        "canpullchar" => {
+            let .Some(c) = who else { return .Some(.Some(.Bool(false))) }
+            let .Some(by) = host.held(id, "MyOwner").as_object() else { return .None }
+            if host.is_a(c, "PrimalDinoCharacter") {
+                let .Some(no) = host.try_native(c, "BP_PreventCarrying", []) else { return .None }
+                if no.as_bool() { return .Some(.Some(.Bool(false))) }
+            }
+            let (.Some(lives), .Some(drags)) = (host.try_native(c, "IsAlive", []), host.try_native(c, "GetDragWeight", [.Object(.Some(by))])) else { return .None }
+            .Some(.Bool(lives.as_bool() && drags.as_f32() <= host.held_num(id, "PullableWeightLimit")))
+        }
+        "addgrappletether" => if host.held(id, "Role").as_i32() < 3i32 || first.get_struct_field("WithMasterGrappleBuff").as_object().is_none() { .Some(.Int(-1i32)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::GetGrappleTetherRootTag TetherTagOwnerConnectorString
+        "getgrappletetherroottag" => {
+            let (tag, joint) = (ascii_lower(first.as_str_value()), ascii_lower(host.held(id, "TetherTagOwnerConnectorString").as_str_value()))
+            if joint.is_empty() { return .None }
+            let last: Option<u64> = .None
+            let at = 0u64
+            while at + joint.len() <= tag.len() { if tag[at..at + joint.len()] == joint { last = .Some(at) }; at += 1u64 }
+            .Some(.Str(match last { .Some(k) => first.as_str_value()[0u64..k].clone(), .None => "NONE" }))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetUntamedTargetingTeam TargetingTeamNameOverride, UPrimalGameData::GetNamedTargetingTeamIndex
+        "getuntamedtargetingteam" => {
+            let name = host.held(id, "TargetingTeamNameOverride").as_str_value()
+            if name.is_empty() || name == "None" {
+                let set = host.memory.get_default_property(id, "TargetingTeam") catch { _ => return .None }
+                return .Some(.Some(.Int(set.as_i32())))
+            }
+            let .Array(teams) = host.held(host.singleton_game_data, "NamedTeamDefinitions") else { return .None }
+            for i in 0..teams.len() { if eq_ignore_ascii_case(teams[i].get_struct_field("TeamName").as_str_value(), name) { return .Some(.Some(.Int(i.to_i32()))) } }
+            .Some(.Int(0i32))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetPhysMatTypeFromHit PhysMaterial
+        "getphysmattypefromhit" => if first.get_struct_field("PhysMaterial").as_object().is_none() { .Some(.Byte(1u8)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetLastInventoryRetrievalTime MyPlayerData LastInventoryRetrievalUTCTime
+        "getlastinventoryretrievaltime" => {
+            let .Some(state) = host.held(id, "PlayerState").as_object() else { return .Some(.Some(.Double(-1000.0))) }
+            let .Some(data) = host.held(state, "MyPlayerData").as_object() else { return .Some(.Some(.Double(-1000.0))) }
+            .Some(.Double(host.held(data, "MyData").get_struct_field("LastInventoryRetrievalUTCTime").as_f64()))
+        }
+        // @derived ShooterGameServer.pdb UShooterGameViewportClient::GetGameWorld
+        "getgameworld" => { return .Some(host.try_native(id, "GetWorld", [])) }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetAllAttachedChars
+        "getallattachedchars" => return .None
+        // @derived ShooterGameServer.pdb UVictoryCore::FindSocketClosestToDirection: the first of those that point there most
+        "findsocketclosesttodirection" => {
+            let .Array(names) = arg_at(args, 2) else { return .Some(.Some(.Name("None"))) }
+            if who.is_none() || names.is_empty() { return .Some(.Some(.Name("None"))) }
+            let way = arg_at(args, 1).as_vector()
+            let far = way.x * way.x + way.y * way.y + way.z * way.z
+            let to = if far > 1.0e-8f32 { let s = 1.0f32 / std.f32.sqrt(far); Vec3.new(way.x * s, way.y * s, way.z * s) } else { way }
+            let (skip, start) = (arg_at(args, 4).as_bool(), ascii_lower(arg_at(args, 5).as_str_value()))
+            let (best, most) = ("None", -99.0f32)
+            let dots = Vec.new<Value>()
+            for i in 0..names.len() {
+                let said = names[i].as_str_value()
+                let .Some(at) = host.try_native(who ?? id, "GetSocketRotation", [names[i].clone()]) else { return .None }
+                let x = rotator_to_quat(at.as_rotator()).rotate_vector(Vec3.new(1.0f32, 0.0f32, 0.0f32))
+                let dot = x.x * to.x + x.y * to.y + x.z * to.z
+                dots.push(.Float(dot))
+                if (!skip || ascii_lower(said).starts_with(start)) && most < dot { most = dot; best = said.clone() }
+            }
+            if args.len() > 3 { args[3] = .Array(move dots) }
+            .Some(.Name(best))
+        }
+        // @derived ShooterGameServer.pdb AShooterGameState::AllowDinoTame PreventDinoTameClassNames
+        "allowdinotame" => {
+            let bars = match host.held(id, "PreventDinoTameClassNames") { .Array(l) => !l.is_empty(), _ => false }
+            if who.is_none() || !bars { .Some(.Bool(true)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::AllowWakingTame_Implementation Target, bForceAllowWakingTame
+        "allowwakingtame" => if host.held(id, "Target").as_object().is_none() { .Some(.Bool(true)) } else { return .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::VNewObjectFromBlueprintOuter
+        "vnewobjectfromblueprintouter" => {
+            let class = class_arg_name(arg_at(args, 1))
+            if class.is_empty() { return .Some(.Some(.Object(.None))) }
+            let made = host.memory.spawn_object("$class of ${id.id}", class)
+            if who is .Some(o) { host.keep(made, "Outer", .Object(.Some(o))) }
+            .Some(.Object(.Some(made)))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::TInterpTo, TLerp
+        "tinterpto" => {
+            let pace = arg_at(args, 3).as_f32()
+            if pace <= 0.0f32 { return .Some(.Some(arg_at(args, 1))) }
+            let share = arg_at(args, 2).as_f32() * pace
+            return .Some(host.try_native(id, "TLerp", [first.clone(), arg_at(args, 1), .Float(if share < 0.0f32 { 0.0f32 } else if share < 1.0f32 { share } else { 1.0f32 })]))
+        }
+        // @derived ShooterGameServer.pdb UAIBlueprintHelperLibrary::IsValidAILocation InvalidLocation
+        "isvalidailocation" => { let at = first.as_vector(); .Some(.Bool(!(at.x == 3.4028235e38f32 && at.y == 3.4028235e38f32 && at.z == 3.4028235e38f32))) }
+        // @derived ShooterGameServer.pdb APrimalStructure::IsRepairAllowed NextAllowRepairTime
+        "isrepairallowed" => .Some(.Bool(host.held_time(id, "NextAllowRepairTime") < host.network_time_seconds()))
+        // @derived ShooterGameServer.pdb AShooterPlayerState::IsFriendly TargetingTeam
+        "isfriendly" => if host.held(id, "TargetingTeam").as_i32() == first.as_i32() { .Some(.Bool(true)) } else { return .Some(host.try_native(id, "IsAlliedWith", [first.clone()])) }
+        // @derived ShooterGameServer.pdb APrimalStructureElevatorPlatform::HasReachedMaxWeight MaxCarryWeight, CurrentLiftedWeight
+        "hasreachedmaxweight" => .Some(.Bool(host.held_num(id, "MaxCarryWeight") <= host.held_num(id, "CurrentLiftedWeight")))
+        // @derived ShooterGameServer.pdb APrimalBuff::GetUniqueName InternalIndex
+        "getuniquename" => .Some(.Str("${host.engine_name(id)}_${if alone { host.held(id, "InternalIndex").as_i32() } else { id.id.to_i32() }}"))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRootYawSpeed CurrentAimRot, PreviousAimRot
+        "getrootyawspeed" => .Some(.Float(settled(host.held(id, "CurrentAimRot").as_rotator().yaw - host.held(id, "PreviousAimRot").as_rotator().yaw) / first.as_f32()))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetKillXP bNoKillXP, OwnerMission, bUseWildDinoMapMultipliers, KillXPBase, KillXPMultiplierPerCharacterLevel
+        "getkillxp" => {
+            let dino = host.is_a(id, "PrimalDinoCharacter")
+            if dino && (host.held_flag(id, "bNoKillXP") || host.held(id, "OwnerMission").as_object().is_some()) { return .Some(.Some(.Float(0.0f32))) }
+            if dino && host.held_flag(id, "bUseWildDinoMapMultipliers") { return .None }
+            let more = match host.held(id, "MyCharacterStatusComponent").as_object() {
+                .Some(s) => {
+                    let level = host.held(s, "BaseCharacterLevel").as_i32() + host.held(s, "ExtraCharacterLevel").as_i32() - 1i32
+                    host.held_num(s, "KillXPMultiplierPerCharacterLevel") * (if level < 0i32 { 0i32 } else { level }).to_f32()
+                }
+                .None => 0.0f32
+            }
+            .Some(.Float(host.held_num(id, "KillXPBase") * (more + 1.0f32)))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleTopLocation CapsuleComponent CapsuleHalfHeight
+        "getcapsuletoplocation" => {
+            let .Some(c) = host.held(id, "CapsuleComponent").as_object() else { return .Some(.Some(.Vector(Vec3.zero()))) }
+            let at = host.get_actor_transform(c)
+            let (x, y, z) = (std.f32.abs(at.scale3d.x), std.f32.abs(at.scale3d.y), std.f32.abs(at.scale3d.z))
+            let least = if x < y { if x < z { x } else { z } } else if y < z { y } else { z }
+            let (up, half) = (host.get_actor_transform(id).rotation.rotate_vector(Vec3.new(0.0f32, 0.0f32, 1.0f32)), host.held_num(c, "CapsuleHalfHeight") * least)
+            .Some(.Vector(Vec3.new(at.translation.x + up.x * half, at.translation.y + up.y * half, at.translation.z + up.z * half)))
+        }
+        // @derived ShooterGameServer.pdb AActor::execGetActorEnableCollision bActorEnableCollision, AActor::execGetActorRelativeScale3D RootComponent RelativeScale3D
+        "getactorenablecollision" => .Some(.Bool(host.held_flag(id, "bActorEnableCollision")))
+        "getactorrelativescale3d" => .Some(.Vector(match host.held(id, "RootComponent").as_object() { .Some(c) => match host.held(c, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() }, .None => Vec3.one() }))
+        // @derived ShooterGameServer.pdb UVictoryCore::ConvertRotatorFromWorldToLocal
+        "convertrotatorfromworldtolocal" => {
+            let (on, of) = (rotator_to_quat(first.as_rotator()), rotator_to_quat(arg_at(args, 1).as_rotator()))
+            .Some(.Rotator(quat_to_rotator(quat_mul(turned_back(on), of))))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execConvertTransformToRelative
+        "converttransformtorelative" => .Some(.Transform(arg_at(args, 1).as_transform().seen_from(first.as_transform())))
+        // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_Vector2dToString, FVector2D::ToString
+        "conv_vector2dtostring" => {
+            let .Some(.Str(words)) = host.try_native(id, "Conv_VectorToString", [.Vector(Vec3.new(first.get_struct_field("X").as_f32(), first.get_struct_field("Y").as_f32(), 0.0f32))]) else { return .None }
+            let cut = words.find(" Z=") catch { NotFound => return .None }
+            .Some(.Str(words[0u64..cut].clone()))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::MapAngleRangeToCurveClamped, FMath::ClampAngle
+        "mapanglerangetocurveclamped" => {
+            let (low, high) = (arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32())
+            let at = held_between(first.as_f32(), low, high)
+            return .Some(host.try_native(id, "MapRangeToCurveClamped", [.Float(at), .Float(low), .Float(high), arg_at(args, 3), arg_at(args, 4), arg_at(args, 5)]))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::CalcXPRatio, UPrimalGameData::GetLevelExperienceRamp
+        "calcxpratio" => {
+            let ramps = match host.held(host.singleton_game_data, "LevelExperienceRamps[${first.as_i32()}]") { .None => host.held(host.singleton_game_data, "LevelExperienceRamps"), v => v }
+            let .Array(steps) = ramps.get_struct_field("ExperiencePointsForLevel") else { return .None }
+            let at = arg_at(args, 1).as_i32()
+            .Some(.Float(if at >= 0i32 && at.to_u64() < steps.len() { steps[at.to_u64()].as_f32() * arg_at(args, 2).as_f32() } else { 0.0f32 }))
+        }
+        // @derived ShooterGameServer.pdb APointOfInterestManagerList::ManualAddPointOfInterestActor, CheckListForTagCollisions
+        "manualaddpointofinterestactor" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanOrder bCanBeOrdered, TargetingTeam; APrimalRaft::CanOrder
+        "canorder" => {
+            let own = arg_at(args, 1).as_bool()
+            let .Some(by) = who else { return .Some(.Some(.Bool(false))) }
+            let same = host.held(id, "TargetingTeam").as_i32() == host.held(by, "TargetingTeam").as_i32()
+            if host.is_a(id, "PrimalRaft") && own { if same { return .Some(.Some(.Bool(true))) } else { return .None } }
+            if !host.held_flag(id, "bCanBeOrdered") && !own || host.held(id, "TargetingTeam").as_i32() < 50000i32 || host.held(by, "Controller").as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::GetDescriptiveName BoxName, bSupportsLocking; APrimalStructure::GetDescriptiveName MyBiomeZoneVolume
+        "getdescriptivename" => {
+            if !host.is_a(id, "PrimalStructure") || host.is_a(id, "PrimalStructureItemContainer") || host.is_a(id, "PrimalStructureDoor") || host.is_a(id, "PrimalStructureBed") || host.is_a(id, "PrimalStructureTripwire") { return .None }
+            if host.held(id, "MyBiomeZoneVolume").as_object().is_some() { return .None }
+            .Some(.Str(host.held(id, "DescriptiveName").as_str_value()))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::GetExplorerNoteEntry ExplorerNoteEntries
+        "getexplorernoteentry" => {
+            let .Array(notes) = host.held(host.singleton_game_data, "ExplorerNoteEntries") else { return .None }
+            let at = first.as_i32()
+            if at < 0i32 || at.to_u64() >= notes.len() { return .None }
+            .Some(notes[at.to_u64()].clone())
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::AreVector2DsNearlyEqual
+        "arevector2dsnearlyequal" => {
+            let (b, near) = (arg_at(args, 1), arg_at(args, 2).as_f32())
+            .Some(.Bool(std.f32.abs(first.get_struct_field("X").as_f32() - b.get_struct_field("X").as_f32()) < near && std.f32.abs(first.get_struct_field("Y").as_f32() - b.get_struct_field("Y").as_f32()) < near))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::BPIsDinoIDEqual
+        "bpisdinoidequal" => .Some(.Bool(first.as_i32() == arg_at(args, 2).as_i32() && arg_at(args, 1).as_i32() == arg_at(args, 3).as_i32()))
+        // @derived ShooterGameServer.pdb UVictoryCore::BPFLerpFastPure
+        "bpflerpfastpure" => { let (a, b) = (first.as_f32(), arg_at(args, 1).as_f32()); .Some(.Float((b - a) * arg_at(args, 2).as_f32() + a)) }
+        // @derived ShooterGameServer.pdb UVictoryCore::execConv_VectorToVectorNetQuantizeNormal
+        "conv_vectortovectornetquantizenormal" => .Some(first.clone())
+        // @derived ShooterGameServer.pdb APrimalShip::CanConsumeFuel bConsumesFuel, ShipInventory, PrimaryFuels
+        "canconsumefuel" => {
+            if !host.is_a(id, "PrimalShip") || host.is_a(id, "PrimalStingerShip") { return .None }
+            if !host.held_flag(id, "bConsumesFuel") || host.held(id, "ShipInventory").as_object().is_none() { return .Some(.Some(.Bool(true))) }
+            if match host.held(id, "PrimaryFuels") { .Array(l) => l.is_empty(), _ => true } { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_FixupControllers: whether one is left without a body or a mind
+        "raceplayerdata_fixupcontrollers" => {
+            let .Array(racers) = first else { return .Some(.Some(.Bool(false))) }
+            let short = false
+            let fixed = racers.clone()
+            for i in 0..fixed.len() {
+                let (mind, body) = (fixed[i].get_struct_field("Controller").as_object(), fixed[i].get_struct_field("Character").as_object())
+                if body.is_none() && mind is .Some(m) { body = host.get_controlled_pawn(m); fixed[i] = fixed[i].with_struct_field("Character", .Object(body)) }
+                else if mind.is_none() && body is .Some(b) { mind = host.held(b, "Controller").as_object(); fixed[i] = fixed[i].with_struct_field("Controller", .Object(mind)) }
+                if mind.is_none() || body.is_none() { short = true }
+            }
+            args[0] = .Array(move fixed)
+            .Some(.Bool(short))
+        }
+        // @derived ShooterGameServer.pdb UShooterGameUserSettings::GetQualityLevelPostprocessing ScalabilityQuality PostProcessQuality
+        "getqualitylevelpostprocessing" => .Some(.Int(host.held(id, "ScalabilityQuality").get_struct_field("PostProcessQuality").as_i32()))
+        "addtomeleeswinghurtlist" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameState::AddRelevantPOIActor ForcedRelevantPOIActors
+        "addrelevantpoiactor" => {
+            let .Some(w) = who else { return .Some(.None) }
+            if !host.memory.implements_interface(w, "PointOfInterestInterface") { return .Some(.None) }
+            let list: Vec<Value> = match host.held(id, "ForcedRelevantPOIActors") { .Array(l) => l.clone(), _ => [] }
+            for i in 0..list.len() { if list[i].as_object() == .Some(w) { return .Some(.None) } }
+            list.push(.Object(.Some(w)))
+            host.keep(id, "ForcedRelevantPOIActors", .Array(move list))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterWeapon_Activated::ActivateWeapon bIsActivated
+        "activateweapon" => if host.held_flag(id, "bIsActivated") == first.as_bool() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::RefreshBabyScaling BabyAge, BabyScale, bUseBlueprintExtraBabyScale
+        // @runs APrimalDinoCharacter::BlueprintExtraBabyScaling
+        "refreshbabyscaling" => {
+            if !alone { return .None }
+            let _ = host.raise_if(id, "bUseBlueprintExtraBabyScale", "BlueprintExtraBabyScaling", [])
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsValidatedPinCodePlayerController bIsPinLocked, ValidatedByPinCodePlayerControllers
+        "isvalidatedpincodeplayercontroller" => {
+            if !host.held_flag(id, "bIsPinLocked") { return .Some(.Some(.Bool(false))) }
+            let known = match host.held(id, "ValidatedByPinCodePlayerControllers") { .Array(l) => for i in 0..l.len() { if who.is_some() && l[i].as_object() == who { break true } } else { false }, _ => false }
+            .Some(.Bool(known))
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems bConfigOverriden
+        "generatecrateitems" => {
+            if !host.is_a(id, "PrimalInventoryComponent") || arg_at(args, 2).as_i32() > 0i32 { return .None }
+            host.keep(id, "bConfigOverriden", .Bool(true))
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation
+        // @runs AShooterProjectile::OnExplode
+        "explode" => {
+            if !alone || !host.is_a(id, "ShooterProjectile") { return .None }
+            host.shot_blows_up(id, first.get_struct_field("Location").as_vector(), first.clone())
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnNewAIController Controller, AIControllerClass
+        "spawnnewaicontroller" => if host.held(id, "Controller").as_object().is_some() || no_class(host.held(id, "AIControllerClass")) { .None } else { return .None }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::SetPhysicsAsset PhysicsAssetOverride
+        "setphysicsasset" => { host.keep(id, "PhysicsAssetOverride", first.clone()); .None }
+        // @derived ShooterGameServer.pdb UBeamWeaponController::FireBeams_Implementation BeamWeapons
+        "firebeams" => if held_many(host, id, "BeamWeapons").is_empty() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::SetUnreplicatedEggData EggColorSetIndices, EggNumberOfLevelUpPointsApplied, EggDinoAncestors, EggDinoAncestorsMale
+        "setunreplicatedeggdata" => {
+            let (colors, points) = (first.get_struct_field("EggColorSetIndices"), first.get_struct_field("EggNumberOfLevelUpPointsApplied"))
+            if colors is .Array(l) { for i in 0..std.num.min(l.len(), 6u64) { host.keep_at(id, "EggColorSetIndices", i.to_i32(), .Byte(l[i].as_i32().to_u8())) } }
+            if points is .Array(l) { for i in 0..std.num.min(l.len(), 12u64) { host.keep_at(id, "EggNumberOfLevelUpPointsApplied", i.to_i32(), .Byte(l[i].as_i32().to_u8())) } }
+            let rest: [str; 6] = ["EggDinoAncestors", "EggDinoAncestorsMale", "EggRandomMutationsFemale", "EggRandomMutationsMale", "EggTamedIneffectivenessModifier", "EggGenderOverride"]
+            for i in 0u64..6u64 { host.keep(id, rest[i], first.get_struct_field(rest[i])) }
+            .None
+        }
+        // It only goes to the player who asked.
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation
+        "serverrequeststructuresplacedonfloor" => if alone { .None } else { return .None }
+        // @derived ShooterGameServer.pdb FPointOfInterestData::GetPointWorldLocation PointTag, PointActor, PointLocation
+        "getpointofinterestworldlocation" => {
+            if first.get_struct_field("PointTag").as_str_value() == "None" { .Some(.Vector(Vec3.zero())) } else { return .None }
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// One of a row of values an object holds.
+fn ArkNativeHost.keep_at(mut host: ArkNativeHost, id: ObjectId, prop: str, at: i32, move value: Value) {
+    if at < 0i32 { return }
+    if host.held(id, prop) is .Array(l) {
+        let all = l.clone()
+        if at.to_u64() < all.len() { all[at.to_u64()] = move value; host.keep(id, prop, .Array(move all)) }
+        return
+    }
+    host.keep(id, if at == 0i32 { prop.clone() } else { "$prop[$at]" }, move value)
+}
+
+/// An angle told the short way around.
+/// @derived ShooterGameServer.pdb FRotator::NormalizeAxis
+priv fn short_way(angle: f32) -> f32 {
+    let turn = angle % 360.0f32
+    if turn < 0.0f32 { turn += 360.0f32 }
+    if turn > 180.0f32 { turn - 360.0f32 } else { turn }
+}
+
+/// An angle held between two, the short way round.
+/// @derived ShooterGameServer.pdb FMath::ClampAngle
+priv fn held_between(angle: f32, low: f32, high: f32) -> f32 {
+    let half = around(high - low) * 0.5f32
+    let middle = around(half + low)
+    let off = short_way(angle - middle)
+    short_way(if off > half { middle + half } else if off < -half { middle - half } else { angle })
+}
+
+priv fn around(angle: f32) -> f32 { let turn = angle % 360.0f32; if turn < 0.0f32 { turn + 360.0f32 } else { turn } }

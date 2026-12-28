@@ -4,6 +4,7 @@ namespace blood_ark_server
 fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let pc_ch = srv.peers[pi].pc_channel.ch_index
     let pc_guid = srv.peers[pi].pc_guid
+    srv.apply_native_outbound_rpc(["AShooterPlayerController", "APlayerController", "ABasePlayerController", "AActor"], pc_guid, func_name, args.clone())
     let res: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_pc_client_rpc(
             pc_ch,
@@ -30,6 +31,7 @@ fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
 fn ArkServer.send_ps_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<RepPropValue>) -> bool {
     let (ch, guid) = (srv.peers[pi].ps_channel.ch_index, srv.peers[pi].ps_guid)
     if !guid.is_valid() { return false }
+    srv.apply_native_outbound_rpc(["AShooterPlayerState", "AActor"], guid, func_name, args.clone())
     let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
         .Some(build_actor_rpc_bunch(
             ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, func_name, args,

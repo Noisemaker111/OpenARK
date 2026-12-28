@@ -1,0 +1,790 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: the functions of the part "server_call".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+/// @derived ShooterGameServer.exe AActor::ActorPlaySoundUnreliable_Implementation
+pub fn AActor.actor_play_sound_unreliable_implementation(this: AActor, arg0: u64, arg1: bool, arg2: u64, arg3: FVector, mut heard: Heard) {
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AActor::ActorPlaySound_Implementation
+pub fn AActor.actor_play_sound_implementation(this: AActor, arg0: u64, arg1: bool, arg2: u64, arg3: FVector, mut heard: Heard) {
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugArrow_Implementation
+pub fn AActor.multicast_draw_debug_arrow_implementation(this: AActor, arg0: FVector, arg1: FVector, arg2: f32, arg3: FLinearColor, arg4: f32, arg5: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugCapsuleWithExtents_Implementation
+pub fn AActor.multicast_draw_debug_capsule_with_extents_implementation(this: AActor, arg0: FVector, arg1: FVector, arg2: f32, arg3: FLinearColor, arg4: f32, arg5: bool, arg6: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugCapsule_Implementation
+pub fn AActor.multicast_draw_debug_capsule_implementation(this: AActor, arg0: FVector, arg1: f32, arg2: f32, arg3: FRotator, arg4: FLinearColor, arg5: f32, arg6: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugCoordinateSystem_Implementation
+pub fn AActor.multicast_draw_debug_coordinate_system_implementation(this: AActor, arg0: FVector, arg1: FRotator, arg2: f32, arg3: f32, arg4: f32, arg5: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugLineTraceHitResult_Implementation
+pub fn AActor.multicast_draw_debug_line_trace_hit_result_implementation(this: AActor, arg0: FHitResult, arg1: FVector, arg2: FVector, arg3: FLinearColor, arg4: FLinearColor, arg5: f32, arg6: f32, arg7: bool, arg8: FLinearColor, arg9: f32, arg10: f32, arg11: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugLine_Implementation
+pub fn AActor.multicast_draw_debug_line_implementation(this: AActor, arg0: FVector, arg1: FVector, arg2: FLinearColor, arg3: f32, arg4: f32, arg5: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugPoint_Implementation
+pub fn AActor.multicast_draw_debug_point_implementation(this: AActor, arg0: FVector, arg1: f32, arg2: FLinearColor, arg3: f32, arg4: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugSphere_Implementation
+pub fn AActor.multicast_draw_debug_sphere_implementation(this: AActor, arg0: FVector, arg1: f32, arg2: i32, arg3: FLinearColor, arg4: f32, arg5: bool) {}
+
+/// @derived ShooterGameServer.exe AActor::MulticastDrawDebugString_Implementation
+pub fn AActor.multicast_draw_debug_string_implementation(this: AActor, arg0: FVector, arg1: FString, arg2: u64, arg3: FLinearColor, arg4: f32, arg5: bool) {}
+
+/// @derived ShooterGameServer.exe ADroppedItemEgg::NetSpawnDinoEmitter_Implementation
+pub fn ADroppedItemEgg.net_spawn_dino_emitter_implementation(this: ADroppedItemEgg, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AHazardTrigger::ClientActivation_Implementation
+pub fn AHazardTrigger.client_activation_implementation(this: AHazardTrigger, arg0: bool) {}
+
+/// @derived ShooterGameServer.exe AMissionDispatcher::MultiSetParticleSystemActive_Implementation
+pub fn AMissionDispatcher.multi_set_particle_system_active_implementation(this: AMissionDispatcher, arg0: bool, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AMissionType::MultiMissionPhaseEnded_Implementation
+pub fn AMissionType.multi_mission_phase_ended_implementation(this: AMissionType, arg0: u64, arg1: u64, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AMissionType::MultiMissionPhaseStarted_Implementation
+pub fn AMissionType.multi_mission_phase_started_implementation(this: AMissionType, arg0: u64, arg1: u64, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AMissionType::SetMissionMusic_Implementation
+pub fn AMissionType.set_mission_music_implementation(mut this: AMissionType, arg0: u64) {
+    this.current_mission_music = arg0
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientMessage_Implementation
+pub fn APlayerController.client_message_implementation(this: APlayerController, arg0: FString, arg1: u64, arg2: f32) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientNetGUIDActorDeletion_Implementation
+/// Holds where a `APlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPackageMap` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APlayerController.client_net_guid_actor_deletion_implementation(this: APlayerController, arg0: FNetworkGUID, this_outer_owning_world_net_driver_server_connection: UNetConnection, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UPackageMap::GetObjectFromNetGUID(${heard.thing(this_outer_owning_world_net_driver_server_connection.package_map)},${"@stack65520;"},${(if true { "T" } else { "F" })})")
+    heard.call(">Cast<AActor%3e(${heard.thing(0u64)})")
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientNotifyReconnected_Implementation
+pub fn APlayerController.client_notify_reconnected_implementation(this: APlayerController, arg0: u64) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientNotifyRespawned_Implementation
+pub fn APlayerController.client_notify_respawned_implementation(this: APlayerController, arg0: u64, arg1: bool) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientProcessNetExecCommandUnreliable_Implementation
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APlayerController.client_process_net_exec_command_unreliable_implementation(this: APlayerController, arg0: u64, arg1: u64, arg2: FNetExecParams, mut heard: Heard) {
+    if arg0 != 0u64 {
+        heard.call(">AActor::NetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(18, 0))})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientProcessNetExecCommand_Implementation
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APlayerController.client_process_net_exec_command_implementation(this: APlayerController, arg0: u64, arg1: u64, arg2: FNetExecParams, mut heard: Heard) {
+    if arg0 != 0u64 {
+        heard.call(">AActor::NetExecCommand(${heard.thing(arg0)},${heard.name(arg1)},${heard.thing(ark_place(18, 0))})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientReceiveLocalizedMessage_Implementation
+pub fn APlayerController.client_receive_localized_message_implementation(this: APlayerController, arg0: TSubclassOf_ULocalMessage, arg1: i32, arg2: u64, arg3: u64, arg4: u64) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientRepObjRef_Implementation
+pub fn APlayerController.client_rep_obj_ref_implementation(this: APlayerController, arg0: u64) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientTeleportSucceeded_Implementation
+pub fn APlayerController.client_teleport_succeeded_implementation(this: APlayerController, arg0: FVector, arg1: FRotator, arg2: bool) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientUpdateLevelStreamingStatus_Implementation
+pub fn APlayerController.client_update_level_streaming_status_implementation(this: APlayerController, arg0: u64, arg1: bool, arg2: bool, arg3: bool, arg4: i32) {}
+
+/// @derived ShooterGameServer.exe APlayerController::ClientVoiceHandshakeComplete_Implementation
+pub fn APlayerController.client_voice_handshake_complete_implementation(mut this: APlayerController) {
+    this.mute_list_b_has_voice_handshake_completed = true
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff::NetResetBuffStart_Implementation
+/// Holds where a `APrimalBuff` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalBuff.net_reset_buff_start_implementation(mut this: APrimalBuff, every_u_class: Map<u64, UClass>, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_game_state: AShooterGameState, mut heard: Heard) {
+    let was_buff_start_time = this.buff_start_time
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = this_outer_owning_world.game_state == 0u64
+    let v3 = this_outer_owning_world_game_state.class == 0u64
+    if !this.b_deactivated {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        if !v1 {
+            heard.call(">Cast<AShooterGameState%3e(${heard.thing(this_outer_owning_world.game_state)})")
+            if this_outer_owning_world.game_state != 0u64 {
+                heard.call(">AShooterGameState::StaticClass()")
+                heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.game_state)},${heard.thing(ark_place(5, 1))})")
+                if this_outer_owning_world_game_state.class != 0u64 {
+                    x1 = this_outer_owning_world_game_state.class
+                    loop {
+                        let v4 = x1 == ark_place(5, 1)
+                        let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                        way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 1)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x1 = v5
+                    }
+                }
+            }
+        }
+    }
+    if !this.b_deactivated {
+        if v1 {
+            this.buff_start_time = 0.0f64
+        } else {
+            if v2 || ((v3 || (way1 != 1u8)) || v2) {
+                this.buff_start_time = 0.0f64
+            } else {
+                this.buff_start_time = this_outer_owning_world_game_state.network_time
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff_Companion::ClientAllowVRTeleport_Implementation
+pub fn APrimalBuff_Companion.client_allow_vr_teleport_implementation(mut this: APrimalBuff_Companion) {
+    this.debug_bypass_vr_teleport_restrictions = true
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff_Companion::ClientToggleForceMonologue_Implementation
+pub fn APrimalBuff_Companion.client_toggle_force_monologue_implementation(mut this: APrimalBuff_Companion, arg0: bool) {
+    this.forced_monologue_cheat = arg0
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff_MissionData::ClientSpawnEmitter_Implementation
+pub fn APrimalBuff_MissionData.client_spawn_emitter_implementation(this: APrimalBuff_MissionData, arg0: TSubclassOf_APrimalEmitterSpawnable, arg1: FTransform, arg2: f32, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff_MissionData::MultiClearParticleIndicator_Implementation
+pub fn APrimalBuff_MissionData.multi_clear_particle_indicator_implementation(this: APrimalBuff_MissionData, arg0: f32, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::ClientDidPoop_Implementation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.client_did_poop_implementation(this: APrimalCharacter, mut heard: Heard) {
+    if this.controller != 0u64 {
+        heard.call(">AController::IsLocalPlayerController(${heard.thing(this.controller)})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::ClientFailedPoop_Implementation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.client_failed_poop_implementation(this: APrimalCharacter, mut heard: Heard) {
+    if this.controller != 0u64 {
+        heard.call(">AController::IsLocalPlayerController(${heard.thing(this.controller)})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::ClientNotifyLevelUp_Implementation
+pub fn APrimalCharacter.client_notify_level_up_implementation(this: APrimalCharacter) {}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::NetDidLand_Implementation
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.net_did_land_implementation(this: APrimalCharacter, mut heard: Heard) {
+    heard.call(">APrimalCharacter::IsSimulated(${heard.thing(ark_place(1, 0))})")
+    if this.role == 1u8 {
+        heard.call(">APrimalCharacter::DidLand(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::NetPlaySoundOnCharacter_Implementation
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalCharacter.net_play_sound_on_character_implementation(this: APrimalCharacter, arg0: u64, arg1: bool, mut heard: Heard) {
+    if arg0 != 0u64 {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::AddedImprintingQuality_Implementation
+pub fn APrimalDinoCharacter.added_imprinting_quality_implementation(this: APrimalDinoCharacter, arg0: f32, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::ForceUpdateColorSets_Implementation
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn APrimalDinoCharacter.force_update_color_sets_implementation(mut this: APrimalDinoCharacter, arg0: i32, arg1: i32, mut heard: Heard) {
+    let v1 = 5i32 < arg0
+    let v2 = arg0.to_i64().to_u64() == 0u64
+    let v3 = arg0.to_i64().to_u64() == 1u64
+    let v4 = arg0.to_i64().to_u64() == 2u64
+    let v5 = arg0.to_i64().to_u64() == 3u64
+    let v6 = arg0.to_i64().to_u64() == 4u64
+    let v7 = (if v2 { this.prevent_colorization_regions_0 } else { (if v3 { this.prevent_colorization_regions_1 } else { (if v4 { this.prevent_colorization_regions_2 } else { (if v5 { this.prevent_colorization_regions_3 } else { (if v6 { this.prevent_colorization_regions_4 } else { this.prevent_colorization_regions_5 }) }) }) }) }) == 0u8
+    if !(arg0 < 0i32) {
+        if !v1 {
+            if v7 {
+                if this.b_use_colorization {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+        }
+    }
+    if !(arg0 < 0i32) {
+        if !v1 {
+            if v7 {
+                if this.b_use_colorization {
+                    if v2 {
+                        this.color_set_indices_0 = arg1.to_u32().to_u8()
+                    }
+                    if v3 {
+                        this.color_set_indices_1 = arg1.to_u32().to_u8()
+                    }
+                    if v4 {
+                        this.color_set_indices_2 = arg1.to_u32().to_u8()
+                    }
+                    if v5 {
+                        this.color_set_indices_3 = arg1.to_u32().to_u8()
+                    }
+                    if v6 {
+                        this.color_set_indices_4 = arg1.to_u32().to_u8()
+                    }
+                    if arg0.to_i64().to_u64() == 5u64 {
+                        this.color_set_indices_5 = arg1.to_u32().to_u8()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::PlayHardEndChargingShake_Implementation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalDinoCharacter.play_hard_end_charging_shake_implementation(this: APrimalDinoCharacter, mut heard: Heard) {
+    if this.controller != 0u64 {
+        heard.call(">AController::IsLocalPlayerController(${heard.thing(this.controller)})")
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::UpdateTribeGroupRanks_Implementation
+pub fn APrimalDinoCharacter.update_tribe_group_ranks_implementation(mut this: APrimalDinoCharacter, arg0: u8, arg1: u8) {
+    this.tribe_group_pet_ordering_rank = arg0
+    this.tribe_group_pet_riding_rank = arg1
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::MultiAddStructuresPlacedOnFloor_Implementation
+pub fn APrimalStructure.multi_add_structures_placed_on_floor_implementation(this: APrimalStructure, arg0: u64) {}
+
+/// @derived ShooterGameServer.exe APrimalStructure::MultiRefreshVariantSettings_Implementation
+/// Holds where a `APrimalStructure` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalStructure.multi_refresh_variant_settings_implementation(this: APrimalStructure, arg0: i32, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::MultiSetPickupAllowedBeforeNetworkTime_Implementation
+pub fn APrimalStructure.multi_set_pickup_allowed_before_network_time_implementation(mut this: APrimalStructure, arg0: f64) {
+    let was_b_allow_picking_up_structure_after_placement = this.b_allow_picking_up_structure_after_placement
+    this.b_allow_picking_up_structure_after_placement = (!((arg0 == (-1.0f64)) || std.f64.is_nan(arg0)) && was_b_allow_picking_up_structure_after_placement)
+    this.pickup_allowed_before_network_time = arg0
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::NetDoSpawnEffects_Implementation
+pub fn APrimalStructure.net_do_spawn_effects_implementation(this: APrimalStructure, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation
+pub fn APrimalStructure.net_reset_client_received_structuers_placed_on_floors_implementation(mut this: APrimalStructure) {
+    this.b_client_received_structures_placed_on_floor = false
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
+pub fn APrimalStructure.net_set_ignore_destruction_effects_implementation(mut this: APrimalStructure, arg0: bool) {
+    this.b_ignore_destruction_effects = arg0
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::UpdateTribeGroupStructureRank_Implementation
+pub fn APrimalStructure.update_tribe_group_structure_rank_implementation(mut this: APrimalStructure, arg0: u8) {
+    this.tribe_group_structure_rank = arg0
+}
+
+/// @derived ShooterGameServer.exe APrimalStructureElevatorTrack::ClientHasPlatform_Implementation
+pub fn APrimalStructureElevatorTrack.client_has_platform_implementation(mut this: APrimalStructureElevatorTrack) {
+    this.b_has_base = true
+}
+
+/// @derived ShooterGameServer.exe APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation
+pub fn APrimalStructureExplosive.net_ignore_destruction_events_implementation(mut this: APrimalStructureExplosive) {
+    this.b_ignore_destruction_effects = true
+}
+
+/// @derived ShooterGameServer.exe APrimalStructureItemContainer::NetSetFuelEmitter_Implementation
+/// Holds where a `APrimalStructureItemContainer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn APrimalStructureItemContainer.net_set_fuel_emitter_implementation(this: APrimalStructureItemContainer, this_outer: ULevel, mut heard: Heard) {
+    heard.call(">APrimalStructureItemContainer::SetFuelEmitter(${heard.thing(ark_place(1, 0))})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !(((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClientClearTribeRequest_Implementation
+pub fn AShooterCharacter.client_clear_tribe_request_implementation(mut this: AShooterCharacter) {
+    this.last_requested_tribe_time = (-1000.0f64)
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClientReceiveNextWeaponID_Implementation
+pub fn AShooterCharacter.client_receive_next_weapon_id_implementation(mut this: AShooterCharacter, arg0: FItemNetID) {
+    this.pre_inventory_weapon_item_net_id_item_id1 = arg0.item_id1
+    this.pre_inventory_weapon_item_net_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClientSetExpectedBase_Implementation
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterCharacter.client_set_expected_base_implementation(mut this: AShooterCharacter, arg0: u32, this_outer_owning_world: UWorld, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    this.expected_base_id = arg0
+    this.last_expected_base_time = this_outer_owning_world.time_seconds
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClientsSpawnHexagonVFX_Implementation
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterCharacter.clients_spawn_hexagon_vfx_implementation(this: AShooterCharacter, arg0: i32, arg1: f32, arg2: FVector, arg3: i32, arg4: bool, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::SyncGrapHookDistance_Implementation
+pub fn AShooterCharacter.sync_grap_hook_distance_implementation(mut this: AShooterCharacter, arg0: f32) {
+    this.grap_hook_pulled_rope_distance = arg0
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientAddFolderToInventoryComponent_Implementation
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterPlayerController.client_add_folder_to_inventory_component_implementation(this: AShooterPlayerController, arg0: u64, arg1: FString, arg2: i32, program: ArkProgram, mut heard: Heard) {
+    heard.call(">APlayerController::IsLocalController(${heard.thing(ark_place(1, 0))})")
+    if program.g_is_console_server {
+        if this.player != 0u64 {
+            heard.call(">UPlayer::IsLocalPlayer(${heard.thing(this.player)})")
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientDrawUndermeshSphere_Implementation
+pub fn AShooterPlayerController.client_draw_undermesh_sphere_implementation(this: AShooterPlayerController, arg0: i32, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientNotifyAdmin_Implementation
+pub fn AShooterPlayerController.client_notify_admin_implementation(mut this: AShooterPlayerController) {
+    this.b_is_admin = true
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientNotifyPaintFinished_Implementation
+pub fn AShooterPlayerController.client_notify_paint_finished_implementation(mut this: AShooterPlayerController, arg0: bool) {
+    this.b_server_is_painting = false
+    this.b_server_painting_success = arg0
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientSendFolderData_Implementation
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterPlayerController.client_send_folder_data_implementation(this: AShooterPlayerController, arg0: u64, arg1: TArray_FServerCustomFolder_TSizedDefaultAllocator_32, program: ArkProgram, mut heard: Heard) {
+    heard.call(">APlayerController::IsLocalController(${heard.thing(ark_place(1, 0))})")
+    if program.g_is_console_server {
+        if this.player != 0u64 {
+            heard.call(">UPlayer::IsLocalPlayer(${heard.thing(this.player)})")
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation
+pub fn AShooterPlayerController.client_set_personal_dino_tame_count_implementation(mut this: AShooterPlayerController, arg0: i32) {
+    this.personal_dino_tame_count = arg0
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::Client_ReceivePingResponse_Implementation
+pub fn AShooterPlayerController.client_receive_ping_response_implementation(this: AShooterPlayerController, arg0: FReplicatePingData, arg1: u64, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::Client_ReceivePing_Implementation
+pub fn AShooterPlayerController.client_receive_ping_implementation(this: AShooterPlayerController, arg0: FReplicatePingData, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::TryToForceUploadCharacter_Implementation
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterPlayerController.try_to_force_upload_character_implementation(this: AShooterPlayerController, program: ArkProgram, mut heard: Heard) {
+    heard.call(">folded%5bAPlayerController::IsLocalPlayerController/APlayerController::ServerPause_Validate%5d(${heard.thing(ark_place(1, 0))})")
+    heard.call(">APlayerController::IsLocalController(${heard.thing(ark_place(1, 0))})")
+    if program.g_is_console_server {
+        if this.player != 0u64 {
+            heard.call(">UPlayer::IsLocalPlayer(${heard.thing(this.player)})")
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerState::BroadcastDeath_Implementation
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterPlayerState` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterPlayerState.broadcast_death_implementation(this: AShooterPlayerState, arg0: u64, arg1: u64, arg2: u64, every_a_shooter_player_controller: Map<u64, AShooterPlayerController>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_object_base: Map<u64, UObjectBase>, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, mut heard: Heard) {
+    let x1: u32 = 0
+    let x2: u64 = 0
+    let way1: u8 = 0
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UWorld::GetPlayerControllerIterator(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }))},${"@stack65568;"})")
+    x1 = 0u32
+    loop {
+        let v1 = ((x1 & 0x80000000u32) != 0u32) || !(x1.to_i32() < this_outer_owning_world.player_controller_list_count)
+        let v2 = this_outer_owning_world.player_controller_list_data.wrapping_add((x1.to_i32().to_i64().to_u64() << 3u64))
+        let v3 = (this_outer_owning_world.player_controller_list.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TAutoWeakObjectPtr_APlayerController {}).object_serial_number.to_u32()
+        let v4 = (this_outer_owning_world.player_controller_list.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TAutoWeakObjectPtr_APlayerController {}).object_index.to_u32()
+        let v5 = (this_outer_owning_world.player_controller_list.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TAutoWeakObjectPtr_APlayerController {}).object_index < program.gu_object_array_obj_objects_num_elements
+        let v6 = v4.wrapping_add((if ((v4 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+        let v7 = program.gu_object_array_obj_objects_objects.get_cloned((v6 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+        let v8 = ((v6 & 0xffffu32).to_i32().wrapping_sub((if ((v4 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v7) == 0u64
+        let v9 = v7.wrapping_add(((v6 & 0xffffu32).to_i32().wrapping_sub((if ((v4 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+        let v10 = (every_fu_object_item.lookup(v9) ?? FUObjectItem {}).object
+        let v11 = ((v3 == 0u32) || (((v4 & 0x80000000u32) != 0u32) || (!v5 || (v8 || (((every_fu_object_item.lookup(v9) ?? FUObjectItem {}).serial_number.to_u32() != v3) || v8))))) || ((v10 != 0u64) && (((every_u_object_base.lookup(v10) ?? UObjectBase {}).object_flags & 0x100u32) != 0u32))
+        let v12 = (program.gu_object_array_obj_objects_objects.get_cloned(((v6 >> 16u32).to_u16().to_u32() | ((if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 16u32) | ((if ((v6 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u64).wrapping_add(((v6 & 0xffffu32).to_i32().wrapping_sub((if ((v4 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+        let v13 = if v5 { v12 } else { 0u64 }
+        let v14 = (every_fu_object_item.lookup(v12) ?? FUObjectItem {}).object
+        let v15 = v14 == 0u64
+        let v16 = (if (!v5 || (v12 == 0u64)) { v13 } else { (if v15 { v13 } else { (if (v15 || !(((every_u_object_base.lookup(v14) ?? UObjectBase {}).object_flags & 0x4000u32) != 0u32)) { v13 } else { 0u64 }) }) }) == 0u64
+        let v17 = if v11 { 0u64 } else { (if v16 { 0u64 } else { v14 }) }
+        let v18 = v11 || (v16 || v15)
+        let v19 = (every_u_object_base.lookup(v14) ?? UObjectBase {}).class
+        let v20 = v19 == 0u64
+        let v21 = (every_a_shooter_player_controller.lookup(v14) ?? AShooterPlayerController {}).player
+        if !((x1 & 0x80000000u32) != 0u32) && (x1.to_i32() < this_outer_owning_world.player_controller_list_count) {
+            heard.call(">folded%5bCast<AShooterPlayerController%2cAController%3e/Cast<AShooterPlayerController%2cAPlayerController%3e%5d(${heard.thing(v2)})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v2)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(v17)})")
+            if !v18 {
+                heard.call(">AShooterPlayerController::StaticClass()")
+                heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v17)},${heard.thing(ark_place(5, 3))})")
+                if v19 != 0u64 {
+                    x2 = v19
+                    loop {
+                        let v22 = x2 == ark_place(5, 3)
+                        let v23 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way1 = if v22 { 1u8 } else if (x2 != ark_place(5, 3)) && (v23 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x2 = v23
+                    }
+                }
+            }
+            let v24 = v20 || (way1 != 1u8)
+            let v25 = v24 || v18
+            let v26 = v18 || v25
+            if !v26 {
+                heard.call(">APlayerController::IsLocalController(${heard.thing((if v18 { 0u64 } else { (if v24 { 0u64 } else { v17 }) }))})")
+                if program.g_is_console_server {
+                    if v21 != 0u64 {
+                        heard.call(">UPlayer::IsLocalPlayer(${heard.thing(v21)})")
+                    }
+                }
+            }
+        }
+        if v1 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterProjectile::ClientNetImpactFX_Implementation
+pub fn AShooterProjectile.client_net_impact_fx_implementation(this: AShooterProjectile, arg0: FHitResult, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon::ClientSpawnMeleeEffects_Implementation
+pub fn AShooterWeapon.client_spawn_melee_effects_implementation(this: AShooterWeapon, arg0: FVector, arg1: FVector) {}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Activated::ClientActivateWeapon_Implementation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterWeapon_Activated.client_activate_weapon_implementation(mut this: AShooterWeapon_Activated, arg0: bool, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, mut heard: Heard) {
+    let v1 = this.my_pawn == 0u64
+    let v2 = this_my_pawn.controller == 0u64
+    let v3 = this_my_pawn_controller.remote_role == 2u8
+    heard.call(">AShooterWeapon::IsSimulated(${heard.thing(ark_place(1, 0))})")
+    if this.role == 1u8 {
+        if this.my_pawn != 0u64 {
+            heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+            if this_my_pawn.controller != 0u64 {
+                heard.call(">AController::IsLocalController(${heard.thing(this_my_pawn.controller)})")
+                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this_my_pawn.controller.wrapping_add(149u64))})")
+                if this_my_pawn_controller.remote_role != 2u8 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(this_my_pawn.controller.wrapping_add(304u64))},${"${3u32}"})")
+                }
+            }
+        }
+    }
+    if !((this.role != 1u8) || ((this.my_pawn != 0u64) && !(v2 || (v3 || (this_my_pawn_controller.role != 3u8))))) {
+        this.b_is_activated = arg0
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_FlameThrower::BeginShootFX_Implementation
+pub fn AShooterWeapon_FlameThrower.begin_shoot_fx_implementation(this: AShooterWeapon_FlameThrower, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Instant::NetSimulateForceShot_Implementation
+/// Holds where a `AShooterWeapon_Instant` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterWeapon_Instant.net_simulate_force_shot_implementation(this: AShooterWeapon_Instant, arg0: FVector, arg1: FVector, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">one of several functions with the same code()")
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Instant::SimulateInstantHit_Implementation
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterWeapon_Instant.simulate_instant_hit_implementation(this: AShooterWeapon_Instant, arg0: FVector, arg1: FVector_NetQuantizeNormal, arg2: bool, arg3: i32, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, mut heard: Heard) {
+    let v1 = this.my_pawn == 0u64
+    let v2 = this_my_pawn.controller == 0u64
+    let v3 = this_my_pawn_controller.remote_role == 2u8
+    if !(this.role.to_u32().to_i32() < 3i32) {
+        heard.call(">one of several functions with the same code()")
+    } else {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+        if this.my_pawn != 0u64 {
+            heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+            if this_my_pawn.controller != 0u64 {
+                heard.call(">AController::IsLocalController(${heard.thing(this_my_pawn.controller)})")
+                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this_my_pawn.controller.wrapping_add(149u64))})")
+                if this_my_pawn_controller.remote_role != 2u8 {
+                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(this_my_pawn.controller.wrapping_add(304u64))},${"${3u32}"})")
+                }
+            }
+        }
+        if v1 || (v2 || (v3 || (this_my_pawn_controller.role != 3u8))) {
+            heard.call(">one of several functions with the same code()")
+        } else {
+            if arg2 {
+                heard.call(">one of several functions with the same code()")
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
+pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut this: AShooterWeapon_PlacerTransGPS, arg0: bool) {
+    this.b_show_transponders_info = arg0
+}
+
+/// @derived ShooterGameServer.exe ATestBeaconClient::ClientPing_Implementation
+pub fn ATestBeaconClient.client_ping_implementation(this: ATestBeaconClient) {}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientItemMessageNotification_Implementation
+/// Holds where a `APrimalCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UPrimalInventoryComponent.client_item_message_notification_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID, arg1: u32, every_u_class: Map<u64, UClass>, every_u_object: Map<u64, UObject>, program: ArkProgram, this_cached_owner: APrimalCharacter, this_cached_owner_controller: AShooterPlayerController, this_cached_owner_outer_owning_world: UWorld, this_equipped_items_each_at: Vec<UPrimalItem>, this_inventory_items_each_at: Vec<UPrimalItem>, mut heard: Heard) {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let x4: u32 = 0
+    let way4: u8 = 0
+    let x5: u64 = 0
+    let x6: u64 = 0
+    let way5: u8 = 0
+    let x7: u64 = 0
+    let way6: u8 = 0
+    let v1 = if was_b_has_cached_owner { this.cached_owner } else { 0u64 }
+    let v2 = this_cached_owner.class == 0u64
+    let v3 = this_cached_owner.controller == 0u64
+    let v4 = this_cached_owner_controller.class == 0u64
+    heard.call(">UPrimalInventoryComponent::FindItem(${heard.thing(ark_place(1, 0))},${"@stack65520;"},${(if false { "T" } else { "F" })},${(if true { "T" } else { "F" })},${heard.thing(0u64)})")
+    if program.g_world_is_save_game {
+        x1 = 0u32
+        loop {
+            let v5 = this.equipped_items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+            let v6 = x1.to_i32() == this.equipped_items_count
+            way1 = if v6 { 1u8 } else if (x1.to_i32() != this.equipped_items_count) && ((v5 != 0u64) && (((this_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = x1.wrapping_add(1u32)
+        }
+        let v7 = way1 == 1u8
+        if v7 {
+            x2 = 0u32
+            loop {
+                let v8 = this.inventory_items.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+                let v9 = x2.to_i32() == this.inventory_items_count
+                way2 = if v9 { 1u8 } else if (x2.to_i32() != this.inventory_items_count) && ((v8 != 0u64) && (((this_inventory_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x2.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                if way2 != 0u8 { break }
+                x2 = x2.wrapping_add(1u32)
+            }
+        }
+    } else {
+        x3 = 0u32
+        loop {
+            let v10 = this.equipped_items.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+            let v11 = x3.to_i32() == this.equipped_items_count
+            way3 = if v11 { 1u8 } else if (x3.to_i32() != this.equipped_items_count) && ((v10 != 0u64) && (((this_equipped_items_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_equipped_items_each_at.get_cloned(x3.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+            if way3 != 0u8 { break }
+            x3 = x3.wrapping_add(1u32)
+        }
+        let v12 = way3 == 1u8
+        if v12 {
+            x4 = 0u32
+            loop {
+                let v13 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+                let v14 = x4.to_i32() == this.inventory_items_count
+                way4 = if v14 { 1u8 } else if (x4.to_i32() != this.inventory_items_count) && ((v13 != 0u64) && (((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id1 == arg0.item_id1) && ((this_inventory_items_each_at.get_cloned(x4.to_i32().to_i64().to_u64()) ?? UPrimalItem {}).item_id_item_id2 == arg0.item_id2))) { 2u8 } else { 0u8 }
+                if way4 != 0u8 { break }
+                x4 = x4.wrapping_add(1u32)
+            }
+        }
+    }
+    let v15 = way1 == 1u8
+    let v16 = this.inventory_items.get_cloned(x2.to_i32().to_i64().to_u64()) ?? 0u64
+    let v17 = this.equipped_items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v18 = way3 == 1u8
+    let v19 = this.inventory_items.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64
+    let v20 = this.equipped_items.get_cloned(x3.to_i32().to_i64().to_u64()) ?? 0u64
+    if (if program.g_world_is_save_game { (if v15 { (if (way2 == 1u8) { 0u64 } else { v16 }) } else { v17 }) } else { (if v18 { (if (way4 == 1u8) { 0u64 } else { v19 }) } else { v20 }) }) != 0u64 {
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+        if !was_b_has_cached_owner {
+            if this.outer != 0u64 {
+                x5 = this.outer
+                loop {
+                    let v21 = (every_u_object.lookup(x5) ?? UObject {}).outer
+                    heard.call(">UObject::IsActor(${heard.thing(x5)})")
+                    if v21 == 0u64 { break }
+                    x5 = v21
+                }
+            }
+        }
+        if was_b_has_cached_owner && (this.cached_owner != 0u64) {
+            if 1i32 < this_cached_owner.role.to_u32().to_i32() {
+                heard.call(">APrimalCharacter::StaticClass()")
+                heard.call(">APrimalCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 2))})")
+                if this_cached_owner.class != 0u64 {
+                    x6 = this_cached_owner.class
+                    loop {
+                        let v22 = x6 == ark_place(5, 2)
+                        let v23 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
+                        way5 = if v22 { 1u8 } else if (x6 != ark_place(5, 2)) && (v23 == 0u64) { 2u8 } else { 0u8 }
+                        if way5 != 0u8 { break }
+                        x6 = v23
+                    }
+                }
+                if (this_cached_owner.class != 0u64) && (way5 == 1u8) {
+                    heard.call(">AActor::GetWorld(${heard.thing(v1)})")
+                    if 0.75f64 < (this_cached_owner_outer_owning_world.time_seconds - this_cached_owner.creation_time) {
+                        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this_cached_owner.controller)})")
+                        if this_cached_owner.controller != 0u64 {
+                            heard.call(">AShooterPlayerController::StaticClass()")
+                            heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_cached_owner.controller)},${heard.thing(ark_place(5, 3))})")
+                            if this_cached_owner_controller.class != 0u64 {
+                                x7 = this_cached_owner_controller.class
+                                loop {
+                                    let v24 = x7 == ark_place(5, 3)
+                                    let v25 = (every_u_class.lookup(x7) ?? UClass {}).super_struct
+                                    way6 = if v24 { 1u8 } else if (x7 != ark_place(5, 3)) && (v25 == 0u64) { 2u8 } else { 0u8 }
+                                    if way6 != 0u8 { break }
+                                    x7 = v25
+                                }
+                            }
+                        }
+                        let v26 = v4 || (way6 != 1u8)
+                        if !(v3 || (v26 || v3)) {
+                            heard.call(">APlayerController::IsLocalController(${heard.thing((if v3 { 0u64 } else { (if v26 { 0u64 } else { this_cached_owner.controller }) }))})")
+                            if program.g_is_console_server {
+                                if this_cached_owner_controller.player != 0u64 {
+                                    heard.call(">UPlayer::IsLocalPlayer(${heard.thing(this_cached_owner_controller.player)})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    this.b_has_cached_owner = (((if program.g_world_is_save_game { (if v15 { (if (way2 == 1u8) { 0u64 } else { v16 }) } else { v17 }) } else { (if v18 { (if (way4 == 1u8) { 0u64 } else { v19 }) } else { v20 }) }) != 0u64) || was_b_has_cached_owner)
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+pub fn UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this: UPrimalInventoryComponent, arg0: bool) {
+    this.b_free_crafting_mode = arg0
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation
+pub fn UPrimalInventoryComponent.set_next_item_consumption_id_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID) {
+    this.next_item_consumption_id_item_id1 = arg0.item_id1
+    this.next_item_consumption_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
+pub fn UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID) {
+    this.next_item_spoiling_id_item_id1 = arg0.item_id1
+    this.next_item_spoiling_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UPrimalInventoryComponent.update_tribe_group_inventory_rank_implementation(mut this: UPrimalInventoryComponent, arg0: u8, every_u_object: Map<u64, UObject>, mut heard: Heard) {
+    let was_b_has_cached_owner = this.b_has_cached_owner
+    let x1: u64 = 0
+    if !was_b_has_cached_owner {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+        if !was_b_has_cached_owner {
+            if this.outer != 0u64 {
+                x1 = this.outer
+                loop {
+                    let v1 = (every_u_object.lookup(x1) ?? UObject {}).outer
+                    heard.call(">UObject::IsActor(${heard.thing(x1)})")
+                    if v1 == 0u64 { break }
+                    x1 = v1
+                }
+            }
+        }
+    }
+    if was_b_has_cached_owner && (this.cached_owner != 0u64) {
+        heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::IsPrimalStructure(${heard.thing(this.cached_owner)})")
+    }
+    this.b_has_cached_owner = true
+    this.tribe_group_inventory_rank = arg0
+}
+
+/// @derived ShooterGameServer.exe UStructurePaintingComponent::ClientPaint_Implementation
+pub fn UStructurePaintingComponent.client_paint_implementation(this: UStructurePaintingComponent, arg0: u64, arg1: TArray_FPaintItem_TSizedDefaultAllocator_32, mut heard: Heard) {
+    heard.call(">UActorComponent::GetNetMode(${heard.thing(ark_place(1, 0))})")
+}

@@ -1,0 +1,813 @@
+/// Made by stock-answers/server_queries.py with the shared machine-code reader.
+/// Each method receives the fields it reads from the native and cooked class defaults.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AActor
+pub struct AActor {
+    pub b_prevent_saving: bool = false
+}
+
+/// @derived ShooterGameServer.pdb ACharacter
+pub struct ACharacter {
+    pub jump_max_hold_time: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff
+pub struct APrimalBuff {
+    pub b_hide_buff_from_hud: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter
+pub struct APrimalCharacter {
+    pub targeting_team: i32 = 0
+    pub drag_weight: f32 = 0.0
+    pub corpse_lifespan: f32 = 0.0
+    pub extra_rotation_rate_modifier: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController
+pub struct APrimalDinoAIController {
+    pub reached_destination_threshold_offset: f32 = 0.0
+    pub aggro_notify_neighbors_range: f32 = 0.0
+    pub tamed_follow_acceptance_radius_offset: f32 = 0.0
+    pub tamed_follow_acceptance_height_offset: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter
+pub struct APrimalDinoCharacter {
+    pub targeting_team: i32 = 0
+    pub b_rider_jump_toggles_flight: bool = false
+    pub b_is_vehicle: bool = false
+    pub b_is_boss_dino: bool = false
+    pub b_disable_harvesting: bool = false
+    pub b_is_corrupted: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalRaft
+pub struct APrimalRaft {
+    pub b_raft_allow_crafting: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure
+pub struct APrimalStructure {
+    pub b_ignored_by_targeting: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer
+pub struct APrimalStructureItemContainer {
+    pub usable_priority: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb APrimalTargetableActor
+pub struct APrimalTargetableActor {
+    pub b_do_allow_radial_damage_without_visiblity_trace: bool = false
+}
+
+/// @derived ShooterGameServer.pdb APrimalWeaponGPS
+pub struct APrimalWeaponGPS {
+    pub b_show_map: bool = false
+    pub b_show_gps: bool = false
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter
+pub struct AShooterCharacter {
+    pub targeting_speed_modifier: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UActorComponent
+pub struct UActorComponent {
+    pub b_replicates: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UCapsuleComponent
+pub struct UCapsuleComponent {
+    pub capsule_half_height: f32 = 0.0
+    pub capsule_radius: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent
+pub struct UCharacterMovementComponent {
+    pub jump_z_velocity: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb UMovementComponent
+pub struct UMovementComponent {
+    pub b_dedicated_force_ticking_every_frame: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalAbility
+pub struct UPrimalAbility {
+    pub cooldown_duration: f32 = 0.0
+    pub b_consumes_fuel: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent
+pub struct UPrimalHarvestingComponent {
+    pub b_is_default_harvesting_component: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent
+pub struct UPrimalInventoryComponent {
+    pub b_can_equip_items: bool = false
+    pub b_allow_adding_to_ark_tribute: bool = false
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem
+pub struct UPrimalItem {
+    pub item_quantity: i32 = 0
+}
+
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent
+pub struct UProjectileMovementComponent {
+    pub max_speed: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.pdb USceneComponent
+pub struct USceneComponent {
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+}
+
+/// @derived ShooterGameServer.pdb USphereComponent
+pub struct USphereComponent {
+    pub sphere_radius: f32 = 0.0
+}
+
+/// @derived ShooterGameServer.exe AActor::AllowSaving
+pub fn AActor.allow_saving(this: AActor) -> bool {
+    !this.b_prevent_saving
+}
+
+/// @derived ShooterGameServer.exe AActor::DoesObjectWantToLoadFromSaveGame
+pub fn AActor.does_object_want_to_load_from_save_game(this: AActor) -> bool {
+    !this.b_prevent_saving
+}
+
+/// @derived ShooterGameServer.exe ACharacter::GetJumpMaxHoldTime
+pub fn ACharacter.get_jump_max_hold_time(this: ACharacter) -> f32 {
+    this.jump_max_hold_time
+}
+
+/// @derived ShooterGameServer.exe APrimalBuff::HideBuffFromHUD_Implementation
+pub fn APrimalBuff.hide_buff_from_hud_implementation(this: APrimalBuff) -> bool {
+    this.b_hide_buff_from_hud
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::GetBaseDragWeight
+pub fn APrimalCharacter.get_base_drag_weight(this: APrimalCharacter) -> f32 {
+    this.drag_weight
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::GetCorpseLifespan
+pub fn APrimalCharacter.get_corpse_lifespan(this: APrimalCharacter) -> f32 {
+    this.corpse_lifespan
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::GetRotationRateModifier
+pub fn APrimalCharacter.get_rotation_rate_modifier(this: APrimalCharacter) -> f32 {
+    this.extra_rotation_rate_modifier
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::IsWildSlow
+pub fn APrimalCharacter.is_wild_slow(this: APrimalCharacter) -> bool {
+    (this.targeting_team < 50000i32)
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoAIController::GetAcceptanceHeightOffset
+pub fn APrimalDinoAIController.get_acceptance_height_offset(this: APrimalDinoAIController) -> f32 {
+    (this.tamed_follow_acceptance_height_offset + this.reached_destination_threshold_offset)
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoAIController::GetAcceptanceRadiusOffset
+pub fn APrimalDinoAIController.get_acceptance_radius_offset(this: APrimalDinoAIController) -> f32 {
+    (this.tamed_follow_acceptance_radius_offset + this.reached_destination_threshold_offset)
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation
+pub fn APrimalDinoAIController.get_aggro_notify_neighbors_range_implementation(this: APrimalDinoAIController) -> f32 {
+    this.aggro_notify_neighbors_range
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::BPIsTamed
+pub fn APrimalDinoCharacter.bp_is_tamed(this: APrimalDinoCharacter) -> bool {
+    !(this.targeting_team < 50000i32)
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::CanFly
+pub fn APrimalDinoCharacter.can_fly(this: APrimalDinoCharacter) -> bool {
+    this.b_rider_jump_toggles_flight
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::DisableHarvesting
+pub fn APrimalDinoCharacter.disable_harvesting(this: APrimalDinoCharacter) -> bool {
+    this.b_disable_harvesting
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::IsBossDino
+pub fn APrimalDinoCharacter.is_boss_dino(this: APrimalDinoCharacter) -> bool {
+    this.b_is_boss_dino
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::IsCorruptDino
+pub fn APrimalDinoCharacter.is_corrupt_dino(this: APrimalDinoCharacter) -> bool {
+    this.b_is_corrupted
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::IsCorruptedDino
+pub fn APrimalDinoCharacter.is_corrupted_dino(this: APrimalDinoCharacter) -> bool {
+    this.b_is_corrupted
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::IsVehicle
+pub fn APrimalDinoCharacter.is_vehicle(this: APrimalDinoCharacter) -> bool {
+    this.b_is_vehicle
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::UseHighQualityMovement
+pub fn APrimalDinoCharacter.use_high_quality_movement(this: APrimalDinoCharacter) -> bool {
+    !(this.targeting_team < 50000i32)
+}
+
+/// @derived ShooterGameServer.exe APrimalRaft::AllowExtendedCraftingFunctionality
+pub fn APrimalRaft.allow_extended_crafting_functionality(this: APrimalRaft) -> bool {
+    this.b_raft_allow_crafting
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::IsTargetable
+pub fn APrimalStructure.is_targetable(this: APrimalStructure) -> bool {
+    !this.b_ignored_by_targeting
+}
+
+/// @derived ShooterGameServer.exe APrimalStructureItemContainer::GetUsablePriority_Implementation
+pub fn APrimalStructureItemContainer.get_usable_priority_implementation(this: APrimalStructureItemContainer) -> f32 {
+    this.usable_priority
+}
+
+/// @derived ShooterGameServer.exe APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace
+pub fn APrimalTargetableActor.allow_radial_damage_without_visiblity_trace(this: APrimalTargetableActor) -> bool {
+    this.b_do_allow_radial_damage_without_visiblity_trace
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponGPS::IsShowingGPS
+pub fn APrimalWeaponGPS.is_showing_gps(this: APrimalWeaponGPS) -> bool {
+    this.b_show_gps
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponGPS::IsShowingMap
+pub fn APrimalWeaponGPS.is_showing_map(this: APrimalWeaponGPS) -> bool {
+    this.b_show_map
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::GetTargetingSpeedModifier
+pub fn AShooterCharacter.get_targeting_speed_modifier(this: AShooterCharacter) -> f32 {
+    this.targeting_speed_modifier
+}
+
+/// @derived ShooterGameServer.exe UActorComponent::GetIsReplicated
+pub fn UActorComponent.get_is_replicated(this: UActorComponent) -> bool {
+    this.b_replicates
+}
+
+/// @derived ShooterGameServer.exe UCapsuleComponent::IsZeroExtent
+pub fn UCapsuleComponent.is_zero_extent(this: UCapsuleComponent) -> bool {
+    (((0.0f32 == this.capsule_radius) || std.f32.is_nan(this.capsule_radius)) && ((0.0f32 == this.capsule_half_height) || std.f32.is_nan(this.capsule_half_height)))
+}
+
+/// @derived ShooterGameServer.exe UCharacterMovementComponent::GetJumpZVelocity
+pub fn UCharacterMovementComponent.get_jump_z_velocity(this: UCharacterMovementComponent) -> f32 {
+    this.jump_z_velocity
+}
+
+/// @derived ShooterGameServer.exe UMovementComponent::ShouldForceDedicatedTickEveryFrame
+pub fn UMovementComponent.should_force_dedicated_tick_every_frame(this: UMovementComponent) -> bool {
+    this.b_dedicated_force_ticking_every_frame
+}
+
+/// @derived ShooterGameServer.exe UPrimalAbility::DoesConsumesFuel
+pub fn UPrimalAbility.does_consumes_fuel(this: UPrimalAbility) -> bool {
+    this.b_consumes_fuel
+}
+
+/// @derived ShooterGameServer.exe UPrimalAbility::GetCooldownDuration
+pub fn UPrimalAbility.get_cooldown_duration(this: UPrimalAbility) -> f32 {
+    this.cooldown_duration
+}
+
+/// @derived ShooterGameServer.exe UPrimalHarvestingComponent::ShouldAddToActorComponents
+pub fn UPrimalHarvestingComponent.should_add_to_actor_components(this: UPrimalHarvestingComponent) -> bool {
+    this.b_is_default_harvesting_component
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::AllowAddingToArkTribute
+pub fn UPrimalInventoryComponent.allow_adding_to_ark_tribute(this: UPrimalInventoryComponent) -> bool {
+    this.b_allow_adding_to_ark_tribute
+}
+
+/// @derived ShooterGameServer.exe UPrimalInventoryComponent::CanEquipItems
+pub fn UPrimalInventoryComponent.can_equip_items(this: UPrimalInventoryComponent) -> bool {
+    this.b_can_equip_items
+}
+
+/// @derived ShooterGameServer.exe UPrimalItem::GetItemQuantity
+pub fn UPrimalItem.get_item_quantity(this: UPrimalItem) -> i32 {
+    this.item_quantity
+}
+
+/// @derived ShooterGameServer.exe UProjectileMovementComponent::GetMaxSpeed
+pub fn UProjectileMovementComponent.get_max_speed(this: UProjectileMovementComponent) -> f32 {
+    this.max_speed
+}
+
+/// @derived ShooterGameServer.exe USceneComponent::IsVisible
+pub fn USceneComponent.is_visible(this: USceneComponent) -> bool {
+    (!this.b_hidden_in_game && this.b_visible)
+}
+
+/// @derived ShooterGameServer.exe USceneComponent::IsVisibleInEditor
+pub fn USceneComponent.is_visible_in_editor(this: USceneComponent) -> bool {
+    this.b_visible
+}
+
+/// @derived ShooterGameServer.exe USphereComponent::IsZeroExtent
+pub fn USphereComponent.is_zero_extent(this: USphereComponent) -> bool {
+    ((0.0f32 == this.sphere_radius) || std.f32.is_nan(this.sphere_radius))
+}
+
+/// Scalar settings of native classes missing a constructor row in native_defaults.
+/// @derived ShooterGameServer.exe InternalConstructor and native class initializers
+fn query_class(name: str) -> Option<(str, str)> {
+    match name {
+        "AIAttackCoordinator" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "AIPerceptionComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "ActorComponent" => .Some(("", "bReplicates[0] BoolProperty false"))
+        "ApplicationLifecycleComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "AtmosphericFog" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "AtmosphericFogComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "AudioComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "BaseBoxTrigger" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "BasePlayerController" => .Some(("PlayerController", "bPreventSaving[0] BoolProperty false"))
+        "BattleGameState" => .Some(("ShooterGameState", "bPreventSaving[0] BoolProperty false"))
+        "BehaviorTreeComponent" => .Some(("BrainComponent", "bReplicates[0] BoolProperty false"))
+        "BiomeZoneVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "BlackboardComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "BlockingVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "BoxComponent" => .Some(("ShapeComponent", "bHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "BoxReflectionCapture" => .Some(("ReflectionCapture", "bPreventSaving[0] BoolProperty false"))
+        "BoxReflectionCaptureComponent" => .Some(("ReflectionCaptureComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "BrainComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "BrushComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "BrushShape" => .Some(("Brush", "bPreventSaving[0] BoolProperty false"))
+        "CameraBlockingVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "CapsuleComponent" => .Some(("ShapeComponent", "CapsuleHalfHeight[0] FloatProperty 44.0\nCapsuleRadius[0] FloatProperty 22.0\nbHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "ChildActorComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "CompanionEventTrigger" => .Some(("PointOfInterestActor", "bPreventSaving[0] BoolProperty false"))
+        "ControlPointMeshComponent" => .Some(("StaticMeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "CorruptedAvatarAttackCoordinator" => .Some(("AIAttackCoordinator", "bPreventSaving[0] BoolProperty false"))
+        "CullDistanceVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "CustomActorList" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "CustomGameMode" => .Some(("ShooterGameMode", "bPreventSaving[0] BoolProperty false"))
+        "CustomGameState" => .Some(("ShooterGameState", "bPreventSaving[0] BoolProperty false"))
+        "CustomMeshComponent" => .Some(("MeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DamageVolumeBase" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "DamageVolumeSwamp" => .Some(("DamageVolumeBase", "bPreventSaving[0] BoolProperty false"))
+        "DebugCameraController" => .Some(("PlayerController", "bPreventSaving[0] BoolProperty false"))
+        "DebugCameraHUD" => .Some(("HUD", "bPreventSaving[0] BoolProperty false"))
+        "DecalActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "DecalComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DefaultPawn" => .Some(("Pawn", "bPreventSaving[0] BoolProperty false"))
+        "DefaultPhysicsVolume" => .Some(("PhysicsVolume", "bPreventSaving[0] BoolProperty false"))
+        "DestructibleActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "DestructibleComponent" => .Some(("SkinnedMeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DirectionalAmbientLight" => .Some(("Light", "bPreventSaving[0] BoolProperty false"))
+        "DirectionalInjectedLight" => .Some(("Light", "bPreventSaving[0] BoolProperty false"))
+        "DirectionalLightComponent" => .Some(("LightComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DocumentationActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "DrawFrustumComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DrawSphereComponent" => .Some(("SphereComponent", "SphereRadius[0] FloatProperty 32.0\nbHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "DroppedItemTorch" => .Some(("DroppedItemLowQuality", "bPreventSaving[0] BoolProperty false"))
+        "DynamicCaptureManager" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "EQSRenderingComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "EQSTestingPawn" => .Some(("Character", "JumpMaxHoldTime[0] FloatProperty 0.0\nbPreventSaving[0] BoolProperty false"))
+        "EmitterCameraLensEffectBase" => .Some(("Emitter", "bPreventSaving[0] BoolProperty false"))
+        "ExponentialHeightFog" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "ExponentialHeightFogComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "FloatingPawnMovement" => .Some(("PawnMovementComponent", "bDedicatedForceTickingEveryFrame[0] BoolProperty false\nbReplicates[0] BoolProperty false"))
+        "FoliageInclusionVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "GameNetworkManager" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "GameSession" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "GameState" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "GeneratedMeshAreaLight" => .Some(("SpotLight", "bPreventSaving[0] BoolProperty false"))
+        "GroundClutterComponent" => .Some(("StaticMeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "HexagonVFXActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "HibernationManager" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "HoudiniEmptyActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "InputComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "InteractiveFoliageActor" => .Some(("StaticMeshActor", "bPreventSaving[0] BoolProperty false"))
+        "InteractiveFoliageComponent" => .Some(("StaticMeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "KillZVolume" => .Some(("PhysicsVolume", "bPreventSaving[0] BoolProperty false"))
+        "LandscapeComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LandscapeGizmoActiveActor" => .Some(("LandscapeGizmoActor", "bPreventSaving[0] BoolProperty false"))
+        "LandscapeGizmoActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "LandscapeGizmoRenderComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LandscapeHeightfieldCollisionComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LandscapeMeshCollisionComponent" => .Some(("LandscapeHeightfieldCollisionComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LandscapeSplinesComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LevelBounds" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "LevelScriptActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "LevelStreamingVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "LightmassCharacterIndirectDetailVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "LightmassImportanceVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "LineBatchComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "LocalSpawnGameMode" => .Some(("GameMode", "bPreventSaving[0] BoolProperty false"))
+        "LogVisualizerCameraController" => .Some(("DebugCameraController", "bPreventSaving[0] BoolProperty false"))
+        "LogVisualizerHUD" => .Some(("DebugCameraHUD", "bPreventSaving[0] BoolProperty false"))
+        "MaterialBillboardComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "MaterialInstanceActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "MatineeActorCameraAnim" => .Some(("MatineeActor", "bPreventSaving[0] BoolProperty false"))
+        "MatineeActorManager" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "MatineeCapture" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "MergeMeshVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "Metaballs" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "MissionDispatcherPoint" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "MissionServerSidePoint" => .Some(("Note", "bPreventSaving[0] BoolProperty false"))
+        "ModelComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "NPCZoneSpawnVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "NPCZoneVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "NavLinkCustomComponent" => .Some(("NavRelevantComponent", "bReplicates[0] BoolProperty false"))
+        "NavLinkProxy" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NavLinkRenderingComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "NavMeshBoundsVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "NavMeshRenderingComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "NavModifierComponent" => .Some(("NavRelevantComponent", "bReplicates[0] BoolProperty false"))
+        "NavModifierVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "NavRelevantComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "NavTestRenderingComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "NavigationComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "NavigationData" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NavigationGraph" => .Some(("NavigationData", "bPreventSaving[0] BoolProperty false"))
+        "NavigationGraphNode" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NavigationGraphNodeComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "NavigationObjectBase" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NavigationTestingActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NiagaraActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "NiagaraComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "OnlineBeacon" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "OnlineBeaconClient" => .Some(("OnlineBeacon", "bPreventSaving[0] BoolProperty false"))
+        "OnlineBeaconHost" => .Some(("OnlineBeacon", "bPreventSaving[0] BoolProperty false"))
+        "OnlineBeaconHostObject" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "PainCausingVolume" => .Some(("PhysicsVolume", "bPreventSaving[0] BoolProperty false"))
+        "PaintingStreamingComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty true"))
+        "ParticleEventManager" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "PartyBeaconClient" => .Some(("OnlineBeaconClient", "bPreventSaving[0] BoolProperty false"))
+        "PartyBeaconHost" => .Some(("OnlineBeaconHostObject", "bPreventSaving[0] BoolProperty false"))
+        "PawnActionsComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "PawnMovementComponent" => .Some(("NavMovementComponent", "bDedicatedForceTickingEveryFrame[0] BoolProperty false\nbReplicates[0] BoolProperty false"))
+        "PawnNoiseEmitterComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "PawnSensingComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "PhysicsConstraintActor" => .Some(("RigidBodyBase", "bPreventSaving[0] BoolProperty false"))
+        "PhysicsConstraintComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "PhysicsHandleComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "PhysicsThruster" => .Some(("RigidBodyBase", "bPreventSaving[0] BoolProperty false"))
+        "PhysicsThrusterComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "PlaneReflectionCapture" => .Some(("ReflectionCapture", "bPreventSaving[0] BoolProperty false"))
+        "PlaneReflectionCaptureComponent" => .Some(("ReflectionCaptureComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "PlayerStart" => .Some(("NavigationObjectBase", "bPreventSaving[0] BoolProperty false"))
+        "PlayerStartPIE" => .Some(("PlayerStart", "bPreventSaving[0] BoolProperty false"))
+        "PlayerState" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "PointOfInterestCosmeticActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "PointOfInterestManagerList" => .Some(("CustomActorList", "bPreventSaving[0] BoolProperty false"))
+        "PoseableMeshComponent" => .Some(("SkinnedMeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "PrecomputedVisibilityOverrideVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "PrecomputedVisibilityVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "PrimalAbility" => .Some(("Object", "CooldownDuration[0] FloatProperty 5.0\nbConsumesFuel[0] BoolProperty false"))
+        "PrimalBotRidingComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "PrimalCableActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "PrimalDinoStatusComponent" => .Some(("PrimalCharacterStatusComponent", "bReplicates[0] BoolProperty true"))
+        "PrimalItem_CruiseMissile" => .Some(("PrimalItem", "ItemQuantity[0] IntProperty 1"))
+        "PrimalItem_Radio" => .Some(("PrimalItem", "ItemQuantity[0] IntProperty 1"))
+        "PrimalNoClimbingVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "PrimalProjectileDilo" => .Some(("ShooterProjectile", "bPreventSaving[0] BoolProperty false"))
+        "PrimalProjectileNetGun" => .Some(("PrimalProjectileArrow", "bPreventSaving[0] BoolProperty false"))
+        "PrimalProjectileSpiderAcid" => .Some(("ShooterProjectile", "bPreventSaving[0] BoolProperty false"))
+        "PrimalShipAbility" => .Some(("PrimalAbility", "CooldownDuration[0] FloatProperty 5.0\nbConsumesFuel[0] BoolProperty false"))
+        "PrimalShipCostumeItem" => .Some(("PrimalItem", "ItemQuantity[0] IntProperty 1"))
+        "PrimalShipShieldAbility" => .Some(("PrimalShipAbility", "CooldownDuration[0] FloatProperty 5.0\nbConsumesFuel[0] BoolProperty false"))
+        "PrimalShipStunAbility" => .Some(("PrimalShipAbility", "CooldownDuration[0] FloatProperty 5.0\nbConsumesFuel[0] BoolProperty false"))
+        "PrimalStructureMovingContainer" => .Some(("PrimalStructureItemContainer", "UsablePriority[0] FloatProperty 0.0\nbDoAllowRadialDamageWithoutVisiblityTrace[0] BoolProperty false\nbIgnoredByTargeting[0] BoolProperty false\nbPreventSaving[0] BoolProperty false"))
+        "PrimalStructureSign" => .Some(("PrimalStructure", "bDoAllowRadialDamageWithoutVisiblityTrace[0] BoolProperty false\nbIgnoredByTargeting[0] BoolProperty false\nbPreventSaving[0] BoolProperty false"))
+        "PrimalStructureSkeletalDoor" => .Some(("PrimalStructureDoor", "bDoAllowRadialDamageWithoutVisiblityTrace[0] BoolProperty false\nbIgnoredByTargeting[0] BoolProperty false\nbPreventSaving[0] BoolProperty false"))
+        "PrimalWeaponBoomerang" => .Some(("PrimalWeaponBow", "bPreventSaving[0] BoolProperty false"))
+        "PrimalWeaponGrapplingHook" => .Some(("ShooterWeapon_Projectile", "bPreventSaving[0] BoolProperty false"))
+        "PrimalWeaponUncookGrenade" => .Some(("PrimalWeaponGrenade", "bPreventSaving[0] BoolProperty false"))
+        "PrimalWorldModifier" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "PrimalWorldSettings" => .Some(("WorldSettings", "bPreventSaving[0] BoolProperty false"))
+        "RadialForceActor" => .Some(("RigidBodyBase", "bPreventSaving[0] BoolProperty false"))
+        "RecastNavMesh" => .Some(("NavigationData", "bPreventSaving[0] BoolProperty false"))
+        "ReflectionCaptureComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "ReverbVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "RigidBodyBase" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "RotatingMovementComponent" => .Some(("MovementComponent", "bDedicatedForceTickingEveryFrame[0] BoolProperty false\nbReplicates[0] BoolProperty false"))
+        "RuntimeBoxPostProcessVolume" => .Some(("PostProcessVolume", "bPreventSaving[0] BoolProperty false"))
+        "RuntimeMeshComponent" => .Some(("MeshComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "RuntimeSpherePostProcessVolume" => .Some(("PostProcessVolume", "bPreventSaving[0] BoolProperty false"))
+        "SOTFNotification" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "SOTFNotificationDisplay" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "SaveGameActorTickable" => .Some(("SaveGameActor", "bPreventSaving[0] BoolProperty false"))
+        "SceneCapture" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "SceneCapture2D" => .Some(("SceneCapture", "bPreventSaving[0] BoolProperty false"))
+        "SceneCaptureComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SceneCaptureComponentCube" => .Some(("SceneCaptureComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SceneCaptureCube" => .Some(("SceneCapture", "bPreventSaving[0] BoolProperty false"))
+        "ScriptComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "ScriptContextComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "ScriptTestActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "ShipModuleComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "ShooterGameSession" => .Some(("GameSession", "bPreventSaving[0] BoolProperty false"))
+        "ShooterGameState" => .Some(("GameState", "bPreventSaving[0] BoolProperty false"))
+        "ShooterPlayerController_Menu" => .Some(("PlayerController", "bPreventSaving[0] BoolProperty false"))
+        "ShooterPlayerState" => .Some(("PlayerState", "bPreventSaving[0] BoolProperty false"))
+        "ShooterWeapon_FlameThrower" => .Some(("ShooterWeapon", "bPreventSaving[0] BoolProperty false"))
+        "ShooterWeapon_InstantCharging" => .Some(("ShooterWeapon_Instant", "bPreventSaving[0] BoolProperty false"))
+        "ShooterWeapon_PlacerTransGPS" => .Some(("ShooterWeapon_Placer", "bPreventSaving[0] BoolProperty false"))
+        "SkyLightComponent" => .Some(("LightComponentBase", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SpectatorPawnMovement" => .Some(("FloatingPawnMovement", "bDedicatedForceTickingEveryFrame[0] BoolProperty false\nbReplicates[0] BoolProperty false"))
+        "SphereReflectionCapture" => .Some(("ReflectionCapture", "bPreventSaving[0] BoolProperty false"))
+        "SphereReflectionCaptureComponent" => .Some(("ReflectionCaptureComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SplineActor" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "SplineComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SpotLightComponent" => .Some(("PointLightComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SpringArmComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "SupplyCrateSpawningVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "TestBeaconClient" => .Some(("OnlineBeaconClient", "bPreventSaving[0] BoolProperty false"))
+        "TestBeaconHost" => .Some(("OnlineBeaconHostObject", "bPreventSaving[0] BoolProperty false"))
+        "TileStreamingVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "TimelineComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "TogglePainVolume" => .Some(("Volume", "bPreventSaving[0] BoolProperty false"))
+        "TriggerBase" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "TriggerBox" => .Some(("TriggerBase", "bPreventSaving[0] BoolProperty false"))
+        "TriggerCapsule" => .Some(("TriggerBase", "bPreventSaving[0] BoolProperty false"))
+        "TriggerSphere" => .Some(("TriggerBase", "bPreventSaving[0] BoolProperty false"))
+        "TrueSkyActorParent" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "TrueSkyComponent" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "TrueSkySequenceActor" => .Some(("TrueSkyActorParent", "bPreventSaving[0] BoolProperty false"))
+        "VRMainBoss_Character" => .Some(("PrimalDinoCharacter", "CorpseLifespan[0] FloatProperty 300.0\nDragWeight[0] FloatProperty 35.0\nExtraRotationRateModifier[0] FloatProperty 1.0\nJumpMaxHoldTime[0] FloatProperty 0.0\nTargetingTeam[0] IntProperty 0\nbDisableHarvesting[0] BoolProperty false\nbIsBossDino[0] BoolProperty false\nbIsCorrupted[0] BoolProperty false\nbIsVehicle[0] BoolProperty false\nbPreventSaving[0] BoolProperty false\nbRiderJumpTogglesFlight[0] BoolProperty false"))
+        "VectorFieldComponent" => .Some(("PrimitiveComponent", "bHiddenInGame[0] BoolProperty true\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "VectorFieldVolume" => .Some(("Actor", "bPreventSaving[0] BoolProperty false"))
+        "VivoxPluginHackFix" => .Some(("ActorComponent", "bReplicates[0] BoolProperty false"))
+        "Volume" => .Some(("Brush", "bPreventSaving[0] BoolProperty false"))
+        "WaterVolumeWithBuffs" => .Some(("PhysicsVolume", "bPreventSaving[0] BoolProperty false"))
+        "WaterVolumeWithFlow" => .Some(("PhysicsVolume", "bPreventSaving[0] BoolProperty false"))
+        "WindDirectionalSource" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        "WindDirectionalSourceComponent" => .Some(("SceneComponent", "bHiddenInGame[0] BoolProperty false\nbReplicates[0] BoolProperty false\nbVisible[0] BoolProperty true"))
+        "WorldSettings" => .Some(("Info", "bPreventSaving[0] BoolProperty false"))
+        _ => native_class(name)
+    }
+}
+
+fn ClassSettings.allow_saving(s: ClassSettings) -> bool {
+    let own = AActor { b_prevent_saving: s.on("bPreventSaving") }
+    own.allow_saving()
+}
+
+fn ClassSettings.does_object_want_to_load_from_save_game(s: ClassSettings) -> bool {
+    let own = AActor { b_prevent_saving: s.on("bPreventSaving") }
+    own.does_object_want_to_load_from_save_game()
+}
+
+fn ClassSettings.get_jump_max_hold_time(s: ClassSettings) -> f32 {
+    let own = ACharacter { jump_max_hold_time: s.number("JumpMaxHoldTime") }
+    own.get_jump_max_hold_time()
+}
+
+fn ClassSettings.hide_buff_from_hud_implementation(s: ClassSettings) -> bool {
+    let own = APrimalBuff { b_hide_buff_from_hud: s.on("bHideBuffFromHUD") }
+    own.hide_buff_from_hud_implementation()
+}
+
+fn ClassSettings.get_base_drag_weight(s: ClassSettings) -> f32 {
+    let own = APrimalCharacter { drag_weight: s.number("DragWeight") }
+    own.get_base_drag_weight()
+}
+
+fn ClassSettings.get_corpse_lifespan(s: ClassSettings) -> f32 {
+    let own = APrimalCharacter { corpse_lifespan: s.number("CorpseLifespan") }
+    own.get_corpse_lifespan()
+}
+
+fn ClassSettings.get_rotation_rate_modifier(s: ClassSettings) -> f32 {
+    let own = APrimalCharacter { extra_rotation_rate_modifier: s.number("ExtraRotationRateModifier") }
+    own.get_rotation_rate_modifier()
+}
+
+fn ClassSettings.is_wild_slow(s: ClassSettings) -> bool {
+    let own = APrimalCharacter { targeting_team: s.whole("TargetingTeam") }
+    own.is_wild_slow()
+}
+
+fn ClassSettings.get_acceptance_height_offset(s: ClassSettings) -> f32 {
+    let own = APrimalDinoAIController { reached_destination_threshold_offset: s.number("ReachedDestinationThresholdOffset"), tamed_follow_acceptance_height_offset: s.number("TamedFollowAcceptanceHeightOffset") }
+    own.get_acceptance_height_offset()
+}
+
+fn ClassSettings.get_acceptance_radius_offset(s: ClassSettings) -> f32 {
+    let own = APrimalDinoAIController { reached_destination_threshold_offset: s.number("ReachedDestinationThresholdOffset"), tamed_follow_acceptance_radius_offset: s.number("TamedFollowAcceptanceRadiusOffset") }
+    own.get_acceptance_radius_offset()
+}
+
+fn ClassSettings.get_aggro_notify_neighbors_range_implementation(s: ClassSettings) -> f32 {
+    let own = APrimalDinoAIController { aggro_notify_neighbors_range: s.number("AggroNotifyNeighborsRange") }
+    own.get_aggro_notify_neighbors_range_implementation()
+}
+
+fn ClassSettings.bp_is_tamed(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { targeting_team: s.whole("TargetingTeam") }
+    own.bp_is_tamed()
+}
+
+fn ClassSettings.can_fly(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_rider_jump_toggles_flight: s.on("bRiderJumpTogglesFlight") }
+    own.can_fly()
+}
+
+fn ClassSettings.disable_harvesting(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_disable_harvesting: s.on("bDisableHarvesting") }
+    own.disable_harvesting()
+}
+
+fn ClassSettings.is_boss_dino(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_is_boss_dino: s.on("bIsBossDino") }
+    own.is_boss_dino()
+}
+
+fn ClassSettings.is_corrupt_dino(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_is_corrupted: s.on("bIsCorrupted") }
+    own.is_corrupt_dino()
+}
+
+fn ClassSettings.is_corrupted_dino(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_is_corrupted: s.on("bIsCorrupted") }
+    own.is_corrupted_dino()
+}
+
+fn ClassSettings.is_vehicle(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { b_is_vehicle: s.on("bIsVehicle") }
+    own.is_vehicle()
+}
+
+fn ClassSettings.use_high_quality_movement(s: ClassSettings) -> bool {
+    let own = APrimalDinoCharacter { targeting_team: s.whole("TargetingTeam") }
+    own.use_high_quality_movement()
+}
+
+fn ClassSettings.allow_extended_crafting_functionality(s: ClassSettings) -> bool {
+    let own = APrimalRaft { b_raft_allow_crafting: s.on("bRaftAllowCrafting") }
+    own.allow_extended_crafting_functionality()
+}
+
+fn ClassSettings.is_targetable(s: ClassSettings) -> bool {
+    let own = APrimalStructure { b_ignored_by_targeting: s.on("bIgnoredByTargeting") }
+    own.is_targetable()
+}
+
+fn ClassSettings.get_usable_priority_implementation(s: ClassSettings) -> f32 {
+    let own = APrimalStructureItemContainer { usable_priority: s.number("UsablePriority") }
+    own.get_usable_priority_implementation()
+}
+
+fn ClassSettings.allow_radial_damage_without_visiblity_trace(s: ClassSettings) -> bool {
+    let own = APrimalTargetableActor { b_do_allow_radial_damage_without_visiblity_trace: s.on("bDoAllowRadialDamageWithoutVisiblityTrace") }
+    own.allow_radial_damage_without_visiblity_trace()
+}
+
+fn ClassSettings.is_showing_gps(s: ClassSettings) -> bool {
+    let own = APrimalWeaponGPS { b_show_gps: s.on("bShowGPS") }
+    own.is_showing_gps()
+}
+
+fn ClassSettings.is_showing_map(s: ClassSettings) -> bool {
+    let own = APrimalWeaponGPS { b_show_map: s.on("bShowMap") }
+    own.is_showing_map()
+}
+
+fn ClassSettings.get_targeting_speed_modifier(s: ClassSettings) -> f32 {
+    let own = AShooterCharacter { targeting_speed_modifier: s.number("TargetingSpeedModifier") }
+    own.get_targeting_speed_modifier()
+}
+
+fn ClassSettings.get_is_replicated(s: ClassSettings) -> bool {
+    let own = UActorComponent { b_replicates: s.on("bReplicates") }
+    own.get_is_replicated()
+}
+
+fn ClassSettings.capsule_component_is_zero_extent(s: ClassSettings) -> bool {
+    let own = UCapsuleComponent { capsule_half_height: s.number("CapsuleHalfHeight"), capsule_radius: s.number("CapsuleRadius") }
+    own.is_zero_extent()
+}
+
+fn ClassSettings.get_jump_z_velocity(s: ClassSettings) -> f32 {
+    let own = UCharacterMovementComponent { jump_z_velocity: s.number("JumpZVelocity") }
+    own.get_jump_z_velocity()
+}
+
+fn ClassSettings.should_force_dedicated_tick_every_frame(s: ClassSettings) -> bool {
+    let own = UMovementComponent { b_dedicated_force_ticking_every_frame: s.on("bDedicatedForceTickingEveryFrame") }
+    own.should_force_dedicated_tick_every_frame()
+}
+
+fn ClassSettings.does_consumes_fuel(s: ClassSettings) -> bool {
+    let own = UPrimalAbility { b_consumes_fuel: s.on("bConsumesFuel") }
+    own.does_consumes_fuel()
+}
+
+fn ClassSettings.get_cooldown_duration(s: ClassSettings) -> f32 {
+    let own = UPrimalAbility { cooldown_duration: s.number("CooldownDuration") }
+    own.get_cooldown_duration()
+}
+
+fn ClassSettings.should_add_to_actor_components(s: ClassSettings) -> bool {
+    let own = UPrimalHarvestingComponent { b_is_default_harvesting_component: s.on("bIsDefaultHarvestingComponent") }
+    own.should_add_to_actor_components()
+}
+
+fn ClassSettings.allow_adding_to_ark_tribute(s: ClassSettings) -> bool {
+    let own = UPrimalInventoryComponent { b_allow_adding_to_ark_tribute: s.on("bAllowAddingToArkTribute") }
+    own.allow_adding_to_ark_tribute()
+}
+
+fn ClassSettings.can_equip_items(s: ClassSettings) -> bool {
+    let own = UPrimalInventoryComponent { b_can_equip_items: s.on("bCanEquipItems") }
+    own.can_equip_items()
+}
+
+fn ClassSettings.get_item_quantity(s: ClassSettings) -> i32 {
+    let own = UPrimalItem { item_quantity: s.whole("ItemQuantity") }
+    own.get_item_quantity()
+}
+
+fn ClassSettings.get_max_speed(s: ClassSettings) -> f32 {
+    let own = UProjectileMovementComponent { max_speed: s.number("MaxSpeed") }
+    own.get_max_speed()
+}
+
+fn ClassSettings.is_visible(s: ClassSettings) -> bool {
+    let own = USceneComponent { b_visible: s.on("bVisible"), b_hidden_in_game: s.on("bHiddenInGame") }
+    own.is_visible()
+}
+
+fn ClassSettings.is_visible_in_editor(s: ClassSettings) -> bool {
+    let own = USceneComponent { b_visible: s.on("bVisible") }
+    own.is_visible_in_editor()
+}
+
+fn ClassSettings.sphere_component_is_zero_extent(s: ClassSettings) -> bool {
+    let own = USphereComponent { sphere_radius: s.number("SphereRadius") }
+    own.is_zero_extent()
+}
+
+/// Evaluate a specific native body on the settings of a class derived from its owner.
+/// @derived ShooterGameServer.pdb UObject::IsA and the methods above
+pub fn ClassSettings.query(s: ClassSettings, function: str) -> Option<Setting> {
+    match function {
+        "AActor::AllowSaving" => if s.is_a("Actor") { .Some(.Flag { v: s.allow_saving() }) } else { .None }
+        "AActor::DoesObjectWantToLoadFromSaveGame" => if s.is_a("Actor") { .Some(.Flag { v: s.does_object_want_to_load_from_save_game() }) } else { .None }
+        "ACharacter::GetJumpMaxHoldTime" => if s.is_a("Character") { .Some(.Number { v: s.get_jump_max_hold_time() }) } else { .None }
+        "APrimalBuff::HideBuffFromHUD_Implementation" => if s.is_a("PrimalBuff") { .Some(.Flag { v: s.hide_buff_from_hud_implementation() }) } else { .None }
+        "APrimalCharacter::GetBaseDragWeight" => if s.is_a("PrimalCharacter") { .Some(.Number { v: s.get_base_drag_weight() }) } else { .None }
+        "APrimalCharacter::GetCorpseLifespan" => if s.is_a("PrimalCharacter") { .Some(.Number { v: s.get_corpse_lifespan() }) } else { .None }
+        "APrimalCharacter::GetRotationRateModifier" => if s.is_a("PrimalCharacter") { .Some(.Number { v: s.get_rotation_rate_modifier() }) } else { .None }
+        "APrimalCharacter::IsWildSlow" => if s.is_a("PrimalCharacter") { .Some(.Flag { v: s.is_wild_slow() }) } else { .None }
+        "APrimalDinoAIController::GetAcceptanceHeightOffset" => if s.is_a("PrimalDinoAIController") { .Some(.Number { v: s.get_acceptance_height_offset() }) } else { .None }
+        "APrimalDinoAIController::GetAcceptanceRadiusOffset" => if s.is_a("PrimalDinoAIController") { .Some(.Number { v: s.get_acceptance_radius_offset() }) } else { .None }
+        "APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation" => if s.is_a("PrimalDinoAIController") { .Some(.Number { v: s.get_aggro_notify_neighbors_range_implementation() }) } else { .None }
+        "APrimalDinoCharacter::BPIsTamed" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.bp_is_tamed() }) } else { .None }
+        "APrimalDinoCharacter::CanFly" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.can_fly() }) } else { .None }
+        "APrimalDinoCharacter::DisableHarvesting" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.disable_harvesting() }) } else { .None }
+        "APrimalDinoCharacter::IsBossDino" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.is_boss_dino() }) } else { .None }
+        "APrimalDinoCharacter::IsCorruptDino" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.is_corrupt_dino() }) } else { .None }
+        "APrimalDinoCharacter::IsCorruptedDino" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.is_corrupted_dino() }) } else { .None }
+        "APrimalDinoCharacter::IsVehicle" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.is_vehicle() }) } else { .None }
+        "APrimalDinoCharacter::UseHighQualityMovement" => if s.is_a("PrimalDinoCharacter") { .Some(.Flag { v: s.use_high_quality_movement() }) } else { .None }
+        "APrimalRaft::AllowExtendedCraftingFunctionality" => if s.is_a("PrimalRaft") { .Some(.Flag { v: s.allow_extended_crafting_functionality() }) } else { .None }
+        "APrimalStructure::IsTargetable" => if s.is_a("PrimalStructure") { .Some(.Flag { v: s.is_targetable() }) } else { .None }
+        "APrimalStructureItemContainer::GetUsablePriority_Implementation" => if s.is_a("PrimalStructureItemContainer") { .Some(.Number { v: s.get_usable_priority_implementation() }) } else { .None }
+        "APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace" => if s.is_a("PrimalTargetableActor") { .Some(.Flag { v: s.allow_radial_damage_without_visiblity_trace() }) } else { .None }
+        "APrimalWeaponGPS::IsShowingGPS" => if s.is_a("PrimalWeaponGPS") { .Some(.Flag { v: s.is_showing_gps() }) } else { .None }
+        "APrimalWeaponGPS::IsShowingMap" => if s.is_a("PrimalWeaponGPS") { .Some(.Flag { v: s.is_showing_map() }) } else { .None }
+        "AShooterCharacter::GetTargetingSpeedModifier" => if s.is_a("ShooterCharacter") { .Some(.Number { v: s.get_targeting_speed_modifier() }) } else { .None }
+        "UActorComponent::GetIsReplicated" => if s.is_a("ActorComponent") { .Some(.Flag { v: s.get_is_replicated() }) } else { .None }
+        "UCapsuleComponent::IsZeroExtent" => if s.is_a("CapsuleComponent") { .Some(.Flag { v: s.capsule_component_is_zero_extent() }) } else { .None }
+        "UCharacterMovementComponent::GetJumpZVelocity" => if s.is_a("CharacterMovementComponent") { .Some(.Number { v: s.get_jump_z_velocity() }) } else { .None }
+        "UMovementComponent::ShouldForceDedicatedTickEveryFrame" => if s.is_a("MovementComponent") { .Some(.Flag { v: s.should_force_dedicated_tick_every_frame() }) } else { .None }
+        "UPrimalAbility::DoesConsumesFuel" => if s.is_a("PrimalAbility") { .Some(.Flag { v: s.does_consumes_fuel() }) } else { .None }
+        "UPrimalAbility::GetCooldownDuration" => if s.is_a("PrimalAbility") { .Some(.Number { v: s.get_cooldown_duration() }) } else { .None }
+        "UPrimalHarvestingComponent::ShouldAddToActorComponents" => if s.is_a("PrimalHarvestingComponent") { .Some(.Flag { v: s.should_add_to_actor_components() }) } else { .None }
+        "UPrimalInventoryComponent::AllowAddingToArkTribute" => if s.is_a("PrimalInventoryComponent") { .Some(.Flag { v: s.allow_adding_to_ark_tribute() }) } else { .None }
+        "UPrimalInventoryComponent::CanEquipItems" => if s.is_a("PrimalInventoryComponent") { .Some(.Flag { v: s.can_equip_items() }) } else { .None }
+        "UPrimalItem::GetItemQuantity" => if s.is_a("PrimalItem") { .Some(.Whole { v: s.get_item_quantity() }) } else { .None }
+        "UProjectileMovementComponent::GetMaxSpeed" => if s.is_a("ProjectileMovementComponent") { .Some(.Number { v: s.get_max_speed() }) } else { .None }
+        "USceneComponent::IsVisible" => if s.is_a("SceneComponent") { .Some(.Flag { v: s.is_visible() }) } else { .None }
+        "USceneComponent::IsVisibleInEditor" => if s.is_a("SceneComponent") { .Some(.Flag { v: s.is_visible_in_editor() }) } else { .None }
+        "USphereComponent::IsZeroExtent" => if s.is_a("SphereComponent") { .Some(.Flag { v: s.sphere_component_is_zero_extent() }) } else { .None }
+        _ => .None
+    }
+}

@@ -7,6 +7,49 @@ pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool
     (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
 }
 
+/// @derived ShooterGame.exe FFindFloorResult::SetFromSweep
+pub fn FFindFloorResult.set_from_sweep(mut this: FFindFloorResult, arg0: FHitResult, arg1: f32, arg2: bool, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    this.b_blocking_hit = (arg0.b_blocking_hit && !arg0.b_start_penetrating)
+    this.b_walkable_floor = arg2
+    this.b_line_trace = false
+    this.floor_dist = arg1
+    this.line_dist = 0.0f32
+    this.hit_result_b_blocking_hit = arg0.b_blocking_hit
+    this.hit_result_b_start_penetrating = arg0.b_start_penetrating
+    this.hit_result_b_volatile_collision = arg0.b_volatile_collision
+    this.hit_result_time = arg0.time
+    this.hit_result_location_x = arg0.location_x
+    this.hit_result_location_y = arg0.location_y
+    this.hit_result_location_z = arg0.location_z
+    this.hit_result_normal_x = arg0.normal_x
+    this.hit_result_normal_y = arg0.normal_y
+    this.hit_result_normal_z = arg0.normal_z
+    this.hit_result_impact_point_x = arg0.impact_point_x
+    this.hit_result_impact_point_y = arg0.impact_point_y
+    this.hit_result_impact_point_z = arg0.impact_point_z
+    this.hit_result_impact_normal_x = arg0.impact_normal_x
+    this.hit_result_impact_normal_y = arg0.impact_normal_y
+    this.hit_result_impact_normal_z = arg0.impact_normal_z
+    this.hit_result_trace_start_x = arg0.trace_start_x
+    this.hit_result_trace_start_y = arg0.trace_start_y
+    this.hit_result_trace_start_z = arg0.trace_start_z
+    this.hit_result_trace_end_x = arg0.trace_end_x
+    this.hit_result_trace_end_y = arg0.trace_end_y
+    this.hit_result_trace_end_z = arg0.trace_end_z
+    this.hit_result_penetration_depth = arg0.penetration_depth
+    this.hit_result_item = arg0.item
+    this.hit_result_phys_material_object_index = arg0.phys_material_object_index
+    this.hit_result_phys_material_object_serial_number = arg0.phys_material_object_serial_number
+    this.hit_result_actor_object_index = arg0.actor_object_index
+    this.hit_result_actor_object_serial_number = arg0.actor_object_serial_number
+    this.hit_result_component_object_index = arg0.component_object_index
+    this.hit_result_component_object_serial_number = arg0.component_object_serial_number
+    this.hit_result_body_instance = arg0.body_instance
+    this.hit_result_bone_name = arg0.bone_name
+    this.hit_result_face_index = arg0.face_index
+}
+
 /// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
 pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>, mut heard: Heard) -> i32 {
     let round1: u64 = 0
@@ -264,6 +307,22 @@ pub fn UCharacterMovementComponent.get_max_acceleration(this: UCharacterMovement
     (if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) })
 }
 
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxSpeed
+/// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UCharacterMovementComponent.get_max_speed(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.movement_mode == 1u8
+    let v2 = this.character_owner == 0u64
+    let v3 = v2 || !this_character_owner.b_is_prone
+    heard.call(">one of several functions with the same code()")
+    if v1 {
+        heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
+        if v3 {
+            heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+        }
+    }
+    (if v1 { (if v3 { (if (v2 || !this_character_owner.b_is_crouched) { this.max_walk_speed } else { this.max_walk_speed_crouched }) } else { this.max_walk_speed_prone }) } else { (if (this.movement_mode == 2u8) { this.max_walk_speed } else { (if (this.movement_mode == 3u8) { this.max_swim_speed } else { (if (this.movement_mode == 4u8) { this.max_fly_speed } else { (if (this.movement_mode == 5u8) { this.max_custom_movement_speed } else { 1.0f32 }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn UCharacterMovementComponent.get_modified_max_acceleration(this: UCharacterMovementComponent, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
@@ -513,6 +572,16 @@ pub fn UCharacterMovementComponent.notify_jump_apex(this: UCharacterMovementComp
     if this.character_owner != 0u64 {
         heard.call(">ACharacter::NotifyJumpApex(${heard.thing(this.character_owner)})")
     }
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
+pub fn UCharacterMovementComponent.pack_network_movement_mode(this: UCharacterMovementComponent, mut heard: Heard) -> u8 {
+    let v1 = this.movement_mode == 5u8
+    heard.call(">one of several functions with the same code()")
+    if this.movement_mode != 5u8 {
+        heard.call(">one of several functions with the same code()")
+    }
+    (if v1 { this.custom_movement_mode.to_u32().wrapping_add(6u32).to_u8() } else { this.movement_mode })
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ScaleInputAcceleration

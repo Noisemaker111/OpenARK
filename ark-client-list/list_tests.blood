@@ -135,3 +135,16 @@ test "what crosses the wire is listed as ARK registers it" {
     let entries = list_wire(["call it sends\tAActor::ServerX", "value it takes in\tAActor::Role", ""])
     assert(entries.len() == 2u64 && entries[0].on_wire() && entries[1].key == "AActor::Role" && entries[1].on_wire())
 }
+
+test "what nothing in the client calls is left out, but not the message of that name nor what has a reason" {
+    let entries: Vec<Entry> = [
+        Entry { family: "drawing", key: "UMaterial::GetGroupName", left_out: "", leads: 1u64 },
+        Entry { family: "drawing", key: "UMaterial::GetMaterial", left_out: "", leads: 1u64 },
+        Entry { family: "call it answers", key: "UMaterial::GetGroupName", left_out: "", leads: 1u64 },
+        Entry { family: "widget", key: "UMaterial::GetGroupName", left_out: "only the editor uses it", leads: 1u64 },
+    ]
+    name_unreached(mut entries, "UMaterial::GetGroupName\n")
+    assert(entries[0u64].left_out == NO_CALLER)
+    assert(entries[1u64].left_out.is_empty() && entries[2u64].left_out.is_empty())
+    assert(entries[3u64].left_out == "only the editor uses it")
+}

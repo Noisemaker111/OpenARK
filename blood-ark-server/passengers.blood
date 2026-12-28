@@ -1,0 +1,273 @@
+/// Survivors on the seats beside and behind a creature's rider: who may sit down, where they sit, what they weigh to it, and
+/// when they come off.
+namespace blood_ark_server
+
+/// `TryMultiUse` picks the seat by its number; the last is the tenth.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) 6999 < UseIndex < 0x1b62
+const MULTI_USE_FIRST_SEAT: i32 = 7000i32
+const SEATS_PICKABLE: i32 = 10i32
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) UseIndex 0x309
+const MULTI_USE_PUBLIC_SEATS: i32 = 777i32
+/// Teams below this one are the wild's.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger TargetingTeam < 50000
+const FIRST_SURVIVOR_TEAM: i32 = 50000i32
+
+/// One seat of a creature or of its saddle.
+/// @derived ShooterGameServer.pdb FSaddlePassengerSeatDefinition AttachBoneName, AttachRelativeLocation, UnboardLocationOffset, bPreventManualPassenger
+@derive(Copy, Eq, Show)
+struct BackSeat {
+    /// Where who sits in it is, from the middle of the creature: ahead, right and up. None when its mesh has no such place.
+    at: Option<Vec3>
+    /// How far from there they are put down.
+    off: Vec3
+    /// Only scripts seat someone here, or let them go.
+    by_script: bool
+}
+
+@derive(Copy, Eq, Show)
+struct SeatedPassenger {
+    dino: u64
+    /// Which creature that was, should its row go to another.
+    key: u64
+    seat: u64
+    who: u64
+    /// The saddle whose seat it is.
+    saddle: u16
+}
+
+pub struct Passengers {
+    sitting: Vec<SeatedPassenger> = Vec.new<SeatedPassenger>()
+    /// The seats of each species under each saddle.
+    plans: Map<u32, Vec<BackSeat>> = Map.new<u32, Vec<BackSeat>>()
+    /// Creatures that take anyone along.
+    open_to_all: Set<u64> = Set.new<u64>()
+}
+
+/// Which seat survivor `ai` has.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsCarriedAsPassenger
+fn Passengers.seat_of(p: Passengers, ai: u64) -> Option<SeatedPassenger> {
+    for i in 0..p.sitting.len() { if p.sitting[i].who == ai { return .Some(p.sitting[i]) } }
+    .None
+}
+
+/// Whether survivor `ai` rides a creature or sits behind someone who does.
+/// @derived ShooterGameServer.pdb AShooterCharacter bIsRiding, APrimalCharacter bIsCarriedAsPassenger
+fn ArkServer.is_carried(srv: ArkServer, ai: u64) -> bool {
+    ai < srv.gameplay.is_dead.len() && (srv.gameplay.mounted_dino_idx[ai] >= 0i32 || srv.passengers.seat_of(ai).is_some())
+}
+
+/// The seats creature `di` has now: its saddle's, when it wears one, or its own.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetPassengerSeatDefinition, GetNumPassengerSeats bUseSaddlePassengerSeatsWhenAvailable, SaddlePassengerSeats, NoSaddlePassengerSeats
+fn ArkServer.seats_of(mut srv: ArkServer, di: u64) -> Vec<BackSeat> needs { std.sys.Fs } {
+    let (species, saddle) = (srv.gameplay.species_id[di], srv.gameplay.saddle_item_kind[di])
+    let key = species.to_u32() << 16u32 | saddle.to_u32()
+    if srv.passengers.plans.get_view(key) is .Some(known) { return known.to_owned() }
+    let out = Vec.new<BackSeat>()
+    if srv.dino_asset(species) is .Some(asset) {
+        let package = asset.bp_package.clone()
+        let own = srv.settings_of(package)
+        if own.on("bSupportsPassengerSeats") {
+            let listed = if saddle != ITEM_NONE && own.on("bUseSaddlePassengerSeatsWhenAvailable") { srv.item_settings(saddle).list("SaddlePassengerSeats") } else { own.list("NoSaddlePassengerSeats") }
+            let rig = load_rig_pose(srv.dino_registry.roots, package)
+            for i in 0..listed.len() {
+                let on_bone = listed[i].field("AttachRelativeLocation").as_place()
+                let at: Option<Vec3> = match rig { .Some(r) => r.socket_from(listed[i].field("AttachBoneName").as_text(), on_bone), .None => .None }
+                out.push(BackSeat { at, off: listed[i].field("UnboardLocationOffset").as_place(), by_script: listed[i].field("bPreventManualPassenger").as_flag() })
+            }
+        }
+    }
+    srv.passengers.plans.insert(key, out.clone())
+    out
+}
+
+/// A vector inside a struct.
+/// @derived UE4.5 FVector serialization
+priv fn Setting.as_place(v: Setting) -> Vec3 {
+    if v is .List { items } { return if items.len() == 3u64 { Vec3.new(items[0].as_number(), items[1].as_number(), items[2].as_number()) } else { Vec3.zero() } }
+    Vec3.new(v.field("X").as_number(), v.field("Y").as_number(), v.field("Z").as_number())
+}
+
+/// `v`, given ahead, right and up of creature `di`, in the world's directions.
+/// @derived UE4.5 AActor::GetActorForwardVector, GetActorRightVector, GetActorUpVector of an upright body
+priv fn ArkServer.along(srv: ArkServer, di: u64, v: Vec3) -> Vec3 {
+    let turn = srv.actors.yaw[di] * (std.f32.PI / 180.0f32)
+    let (c, s) = (std.f32.cos(turn), std.f32.sin(turn))
+    Vec3.new(c * v.x - s * v.y, s * v.x + c * v.y, v.z)
+}
+
+/// Whether creature `di` takes survivor `ai` on seat `seat`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTakePassenger (0x00617ed0) bIsBaby, BabyGestationProgress, GrabWeightThreshold, TargetingTeam, AreTribesAllied, bAllowPublicSeating, bAllowRidingInWater, AllowRidingMaxDistance, RiderCheckTraceOffset, LineTraceSingle ECC_GameTraceChannel11
+fn ArkServer.takes_passenger(mut srv: ArkServer, di: u64, ai: u64, seat: u64) -> bool needs { std.sys.Fs } {
+    let gp = srv.gameplay
+    if di >= gp.is_dead.len() || ai >= gp.is_dead.len() || gp.is_dead[di] != 0u8 || gp.unconscious[di] != 0u8 || gp.is_dead[ai] != 0u8 || gp.unconscious[ai] != 0u8 { return false }
+    if gp.is_baby[di] != 0u8 || srv.gestation_progress(di) > 0.0f32 || srv.is_carried(ai) || gp.rider_actor_idx[di] == ai.to_i32() { return false }
+    let seats = srv.seats_of(di)
+    if seat >= seats.len() || seats[seat].at.is_none() { return false }
+    for i in 0..srv.passengers.sitting.len() { if srv.passengers.sitting[i].dino == di && srv.passengers.sitting[i].seat == seat { return false } }
+    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[di]) else { return false }
+    let own = srv.settings_of(asset.bp_package.clone())
+    if srv.drag_weight_of(ai) > own.number("GrabWeightThreshold") { return false }
+    let (theirs, mine) = (srv.gameplay.targeting_team[di], srv.gameplay.targeting_team[ai])
+    if theirs < FIRST_SURVIVOR_TEAM { return false }
+    if theirs != mine && !srv.tribes_allied(theirs, mine) && !srv.passengers.open_to_all.contains(srv.script_key(di)) { return false }
+    if !own.on("bAllowRidingInWater") && srv.stands_in_water(di) { return false }
+    let (here, there) = (Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), srv.dino_replicated_pos(di))
+    let wide = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[di]).radius
+    if there.sub(here).len() - std.f32.sqrt(2.0f32 * wide * wide) * 0.5f32 >= own.number("AllowRidingMaxDistance") { return false }
+    let seen = there.add(own.vector("RiderCheckTraceOffset"))
+    if srv.collision.raycast(here, seen.sub(here), 1.0f32).is_some() { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    let (it, who) = (srv.script_body(mut rt, di), srv.script_body(mut rt, ai))
+    let yes = rt.host.creature_takes_passenger(srv.creature_scripts.bodies[it].object, srv.creature_scripts.bodies[who].object, seat)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    yes
+}
+
+/// Tells the scripts of the creature and of who sits on it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AddPassenger (0x00616ba0), RemovePassenger
+priv fn ArkServer.tell_of_passenger(mut srv: ArkServer, p: SeatedPassenger, seats: u64, on: bool) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let (it, who) = (srv.script_body(mut rt, p.dino), srv.script_body(mut rt, p.who))
+    rt.host.passenger_sits(srv.creature_scripts.bodies[it].object, srv.creature_scripts.bodies[who].object, p.seat, seats, on)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Seats survivor `ai` behind whoever rides `di`, if it takes them there.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AddPassenger (0x00616ba0), AShooterCharacter::SetRidingDinoAsPassenger UnCrouch, UnProne, DetachFromLadder
+fn ArkServer.sit_behind(mut srv: ArkServer, di: u64, ai: u64, seat: u64) -> bool needs { std.sys.Fs } {
+    if !srv.takes_passenger(di, ai, seat) { return false }
+    let p = SeatedPassenger { dino: di, key: srv.script_key(di), seat, who: ai, saddle: srv.gameplay.saddle_item_kind[di] }
+    srv.gameplay.posture[ai] = POSTURE_STANDING
+    srv.passengers.sitting.push(p)
+    srv.keep_seated(p)
+    srv.weigh(di)
+    srv.tell_of_passenger(p, srv.seats_of(di).len(), true)
+    true
+}
+
+/// Holds a passenger to its seat as the creature moves.
+/// @derived UE4.5 USceneComponent::AttachTo of CapsuleComponent to the creature's mesh at AttachBoneName
+fn ArkServer.keep_seated(mut srv: ArkServer, p: SeatedPassenger) {
+    let .Some(seats) = srv.passengers.plans.get_view(srv.gameplay.species_id[p.dino].to_u32() << 16u32 | p.saddle.to_u32()) else { return }
+    if p.seat >= seats.len() { return }
+    let .Some(at) = seats[p.seat].at else { return }
+    let to = srv.dino_replicated_pos(p.dino).add(srv.along(p.dino, at))
+    srv.actors.px[p.who] = to.x
+    srv.actors.py[p.who] = to.y
+    srv.actors.pz[p.who] = to.z
+    srv.actors.vx[p.who] = srv.actors.vx[p.dino]
+    srv.actors.vy[p.who] = srv.actors.vy[p.dino]
+    srv.actors.vz[p.who] = srv.actors.vz[p.dino]
+    srv.actors.mode[p.who] = srv.actors.mode[p.dino]
+}
+
+/// Survivor `ai` leaves their seat, if they have one, and stands where it puts them down. `asked` is when they want to: a seat
+/// only scripts use keeps them.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::RemovePassenger, AShooterCharacter::ClearRidingDinoAsPassenger UnboardLocationOffset
+fn ArkServer.leave_back_seat(mut srv: ArkServer, ai: u64, asked: bool) {
+    let .Some(p) = srv.passengers.seat_of(ai) else { return }
+    let off = Vec3.zero()
+    let many = 0u64
+    if srv.passengers.plans.get_view(srv.gameplay.species_id[p.dino].to_u32() << 16u32 | p.saddle.to_u32()) is .Some(seats) {
+        many = seats.len()
+        if p.seat < many { if asked && seats[p.seat].by_script { return }; off = seats[p.seat].off }
+    }
+    for i in 0..srv.passengers.sitting.len() { if srv.passengers.sitting[i].who == ai { let _ = srv.passengers.sitting.swap_remove(i) catch { std.NotFound { .. } => return }; break } }
+    let there = srv.script_key(p.dino) == p.key
+    if ai < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[ai] == 0u8 {
+        let sat = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] - SURVIVOR_CAPSULE_HALF_HEIGHT)
+        let want = if there { sat.add(srv.along(p.dino, off)) } else { sat }
+        let (land, _) = resolve_move_with_structures(srv.collision, srv.structures, sat, want, 34.0f32, SURVIVOR_CAPSULE_HALF_HEIGHT)
+        srv.actors.px[ai] = land.x
+        srv.actors.py[ai] = land.y
+        srv.actors.pz[ai] = std.num.max(land.z, want.z) + SURVIVOR_CAPSULE_HALF_HEIGHT
+        srv.actors.vx[ai] = 0.0f32
+        srv.actors.vy[ai] = 0.0f32
+        srv.actors.vz[ai] = 0.0f32
+        srv.actors.mode[ai] = MODE_FALLING
+        if srv.peer_playing(ai) is .Some(pi) { srv.peers[pi].view.resync_moves = 60u32 }
+    }
+    if !there { return }
+    srv.weigh(p.dino)
+    srv.tell_of_passenger(p, many, false)
+}
+
+/// Everybody off `di`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearPassengers (0x00615480)
+fn ArkServer.empty_back_seats(mut srv: ArkServer, di: u64) {
+    let off = Vec.new<(u64, u64)>()
+    for i in 0..srv.passengers.sitting.len() { if srv.passengers.sitting[i].dino == di { off.push((srv.passengers.sitting[i].seat, srv.passengers.sitting[i].who)) } }
+    off.sort()
+    for i in 0..off.len() { srv.leave_back_seat(off[i].1, false) }
+}
+
+/// Carries everyone along who sits behind a rider, and puts them off a creature that fell, went to sleep, is gone or had its
+/// saddle changed. One who fell, went to sleep or left the game goes too.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayDying, OnBeginSleeping, Destroyed ClearPassengers; UPrimalInventoryComponent::NotifyItemRemoved of the saddle
+fn ArkServer.step_passengers(mut srv: ArkServer) {
+    if srv.passengers.sitting.is_empty() { return }
+    let now = srv.passengers.sitting.clone()
+    for i in 0..now.len() {
+        let p = now[i]
+        let gone = p.dino >= srv.gameplay.is_dead.len() || srv.script_key(p.dino) != p.key || srv.gameplay.is_dead[p.dino] != 0u8 || srv.gameplay.unconscious[p.dino] != 0u8 || srv.gameplay.saddle_item_kind[p.dino] != p.saddle
+        if gone || srv.gameplay.is_dead[p.who] != 0u8 || srv.gameplay.unconscious[p.who] != 0u8 || srv.peer_playing(p.who).is_none() { srv.leave_back_seat(p.who, false) } else { srv.keep_seated(p) }
+    }
+}
+
+/// A pick of a seat, or of who else may take one.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) bAddPassengerSeatMultiUseEntries, bAllowTogglingPublicSeating, bAllowPublicSeating
+fn ArkServer.pick_seat(mut srv: ArkServer, ai: u64, di: u64, use_idx: i32) -> bool needs { std.sys.Fs } {
+    let seat = use_idx - MULTI_USE_FIRST_SEAT
+    let sits = seat >= 0i32 && seat < SEATS_PICKABLE
+    if !sits && use_idx != MULTI_USE_PUBLIC_SEATS || di >= srv.gameplay.is_dead.len() || ai >= srv.gameplay.is_dead.len() { return false }
+    let .Some(asset) = srv.dino_asset(srv.gameplay.species_id[di]) else { return false }
+    let own = srv.settings_of(asset.bp_package.clone())
+    if sits {
+        if !own.on("bAddPassengerSeatMultiUseEntries") { return false }
+        let _ = srv.sit_behind(di, ai, seat.to_u64())
+        return true
+    }
+    if !own.on("bAllowTogglingPublicSeating") || srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != srv.gameplay.targeting_team[ai] { return false }
+    let key = srv.script_key(di)
+    if !srv.passengers.open_to_all.remove(key) { let _ = srv.passengers.open_to_all.insert(key); return true }
+    // Strangers have to go.
+    let now = srv.passengers.sitting.clone()
+    let ours = srv.gameplay.targeting_team[di]
+    for i in 0..now.len() {
+        let theirs = srv.gameplay.targeting_team[now[i].who]
+        if now[i].dino == di && theirs != ours && !srv.tribes_allied(ours, theirs) { srv.leave_back_seat(now[i].who, false) }
+    }
+    true
+}
+
+/// What those on `di`'s seats weigh to it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60) WeightMultiplierForCarriedPassengers, WeightMultiplierWhenCarriedOrBased
+fn ArkServer.passengers_weigh(srv: ArkServer, di: u64) -> f32 {
+    if srv.passengers.sitting.is_empty() { return 0.0f32 }
+    let .Some(rules) = srv.environment.creature_rules.lookup(srv.gameplay.species_id[di]) else { return 0.0f32 }
+    let total = 0.0f32
+    for i in 0..srv.passengers.sitting.len() { if srv.passengers.sitting[i].dino == di { total += rules.passenger_weight * srv.environment.body.carried_share * srv.gameplay.weight[srv.passengers.sitting[i].who] } }
+    total
+}
+
+/// Who sits where on `di`, for the players who see it: their games put them there.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps PassengerPerSeat, bAllowPublicSeating
+fn ArkServer.set_passenger_props(srv: ArkServer, mut vals: Vec<RepPropValue>, di: u64) {
+    if srv.passengers.open_to_all.contains(srv.script_key(di)) { let _ = srv.layout_dino.set_by_name(mut vals, "bAllowPublicSeating", .Bool { v: true }) }
+    let many = 0u64
+    for i in 0..srv.passengers.sitting.len() {
+        let p = srv.passengers.sitting[i]
+        if p.dino != di { continue }
+        if srv.passengers.plans.get_view(srv.gameplay.species_id[di].to_u32() << 16u32 | p.saddle.to_u32()) is .Some(seats) { many = seats.len() }
+    }
+    if many == 0u64 { return }
+    let items = Vec.new<RepPropValue>()
+    for seat in 0..many {
+        let who = NetworkGuid.invalid()
+        for i in 0..srv.passengers.sitting.len() { if srv.passengers.sitting[i].dino == di && srv.passengers.sitting[i].seat == seat { who = srv.peer_char_guid_for_actor(srv.passengers.sitting[i].who) } }
+        items.push(.Object { v: who })
+    }
+    let _ = srv.layout_dino.set_by_name(mut vals, "PassengerPerSeat", .Array { items: move items })
+}

@@ -3,11 +3,22 @@ namespace ark_client_list
 
 const LIST: str = "ark-client-list/stock.tsv"
 const WIRE: str = "ark-client-list/wire.tsv"
+/// What a walk of ARK's client from its start never comes to: `stock-answers/client_reach.py` writes it.
+const UNREACHED: str = "ark-client-list/unreached.tsv"
 /// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
 const VERDICTS: str = "client-answers/verdicts.tsv"
 const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    if args.len() == 2u64 && args[0] == "script-field-types" { missing_field_types(args[1]); return 0u8 }
+    if args.len() == 2u64 && args[0] == "script-bases" {
+        save_script_bases(ark_server_list.read_types(args[1])?.bases)?
+        return 0u8
+    }
+    if args.len() >= 2u64 && args[0] == "script-targets" {
+        ark_server_list.write_script_targets(args.slice(1u64, args.len()))?
+        return 0u8
+    }
     if args.len() == 1u64 && args[0] == "audit-scripts" {
         ark_server_list.say(check_scripts(ark_server_list.read_script_list(SERVER_LIST)?, ark_server_list.read_script_list(CLIENT_LIST)?, script_text(OMITTED)?)?)
         return 0u8
@@ -18,7 +29,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
     if args.len() == 1u64 && args[0u64] == "reasons" { renew_reasons()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | script-bases <types> | script-field-types <Content> | script-targets <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
@@ -40,6 +51,7 @@ fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std
     if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
     add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
+    name_unreached(mut entries, script_text(UNREACHED)?)
     check_cited(entries, functions, read_client(".")?)
     write_list(LIST, move entries)?
 }
@@ -58,17 +70,22 @@ fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.Read
     write_list(LIST, move kept)?
 }
 
-/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` learned more.
+/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` or the walk
+/// of ARK's client learned more. What the walk said before and no longer says comes back on the list.
 fn renew_reasons() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let kept = read_list(LIST)?
-    let more = 0u64
+    let before = 0u64
+    for e in kept { if !e.left_out.is_empty() { before += 1u64 } }
     for e in mut kept {
+        if e.left_out == NO_CALLER { e.left_out = "" }
         if !e.left_out.is_empty() || e.key.starts_with("/") || e.family != "shader" && !e.key.contains("::") { continue }
         let name = e.key.split(" (")[0u64].clone()
         e.left_out = if e.family == "shader" { left_out_reason(name, name) } else { left_out_reason(e.key, e.key.split("::")[0u64]) }
-        if !e.left_out.is_empty() { more += 1u64 }
     }
-    ark_server_list.say("$more more are named with a reason")
+    name_unreached(mut kept, script_text(UNREACHED)?)
+    let after = 0u64
+    for e in kept { if !e.left_out.is_empty() { after += 1u64 } }
+    ark_server_list.say("$after are named with a reason, $before were")
     write_list(LIST, move kept)?
 }
 
@@ -159,7 +176,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
             if e.key.starts_with("/") { content.insert(e.family.clone(), (content.lookup(e.family) ?? 0u64) + 1u64) } else { marks.insert("${e.family}\t${e.key}", "there") }
         } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
     }
-    t.push(mark_scripts(missing && (only.is_empty() || only == "script"), mut lines, mut marks)?)
+    t.push(mark_scripts(ours.runs, missing && (only.is_empty() || only == "script"), mut lines, mut marks)?)
     if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
     let counted = content.keys_view()
     for i in 0..counted.len() { marks.insert("${counted[i]}\tof the content", "${content.lookup(counted[i]) ?? 0u64} there") }

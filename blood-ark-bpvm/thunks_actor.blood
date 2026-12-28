@@ -169,6 +169,7 @@ pub fn call_actor_thunk(
         "setactorscale3d" | "setworldscale3d" | "k2_setworldscale3d" | "setrelativescale3d" | "k2_setrelativescale3d" => {
             let sc = arg_at(args, 0).as_vector()
             if target is .Some(id) {
+                if lower_name.contains("relative") && host.is_a(id, "SceneComponent") { host.keep(id, "RelativeScale3D", .Vector(sc)); host.place_part(id); return .Some(.None) }
                 let tf = host.get_actor_transform(id)
                 host.set_actor_transform(id, Transform { rotation: tf.rotation, translation: tf.translation, scale3d: sc })
             }
@@ -206,6 +207,7 @@ pub fn call_actor_thunk(
                 // @derived ShooterGame.pdb AActor::SetActorRelativeLocation RootComponent
                 if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
                 let loc = arg_at(args, 0).as_vector()
+                if host.is_a(id, "SceneComponent") { host.keep(id, "RelativeLocation", .Vector(loc)); host.place_part(id); return .Some(.None) }
                 host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
                 host.set_actor_location(id, loc)
             }
@@ -290,7 +292,10 @@ pub fn call_actor_thunk(
             .None
         }
         "setrelativerotation" | "k2_setrelativerotation" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(arg_at(args, 0).as_rotator())) }
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(arg_at(args, 0).as_rotator()))
+                if host.is_a(id, "SceneComponent") { host.place_part(id) }
+            }
             .None
         }
 
@@ -684,6 +689,9 @@ pub fn call_actor_thunk(
                 let nz = if z_ov { vel.z } else { mv.velocity.z + vel.z }
                 mv.velocity = Vec3.new(nx, ny, nz)
                 host.movement.insert(id.id, mv)
+                // @derived ShooterGameServer.pdb ACharacter::LaunchCharacter OnLaunched
+                // @runs ACharacter::OnLaunched
+                let _ = host.raise(id, "OnLaunched", [.Vector(vel), .Bool(xy_ov), .Bool(z_ov)])
             }
             .None
         }
@@ -704,7 +712,7 @@ pub fn call_actor_thunk(
             let out: Vec<Value> = []
             if target is .Some(id) {
                 let kids = host.children_of(id)
-                for i in 0..kids.len() { out.push(.Object(.Some(kids[i]))) }
+                for i in 0..kids.len() { if host.is_a(kids[i], "SceneComponent") { out.push(.Object(.Some(kids[i]))) } }
             }
             if args.len() > 1 { args[1] = .Array(out.clone()) }
             .Some(.Array(move out))

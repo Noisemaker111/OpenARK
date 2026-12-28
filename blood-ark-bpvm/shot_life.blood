@@ -42,6 +42,7 @@ pub fn ArkNativeHost.throw_shot(mut host: ArkNativeHost, class: str, at: Vec3, s
     let _ = host.raise(shot, "UserConstructionScript", [])
     let _ = host.raise_if(shot, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
     if lasts > 0.0f32 { let _ = host.set_named_timer(shot, "__lifespan_destroy", lasts + LIFE_MARGIN, false) }
+    host.joins_slow_ticks(shot)
     let _ = host.raise(shot, "ReceiveBeginPlay", [])
     let far = std.f32.sqrt(speed.len_sq())
     let way = if far > 0.0f32 { Vec3.new(speed.x / far, speed.y / far, speed.z / far) } else { Vec3.zero() }
@@ -101,10 +102,15 @@ priv fn ArkNativeHost.bounced_itself(mut host: ArkNativeHost, shot: ObjectId, mo
 /// @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation (0x00f283c0)
 /// @runs AShooterProjectile::OnExplode
 pub fn ArkNativeHost.shot_explodes(mut host: ArkNativeHost, shot: ObjectId, hit: PhysicsHitResult, met: Option<ObjectId>) {
+    host.shot_blows_up(shot, hit.location, make_hit_result_value(hit, met))
+}
+
+/// The same for a hit a script speaks of itself.
+fn ArkNativeHost.shot_blows_up(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, move told: Value) {
     if host.held_flag(shot, "bExploded") { return }
-    if host.held_flag(shot, "bStopOnExplode") { host.show_shot(shot, hit.location, Vec3.zero()) }
+    if host.held_flag(shot, "bStopOnExplode") { host.show_shot(shot, at, Vec3.zero()) }
     host.keep(shot, "ExplosionNetworkTime", .Double(host.world_time))
-    let _ = host.raise(shot, "OnExplode", [make_hit_result_value(hit, met)])
+    let _ = host.raise(shot, "OnExplode", [move told])
     if host.held_flag(shot, "bStopOnExplode") { host.keep(shot, "bExploded", .Bool(true)) }
 }
 

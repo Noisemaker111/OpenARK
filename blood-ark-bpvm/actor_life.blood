@@ -30,9 +30,22 @@ pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool 
     // Asked about one script, what a thing it made does by itself is another's.
     if host.lists_nobody { return true }
     if !host.begun.insert(who.id) { return true }
+    host.construct_actor(who)
+    host.begin_play(who)
+}
+
+/// Replicated actors receive their initial properties between construction and PostNetInit.
+/// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction
+pub fn ArkNativeHost.construct_actor(mut host: ArkNativeHost, who: ObjectId) {
     let _ = host.raise(who, "UserConstructionScript", [])
     let _ = host.raise_if(who, "bBPPreInitializeComponents", "BPPreInitializeComponents", [])
     let _ = host.raise_if(who, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
+}
+
+/// @derived ShooterGame.pdb AActor::PostNetInit
+pub fn ArkNativeHost.post_net_init(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    if !host.is_valid_object(who) { return false }
+    if !host.begun.insert(who.id) { return true }
     host.begin_play(who)
 }
 
@@ -47,10 +60,15 @@ pub fn ArkNativeHost.begin_level(mut host: ArkNativeHost, actors: Vec<ObjectId>)
 
 priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool {
     if !host.is_valid_object(who) { return false }
-    if host.held_flag(who, "bPreventOnDedicatedServer") { host.leave_world(who); return false }
+    if host.is_dedicated_server && host.held_flag(who, "bPreventOnDedicatedServer") { host.leave_world(who); return false }
     let lasts = host.held_num(who, "InitialLifeSpan")
     if lasts > 0.0f32 { let _ = host.set_named_timer(who, "__lifespan_destroy", lasts, false) }
     if host.ticks_by_itself(who) { host.tickers.push(who) }
+    if !host.is_server {
+        let _ = host.raise(who, "ReceiveBeginPlay", [])
+        return host.is_valid_object(who)
+    }
+    host.joins_slow_ticks(who)
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
     if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, true) }
@@ -68,6 +86,7 @@ const TICKED_ELSEWHERE: [str; 6] = ["PrimalCharacter", "Controller", "PrimalBuff
 priv fn ArkNativeHost.ticks_by_itself(host: ArkNativeHost, who: ObjectId) -> bool {
     let class = host.memory.get_class_name(who) ?? ""
     if !host.class_has_script(class, "ReceiveTick") { return false }
+    if !host.is_server { return true }
     for i in 0..TICKED_ELSEWHERE.len() { if host.class_is_child_of(class, TICKED_ELSEWHERE[i]) { return false } }
     true
 }
@@ -82,11 +101,59 @@ pub fn ArkNativeHost.tick_actors(mut host: ArkNativeHost, dt: f32) {
     for i in 0..due.len() {
         if !host.is_valid_object(due[i]) { continue }
         left.push(due[i])
-        host.actor_ticks(due[i], dt)
+        if host.is_server { host.actor_ticks(due[i], dt) }
+        else if !(host.held(due[i], "bCanEverTick") is .Bool(false)) {
+            let _ = host.raise(due[i], "ReceiveTick", [.Float(dt)])
+        }
     }
     // One of them may have made another.
     for i in 0..host.tickers.len() { left.push(host.tickers[i]) }
     host.tickers = move left
+}
+
+/// The actors whose scripts want a tick now and then, not every frame.
+/// @derived ShooterGameServer.pdb AWorldSettings ActorLists[AL_ServerThrottledTick, AL_PerformanceThrottledTick], AShooterGameState ThrottledTicksMod, PerformanceThrottledTicksMod
+pub struct SlowTickers {
+    one: Vec<ObjectId>
+    some: Vec<ObjectId>
+    one_at: u64
+    some_at: u64
+}
+
+/// @derived ShooterGameServer.pdb AActor::BeginPlay bWantsServerThrottledTick, bWantsPerformanceThrottledTick
+fn ArkNativeHost.joins_slow_ticks(mut host: ArkNativeHost, who: ObjectId) {
+    let class = host.memory.get_class_name(who) ?? ""
+    if host.class_has_script(class, "ThrottledTick") && host.held_flag(who, "bWantsServerThrottledTick") { host.slow_tickers.one.push(who) }
+    if host.class_has_script(class, "PerformanceThrottledTick") && host.held_flag(who, "bWantsPerformanceThrottledTick") { host.slow_tickers.some.push(who) }
+}
+
+/// One frame of the slow ticks: the next actor of the one list, and as many of the other as go into a tenth of a second.
+/// @derived ShooterGameServer.pdb AShooterGameState::Tick (10 / DeltaSeconds, bStasised)
+/// @runs AActor::ThrottledTick AActor::PerformanceThrottledTick except AMissionDispatcher
+pub fn ArkNativeHost.tick_slowly(mut host: ArkNativeHost, dt: f32) {
+    host.slow_tickers.one = host.still_here(host.slow_tickers.one)
+    host.slow_tickers.some = host.still_here(host.slow_tickers.some)
+    if !host.slow_tickers.one.is_empty() {
+        host.slow_tickers.one_at = (host.slow_tickers.one_at + 1u64) % host.slow_tickers.one.len()
+        let _ = host.raise(host.slow_tickers.one[host.slow_tickers.one_at], "ThrottledTick", [])
+    }
+    if host.slow_tickers.some.is_empty() { return }
+    let due = host.slow_tickers.some.clone()
+    let at = host.slow_tickers.some_at % due.len()
+    let skipped = 0u64
+    for _ in 0..std.num.max((10.0f32 / dt).to_i32(), 1i32) {
+        if at + skipped >= due.len() { break }
+        let who = due[at + skipped]
+        if host.held_flag(who, "bStasised") { skipped += 1u64 } else if host.is_valid_object(who) { let _ = host.raise(who, "PerformanceThrottledTick", []) }
+        at += 1u64
+    }
+    host.slow_tickers.some_at = at
+}
+
+priv fn ArkNativeHost.still_here(host: ArkNativeHost, all: Vec<ObjectId>) -> Vec<ObjectId> {
+    let left: Vec<ObjectId> = []
+    for i in 0..all.len() { if host.is_valid_object(all[i]) { left.push(all[i]) } }
+    left
 }
 
 /// The objects whose scripts have something still to come: a timer they set, or a wait they are in.

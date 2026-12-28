@@ -60,3 +60,94 @@ test "a class says what a creature is worth to a hunter, and hears that it can b
         assert srv.ran(dolphin, "BSetupDinoTameable")
     }
 }
+
+@tag("game-files")
+test "a class says which way a creature turns, what it is called, and where its rider gets down" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Ways")
+        let beast = srv.stands_here("Andrewsarchus_Character_BP_C")
+        srv.step_class_paces()
+        assert srv.gameplay.class_pace[beast].steers
+        let was = srv.actors.yaw[beast]
+        turn_toward(mut srv.actors, mut srv.gameplay, beast, 0.0f32, 1.0f32, 0.1f32)
+        assert srv.actors.yaw[beast] == was && srv.gameplay.class_pace[beast].due == 0.1f32 && !srv.ran(beast, "BPModifyDesiredRotation")
+        srv.step_class_turns()
+        assert srv.ran(beast, "BPModifyDesiredRotation") && srv.gameplay.class_pace[beast].due == 0.0f32
+        let spider = srv.stands_here("BogSpider_Character_BP_C")
+        assert !srv.name_in_logs(spider).is_empty() && srv.ran(spider, "BP_OverrideDinoName")
+        srv.gameplay.rider_actor_idx[beast] = 0i32
+        srv.gameplay.mounted_dino_idx[0] = beast.to_i32()
+        assert srv.get_off(0u64, 1i32) is .Dismounted { .. }
+        assert srv.ran(beast, "BPGetRiderUnboardLocation") && srv.ran(beast, "BPGetRiderUnboardDirection") && srv.gameplay.mounted_dino_idx[0] == -1i32
+    }
+}
+
+@tag("game-files")
+test "a class hears that its creature came from another ark or out of the save, whom it goes for, its dung and its slow tick" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Comes")
+        let drake = srv.stands_here("RockDrake_Character_BP_C")
+        assert !srv.ran(drake, "BPDinoARKDownloadedBegin")
+        let record = srv.dino_record(drake, 76561198000000043u64, 0.0)
+        let come = srv.spawn_dino_record(0u64, record, srv.gameplay.species_id[drake], Vec.new<TransferredItem>(), Vec3.new(900.0f32, 700.0f32, 9000.0f32), 76561198000000043u64, 0.0)
+        assert srv.ran(come, "BPDinoARKDownloadedBegin")
+        let jumper = srv.stands_here("IceJumper_Character_BP_C")
+        srv.drop_dung(jumper, ITEM_NONE)
+        assert srv.ran(jumper, "BPHandlePoop")
+        let hound = srv.stands_here("Hyaenodon_Character_BP_C")
+        srv.script_ticks(1u64)
+        assert !srv.ran(hound, "ChangedAITarget")
+        srv.gameplay.target_actor_idx[hound] = 0i32
+        srv.script_ticks(1u64)
+        assert srv.ran(hound, "ChangedAITarget")
+        let carcha = srv.stands_here("Carcha_Character_BP_C")
+        srv.script_ticks(1u64)
+        assert srv.ran(carcha, "PerformanceThrottledTick")
+        let kind = srv.ensure_dino_species("Basilisk_Character_BP_C") ?? SPECIES_PLAYER
+        let old = srv.spawn_wild_dino(kind, Vec3.new(500.0f32, 900.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let _ = srv.creature_scripts.from_save.insert(srv.script_key(old))
+        srv.start_creature_script(old)
+        assert srv.ran(old, "BPPostLoadedFromSaveGame")
+    }
+}
+
+@tag("game-files")
+test "a class has a say in how far a bite sends it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Pushed")
+        let stego = srv.stands_here("Stego_Character_BP_C")
+        let raptor = srv.stands_here("Raptor_Character_BP_C")
+        srv.actors.px[raptor] = srv.actors.px[stego] + 150.0f32
+        assert !srv.ran(stego, "BPAdjustImpulseFromDamage")
+        let _ = srv.class_takes_push(stego, raptor, 0u64, 10.0f32, -1.0f32, 0.0f32)
+        assert srv.ran(stego, "BPAdjustImpulseFromDamage")
+    }
+}
+
+@tag("game-files")
+test "a survivor sits behind a rider, goes where the creature goes, and gets down again" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Behind")
+        let hopper = srv.stands_here("Procoptodon_Character_BP_C")
+        srv.actors.px[0] = srv.actors.px[hopper] + 60.0f32
+        srv.actors.py[0] = srv.actors.py[hopper]
+        srv.actors.pz[0] = srv.dino_replicated_pos(hopper).z
+        assert !srv.sit_behind(hopper, 0u64, 0u64)
+        srv.gameplay.is_tamed[hopper] = 1u8
+        srv.gameplay.targeting_team[0] = 60001i32
+        srv.gameplay.targeting_team[hopper] = 60001i32
+        assert srv.takes_passenger(hopper, 0u64, 0u64) && !srv.takes_passenger(hopper, 0u64, 1u64)
+        srv.gameplay.weight[0] = 100.0f32
+        assert srv.creature_rules(hopper).passenger_weight > 0.0f32 && srv.environment.body.carried_share > 0.0f32
+        let bare = srv.gameplay.weight[hopper]
+        assert srv.pick_seat(0u64, hopper, 7000i32) && srv.is_carried(0u64)
+        assert srv.ran(hopper, "BPNotifyAddPassenger") && srv.gameplay.weight[hopper] > bare
+        let ahead = srv.actors.px[0] - srv.actors.px[hopper]
+        srv.actors.px[hopper] = srv.actors.px[hopper] + 400.0f32
+        srv.keep_seated(srv.passengers.sitting[0])
+        assert std.f32.abs(srv.actors.px[0] - srv.actors.px[hopper] - ahead) < 0.01f32
+        assert !srv.takes_passenger(hopper, 0u64, 0u64)
+        srv.leave_back_seat(0u64, true)
+        assert !srv.is_carried(0u64) && srv.ran(hopper, "BPNotifyClearPassenger") && std.f32.abs(srv.gameplay.weight[hopper] - bare) < 0.01f32
+    }
+}

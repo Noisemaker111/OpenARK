@@ -184,7 +184,12 @@ priv fn call_ark_ext4_dino_status_item(
             let _ = host.raise(id, "BP_OnStartLandFailed", [.Int(2i32)])
             .None
         }
-        "removepassenger" | "setlastattacktimeforattack"
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::RemovePassenger
+        "removepassenger" => {
+            if arg_at(args, 0).as_object() is .Some(who) { host.asked.push(AskedOfServer { what: "RemovePassenger", who }) }
+            .None
+        }
+        "setlastattacktimeforattack"
         | "bpdinoprepareforarkuploading" => .None
         "createclonefertilizedegg" => .Some(.Object(.None))
 

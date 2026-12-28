@@ -1,0 +1,14 @@
+/// Whole numbers as the processor makes them, where Blood's own rules differ.
+namespace blood_ark_server_functions
+
+/// A division nobody reads must not stop the program: where ARK would divide by nothing it never gets there.
+fn ark_divide(a: u64, b: u64) -> u64 { if b == 0u64 { 0u64 } else { a / b } }
+fn ark_remainder(a: u64, b: u64) -> u64 { if b == 0u64 { 0u64 } else { a % b } }
+fn ark_signed_divide(a: i64, b: i64) -> i64 { if b == 0i64 { 0i64 } else if b == -1i64 { 0i64.wrapping_sub(a) } else { a / b } }
+fn ark_signed_remainder(a: i64, b: i64) -> i64 { if b == 0i64 || b == -1i64 { 0i64 } else { a % b } }
+
+/// A number too large for its place, or none at all, becomes the lowest one.
+fn ark_whole_32_32(v: f32) -> i32 { if v >= -2147483648.0f32 && v < 2147483648.0f32 { v.to_i32() } else { -2147483648i32 } }
+fn ark_whole_64_32(v: f64) -> i32 { if v > -2147483649.0f64 && v < 2147483648.0f64 { v.to_i32() } else { -2147483648i32 } }
+fn ark_whole_32_64(v: f32) -> i64 { if v >= -9223372036854775808.0f32 && v < 9223372036854775808.0f32 { v.to_i64() } else { std.i64.MIN } }
+fn ark_whole_64_64(v: f64) -> i64 { if v >= -9223372036854775808.0f64 && v < 9223372036854775808.0f64 { v.to_i64() } else { std.i64.MIN } }

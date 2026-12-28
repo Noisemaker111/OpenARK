@@ -1,0 +1,158 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: how the general comparer calls the functions of the part "timed".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AFadingDestructibleActor::SetupFade" => {
+            let this = AFadingDestructibleActor { root_component: f.thing(["this.RootComponent"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_root_component = UMeshComponent { class: f.thing(["this.RootComponent.Class"]) }
+            AFadingDestructibleActor.setup_fade(this, every_u_class, this_root_component, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayFootstep" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.play_footstep(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ResetTakingOff" => {
+            let this = APrimalDinoCharacter { b_taking_off: f.bool(["this.bTakingOff"]) }
+            APrimalDinoCharacter.reset_taking_off(mut this)
+            f.put(["this.bTakingOff"], if this.b_taking_off { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateAttackTargets" => {
+            let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
+            APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileNetGun::StartDissolveFX" => {
+            let this = APrimalProjectileNetGun { b_start_dissolve_fx: f.bool(["this.bStartDissolveFX"]) }
+            APrimalProjectileNetGun.start_dissolve_fx(mut this)
+            f.put(["this.bStartDissolveFX"], if this.b_start_dissolve_fx { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructurePortableLadder::PlaySetupAnimation" => {
+            let this = APrimalStructurePortableLadder {  }
+            APrimalStructurePortableLadder.play_setup_animation(this)
+            f.give("-")
+        }
+        "APrimalStructureTurret::FinishWarning" => {
+            let this = APrimalStructureTurret { b_warned: f.bool(["this.bWarned"]) }
+            APrimalStructureTurret.finish_warning(mut this)
+            f.put(["this.bWarned"], if this.b_warned { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponBoomerang::UnHideArrow" => {
+            let this = APrimalWeaponBoomerang { my_pawn: f.thing(["this.MyPawn"]) }
+            let this_my_pawn = AShooterCharacter { last_fired_boomerang: f.thing(["this.MyPawn.LastFiredBoomerang"]) }
+            APrimalWeaponBoomerang.un_hide_arrow(this, this_my_pawn, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponBow::UnHideArrow" => {
+            let this = APrimalWeaponBow {  }
+            APrimalWeaponBow.un_hide_arrow(this, mut f.heard)
+            f.give("-")
+        }
+        "ASOTFNotification::Tick" => {
+            let this = ASOTFNotification {  }
+            let arg0 = f.f32(["arg0"])
+            ASOTFNotification.tick(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClearSpawnAnim" => {
+            let this = AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
+            AShooterCharacter.clear_spawn_anim(mut this)
+            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
+            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::PlayFootstep" => {
+            let this = AShooterCharacter {  }
+            AShooterCharacter.play_footstep(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::UnlockHeadPosition" => {
+            let this = AShooterCharacter { b_normalize_head_position: f.bool(["this.bNormalizeHeadPosition"]) }
+            AShooterCharacter.unlock_head_position(mut this)
+            f.put(["this.bNormalizeHeadPosition"], if this.b_normalize_head_position { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::ClearClientReload" => {
+            let this = AShooterWeapon { b_client_already_reloaded: f.bool(["this.bClientAlreadyReloaded"]) }
+            AShooterWeapon.clear_client_reload(mut this)
+            f.put(["this.bClientAlreadyReloaded"], if this.b_client_already_reloaded { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::EndDoMeleeSwing" => {
+            let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]) }
+            AShooterWeapon.end_do_melee_swing(mut this)
+            f.put(["this.bDoMeleeSwing"], if this.b_do_melee_swing { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
+            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
+            AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::UnHideLeftArm" => {
+            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
+            AShooterWeapon_Placer.un_hide_left_arm(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "UChannel::Tick" => {
+            let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
+            UChannel.tick(this, mut f.heard)
+            f.give("-")
+        }
+        "UChildConnection::Tick" => {
+            let this = UChildConnection { state: f.number(["this.State"]).to_u32() }
+            let this_parent = UNetConnection { state: f.number(["this.Parent.State"]).to_u32() }
+            UChildConnection.tick(mut this, this_parent)
+            f.put(["this.State"], "${this.state}")
+            f.give("-")
+        }
+        "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => {
+            let arg0 = f.thing(["arg0"])
+            UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
+            f.give("-")
+        }
+        "UShooterGameInstance::Tick" => {
+            let this = UShooterGameInstance {  }
+            let arg0 = f.f32(["arg0"])
+            let given = UShooterGameInstance.tick(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStructurePaintingComponent::TryPaintExtraPaintingComponent" => {
+            let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_is_extra_dino_saddle_canvas: f.bool(["this.bIsExtraDinoSaddleCanvas"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_object.insert(f.thing(["$who"]), UObject { outer: f.thing(["this.$who.Outer"]) })
+            }
+            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
+            UStructurePaintingComponent.try_paint_extra_painting_component(mut this, every_u_class, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,467 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: how the general comparer calls the functions of the part "client_call".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "ABasePlayerController::ServerCheat_Validate" => {
+            let this = ABasePlayerController {  }
+            let arg0 = FString {  }
+            let given = ABasePlayerController.server_cheat_validate(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerAcknowledgePossession_Implementation" => {
+            let this = APlayerController { acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]) }
+            let arg0 = f.thing(["arg0"])
+            APlayerController.server_acknowledge_possession_implementation(mut this, arg0)
+            f.put(["this.AcknowledgedPawn"], f.heard.thing(this.acknowledged_pawn))
+            f.give("-")
+        }
+        "APlayerController::ServerAcknowledgePossession_Validate" => {
+            let this = APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = APawn { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
+            let given = APlayerController.server_acknowledge_possession_validate(this, arg0, arg0_at)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerChangeName_Validate" => {
+            let this = APlayerController { b_is_admin: f.bool(["this.bIsAdmin"]) }
+            let arg0 = FString { count: f.number(["arg0#num"]).to_i32() }
+            let given = APlayerController.server_change_name_validate(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerCheckClientPossession_Validate" => {
+            let this = APlayerController {  }
+            let given = APlayerController.server_check_client_possession_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerPause_Validate" => {
+            let this = APlayerController { player: f.thing(["this.Player"]) }
+            let program = ArkProgram {}
+            let given = APlayerController.server_pause_validate(this, program, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerReceivedPlayerControllerAck_Implementation" => {
+            let this = APlayerController { b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]) }
+            APlayerController.server_received_player_controller_ack_implementation(mut this)
+            f.put(["this.bAcknowledgedClientReceivedActor"], if this.b_acknowledged_client_received_actor { "T" } else { "F" })
+            f.give("-")
+        }
+        "APlayerController::ServerRestartPlayer_Validate" => {
+            let this = APlayerController {  }
+            let given = APlayerController.server_restart_player_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerSetSpectatorLocation_Validate" => {
+            let this = APlayerController {  }
+            let arg0 = FVector {  }
+            let given = APlayerController.server_set_spectator_location_validate(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerShortTimeout_Implementation" => {
+            let this = APlayerController {  }
+            APlayerController.server_short_timeout_implementation(this)
+            f.give("-")
+        }
+        "APlayerController::ServerShortTimeout_Validate" => {
+            let this = APlayerController {  }
+            let given = APlayerController.server_short_timeout_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerVerifyViewTarget_Validate" => {
+            let this = APlayerController {  }
+            let given = APlayerController.server_verify_view_target_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ServerViewNextPlayer_Validate" => {
+            let this = APlayerController {  }
+            let given = APlayerController.server_view_next_player_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::ServerCallAggressive_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_aggressive_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallAttackTarget_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            APrimalCharacter.server_call_attack_target_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallFollowDistanceCycleOne_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            APrimalCharacter.server_call_follow_distance_cycle_one_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallFollowOne_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            APrimalCharacter.server_call_follow_one_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallFollow_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_follow_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallLandFlyerOne_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            APrimalCharacter.server_call_land_flyer_one_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallMoveTo_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = FVector {  }
+            APrimalCharacter.server_call_move_to_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallNeutral_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_neutral_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallPassiveFlee_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_passive_flee_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallPassive_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_passive_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallSetAggressive_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_set_aggressive_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallStayOne_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg0 = f.thing(["arg0"])
+            APrimalCharacter.server_call_stay_one_implementation(this, arg0)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallStay_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_call_stay_implementation(this)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerGiveDefaultWeapon_Implementation" => {
+            let this = APrimalCharacter {  }
+            APrimalCharacter.server_give_default_weapon_implementation(this)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerSetUseCompassInsteadOfGPS_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalWeaponGPS.server_set_use_compass_instead_of_gps_implementation(mut this, arg0)
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::ServerReleaseGrapHookCable_Implementation" => {
+            let this = AShooterCharacter { b_releasing_grap_hook: f.bool(["this.bReleasingGrapHook"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterCharacter.server_release_grap_hook_cable_implementation(mut this, arg0)
+            f.put(["this.bReleasingGrapHook"], if this.b_releasing_grap_hook { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::ServerSeatingStructureAction_Implementation" => {
+            let this = AShooterCharacter { seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            every_a_primal_structure_seating.insert(ark_place(1u64, 0i64), APrimalStructureSeating { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_primal_structure_seating.insert(f.thing(["$who"]), APrimalStructureSeating { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            AShooterCharacter.server_seating_structure_action_implementation(this, arg0, every_a_primal_structure_seating, every_fu_object_item, program, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerSetBallistaNewRotation_Implementation" => {
+            let this = AShooterCharacter { b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32(), server_seated_view_rotation_yaw: f.f32(["this.ServerSeatedViewRotationYaw"]), server_seated_view_rotation_pitch: f.f32(["this.ServerSeatedViewRotationPitch"]), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
+            every_a_primal_dino_character.insert(ark_place(1u64, 0i64), APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_primal_dino_character.insert(f.thing(["$who"]), APrimalDinoCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            every_a_primal_structure_seating.insert(ark_place(1u64, 0i64), APrimalStructureSeating { object_flags: f.number(["this.ObjectFlags"]).to_u32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_primal_structure_seating.insert(f.thing(["$who"]), APrimalStructureSeating { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            AShooterCharacter.server_set_ballista_new_rotation_implementation(mut this, arg0, arg1, every_a_primal_dino_character, every_a_primal_structure_seating, every_fu_object_item, program, mut f.heard)
+            f.put(["this.ServerSeatedViewRotationYaw"], f.heard.f32(this.server_seated_view_rotation_yaw))
+            f.put(["this.ServerSeatedViewRotationPitch"], f.heard.f32(this.server_seated_view_rotation_pitch))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerSetIsVoiceActive_Implementation" => {
+            let this = AShooterCharacter { current_voice_mode_as_u_int32: f.number(["this.CurrentVoiceModeAsUInt32"]).to_u32(), voice_mode_for_culling_tests: f.number(["this.VoiceModeForCullingTests"]).to_u32(), current_voice_mode: f.number(["this.CurrentVoiceMode"]).to_u32(), b_is_actively_talking: f.bool(["this.bIsActivelyTalking"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterCharacter.server_set_is_voice_active_implementation(mut this, arg0, mut f.heard)
+            f.put(["this.CurrentVoiceModeAsUInt32"], "${this.current_voice_mode_as_u_int32}")
+            f.put(["this.CurrentVoiceMode"], "${this.current_voice_mode}")
+            f.put(["this.bIsActivelyTalking"], if this.b_is_actively_talking { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::ServerUpdateCurrentVoiceModeAsUInt32_Implementation" => {
+            let this = AShooterCharacter { current_voice_mode_as_u_int32: f.number(["this.CurrentVoiceModeAsUInt32"]).to_u32(), voice_mode_for_culling_tests: f.number(["this.VoiceModeForCullingTests"]).to_u32(), current_voice_mode: f.number(["this.CurrentVoiceMode"]).to_u32(), b_is_actively_talking: f.bool(["this.bIsActivelyTalking"]), b_was_already_yelling: f.bool(["this.bWasAlreadyYelling"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            AShooterCharacter.server_update_current_voice_mode_as_u_int32_implementation(mut this, arg0, mut f.heard)
+            f.put(["this.CurrentVoiceModeAsUInt32"], "${this.current_voice_mode_as_u_int32}")
+            f.put(["this.VoiceModeForCullingTests"], "${this.voice_mode_for_culling_tests}")
+            f.put(["this.CurrentVoiceMode"], "${this.current_voice_mode}")
+            f.put(["this.bWasAlreadyYelling"], if this.b_was_already_yelling { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCharacterUploadWithItems_CharaterPayload_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.number(["arg0"])
+            let arg1 = TArray_unsigned_char_TSizedDefaultAllocator_32 {  }
+            AShooterPlayerController.server_character_upload_with_items_charater_payload_implementation(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCharacterUploadWithItems_FinishAndCreateCharacter_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg0 = f.number(["arg0"])
+            AShooterPlayerController.server_character_upload_with_items_finish_and_create_character_implementation(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDropAllItems_Implementation" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pawn: f.thing(["this.Pawn"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_allow_game_actions: f.bool(["this.bAllowGameActions"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_inv_drop_request_time: f.f64(["this.LastInvDropRequestTime"]) }
+            let arg0 = FString {  }
+            let arg1 = FString {  }
+            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
+            every_a_shooter_character.insert(ark_place(1u64, 0i64), AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.bIsDead"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_shooter_character.insert(f.thing(["$who"]), AShooterCharacter { object_flags: f.number(["this.$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["this.$who.bIsDead"]), my_character_status_component: f.thing(["this.$who.MyCharacterStatusComponent"]), my_inventory_component: f.thing(["this.$who.MyInventoryComponent"]) })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            every_fu_object_item.insert(ark_place(1u64, 0i64), FUObjectItem { object: f.thing(["this.Object"]), serial_number: f.number(["this.SerialNumber"]).to_i32() })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_fu_object_item.insert(f.thing(["$who"]), FUObjectItem { object: f.thing(["this.$who.Object"]), serial_number: f.number(["this.$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let every_u_primal_character_status_component: Map<u64, UPrimalCharacterStatusComponent> = Map.new()
+            every_u_primal_character_status_component.insert(ark_place(1u64, 0i64), UPrimalCharacterStatusComponent { b_freeze_status_values: f.bool(["this.bFreezeStatusValues"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_primal_character_status_component.insert(f.thing(["$who"]), UPrimalCharacterStatusComponent { b_freeze_status_values: f.bool(["this.$who.bFreezeStatusValues"]) })
+            }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            let this_outer_owning_world_game_state = AGameState { primary_actor_tick_target: f.thing(["this.Outer.OwningWorld.GameState.PrimaryActorTick.Target"]) }
+            let this_pawn = APrimalCharacter { class: f.thing(["this.Pawn.Class"]), b_is_sleeping: f.bool(["this.Pawn.bIsSleeping"]), b_is_dead: f.bool(["this.Pawn.bIsDead"]) }
+            AShooterPlayerController.server_request_drop_all_items_implementation(mut this, arg0, arg1, every_a_shooter_character, every_fu_object_item, every_u_class, every_u_primal_character_status_component, program, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, this_pawn, mut f.heard)
+            f.put(["this.LastInvDropRequestTime"], f.heard.f64(this.last_inv_drop_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSetSupressAdminIcon_Implementation" => {
+            let this = AShooterPlayerController { b_suppress_admin_icon: f.bool(["this.bSuppressAdminIcon"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterPlayerController.server_set_supress_admin_icon_implementation(mut this, arg0)
+            f.put(["this.bSuppressAdminIcon"], if this.b_suppress_admin_icon { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStayAlive_Implementation" => {
+            let this = AShooterPlayerController {  }
+            AShooterPlayerController.server_stay_alive_implementation(this)
+            f.give("-")
+        }
+        "AShooterPlayerController::Server_RespondToPing_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), player_state: f.thing(["this.PlayerState"]), pawn: f.thing(["this.Pawn"]), b_enable_ping_system: f.bool(["this.bEnablePingSystem"]) }
+            let arg0 = FReplicatePingData {  }
+            AShooterPlayerController.server_respond_to_ping_implementation(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ServerSetColorizeRegion_Implementation" => {
+            let this = AShooterWeapon { b_colorize_regions_0: f.bool(["this.bColorizeRegions.0"]), b_colorize_regions_1: f.bool(["this.bColorizeRegions.1"]), b_colorize_regions_2: f.bool(["this.bColorizeRegions.2"]), b_colorize_regions_3: f.bool(["this.bColorizeRegions.3"]), b_colorize_regions_4: f.bool(["this.bColorizeRegions.4"]), b_colorize_regions_5: f.bool(["this.bColorizeRegions.5"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            AShooterWeapon.server_set_colorize_region_implementation(mut this, arg0, arg1)
+            f.put(["this.bColorizeRegions.0"], if this.b_colorize_regions_0 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.1"], if this.b_colorize_regions_1 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.2"], if this.b_colorize_regions_2 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.3"], if this.b_colorize_regions_3 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.4"], if this.b_colorize_regions_4 { "T" } else { "F" })
+            f.put(["this.bColorizeRegions.5"], if this.b_colorize_regions_5 { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::ServerSetClimbingLeftArm_Implementation" => {
+            let this = AShooterWeapon_Climb { my_pawn: f.thing(["this.MyPawn"]), b_climbing_left_arm: f.bool(["this.bClimbingLeftArm"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterWeapon_Climb.server_set_climbing_left_arm_implementation(mut this, arg0)
+            f.put(["this.bClimbingLeftArm"], if this.b_climbing_left_arm { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_InstantCharging::ServerSetCharging_Implementation" => {
+            let this = AShooterWeapon_InstantCharging { charge_start_time: f.f64(["this.ChargeStartTime"]) }
+            let arg0 = f.f64(["arg0"])
+            AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this, arg0)
+            f.put(["this.ChargeStartTime"], f.heard.f64(this.charge_start_time))
+            f.give("-")
+        }
+        "ATestBeaconClient::ServerPong_Implementation" => {
+            let this = ATestBeaconClient {  }
+            ATestBeaconClient.server_pong_implementation(this)
+            f.give("-")
+        }
+        "ATestBeaconClient::ServerPong_Validate" => {
+            let this = ATestBeaconClient {  }
+            let given = ATestBeaconClient.server_pong_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveDualOnlyRotation_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.number(["arg3"]).to_u8()
+            let arg4 = f.number(["arg4"]).to_u32()
+            let given = UCharacterMovementComponent.server_move_dual_only_rotation_validate(this, arg0, arg1, arg2, arg3, arg4)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveDualWithRotation_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = f.number(["arg2"]).to_u8()
+            let arg3 = f.number(["arg3"]).to_u32()
+            let arg4 = f.f32(["arg4"])
+            let arg5 = FVector_NetQuantize100 {  }
+            let arg6 = FVector_NetQuantize100 {  }
+            let arg7 = f.number(["arg7"]).to_u8()
+            let arg8 = f.number(["arg8"]).to_u8()
+            let arg9 = f.number(["arg9"]).to_u32()
+            let arg10 = f.thing(["arg10"])
+            let arg11 = f.name(["arg11"])
+            let arg12 = f.number(["arg12"]).to_u8()
+            let arg13 = FRotator {  }
+            let arg14 = FRotator {  }
+            let given = UCharacterMovementComponent.server_move_dual_with_rotation_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13, arg14)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveDual_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = f.number(["arg2"]).to_u8()
+            let arg3 = f.number(["arg3"]).to_u32()
+            let arg4 = f.f32(["arg4"])
+            let arg5 = FVector_NetQuantize100 {  }
+            let arg6 = FVector_NetQuantize100 {  }
+            let arg7 = f.number(["arg7"]).to_u8()
+            let arg8 = f.number(["arg8"]).to_u8()
+            let arg9 = f.number(["arg9"]).to_u32()
+            let arg10 = f.thing(["arg10"])
+            let arg11 = f.name(["arg11"])
+            let arg12 = f.number(["arg12"]).to_u8()
+            let given = UCharacterMovementComponent.server_move_dual_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveOldWithRotation_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = f.number(["arg2"]).to_u8()
+            let arg3 = FRotator {  }
+            let given = UCharacterMovementComponent.server_move_old_with_rotation_validate(this, arg0, arg1, arg2, arg3)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveOld_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = f.number(["arg2"]).to_u8()
+            let given = UCharacterMovementComponent.server_move_old_validate(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveOnlyRotation_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u8()
+            let arg2 = f.number(["arg2"]).to_u32()
+            let given = UCharacterMovementComponent.server_move_only_rotation_validate(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMoveWithRotation_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = FVector_NetQuantize100 {  }
+            let arg3 = f.number(["arg3"]).to_u8()
+            let arg4 = f.number(["arg4"]).to_u8()
+            let arg5 = f.number(["arg5"]).to_u32()
+            let arg6 = f.thing(["arg6"])
+            let arg7 = f.name(["arg7"])
+            let arg8 = f.number(["arg8"]).to_u8()
+            let arg9 = FRotator {  }
+            let given = UCharacterMovementComponent.server_move_with_rotation_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::ServerMove_Validate" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FVector_NetQuantize100 {  }
+            let arg2 = FVector_NetQuantize100 {  }
+            let arg3 = f.number(["arg3"]).to_u8()
+            let arg4 = f.number(["arg4"]).to_u8()
+            let arg5 = f.number(["arg5"]).to_u32()
+            let arg6 = f.thing(["arg6"])
+            let arg7 = f.name(["arg7"])
+            let arg8 = f.number(["arg8"]).to_u8()
+            let given = UCharacterMovementComponent.server_move_validate(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCheatManager::ServerToggleAILogging_Implementation" => {
+            let this = UCheatManager {  }
+            UCheatManager.server_toggle_ai_logging_implementation(this)
+            f.give("-")
+        }
+        "UCheatManager::ServerToggleAILogging_Validate" => {
+            let this = UCheatManager {  }
+            let given = UCheatManager.server_toggle_ai_logging_validate(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWheeledVehicleMovementComponent::ServerUpdateState_Validate" => {
+            let this = UWheeledVehicleMovementComponent {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.number(["arg4"]).to_i32()
+            let given = UWheeledVehicleMovementComponent.server_update_state_validate(this, arg0, arg1, arg2, arg3, arg4)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

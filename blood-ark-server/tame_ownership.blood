@@ -101,7 +101,7 @@ fn ArkServer.pick_tame_rank(mut srv: ArkServer, pi: u64, di: u64, pick: i32) -> 
     srv.set_tame_ranks(di, srv.metadata[di].order_rank, (pick - RIDE_RANK_FIRST).to_u8())
     let rider = srv.gameplay.rider_actor_idx[di]
     if rider >= 0i32 && srv.peer_playing(rider.to_u64()) is .Some(q) && !srv.rank_allows_tame(q, di, true) {
-        let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, rider.to_u64(), 1i32)
+        let _ = srv.get_off(rider.to_u64(), 1i32)
     }
     true
 }

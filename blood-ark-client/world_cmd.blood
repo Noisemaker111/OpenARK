@@ -163,10 +163,14 @@ priv fn LocalWorld.follow(mut w: LocalWorld, mut sess: LiveUdpSession) needs { s
 }
 
 priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe } {
-    let end = std.sys.Clock.now() + ns
+    let last = std.sys.Clock.now()
+    let end = last + ns
     while std.sys.Clock.now() < end {
         w.follow(mut sess)
         sess.learn_class(w.sc.dirs.content_root)
+        let now = std.sys.Clock.now()
+        sess.step_scripts(w.sc.dirs.content_root, (now - last).to_f32() / 1_000_000_000.0f32)
+        last = now
         w.run_mods(mut sess, [])
         std.sys.Clock.sleep(std.time.millis(5i64))
     }
@@ -432,6 +436,7 @@ priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: st
         for i in 0..sess.rpc_events.unread_classes.len() {
             out = "$out\nactors: this client keeps nothing of ${sess.rpc_events.unread_classes[i]}, so it is not drawn"
         }
+        if sess.scripts is .Some(s) { for detail in s.faults.items_view() { out = "$out\nscripts: $detail" } }
         sess.guid_cache.natives.for_each { made, class => if class.is_empty() { out = "$out\nactors: the values of $made are not taken in, its class is not in the game's files" } }
         return .Ok(out)
     }

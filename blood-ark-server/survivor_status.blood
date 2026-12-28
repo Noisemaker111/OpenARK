@@ -123,7 +123,7 @@ fn ArkServer.survivor_lives(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) {
     let jumping = (srv.actors.flags[ai] & FLAG_JUMP) != 0u8
     let jumped = jumping && !srv.environment.jumping.contains(ai)
     if jumping { let _ = srv.environment.jumping.insert(ai) } else { let _ = srv.environment.jumping.remove(ai) }
-    if jumped && srv.gameplay.mounted_dino_idx[ai] < 0i32 && srv.gameplay.unconscious[ai] == 0u8 { srv.change_body(ai, STATUS_STAMINA, srv.environment.body.jump) }
+    if jumped && !srv.is_carried(ai) && srv.gameplay.unconscious[ai] == 0u8 { srv.change_body(ai, STATUS_STAMINA, srv.environment.body.jump) }
     let clock = srv.world_time_secs()
     note_changes(srv.actors, mut srv.gameplay, ai, clock)
     let (r, w) = srv.survivor_now(ai)

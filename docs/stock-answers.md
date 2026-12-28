@@ -71,7 +71,10 @@ Run the shared reader against the private server executable and PDB. The target 
 
 ```sh
 /var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --why /var/tmp/server-stops.tsv --frames /var/tmp/server-actions.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/server_blood.py --write
 ```
+
+With `--write` this writes the generated typed Blood package `blood-ark-server/functions/` (`blood_ark_server_functions`), wired into `ArkServer`'s live RPC validation, dispatch, outbound RPC execution, and native timer paths (`blood-ark-server/native_functions.blood`) and compared against `stock-answers/answers/native-actions.tsv` via `blood-ark-server/stock_native_frames.blood`. Functions not on a wired server path stay unanswered.
 
 Without `--frames` this reports how many names the reader translates completely and what stopped it. A name with overloads needs every signature. The first total covers both directions of calls and the timers. The second also includes each value class's lifetime registration and the shared layout functions. A property name itself is never treated as a function.
 
@@ -265,6 +268,21 @@ The command asks the shared Blood reader about the functions in the server list'
 
 Rows are ordered by the number of settings with a server reader and no failed comparison, then by all open settings they touch and the number of distinct packages setting them. These are candidates. A method on one subclass may cover only some packages, and the relevant branch may stay closed. The separate stops table identifies functions the reader could not translate. Missing rows cannot establish that a setting goes unused. Neither table changes the score.
 
+Use `--queries` on the ranking command for the methods that take only a receiver and return a boolean, integer or float. The reader rejects methods that write, call another function, need extra inputs or depend on an assumption about execution. This scope follows the symbols and the translated body across all owners. It does not depend on previous answers.
+
+### Ranking direct reads before translation
+
+For a first pass over all the owning classes and their subclasses, use the same exported inputs. These commands need the private image and symbols.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_sites.py /var/tmp/setting-inputs.tsv --why /var/tmp/site-stops.tsv > /var/tmp/sites.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --sites /var/tmp/sites.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The first command ranks candidates even when the full translator stops inside them. It follows the receiver through register copies and stack spills, checks loads against the PDB layout, and requires a bit test or mask for packed flags. It counts each setting once per function. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
+
+The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting.
+
 ### Comparing the readers on cooked classes
 
 Run the following command with those two tables and the private cooked server content available to `cooked.py`.
@@ -273,6 +291,48 @@ Run the following command with those two tables and the private cooked server co
 /var/tmp/stock-answers/venv/bin/python stock-answers/setting_questions.py /var/tmp/setting-inputs.tsv /var/tmp/readers.tsv /var/tmp/setting-results.tsv
 ```
 
-Each group asks the server binary with the native constructor defaults, the class's cooked inputs and then one changed number or flag. The receiver can be the class itself or a native component. Parent settings apply first. The changed member must occur in the cooked data, agree with the symbol layout, reach memory with its cooked value and be read on the cooked path. Packed flags change one bit at a time. The trial uses the same initial arguments throughout.
+Each group asks the server binary with the native constructor defaults, the class's cooked inputs and then one changed number or flag. The receiver can be the class itself, a default subobject or a native component that a Blueprint adds. For components added in the construction script, the node selects the template. The comparison uses the export name to read it from disk. Components with Blueprint classes need their own inherited defaults and remain outside this pass. Parent settings apply first. The changed member must occur in the cooked data, agree with the symbol layout, reach memory with its cooked value and be read on the cooked path. Packed flags change one bit at a time. The trial uses the same initial arguments throughout. The questioner keeps one native object per concrete class and restores its constructor bytes, subobjects and record of which bytes were initialized between trials, including failed ones.
 
 A temporary build of the shared reader's Blood receives only the input frames. The report names the package, component and member. A difference in any return, write or ordered call names the trial that differed. `same` requires all three to match and the change to affect ARK's answer. `no effect` leaves the setting open, as do unread branches, unsupported types and missing receivers. These are private comparisons of generated functions. They neither prove the server loads those inputs nor award list credit. A setting still needs the product's own class loader and every listed class checked.
+
+### Native property names, INI sections and defaults
+
+Run the following command with the settings input table above and the private cooked server files.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_properties.py /var/tmp/setting-inputs.tsv /var/tmp/fields.tsv
+```
+
+The table includes each open setting and every additional property eligible for loading by `UObject::LoadConfig`. The package count refers to the open settings list. An INI property can have zero packages. The registered name uses ARK's own spelling. The symbol column gives the C++ member after checking its offset, array extent or flag mask. A difference in case can be normal for an FName.
+
+The INI columns describe the config category and section for the declaring class's defaults. A global property keeps that section when inherited. Other properties can have a different section on subclasses or individual objects. The table does not cover separate options read by game code. The server's property registration has no general minimum or maximum field. Limits applied by individual readers need comparison in those readers.
+
+The default is the native constructor's result before any Blueprint or owner overrides. The format is the same as the [script inputs](script-answers.md), including exact floating point bits. An empty default has a reason in the last column. Missing reflection, unresolved constructors and partial values stay open. Keep this table private. It supplies inputs and earns no comparison credit.
+
+### Class queries in the Blood server
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods with no arguments, writes, calls or execution assumptions. Each input must be a named boolean, signed integer or float on the receiver and occur in the full list of settings. The generator uses the full list so an exact verdict cannot remove a function from the product.
+
+The class loader follows the native hierarchy before applying cooked overrides. Where its existing constructor table lacks a class or has an empty row, the generator runs that class's constructor for the scalar inputs, checking member offsets and initialized storage. A constructor it cannot run is reported and supplies no extra row. This covers only fields needed by these queries.
+
+Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
+
+### Comparing class queries through the server loader
+
+With the private server program, symbols and cooked content in place, run the following commands from the checkout root.
+
+```sh
+bash tools/stock-answers.sh files
+/var/tmp/stock-answers/venv/bin/python stock-answers/class_query_sheet.py
+bash tools/stock-answers.sh class.
+```
+
+The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type and new value. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
+
+Blood loads the class and part from disk and runs the product's method for all three states. A missing property, wrong type or unchanged input leaves the trial unanswered. Run the comparison without a filter to write the verdicts used by the whole list. A matching method on one class cannot cover a missing trial on another class.
+
+### Registered scalar settings in the server
+
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_properties.py` with the private server image and content to rebuild the Blood property table. You can supply a complete private property table as its argument. A table filtered to just the unproven settings is rejected.
+
+The table groups registered booleans, signed integers and floats by declaring class. Each fixed array index has its own typed default. An unverified layout or incomplete constructor produces no entry. Cooked values and explicit subclass defaults take priority over the declaring class. The server uses the registered section and file for Game and GameUserSettings properties. Runtime overrides take precedence. Other config categories, per-object sections, compound values and options read separately from ServerSettings are outside this lookup. Individual gameplay functions still apply their own limits. A table entry by itself earns no proof.

@@ -1,0 +1,47 @@
+namespace blood_ark_server
+
+test "a delayed abort retains the subtree until the task finishes then resumes the selected branch" {
+    let root = node(.Selector, "root")
+    root.children = [child(1u64, [4u64]), child(2u64, [])]
+    let sub = node(.Subtree, "nested")
+    sub.children = [child(3u64, [])]
+    let guard = node(.Blackboard, "has")
+    guard.keys = ["Target"]
+    guard.abort = BT_ABORT_LOWER
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "attack"), move sub, node(.Task, "wander"), move guard], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    run.tick(tree, mut host, 0.1f32)
+    host.abort_ticks.insert(3u64, 2u64)
+    host.keys.insert("Target", 1u64)
+    steps(mut run, tree, mut host, 2u32, 0.1f32)
+    assert(host.log == ["wander", "abort wander"])
+    assert run.path.len() == 2u64 && run.resume.is_some()
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["wander", "abort wander", "attack"])
+    assert run.path.len() == 1u64 && run.resume.is_none()
+}
+
+test "a delayed abort waits for both parallel arms and a forced stop does not abort twice" {
+    let root = node(.Parallel, "parallel")
+    root.children = [child(1u64, [3u64]), child(2u64, [])]
+    let limit = node(.TimeLimit, "limit")
+    limit.value = 0.1f32
+    let tree = BehaviorTree { nodes: [move root, node(.Task, "main"), node(.Task, "other"), move limit], root: 0u64, unrun: [] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    run.tick(tree, mut host, 0.1f32)
+    host.abort_ticks.insert(1u64, 2u64)
+    host.abort_ticks.insert(2u64, 1u64)
+    steps(mut run, tree, mut host, 2u32, 0.1f32)
+    assert(run.aborting == [1u64])
+    assert(host.log == ["main", "other", "abort main", "abort other"])
+    run.tick(tree, mut host, 0.1f32)
+    assert(host.log == ["main", "other", "abort main", "abort other", "main", "other"])
+    host.abort_ticks.insert(1u64, 2u64)
+    run.tick(tree, mut host, 0.1f32)
+    assert run.resume.is_some()
+    let before = host.log.len()
+    run.stop(tree, mut host)
+    assert host.log.len() == before && run.aborting.is_empty() && run.resume.is_none()
+}

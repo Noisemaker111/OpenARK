@@ -1,0 +1,73 @@
+/// Compare the generated readers through the server's class loader. Only the input names and
+/// one explicit override go into the product. Compare all return bits, including the sign of zero.
+namespace blood_ark_server
+
+priv fn query_result(s: ClassSettings, name: str) -> Option<str> {
+    let answer = s.query(name) ?? return .None
+    match answer {
+        .Flag { v } => .Some(if v { "T" } else { "F" })
+        .Number { v } => .Some("f${std.f32.to_bits(v)}")
+        .Whole { v } => .Some("i$v")
+        _ => .None
+    }
+}
+
+priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
+    if args.len() != 5u64 || (args[4] != "1" && args[4] != "0") { return .None }
+    // A missing package or part must never get credit through the native default alone.
+    if args[0] == "-" {
+        if read_cooked_class_value(roots, package, args[2]) is .None { return .None }
+    } else if read_cooked_subobject_property(roots, package, args[0], args[2]) is .None { return .None }
+    let native = native_settings(args[1])
+    let own = if args[0] == "-" { read_class_settings(roots, package) }
+        else { read_part_of_kind(roots, package, args[0], args[1]) }
+    if own.native != args[1] { return .None }
+    let first = query_result(native, method) ?? return .None
+    let second = query_result(own, method) ?? return .None
+    let one = args[4] == "1"
+    let change: Setting = match args[3] {
+        "BoolProperty" => .Flag { v: one }
+        "FloatProperty" => .Number { v: if one { 1.0f32 } else { 0.0f32 } }
+        "IntProperty" => .Whole { v: if one { 1i32 } else { 0i32 } }
+        _ => return .None
+    }
+    let .Some(previous) = own.value(args[2]) else { return .None }
+    if (args[3] == "BoolProperty" && !(previous is .Flag { .. })) ||
+        (args[3] == "FloatProperty" && !(previous is .Number { .. })) ||
+        (args[3] == "IntProperty" && !(previous is .Whole { .. })) { return .None }
+    if previous == change { return .None }
+    own.values.insert(args[2].clone(), move change)
+    let third = query_result(own, method) ?? return .None
+    .Some([first, second, third])
+}
+
+fn AnswerSheet.compare_queries(mut s: AnswerSheet, roots: ArkMapRoots, batch: Vec<str>) -> u64 needs { std.sys.Fs } {
+    if roots.content_root.is_empty() { return 0u64 }
+    let method = s.function["class.".len()..s.function.len()].clone()
+    let asked = 0u64
+    for i in 1..batch.len() {
+        let cells = batch[i].split("\t")
+        if cells[0] != s.function { continue }
+        if cells.len() != 4u64 { s.unanswered_frames += 1u64; continue }
+        let subject = cells[1]
+        let (same, differ) = s.subjects.lookup(subject) ?? (0u64, 0u64)
+        let expected = cells[3].split(" ")
+        let reply = query_trials(roots, method, subject, cells[2].split(" "))
+        let .Some(actual) = reply else {
+            s.unanswered_frames += 1u64
+            s.subjects.insert(subject.clone(), (same, differ + 1u64))
+            s.lines.push("$subject\t${cells[2]}\tunanswered")
+            continue
+        }
+        let wrong = 0u64
+        for j in 0..s.outputs.len() {
+            if actual.len() == s.outputs.len() && expected.len() == s.outputs.len() && actual[j] == expected[j] {
+                s.same[j] += 1u64
+            } else { s.differ[j] += 1u64; wrong += 1u64 }
+        }
+        s.subjects.insert(subject.clone(), (same + s.outputs.len() - wrong, differ + wrong))
+        if wrong != 0u64 { s.lines.push("$subject\t${cells[2]}\tARK ${cells[3]}, ours ${std.text.join(actual, " ")}") }
+        asked += 1u64
+    }
+    asked
+}

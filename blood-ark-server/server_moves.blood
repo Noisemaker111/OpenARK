@@ -45,6 +45,8 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     // A seated gunner stays on the turret.
     if srv.seat_of(pi) is .Some(_) { return }
+    // So does one behind a rider, wherever the creature goes.
+    if srv.passengers.seat_of(ai).is_some() { srv.peers[pi].last_move_ms = srv.last_now_ms; srv.peers[pi].view_pitch = mv.pitch(); return }
     let mount = if ai < srv.gameplay.is_dead.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
     let body = if mount >= 0i32 { mount.to_u64() } else { ai }
     let stood = srv.actors.mode[body] == MODE_WALKING
@@ -69,6 +71,11 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             feet.client_loc = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di])
             feet.compressed_move_flags = 0u8
             feet.client_movement_mode = MODE_WALKING
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::CheckJumpInput, ACharacter::CanJump
+        // @runs ACharacter::CanJumpInternal except AShooterCharacter
+        if (feet.compressed_move_flags & FLAG_JUMP) != 0u8 && srv.class_says(di, "", "CanJumpInternal", []) is .Some(said) && !said.return_value.as_bool() {
+            feet.compressed_move_flags = feet.compressed_move_flags & ~FLAG_JUMP
         }
         let mr = step_mounted_move(
             mut srv.actors,

@@ -452,6 +452,7 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     // Asked about one script, what a buff it gives does by itself is another's.
     if host.lists_nobody { return }
     let _ = host.raise(buff, "UserConstructionScript", [])
+    host.joins_slow_ticks(buff)
     let _ = host.raise(buff, "ReceiveBeginPlay", [])
     if host.held_flag(buff, "bIsBuffPersistent") && host.held(buff, "MyBuffPersistentData").as_object().is_none() {
         let kind = class_arg_name(host.held(buff, "BuffPersistentDataClass"))

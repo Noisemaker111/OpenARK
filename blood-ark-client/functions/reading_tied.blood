@@ -3280,6 +3280,63 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.TangentZ.Vector.Packed"], "${(this.tangent_z_vector_x.to_u32() | (this.tangent_z_vector_y.to_u32() << 8u32) | (this.tangent_z_vector_z.to_u32() << 16u32) | (this.tangent_z_vector_w.to_u32() << 24u32))}")
             f.give("-")
         }
+        "FStreamingManagerCollection::IsTextureStreamingEnabled" => {
+            let this = FStreamingManagerCollection { texture_streaming_manager: f.thing(["this.TextureStreamingManager"]) }
+            let given = FStreamingManagerCollection.is_texture_streaming_enabled(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveAttached" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_attached(this, arg0, arg1, every_u_class, arg0_at, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveDetached" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_detached(this, arg0, every_u_class, arg0_at, mut f.heard)
+            f.give("-")
+        }
+        "FStreamingManagerCollection::NotifyPrimitiveUpdated" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.StreamingManagers") {
+                row1.push(f.thing(["this.StreamingManagers.$i"]))
+            }
+            let this = FStreamingManagerCollection { streaming_managers: row1, streaming_managers_count: f.number(["this.StreamingManagers#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let arg0_at = UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            FStreamingManagerCollection.notify_primitive_updated(this, arg0, every_u_class, arg0_at, mut f.heard)
+            f.give("-")
+        }
         "FStreamingTexture::CalcPriority" => {
             let this = FStreamingTexture { resident_mips: f.number(["this.ResidentMips"]).to_i32(), wanted_mips: f.number(["this.WantedMips"]).to_i32(), lod_group: f.number(["this.LODGroup"]).to_u32(), last_render_time: f.f64(["this.LastRenderTime"]), b_force_fully_load: f.bool(["this.bForceFullyLoad"]), b_uses_dynamic_heuristics: f.bool(["this.bUsesDynamicHeuristics"]) }
             let given = FStreamingTexture.calc_priority(this)
@@ -3702,6 +3759,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = ULevelStreaming.get_loaded_level(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "ULevelStreamingBounds::ShouldBeLoaded" => {
             let this = ULevelStreamingBounds { outer: f.thing(["this.Outer"]), b_should_be_loaded: f.bool(["this.bShouldBeLoaded"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -3783,13 +3847,6 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = ULevelStreamingKismet.should_be_visible(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UObjectBaseUtility::GetTypedOuter<UClass>" => {
             let this = UObjectBaseUtility { outer: f.thing(["this.Outer"]) }
             let every_u_class: Map<u64, UClass> = Map.new()

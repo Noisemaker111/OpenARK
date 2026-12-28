@@ -212,7 +212,7 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
 
     let fly = read_cooked_class_bool(roots, pkg, "bIsFlyerDino") ?? false
     let moves = read_movement_settings(roots, pkg)
-    let jump_z = moves.number("JumpZVelocity")
+    let jump_z = moves.get_jump_z_velocity()
     let status = status_chain(roots, pkg)
     let half = read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleHalfHeight") ?? 88.0f32
     let radius = read_cooked_subobject_f32(roots, pkg, "CollisionCylinder", "CapsuleRadius") ?? 34.0f32
