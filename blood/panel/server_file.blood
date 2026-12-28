@@ -152,6 +152,8 @@ pub struct Difference {
 /// How long a map may be silent about what it holds; it writes every twenty seconds.
 const READ_BACK_STALE_S: i64 = 90i64
 
+priv const NOWHERE: str = "(nowhere)"
+
 /// What a running map holds for each setting it was given (lower-case name to value), from its last read of its own
 /// memory; none when it has not read the newest settings file or stopped reporting.
 priv fn held_settings(c: Cluster, map: str) -> Option<std.Map<str, str>> needs { std.sys.Fs, std.sys.Clock } {
@@ -168,9 +170,10 @@ priv fn held_settings(c: Cluster, map: str) -> Option<std.Map<str, str>> needs {
         let at = lines[i].find("=") catch { std.NotFound { .. } => continue }
         held.insert(lower_ascii(lines[i][0u64..at].clone()), lines[i][(at + 1u64)..lines[i].len()].clone())
     }
+    // Asked for, but with no place in a running game: known, and never different.
     let nowhere = vstr_items(vget(report, "nowhere"))
     for i in 0u64..nowhere.len() {
-        let _ = held.remove(nowhere[i])
+        held.insert(nowhere[i].clone(), NOWHERE.clone())
     }
     let lists: Vec<str> = ["overridden", "differ"]
     for l in 0u64..lists.len() {
@@ -202,16 +205,25 @@ priv fn map_differences(c: Cluster, map: str, mut out: Vec<Difference>) needs { 
     match held_settings(c, map) {
         .None => out.push(Difference { map: map.clone(), what: "settings", file: "", game: "the map does not say what it holds", fix: "look" }),
         .Some(held) => {
+            let asked: std.Set<str> = Set.new()
             let lines = live_settings_text(c, map).lines()
             for i in 0u64..lines.len() {
                 let at = lines[i].find("=") catch { std.NotFound { .. } => continue }
                 let name = lines[i][0u64..at].clone()
                 let want = lines[i][(at + 1u64)..lines[i].len()].clone()
-                let got = held.lookup(lower_ascii(name))
-                if got is .Some(g) {
-                    if !same_setting(g, want) {
-                        out.push(Difference { map: map.clone(), what: name, file: want, game: g, fix: "live" })
-                    }
+                let _ = asked.insert(lower_ascii(name))
+                let got = held.lookup(lower_ascii(name)) ?? "never given it"
+                if got != NOWHERE && !same_setting(got, want) {
+                    out.push(Difference { map: map.clone(), what: name, file: want, game: got, fix: "live" })
+                }
+            }
+            let given = (read_opt_text(std.path.join(cl_map_dir(c, map), "live-settings.kv")) ?? "").lines()
+            for i in 0u64..given.len() {
+                let at = given[i].find("=") catch { std.NotFound { .. } => continue }
+                let name = given[i][0u64..at].clone()
+                let got = held.lookup(lower_ascii(name)) ?? NOWHERE
+                if got != NOWHERE && !asked.contains(lower_ascii(name)) {
+                    out.push(Difference { map: map.clone(), what: name, file: "ARK's own", game: got, fix: "live" })
                 }
             }
         }

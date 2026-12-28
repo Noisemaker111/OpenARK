@@ -2230,6 +2230,14 @@ test "the server file: secrets split out, both sides' edits merged, and what the
         map_differences(asked, "TheIsland", mut one)
         assert one.len() == 1u64 && one[0u64].file == "120.0"
 
+        // One the game was never given, and one it still has that the file dropped.
+        std.sys.write_text("$dir/live-settings.kv", live_settings_text(c, "TheIsland").replace("\nXPMultiplier=1.0\n", "\nOldSetting=5\n"))?
+        std.sys.write_text("$dir/live-readback.json", "{\"mtime_s\":9999999999,\"mtime_ns\":0,\"checked_at\":${std.text.show(fresh)},\"read\":300,\"differ\":[],\"overridden\":[],\"nowhere\":[]}")?
+        let both: Vec<Difference> = []
+        map_differences(c, "TheIsland", mut both)
+        assert both.len() == 2u64 && both[0u64].what == "XPMultiplier" && both[0u64].game == "never given it"
+        assert both[1u64].what == "OldSetting" && both[1u64].file == "ARK's own" && both[1u64].game == "5"
+
         // The old single file is split by the first save and gone after it.
         std.sys.write_text("/srv/ark/panel.json", doc.encode())?
         let .Some(old) = read_cluster_file("/srv/ark")? else { assert false; return }
