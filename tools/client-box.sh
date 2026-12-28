@@ -83,7 +83,7 @@ regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.
 regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]Weapons[/\\]WeapFists\.uasset$
-regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]HumanMaleFPVHands[/\\]Animations[/\\](NoWeapon-Jump-Idle|FPV_NoWeapon_Swim)\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]HumanMaleFPVHands[/\\]Animations[/\\](NoWeapon-Jump-Idle|FPV_NoWeapon_Move|FPV_NoWeapon_Swim|FPV_Implant_Idle)\.uasset$
 FILES
 )
 if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
@@ -105,6 +105,10 @@ if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
     done
   )
   rm -rf "$home/steam"
+  # Our own map picture, which every player's overlay downloads and keeps beside the game; the recordings show it.
+  tile=$free/shootergame/binaries/win64/ark-payload/map-cache/theisland
+  mkdir -p "$tile"
+  curl -fsSL -o "$tile/theisland_terrain_v2.png" https://gameservers.noisemakerjon.com/maps-art/TheIsland_terrain.png
   echo "$wanted" >"$free/done"
 fi
 

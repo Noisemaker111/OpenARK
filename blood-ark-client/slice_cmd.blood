@@ -385,6 +385,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
             umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", cfg.time_of_day,
         )
+        umg_inv.minimap = .Some(slice_minimap_pose(dm.name, cfg.ue_x, cfg.ue_y, cfg.yaw_deg, cfg.time_of_day))
         let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, cfg.width, cfg.height)
         offline_inv_quads = istats.quad_count
         offline_inv_widgets = istats.widget_count
@@ -407,11 +408,12 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
             let b = batches[bi]
             let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
         }
+        minimap_submit(dirs.content_root, slice_minimap_pose(dm.name, cfg.ue_x, cfg.ue_y, cfg.yaw_deg, cfg.time_of_day), cfg.width, cfg.height)
         let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }
 
-    if live_remote_snap.is_none() && cfg.connect_str.is_empty() && cfg.show_hud && cfg.weapon_name.is_empty() && !survivor_is_falling(slice, cam) {
-        upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, cfg.anim_time, cfg.max_tex, false)
+    if live_remote_snap.is_none() && cfg.connect_str.is_empty() && cfg.show_hud && cfg.weapon_name.is_empty() {
+        upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, cfg.anim_time, cfg.max_tex, fists_pose(cfg.show_inventory, still_survivor_speed(slice, cam), false))
     }
     env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
     let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
@@ -948,6 +950,9 @@ priv fn upload_live_slice_entities(
             let b = batches[bi]
             let _ = umg_submit_batch_clipped(b.tex_slot, b.shader_kind, b.clip_x, b.clip_y, b.clip_w, b.clip_h, b.vertices.view_of(), b.indices.view_of(), b.index_count)
         }
+        let map_pose = slice_minimap_pose(cfg.map_name, cfg.ue_x, cfg.ue_y, cfg.yaw_deg, cfg.time_of_day)
+        map_pose.day = sess.rpc_events.server_day_number.to_u32()
+        minimap_submit(dirs.content_root, map_pose, cfg.width, cfg.height)
         let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }
     let inv_str = ""
@@ -968,11 +973,20 @@ priv fn upload_live_slice_entities(
     live_remote_snap
 }
 
-/// An eye metres above both the ground and the sea belongs to a falling survivor (`MOVE_Falling`),
-/// whose speed blends the arms out of view. A standing eye is about 1.6 m up.
-/// @derived UCharacterMovementComponent::PhysFalling (ShooterGame.pdb)
-priv fn survivor_is_falling(slice: LoadedWorldSlice, cam: Camera) -> bool {
-    cam.position.y > slice.sea_y_m && cam.position.y - slice.sample_y_m(cam.position.x, cam.position.z) > 4.0f32
+/// The speed (cm/s) a still picture's pose gives away. At rest the eye is at least the capsule's half height (88) and the eye
+/// height (64) above the ground, so a lower eye is still landing; one metres above ground and sea is falling. A height in
+/// between may be a rock or a floor underfoot and counts as standing.
+/// @derived ACharacter::ACharacter, UCharacterMovementComponent::PhysFalling (ShooterGame.pdb)
+priv fn still_survivor_speed(slice: LoadedWorldSlice, cam: Camera) -> f32 {
+    if cam.position.y <= slice.sea_y_m { return 0.0f32 }
+    let eye = cam.position.y - slice.sample_y_m(cam.position.x, cam.position.z)
+    // `UPhysicsSettings.DefaultTerminalVelocity`; anything above the blueprint's 20 poses the arms the same.
+    if eye < 1.52f32 || eye > 4.0f32 { 4000.0f32 } else { 0.0f32 }
+}
+
+/// @derived draw_minimap (ark-render/crates/ark-render/src/map/ui/draw.rs)
+priv fn slice_minimap_pose(map_name: str, ue_x: f32, ue_y: f32, yaw_deg: f32, hours: f32) -> MinimapPose {
+    MinimapPose { map_name: map_name.clone(), ue_x, ue_y, yaw_deg, hours, day: 1u32 }
 }
 
 // ============================================================================
@@ -1360,10 +1374,15 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
                 ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(),
                 umg_inv.recipes.view_of(), 0u32, 0u64, .None, "", job.tod,
             )
+            umg_inv.minimap = .Some(slice_minimap_pose(dm.name, job.ue_x, job.ue_y, job.yaw_deg, job.tod))
             let istats = umg_inv.sync_gpu_ui(umg_hud, true, inv_st, true, job.width, job.height)
             inv_quads = istats.quad_count
             inv_widgets = istats.widget_count
         } else {
+            if job.show_hud && hud_batches > 0u64 {
+                let _ = load_or_build_offline_hud_cached(dirs, cdir, width, height)
+                minimap_submit(dirs.content_root, slice_minimap_pose(dm.name, job.ue_x, job.ue_y, job.yaw_deg, job.tod), job.width, job.height)
+            }
             let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
             let empty_u = Vec.filled(UNIFORM_BYTES, 0u8)
             let _ = ArkWgpuHost.set_preview_viewport(0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, empty_u.view_of())
@@ -1374,8 +1393,8 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z,
             slice.world_scale, job.width, job.height, 2750.0f32,
         )
-        if job.show_hud && !survivor_is_falling(slice, cam) {
-            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, false)
+        if job.show_hud || job.show_inv {
+            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, fists_pose(job.show_inv, still_survivor_speed(slice, cam), false))
         } else {
             let _ = ArkWgpuHost.clear_mesh_slot(2040u32)
             let _ = ArkWgpuHost.clear_mesh_slot(2041u32)
@@ -1414,8 +1433,6 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         )
         if inv_quads > 0u64 {
             write_line("umg_inventory_overlay: quads=$inv_quads widgets=$inv_widgets")
-            // Restore cached HUD batches for any subsequent HUD-only scenes in this batch
-            if hud_batches > 0u64 { let _ = load_or_build_offline_hud_cached(dirs, cdir, width, height) }
         } else if job.show_hud && hud_quads > 0u64 {
             write_line("umg_hud_overlay: hud_quads=$hud_quads batches=$hud_batches")
         }
