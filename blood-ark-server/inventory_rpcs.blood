@@ -460,7 +460,8 @@ priv fn ArkServer.request_pin(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     let friendly = is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam)
     let sid = srv.structures.structures[si].structure_id
     if setting {
-        if !friendly { return }
+        // The lock is for those whose rank may both use the thing and open it.
+        if !friendly || !srv.rank_allows_structure(pi, si, true) || !srv.rank_allows_structure(pi, si, false) { return }
         srv.structures.structures[si].pin_code = pin
         srv.structures.structures[si].pin_locked = true
         srv.environment.forget_pin_users(sid)
