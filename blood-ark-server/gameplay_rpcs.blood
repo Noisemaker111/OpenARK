@@ -1299,11 +1299,11 @@ pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: Survi
 
 /// The item in `inv` that the dino's cooked food table rates highest.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem
-priv fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
-    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+fn best_tame_food(inv: ActorInventory, foods: Vec<DinoFood>) -> DinoFood {
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32, worth: 0.0f32, left_alone: false }
     for i in 0..inv.items.len() {
         for f in 0..foods.len() {
-            if foods[f].kind == inv.items[i].kind && foods[f].affinity > best.affinity { best = foods[f] }
+            if foods[f].kind == inv.items[i].kind && !foods[f].left_alone && foods[f].worth > best.worth { best = foods[f] }
         }
     }
     best
@@ -1316,7 +1316,7 @@ pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA
     if actor_idx >= gp.is_dead.len() {
         return
     }
-    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32 }
+    let best = DinoFood { kind: ITEM_NONE, food: 0.0f32, affinity: 0.0f32, worth: 0.0f32, left_alone: false }
     let species = gp.species_id[actor_idx].to_u64()
     if species < rules.len() {
         if rules[species] is .Some(r) { best = best_tame_food(inv, r.foods) }

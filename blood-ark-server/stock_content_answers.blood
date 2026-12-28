@@ -7,6 +7,7 @@ struct AskedContent {
     missing: bool
     buffs: AskedBuffs
     speeds: AskedSpeeds
+    settings: AskedSettings
     roots: ArkMapRoots
     entries: Map<str, str>
     colour_names: Vec<str>
@@ -29,6 +30,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
         missing: false,
         buffs: AskedBuffs.new(),
         speeds: AskedSpeeds.new(),
+        settings: AskedSettings.new(),
         entries: Map.new<str, str>(),
         roots: ArkMapRoots.empty(),
         colour_names: Vec.new<str>(),
@@ -76,7 +78,7 @@ priv fn AskedContent.available(mut c: AskedContent) -> bool {
     !c.missing
 }
 
-fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mission: bool, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> needs { std.sys.Fs } {
+fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mission: bool, of_settings: bool, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> needs { std.sys.Fs } {
     if function.starts_with("APrimalBuff::") { return if c.available() { .Some(c.buffs.answer(c.roots, q)) } else { .None } }
     if function == "UPrimalColorSet::GetRandomColorDefinitionIndex" { return if c.available() { .Some(c.answer_colours(q)) } else { .None } }
     if function == "UPrimalGameData::GetDinoEntry" { return if c.available() { .Some(c.creature_entry(q)) } else { .None } }
@@ -87,6 +89,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function == "UPrimalInventoryComponent::GenerateCrateItems" { return if c.available() { .Some(c.given(q)) } else { .None } }
     if of_mission || asks_mission(function) { return if c.available() { .Some(c.answer_missions(function, q)) } else { .None } }
     if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
+    if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }
     if asks_of_speed(function) { return if c.available() { .Some(c.speeds.answer(c.roots, function, q)) } else { .None } }
     if function == HEXAGON_TRADE { return if c.available() { .Some(bought(read_trade_option(c.roots, q.subject), q)) } else { .None } }
     answer_like_ark(function, q, kinds, facts)

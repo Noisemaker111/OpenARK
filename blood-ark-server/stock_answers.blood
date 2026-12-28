@@ -146,17 +146,19 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let asked = 0u64
             // One function may be asked about creatures in one file and about missions in another.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
+            // `hurt.tsv` asks the same function about whole creatures, and gives their rows itself.
+            let of_settings = asks_of_settings(function) || files[f].name == "hides.tsv"
             content.missing = false
             for i in 0..lines.len() {
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let answered = content.answer(function, q, of_mission, kinds, facts)
+                let answered = content.answer(function, q, of_mission, of_settings, kinds, facts)
                 let .Some(ours) = answered else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
-            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_mission { ".of_missions" } else { "" }}.tsv")
+            let list = std.path.join(lists, "${function.replace("::", ".")}${if of_settings { ".settings" } else if of_mission { ".of_missions" } else { "" }}.tsv")
             std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
             std.sys.Stdio.write_out(sheet.report(asked, list))?
             if content.missing && asked == 0u64 { std.sys.Stdio.write_out(std.bytes.of_str("  it needs the cooked files: bash tools/stock-answers.sh files\n").view_of())? }

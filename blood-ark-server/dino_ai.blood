@@ -444,6 +444,7 @@ priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<
         exponent: chain_f32(controller, "TargetingDistanceReductionFactorExponent", 0i32, 0.6f32),
         beyond: chain_f32(controller, "BeyondTargetingRangeAggroAddition", 0i32, -0.2f32),
         aggro_multiplier: chain_f32(controller, "AggroFactorDesirabilityMultiplier", 0i32, 2.8f32),
+        weighs_anger: read_cooked_class_bool(roots, brain, "bUseImprovedAggroFalloffBehavior") ?? false,
         marks,
     }
 }
@@ -515,7 +516,7 @@ pub fn defend_survivor(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, victim
         if gp.ai[i].pack_startles { startle(mut gp, i) }
         if gp.stance[i] == STANCE_PASSIVE || gp.passive_flee[i] != 0u8 || gp.unconscious[i] != 0u8 || gp.rider_actor_idx[i] >= 0i32 { continue }
         if gp.ai_state[i] != AI_STATE_AGGRO_CHASE && gp.ai_state[i] != AI_STATE_MELEE_ATTACK {
-            switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
+            switch_target(mut gp, i, most_wanted(actors, gp, i) ?? attacker, 12.0f32)
         }
     }
 }
@@ -593,8 +594,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         gp.ai_state[i] = AI_STATE_FLEE
         gp.target_actor_idx[i] = attacker
         gp.ai_state_timer[i] = gp.ai[i].flee_secs
-    } else {
-        switch_target(mut gp, i, angriest_at(actors, gp, i) ?? attacker, 12.0f32)
+    } else if gp.target_actor_idx[i] < 0i32 || !mid_attack(gp, i) {
+        switch_target(mut gp, i, most_wanted(actors, gp, i) ?? attacker, 12.0f32)
     }
 }
 
@@ -602,6 +603,8 @@ priv fn start_reaction(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 pub fn engage(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) {
     // The wait for its first attack begins when it had no enemy before.
     if gp.target_actor_idx[i] < 0i32 { let f = gp.fear[i]; f.since_attack = 0.0f32; gp.fear[i] = f }
+    // An attack picked for another is picked anew.
+    if gp.target_actor_idx[i] != target { gp.picked[i] = 0u8 }
     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
     gp.target_actor_idx[i] = target
     gp.ai_state_timer[i] = secs

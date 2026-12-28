@@ -59,6 +59,13 @@ pub struct Hide {
     pub line: Vec<str>
 }
 
+/// What a creature's settings class says of damage.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage UPrimalDinoSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+fn read_settings_adjusters(settings: Vec<ChainLink>, mut rows: Vec<CreatureAdjuster>) {
+    read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
+    read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
+}
+
 /// @derived cooked APrimalCharacter::DamageTypeAdjusters, ExtraReceiveDamageMultiplier, APrimalDinoCharacter::SinglePlayerIncomingDamageModifier (a dedicated server counts it too), DinoSettingsClass BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
 fn load_hide(roots: ArkMapRoots, package: str) -> Hide needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
@@ -68,8 +75,7 @@ fn load_hide(roots: ArkMapRoots, package: str) -> Hide needs { std.sys.Fs } {
     let rows = Vec.new<CreatureAdjuster>()
     let own = Vec.new<CreatureAdjuster>()
     read_creature_adjusters(body, "DamageTypeAdjusters", mut own)
-    read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
-    read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
+    read_settings_adjusters(settings, mut rows)
     let line = cooked_class_ancestry(roots, package)
     push_native_ancestry(body, mut line)
     let always = chain_f32(body, "SinglePlayerIncomingDamageModifier", 0i32, 1.0f32)

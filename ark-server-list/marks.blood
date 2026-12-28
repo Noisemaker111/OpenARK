@@ -51,7 +51,7 @@ pub fn Kept.exact_settings(k: Kept, proven: Proven) -> Set<str> {
 /// classes our server never puts in the world, or runs on a line of their own: `@runs AActor::ReceiveBeginPlay except AMissionType`.
 fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
     if ours.runs.contains(e.key) { return true }
-    let event = e.name()
+    let event = bound_kind(e.name())
     let at = e.native.clone()
     for _ in 0..64u64 {
         if ours.runs.contains("$at::$event") || e.from != "ARK" && ours.runs.contains("mods $at::$event") { return true }
@@ -59,6 +59,19 @@ fn Kept.is_started(k: Kept, ours: OurCode, e: KeptEntry) -> bool {
         at = k.bases.lookup(at) ?? return false
     }
     false
+}
+
+/// What a script bound to a part of its actor hears, without which part and which binding: one line of ours starts them all. One
+/// bound to a mesh or a brush keeps its own name, as our server reads the shape of neither.
+/// @derived UE4.5 UK2Node_ComponentBoundEvent CustomFunctionName `BndEvt__<part>_<node>_<signature>__DelegateSignature`
+fn bound_kind(event: str) -> str {
+    if !event.starts_with("BndEvt__") { return event.clone() }
+    let node = event.find("_K2Node_ComponentBoundEvent_") catch { NotFound => return event.clone() }
+    let part = event[8u64..node].clone()
+    if part.contains("Mesh") || part.contains("Brush") || part.contains("ShieldCollision") { return event.clone() }
+    if event.contains("_ComponentBeginOverlapSignature__") { return "BndEvt__ComponentBeginOverlapSignature" }
+    if event.contains("_ComponentEndOverlapSignature__") { return "BndEvt__ComponentEndOverlapSignature" }
+    event.clone()
 }
 
 /// By name: whether our script machine has that native function.

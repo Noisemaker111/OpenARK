@@ -94,6 +94,8 @@ pub fn parse_client_restart_args(args: Vec<RepPropValue>) -> Option<NetworkGuid>
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) Controller ClientSetRotation 30, PlayerController ClientNotifyReconnected 48
 pub fn add_join_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(114u32, "ClientSetSpectatorCamera", 0x01820CC0u32, stock_params("CameraLocation:Vector CameraRotation:RotatorShort"))
+    c.add_rpc(147u32, "ClientLoginToVivox", 0x01020CC0u32, stock_params("VivoxUsername:Str"))
     let turn = Vec.with_capacity<RpcParamDef>(2u64)
     turn.push(RpcParamDef { name: "NewRotation", ty: .RotatorShort })
     turn.push(RpcParamDef { name: "bResetCamera", ty: .Bool })

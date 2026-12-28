@@ -22,7 +22,7 @@ fn answer_damage(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str
 /// Damage after the scripts had their say, which the question carries from `at` on: what the damage type's was given and
 /// said, then the same of whoever is hit, who is asked last. -1 is one that was not asked.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage, APrimalTargetableActor::AdjustDamage call UShooterDamageType::BPAdjustDamage and APrimalCharacter::BPAdjustDamage
-priv fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
+fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
     let left = damage
     if n[at] > 0.0f32 { left = left * (n[at + 1u64] / n[at]) }
     if n[at + 2u64] == -1.0f32 { return left }

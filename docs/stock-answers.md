@@ -1,5 +1,7 @@
 # Stock answers
 
+The launcher combines the Steam patterns in `stock-answers/files/*.txt` for comparisons and `stock-answers/ask-files/*.txt` for recording.
+
 Our server checked against ARK's own functions. The real function is run on an input, its answer is written down, and
 the Blood function that does the same job is given the same input. No game, no server and no recording is involved.
 
@@ -32,6 +34,11 @@ length was: what is in it is only as proven as the questions are varied.
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
+
+A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
+it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
+its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
+creature's own class allows (`ForceAllowFoodAsConsumableList`).
 
 A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
 a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.

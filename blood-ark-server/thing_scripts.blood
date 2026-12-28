@@ -40,7 +40,7 @@ fn ArkServer.step_thing_scripts(mut srv: ArkServer) needs { std.sys.Fs } {
         }
     }
     if fresh.is_empty() && gone.is_empty() { return }
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     let roots = srv.dino_registry.roots.clone()
     for n in 0..fresh.len() {
         let class = class_name_of(fresh[n].package)

@@ -184,6 +184,13 @@ test "a script is started for every class below the one a line names, but not fo
     assert(k.is_started(ours, k.entries[1]))
 }
 
+test "a script bound to a part is started by the line for its kind, but not one on a mesh" {
+    assert(bound_kind("BndEvt__DamageBox_K2Node_ComponentBoundEvent_249_ComponentBeginOverlapSignature__DelegateSignature") == "BndEvt__ComponentBeginOverlapSignature")
+    assert(bound_kind("BndEvt__Capsule1_K2Node_ComponentBoundEvent_153_ComponentEndOverlapSignature__DelegateSignature") == "BndEvt__ComponentEndOverlapSignature")
+    let mesh = "BndEvt__ShieldMesh_K2Node_ComponentBoundEvent_6_ComponentBeginOverlapSignature__DelegateSignature"
+    assert(bound_kind(mesh) == mesh && bound_kind("ReceiveTick") == "ReceiveTick")
+}
+
 test "a call through a table is read with its slot, a plain call and a stack one are not" {
     assert(slot_called([0xffu8, 0x90u8, 0x08u8, 0x13u8, 0x00u8, 0x00u8, 0u8], 0u64) == .Some(0x1308u64))
     assert(slot_called([0xffu8, 0x60u8, 0x28u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .Some(0x28u64))
