@@ -19,7 +19,12 @@ $installLine = if ($InstallArgs) { $InstallArgs } else { "--cli install --perf -
 Start-Process $app -ArgumentList $installLine.Replace('{game}', $game).Replace('{steam}', $steam) -Wait -NoNewWindow
 Start-Process $app -ArgumentList 'diagnostics on' -Wait -NoNewWindow
 $managed = (Get-ChildItem $win64 -Recurse -File | Measure-Object Length -Sum).Sum
+# The log ARK's fixes write while someone plays: an hour of it, then a line a second.
+$log = Join-Path $win64 'ark-render-diag.jsonl'
+$beat = '{"kind":"heartbeat","map":"TheIsland","frame_ms":16.4,"loading":false,"in_body":true,"pad":"' + ('x' * 160) + '"}'
+[IO.File]::WriteAllText($log, (($beat + "`n") * 16000))
 $ark = Start-Process (Join-Path $win64 'ShooterGame.exe') -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
+$writer = Start-Job { param($log, $beat) while ($true) { [IO.File]::AppendAllText($log, $beat + "`n"); Start-Sleep 1 } } -ArgumentList $log, $beat
 $p = Start-Process $app -PassThru
 function Counters { $c = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)"; if (-not $c) { throw 'OpenARK.exe closed' }; $c }
 Start-Sleep $SettleSeconds
@@ -36,4 +41,5 @@ $cpu = (($b.KernelModeTime + $b.UserModeTime) - ($a.KernelModeTime + $a.UserMode
   cpu_percent_of_one_core = [math]::Round(100 * $cpu / $s, 3)
   memory_mb = [math]::Round($b.WorkingSetSize / 1MB, 1)
 } | ConvertTo-Json -Compress
+Remove-Job $writer -Force
 Stop-Process -Id $p.Id, $ark.Id -Force -ErrorAction SilentlyContinue
