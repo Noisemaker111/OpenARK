@@ -119,5 +119,8 @@ Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame n
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
 index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
 both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
-Blood consumes the recorded dice. Services it cannot consume are reported missing. Clock, Steam and graphics
+Blood consumes the recorded dice. A private watch on the host records nested native dispatches with their
+receivers and arguments before the called function changes them. Random draws enter the same list when
+they happen. The comparison includes their order. Internal Blood calls that never pass through the native host
+are not visible to this watch. Services it cannot consume are reported missing. Clock, Steam and graphics
 calls still need observations. Keep private observations and any data they may contain off GitHub.
