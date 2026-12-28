@@ -1,6 +1,6 @@
 //! Spell Book (Dino Grimoire): trait-driven + hand-tuned creature glyph language,
 //! 3 selectable visual directions (`RunicGrimoire`, `AstralStarMap`, `PrimalTekRelic`),
-//! 2D book-page and 3D ground-rising glyph rendering, and the open book (`pages`).
+//! 2D book-page and 3D ground-rising glyph rendering, and the held book's two pages (`pages`).
 //!
 //! Pure data in, `DrawList` out — renders identically on UE4 `FCanvas` in-game and offline via
 //! `openark mod ui`.
@@ -10,11 +10,9 @@ pub mod glyph_draw;
 pub mod motes;
 pub mod pages;
 pub mod rune;
-pub mod wheel;
 
 use crate::color::Color;
 use crate::draw_cmd::TextureRef;
-pub use pages::PageLayout;
 use serde::{Deserialize, Serialize};
 
 /// The 3 visual directions for both the glyphs and the Spell Book UI.
@@ -351,110 +349,45 @@ impl SpellEntry {
     }
 }
 
-/// Filter category tab along the Spell Book's edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum BookTab {
-    #[default]
-    Slots,
-    Discovered,
-    Land,
-    Sky,
-    Sea,
-    Favorites,
-    Babies,
-}
-
-impl BookTab {
-    pub const ALL: [Self; 7] = [Self::Slots, Self::Discovered, Self::Land, Self::Sky, Self::Sea, Self::Favorites, Self::Babies];
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Slots => "Slots",
-            Self::Discovered => "Discovered",
-            Self::Land => "Land",
-            Self::Sky => "Sky",
-            Self::Sea => "Sea",
-            Self::Favorites => "Favs",
-            Self::Babies => "Babies",
-        }
-    }
-
-    pub fn matches(self, entry: &SpellEntry, spec: &DinoGlyphSpec) -> bool {
-        match self {
-            Self::Slots => entry.in_book,
-            Self::Discovered => true,
-            Self::Land => matches!(spec.locomotion, Locomotion::Land | Locomotion::Climber | Locomotion::Burrower),
-            Self::Sky => spec.locomotion == Locomotion::Flyer,
-            Self::Sea => matches!(spec.locomotion, Locomotion::Swimmer | Locomotion::Amphibious),
-            Self::Favorites => entry.favorite,
-            Self::Babies => entry.is_baby,
-        }
-    }
-}
-
-/// Complete view model for the open Spell Book UI.
+/// What the two pages of the held book show.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BookModel {
-    pub book_name: String,
     pub book_tier: u8,
     pub direction: GlyphDirection,
-    pub search: String,
-    pub tab: BookTab,
+    /// The dinos in the book: the carried ones first, then the learned.
     pub entries: Vec<SpellEntry>,
     pub selected: usize,
-    pub scroll_offset: usize,
-    pub total_stored: usize,
     pub max_capacity: usize,
-    pub cooldown_secs: u32,
-    pub status_hint: String,
     pub anim_time_s: f32,
-    /// Page-turn progress: `0.0` flat; `0..1` the leaf sweeping forward from the previous page;
-    /// `-1..0` sweeping back from the next one (`-1` starts, `0` lands).
-    pub page_turn_t: f32,
-    pub layout: PageLayout,
-    /// The shown dino's live picture, sized to `pages::portrait_rect`.
+    /// Page turn from the dino before to the shown one: `0..1` the leaf in the air, `1` flat.
+    pub turn: f32,
+    /// The shown dino's picture.
     pub portrait: Option<TextureRef>,
     /// The picture on the page a turning leaf is leaving.
     pub turn_portrait: Option<TextureRef>,
 }
 
 impl BookModel {
-    /// Returns indices of entries matching the active tab and search query (supports comma AND and `!` NOT).
-    pub fn filtered_indices(&self) -> Vec<usize> {
-        let terms: Vec<&str> = self.search.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                let spec = e.glyph_spec();
-                if !self.tab.matches(e, &spec) {
-                    return false;
-                }
-                if terms.is_empty() {
-                    return true;
-                }
-                let hay = format!(
-                    "{} {} {} lv{} {} {} {}",
-                    e.custom_name,
-                    e.species_name,
-                    e.species_class,
-                    e.level,
-                    if e.is_female { "female" } else { "male" },
-                    if e.is_baby { "baby" } else { "adult" },
-                    spec.variant.tag(),
-                )
-                .to_ascii_lowercase();
-                terms.iter().all(|raw| {
-                    if let Some(neg) = raw.strip_prefix('!') {
-                        let n = neg.trim().to_ascii_lowercase();
-                        n.is_empty() || !hay.contains(&n)
-                    } else {
-                        hay.contains(&raw.to_ascii_lowercase())
-                    }
-                })
-            })
-            .map(|(i, _)| i)
-            .collect()
+    /// Puts the carried dinos first and stays on dino `shown`, or the first when it is gone.
+    pub fn settle(&mut self, shown: u64) {
+        self.entries.sort_by_key(|e| !e.in_book);
+        self.selected = self.entries.iter().position(|e| e.spell_id == shown).unwrap_or(0);
+    }
+
+    /// Turns to the next dino, round to the first after the last: its spell id, `None` with no
+    /// other dino to turn to.
+    pub fn turn_to_next(&mut self) -> Option<u64> {
+        let n = self.entries.len();
+        if n < 2 {
+            return None;
+        }
+        self.selected = (self.selected + 1) % n;
+        Some(self.entries[self.selected].spell_id)
+    }
+
+    /// The dino the pages show, when the book carries it: the only one right click sets down.
+    pub fn shown_carried(&self) -> Option<&SpellEntry> {
+        self.entries.get(self.selected).filter(|e| e.in_book)
     }
 }
 
@@ -1012,24 +945,41 @@ pub fn sample_entries() -> Vec<SpellEntry> {
 
 /// An open book over `sample_entries`, on the first one (Jon's picked Layout B: searchable list).
 pub fn sample_book() -> BookModel {
-    let entries = sample_entries();
+    let mut entries = sample_entries();
+    entries.sort_by_key(|e| !e.in_book);
     BookModel {
-        book_name: "Dino Book".into(),
-        book_tier: 2,
+        book_tier: 1,
         direction: GlyphDirection::RunicGrimoire,
-        search: String::new(),
-        tab: BookTab::Discovered,
-        total_stored: entries.iter().filter(|e| e.in_book).count(),
         entries,
         selected: 0,
-        scroll_offset: 0,
         max_capacity: 5,
-        cooldown_secs: 0,
-        status_hint: String::new(),
         anim_time_s: 1.4,
-        page_turn_t: 0.0,
-        layout: PageLayout::Index,
+        turn: 1.0,
         portrait: None,
         turn_portrait: None,
+    }
+}
+
+#[cfg(test)]
+mod book_tests {
+    use super::*;
+
+    #[test]
+    fn carried_dinos_come_first_and_the_pages_stay_on_the_one_they_showed() {
+        let mut m = sample_book();
+        let ids = |m: &BookModel| m.entries.iter().map(|e| e.spell_id).collect::<Vec<_>>();
+        let second = m.turn_to_next().unwrap();
+        assert_eq!(second, ids(&m)[1]);
+        // The first dino is set down: it drops among the learned, the shown one stays shown.
+        m.entries[0].in_book = false;
+        m.settle(second);
+        assert_eq!((m.selected, m.shown_carried().map(|e| e.spell_id)), (0, Some(second)));
+        assert!(m.entries.windows(2).all(|w| w[0].in_book >= w[1].in_book));
+        // A learned dino is read, never set down, and the last page turns round to the first.
+        m.selected = m.entries.len() - 1;
+        assert!(m.shown_carried().is_none());
+        assert_eq!(m.turn_to_next(), Some(ids(&m)[0]));
+        m.entries.truncate(1);
+        assert_eq!(m.turn_to_next(), None);
     }
 }
