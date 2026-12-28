@@ -181,9 +181,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
         // Rows 122..128 are the following capture and row 129.x the weight toward it.
         if st.pp_cfg.len() >= 108u64 {
             for k in 0u64..27u64 { sky_cb1[488u64 + k] = st.pp_cfg[80u64 + k] }
-            let snapshot = std.f32.floor(st.pp_cfg[107u64])
-            sky_cb1[516u64] = st.pp_cfg[107u64] - snapshot
-            sky_cb1[517u64] = snapshot
+            sky_cb1[516u64] = st.pp_cfg[107u64] - std.f32.floor(st.pp_cfg[107u64])
         }
     } else {
         // UE4 FSkyLightSceneProxy::FSkyLightSceneProxy (rva 0x2cbdf90) SH hemisphere integral for maps without baked snapshots

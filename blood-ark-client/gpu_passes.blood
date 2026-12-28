@@ -10,6 +10,7 @@ pub struct GpuWorldPasses {
     pub pt: GpuPointLightState
     pub bloom: GpuBloomState
     pub ssr: GpuSsrState
+    pub refl: GpuReflCubes
     pub env: GpuEnvState
     pub land: GpuLandState
     pub world: GpuWorldState
@@ -29,6 +30,7 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
         pt: gpu_pt_empty(),
         bloom: gpu_bloom_empty(),
         ssr: gpu_ssr_empty(),
+        refl: gpu_refl_cubes_empty(),
         env: gpu_env_empty(),
         land: gpu_land_empty(),
         world: gpu_world_empty(),
@@ -45,13 +47,17 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_init(pp: [u8]) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let world = gpu_world_init()
+    let ssr = gpu_ssr_init()
+    let refl = gpu_refl_env_init(ssr.brdf_view)
+    if pp.len() >= 432u64 { gpu_refl_cubes_show(mut refl, std.f32.from_bits(std.bytes.load_u32_le(pp, 428u64)).to_u64()) }
     GpuWorldPasses {
         sky: gpu_sky_init(),
         water: gpu_water_init(),
         ehf: gpu_ehf_init(pp),
         pt: gpu_pt_init(),
         bloom: gpu_bloom_init(pp),
-        ssr: gpu_ssr_init(),
+        ssr: move ssr,
+        refl: move refl,
         env: gpu_env_init(pp),
         land: gpu_land_init(),
         world: move world,
@@ -72,7 +78,8 @@ pub fn gpu_passes_set_post_process(
     cg: f32,
     cbl: f32,
     cloudiness: f32,
-) needs { ArkWgpuHost, WgpuFfi } {
+) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    if pp.len() >= 432u64 { gpu_refl_cubes_show(mut p.refl, std.f32.from_bits(std.bytes.load_u32_le(pp, 428u64)).to_u64()) }
     if pp.len() >= 192u64 {
         let cnt = pp.len() / 4u64
         for i in 0u64..cnt {

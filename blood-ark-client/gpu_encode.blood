@@ -426,21 +426,15 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
     (r.base_bnd_has_vm, exec_bits)
 }
 
-/// Indirect diffuse: the reflection environment pass when the island's captures are loaded,
-/// else (a map without them) the sky light alone.
-/// @derived FDeferredShadingSceneRenderer::RenderDeferredReflections (ShooterGame.pdb)
-priv fn ge_fs_sky_light(enc: u64, mut r: GpuRenderer, vbg: u64, vbo: u64) -> u32 needs { WgpuFfi } {
-    let re_bg = r.refl_env.bg
-    if re_bg == 0u64 {
-        return ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg, vbo)
-    }
-    let pass = ge_begin_c1(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-    WgpuFfi.rpass_set_pipeline(pass, r.refl_env.pipe)
-    WgpuFfi.rpass_set_bg(pass, 0u32, re_bg)
-    WgpuFfi.rpass_set_vb(pass, 0u32, r.refl_env.vbo, 0u64, 0u64)
-    WgpuFfi.rpass_draw(pass, 3u32, 1u32, 0u32, 0u32)
-    WgpuFfi.rpass_end(pass)
-    1u32
+/// Reflections and indirect diffuse over the lit scene: screen-space reflections into their own
+/// target, then the reflection environment pass. A map without captures has neither.
+/// @derived FDeferredShadingSceneRenderer::RenderTiledDeferredImageBasedReflections (ShooterGame.pdb)
+priv fn ge_encode_reflections(enc: u64, mut r: GpuRenderer, vbg: u64, vbo: u64) -> bool needs { WgpuFfi } {
+    if r.refl_env.bg == 0u64 || r.ssr_pipe == 0u64 || r.ssr_bg == 0u64 { return false }
+    WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
+    let _ = ge_fs_pass(enc, mut r.scratch_rp, r.refl_env.ssr_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg, vbo)
+    gpu_refl_env_encode(enc, r.refl_env, r.targets)
+    true
 }
 
 /// Encodes Pass 1.25: CSM Shadow Depth (via per-instance culled RenderBundles) + R32 Resolve + `FShadowProjectionPS5true` 6x6 PCF.
@@ -770,7 +764,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     exec_pb |= ge_encode_shadows(enc, mut r, mut fs)
 
     // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
-    let sl_d = ge_fs_sky_light(enc, mut r, vbg1, vbo)
+    let sl_d = if r.refl_env.bg != 0u64 { 0u32 } else { ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo) }
     fs.main_draw_calls += sl_d
     if sl_d > 0u32 { exec_pb |= (1u32 << 12u32) }
     if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
@@ -785,21 +779,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let dl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
     fs.main_draw_calls += dl_d
     if dl_d > 0u32 { exec_pb |= (1u32 << 10u32) }
-    // Pass 2.6 TrueSKY sky, clouds and atmosphere over SceneColor
-    gpu_vol_taa_update_cbs(mut r.vol_taa, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
-    let ts_d = gpu_truesky_encode(enc, mut r.vol_taa, r.targets, r.scratch_uf.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
-    fs.main_draw_calls += ts_d
-    if ts_d > 0u32 { exec_pb |= (1u32 << 2u32) | (1u32 << 24u32) }
-    // Pass 2.7 SSR + ReflectionApply + PointLights + ExpHeightFog + EyeAdaptation/LUT
-    if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
-        WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let ssr_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg1, vbo)
-        fs.main_draw_calls += ssr_d
-        if ssr_d > 0u32 { exec_pb |= (1u32 << 15u32) }
-        let ibl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.ibl_pipe, r.ibl_bg, vbg1, vbo)
-        fs.main_draw_calls += ibl_d
-        if ibl_d > 0u32 { exec_pb |= (1u32 << 16u32) }
-    }
+    // Pass 2.5 Tiled and point lights
     gpu_tl_update_cbs(mut r.tiled_light, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
     if gpu_tl_encode(enc, r.tiled_light, r.targets) {
         fs.main_draw_calls += 1u32
@@ -814,6 +794,17 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         }
         WgpuFfi.rpass_end(ptp)
     }
+    // Pass 2.6 Reflections and indirect diffuse
+    if ge_encode_reflections(enc, mut r, vbg1, vbo) {
+        fs.main_draw_calls += 2u32
+        exec_pb |= (1u32 << 12u32) | (1u32 << 15u32) | (1u32 << 16u32)
+    }
+    // Pass 2.7 TrueSKY sky, clouds and atmosphere over the lit and reflecting scene, then ExpHeightFog
+    // (FDeferredShadingSceneRenderer::Render: RenderDeferredReflections, RenderPostOpaqueExtensions, RenderFog)
+    gpu_vol_taa_update_cbs(mut r.vol_taa, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let ts_d = gpu_truesky_encode(enc, mut r.vol_taa, r.targets, r.scratch_uf.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
+    fs.main_draw_calls += ts_d
+    if ts_d > 0u32 { exec_pb |= (1u32 << 2u32) | (1u32 << 24u32) }
     if r.ehf_active && r.ehf_pipe != 0u64 && r.ehf_bg != 0u64 && r.ehf_vbo != 0u64 {
         let ehp = ge_begin_c1(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         WgpuFfi.rpass_set_pipeline(ehp, r.ehf_pipe); WgpuFfi.rpass_set_bg(ehp, 0u32, r.ehf_bg)
@@ -962,19 +953,15 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         let old_s = r.sh_bnd[0u64]; let _sb = ge_encode_shadows(enc, mut r, mut fs); let hit_s = if old_s != 0u64 && old_s == r.sh_bnd[0u64] { 1u32 } else { 0u32 }
         let t3 = std.sys.Clock.now()
         let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
-        let _ = ge_fs_sky_light(enc, mut r, vbg1, vbo)
+        if r.refl_env.bg == 0u64 { let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo) }
         if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.ssao_setup_view, WGPU_LOAD_CLEAR, r.pvs_h[46u64], r.targets.ssao_setup_bg, vbg1, vbo)
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.ssao_view, WGPU_LOAD_CLEAR, r.pvs_h[50u64], r.targets.ssao_bg, vbg1, vbo)
             let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
         }
         let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
+        let _ = ge_encode_reflections(enc, mut r, vbg1, vbo)
         let _ = gpu_truesky_encode(enc, mut r.vol_taa, r.targets, u_f.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
-        if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
-            WgpuFfi.copy_tex_to_tex(enc, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-            let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg1, vbo)
-            let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.ibl_pipe, r.ibl_bg, vbg1, vbo)
-        }
         let (_ed1, _er1) = ge_encode_eye_and_lut(enc, mut r)
         if has_vm { ge_encode_fx(enc, mut r, true, mut fs) }
         let (_bd, _bb2) = ge_encode_bloom(enc, mut r)
@@ -1049,7 +1036,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let t3 = std.sys.Clock.now()
 
     let e3 = WgpuFfi.begin_encoder(); let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
-    let _ = ge_fs_sky_light(e3, mut r, vbg1, vbo)
+    if r.refl_env.bg == 0u64 { let _ = ge_fs_pass(e3, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo) }
     if r.pvs_h[46u64] != 0u64 && r.targets.ssao_setup_bg != 0u64 && r.pvs_h[50u64] != 0u64 && r.targets.ssao_bg != 0u64 && r.pvs_h[54u64] != 0u64 && r.targets.basepass_ao_bg != 0u64 {
         let _ = ge_fs_pass(e3, mut r.scratch_rp, r.targets.ssao_setup_view, WGPU_LOAD_CLEAR, r.pvs_h[46u64], r.targets.ssao_setup_bg, vbg1, vbo)
         let sp1 = ge_begin_c1(e3, mut r.scratch_rp, r.targets.ssao_view, WGPU_LOAD_CLEAR, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
@@ -1062,12 +1049,8 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let t4 = std.sys.Clock.now()
 
     let e4 = WgpuFfi.begin_encoder()
+    let _ = ge_encode_reflections(e4, mut r, vbg1, vbo)
     let _ = gpu_truesky_encode(e4, mut r.vol_taa, r.targets, u_f.view_of(), (r.light_fn.origin_x, r.light_fn.origin_y, r.light_fn.origin_z))
-    if r.ssr_pipe != 0u64 && r.ssr_bg != 0u64 && r.targets.gbuf_dir_tex != 0u64 && r.targets.hdr_sky_tex != 0u64 {
-        WgpuFfi.copy_tex_to_tex(e4, r.targets.gbuf_dir_tex, 0u32, 0u32, r.targets.hdr_sky_tex, 0u32, 0u32, r.targets.width, r.targets.height, 1u32)
-        let _ = ge_fs_pass(e4, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_CLEAR, r.ssr_pipe, r.ssr_bg, vbg1, vbo)
-        let _ = ge_fs_pass(e4, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.ibl_pipe, r.ibl_bg, vbg1, vbo)
-    }
     let _ = WgpuFfi.submit_encoder(e4); let _ = WgpuFfi.poll_wait()
     let t5 = std.sys.Clock.now()
 

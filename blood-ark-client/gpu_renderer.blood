@@ -148,8 +148,6 @@ pub struct GpuRenderer {
     pub bloom_dirt_view: u64
     pub ssr_pipe: u64
     pub ssr_bg: u64
-    pub ibl_pipe: u64
-    pub ibl_bg: u64
     pub atmo_trans_view: u64
     pub atmo_irrad_view: u64
     pub atmo_inscat_view: u64
@@ -282,7 +280,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         wat_vbo: 0u64, wat_slot: 0u32, wat_has_vbo: false, wat_cb3_ok: false, wat_cb3: Vec.filled(28u64, 0.0f32),
         wat_noise_tex: 0u64, wat_noise_view: 0u64, ocean_nrm_tex: 0u64, ocean_nrm_view: 0u64,
         bloom_h: Vec.filled(48u64, 0u64), bloom_dirt_tex: 0u64, bloom_dirt_view: 0u64,
-        ssr_pipe: 0u64, ssr_bg: 0u64, ibl_pipe: 0u64, ibl_bg: 0u64,
+        ssr_pipe: 0u64, ssr_bg: 0u64,
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
         sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
@@ -325,10 +323,10 @@ pub fn gr_eye_vs_bg(r: GpuRenderer, one: bool) -> u64 {
     if r.pvs_h[idx] != 0u64 { r.pvs_h[idx] } else { r.pvs_h[28u64] }
 }
 
-/// Points the reflection environment pass at the current G-buffer.
+/// Sizes the reflection environment pass to the current targets.
 /// @derived FTiledReflectionEnvironmentCS::SetParameters (ShooterGame.pdb)
 priv fn gr_rebind_refl_env(mut r: GpuRenderer) needs { WgpuFfi } {
-    gpu_refl_env_rebind(mut r.refl_env, r.skylight_cb1, r.targets.gbuf_nrm_view, r.targets.gbuf_msk_view, r.targets.gbuf_alb_view, r.targets.gbuf_depth_view)
+    gpu_refl_env_rebind(mut r.refl_env, r.targets, r.skylight_cb1, r.clamp_samp, r.def_wht_view)
 }
 
 /// Rebuilds all RT-dependent bind groups after `targets` alloc or `set_post_vs_pass`.
@@ -1164,8 +1162,8 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             0i32
         }
     }
-    fn set_ssr_pass(sp: u64, sb: u64, ip: u64, ib: u64) -> i32 {
-        state.with { mut r => r.ssr_pipe = sp; r.ssr_bg = sb; r.ibl_pipe = ip; r.ibl_bg = ib; 0i32 }
+    fn set_ssr_pass(sp: u64, sb: u64) -> i32 {
+        state.with { mut r => r.ssr_pipe = sp; r.ssr_bg = sb; 0i32 }
     }
     fn set_atmo_luts(tv: u64, iv: u64, sv: u64) -> i32 {
         state.with { mut r =>

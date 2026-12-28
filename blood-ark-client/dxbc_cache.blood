@@ -113,7 +113,7 @@ pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { s
     for i in 0u64..dxbc.len() { h = (h ^ dxbc[i].to_u64()).wrapping_mul(prime) }
 
     let cpath: Option<str> = if dxbc_wgsl_cache_dir() is .Some(dir) {
-        .Some("$dir/wgsl_v7_${h}_${dxbc.len()}.wgsl")
+        .Some("$dir/wgsl_v8_${h}_${dxbc.len()}.wgsl")
     } else {
         .None
     }
@@ -435,7 +435,6 @@ pub fn dxbc_preload_legacy_shaders(skip_ui: bool) needs { std.sys.Env, std.sys.F
     dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionSetupPSTRUEFALSE", "fs_ssao_setup_dxbc", dxbc_def_bm("fs_ssao_setup_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessAmbientOcclusionPS1000", "fs_ssao_dxbc", dxbc_def_bm("fs_ssao_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FPostProcessBasePassAOPS", "fs_basepass_ao_dxbc", dxbc_def_bm("fs_basepass_ao_dxbc"), mut gsc_mem)
-    dxbc_reg_gsc(gsc, "FPostProcessScreenSpaceReflectionsPS121", "fs_ssr_dxbc", dxbc_def_bm("fs_ssr_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FReflectionApplyPS001", "fs_ra_dxbc", dxbc_def_bm("fs_ra_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FExponentialHeightFogPS<1>", "fs_fog_dxbc", dxbc_def_bm("fs_fog_dxbc"), mut gsc_mem)
     dxbc_reg_gsc(gsc, "FHeightFogVS", "vs_fog_dxbc", dxbc_bm("vs_fog_dxbc", true, 0u32, 1u32, 0u32, 32u32, 0u32, 16u32), mut gsc_mem)
@@ -481,7 +480,6 @@ pub fn init_gpu_renderer(width: u32, height: u32, flags: u32) -> i32 needs { std
         let _ = gpu_eye_init(pvs)
         let _ = gpu_atmo_init()
         gpu_light_fn_init()
-        gpu_refl_env_init()
         if !skip_ui {
             let sl = slate_dxbc_init_gpu()
             if sl.vs_mod != 0u64 && sl.vs_bgl != 0u64 && sl.vs_bg != 0u64 {

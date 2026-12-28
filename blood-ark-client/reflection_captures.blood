@@ -7,9 +7,9 @@ namespace blood_ark_client
 /// @derived ADynamicCaptureManager (SeekFree ReflectionCaptures/TheIsland)
 pub const REFL_SNAPSHOTS: u64 = 32u64
 
-/// Texels of one cubemap's mip 5 (six 4x4 faces), the mip stock samples for diffuse.
-/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
-pub const REFL_TEXELS: u64 = 96u64
+/// Bytes of one cubemap: six 128-texel half-float RGBA faces and all eight mips, largest first.
+/// @derived FReflectionCaptureFullHDRDerivedData (ShooterGame.pdb)
+pub const REFL_CUBE_BYTES: u64 = 1048560u64
 
 /// A component's world transform: position, the three unit axes of its rotation, and scale.
 /// @derived USceneComponent::UpdateComponentToWorld (ShooterGame.pdb)
@@ -42,15 +42,24 @@ pub struct ReflCapture {
     pub use_parent_brightness: bool
     pub fade_start: f32
     pub fade_end: f32
+    pub visible: bool
     pub cube: i32
 }
 
-/// Captures, sorted by influence radius as stock sorts them, and the baked mip-5 texels:
-/// `cube * REFL_SNAPSHOTS * REFL_TEXELS * 4` linear floats.
+/// Where one cubemap lies on disk. `packed` is its zlib length, or 0 when it is stored plain.
+/// @derived UReflectionCaptureData::Serialize, FReflectionCaptureFullHDRDerivedData::Serialize (ShooterGame.pdb)
+pub struct ReflCubeAt {
+    pub path: str
+    pub at: u64
+    pub packed: u64
+}
+
+/// Captures, sorted by influence radius as stock sorts them, and where each cubemap lies:
+/// `cube * REFL_SNAPSHOTS + time of day`.
 /// @derived FScene::ReflectionSceneData (ShooterGame.pdb)
 pub struct ReflScene {
     pub captures: Vec<ReflCapture>
-    pub cubes: Vec<f32>
+    pub cubes: Vec<ReflCubeAt>
 }
 
 /// A property of the placed component, else of the blueprint's template component.
@@ -181,6 +190,7 @@ priv fn refl_scan_map(path: str, level: str, mut out: Vec<ReflCapture>) needs { 
             use_parent_brightness: own.bool_opt("bUseParentBrightness") ?? (tpl.bool_opt("bUseParentBrightness") ?? false),
             fade_start: refl_float(own, tpl, "FadeOutDistanceStart", 8000.0f32),
             fade_end: refl_float(own, tpl, "FadeOutDistanceEnd", 25000.0f32),
+            visible: own.bool_opt("bVisible") ?? (tpl.bool_opt("bVisible") ?? true),
             cube: -1i32,
         })
     }
@@ -237,9 +247,9 @@ priv fn refl_key(level: str, actor: str) -> str {
     umg_ascii_lower("$level/$actor")
 }
 
-/// Reads mip 5 of every cubemap baked into one snapshot file into its capture's slot.
+/// Notes where every cubemap baked into one snapshot file lies, in its capture's slot.
 /// @derived UReflectionCaptureData::Serialize (SeekFree ReflectionCaptures/TheIsland)
-priv fn refl_read_snapshot(path: str, snap: u64, mut keys: Map<str, i32>, mut cubes: Vec<f32>) needs { std.sys.Fs } {
+priv fn refl_read_snapshot(path: str, snap: u64, mut keys: Map<str, i32>, mut cubes: Vec<ReflCubeAt>) needs { std.sys.Fs } {
     let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
         .Some(open_umap_header(path)?)
     } catch {
@@ -247,15 +257,12 @@ priv fn refl_read_snapshot(path: str, snap: u64, mut keys: Map<str, i32>, mut cu
     }
     let .Some((fd, pkg, _size)) = move opened else { return }
     defer std.sys.Fs.close_quiet(move fd)
-    // A 128-texel FloatRGBA cubemap with all eight mips; mip 5 follows the first five.
-    let cube_bytes = 1048560u64
-    let mip5_at = 6u64 * 8u64 * (16384u64 + 4096u64 + 1024u64 + 256u64 + 64u64)
     for ei in 0u64..pkg.exports.len() {
         let ex = pkg.exports[ei]
-        if ex.serial_size <= cube_bytes { continue }
+        if ex.serial_size <= REFL_CUBE_BYTES { continue }
         if pkg.resolve_object_name(ex.class_index) != "ReflectionCaptureData" { continue }
         let head: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size - cube_bytes)?)
+            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size - REFL_CUBE_BYTES)?)
         } catch {
             std.sys.IoError { .. } => .None
         }
@@ -270,65 +277,47 @@ priv fn refl_read_snapshot(path: str, snap: u64, mut keys: Map<str, i32>, mut cu
         if slot < 0i32 {
             slot = keys.len().to_i32()
             keys.insert(key, slot)
-            for _ in 0u64..(REFL_SNAPSHOTS * REFL_TEXELS * 4u64) { cubes.push(0.0f32) }
+            for _ in 0u64..REFL_SNAPSHOTS { cubes.push(ReflCubeAt { path: "", at: 0u64, packed: 0u64 }) }
         }
-        let raw: Option<Vec<u8>> = try {
-            .Some(std.sys.Fs.read_exact_at(fd, ex.serial_offset + ex.serial_size - cube_bytes + mip5_at, REFL_TEXELS * 8u64)?)
-        } catch {
-            std.sys.IoError { .. } => .None
+        cubes[slot.to_u64() * REFL_SNAPSHOTS + snap] = ReflCubeAt {
+            path: path.clone(), at: ex.serial_offset + ex.serial_size - REFL_CUBE_BYTES, packed: 0u64,
         }
-        let .Some(t) = raw else { continue }
-        refl_put(t.view_of(), slot.to_u64(), snap, mut cubes)
     }
 }
 
-/// Writes one mip 5 of half floats into a cube's slot for one time of day.
-/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
-priv fn refl_put(t: [u8], slot: u64, snap: u64, mut cubes: Vec<f32>) {
-    let base = slot * REFL_SNAPSHOTS * REFL_TEXELS * 4u64 + snap * REFL_TEXELS * 4u64
-    for i in 0u64..(REFL_TEXELS * 4u64) {
-        cubes[base + i] = refl_half(t[i * 2u64].to_u32() | (t[i * 2u64 + 1u64].to_u32() << 8u32))
-    }
-}
-
-/// A capture ARK does not rebake through the day shows its cooked cubemap at every hour.
-/// @derived FScene::UpdateReflectionCaptureContents (ShooterGame.pdb)
-priv fn refl_read_cooked(c: ReflCapture, slot: u64, mut cubes: Vec<f32>) -> bool needs { std.sys.Fs } {
-    if c.cooked_len == 0u64 { return false }
+/// One cubemap's bytes, unpacked.
+/// @derived FReflectionCaptureFullHDRDerivedData::GetUncompressedData (ShooterGame.pdb)
+pub fn refl_cube_bytes(c: ReflCubeAt) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    if c.path.is_empty() { return .None }
     let opened: Option<std.os.Fd> = try {
-        .Some(std.sys.Fs.open(c.cooked_path, std.sys.OpenHow.Read)?)
+        .Some(std.sys.Fs.open(c.path, std.sys.OpenHow.Read)?)
     } catch {
         std.sys.IoError { .. } => .None
     }
-    let .Some(fd) = move opened else { return false }
+    let .Some(fd) = move opened else { return .None }
+    let len = if c.packed != 0u64 { c.packed } else { REFL_CUBE_BYTES }
     let raw: Option<Vec<u8>> = try {
-        .Some(std.sys.Fs.read_exact_at(fd, c.cooked_at, c.cooked_len)?)
+        .Some(std.sys.Fs.read_exact_at(fd, c.at, len)?)
     } catch {
         std.sys.IoError { .. } => .None
     }
     std.sys.Fs.close_quiet(move fd)
-    let .Some(d) = raw else { return false }
-    let .Some(full) = zlib_inflate(d.view_of(), 1048560u64) else { return false }
-    let mip5_at = 6u64 * 8u64 * (16384u64 + 4096u64 + 1024u64 + 256u64 + 64u64)
-    for _ in 0u64..(REFL_SNAPSHOTS * REFL_TEXELS * 4u64) { cubes.push(0.0f32) }
-    for snap in 0u64..REFL_SNAPSHOTS {
-        refl_put(full[mip5_at..(mip5_at + REFL_TEXELS * 8u64)], slot, snap, mut cubes)
-    }
-    true
+    let .Some(d) = raw else { return .None }
+    if c.packed == 0u64 { return .Some(d) }
+    zlib_inflate(d.view_of(), REFL_CUBE_BYTES)
 }
 
-/// IEEE half to float.
-/// @derived UReflectionCaptureComponent (ShooterGame.pdb)
-priv fn refl_half(h: u32) -> f32 {
-    let sign = (h & 0x8000u32) << 16u32
-    let exp = (h >> 10u32) & 0x1Fu32
-    let man = h & 0x3FFu32
-    if exp == 0u32 {
-        let v = man.to_f32() * (1.0f32 / 16777216.0f32)
-        return if sign != 0u32 { 0.0f32 - v } else { v }
-    }
-    let e = if exp == 31u32 { 255u32 } else { exp + 112u32 }
-    std.f32.from_bits(sign | (e << 23u32) | (man << 13u32))
+/// The sky light's own cubemap at one time of day: it precedes the brightness float, the
+/// harmonics and the package tag that end the persistent level's snapshot.
+/// @derived USkyLightData::Serialize (ShooterGame.pdb)
+pub fn refl_sky_cube(ark_root: str, snap: u64) -> ReflCubeAt needs { std.sys.Fs } {
+    let path = std.path.join(
+        ark_root,
+        "ShooterGame/Content/reflectioncaptures/theisland/persistentlevel/dynamiccapturemanager1/snapshot_$snap.uasset",
+    )
+    let size = try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+    if size < REFL_CUBE_BYTES + 152u64 { return ReflCubeAt { path: "", at: 0u64, packed: 0u64 } }
+    ReflCubeAt { path: path, at: size - 152u64 - REFL_CUBE_BYTES, packed: 0u64 }
 }
 
 /// Loads every capture placed in the island's cooked maps and the cubemaps ARK baked for them.
@@ -344,7 +333,7 @@ pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
     }
 
     let keys = Map.new<str, i32>()
-    let cubes = Vec.new<f32>()
+    let cubes = Vec.new<ReflCubeAt>()
     let baked = std.path.join(ark_root, "ShooterGame/Content/reflectioncaptures/theisland")
     let levels = list_dir_entries_safe(baked)
     for li in 0u64..levels.len() {
@@ -383,12 +372,17 @@ pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
         }
         let key = refl_key(found[top].level, found[top].actor)
         let cube = keys.get(key) ?? -1i32
-        if cube < 0i32 && refl_read_cooked(found[top], count.to_u64(), mut cubes) {
+        if cube < 0i32 && found[top].cooked_len != 0u64 {
+            // A capture ARK does not rebake through the day shows its cooked cubemap at every hour.
+            for _ in 0u64..REFL_SNAPSHOTS {
+                cubes.push(ReflCubeAt { path: found[top].cooked_path.clone(), at: found[top].cooked_at, packed: found[top].cooked_len })
+            }
             cube = count
             keys.insert(key, cube)
             count += 1i32
         }
-        if cube < 0i32 { continue }
+        // A hidden capture only lends its cubemap: `ShouldRender` keeps it out of the scene.
+        if cube < 0i32 || !found[i].visible { continue }
         let c = found[i]
         captures.push(ReflCapture {
             level: c.level.clone(), actor: c.actor.clone(), parent: c.parent.clone(), owner: c.owner.clone(),
@@ -396,7 +390,7 @@ pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
             is_box: c.is_box, at: c.at, radius: c.radius, transition: c.transition, falloff: c.falloff,
             brightness: if c.use_parent_brightness && top != i { found[top].brightness } else { c.brightness },
             use_parent_brightness: c.use_parent_brightness, fade_start: c.fade_start, fade_end: c.fade_end,
-            cube: cube,
+            visible: true, cube: cube,
         })
     }
     // Smallest first, so a small capture covers the larger ones around it.

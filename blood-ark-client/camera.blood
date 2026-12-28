@@ -1108,7 +1108,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
 /// Updates the cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
 /// sub-passes (`ehf`, `env`, `eye`, `sky`), keeping LUT/dirt/cloud textures resident across scenes in `slice-batch`.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3
-pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
+pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
     let empty = Vec.new<u8>()
     let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())

@@ -103,7 +103,7 @@ pub service ArkWgpuHost default ArkWgpuHostBlood {
     fn set_water_pass(pipe: u64, ps_bg: u64, vs_bg: u64, res_pipe: u64, res_bg: u64, res_bg_vm: u64, cb3_ok: u32, cb3: [u8]) -> i32
     fn set_water_vbo(slot: u32, vbo: u64) -> i32
     fn set_bloom_pass(handles: [u8]) -> i32
-    fn set_ssr_pass(ssr_pipe: u64, ssr_bg: u64, ibl_pipe: u64, ibl_bg: u64) -> i32
+    fn set_ssr_pass(ssr_pipe: u64, ssr_bg: u64) -> i32
     fn set_atmo_luts(trans_view: u64, irrad_view: u64, inscatter_view: u64) -> i32
     fn get_atmo_pre_handles(mut out: [u8]) -> i32
     fn get_env_cb_handles(mut out: [u8]) -> i32
