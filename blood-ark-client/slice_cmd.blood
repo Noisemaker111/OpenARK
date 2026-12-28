@@ -25,6 +25,8 @@ priv struct SliceConfig {
     priv ue_x: f32
     priv ue_y: f32
     priv ue_z: f32
+    /// Where the world is loaded around, when that is not where the eye is.
+    priv load_at: Option<math.Vec3> = .None
     priv eye_offset_z: f32
     priv yaw_deg: f32
     priv pitch_deg: f32
@@ -115,6 +117,10 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if a == "--ue-pos" && i + 1u64 < args.len() {
             let (ux, uy, uz) = parse_vec3_csv(args[i + 1u64], cfg.ue_x, cfg.ue_y, cfg.ue_z)
             cfg.ue_x = ux; cfg.ue_y = uy; cfg.ue_z = uz
+            i += 2u64
+        } else if a == "--load-at" && i + 1u64 < args.len() {
+            let (lx, ly, lz) = parse_vec3_csv(args[i + 1u64], cfg.ue_x, cfg.ue_y, cfg.ue_z)
+            cfg.load_at = .Some(math.Vec3.new(lx, ly, lz))
             i += 2u64
         } else if a == "--ue-rot" && i + 1u64 < args.len() {
             let parts = args[i + 1u64].split(",")
@@ -222,6 +228,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
 
     // Init GPU host: skip unused UMG Slate shader compilation on pure 3D slices (init_flags=1),
     // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
+    let at = cfg.load_at ?? math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z)
     let need_umg = cfg.show_hud || cfg.show_inventory || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
     let init_rc = init_gpu_renderer(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
@@ -239,7 +246,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: cfg.ue_x, y: cfg.ue_y, radius: cfg.horizon_radius_uu })
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: at.x, y: at.y, radius: cfg.horizon_radius_uu })
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z))
     let t_sky1 = std.sys.Clock.now()
@@ -248,12 +255,12 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
     let umap_rels = Vec.new<str>()
     let far_umap_rels = Vec.new<str>()
     if str_eq_nocase(dm.name, "TheIsland") {
-        let near_subs = select_theisland_sublevels_for_area(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu, false)
+        let near_subs = select_theisland_sublevels_for_area(at.x, at.y, cfg.prop_radius_uu, false)
         for si in 0..near_subs.len() { umap_rels.push(near_subs[si].clone()) }
-        let coastal_subs = select_theisland_coastal_sublevels(cfg.ue_x, cfg.ue_y, cfg.prop_radius_uu)
+        let coastal_subs = select_theisland_coastal_sublevels(at.x, at.y, cfg.prop_radius_uu)
         for ci in 0..coastal_subs.len() { umap_rels.push(coastal_subs[ci].clone()) }
         if cfg.include_far {
-            let far_subs = select_theisland_far_horizon_sublevels(cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu + 30000.0f32)
+            let far_subs = select_theisland_far_horizon_sublevels(at.x, at.y, cfg.horizon_radius_uu + 30000.0f32)
             for fi in 0..far_subs.len() { far_umap_rels.push(far_subs[fi].clone()) }
         }
     } else {
@@ -262,7 +269,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
     }
 
     let cdir = default_slice_cache_dir(cfg.cache_dir)
-    let cfile = slice_cache_file_path(cdir, dm.name, cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.max_tex)
+    let cfile = slice_cache_file_path(cdir, dm.name, at.x, at.y, cfg.horizon_radius_uu, cfg.max_tex)
     let cfp = compute_slice_source_fingerprint(
         dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), far_umap_rels.view_of(),
         cfg.horizon_radius_uu, cfg.max_tex,
@@ -279,7 +286,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
         .None => {
             decode_upload_and_cache_world_slice(
                 dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
-                cfg.ue_x, cfg.ue_y, cfg.horizon_radius_uu, cfg.prop_radius_uu, cfg.ue_z + cfg.eye_offset_z,
+                at.x, at.y, cfg.horizon_radius_uu, cfg.prop_radius_uu, at.z + cfg.eye_offset_z,
                 cfg.max_tex, cfile, cfp, cfg.use_cache, mut gpu_passes.land,
             ) catch {
                 Ue4Error { detail } => {
