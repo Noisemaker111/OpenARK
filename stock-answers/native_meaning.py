@@ -10,8 +10,9 @@ from collections import namedtuple
 
 from capstone import x86
 
+import ark_image as image
 from ark_image import BASE, Unanswered
-from native_program import signature
+from native_program import arguments, signature
 from script_questions import quoted
 
 SIZES = {"char": 1, "signed char": 1, "unsigned char": 1, "short": 2, "unsigned short": 2, "wchar_t": 2, "int": 4, "unsigned int": 4,
@@ -440,7 +441,7 @@ class Places:
             n = self.size(t)
             yield Leaf(at, 8 * n, {1: "u8", 2: "u16", 4: "u32", 8: "u64"}[n], (path,), "")
         elif t == "FString" or t.startswith("TArray<") and self.size(t) == 16:
-            yield Leaf(at, 64, "data", (path + "#data",), "")
+            yield Leaf(at, 64, "data", (path + "#data",), "wchar_t" if t == "FString" else next(arguments(t[7:-1])))
             yield Leaf(at + 64, 32, "i32", (path + "#num",), "")
             yield Leaf(at + 96, 32, "i32", (path + "#max",), "")
         else:
@@ -482,6 +483,122 @@ CONDITIONS = {"e": "e", "z": "e", "ne": "!e", "nz": "!e", "b": "b", "c": "b", "n
 Meaning = namedtuple("Meaning", "sig kind building gives result writes reads calls kinds name")
 
 
+class Loop:
+    """What a loop carries from round to round: each name's first value and its next one, and when it ends."""
+
+    def __init__(self, head):
+        self.head, self.places, self.pieces, self.steps = head, {}, set(), {}
+        self.vars, self.first, self.next, self.ends, self.calls = {}, {}, {}, [], ()
+
+
+class Ways:
+    """The blocks of a function, where two ways meet again, and its loops: `{head: (blocks, where it is left to)}`."""
+
+    def __init__(self, start, blocks):
+        self.blocks = blocks
+        after = {b: set(t) for b, (_, t) in blocks.items()}
+        before = {b: set() for b in blocks}
+        for b, some in after.items():
+            for t in some:
+                before[t].add(b)
+
+        def always(roots, leads):
+            """Whom every way from the roots to a block passes."""
+            on = {b: {b} if b in roots else set(blocks) for b in blocks}
+            changed = True
+            while changed:
+                changed = False
+                for b in blocks:
+                    if b in roots:
+                        continue
+                    some = [on[x] for x in leads[b]]
+                    now = {b} | (set.intersection(*some) if some else set())
+                    if now != on[b]:
+                        on[b], changed = now, True
+            return on
+        first = always({start}, before)
+        last = always({b for b in blocks if not after[b]}, after)
+        self.meet = {b: next((p for p in last[b] - {b} if len(last[p]) == len(last[b]) - 1), None) for b in blocks}
+        self.loops = {}
+        seen, stack = {}, [(start, iter(sorted(after[start])))]
+        seen[start] = 1
+        while stack:
+            b, some = stack[-1]
+            t = next(some, None)
+            if t is None:
+                seen[b] = 2
+                stack.pop()
+            elif seen.get(t) == 1:
+                if t not in first[b]:
+                    raise NotPlain("a loop with two ways in")
+                body, todo = {t}, [b]
+                while todo:
+                    x = todo.pop()
+                    if x not in body:
+                        body.add(x)
+                        todo.extend(before[x])
+                self.loops[t] = self.loops.get(t, set()) | body
+            elif t not in seen:
+                seen[t] = 1
+                stack.append((t, iter(sorted(after[t]))))
+        self.loops = {h: (body, frozenset(t for b in body for t in after[b] if t not in body)) for h, body in self.loops.items()}
+
+
+def both_calls(c, a, b):
+    """What is told on two ways: what they share, then each its own."""
+    n = 0
+    while n < min(len(a), len(b)) and a[n] is b[n]:
+        n += 1
+    return a[:n] + (((c, a[n:], b[n:]),) if len(a) > n or len(b) > n else ())
+
+
+def sub_const(b, a):
+    """The number by which `b` is more than `a`, if it is one."""
+    (one, x), (two, y) = linear(b), linear(a)
+    if one != two:
+        return None
+    d = (x - y) & ((1 << 64) - 1)
+    return d - (1 << 64) if d >> 63 else d
+
+
+def linear(n):
+    """A sum as `{part: how often}` and a number."""
+    if n.op == "const":
+        return {}, n.a[0]
+    if n.op == "ptr":
+        return {node("ptr", 64, n.a[0], 0): 1}, n.a[1]
+    if n.op in ("add", "sub"):
+        (one, x), (two, y) = linear(n.a[0]), linear(n.a[1])
+        sign = 1 if n.op == "add" else -1
+        out = dict(one)
+        for k, v in two.items():
+            out[k] = out.get(k, 0) + sign * v
+            if not out[k]:
+                del out[k]
+        return out, x + sign * y
+    if n.op == "mul" and n.a[1].op == "const":
+        one, x = linear(n.a[0])
+        k = n.a[1].a[0]
+        k -= 1 << n.w if k >> n.w - 1 else 0
+        return {p: v * k for p, v in one.items()}, x * k
+    if n.op == "cat" and is_const(n.a[0], 0) and len(n.a) > 1:
+        k = n.a[0].w
+        rest = cat(*n.a[1:])
+        # The bits a shift pushes out are none in an index.
+        if rest.op == "ext" and rest.a[1] == 0 and rest.a[0].w == n.w:
+            one, x = linear(rest.a[0])
+        else:
+            one, x = {zext(rest, n.w): 1}, 0
+        return {p: v << k for p, v in one.items()}, x << k
+    return {n: 1}, 0
+
+
+def points(n):
+    """Whether a number is a place: of what was handed over, or of what a pointer says."""
+    return any(p.op == "ptr" or p.op in ("leaf", "elem") and p.a[-1].kind in ("obj", "data") or p.op == "ite" and any(map(points, p.a[1:]))
+               for p in linear(n)[0])
+
+
 class State:
     __slots__ = ("regs", "mem", "stack", "flags", "calls")
 
@@ -497,7 +614,18 @@ class Reader:
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
         self.bodies = {}
+        # The compiler marks what the source calls `const` in the name.
+        self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
+
+    def settled(self, at, n):
+        """A constant the program works out while it starts."""
+        for _ in range(8):
+            if self.a.unset_from <= at < self.a.unset_to and not all(self.a.set_globals[at - self.a.data_from:at - self.a.data_from + n]):
+                self.a._initialise(image.UnsetGlobal(at, BASE, "unset " + self.a.name_of(at)))
+            else:
+                return self.a.read(at, n)
+        raise NotPlain("a constant nobody sets")
 
     def constant_parts(self):
         """The parts of the image nothing can write: constants lie there."""
@@ -509,7 +637,7 @@ class Reader:
         kind = sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not self.a.layouts.known(kind):
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
-        self.kinds, self.reads, self.steps, self.inside = {}, {}, 0, []
+        self.kinds, self.reads, self.steps, self.inside, self.widths = {}, {}, 0, [], {}
         s = State()
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
@@ -526,8 +654,10 @@ class Reader:
         for i, t in enumerate(sig.params):
             base = f"arg{i}"
             if t.endswith("*"):
-                self.kinds[base + "*"] = t[:-1].strip()
-                given.append(self.leaf(base, Leaf(0, 64, "obj", ("",), t[:-1].strip())))
+                to = t[:-1].strip()
+                if to == "void" and (own := re.fullmatch(r"UScriptStruct::TCppStructOps<(.+)>", kind)):
+                    to = own[1].strip()
+                given.append(self.leaf(base, Leaf(0, 64, "obj", ("",), to)))
             elif t.endswith("&"):
                 self.kinds[base] = t[:-1].strip()
                 given.append(node("ptr", 64, base, 0))
@@ -590,7 +720,7 @@ class Reader:
             raise NotPlain(fn)
         if again:
             raise NotPlain("calls itself")
-        s = self.run(fn, BASE + rva, s, None)
+        s = self.run(fn, BASE + rva, s, frozenset()).get(None, (None, None))[1]
         self.inside.pop()
         return s
 
@@ -616,6 +746,10 @@ class Reader:
         try:
             name, symbol = self.callee(rva, s)
             sig = self.p.prototype(rva, name, symbol)
+        except NotPlain:
+            # Which of the names ARK's source used is not known. What it does is.
+            s.calls += ((">one of several functions with the same code()", ()),)
+            return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
         s.calls += ((">" + quoted(name), self.handed(sig, s)),)
@@ -663,58 +797,72 @@ class Reader:
             return str(e)
 
     def ways(self, start, size):
-        blocks, todo = {}, [start]
-        code = self.a.read(start, size)
+        code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
         while todo:
-            at = todo.pop()
-            if at in blocks:
-                continue
-            here, here_at = [], at
-            for insn in self.p.md.disasm(code[at - start:], at):
-                here.append(insn)
+            for insn in self.p.md.disasm(code[(at := todo.pop()) - start:], at):
+                if insn.address in insns:
+                    break
+                insns[insn.address] = insn
                 name = insn.mnemonic
-                if name == "ret" or name == "int3":
-                    blocks[here_at] = (here, ())
+                if name in ("ret", "int3"):
                     break
                 if name.startswith("j"):
                     if insn.operands[0].type != x86.X86_OP_IMM:
                         raise NotPlain("a jump through a table")
-                    to = insn.operands[0].imm
-                    if not start <= to < start + size:
-                        blocks[to] = ((), ())
-                    blocks[here_at] = (here, (to,) if name == "jmp" else (to, insn.address + insn.size))
+                    some = [insn.operands[0].imm] + ([insn.address + insn.size] if name != "jmp" else [])
+                    heads.update(some)
+                    todo.extend(t for t in some if start <= t < start + size)
                     break
             else:
                 raise NotPlain("runs off its end")
-            todo.extend(blocks[here_at][1])
-        # Who comes after whom, and where two ways meet again.
-        order, seen = [], {}
+        blocks = {}
+        for head in heads:
+            if not start <= head < start + size:
+                blocks[head] = (), ()
+                continue
+            here, at = [], head
+            while True:
+                insn = insns[at]
+                here.append(insn)
+                at += insn.size
+                name = insn.mnemonic
+                if name in ("ret", "int3"):
+                    after = ()
+                elif name.startswith("j"):
+                    after = (insn.operands[0].imm,) if name == "jmp" else (insn.operands[0].imm, at)
+                elif at in heads:
+                    after = (at,)
+                else:
+                    continue
+                blocks[head] = here, after
+                break
+        return Ways(start, blocks)
 
-        def visit(b):
-            seen[b] = 1
-            for t in blocks[b][1]:
-                if seen.get(t) == 1:
-                    raise NotPlain("loops")
-                if t not in seen:
-                    visit(t)
-            seen[b] = 2
-            order.append(b)
-        visit(start)
-        after = {}
-        for b in order:
-            sets = [after[t] for t in blocks[b][1]]
-            after[b] = {b} | (set.intersection(*sets) if sets else set())
-        rank = {b: i for i, b in enumerate(order)}
-        return blocks, {b: max(after[b] - {b}, key=rank.get, default=None) for b in order}
-
-    def run(self, fn, at, s, stop):
-        while at != stop:
-            insns, after = fn[0][at]
+    def run(self, fn, at, s, stops, inside=()):
+        """Runs from `at` until each way ends, comes to one of `stops` or returns: `{where: (condition, state)}`, `None` for
+        the return. A way that ends the program (a failed check) is in none of them."""
+        while True:
+            if at in stops:
+                return {at: (ONE, s)}
+            if at in fn.loops and at not in inside:
+                ends = self.loop(fn, at, s, inside)
+                if not ends:
+                    return {}
+                if len(ends) == 1:
+                    (at, (_, s)), = ends.items()
+                    continue
+                out = None
+                for to, (c, after) in reversed(ends.items()):
+                    one = self.run(fn, to, after, stops, inside)
+                    out = one if out is None else self.merge(c, one, out)
+                return out
+            insns, after = fn.blocks[at]
             if not insns:
-                return self.call(at, s)
+                s = self.call(at, s)
+                return {None: (ONE, s)} if s else {}
             for insn in insns:
                 self.steps += 1
-                if self.steps > 6000:
+                if self.steps > 20000:
                     raise NotPlain("too many ways through")
                 if insn.mnemonic.startswith("j") or insn.mnemonic == "ret":
                     break
@@ -724,14 +872,14 @@ class Reader:
                     s.regs["rsp"] = add(s.regs["rsp"], const(-8, 64))
                     s = self.call(insn.operands[0].imm, s)
                     if s is None:
-                        return None
+                        return {}
                     s.regs["rsp"] = add(s.regs["rsp"], const(8, 64))
                     continue
                 self.step(insn, s)
             if insn.mnemonic == "ret":
-                return s
+                return {None: (ONE, s)}
             if insn.mnemonic == "int3":
-                return None
+                return {}
             if len(after) == 1:
                 at = after[0]
                 continue
@@ -741,14 +889,169 @@ class Reader:
                 continue
             if c.op == "unk":
                 raise NotPlain("a jump on something undefined")
-            meet = fn[1][at]
-            one, two = self.run(fn, after[0], s.copy(), meet), self.run(fn, after[1], s, meet)
-            # A way that ends the program (a failed check) leaves the other one.
-            s = self.join(c, one, two) if one and two else one or two
-            if meet is None or s is None:
-                return s
+            meet = fn.meet[at]
+            until = stops if meet is None else stops | {meet}
+            one, two = self.run(fn, after[0], s.copy(), until, inside), self.run(fn, after[1], s, until, inside)
+            out = self.merge(c, one, two)
+            if meet is None or meet in stops or meet not in out:
+                return out
+            c, s = out.pop(meet)
+            if out:
+                rest = self.run(fn, meet, s, stops, inside)
+                return self.merge(c, rest, out)
             at = meet
-        return s
+
+    def merge(self, c, one, two):
+        """Two ways as one: `one` where `c` holds."""
+        out = {}
+        for to in {**one, **two}:
+            if to in one and to in two:
+                out[to] = ite(c, one[to][0], two[to][0]), self.join(c, one[to][1], two[to][1])
+            elif two and to in one:
+                out[to] = both(c, one[to][0]), one[to][1]
+            elif one and to in two:
+                out[to] = both(no(c), two[to][0]), two[to][1]
+            else:
+                out[to] = (one or two)[to]
+        return out
+
+    def loop(self, fn, head, s, inside):
+        """A loop: round by round where each round's end is known beforehand, else over names for what changes."""
+        stops = frozenset({head}) | fn.loops[head][1]
+        first = s
+        for _ in range(65):
+            ends = self.round(fn, head, s.copy(), stops, inside)
+            if len(ends) != 1:
+                break
+            (to, (_, s)), = ends.items()
+            if to != head:
+                return ends
+        s = first
+        loop = Loop(head)
+        for _ in range(12):
+            begin = self.named(loop, s)
+            ends = self.round(fn, head, begin.copy(), stops, inside)
+            if head not in ends:
+                return ends
+            if not self.changed(loop, s, begin, ends[head][1]):
+                break
+        else:
+            raise NotPlain("a loop that never settles")
+        c, back = ends.pop(head)
+        if not ends:
+            raise NotPlain("a loop without an end")
+        loop.ends = [e[0] for e in ends.values()]
+        told, all_ends = back.calls, list(ends.values())
+        for e, after in reversed(all_ends):
+            told = both_calls(e, after.calls, told)
+        loop.calls = told
+        loop.next = {v: self.held(back, place) for v, place in loop.vars.items()}
+        for v, n in loop.next.items():
+            loop.next[v] = n if v.a[1] == "round" else ext(n, v.a[2], v.w)
+        way = node("var", 8, loop, "way", 0)
+        out = {}
+        for k, (to, (e, after)) in enumerate(ends.items()):
+            after = after.copy()
+            after.calls = s.calls + ((loop,),)
+            out[to] = (same(way, const(k + 1, 8)) if len(ends) > 1 else ONE), after
+        return out
+
+    def round(self, fn, head, s, stops, inside):
+        """Once through a loop, from its head to its head or out."""
+        insns = fn.blocks[head]
+        # The head itself is where the round ends, so it is entered under a name of its own.
+        fn.blocks["in", head] = insns
+        fn.meet["in", head] = fn.meet[head]
+        return self.run(fn, ("in", head), s, stops, (*inside, head))
+
+    def held(self, s, place):
+        where, key = place
+        if where == "regs":
+            return s.regs[key]
+        if where == "mem":
+            return s.mem.get(key) or self.initial(*key)
+        if where == "round":
+            return add(node("var", 64, key, "round", 0), const(1, 64))
+        off, n = key
+        return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+
+    def named(self, loop, s):
+        """The state at the head of a loop: what changes from round to round under a name."""
+        out = s.copy()
+        out.calls, out.flags = (), None
+        loop.vars, loop.first = {}, {}
+        for place, cuts in loop.places.items():
+            was, parts = self.held(s, place), []
+            cuts = sorted(cuts | edges(was))
+            for lo, hi in zip(cuts, cuts[1:]):
+                now = ext(was, lo, hi - lo)
+                if (place, lo, hi) not in loop.pieces and not any(p == place and a < hi and lo < b for p, a, b in loop.pieces) or now.op == "unk":
+                    parts.append(now)
+                    continue
+                step = loop.steps.get((place, lo, hi))
+                if step is not None:
+                    # A place that moves on by the same step each round is counted, not carried.
+                    n = node("var", 64, loop, "round", 0)
+                    loop.vars[n], loop.first[n] = ("round", loop), const(0, 64)
+                    parts.append(add(now, mul(n, const(step, 64))))
+                    continue
+                v = node("var", hi - lo, loop, place, lo)
+                loop.vars[v], loop.first[v] = place, now
+                parts.append(v)
+            self.hold(out, place, cat(*parts))
+        return out
+
+    def hold(self, s, place, v):
+        where, key = place
+        if where == "regs":
+            s.regs[key] = v
+        elif where == "mem":
+            s.mem[key] = v
+        else:
+            for i in range(key[1]):
+                s.stack[key[0] + i] = ext(v, 8 * i, 8)
+
+    def changed(self, loop, s, begin, back):
+        """Notes what the round left otherwise than it found it. False when nothing new is."""
+        new = False
+        places = [("regs", r) for r in back.regs if back.regs[r] is not begin.regs[r]]
+        places += [("mem", k) for k in back.mem if self.held(back, ("mem", k)) is not self.held(begin, ("mem", k))]
+        done = set()
+        for off in sorted(back.stack):
+            if off in done or back.stack[off] is begin.stack.get(off):
+                continue
+            n = next((n for at, n in ((off, self.widths.get(off, 1)),)), 1)
+            places.append(("stack", (off, n)))
+            done.update(range(off, off + n))
+        for place in places:
+            was, now = self.held(begin, place), self.held(back, place)
+            cuts = sorted(edges(was) | edges(now) | loop.places.get(place, set()))
+            for lo, hi in zip(cuts, cuts[1:]):
+                a, b = ext(was, lo, hi - lo), ext(now, lo, hi - lo)
+                if a is b or a.op == "unk":
+                    continue
+                if a.op == "var" and a.a[0] is loop:
+                    continue
+                key = (place, lo, hi)
+                if key in loop.steps:
+                    n = node("var", 64, loop, "round", 0)
+                    if b is add(ext(self.held(s, place), lo, hi - lo), mul(add(n, const(1, 64)), const(loop.steps[key], 64))) \
+                            or sub_const(b, a) == loop.steps[key]:
+                        continue
+                    del loop.steps[key]
+                    new = True
+                    continue
+                if key in loop.pieces:
+                    # The part has split since: it is carried in its parts.
+                    continue
+                first = ext(self.held(s, place), lo, hi - lo)
+                step = sub_const(b, a)
+                if hi - lo == 64 and step is not None and points(first):
+                    loop.steps[key] = step
+                loop.pieces.add(key)
+                loop.places.setdefault(place, set()).update((lo, hi))
+                new = True
+        return new
 
     def join(self, c, a, b):
         s = State()
@@ -756,10 +1059,7 @@ class Reader:
         s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k, node("unk", 8)), b.stack.get(k, node("unk", 8))) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else None
-        n = 0
-        while n < min(len(a.calls), len(b.calls)) and a.calls[n] is b.calls[n]:
-            n += 1
-        s.calls = a.calls[:n] + (((c, a.calls[n:], b.calls[n:]),) if len(a.calls) > n or len(b.calls) > n else ())
+        s.calls = both_calls(c, a.calls, b.calls)
         return s
 
     # -- memory
@@ -792,6 +1092,19 @@ class Reader:
     def load(self, s, base, off, n):
         if base == "stack":
             return cat(*(s.stack.get(off + i, node("unk", 8)) for i in range(n)))
+        if isinstance(base, tuple):
+            base, index = base
+            out = []
+            for leaf, lo, hi in self.pieces(base, off, n):
+                if leaf is None:
+                    out.append(node("unk", hi - lo))
+                    continue
+                if any(k[1].paths == leaf.paths for k in s.mem):
+                    raise NotPlain("may read what it has just written through another name")
+                self.reads[base, leaf] = True
+                v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
+                out.append(ext(cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v, lo - leaf.at, hi - lo))
+            return cat(*out)
         out = []
         for leaf, lo, hi in self.pieces(base, off, n):
             if leaf is None:
@@ -810,7 +1123,10 @@ class Reader:
 
     def store(self, s, base, off, v):
         n = v.w // 8
+        if isinstance(base, tuple):
+            raise NotPlain("writes into a list")
         if base == "stack":
+            self.widths[off] = max(n, self.widths.get(off, 0)) if self.widths.get(off, 0) <= 8 else n
             for i in range(n):
                 s.stack[off + i] = ext(v, 8 * i, 8)
             return
@@ -829,7 +1145,8 @@ class Reader:
         self.store(s, "stack", off, v)
 
     def reach(self, p):
-        """What a pointer points at: `(base, offset)`."""
+        """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
+        of a list."""
         while p.op == "ite":
             # Nobody reads through nothing.
             a, b = (x for x in p.a[1:])
@@ -839,25 +1156,49 @@ class Reader:
                 p = a
             else:
                 raise NotPlain("one of two objects")
-        off = 0
-        if p.op == "add" and p.a[1].op == "const":
-            v = p.a[1].a[0]
-            p, off = p.a[0], v - (1 << 64) if v >> 63 else v
-            if p.op == "ite":
-                base, more = self.reach(p)
+        some, off = linear(p)
+        off = off - (1 << 64) if off >> 63 else off
+        holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
+        if len(holders) != 1:
+            if len(some) == 1 and next(iter(some)).op == "ite":
+                base, more = self.reach(next(iter(some)))
                 return base, more + off
+            raise NotPlain("through a pointer it works out")
+        p, = holders
+        rest = {x: k for x, k in some.items() if x is not p}
         if p.op == "ptr":
-            return p.a[0], p.a[1] + off
-        if p.op == "leaf" and p.a[1].kind == "obj" and p.a[1].to:
-            base, leaf = p.a
-            if leaf.to == "void":
-                raise NotPlain("through a pointer to anything")
-            at = base + "*" if leaf.paths == ("",) else base + leaf.paths[0]
+            if rest:
+                raise NotPlain("one of a fixed row")
+            return p.a[0], off
+        leaf = p.a[-1]
+        if not leaf.to or leaf.to == "void":
+            raise NotPlain("through a pointer to anything")
+        if p.op == "leaf":
+            base = p.a[0]
+            at = (base + leaf.paths[0].replace("#data", "[]")) if leaf.paths != ("",) else base + "*"
+            index = None
+        else:
+            base, index, _ = p.a
+            at = base + leaf.paths[0].replace("#data", "[]") + ("*" if leaf.kind == "obj" else "")
+            if leaf.kind == "data":
+                raise NotPlain("a list of a list")
+        if leaf.kind == "obj" and not rest and index is None:
             self.kinds[at] = leaf.to
-            if at.count(".") > 1:
+            if at.count(".") - leaf.paths[0].count(".") > 6:
                 raise NotPlain("an object of an object")
             return at, off
-        raise NotPlain("through a pointer it works out")
+        if leaf.kind == "obj" and rest:
+            raise NotPlain("a row behind a pointer")
+        self.kinds[at] = leaf.to
+        if leaf.kind == "obj":
+            return (at, index), off
+        size = self.places.size(leaf.to)
+        if any(k % size for k in rest.values()):
+            raise NotPlain("a step that is not one of the list's")
+        n = const(off // size, 64)
+        for x, k in sorted(rest.items(), key=lambda t: t[0].n):
+            n = add(mul(x, const(k // size, 64)), n)
+        return (at, n), off % size
 
     def address(self, m, insn, s):
         if m.segment:
@@ -874,6 +1215,11 @@ class Reader:
         if p.op == "const":
             at = p.a[0]
             if not any(lo <= at and at + n <= hi for lo, hi in self.sections):
+                name = self.a.name_of(at)
+                if name == "__security_cookie":
+                    return node("cookie", 64)
+                if name in self.fixed:
+                    return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
                 raise NotPlain("reads the global " + re.sub(r"\+0x.*", "", self.a.name_of(at)))
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
         base, off = self.reach(p)
