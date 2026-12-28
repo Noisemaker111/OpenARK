@@ -51,3 +51,27 @@ test "a spawned creature's sex is its species' own chance, not its place in the 
         assert females > 70u64 && females < 130u64
     }
 }
+
+test "a creature ARK takes no orders for, or that stays where it was tamed, does so here" {
+    let actors = spawn_dino_herd(1u64)
+    let srv = ArkServer.new("Orders", "TheIsland", 0u16, actors)
+    srv.gameplay.owner_actor_idx[0] = 0i32
+    let p = TameParams.native()
+    p.follows_when_tamed = false
+    p.orderable = false
+    srv.gameplay.tame[0] = p
+    let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+    complete_tame(mut srv.actors, mut srv.gameplay, 0u64, srv.multipliers, mut cnt)
+    order_dino(mut srv.actors, mut srv.gameplay, 0u64, 0u64, ORDER_FOLLOW, -1i32)
+    assert srv.gameplay.follow_target_idx[0] == -1i32
+}
+
+test "a creature's body worked empty leaves what it held in a cache and fades" {
+    let srv = ArkServer.new("EmptiedBody", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.gameplay.is_dead[0] = 1u8
+    srv.corpses.push(Corpse { actor_idx: 0u64, destroy_at: srv.world_time_secs() + 300.0 })
+    let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 5u32, -1i32)
+    srv.creature_body_worked_empty(0u64)
+    assert srv.structures.death_bags.len() == 1u64 && srv.inventories[0].count_kind(ITEM_MEJOBERRY) == 0u32
+    assert srv.corpses[0].destroy_at - srv.world_time_secs() <= 1.5
+}

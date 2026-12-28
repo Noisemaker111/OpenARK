@@ -1,0 +1,50 @@
+namespace blood_ark_bpvm
+
+priv fn ask(mut host: ArkNativeHost, target: Option<ObjectId>, name: str, mut args: Vec<Value>) -> Value {
+    let got: Result<Option<Value>, VmError> = try { .Ok(host.call_native(target, .None, name, mut args)?) } catch { e => .Err(e) }
+    match got { .Ok(v) => v ?? .None, .Err(e) => .Str("fault: $e") }
+}
+
+test "script helpers: each gives what ARK's own code gives for the same input" {
+    let host = ArkNativeHost.new()
+    host.world_time = 100.0
+    let nobody: Option<ObjectId> = .None
+    let row: Vec<Value> = [.Array([.Bool(true)]), .Int(2i32)]
+    ask(mut host, nobody, "SetBoolArrayElemTrue", mut row)
+    assert row[0] == .Array([.Bool(true), .Bool(false), .Bool(true)])
+    let cool: Vec<Value> = [.Object(.None), .Double(90.0), .Float(9.0f32)]
+    assert ask(mut host, nobody, "IsCooldownComplete", mut cool) == .Bool(true)
+    ask(mut host, nobody, "UseCooldown", mut cool)
+    assert ask(mut host, nobody, "IsCooldownComplete", mut cool) == .Bool(false)
+    let turn: Vec<Value> = [.Float(170.0f32), .Float(-100.0f32), .Float(30.0f32)]
+    assert ask(mut host, nobody, "ClampRotAxis", mut turn) == .Float(-160.0f32)
+    let number: Vec<Value> = [.Int(-1234567i32)]
+    assert ask(mut host, nobody, "ConvertIntToStringWithCommas", mut number) == .Str("-1,234,567")
+    // A target 100 away crossing at 30, met by a shot of 50: at 100 / sqrt(50^2 - 30^2) = 2.5 seconds.
+    let lead: Vec<Value> = [.Vector(Vec3.zero()), .Float(50.0f32), .Vector(Vec3.new(100.0f32, 0.0f32, 0.0f32)), .Vector(Vec3.new(0.0f32, 30.0f32, 0.0f32))]
+    assert ask(mut host, nobody, "LeadTargetPosition", mut lead) == .Vector(Vec3.new(100.0f32, 75.0f32, 0.0f32))
+    let most: Vec<Value> = [.Vector(Vec3.new(1.0f32, 5.0f32, 3.0f32))]
+    assert ask(mut host, nobody, "GetMaxElement", mut most) == .Float(5.0f32)
+    let plane: Vec<Value> = [.Vector(Vec3.new(1.0f32, 2.0f32, 9.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 4.0f32)), .Vector(Vec3.new(0.0f32, 0.0f32, 1.0f32))]
+    assert ask(mut host, nobody, "BPPointPlaneProject", mut plane) == .Vector(Vec3.new(1.0f32, 2.0f32, 4.0f32))
+    let sorted: Vec<Value> = [.Array([.Int(5i32), .Int(1i32), .Int(3i32)]), .Bool(false)]
+    assert ask(mut host, nobody, "GetArrayIndicesSorted_Int", mut sorted) == .Array([.Int(1i32), .Int(2i32), .Int(0i32)])
+}
+
+test "a character hears its buttons, lets go of who holds it, and stays off a screen it does not have" {
+    let host = ArkNativeHost.new()
+    let (who, bird) = (host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None), host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(0.0f32, 0.0f32, 500.0f32), .None))
+    host.keep(who, "CarryingDino", .Object(.Some(bird)))
+    host.keep(bird, "CarriedCharacter", .Object(.Some(who)))
+    let how: Vec<Value> = [.Bool(false), .Bool(true), .Object(.None)]
+    ask(mut host, .Some(who), "DoCharacterDetachment", mut how)
+    assert host.held(who, "CarryingDino").as_object() == .None
+    assert host.held(bird, "CarriedCharacter").as_object() == .None
+    let none: Vec<Value> = []
+    assert ask(mut host, .Some(who), "IsTargetable", mut none) == .Bool(true)
+    let runs: Vec<Value> = [.Bool(false)]
+    ask(mut host, .Some(who), "OnStartRunning", mut runs)
+    assert host.held_flag(who, "bIsRunning")
+    // A widget's function on a real object is a hole, never an answer.
+    assert ask(mut host, .Some(who), "SetHUDElementLabel", mut runs).as_str_value().starts_with("fault")
+}

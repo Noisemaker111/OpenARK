@@ -249,7 +249,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
 
     // Stock lets a survivor relieve themselves once enough food has gone through, then not again until more has.
     assert !srv.ready_to_poop(pai)
-    srv.pass_food(pai, 0.0f32)
+    srv.pass_food(pai)
     srv.gameplay.poop_in[pai] = 30.0f32
     assert srv.ready_to_poop(pai)
     let pawn = srv.peers[0].char_guid
@@ -265,6 +265,10 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
         assert srv.structures.ground.len() == dropped + 1u64
     }
     assert srv.gameplay.poop_in[pai] > 29.0f32 && srv.gameplay.poop_in[pai] <= 60.0f32
+    // One who never does is relieved once all that food has gone through.
+    srv.digest(pai, 100.0f32)
+    srv.pass_food(pai)
+    assert srv.structures.ground.len() == dropped + 2u64 && srv.gameplay.poop_in[pai] >= 30.0f32
 
     // Hands full, it goes on the hotbar's first empty place instead. A spoiling stack is named once a unit.
     let bag = srv.peers[0].inv_comp_guid

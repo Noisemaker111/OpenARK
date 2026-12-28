@@ -717,6 +717,11 @@ pub struct MemoryHost {
     pub named_objects: Map<str, ObjectId>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
+    /// Whether packages loaded from now on leave their functions uncompiled until one is called.
+    pub compiles_when_called: bool
+    /// The files of those packages, and where in them each function not compiled yet is: file, export.
+    sources: Vec<std.bytes.Bytes>
+    uncompiled: Map<u64, (u64, i32)>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
@@ -732,6 +737,9 @@ priv fn memory_host_empty() -> MemoryHost {
         named_objects: Map.new(),
         structs: Map.new(),
         functions: [],
+        compiles_when_called: false,
+        sources: [],
+        uncompiled: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],
@@ -747,6 +755,9 @@ pub fn MemoryHost.new() -> MemoryHost {
         named_objects: Map.new(),
         structs: Map.new(),
         functions: [],
+        compiles_when_called: false,
+        sources: [],
+        uncompiled: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],

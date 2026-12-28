@@ -206,7 +206,7 @@ pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER {
-            srv.pass_food(i, dt)
+            srv.pass_food(i)
             continue
         }
         if srv.gameplay.stasis[i] != 0u8 { continue }

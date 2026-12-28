@@ -719,7 +719,10 @@ fn ArkServer.death_class(mut srv: ArkServer, species_id: u16) -> Option<u64> nee
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TakeDamage routes a corpse's damage to its DeathHarvestingComponent
 priv fn ArkServer.strike_corpse(mut srv: ArkServer, di: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
     let .Some((gain, empty)) = srv.work_corpse(di.to_u32(), srv.gameplay.species_id[di], class, damage_type, damage, quantity, rate) else { return .None }
-    if empty { srv.gameplay.tame_food_count[di] = 0u32 }
+    if empty {
+        srv.gameplay.tame_food_count[di] = 0u32
+        srv.creature_body_worked_empty(di)
+    }
     .Some(move gain)
 }
 

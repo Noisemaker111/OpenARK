@@ -66,6 +66,7 @@ priv fn build_rich_slice13_server(
     srv.peers.push(PeerSession {
         addr: dummy_addr, silent_ms: 0u64,
         preconnect_ok: true,
+        left: false,
         blood_compat: false,
         conn: NetConnection.new_ark_server(),
         handshake: move hs,

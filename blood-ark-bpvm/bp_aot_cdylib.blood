@@ -1057,7 +1057,7 @@ priv fn handle_aot_host_op(
                 .Some(.Blueprint(fn_id)) => {
                     match opt_obj {
                         .Some(oid) => {
-                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let bp = ctx.host.memory.function_copy(fn_id)
                             let r: Result<CallResult, VmError> = try {
                                 .Ok(ctx.vm.exec_function_native(mut ctx.host, oid, bp, mut call_args)?)
                             } catch { e => .Err(e) }
@@ -1119,7 +1119,7 @@ priv fn handle_aot_host_op(
                 .Some(.Blueprint(fn_id)) => {
                     match opt_obj {
                         .Some(oid) => {
-                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let bp = ctx.host.memory.function_copy(fn_id)
                             let r: Result<CallResult, VmError> = try {
                                 .Ok(ctx.vm.exec_function_native(mut ctx.host, oid, bp, mut call_args)?)
                             } catch { e => .Err(e) }
@@ -1183,7 +1183,7 @@ priv fn handle_aot_host_op(
                     let per_args = base_args.clone()
                     match target {
                         .Blueprint(fn_id) => {
-                            let bp = ctx.host.memory.functions[fn_id].clone()
+                            let bp = ctx.host.memory.function_copy(fn_id)
                             let r: Result<CallResult, VmError> = try {
                                 .Ok(ctx.vm.exec_function_native(mut ctx.host, target_obj, bp, mut per_args)?)
                             } catch { e => .Err(e) }
@@ -1609,7 +1609,7 @@ priv fn populate_mru_out_meta(mut cache: AotRuntimeCache, host: ArkNativeHost, o
     cache.mru_out_names.clear()
     cache.mru_out_arg_pos.clear()
     if host.resolve_function(.Some(object), .None, func_name) is .Some(.Blueprint(bp_idx)) {
-        let bp = host.memory.functions[bp_idx]
+        let bp = host.memory.function_copy(bp_idx)
         let arg_i: u64 = 0u64
         for pi in 0..bp.params.len() {
             let p = bp.params[pi]

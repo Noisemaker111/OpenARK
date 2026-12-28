@@ -44,6 +44,11 @@ priv fn Game.thing_named(mut g: Game, name: str) -> Named needs { std.Unsafe } f
     Named { at, name: name.clone(), is_class: false }
 }
 
+priv fn Game.creature_named(mut g: Game, name: str) -> u64 needs { std.Unsafe } fails { Refused } {
+    if !name.starts_with("creature:") { return refuse<u64>("$name is no creature")? }
+    g.thing_named(name)?.at
+}
+
 priv fn item_word(item: u64) -> str needs { std.Unsafe } { "${get32(item + ITEM_ID)}.${get32(item + ITEM_ID + 4)}" }
 
 /// What somebody carries and wears. What they know how to make is kept in the same list, and is nothing to carry.
@@ -154,7 +159,7 @@ priv fn Game.told_of(mut g: Game, it: Named, what: str) -> Option<str> needs { s
         return .None
     }
     if what == "@team" { return g.value_of(it, "TargetingTeam") }
-    if what == "@id" { return if g.is_a(it.at, "PrimalDinoCharacter") { .Some(g.creature_key(it.at)) } else { g.value_of(it, "LinkedPlayerDataID") } }
+    if what == "@id" { return if g.is_a(it.at, "PrimalDinoCharacter") { .Some(g.creature_key(it.at)) } else if g.is_a(it.at, "ShooterCharacter") { g.value_of(it, "LinkedPlayerDataID") } else { .Some("null") } }
     if what == "@built_on" { return if g.value_of(it, "SaddleStructures#") is .Some(n) { .Some("${n != "0"}") } else { .None } }
     if g.is_a(it.at, "PrimalItem") {
         let inventory = g.holding(it.at)
@@ -247,6 +252,13 @@ priv fn Game.answered(mut g: Game, folder: str, q: [str]) -> Vec<str> needs { st
         return out
     }
     if ask == "set" && n == 4 { g.set_named(g.thing_named(q[1])?, q[2], q[3])?; return out }
+    if ask == "saved_fields" && n == 2 { return g.saved_words(g.creature_named(q[1])?) }
+    if ask == "put" && n == 5 { if g.put_saved(g.creature_named(q[1])?, q[2], q[3], q[4]) is .Some(why) { return refuse<Vec<str>>(why)? }; return out }
+    if ask == "call" && n > 3 { if g.call_named(g.creature_named(q[1])?, q[2], q[3], q[4..n]) is .Some(why) { return refuse<Vec<str>>(why)? }; return out }
+    if ask == "painting" && n == 2 { return g.painting_of(g.creature_named(q[1])?) }
+    // the small world is never saved, so no picture is written
+    if ask == "picture" && n == 2 { return [""] }
+    if ask == "paint" && n == 5 { g.paint_as(g.creature_named(q[1])?, q[2], q[3]); return out }
     if ask == "tell" && n == 3 {
         if g.player_numbered(q[1]) == 0 { return refuse<Vec<str>>("that survivor is not here")? }
         g.sent.push(q[2].clone())

@@ -1,0 +1,12 @@
+/// A body from a save is told of with the number that save holds.
+namespace blood_ark_server
+
+test "a loaded body keeps its saved survivor number until its player wakes in it" {
+    let srv = ArkServer.new("Bodies", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    let account = 76561198999000001u64
+    srv.metadata.push(ActorMetadata.player("Sleeper", account, ""))
+    srv.metadata[0].saved_player_id = account
+    assert srv.linked_player_id(0u64) == account
+    srv.metadata[0].saved_player_id = 0u64
+    assert srv.linked_player_id(0u64) == srv.survivor_id(account).to_u64() && srv.linked_player_id(0u64) != account
+}

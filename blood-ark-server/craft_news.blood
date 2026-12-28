@@ -84,7 +84,8 @@ fn ArkServer.inventory_guid(srv: ArkServer, at: InventoryRef) -> NetworkGuid {
         }
         .Structure { i } => srv.structures.structures[i].inv_guid
         .Terminal { i } => srv.bosses.terminals[i].inv_guid
-        _ => NetworkGuid.invalid()
+        .Bag { i } => srv.structures.death_bags[i].inv_guid
+        .Crate { i } => srv.world_events.crates[i].inv_guid
     }
 }
 

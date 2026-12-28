@@ -21,7 +21,7 @@ const sha256 = (b: string | Uint8Array): string => new Bun.CryptoHasher("sha256"
 /** What nothing here judges yet. Said with every score, so that a full one is never taken for a finished client. */
 export const NOT_JUDGED = [
   "a screen or the HUD in use: what it shows of the game, what its script moves, and how it is drawn",
-  "how large a text is in its font",
+  "how large a text in a plain font file is, and where a long one breaks",
   "the values of a screen that ARK leaves to the defaults of its code",
   "any hour but noon, 20:00 and 23:30, and any place but the six recorded",
   "the clouds, the stars and the fog",
