@@ -1,0 +1,100 @@
+/// The two commands: `build` makes the list from ARK's own files, `match` marks it from our source.
+namespace ark_client_list
+
+const LIST: str = "ark-client-list/stock.tsv"
+/// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
+const VERDICTS: str = "client-answers/verdicts.tsv"
+
+pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    if args.len() == 5u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64])?; return 0u8 }
+    if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> | match [--missing [family]] [--json <file>]")
+    2u8
+}
+
+fn build(code: str, exe: str, table_file: str, sky: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    let functions = ark_server_list.read_index(code)?
+    let program = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $exe" } }
+    let b = program.view_of()
+    let symbols = std.sys.Fs.read_text(table_file) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    let places = places_of(functions)
+    let tables = read_tables(b, symbols, places)
+    if tables.is_empty() { fail ark_server_list.ReadFault { what: "no function tables in $table_file" } }
+    let shaders = read_shaders(b, code, functions)
+    let graph = read_graph(b, functions, places, tables, shaders)
+    let entries = list_functions(functions, graph, tables, shaders)
+    add_all(mut entries, list_wire(ark_server_list.read_registrations(code, functions), functions))
+    add_all(mut entries, list_sky(sky)?)
+    ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
+    check_cited(entries, functions, read_client(".")?)
+    write_list(LIST, move entries)?
+}
+
+/// The list checks itself: a function of ARK's that our code says it is made from has to be on it.
+fn check_cited(entries: Vec<Entry>, functions: Vec<ark_server_list.StockFunction>, ours: OurClient) needs { std.sys.Stdio } {
+    let listed: Set<str> = Set.new()
+    for i in 0..entries.len() { let _ = listed.insert(entries[i].key.clone()) }
+    let real: Set<str> = Set.new()
+    for i in 0..functions.len() { let _ = real.insert(functions[i].name.clone()) }
+    let cited = ours.cites.keys_view()
+    let absent = Vec.new<str>()
+    for i in 0..cited.len() {
+        let plain = if cited[i].ends_with("_Implementation") { cited[i][0u64..cited[i].len() - 15u64].clone() } else { cited[i].clone() }
+        if real.contains(cited[i]) && !listed.contains(cited[i]) && !listed.contains(plain) { absent.push(cited[i].clone()) }
+    }
+    ark_server_list.say("${absent.len()} functions of ARK's that our code cites are not on the list: ${std.text.join(absent, ", ")}")
+}
+
+fn add_all(mut to: Vec<Entry>, more: Vec<Entry>) {
+    for i in 0..more.len() { to.push(Entry { family: more[i].family.clone(), key: more[i].key.clone(), left_out: more[i].left_out.clone(), leads: more[i].leads }) }
+}
+
+struct Tally {
+    family: str
+    total: u64
+    present: u64
+    exact: u64
+    left_out: u64
+}
+
+fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
+    let entries = read_list(LIST)?
+    let ours = read_client(".")?
+    // No verdicts here means nothing is proven here: every match stays "present but unproven".
+    let exact = ark_server_list.exact_in(std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
+    let t = Vec.new<Tally>()
+    let only = ""
+    let missing = false
+    for i in 0..args.len() { if args[i] == "--missing" { missing = true; if i + 1u64 < args.len() && !args[i + 1u64].starts_with("--") { only = args[i + 1u64].clone() } } }
+    let lines = std.bytes.Bytes.new()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }); t.len() - 1u64 }
+        if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
+        t[k].total += 1u64
+        // An exact answer proves it is there, cited or not.
+        if exact.contains(e.key) { t[k].exact += 1u64; continue }
+        if ours.place(e) is .Some(_) { t[k].present += 1u64 } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
+    }
+    if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
+    let all = Tally { family: "all", total: 0u64, present: 0u64, exact: 0u64, left_out: 0u64 }
+    let rows = Vec.new<str>()
+    for k in 0..t.len() {
+        ark_server_list.say(t[k].line())
+        rows.push(t[k].json())
+        all.total += t[k].total
+        all.present += t[k].present
+        all.exact += t[k].exact
+        all.left_out += t[k].left_out
+    }
+    ark_server_list.say(all.line())
+    for i in 0..args.len() {
+        if args[i] != "--json" || i + 1u64 >= args.len() { continue }
+        let text = "{\"product\": \"ARK client, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
+        std.sys.Fs.write(args[i + 1u64], std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write ${args[i + 1u64]}" } }
+    }
+}
+
+fn Tally.line(t: Tally) -> str { "${t.family}: ${t.exact} exact, ${t.present} present but unproven, ${t.total - t.exact - t.present} missing, of ${t.total} (${t.left_out} left out)" }
+
+fn Tally.json(t: Tally) -> str { "{\"name\": \"${t.family}\", \"matched\": ${t.exact}, \"present\": ${t.present}, \"total\": ${t.total}, \"leftOut\": ${t.left_out}}" }
