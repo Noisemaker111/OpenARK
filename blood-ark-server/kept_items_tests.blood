@@ -1,0 +1,49 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a bag loaded from ARK's own save is without what the game took back, and one of ours without what was lent" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Keeper")
+        // Lent for a mission; an artifact of an older version; the same one on the hotbar; one of today's; and plain wood.
+        let lent = srv.load_item_class("PrimalItem_WeaponBow_Gauntlet_C")
+        let artifact = srv.load_item_class("PrimalItemArtifactAbyss_Mighty_C")
+        assert lent != ITEM_NONE && artifact != ITEM_NONE
+        let .Some(rule) = srv.item_guids.kept.lookup(artifact) else { assert false; return }
+        let today = rule.oldest.to_u32().to_u8()
+        assert today > 0u8
+        let save = create_empty_ark_save("TheIsland")
+        let idx = SavePatchIndex.from_save(save)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
+        let refs = Vec.new<i32>()
+        for k in [(lent, -1i32, 0u8), (artifact, -1i32, 0u8), (artifact, 3i32, 0u8), (artifact, -1i32, today), (ITEM_WOOD, -1i32, 0u8)] {
+            let (kind, slot, version) = k
+            let _ = given(mut srv, kind, 1u32)
+            let it = srv.inventories[0].items[srv.inventories[0].items.len() - 1u64]
+            it.slot_index = slot
+            it.kind = kind
+            it.id = ItemNetId { item_id1: 7u32, item_id2: 100u32 + refs.len().to_u32() }
+            let at = upsert_item_save_object(mut save, mut idx, 0i32, it)
+            if version != 0u8 { ws_set_u8(mut save, mut idx, at.to_u64(), "ItemVersion", version) }
+            refs.push(at)
+        }
+        let holder = save.objects[refs[0].to_u64()].clone()
+        holder.properties.clear()
+        holder.is_item = 0i32
+        let component = save.objects.len()
+        save.objects.push(holder.clone())
+        save.objects.push(move holder)
+        ws_set_obj_array(mut save, mut idx, component, "InventoryItems", refs.clone())
+        let link = std.bytes.Bytes.with_capacity(8u64)
+        link.push_u32_le(0u32)
+        link.push_u32_le(component.to_u32())
+        ws_upsert_prop(mut save, mut idx, component + 1u64, "MyInventoryComponent", "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move link))
+        let (stock, _) = hydrate_inventory_from_save_object(save, save.objects[component + 1u64], 0u64, 100.0f32, srv.item_guids)
+        let left = Vec.new<u32>()
+        for i in 0..stock.items.len() { left.push(stock.items[i].id.item_id2) }
+        assert left == [102u32, 103u32, 104u32].to_vec()
+        // Our own checkpoint lists what the survivor holds on the survivor; what is lent goes there too.
+        ws_set_obj_array(mut save, mut idx, component + 1u64, "InventoryItems", refs)
+        let (ours, _) = hydrate_inventory_from_save_object(save, save.objects[component + 1u64], 0u64, 100.0f32, srv.item_guids)
+        assert ours.items.len() == 4u64
+    }
+}
