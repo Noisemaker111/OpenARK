@@ -344,19 +344,21 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     let client_tool = detect_blood_ark_client()
 
     let (json, exit_code) = match build_world_slice_launch_plan(
-        map_raw,
-        tod_raw,
-        drop_asset,
-        drop_dist,
-        drop_yaw,
-        show_hud,
-        show_inv,
-        weapon_name,
-        live_window,
-        connect_addr,
-        out_path,
+        WorldSliceRequest {
+            map: map_raw
+            tod: tod_raw
+            drop_asset: drop_asset
+            drop_dist: drop_dist
+            drop_yaw: drop_yaw
+            show_hud: show_hud
+            show_inventory: show_inv
+            weapon: weapon_name
+            live_window: live_window
+            connect: connect_addr
+            out_path: out_path
+            ark_dir: det.ark_dir
+        },
         client_tool,
-        det.ark_dir,
     ) {
         .Ok(plan) => (format_world_slice_plan_json(plan), 0u8)
         .Err(e) => {
