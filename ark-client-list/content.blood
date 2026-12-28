@@ -46,6 +46,14 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
             ContentPart { name: "how their bones are laid together", by: ["FAnimationRuntime::GetPoseFromBlendSpace"] },
         ]
     }
+    if key.contains("AnimBlueprint") {
+        return [
+            ContentPart { name: "which animations its graph shows, how much, how far on, and when their moments come, whatever its script sets", by: ["UAnimInstance::UpdateAnimation"] },
+            ContentPart { name: "how the graph lays their bones together and bends single ones", by: ["UAnimInstance::EvaluateAnimation"] },
+            ContentPart { name: "what its script sets", by: [] },
+            ContentPart { name: "what the ground and wheels do to its bones", by: [] },
+        ]
+    }
     if key.contains("ParticleSystem") { return [ContentPart { name: "how its particles are born, move and die", by: ["UParticleSystemComponent::TickComponent", "FFXSystem::SimulateGPUParticles"] }, ContentPart { name: "how they are drawn", by: [] }] }
     []
 }
