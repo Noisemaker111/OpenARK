@@ -139,6 +139,14 @@ pub struct ArkServer {
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
     pub consumption: Consumption
+    /// The settings of every class something asked about (`class_settings.blood`).
+    pub class_book: ClassBook
+    /// When each inventory last had an item of a class used, for the wait until the next (`item_use.blood`).
+    pub item_uses: Map<str, f64>
+    /// When each item that wears with time last lost some (`item_wear.blood`).
+    pub worn_at: Map<ItemNetId, f64>
+    /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
+    pub structure_health_told: Map<u32, f32>
     pub food_buffs: FoodBuffs
     pub admin: AdminState
     pub cryo: CryoWorld
@@ -459,6 +467,10 @@ pub fn ArkServer.new(
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
+        class_book: ClassBook.new(),
+        item_uses: Map.new(),
+        worn_at: Map.new(),
+        structure_health_told: Map.new(),
         food_buffs: FoodBuffs.empty(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
@@ -1076,12 +1088,16 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
                 srv.tell_tamed(i)
+                srv.keep_base_maximums(i)
+                srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32
             }
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
     srv.step_bp_damage()
+    srv.settle_kills()
+    srv.step_survivor_experience(dt)
     cnt
 }
 

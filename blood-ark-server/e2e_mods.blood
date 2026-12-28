@@ -263,10 +263,10 @@ pub fn run_slice10_e2e(
     let xp_before_note = srv.gameplay.xp[pai]
     let note_unlock = srv.unlock_explorer_note_for_peer(0u64, chest.index, false)
     let xp_after_note = srv.gameplay.xp[pai]
-    let gained_boosted = srv.award_player_xp(0u64, pai, 25.0f32)
+    let gained_boosted = srv.add_experience(pai, 25.0f32, false, .Generic)
     let explorer_note_xp_boost_ok = too_far && note_unlock.is_some()
         && xp_after_note >= xp_before_note + 99.0f32
-        && f32_abs(gained_boosted - 25.0f32 * srv.explorer_notes.active_xp_mult(srv.peers[0].handshake.steam_id) * srv.multipliers.xp_mult) < 0.5f32
+        && f32_abs(gained_boosted - 25.0f32 * 4.0f32 * srv.explorer_notes.active_xp_mult(srv.peers[0].handshake.steam_id) * srv.multipliers.xp_mult) < 0.5f32
     // Persist profile & load into a fresh ArkServer to verify ExplorerNoteIndices + boost timer survive!
     let sid = srv.peers[0].handshake.steam_id
     srv.save_peer_profile(sid, "ModExplorer", srv.gameplay.xp[pai])

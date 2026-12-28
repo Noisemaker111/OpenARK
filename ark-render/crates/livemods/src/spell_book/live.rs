@@ -8,6 +8,7 @@
 //!   The book is always the sender's own.
 //! - Broadcasts `spellbook fx ...` to every nearby capable player when a dino is taken or deployed.
 
+use super::kept;
 use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
@@ -360,17 +361,6 @@ fn items_of(gm: usize, world: usize, dino: usize) -> Items {
     Items { inv: dino_items::inventory(dino), destroy_at }
 }
 
-fn game_state_network_time(gm: usize) -> f64 {
-    if !unsafe { is_valid_uobj(gm) } {
-        return 0.0;
-    }
-    reflect::get::<usize>(gm, "GameState")
-        .filter(|&g| unsafe { is_valid_uobj(g) })
-        .and_then(|gs| reflect::get::<f64>(gs, "NetworkTime"))
-        .filter(|t| t.is_finite() && *t >= 0.0)
-        .unwrap_or(0.0)
-}
-
 fn is_shiny_dino(dino: usize) -> bool {
     let class_name = reflect::class_name(dino);
     let buff_classes: Vec<String> = read_tarray_ptrs(dino, "Buffs").into_iter().map(reflect::class_name).collect();
@@ -381,8 +371,7 @@ fn is_shiny_dino(dino: usize) -> bool {
 }
 
 fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
-    let gs_net_time = game_state_network_time(gm);
-    // Mating and taming run on the world's clock, not the game state's.
+    // Mating, taming and cuddles run on the world's clock, not the game state's.
     let world_now = world_time_seconds(world_of(gm));
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
@@ -403,12 +392,8 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
     let max_stats = sc.and_then(|s| reflect::get::<[f32; 12]>(s, "MaxStatusValues")).unwrap_or([0.0; 12]);
     let now_u = now_unix_s();
     let next_cuddle_secs = reflect::get::<f64>(dino, "BabyNextCuddleTime")
-        .filter(|t| t.is_finite() && *t > gs_net_time)
-        .map_or(0.0, |t| (t - gs_net_time) as f32);
-    let cuddle_food_class = reflect::get::<usize>(dino, "BabyCuddleFood")
-        .filter(|&p| unsafe { is_valid_uobj(p) })
-        .and_then(object_asset_path)
-        .unwrap_or_default();
+        .filter(|t| t.is_finite() && *t > 0.0)
+        .map_or(0.0, |t| (t - world_now) as f32);
     let mating_ready_unix_s = reflect::get::<f64>(dino, "NextAllowedMatingTime")
         .filter(|t| t.is_finite() && *t > world_now)
         .map_or(0, |t| now_u.saturating_add((t - world_now).ceil() as u64));
@@ -434,7 +419,6 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
         is_shiny,
         baby_age: reflect::get::<f32>(dino, "BabyAge").unwrap_or(1.0),
         next_cuddle_secs,
-        cuddle_food_class,
         imprint_quality,
         base_level,
         extra_level,
@@ -447,22 +431,11 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
         mating_ready_unix_s,
         tamed_unix_s,
         uploaded_from: reflect::get_fstring(dino, "UploadedFromServerName").unwrap_or_default(),
+        behavior: DinoBehavior::default(),
+        cuddle_food_class: String::new(),
         light_pet_charge: 0.0,
         sheep_wool: 0.0,
-        behavior: DinoBehavior {
-            aggression_level: reflect::get::<i32>(dino, "TamedAggressionLevel").unwrap_or(1),
-            follow_distance: i32::from(reflect::get::<u8>(dino, "FollowStoppingDistance").unwrap_or(1)),
-            target_range: i32::from(reflect::get::<u8>(dino, "TamedAITargetingRange").unwrap_or(1)),
-            victim_item_collection: reflect::get_bool(dino, "bCollectVictimItems") == Some(true),
-            harvest_resources: reflect::get_bool(dino, "bTamedWanderHarvest") == Some(true),
-            enable_mating: reflect::get_bool(dino, "bEnableTamedMating") == Some(true),
-            enable_wandering: reflect::get_bool(dino, "bEnableTamedWandering") == Some(true),
-            turret_mode: reflect::get_bool(dino, "bIsInTurretMode") == Some(true),
-            ignore_whistles: reflect::get_bool(dino, "bIgnoreAllWhistles") == Some(true),
-            ally_looking: reflect::get_bool(dino, "bIgnoreAllyLook") != Some(true),
-            ai_special_attacks: reflect::get_bool(dino, "bTamedAIAllowSpecialAttacks") == Some(true),
-            tribe_rank_group: reflect::get::<u8>(dino, "TribeGroupInventoryRank").unwrap_or(0),
-        },
+        kept: kept::keep(dino, world_now),
         buffs: Vec::new(),
         items: Vec::new(),
         dino_name: String::new(),
@@ -473,14 +446,20 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
 
 /// Puts back what the game changes on a dino as it spawns one, then the rules' extras.
 /// `InitDownloadedTamedDino` starts a new mating wait and rewrites where it was uploaded from, and
-/// the save bytes do not hold when it was tamed.
+/// the save bytes leave out when it was tamed and all of `kept`.
 fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize, cfg: &SpellBookSettings) {
-    let gs_net_time = game_state_network_time(gm);
     let world_now = world_time_seconds(world_of(gm));
     let mut rested = stored.clone();
     prepare_for_summon(&mut rested, now_u, &cfg.rules);
-    if stored.is_baby && stored.next_cuddle_secs > 0.0 {
-        let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(stored.next_cuddle_secs));
+    // A pregnancy goes on in the book as the mating wait does, or stands still with it.
+    let in_book = if cfg.rules.mating_cooldown_ticks_in_book { now_u.saturating_sub(stored.captured_unix_s) } else { 0 };
+    kept::put_back(actor, &stored.kept, world_now - in_book as f64, world_now);
+    if stored.kept.is_empty() {
+        kept::put_back_orders(actor, &stored.behavior, world_now);
+    }
+    // A baby does not grow in the book, so it does not come to miss a cuddle there either.
+    if stored.is_baby && stored.next_cuddle_secs != 0.0 {
+        let _ = reflect::set(actor, "BabyNextCuddleTime", world_now + f64::from(stored.next_cuddle_secs));
     }
     if !reflect::set(actor, "NextAllowedMatingTime", mating_time(rested.mating_ready_unix_s, now_u, world_now)) {
         eprintln!("spellbook: {} was placed with a new mating wait", title(stored));

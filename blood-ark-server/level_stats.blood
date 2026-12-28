@@ -47,7 +47,7 @@ pub struct LevelRules {
 }
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue index of each point slot
-priv fn status_index(slot: u64) -> i32 {
+fn status_index(slot: u64) -> i32 {
     let indices: [i32; 7] = [0i32, 1i32, 4i32, 7i32, 8i32, 3i32, 9i32]
     indices[slot]
 }
@@ -156,7 +156,7 @@ pub fn ArkServer.spawned_species_level(srv: ArkServer, species: u16, from: Spawn
 /// A species' rules as this server's settings have them: each gain by its stat's multiplier, and a flyer's speed
 /// levelled where the owner allows it.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::Serialize (0x005831b0) CanLevelUpValue[9] from bAllowFlyerSpeedLeveling, per-level multipliers
-priv fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
+fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
     let slot = species.to_u64()
     let found: Option<LevelRules> = if slot < srv.dino_rules.len() {
         match srv.dino_rules[slot] {
@@ -229,7 +229,7 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
         let points = srv.gameplay.wild_points[i]
         let any = false
-        for k in 0u64..7u64 { if points[k] > 0u16 { any = true } }
+        for k in 0u64..7u64 { if points[k] > 0u16 || (i < srv.metadata.len() && srv.metadata[i].tamed_points[k] > 0u16) { any = true } }
         if !any { continue }
         let species = srv.gameplay.species_id[i]
         let st = srv.species_stats.get_stats(species)
@@ -383,19 +383,14 @@ pub fn ArkServer.apply_player_level(mut srv: ArkServer, ai: u64, stat: u8) -> bo
     let add = if percent { gain * base } else { gain }
     if k == 0u64 {
         srv.actors.max_health[ai] += add
-        srv.actors.health[ai] += add
     } else if k == 1u64 {
         srv.actors.max_stamina[ai] += add
-        srv.actors.stamina[ai] += add
     } else if k == 3u64 {
         srv.gameplay.max_oxygen[ai] += add
-        srv.gameplay.oxygen[ai] += add
     } else if k == 4u64 {
         srv.gameplay.max_food[ai] += add
-        srv.gameplay.food[ai] += add
     } else if k == 5u64 {
         srv.gameplay.max_water[ai] += add
-        srv.gameplay.water[ai] += add
     } else if k == 7u64 {
         srv.gameplay.max_weight[ai] += add
         if ai < srv.inventories.len() { srv.inventories[ai].max_weight = srv.gameplay.max_weight[ai] }

@@ -48,6 +48,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         if !compat {
             srv.set_switch_values(layout, mut svals, si)
             srv.set_turret_values(layout, mut svals, si)
+            srv.set_option_values(layout, mut svals, si)
         }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {

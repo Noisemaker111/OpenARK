@@ -161,6 +161,12 @@ class World:
             a.set(moves, moves_kind, field, value)
         a.set(capsule, "UCapsuleComponent", "Outer", who)
         a.set(who, kind, "Role", 3)
+        # A server draws nothing, so no animation of its body is playing.
+        body = a.get(who, kind, "Mesh")
+        a.set(body, "USkeletalMeshComponent", "bRecentlyRendered", 0)
+        a.set(body, "USkeletalMeshComponent", "AnimScriptInstance", 0)
+        # Someone is near enough for it to matter: a creature nobody is near leaves out its costly attacks.
+        a.set(body, "USkeletalMeshComponent", "LastMeshGameplayRelevantTime", a.get(self.world, "UWorld", "TimeSeconds"))
         return who, capsule, moves, moves_kind
 
     def creature(self, package):

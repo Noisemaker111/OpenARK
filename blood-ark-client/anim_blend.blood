@@ -77,7 +77,7 @@ pub fn AnimChoice.restart(mut c: AnimChoice) { c = AnimChoice { first_s: c.first
 /// One weight's step: its new value and the seconds it has left.
 /// @derived FAnimationRuntime::TickBlendWeight (ShooterGame.pdb)
 @budget(max_heap_allocs: 0)
-priv fn tick_blend_weight(dt: f32, desired: f32, weight: f32, left_s: f32) -> (f32, f32) {
+fn tick_blend_weight(dt: f32, desired: f32, weight: f32, left_s: f32) -> (f32, f32) {
     if weight == desired { return (weight, left_s) }
     if left_s == 0.0f32 { return (desired, 0.0f32) }
     let gap = desired - weight
@@ -114,7 +114,7 @@ pub fn AnimChoice.step(mut c: AnimChoice, holds: bool, dt: f32) {
 
 /// One state sliding into the next.
 @derive(Copy)
-priv struct AnimFade {
+struct AnimFade {
     from: u64
     to: u64
     whole_s: f32
@@ -126,7 +126,7 @@ priv struct AnimFade {
 /// @derived FAnimNode_StateMachine (ShooterGame.pdb)
 pub struct AnimStates {
     pub current: u64 = 0u64
-    priv fades: Vec<AnimFade> = Vec.new<AnimFade>()
+    fades: Vec<AnimFade> = Vec.new<AnimFade>()
 }
 
 /// How much of the pose `state` is.

@@ -274,9 +274,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
-        let left = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
-        srv.inventories[ai].items[slot].durability = left
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, item.id.to_prop_value(), .Float { v: left }])
+        let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
     if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
     srv.send_clip(pi, rounds, true)
@@ -351,7 +349,6 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
         let total = damage * s.torpor_later
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
-    if hit.killed { srv.credit_kill(ai, victim) }
     if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
 }
 
@@ -375,25 +372,11 @@ pub fn add_hit_marker_rpc(mut c: ClassNetCache) {
     c.add_rpc(238u32, "PlayHitMarkerCharacter", 0x01020CC0u32, [RpcParamDef { name: "bHitFriendlyTarget", ty: .Bool }, RpcParamDef { name: "HitMarkerSettings", ty: .Struct { kind: .HitMarkerSettings } }])
 }
 
-/// @derived ShooterGameServer.pdb APrimalCharacter::Die (GetKillXP, then AddExperience on whoever is responsible)
-fn ArkServer.credit_kill(mut srv: ArkServer, ai: u64, victim: u64) {
-    srv.gameplay.tame_food_count[victim] = 2u32
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) {
-            let _ = srv.award_player_xp(pi, ai, srv.kill_experience(victim))
-            break
-        }
-    }
-}
-
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::AdjustDamage (0x00a6aa10)
-fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) {
-    let kind = srv.structures.structures[idx].kind.to_u64()
-    if kind >= srv.structure_profiles.len() { return }
-    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[ai]
-    let damage = 0.0f32
-    if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(srv.ranged.profiles[p].structure, target, friendly) }
-    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) needs { std.sys.Fs } {
+    let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let at = Vec3.new(srv.structures.structures[idx].x, srv.structures.structures[idx].y, srv.structures.structures[idx].z)
+    let _ = srv.strike_structure(idx, srv.ranged.profiles[p].structure.clone(), 1.0f32, .Some(ai), .Point { from, at })
 }
 
 /// Where the segment enters a structure's box, as a share of its length.
@@ -609,7 +592,7 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
-priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
+priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
     // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
@@ -687,7 +670,7 @@ priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: 
 
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.step_stuck_arrows(dt)
     let i = 0u64
     while i < srv.ranged.projectiles.len() {

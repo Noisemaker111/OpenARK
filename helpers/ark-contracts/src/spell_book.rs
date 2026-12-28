@@ -197,11 +197,11 @@ pub struct RulesSettings {
     pub allow_release_caves: bool,
     pub enemy_structure_range_foundations: f32,
     pub keep_buffs: bool,
-    pub keep_behavior_toggles: bool,
     pub passive_xp_mult: f32,
     pub passive_hp_mult: f32,
     pub passive_stam_mult: f32,
     pub passive_torpor_mult: f32,
+    /// Mating waits and pregnancies go on in the book.
     pub mating_cooldown_ticks_in_book: bool,
     /// One book across every map of the cluster; `false` keeps a separate book per map.
     pub share_across_cluster: bool,
@@ -230,7 +230,6 @@ impl Default for RulesSettings {
             allow_release_caves: true,
             enemy_structure_range_foundations: 10.0,
             keep_buffs: true,
-            keep_behavior_toggles: true,
             passive_xp_mult: 1.05,
             passive_hp_mult: 1.05,
             passive_stam_mult: 1.05,
@@ -335,7 +334,25 @@ pub enum ItemSlotKind {
     Weapon,
 }
 
-/// Behavioral toggles preserved across storage (Dino Storage v2's signature QoL over Cryopods).
+/// One field of a dino as the book keeps it.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum KeptValue {
+    Nothing,
+    Bool(bool),
+    Int(i64),
+    UInt(u64),
+    Real(f64),
+    Text(String),
+    /// A class, by its asset path.
+    Class(String),
+    /// A time on the world's clock, in seconds from when the dino was stored.
+    Moment(f64),
+    List(Vec<KeptValue>),
+    Fields(Vec<(String, KeptValue)>),
+}
+
+/// A dino's orders, as records written before `DinoSnapshot::kept` hold them.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct DinoBehavior {
@@ -375,8 +392,8 @@ pub struct DinoSnapshot {
     #[cfg_attr(feature = "serde", serde(default))]
     pub is_shiny: bool,
     pub baby_age: f32,
+    /// Until the next cuddle; below 0, how long the baby has been asking for one. 0 = none set.
     pub next_cuddle_secs: f32,
-    pub cuddle_food_class: String,
     pub imprint_quality: f32,
     pub base_level: u16,
     pub extra_level: u16,
@@ -397,9 +414,19 @@ pub struct DinoSnapshot {
     /// ARK's "uploaded from, tamed on" text.
     #[cfg_attr(feature = "serde", serde(default))]
     pub uploaded_from: String,
-    pub light_pet_charge: f32,
-    pub sheep_wool: f32,
+    /// Orders, in records from before `kept`; unset beside it. This and the next three are written still: the book of
+    /// v0.1.26 to v0.4.11 shows no dino without them, and a release can be taken back.
+    #[cfg_attr(feature = "serde", serde(default))]
     pub behavior: DinoBehavior,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub cuddle_food_class: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub light_pet_charge: f32,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub sheep_wool: f32,
+    /// Every field the game writes to a world save but leaves out of a dino's own save bytes.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub kept: Vec<(String, KeptValue)>,
     pub buffs: Vec<String>,
     pub items: Vec<StoredItem>,
     /// `FARKDinoData::DinoName` and `DinoNameInMap`, which restoring the bytes needs.
@@ -943,7 +970,6 @@ mod tests {
             is_shiny: false,
             baby_age: 1.0,
             next_cuddle_secs: 0.0,
-            cuddle_food_class: String::new(),
             imprint_quality: 1.0,
             base_level: 224,
             extra_level: 60,
@@ -956,9 +982,11 @@ mod tests {
             mating_ready_unix_s: 0,
             tamed_unix_s: 0,
             uploaded_from: String::new(),
+            behavior: DinoBehavior::default(),
+            cuddle_food_class: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
-            behavior: DinoBehavior::default(),
+            kept: Vec::new(),
             buffs: vec!["Buff_TekGlow_C".into()],
             items: vec![StoredItem {
                 class_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RexSaddle.PrimalItemArmor_RexSaddle_C".into(),
@@ -977,6 +1005,23 @@ mod tests {
             name_in_map: "Rex_Character_BP_C_1".into(),
             captured_unix_s: 1_700_000_000,
         }
+    }
+
+    /// What the book of v0.1.26 to v0.4.11 asks of a record beyond today's fields.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_record_can_be_read_by_the_book_a_release_is_taken_back_to() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct Older {
+            cuddle_food_class: String,
+            light_pet_charge: f32,
+            sheep_wool: f32,
+            behavior: DinoBehavior,
+        }
+        let mut dino = sample_dino(1, 2, "Rex_Character_BP_C");
+        dino.kept = vec![("bIsInTurretMode".into(), KeptValue::Bool(true))];
+        serde_json::from_str::<Older>(&serde_json::to_string(&dino).unwrap()).unwrap();
     }
 
     #[test]

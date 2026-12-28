@@ -28,7 +28,7 @@ pub fn ArkServer.try_harvest_nearby_corpse(
             let hide_qty = if weapon_kind == ITEM_STONE_HATCHET { 5u32 } else if weapon_kind == ITEM_STONE_PICK { 3u32 } else { 2u32 }
             srv.grant_player_item_and_replicate(pi, ai, ITEM_RAW_MEAT, meat_qty)
             srv.grant_player_item_and_replicate(pi, ai, ITEM_HIDE, hide_qty)
-            let _ = srv.award_player_xp(pi, ai, 5.0f32)
+            let _ = srv.add_experience(ai, 5.0f32, true, .Harvest)
             return true
         }
     }

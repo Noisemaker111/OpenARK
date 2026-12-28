@@ -965,6 +965,19 @@ pub fn UmgBrush.engine(picture: str, margin: f32, alpha: f32) -> UmgBrush {
     b
 }
 
+/// How long a slider asks to be.
+/// @derived SSlider::ComputeDesiredSize (ShooterGame.pdb)
+const UMG_SLIDER_LENGTH: f32 = 16.0f32
+
+/// A brush of the engine's own style where only its size counts.
+/// @derived FCoreStyle::Create (ShooterGame.pdb)
+pub fn umg_sized_brush(w: f32, h: f32) -> UmgBrush {
+    let b = UmgBrush.empty()
+    b.image_w = w
+    b.image_h = h
+    b
+}
+
 /// Constructs an image or 9-slice box `FSlateBrush` referencing a real cooked Steam ARK `.uasset`.
 /// @derived FSlateBrush (PrimalEarth/UI/Inventory/Textures/ItemNormalBox.uasset)
 pub fn UmgBrush.from_asset(vpath: str, draw_as: UmgBrushDrawType, margin: UmgMargin) -> UmgBrush {
@@ -1342,6 +1355,20 @@ pub struct UmgWidgetNode {
     pub bar: Option<UmgBarStyle> = .None
     pub bar_live: Option<UmgBarLive> = .None
     pub bar_shows_numbers: bool = false
+    /// Of a list's button: what its asset says and what it stands for.
+    /// @derived UDataListEntryButton (ShooterGame.pdb)
+    pub entry: Option<UmgEntryStyle> = .None
+    pub entry_live: Option<UmgEntryLive> = .None
+    /// Of a scroll box.
+    pub scroll: Option<UmgScrollStyle> = .None
+    /// What the element asks for whatever is inside it.
+    pub own_size: Option<(f32, f32)> = .None
+    /// Of a combo box: around its words and its arrow, inside its picture.
+    pub button_padding: UmgMargin = UmgMargin.zero()
+    /// The package of an element that is another whole screen.
+    pub screen_package: str = ""
+    /// Its asset has it in another panel too, before this one.
+    pub again: bool = false
 }
 
 /// Complete decoded cooked UMG `UWidgetBlueprint` document.
@@ -1582,7 +1609,7 @@ priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
 
 /// The values inside the struct called `name`, none when the asset does not write it.
 /// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
-priv fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
+pub fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
     if props.get_idx(name) is .Some(i) {
         if props.entries[i].value is .Struct { props: inner } { return inner.clone() }
     }
@@ -1591,7 +1618,7 @@ priv fn umg_struct_of(props: UmgProps, name: str) -> UmgProps {
 
 /// The brush called `name` in `props`, on top of the constructor's.
 /// @derived FSlateBrush (ShooterGame.pdb)
-priv fn umg_brush_of(props: UmgProps, name: str, before: UmgBrush) -> UmgBrush {
+pub fn umg_brush_of(props: UmgProps, name: str, before: UmgBrush) -> UmgBrush {
     if props.get_idx(name) is .Some(i) {
         if props.entries[i].value is .Struct { props: bp } { return umg_decode_slate_brush(bp, before) }
     }
@@ -1600,7 +1627,7 @@ priv fn umg_brush_of(props: UmgProps, name: str, before: UmgBrush) -> UmgBrush {
 
 /// The margin called `name` in `props`, on top of the constructor's.
 /// @derived FMargin (ShooterGame.pdb)
-priv fn umg_margin_of(props: UmgProps, name: str, before: UmgMargin) -> UmgMargin {
+pub fn umg_margin_of(props: UmgProps, name: str, before: UmgMargin) -> UmgMargin {
     if props.get_idx(name) is .Some(i) {
         if props.entries[i].value is .Struct { props: mp } { return umg_read_margin_struct(mp, before) }
     }
@@ -1609,7 +1636,7 @@ priv fn umg_margin_of(props: UmgProps, name: str, before: UmgMargin) -> UmgMargi
 
 /// Decodes a UE4 `FSlateFontInfo` struct property, overlaying onto `dst`.
 /// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
+pub fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
     if fp.obj_opt("FontObject") is .Some(fo) {
         dst.has_font_obj = true
         if !fo.package.is_empty() {
@@ -1773,7 +1800,7 @@ priv fn umg_decode_slot_export(pkg: Ue4Package, data: [u8], slot_ex_idx: u64) ->
 
 /// Appends a unique non-empty string (case-insensitive) to `list`.
 /// @derived UWidgetTree asset reference collector (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_push_unique_str(mut list: Vec<str>, item: str) {
+pub fn umg_push_unique_str(mut list: Vec<str>, item: str) {
     if item.is_empty() {
         return
     }
@@ -1872,6 +1899,10 @@ priv fn umg_build_widget_node_from_props(
     let brush_pressed = UmgBrush.empty()
     let brush_disabled = UmgBrush.empty()
     let fill_brush = UmgBrush.empty()
+    let entry: Option<UmgEntryStyle> = .None
+    let scroll: Option<UmgScrollStyle> = .None
+    let own_size: Option<(f32, f32)> = .None
+    let button_padding = UmgMargin.zero()
     let bar: Option<UmgBarStyle> = .None
     let color_and_opacity = UmgColor.white()
     let has_color_and_opacity = false
@@ -1944,8 +1975,10 @@ priv fn umg_build_widget_node_from_props(
             color_and_opacity = c
             has_color_and_opacity = true
         }
-    } else if cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "DataListPanel" {
-        if cls != "DataListPanel" {
+    } else if cls == "Border" || cls == "InventoryPanelContainerWidget" || cls == "DataListPanel" || cls == "ScrollBox" {
+        let lines = cls == "DataListPanel" || cls == "ScrollBox"
+        if cls == "ScrollBox" { scroll = .Some(umg_scroll_style(props)) }
+        if !lines {
             brush = umg_brush_of(props, "Background", UmgBrush.plain())
             content_h_align = umg_parse_h_align(props.text_opt("HorizontalAlignment") ?? "", .Fill)
             content_v_align = umg_parse_v_align(props.text_opt("VerticalAlignment") ?? "", .Fill)
@@ -1957,8 +1990,8 @@ priv fn umg_build_widget_node_from_props(
         if umg_prop_linear_color(props, "ContentColorAndOpacity") is .Some(cc) {
             child_tint = cc
         }
-        content_padding = umg_margin_of(props, "Padding", if cls == "DataListPanel" { UmgMargin.zero() } else { UmgSlotData.default_panel(UMG_SLOT_BORDER).padding })
-        if cls == "DataListPanel" {
+        content_padding = umg_margin_of(props, "Padding", if lines { UmgMargin.zero() } else { UmgSlotData.default_panel(UMG_SLOT_BORDER).padding })
+        if lines {
             let nw = props.int_opt("NumWidgetsBeforeWrapping") ?? 0i64
             if nw > 0i64 { data_list_cols = nw.to_u32() }
             if props.vec_opt("WidgetSize") is .Some((wsx, wsy, _)) {
@@ -1987,8 +2020,13 @@ priv fn umg_build_widget_node_from_props(
                 }
             }
         }
-    } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" {
+    } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || umg_is_entry(cls) {
         is_interactive = true
+        if umg_is_entry(cls) {
+            let style = umg_entry_style(cls, props)
+            umg_push_unique_str(mut doc_fonts, style.text_font.package)
+            entry = .Some(move style)
+        }
         let ws = umg_struct_of(props, "WidgetStyle")
         brush = umg_brush_of(ws, "Normal", UmgBrush.engine("Button", 0.25f32, 0.5f32))
         brush_hovered = umg_brush_of(ws, "Hovered", UmgBrush.engine("Button_Hovered", 0.25f32, 0.7f32))
@@ -2118,6 +2156,8 @@ priv fn umg_build_widget_node_from_props(
         line_height_pct = props.float_opt("LineHeightPercentage") ?? 1.0f32
     } else if cls == "ProgressBar" {
         percent = props.float_opt("Percent") ?? 0.0f32
+        let moving = umg_brush_of(umg_struct_of(props, "WidgetStyle"), "MarqueeImage", umg_sized_brush(20.0f32, 12.0f32))
+        own_size = .Some((moving.image_w, moving.image_h))
         let ws = umg_struct_of(props, "WidgetStyle")
         brush = umg_brush_of(ws, "BackgroundImage", UmgBrush.engine("ProgressBar_Background", 5.0f32 / 12.0f32, 1.0f32))
         fill_brush = umg_brush_of(ws, "FillImage", UmgBrush.engine("ProgressBar_Fill", 5.0f32 / 12.0f32, 1.0f32))
@@ -2130,6 +2170,8 @@ priv fn umg_build_widget_node_from_props(
             bar_border_pad_y = bpy
         }
     } else if cls == "ProgressBarWidget" {
+        // Its canvas is a button of the engine's own style, which asks for that button's picture.
+        own_size = .Some((UmgBrush.empty().image_w, UmgBrush.empty().image_h))
         // Exact ARK UProgressBarWidget properties (UProgressBarWidget::DrawWidget @ 0x140ceef80, ShooterGame.pdb)
         percent = props.float_opt("CurrentPercent") ?? 0.0f32
         has_shadow = props.bool_opt("bUseOutlineDropShadow") ?? true
@@ -2162,6 +2204,9 @@ priv fn umg_build_widget_node_from_props(
         bar = .Some(move style)
     } else if cls == "Slider" {
         percent = props.float_opt("Value") ?? 0.0f32
+        // It asks for its thumb's thickness and room for nothing else but one thumb.
+        let thumb = umg_brush_of(umg_struct_of(props, "WidgetStyle"), "NormalThumbImage", umg_sized_brush(8.0f32, 14.0f32))
+        own_size = .Some(if umg_ascii_lower(props.text_opt("Orientation") ?? "").contains("vertical") { (thumb.image_h, UMG_SLIDER_LENGTH) } else { (UMG_SLIDER_LENGTH, thumb.image_h) })
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
                 brush = umg_brush_of(ws, "NormalBarImage", UmgBrush.plain())
@@ -2172,6 +2217,22 @@ priv fn umg_build_widget_node_from_props(
             color_and_opacity = sc
             has_color_and_opacity = true
         }
+    } else if cls == "ComboBoxString" {
+        text = props.text_opt("SelectedOption") ?? ""
+        content_padding = umg_margin_of(props, "ContentPadding", UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 })
+        let combo = umg_struct_of(umg_struct_of(props, "WidgetStyle"), "ComboButtonStyle")
+        fill_brush = umg_brush_of(combo, "DownArrowImage", umg_sized_brush(8.0f32, 8.0f32))
+        // `SComboButton` pads what is in its button by one more on the left and right.
+        button_padding = umg_margin_of(umg_struct_of(combo, "ButtonStyle"), "NormalPadding", UmgMargin.uniform(2.0f32))
+        button_padding.left += 1.0f32
+        button_padding.right += 1.0f32
+    } else if cls == "CheckBox" {
+        // As large as the picture of its state. The engine's own pictures are 16 by 16; one an asset writes brings its size.
+        let ws = umg_struct_of(props, "WidgetStyle")
+        let state = umg_ascii_lower(props.text_opt("CheckedState") ?? "")
+        let image = if state.ends_with("_checked") || state == "checked" { "CheckedImage" } else if state.contains("undetermined") { "UndeterminedImage" } else { "UncheckedImage" }
+        let picture = umg_brush_of(ws, image, umg_sized_brush(16.0f32, 16.0f32))
+        own_size = .Some((picture.image_w, picture.image_h))
     } else if cls == "SizeBox" {
         // `USizeBox::SynchronizeProperties` sets each switched-on size whatever its value; one the
         // asset does not write is the constructor's 0.
@@ -2195,10 +2256,9 @@ priv fn umg_build_widget_node_from_props(
             scale_stretch_dir = umg_parse_stretch_dir(sd)
         }
     } else if cls == "Spacer" {
-        if props.vec_opt("Size") is .Some((sx, sy, _)) {
-            spacer_w = sx
-            spacer_h = sy
-        }
+        let (sx, sy, _z) = props.vec_opt("Size") ?? (1.0f32, 1.0f32, 0.0f32)
+        spacer_w = sx
+        spacer_h = sy
     } else if cls == "WidgetSwitcher" {
         active_widget_index = (props.int_opt("ActiveWidgetIndex") ?? 0i64).to_i32()
     } else if cls == "UniformGridPanel" {
@@ -2375,6 +2435,10 @@ priv fn umg_build_widget_node_from_props(
         item_equipped: false
         item_durability: -1.0f32
         bar: move bar
+        entry: move entry
+        scroll: move scroll
+        own_size
+        button_padding
     }
 }
 
@@ -2394,9 +2458,8 @@ priv fn umg_decode_widget_recursive(
     if depth > 48u32 || ex_idx >= pkg.exports.len() {
         return .None
     }
-    if !visited.insert(ex_idx) {
-        return .None
-    }
+    // An element left in a second panel's list stands in both, as ARK builds it.
+    let again = !visited.insert(ex_idx)
     let ex = pkg.exports[ex_idx]
     let cls = pkg.class_of(ex)
     let props_opt: Option<UmgProps> = try {
@@ -2424,6 +2487,10 @@ priv fn umg_decode_widget_recursive(
         props,
         mut doc.referenced_fonts,
     )
+    node.again = again
+    if cls.ends_with("_C") {
+        if umg_resolve_obj(pkg, ex.class_index) is .Some(c) { node.screen_package = c.package.clone() }
+    }
     doc.nodes.push(move node)
 
     let child_ids = Vec.new<u64>()
@@ -2720,6 +2787,8 @@ pub struct UmgAssetBank {
     pub font_page_slots: Map<str, u32>
     pub white_tex_slot: u32
     pub next_gpu_slot: u32
+    /// The size every text has, and nothing is too small or too far out to be laid out: only while the score asks where elements go.
+    pub asked_text_size: Option<(f32, f32)>
 }
 
 /// Creates an empty `UmgAssetBank` with slot 0 reserved for the 1x1 white tint texture.
@@ -2745,6 +2814,7 @@ pub fn UmgAssetBank.new() -> UmgAssetBank {
         font_page_slots: Map.new<str, u32>()
         white_tex_slot: 0u32
         next_gpu_slot: 1u32
+        asked_text_size: .None
     }
 }
 

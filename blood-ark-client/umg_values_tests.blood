@@ -119,3 +119,32 @@ test "a turned picture turns around its pivot and is cut to what is around it" {
     let bounds = umg_turned_bounds(UmgRect.new(50.0f32, 60.0f32, 40.0f32, 20.0f32), 90.0f32, 70.0f32, 70.0f32)
     assert std.f32.abs(bounds.x - 60.0f32) < 0.01f32 && std.f32.abs(bounds.h - 40.0f32) < 0.01f32
 }
+
+/// @derived UWidgetTree (ShooterGame.pdb)
+priv fn uv_add(mut doc: UmgDocument, name: str, cls: str, parent: Option<u64>) {
+    let n = uv_node(cls, [])
+    let id = doc.nodes.len()
+    n.id = id
+    n.name = name.clone()
+    n.parent_id = parent
+    if parent is .Some(p) { doc.nodes[p].children.push(id) }
+    doc.nodes.push(move n)
+}
+
+test "asked where elements go, a screen says each one laid out, seen or not, with every text one size" {
+    provide { std.sys.Host } {
+        let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+        uv_add(mut doc, "Row", "HorizontalBox", .None)
+        uv_add(mut doc, "Faint", "TextBlock", .Some(0u64))
+        uv_add(mut doc, "Hidden", "TextBlock", .Some(0u64))
+        uv_add(mut doc, "Gone", "TextBlock", .Some(0u64))
+        uv_add(mut doc, "Last", "TextBlock", .Some(0u64))
+        for i in 1u64..5u64 { doc.nodes[i].slot.v_align = .Top; doc.nodes[i].slot.size_rule = .Auto }
+        doc.nodes[1].render_opacity = 0.0f32
+        doc.nodes[2].visibility = .Hidden
+        doc.nodes[3].visibility = .Collapsed
+        let all = doc.nodes.len()
+        let said = umg_places(doc, all)
+        assert said == "\"Row\": [0.0, 0.0, 1920.0, 1080.0], \"Faint\": [0.0, 0.0, 100.0, 20.0], \"Hidden\": [100.0, 0.0, 100.0, 20.0], \"Last\": [200.0, 0.0, 100.0, 20.0]"
+    }
+}
