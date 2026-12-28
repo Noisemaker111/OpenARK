@@ -464,7 +464,7 @@ test "winhttp downloader verifies sha256 against local loopback server, rejects 
             (r_bad, r_good)
         }
 
-        assert bad_res is .Err(em) && em.contains("SHA-256 mismatch")
+        assert bad_res is .Err(em) && em.contains("cut off or damaged")
         assert good_res is .Ok(_)
         let cur_after = fs_try_read_text(fake_exe) ?? ""
         let old_after = fs_try_read_text("${fake_exe}.old") ?? ""

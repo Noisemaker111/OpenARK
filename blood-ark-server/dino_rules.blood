@@ -410,16 +410,15 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
                 gp.base_level[i] = level + (level.to_f32() * p.tamed_level_multiplier * eff).to_i32()
                 // Each stat then gets its addition and its multiplier, by the server's own scales for health and melee. A creature
                 // keeps the health it had.
-                // @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode PerLevelStatsMultiplier_DinoTamed_Add 0.14, _Affinity 0.44
-                let hp = actors.max_health[i] * p.health_multiplier + p.health_add * 0.14f32
-                actors.max_health[i] = hp * (1.0f32 + p.health_taming_multiplier * 0.44f32 * eff)
+                let hp = actors.max_health[i] * p.health_multiplier + p.health_add * mults.tamed_add[0]
+                actors.max_health[i] = hp * (1.0f32 + p.health_taming_multiplier * mults.tamed_affinity[0] * eff)
                 gp.max_torpor[i] = gp.max_torpor[i] * (1.0f32 + p.torpor_per_level * (gp.base_level[i] - 1i32).to_f32())
                     / (1.0f32 + p.torpor_per_level * (level - 1i32).to_f32()) + p.torpor_add
-                gp.max_food[i] = gp.max_food[i] * (1.0f32 + p.food_taming_multiplier * eff)
+                gp.max_food[i] = gp.max_food[i] * (1.0f32 + p.food_taming_multiplier * mults.tamed_affinity[4] * eff)
                 // Melee is one and what it adds, so its multiplier takes in the one.
-                let melee = gp.melee_damage_mult[i] + p.melee_add * 0.14f32
-                gp.melee_damage_mult[i] = melee * (1.0f32 + p.melee_taming_multiplier * 0.44f32 * eff)
-                gp.speed_mult[i] = gp.speed_mult[i] + p.speed_add
+                let melee = gp.melee_damage_mult[i] + p.melee_add * mults.tamed_add[8]
+                gp.melee_damage_mult[i] = melee * (1.0f32 + p.melee_taming_multiplier * mults.tamed_affinity[8] * eff)
+                gp.speed_mult[i] = gp.speed_mult[i] + p.speed_add * mults.tamed_add[9]
                 if gp.taming_team_id[i] > 0i32 {
                     gp.targeting_team[i] = gp.taming_team_id[i]
                 } else if gp.owner_actor_idx[i] >= 0i32 {

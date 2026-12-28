@@ -65,6 +65,9 @@ pub fn main() -> u8 {
             return run_unknown_command_cli(word)
         }
         let start_page = parse_start_page(args)
-        run_app(start_page, has_flag(args, "--dry-run"))
+        // v0.1.20 tells the copy it starts through the environment, later versions through an argument.
+        let updated_to = find_flag_value(args, "--updated-to") ?? std.sys.Env.var("OPENARK_UPDATED_TO") ?? ""
+        if !win_claim_window(!updated_to.is_empty()) { return 0u8 }
+        run_app(start_page, has_flag(args, "--dry-run"), updated_to)
     } }
 }
