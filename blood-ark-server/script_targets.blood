@@ -14,7 +14,7 @@ fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, 
     let mind = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].controller
     let worth = traits_of(srv.actors, srv.gameplay, j).desirability
     let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
-    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => if v < 0.0f32 || worth <= 0.0f32 { v } else { v / worth }, _ => 1.0f32 }
+    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => if v < 0.0f32 || worth <= 0.0f32 { v } else { v / worth }, .Some(_) => 0.0f32, .None => 1.0f32 }
 }
 
 /// Picks the targets of every awake creature whose script is asked, as often as `acquire_targets` does the others.

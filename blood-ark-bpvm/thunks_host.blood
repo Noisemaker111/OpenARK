@@ -32,11 +32,10 @@ pub const STAT_CRAFTING: u64 = 11
 
 pub const MOVE_NONE: u8 = 0u8
 pub const MOVE_WALKING: u8 = 1u8
-pub const MOVE_NAV_WALKING: u8 = 2u8
-pub const MOVE_FALLING: u8 = 3u8
-pub const MOVE_SWIMMING: u8 = 4u8
-pub const MOVE_FLYING: u8 = 5u8
-pub const MOVE_CUSTOM: u8 = 6u8
+pub const MOVE_FALLING: u8 = 2u8
+pub const MOVE_SWIMMING: u8 = 3u8
+pub const MOVE_FLYING: u8 = 4u8
+pub const MOVE_CUSTOM: u8 = 5u8
 
 @derive(Copy, Eq, Show)
 pub struct CharacterMovementState {
@@ -46,6 +45,8 @@ pub struct CharacterMovementState {
     pub pending_impulse: Vec3
     pub movement_mode: u8
     pub custom_mode: u8
+    /// How much of the body is under water, 0 to 1.
+    pub immersion: f32
     pub max_speed: f32
     pub just_teleported: bool
 }
@@ -58,6 +59,7 @@ pub fn CharacterMovementState.at(loc: Vec3) -> CharacterMovementState {
         pending_impulse: Vec3.zero(),
         movement_mode: MOVE_WALKING,
         custom_mode: 0u8,
+        immersion: 0.0f32,
         max_speed: 600.0f32,
         just_teleported: false,
     }
@@ -746,6 +748,10 @@ pub fn ArkNativeHost.resolve_function(
         }
         return .Some(.Native { class_hint: move eff_cls, func_name: func_name.clone() })
     }
+    // An event of ARK's own that no Blueprint here has: calling it does nothing.
+    if host.thunks_enabled && unanswered_event(ascii_lower(func_name)).is_some() {
+        return .Some(.Native { class_hint: match class_hint { .Some(c) => .Some(c.clone()), .None => .None }, func_name: func_name.clone() })
+    }
     .None
 }
 
@@ -898,6 +904,8 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
     if eq_ignore_ascii_case(prop, "CharacterMovement") && host.movement.contains(obj.id) {
         return .Object(.Some(obj))
     }
+    // A creature stands for its own movement component.
+    if eq_ignore_ascii_case(prop, "MovementMode") && host.movement.get_view(obj.id) is .Some(m) { return .Byte(m.movement_mode) }
     host.memory.get_property(obj, prop)?
 }
 
@@ -1640,7 +1648,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
 
 /// Returns true if `func_name` is implemented by either core Kismet builtins OR `ark-bp-thunks`.
 pub fn is_supported_thunk(class_hint: Option<str>, func_name: str) -> bool {
-    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name)
+    has_builtin_native(func_name) || has_native_thunk(class_hint, func_name) || unanswered_event(ascii_lower(func_name)).is_some()
 }
 
 /// Dispatches a native thunk through `ArkNativeHost`:
@@ -1693,7 +1701,7 @@ fn ArkNativeHost.call_native_in(
 }
 
 /// The families of engine functions a call is looked for in, in this order.
-const ANSWERED_NOWHERE: u8 = 9u8
+const ANSWERED_NOWHERE: u8 = 10u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1711,6 +1719,7 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         6u8 => call_primal_thunk(mut host, target, lower, mut args)
         7u8 => call_inventory_thunk(mut host, target, lower, mut args)
         8u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
+        9u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }
 }

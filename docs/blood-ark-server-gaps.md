@@ -29,8 +29,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    The world save folder's own `Config/LinuxServer/` (or `WindowsServer/`) `GameUserSettings.ini` and
    `Game.ini` are read at start for `ServerPVE` (off unless set, as stock), difficulty, day and night speed, stack size and
    the XP, taming, harvest, dino damage, player damage and spoiling (`GlobalSpoilingTimeMultiplier`)
-   multipliers. Every other setting in them is still ignored: breeding, crops, food and water drain,
-   per-level stats, engram overrides, structure pickup.
+   multipliers, and those of breeding, baby growth and hunger, and imprinting. Others may still be
+   ignored: `blood run ark-server-list -- match --missing setting` names them.
    The clock runs at the level's own day matinee speed (`day_clock.blood`; The Island only, on other maps
    the time of day stands still), and the day and time load from and go into the world save.
    Missing: other maps, spawner level multipliers, spawn-point overrides, the extent test (a dino can appear inside a rock), thinning of overfull zones, and reuse of
@@ -139,10 +139,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    without asking.
 5. **Breeding** (`breeding.blood`): any class with cooked breeding data mates, then lays an egg or
    carries its young (live birth). Eggs hatch in their cooked time inside their cooked temperatures,
-   shifted by campfires and air conditioners, and lose health outside them; babies eat 25.5 times
-   as fast from their own inventory, starve when it is empty and grow up in their cooked time; tames
+   shifted by campfires and air conditioners, and lose health outside them; babies eat many times
+   as fast from their own inventory, starve when it is empty and grow up in their cooked time, each
+   sped up or slowed by the server's settings; tames
    eat accepted food from their inventory. A baby hatches claimed by nobody; whoever claims it
-   imprints it, and every 8 hours it asks to be petted, fed a food from the last hot bar slot or
+   imprints it, and every 8 hours (or as the server sets) it asks to be petted, fed a food from the last hot bar slot or
    walked 21 m (`imprinting.blood`), each answer raising health, torpor, food, weight, melee and
    speed up to 20%. A grown tame lays its cooked unfertilized egg (females only when a male of its
    kind is near) on the ground, where it can be picked up and eaten; nearby egg limits apply. A mated
@@ -479,9 +480,10 @@ entries for kills, tames and demolishes.
 A dead survivor is told so and gets the spawn screen when the client asks to be unfrozen
 (`player_death.blood`); whether stock asks after a death, not only on map entry, is unproven with a
 real client. Respawn gives the player a new pawn and leaves the old one as a lootable corpse for its
-cooked lifespan, after which the remaining items drop as `DeathItemCache_PlayerDeath`; both survive a
-save and restart (`player_remains.blood`). Missing: harvesting a survivor's corpse and ragdoll, a corpse or cache
-for a survivor killed while logged out, and weapons or armour shown on the corpse.
+cooked lifespan, then it goes with all it holds. Cut to pieces before that, it gives raw meat and drops
+the items as `DeathItemCache_PlayerDeath`, which lasts as long as the body had left and which only its
+owner's game marks with a beam; both survive a save and restart (`player_remains.blood`). Missing: a
+creature's bite on a survivor's corpse, its ragdoll, and weapons or armour shown on it.
 Simple Beds and Hide Sleeping Bags are listed on the respawn screen, wait their cooked cooldown
 (300 s / 180 s) and the bag is used up (`player_beds.blood`). Missing: tamed-dino beds, the respawn
 interval after PvP deaths, bed renaming and ownership transfer.

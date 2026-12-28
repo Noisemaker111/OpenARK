@@ -44,7 +44,7 @@ fn dice_of(seed: i64, count: u64) -> Vec<u32> {
 }
 
 /// The number of a column that is a float in ARK, written as its 32 bits.
-priv fn answer_f32(cell: str) -> f32 {
+fn answer_f32(cell: str) -> f32 {
     let bits = 0u32
     for i in 0..cell.len() {
         let c = cell.byte(i).to_u32()
@@ -158,9 +158,11 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, fac
         a.interval = n[5]
         a.facing_min = n[6]
         a.facing_max = n[7]
-        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_SKIP_TAMED)
-            | attack_mark(n[12], ATTACK_PLAYERS_ONLY) | attack_mark(n[13], ATTACK_PLAYERS_ONLY) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
+        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_WILD_PREY_ONLY)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | attack_mark(n[23], ATTACK_SKIP_TAMED)
+            | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
             | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
+            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
         let ai = DinoAi.unread()
         ai.attacks[0u64] = a
         ai.attack_count = 1u8
@@ -170,7 +172,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, fac
         if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
         let how = q.inputs[31]
         let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
-        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: n[29], tamed: n[32] != 0.0f32, at_player }, 0.0f32)
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: n[29], tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None
@@ -332,6 +334,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
 /// function the questions reached.
 priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
     let missed = 0u64
+    // How many questions about each subject had no answer. One attack of a creature may, and its others not.
+    let left_out = Map.new<str, u64>()
     let reasons = Vec.new<str>()
     let blocks = "\t"
     for i in 0..lines.len() {
@@ -339,7 +343,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
         if lines[i].starts_with("! ") && cells.len() == 2u64 {
             missed += 1u64
             if !reasons.contains(cells[1]) { reasons.push(cells[1].clone()) }
-            by_subject.push_str("${cells[0].replace("! ", "")}\t${s.function}\t0\t0\t1\n")
+            let subject = cells[0].replace("! ", "")
+            left_out.insert(subject.clone(), (left_out.lookup(subject) ?? 0u64) + 1u64)
         }
         if cells.len() == 3u64 && cells[0] == "% ${s.function}" { blocks = "${cells[1]}\t${cells[2]}" }
     }
@@ -347,7 +352,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
     for i in 0..s.outputs.len() {
         verdicts.push_str("${s.function}\t${s.outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$missed\t${std.text.join(reasons, "; ")}\t$blocks\n")
     }
-    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t0\n") }
+    left_out.for_each { subject, n => if !s.subjects.contains(subject) { by_subject.push_str("$subject\t${s.function}\t0\t0\t$n\n") } }
+    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {

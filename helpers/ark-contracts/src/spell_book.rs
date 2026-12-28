@@ -346,13 +346,57 @@ pub enum KeptValue {
     Text(String),
     /// A class, by its asset path.
     Class(String),
-    /// A time on the world's clock, in seconds from when the dino was stored.
+    /// A time on the clock of the map it was stored on.
     Moment(f64),
     List(Vec<KeptValue>),
     Fields(Vec<(String, KeptValue)>),
+    /// A link to a dino, by `dino_key`.
+    Dino(u64),
+    /// A link to a survivor's body, by its player data ID.
+    Survivor(u64),
+    /// A link to anything else that stands on the map it was stored on.
+    Placed { name: String, class: String },
+    /// Not read, and why it is left as the game has it.
+    Left(String),
 }
 
-/// A dino's orders, as records written before `DinoSnapshot::kept` hold them.
+/// All that a world save would hold of a dino as it was stored, but for its items and what the game
+/// writes anew.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct SavedDino {
+    pub map: String,
+    /// That map's clock when it was stored.
+    pub world_time: f64,
+    /// Where it stood.
+    pub at: [f32; 3],
+    pub parts: Vec<SavedPart>,
+    /// Dinos that were following it, by `dino_key`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub followers: Vec<u64>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub paint: Option<Paint>,
+}
+
+/// The dino itself, or an object of its own that it links to.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct SavedPart {
+    /// The dino's field with the link, empty for the dino itself.
+    pub field: String,
+    /// Every field that is not what its class starts with. One that is not here was.
+    pub values: Vec<(String, KeptValue)>,
+}
+
+/// Which picture is painted on a dino: `UStructurePaintingComponent`. The picture is a file of the map's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Paint {
+    pub id: i32,
+    pub revision: i32,
+}
+
+/// A dino's orders, as records written before `DinoSnapshot::saved` hold them.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct DinoBehavior {
@@ -414,12 +458,19 @@ pub struct DinoSnapshot {
     /// ARK's "uploaded from, tamed on" text.
     #[cfg_attr(feature = "serde", serde(default))]
     pub uploaded_from: String,
-    /// Orders, in records from before `kept`.
+    /// Orders, in records from before `saved`; unset beside it. This and the next three are written still: the book of
+    /// v0.1.26 to v0.4.11 shows no dino without them, and a release can be taken back.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub behavior: Option<DinoBehavior>,
-    /// Every field the game writes to a world save but leaves out of a dino's own save bytes.
+    pub behavior: DinoBehavior,
     #[cfg_attr(feature = "serde", serde(default))]
-    pub kept: Vec<(String, KeptValue)>,
+    pub cuddle_food_class: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub light_pet_charge: f32,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub sheep_wool: f32,
+    /// Only in the record of a dino that is in a book.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub saved: Option<SavedDino>,
     pub buffs: Vec<String>,
     pub items: Vec<StoredItem>,
     /// `FARKDinoData::DinoName` and `DinoNameInMap`, which restoring the bytes needs.
@@ -975,8 +1026,11 @@ mod tests {
             mating_ready_unix_s: 0,
             tamed_unix_s: 0,
             uploaded_from: String::new(),
-            behavior: None,
-            kept: Vec::new(),
+            behavior: DinoBehavior::default(),
+            cuddle_food_class: String::new(),
+            light_pet_charge: 0.0,
+            sheep_wool: 0.0,
+            saved: None,
             buffs: vec!["Buff_TekGlow_C".into()],
             items: vec![StoredItem {
                 class_path: "/Game/PrimalEarth/CoreBlueprints/Items/Armor/Saddles/PrimalItemArmor_RexSaddle.PrimalItemArmor_RexSaddle_C".into(),
@@ -995,6 +1049,23 @@ mod tests {
             name_in_map: "Rex_Character_BP_C_1".into(),
             captured_unix_s: 1_700_000_000,
         }
+    }
+
+    /// What the book of v0.1.26 to v0.4.11 asks of a record beyond today's fields.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn a_record_can_be_read_by_the_book_a_release_is_taken_back_to() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct Older {
+            cuddle_food_class: String,
+            light_pet_charge: f32,
+            sheep_wool: f32,
+            behavior: DinoBehavior,
+        }
+        let mut dino = sample_dino(1, 2, "Rex_Character_BP_C");
+        dino.saved = Some(SavedDino { map: "TheIsland".into(), world_time: 1.0, at: [0.0; 3], parts: Vec::new(), followers: Vec::new(), paint: None });
+        serde_json::from_str::<Older>(&serde_json::to_string(&dino).unwrap()).unwrap();
     }
 
     #[test]

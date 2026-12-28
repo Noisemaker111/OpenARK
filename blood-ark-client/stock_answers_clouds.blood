@@ -1,0 +1,25 @@
+/// The light and noise of our clouds, asked as ARK's own cloud library was (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// What we answer to a question about clouds; `.None` when it is about something else.
+fn clouds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "RandomNumberGenerator::FRand" { return .Some(ts_random_floats(n[0].to_u64().to_u32(), 12u64)) }
+    let grid = TsCloudGrid { width: n[0].to_u64().to_u32(), length: n[0].to_u64().to_u32(), height: 16u32, noise_resolution: 4u32, noise_period: 1.0f32, subdivisions: 8u32 }
+    if function == "CellularCloudGrid::LimitNoiseByGrid" {
+        grid.noise_resolution = n[1].to_u64().to_u32()
+        return .Some([ts_cloud_octaves(grid).to_u64().to_f64().to_f32()])
+    }
+    if !function.starts_with("CellularCloudNode::") { return .None }
+    grid.height = n[1].to_u64().to_u32()
+    let none = 0.0f32
+    let key = TsCloudKey {
+        daytime: none, cloudiness: none, base_layer: none, transition: none, upper_density: none, persistence: none, diffusivity: none,
+        base_km: n[2], height_km: n[3], width_km: n[4], direct: none, indirect: none, ambient: none, eccentricity: none, extinction: none,
+        fractal_amplitude: none, fractal_wavelength: none, edge_sharpness: none, base_noise: none, churn: none, wind_speed: none, wind_heading: none,
+        offset_x: none, offset_y: none,
+    }
+    let light = ts_light_setup(grid, key, (n[5], n[6], n[7]))
+    if function == "CellularCloudNode::GetTransformLightspaceToCloudspaceMatrix" { return .Some(light.matrix.clone()) }
+    let (across, along, deep) = light.size
+    .Some([light.axis.to_f64().to_f32(), across.to_u64().to_f64().to_f32(), along.to_u64().to_f64().to_f32(), deep.to_u64().to_f64().to_f32()])
+}

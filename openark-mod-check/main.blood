@@ -25,6 +25,12 @@ pub fn main() -> u8 {
             say(text)
             return 0
         }
+        if args.len() == 3 && args[0] == "kinds" {
+            let (kinds, unread) = read_creature_kinds(args[1], file(args[2]))
+            for path in unread { std.sys.Stdio.eprintln("not read: $path") }
+            say(show_creature_kinds(kinds))
+            return 0
+        }
         if args.len() >= 2 && args[0] == "look" {
             let save = try { blood_ark_server.parse_ark_save(std.sys.Fs.read(args[1])?)? } catch {
                 std.sys.IoError { .. } => { say("cannot read the save"); return 1 }
@@ -104,9 +110,14 @@ fn file_in(folder: str, name: str) -> str needs { std.sys.Fs, std.sys.Stdio } { 
 fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u64, folder: str) -> u8 needs { std.sys.Host, Machine, Answers, blood_mod_host.Libraries, blood_mod_host.ModCalls, Jump, std.Unsafe, std.mem.Arena } {
     for f in actions.settings { std.sys.write_text(std.path.join(folder, f.name), f.text) catch { std.sys.IoError { .. } => { say("cannot write ${f.name}"); return 1 } } }
     let habits = std.json.decode<GameHabits>(file_in(data, "game_habits.json")) catch { std.json.Bad { .. } => { say("the game's habits cannot be read"); return 1 } }
-    let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER) catch { StageError { why } => { say(why); return 1 } }
+    let kinds: Vec<CreatureKind> = if case_ < actions.cases.len() { [] } else { kinds_in(file_in(data, "creature_kinds.txt")) }
+    let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER, kinds) catch { StageError { why } => { say(why); return 1 } }
     s.beside = data.clone()
-    for r in s.play_case(actions.cases[case_], actions.always, habits) { say("$RESULT${std.json.encode(r)}") }
+    if case_ < actions.cases.len() {
+        for r in s.play_case(actions.cases[case_], actions.always, habits) { say("$RESULT${std.json.encode(r)}") }
+    } else if actions.every_creature is .Some(every) {
+        for r in s.play_every(every, kinds, case_ - actions.cases.len(), EVERY_PARTS) { say("$RESULT${std.json.encode(r)}") }
+    }
     for name in (s.with { g => g.taken_over() }) { say("$HOOKED$name") }
     for name in (s.with { g => [n.clone() for n in g.called.items_view()] }) { say("$CALLED$name") }
     for line in (s.with { g => g.sent.clone() }) { if verb_in(line) is .Some(v) { say("$TOLD$v") } }
@@ -115,6 +126,8 @@ fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u
     0
 }
 
+/// How many processes share the kinds of creatures. A mod reads all it knows of a player at each step, so few apiece go faster.
+const EVERY_PARTS: u64 = 32
 /// The survivor of `scene.txt` who does the asking.
 const PLAYER: u64 = 2821
 /// What stands before a result among the lines a case's own process writes.
@@ -246,7 +259,8 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
     let me = "/proc/self/exe".clone()
     let runs: Vec<std.sys.Command> = []
     let folders: Vec<str> = []
-    for i in 0..actions.cases.len() {
+    let every_parts = if actions.every_creature is .Some(_) { EVERY_PARTS } else { 0 }
+    for i in 0..actions.cases.len() + every_parts {
         // as on a server: a folder for each map, and one beside them that all maps share
         let server = std.path.join(std.sys.temp_dir(), "openark-mod-check-${std.sys.Clock.now()}-$i")
         let folder = std.path.join(server, "maps/TheIsland")
@@ -262,6 +276,7 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
     let done = std.sys.run_batch(runs, 4) catch { std.sys.IoError { .. } => { say("a case could not be started"); return 1 } }
     let bad = faults.len()
     let (hooked, called, told): (Set<str>, Set<str>, Set<str>) = (Set.new(), Set.new(), Set.new())
+    let kinds: Vec<KindResult> = []
     for i in 0..done.len() {
         let results: Vec<ActionResult> = []
         for line in done[i].stdout.lines() {
@@ -269,7 +284,12 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
             if line.starts_with(CALLED) { let _ = called.insert(line[CALLED.len()..line.len()].clone()) }
             if line.starts_with(TOLD) { let _ = told.insert(line[TOLD.len()..line.len()].clone()) }
             if !line.starts_with(RESULT) { continue }
+            if i >= actions.cases.len() { kinds.push(std.json.decode<KindResult>(line[RESULT.len()..line.len()]) catch { std.json.Bad { .. } => continue }); continue }
             results.push(std.json.decode<ActionResult>(line[RESULT.len()..line.len()]) catch { std.json.Bad { .. } => continue })
+        }
+        if i >= actions.cases.len() {
+            if done[i].timed_out || done[i].stderr.contains("blood trap") || done[i].stderr.contains("blood crash") || done[i].stderr.contains("panicked at") { bad += 1; say("One of every creature: it broke off.${last_words(done[i].stderr)}") }
+            continue
         }
         for k in 0..actions.cases[i].actions.len() {
             // a case that broke off says nothing about the actions it never reached
@@ -277,6 +297,11 @@ fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 nee
             if !r.is_fine() { bad += 1 }
             std.sys.Stdio.write_out("${actions.cases[i].name}. ${r.report()}") catch { std.sys.IoError { .. } => {} }
         }
+    }
+    if actions.every_creature is .Some(every) {
+        let (words, wrong) = every_report(every, kinds)
+        bad += wrong
+        say(words.trim())
     }
     // what each wrote is only worth keeping for whoever is reading along
     if !std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for f in folders { forget(std.path.parent(std.path.parent(f) ?? f) ?? f) } }

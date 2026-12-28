@@ -278,7 +278,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     if chain_value(body, "TargetingTeamNameOverride", 0i32) is .Some((c, v)) {
         if v is .Name { v: n } { team = body[c].pkg.name(n) }
     }
-    let (hunts_players, hunts) = team_targets(teams, team)
+    // `bTargetEverything` asks nothing of the teams.
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+    let (hunts_players, hunts) = if read_cooked_class_bool(roots, dino.clone(), "bTargetEverything") ?? false { (true, std.u64.MAX) } else { team_targets(teams, team) }
 
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
     let (reach, melee, impulse_only) = first_attack(roots, body)

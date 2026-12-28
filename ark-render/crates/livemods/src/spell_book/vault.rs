@@ -10,7 +10,7 @@
 //! an order where stopping between any two leaves every dino in exactly one place after that.
 
 use ark_contracts::dino_books::Study;
-use ark_contracts::spell_book::{DinoSnapshot, SpellState, StoredSpell};
+use ark_contracts::spell_book::{DinoSnapshot, Paint, SpellState, StoredSpell};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::PathBuf;
@@ -116,6 +116,11 @@ fn known_path(owner: u64, id: u64) -> String {
 /// That `who` (`p<survivor>` or `t<tribe>`) has learned or tamed a dino of this class.
 fn kind_path(who: &str, class: &str) -> String {
     format!("kinds/{who}/{class}")
+}
+
+/// What is painted on a stored dino, as the map kept it.
+fn painting_path(id: u64) -> String {
+    format!("d/{id}.pnt")
 }
 
 /// What any of a tribe has learned.
@@ -248,7 +253,7 @@ impl<D: Disk> Vault<'_, D> {
         let known = Known {
             favorite: before.as_ref().is_some_and(|k| k.favorite),
             discovered_unix_s: before.map_or(now, |k| k.discovered_unix_s),
-            dino: dino.clone(),
+            dino: DinoSnapshot { saved: None, ..dino.clone() },
         };
         let body = serde_json::to_vec(&known).map_err(|e| Refusal::Disk(e.to_string()))?;
         self.disk.write(&known_path(owner, id), &body).map_err(Refusal::Disk)
@@ -319,6 +324,31 @@ impl<D: Disk> Vault<'_, D> {
         Ok(spell)
     }
 
+    fn keep_painting(&self, spell: &StoredSpell, picture_of: impl Fn(Paint) -> Option<Vec<u8>>) {
+        if let Some(picture) = spell.dino.saved.as_ref().and_then(|s| s.paint).and_then(picture_of)
+            && let Err(e) = self.disk.write(&painting_path(spell.spell_id), &picture)
+        {
+            eprintln!("spellbook: what is painted on {} is not in the book: {e}", spell.spell_id);
+        }
+    }
+
+    /// The picture of stored dino `id`.
+    pub fn painting(&self, id: u64) -> Option<Vec<u8>> {
+        self.disk.read(&painting_path(id))
+    }
+
+    /// `follower` was following `leader`, which is in a book itself: it will again once that one is placed.
+    pub fn will_follow(&self, leader: u64, follower: u64) {
+        let Some(mut spell) = self.record(leader).filter(|s| !matches!(s.state, SpellState::Summoned { .. })) else { return };
+        let Some(saved) = &mut spell.dino.saved else { return };
+        if !saved.followers.contains(&follower) {
+            saved.followers.push(follower);
+            if let Err(e) = self.put(&spell) {
+                eprintln!("spellbook: {}", e.message());
+            }
+        }
+    }
+
     fn restore(&self, id: u64, before: Option<Vec<u8>>) {
         let path = record_path(id);
         match before {
@@ -354,6 +384,7 @@ impl<D: Disk> Vault<'_, D> {
             }
         }
         self.disk.remove(&record_path(id));
+        self.disk.remove(&painting_path(id));
         self.disk.remove(&marker_path(spell.owner, id));
         for name in self.disk.list("d") {
             if name.ends_with(".bin") && name.starts_with(&format!("{id}-")) {
@@ -364,13 +395,15 @@ impl<D: Disk> Vault<'_, D> {
 
     /// Settles one record of this process once `saved_after(at)` says the world has been saved
     /// since the change. `true` while it still waits.
-    pub fn settle(&self, id: u64, saved_after: impl Fn(u64) -> bool) -> bool {
+    /// Its picture, which `picture_of` finds among the map's, goes in the book with it then.
+    pub fn settle(&self, id: u64, saved_after: impl Fn(u64) -> bool, picture_of: impl Fn(Paint) -> Option<Vec<u8>>) -> bool {
         let Some(mut spell) = self.record(id) else { return false };
         match &spell.state {
             SpellState::Captured { map, boot, at_unix_s } if map == self.map && boot == self.boot => {
                 if !saved_after(*at_unix_s) {
                     return true;
                 }
+                self.keep_painting(&spell, picture_of);
                 spell.state = SpellState::Stored;
                 self.put(&spell).is_err()
             }
@@ -388,7 +421,7 @@ impl<D: Disk> Vault<'_, D> {
     /// Run once the world is loaded. Records an earlier process of this map left marked are settled
     /// against that world: a dino in it wins over its record, a dino missing from it stays in the
     /// book. Returns this process's own marked records (a live code reload keeps the world).
-    pub fn recover(&self, world_has: impl Fn(u64) -> bool) -> Vec<u64> {
+    pub fn recover(&self, world_has: impl Fn(u64) -> bool, picture_of: impl Fn(Paint) -> Option<Vec<u8>>) -> Vec<u64> {
         let mut waiting = Vec::new();
         for name in self.disk.list("d") {
             let Some(mut spell) = name.strip_suffix(".json").and_then(|id| self.record(id.parse().ok()?)) else { continue };
@@ -404,6 +437,7 @@ impl<D: Disk> Vault<'_, D> {
                 eprintln!("spellbook: {} is in the loaded world; taken out of p{}'s book", spell.spell_id, spell.owner);
                 self.retire(&spell);
             } else {
+                self.keep_painting(&spell, &picture_of);
                 spell.state = SpellState::Stored;
                 if let Err(e) = self.put(&spell) {
                     eprintln!("spellbook: {}", e.message());

@@ -143,7 +143,8 @@ test "asked where elements go, a screen says each one laid out, seen or not, wit
         doc.nodes[1].render_opacity = 0.0f32
         doc.nodes[2].visibility = .Hidden
         doc.nodes[3].visibility = .Collapsed
-        let said = umg_places(doc)
+        let all = doc.nodes.len()
+        let said = umg_places(doc, all)
         assert said == "\"Row\": [0.0, 0.0, 1920.0, 1080.0], \"Faint\": [0.0, 0.0, 100.0, 20.0], \"Hidden\": [100.0, 0.0, 100.0, 20.0], \"Last\": [200.0, 0.0, 100.0, 20.0]"
     }
 }
