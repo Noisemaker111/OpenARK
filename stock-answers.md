@@ -1,0 +1,178 @@
+# Stock answers
+
+The launcher combines the Steam patterns in `stock-answers/files/*.txt` for comparisons and `stock-answers/ask-files/*.txt` for recording.
+
+Our server checked against ARK's own functions. The real function is run on an input, its answer is written down, and
+the Blood function that does the same job is given the same input. No game, no server and no recording is involved.
+
+```
+bash tools/stock-answers.sh                                     # every function
+bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its name or a part of it
+```
+
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
+needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
+
+Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+
+- `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
+  line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
+  `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
+  difference means exact on what was asked, and not that the function is right.
+- `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+- `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
+  a thing that ARK's function read while it answered.
+
+## Native tree calls
+
+`bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
+
+`bash tools/stock-answers.sh UBT` checks the tree sheets, including the complete batches in `tree-native.tsv` for starting a wait, forcing success and allowing a subtree on a parallel branch. Each effect includes the result, changed memory and calls in order. A difference prints both effects. An unreadable frame, missing Blood answer or incomplete branch coverage leaves the batch unproven. Starting a wait does not prove its tick, and the parallel branch check alone does not prove the composite.
+
+## What makes a thing of the content count
+
+`ark-server-list` counts a creature, item, engram and so on as exact when each value it sets that decides something was
+read by an ARK function whose every answer about that thing is ours too. A setting (`Class::Value`) is exact when it is
+for everything that sets it. A question notes what was read with `rows.reading` (`content_questions.py`), which also
+takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
+length was: what is in it is only as proven as the questions are varied.
+
+Some values ARK never looks at, because a switch of the same thing keeps it from getting there: a creature that never
+earns experience has no use for its multipliers. `ark-server-list/switches.tsv` names the values, the function, how the
+switches stand, and the text in that function that asks them first. A question notes how each such switch stood
+(`bNeverAllowXP=1`). The value then counts for a thing when its own switch always stood so while ARK was asked, nothing
+that function answered about it differed, and every other function that reads the value has a line as well. `relist` fails
+when ARK's code no longer holds the text or another function names the value.
+
+Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
+the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
+Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
+
+A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
+it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
+its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
+creature's own class allows (`ForceAllowFoodAsConsumableList`).
+
+A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
+a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.
+
+An engram (`UPrimalEngramEntry`, family `engrams`) is asked whether a survivor may have it, what asking for it does, and
+what it costs when it is simply given. A mod's is asked about with that mod alone, since of two mods that replace the same
+engram only the first has its way. `bIsSPlusEngram` stays open: the only ARK code found by its name that reads it is a list on
+the screen (`UDataListPanel::RefreshEngramList`). An engram no game data lists cannot be learned, and is not asked about.
+
+A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
+lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
+with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
+
+A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
+where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
+is the table that swaps creatures on every map.
+
+A buff (`APrimalBuff::BeginPlay`, family `buff_starts`) is put on a survivor and on a creature and asked for all it starts: how
+long it lasts, its two clocks at their shortest and longest wait, who moves it on, every change of a value in ARK's order, what
+it multiplies, and what it stops or ends. Its scripts do not run: only whether they are called is compared. Not asked: too many
+of one kind near each other, sounds, and what waits for a hit on the wearer's capsule or a key. Family `buff_gives`
+(`APrimalBuff::AddBuff`) asks who gets it, wild, tame, big, boss, robot, without a controller or of a class it names, and what a
+second one does; `buff_ends` (`APrimalBuff::Deactivate`) what it takes back, hands on and how long it still lies there. Not asked
+there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value. `buff_ticks`
+(`APrimalBuff::Tick`) moves each on by half a second, on land, under water, on a creature, with nobody driving, on the dead, on a
+mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
+Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
+
+What a creature is by its class (family `creature_is`) is asked of every one: its name with and without a level, the mind it
+gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
+awake, and whether torpor touches it. A name its script changes is not asked.
+
+Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
+start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
+own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
+
+Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
+every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
+or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
+part does through them. A part on a socket is asked as if on the mesh itself, and which socket is compared. Where the bones are
+is not asked.
+
+Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
+sets, puts in itself. What a new item then rolls for itself is another function's answer. Every inventory of the list that has
+sets of its own is asked the same (family `bags`), with 0 for how many sets: as many, how and from which its class says. Which
+inventory a creature leaves when it dies, and how good what is in it may be, is asked of the part of
+`APrimalDinoCharacter::PlayDying` that decides it (family `deaths`, `Ark.stretch`), as the whole of it needs a world. A hexagon offer
+(`AShooterCharacter::ServerRequestHexagonTrade_Implementation`) is asked for what the survivor is left with and given; one
+that decides by its own script is not compared, and stays open.
+
+Every structure (`structure_questions.py`, ours in `blood-ark-server/structure_class.blood`) is asked for its health, name, first look and
+paintable parts, when it has decayed, whether it may be taken back and as what, what tearing it down gives, and what is left where it breaks.
+Who may open one or wake in one is given to both sides, and what its own scripts answer too. On a dedicated server
+`PlayDying` stops before the broken mesh, so `DestroyedMesh` is off the list (`passed_by` in `ark-server-list/content.blood`).
+
+Every item is let go of (family `item_dropped`): whether it lands or is gone, as which actor, what everyone is told it looks like, which
+mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
+gives an item another actor, and what a death or a broken container drops.
+
+What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
+the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
+not asked, and stay open.
+
+Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
+show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
+And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
+ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
+
+What an item is called (family `item_says`: three of one, a fine one, its blueprint, its engram and a coloured one, by the long
+and the short name), whether it may be used where it lies, and whom taking an egg angers are asked for every item too. Not
+asked: a name with what the weapon is loaded with in it, and whether an item is broken.
+
+Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
+much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
+creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A
+component's own scripts are answered as leaving things as they are, and what a creature heals by eating is not asked.
+
+What a tree, rock or bush holds at its size, how long it stays away once emptied and how tired it gets, and when it comes back
+(family `nodes`) is asked of three functions of the same class. What is near is told by the question, so how ARK finds
+players and structures is not covered; the server's multipliers for respawn and distance stay 1.
+
+## To close a function
+
+1. Run the command with its name.
+2. Change the Blood function `answer_like_ark` (`blood-ark-server/stock_answers.blood`) calls for it.
+3. Run it again until no answers differ.
+
+`answers/` is what ARK said: never edit it. An input of eight digits is one of ARK's floats, bit for bit; any other is a
+word or a whole number. A line that starts with `@` is something many questions share, such as a creature's cooked damage
+rows: `answer_like_ark` gets it by its name.
+
+## To add a function
+
+`ask.py` loads the server program into an x64 emulator, builds the objects the function reads from the symbol file and
+the cooked values, and calls it. Add a `@family` in a `*_questions.py` file (a new one is found by itself, and what cooked
+files it needs goes in a `files/*.txt` of its own), run
+`bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
+engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
+with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
+the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When an object needs its primary virtual table, the emulator looks for a table named for a base class at
+offset zero in the PDB. A class can also have an unnamed table for an interface at a later offset.
+Constructed objects use the table their constructor actually installed.
+
+When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
+globals in the server image. Without that, one Join could advance the player number once per retry.
+With `observe`, `Ark.call` hands the successful result to a reader and then undoes the attempt as well. Copy the values needed for comparison before it returns. A final ordinary call keeps the live state. Character creation also asks for a fresh stack on each attempt because the wire configuration omits the hair indices.
+
+Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
+answer must not depend on that.
+
+## What the answers stand on
+
+The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground. Like
+ARK's landscape it is a surface: under it there is nothing. "Same but for rounding" is within a millionth of the largest
+place or size in the question, or of the answer itself. There is no water, so swimmers are not asked. Trees and buildings
+are not asked about yet; other creatures and survivors are, where the question places them (`nearby.py` finds who is near).
+
+A creature's Blueprint has its say in an answer: its cooked script runs in ARK's own interpreter, inside the emulator
+(`blueprints.py`). For that, asking also builds the cooked file reader in `blood-ark-bpvm`. Attacks and damage carry what
+the scripts said as inputs (`Scripts` in `questions.py`), so what differs there is ARK's own code; whether our interpreter
+says the same is for `script_answers_tests.blood`. Of the others, one that differs only for creatures whose Blueprint
+decides is right in its C++ part and lacks the script.

@@ -1,0 +1,25 @@
+# Meshes
+
+Family `meshes` runs ARK's own `UStaticMesh::Serialize` on every static mesh of the game (`client-answers/mesh_questions.py`), on an
+archive that hands it the file's bytes, and writes down what it then holds: levels, sections, links, bounds, screen sizes and distance
+fields. ARK reads each file to its last byte. The free server's copies (`bash tools/mesh-files.sh`, 2 GB) say all that but the points
+and triangles, which only a player's copy has. The Island's maps hold such a copy of each mesh they place, 396 of the list
+(`bash tools/world-files.sh --whole`): of those every point, tangent, texture place, colour and corner is compared too, and
+of every mesh in the player's copy in T3's private folder (`tools/player-files.sh`), whatever it holds: when a
+fuller one lies there, `bash tools/prove-player-copy.sh` proves all of it. A mesh without a player's copy stays unproven: its shape's file is not here. The players' files may not be on GitHub, so a comparison on a T3 box
+writes our numbers to `client-answers/mesh-shapes.tsv`, which goes in git and counts there as long as our reader is what it was; a run without one of those files leaves its line as it was. Meshes the list leaves out are not asked: one of them, an empty whip without a single level, ours refuses to read.
+
+Family `skinned_meshes` (`client-answers/skinned_questions.py`) runs ARK's own `USkeletalMesh::Serialize` on every skinned and every breakable mesh
+whose player's file is here, in the maps or in the player's copy: size, slots, bones and how they rest, and of every level the sections, bone lists,
+points, tangents, weights, texture places, colours, corners and cloth. A breakable mesh begins with the same reader and goes on with NVIDIA's physics
+data; ARK draws from the levels, so those are compared, and where they end (`left`). Not compared, and a part of its own on the list: the pieces it breaks into, which the physics library reads, so a breakable mesh is never exact by this alone. A mesh with cloth of its
+own is named and not asked, because NVIDIA's library reads it. The free server's copies have no levels; from those our client takes a breakable mesh's
+unbroken piece out of the physics data, which is ARK's in a mirror and with its pictures upside down (`destructible_mesh.blood`).
+Not compared of the static ones: the index lists for depth, wire frames and tessellation, and the 1,460 bytes of a SpeedTree's wind, which ours passes over.
+
+```
+bash tools/client-answers.sh UStaticMesh::Serialize                  # every mesh but its shape
+bash tools/client-answers.sh FStaticMeshLODResources::Serialize      # the shapes there are
+bash tools/client-answers.sh Mesh                                    # all of them, skinned ones too: after a change to a reader
+bash tools/client-answers.sh ask meshes                              # asks ARK again, under a minute
+```

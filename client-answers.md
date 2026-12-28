@@ -1,0 +1,243 @@
+# Client answers
+
+The launcher sources each family in `client-answers/setup/*.sh` with `phase=ask` or `phase=compare` and the arguments for that phase.
+
+Our client checked against ARK's own functions. The real function of `ShooterGame.exe` is run on an input in an emulator,
+its answer is written down, and the Blood function that does the same job is given the same input. No game, window,
+graphics card or recording is involved.
+
+```
+bash tools/client-answers.sh                                   # every function
+bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
+```
+
+It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Family setup fetches the game files a comparison needs. After the first build only what you changed is built.
+
+Run `bash tools/answer-families.sh` for the current table of families, functions and question counts, or `bash tools/answer-families.sh stock` for the server. [Family notes](client-answers/) explain how each comparison works.
+
+## To close a function
+
+1. Run the command with its name.
+2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
+3. Run it again until no answers differ.
+
+`nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
+the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
+
+## Functions made from ARK's machine code
+
+`blood-ark-client/functions/` holds functions nobody writes by hand: getters, setters, constructors and small rules, each on a
+struct with the fields it touches. `stock-answers/native_meaning.py` reads one function's machine code whole, every branch and
+every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
+
+```
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
+```
+
+The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
+the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
+it cannot read whole (a loop, a global that changes, a call through a table) is left out, never guessed. A check that ends ARK
+when it fails is taken as held. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+a line there.
+
+## Asking functions by name in bulk
+
+With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
+The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
+and decodes the signatures. For a function without a usable decorated name, the asker reads the private
+procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous
+types are reported against the function that needs them. Later passes reuse both indexes. Run from the repository root.
+
+```
+mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
+bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 1500
+(cd blood-ark-client && blood build --dev -o /var/tmp/native/client)
+/var/tmp/native/client stock-answers /var/tmp/native/answers /var/tmp/native/diffs
+```
+
+The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
+separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
+
+```
+bash tools/native-answers.sh clouds /var/tmp/clouds.tsv --listed
+bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
+```
+
+The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
+shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
+A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
+before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+
+A direct answer header owns a name. Seeing it called from a different subject
+does not replace its direct questions. The server uses its own list with the same command and server in
+place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
+functions with earlier answers. Successful questions run twice with different contents in unused registers, arithmetic flags
+and the stack area around the call. Each emulator caches its two initial CPU contexts. Heap and global
+writes are still tracked and rolled back separately on every call. The inputs, effects and path through the function must be identical.
+A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
+already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
+identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
+cannot read stops that input. The report groups failures by the last attempted receiver or sample. The asker takes turns across list families, starting with the leaves with most distinct callers
+in each. Repeat --family to select several families. Use --overloads to ask only overloaded names.
+A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
+the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
+No coverage claim is made about untried inputs.
+
+Both programs build their class and function tables using their own registration code. The local cache
+holds registration metadata. The asker builds the watched maps again with the program's insertion routine.
+A class receiver identifies its registered class. Name arguments include real methods alongside misses.
+Function lookup and event dispatch run in the image, including events without script bodies. Event calls
+carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
+Registration also supplies the property chain, including offsets, flags and links for output parameters.
+The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
+and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
+Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
+
+For a virtual call the asker reads the slot number from the instruction and checks the live object's
+table against the register and actual destination. It reads both single and overloaded method declarations
+from the CodeView field lists. Only a matching slot, class, method name and signature can resolve an
+ambiguous destination. A disagreement leaves the input unanswered.
+
+For a method called inside another method the asker also tracks the caller's receiver on the live stack.
+When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
+can identify the next method. This includes the allocator inside an array on the stack.
+Private PDB signatures can also identify a single matching method when the public symbol is missing.
+The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
+is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
+References to different types can share a slot because the trace records that storage identity.
+By-value types, pointer types and the return convention must still agree. A leaf that only copies
+its pointer input or a name's low word to the result records that single live input. A forwarding entry
+block that adjusts only the stack and receiver supplies no further register arguments beyond its own
+signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
+
+Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
+small values and structures. As with references, those inputs carry the initial value and any changed value
+is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
+gets neighbours of the same precision as the instruction. A missing enum width or conflicting results from the same input stop that sample.
+If a scalar argument register still holds a pointer into the heap, the asker follows the actual path
+through the callee. A full overwrite or return before any read proves the slot unused on this path.
+Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
+unverified stack slot stops the sample instead of recording an address.
+
+For strings, names and arrays the asker also tries a short package name, its path and an object path.
+Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
+transforms, individually and as growing arrays. The game supplies their names, rotations, positions and
+scales. This input is optional. It never fetches a file. A name-table index in an FName receiver is represented
+by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
+both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
+initialized by the executable outside the argument arena before a question is retried.
+
+The client and server also share a standalone world with one persistent level and the server asker's clock.
+The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
+the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
+remain unplaced. The frame names these objects, records the fields touched on each (for example
+.level.OwningWorld), and compares any writes. Blood binds those names to its own world, game state, settings, game instance and level, assigns
+each object's starting fields and clocks, and checks each for writes after dispatch. It uses the class-default
+flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
+standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
+
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+
+Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
+with the live receiver and table slot before the asker records the arguments. An unsupported alignment
+or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
+identity are read while the allocation is still live and compared with the field after rollback.
+
+When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
+host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.
+The source index and destination slot start at zero and exclude the receiver. The offset comes from the
+field's PDB layout. The watcher carries the source through nested calls and checks the value at dispatch.
+Equal copies alone never establish an alias. A changed value or a missing source invalidates the trace.
+
+A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
+register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
+only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
+or a call cannot supply a fixed range this way.
+
+An overloaded name keeps a single sheet. Each signature has its own entry and edges. In the input, ^2 after
+the binding selects the second distinct body in ascending (RVA, size, decorated name) order for that build.
+The Blood reader removes that selector and calls the implementation by the key Class::Method#2. It never
+guesses a short script name for an overload. A missing signature has a %! reason, and #2:entry in the %?
+line if another signature answered. Count the name once, and report a match only on the inputs asked.
+
+The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
+starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
+notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
+reference arguments, then calls in execution order. For a large structure passed by reference, the frame
+contains the named fields the emulator saw it read or write. A type with no fields in the frame means the
+function never touched the contents of that argument. A reference to a field with no layout stays unanswered. Each >name(...) holds the callee's actual register and stack arguments,
+including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
+takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
+remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
+the constructor or the program's identity constant supplies initial values where available. If a native object
+cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
+ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced
+default can do. It does not establish what a spawned actor does in a level. A failed attempt on each receiver
+keeps both reasons. Each input starts with the previous call's writes undone. Blood only receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
+Other methods are missing until a Blood implementation can be called by name. The same answer on every row is a
+match on those questions. A missing row is never a match. Keep raw symbols, game files and code local. Publish the
+numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with
+`sed '/^%! /d' /var/tmp/native/answers/batch.tsv > client-answers/answers/native-batch.tsv`. Run the Blood comparer
+with the same folder first and check the new sheet with `bun test client-answers/answers.test.ts`.
+
+## Native inputs from the global shader cache
+
+The first global shader map receiver loads the private SM5 cache used by the particle reader. ARK's static
+initializers register the types. Its SerializeInline reads the cache through the mesh reader's archive, rewound
+whenever a global needs initialization. The map key must agree with the loaded shader's type. The input names
+the cache and the return names the actual shader. The engine still checks the shader on lookup. A missing cache,
+unregistered type, bad link or write into the map cannot produce a passing lookup. Only names and numeric frames
+go in answer sheets. The shader cache and compiled shader bytes stay local.
+
+## To add a family with its own world
+
+Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
+family implementation in its own Blood source file. The dispatcher calls each family in name order. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
+nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
+symbols, which `openark pdb client src <any function>` puts in place. The sky and the clouds are libraries of their
+own (trueSKY, `SimulSky_MD.dll` and `SimulClouds_MD.dll`): their families are in `sky_questions.py` and
+`clouds_questions.py`, `ask sky [family]` and `ask clouds [family]` ask them, and `bash tools/ark-client-list.sh` puts them
+in place. The clouds' calls of trueSKY's maths library run that library's own code (`beside` in `sky_libraries.py`), so a
+third one is loaded the same way. The game's own sky sequences they are asked with are fetched the first time. Those files never go in git, and neither
+do bytes of the game's animations: `packed_keys` makes tracks up in each of ARK's formats. An input called `track...` is
+all the numbers that follow, the track's own 32-bit words.
+
+## What a verdict says
+
+`client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
+differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
+differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.
+
+A line whose first word is a package (`/Game/...`) is one of the game's own files, and its second the function whose answers
+are about it. That compares one part of the file, not the file: `ark-client-list/parts/` names every
+part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
+when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
+and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function to the row there: kind, a second kind or `-`, the part, and the functions that prove it. The first kind that fits wins, in the order of the file names.
+
+### Outside calls
+
+During a question the import table is shared by every function on both lists. Its private file is
+`outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
+dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
+An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+The import jump and a direct call to its target use the same table. For the deterministic memory operations
+memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
+It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
+identities and lengths. Source and destination contents stay private, and a heap access must stay within
+allocated storage. Device and operating system calls still require their own observations.
+
+Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
+array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
+index, offset and hex bytes written through the pointer. The cursor starts over for every question. A frame gives
+both sides the outside reply as an input starting with ! and checks which calls actually happened, in order.
+Blood consumes the recorded dice. A private watch on the host records nested native dispatches with their
+receivers and arguments before the called function changes them. Random draws enter the same list when
+they happen. The comparison includes their order. Internal Blood calls that never pass through the native host
+are not visible to this watch. Services it cannot consume are reported missing. Clock, Steam and graphics
+calls still need observations. Keep private observations and any data they may contain off GitHub.
