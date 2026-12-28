@@ -81,6 +81,7 @@ fn texel(base: u32, face: i32, x: i32, y: i32) -> vec4<f32> {
   var j = y;
   if (x < 0 || x > 3 || y < 0 || y > 3) {
     let p = face_uv(face_dir(face, (f32(x) + 0.5) * 0.5 - 1.0, (f32(y) + 0.5) * 0.5 - 1.0));
+    // Bounds of a 4x4 mip-5 face; stock's cube sampler (`FTiledReflectionEnvironmentCS::SetParameters`) filters across faces.
     f = i32(p.x);
     i = clamp(i32(floor((p.y + 1.0) * 2.0)), 0, 3);
     j = clamp(i32(floor((p.z + 1.0) * 2.0)), 0, 3);
