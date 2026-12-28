@@ -194,6 +194,7 @@ pub fn ts_view_sky(
     cloud: TsCloudKey,
     constants: TsCloudConstants,
     exposure: f32,
+    daytime: f32,
 ) -> TsViewSky {
     let brightness = ts_mix(a.brightness, b.brightness, interp)
     let irradiance = a.air.sun_irradiance.x * brightness
@@ -214,6 +215,8 @@ pub fn ts_view_sky(
         moon_colour: (moon, moon, moon),
         sun_radius_arcmin: ts_number(w.sky.settings, "SunRadiusArcMinutes", 0.0f32),
         moon_radius_arcmin: ts_number(w.sky.settings, "MoonRadiusArcMinutes", 0.0f32),
+        star_brightness: a.air.starlight.x * brightness * ts_number(w.sky.settings, "StarBrightness", 0.0f32) * exposure,
+        sidereal: ts_sidereal(w.sky, daytime),
         max_fade_distance_km: a.max_distance_km,
         planet_radius_km: a.air.atmosphere.planet_km,
         cloud_corner: constants.corner_pos,

@@ -6,8 +6,11 @@
 ///
 ///   give 'a class path'        the player holds one, new
 ///   give 'a class path' 77 20  that one holds twenty; `recipe` for how it is made
+///   build 'a class path' 300 1594   a building of the player's tribe, so far from that one, and working
 ///   stand 2821 300 1594        the first stands so far from the second
 ///   set 1594 Field value       a value the world starts with
+///   admin                      the player is one
+///   join 3771                  another player, in the body of that survivor
 ///   say arkmods ...            the player's game sends this line
 ///   ask 1594 Function a b      the player's game asks the server to run this on that object
 ///   wait 40                    seconds of play
@@ -24,6 +27,8 @@ pub struct ModAction {
     pub says: Vec<blood_ark_core.Said> = []
     /// What the server must send back, or part of it: how an action that changes nothing shows that it ran.
     pub answers: Vec<str> = []
+    /// Why nothing can be seen of it at all, when it neither changes nor answers anything. A change is still caught.
+    pub silent: str = ""
 }
 
 @derive(Eq, Show, std.Json)
@@ -37,6 +42,8 @@ pub struct ModActions {
     pub mod_: str
     /// The mod's own settings, as they lie in its folder before it starts.
     pub settings: Vec<SettingsFile> = []
+    /// What goes on all the time, whatever anyone asks for.
+    pub always: Vec<blood_ark_core.Said> = []
     pub cases: Vec<ModCase>
 }
 
@@ -76,7 +83,7 @@ pub fn ActionResult.report(r: ActionResult) -> str {
 priv const STEP: f64 = 0.05
 
 /// Plays one case on an open stage.
-pub fn Stage.play_case(s: Stage, case_: ModCase, habits: GameHabits) -> Vec<ActionResult> needs { Jump, std.Unsafe, std.mem.Arena } {
+pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said>, habits: GameHabits) -> Vec<ActionResult> needs { Jump, std.Unsafe, std.mem.Arena } {
     let out: Vec<ActionResult> = []
     let wrong: Vec<str> = []
     s.wait(0.5)
@@ -91,6 +98,7 @@ pub fn Stage.play_case(s: Stage, case_: ModCase, habits: GameHabits) -> Vec<Acti
         let said = blood_ark_core.SaidAction { name: action.name.clone(), says: action.says.clone() }
         let called = s.with { g => g.called.clone() }
         let own = said.says.len()
+        for w in always { said.says.push(w.clone()) }
         for h in habits.habits { if called.contains(h.function) { for w in h.says { said.says.push(w.clone()) } } }
         let v = blood_ark_core.judge(blood_ark_core.changes_between(before, after), said)
         let doubts: Vec<str> = [w.clone() for w in wrong]
@@ -102,7 +110,7 @@ pub fn Stage.play_case(s: Stage, case_: ModCase, habits: GameHabits) -> Vec<Acti
             for i in heard..sent.len() { if sent[i].contains(a) { came = true } }
             if !came { doubts.push("The server never answered \"$a\".") }
         }
-        if action.says.is_empty() && action.answers.is_empty() { doubts.push("Nothing shows that it ran: write down what it does, or what the server answers.") }
+        if action.says.is_empty() && action.answers.is_empty() && action.silent.is_empty() { doubts.push("Nothing shows that it ran: write down what it does, or what the server answers.") }
         out.push(ActionResult { name: action.name.clone(), surprises: [c.sentence() for c in v.unsaid], doubts: move doubts })
         heard = sent.len()
     }
@@ -128,6 +136,37 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
         let as_ = if w.len() > 2 { w[2].clone() } else { "1" }
         if to != 0 && s.give(w[0].replace("'", ""), to, as_) { return .None }
         return .Some("This cannot be given: \"$line\".")
+    }
+    if verb == "join" {
+        let body = s.object(rest)
+        if body == 0 { return .Some("There is no such survivor here: \"$line\".") }
+        s.with { g => g.log_in(body) }
+        s.wait(0.5)
+        return .None
+    }
+    if verb == "admin" {
+        s.with { g =>
+            g.set(g.controller, "bIsAdmin", "true")
+            // ABasePlayerController::bCheatEnabled has no name in the program: CheckCheatsPassword sets it here
+            put8(g.controller + 0x85c, get8(g.controller + 0x85c) | 1)
+        }
+        return .None
+    }
+    if verb == "build" && w.len() == 3 {
+        let near = s.object(w[2])
+        let far = std.num.parse_f64(w[1]) ?? 0.0
+        let kind = class_in_path(w[0].replace("'", ""))
+        let fine = s.with { g =>
+            if near == 0 || !g.knows(kind) { return false }
+            let at = g.spot_of(near)
+            let made = g.make(kind, "${kind}_${g.objects.len()}", 0)
+            g.put_place(made, [at[0] + far, at[1], at[2], 0.0, 0.0, 0.0])
+            g.set(made, "TargetingTeam", g.value_in(g.controller, "TargetingTeam"))
+            g.set(made, "bIsPowered", "true")
+            g.add_actor(made)
+            true
+        }
+        return if fine { .None } else { .Some("This cannot be built: \"$line\".") }
     }
     if verb == "stand" && w.len() == 3 {
         let (who, near) = (s.object(w[0]), s.object(w[2]))

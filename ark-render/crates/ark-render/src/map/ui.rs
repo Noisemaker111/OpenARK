@@ -3,6 +3,7 @@
 //! Skull Suicide 4-click modal, clickable Bed Wake-Up modal, live players + right-click context menu,
 //! Loadout & 3D Inspect panel, Spawn Explorer, and Settings drawer.
 
+use ::ark_ui::paper_map::held::Held;
 use ::ark_ui::paper_map::{self, INK, INK_FAINT, INK_SOFT, RED_INK};
 use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
 use crate::hud::canvas::{Color, FontKind, solid_tri};
@@ -48,6 +49,8 @@ mod settings_drawer;
 mod tame_pins;
 #[cfg(test)]
 mod render_tests;
+#[cfg(test)]
+mod hands_preview;
 
 /// How close (pixels) a right-click must land to the hovered tame pin's center to open its menu.
 const TAME_PICK_PX: f32 = 18.0;
@@ -230,6 +233,22 @@ pub enum UiEvent {
     CancelDrags,
 }
 
+impl UiEvent {
+    /// Where the mouse was, for an event that has a place.
+    pub fn position_mut(&mut self) -> Option<[&mut f32; 2]> {
+        match self {
+            Self::MouseMove { x, y }
+            | Self::LeftDown { x, y, .. }
+            | Self::LeftUp { x, y }
+            | Self::RightDown { x, y }
+            | Self::RightUp { x, y }
+            | Self::MiddleDown { x, y }
+            | Self::Wheel { x, y, .. } => Some([x, y]),
+            Self::Char(_) | Self::Backspace | Self::Enter | Self::KeyUndo | Self::KeyRedo | Self::CancelDrags => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiAction {
     SendWire(String),
@@ -339,6 +358,8 @@ enum HitId {
 pub struct MapUiState {
     pub full_open: bool,
     pub glance_mode: bool,
+    /// Which map the sheet shows while it goes down.
+    last_was_glance: bool,
     pub interactive: bool,
     /// Runtime-only minimap edit mode (always starts `false` on launch).
     pub minimap_unlocked: bool,
@@ -423,6 +444,7 @@ impl Default for MapUiState {
         Self {
             full_open: false,
             glance_mode: false,
+            last_was_glance: false,
             interactive: false,
             minimap_unlocked: false,
             dragging_minimap: false,
@@ -516,6 +538,9 @@ pub struct MapDrawExtras<'a> {
     pub inspect_rt_res: usize,
     /// Numbers of the explorer notes the player already has.
     pub known_notes: &'a HashSet<i32>,
+    /// Where the sheet is held; what is drawn on it is laid there. Still given while a closed map
+    /// goes down.
+    pub held: Option<&'a Held>,
     pub force_map_tile_tex: Option<TextureRef>,
 }
 
@@ -528,6 +553,7 @@ impl<'a> Default for MapDrawExtras<'a> {
             is_admin: false,
             inspect_rt_res: 0,
             known_notes: NO_NOTES.get_or_init(HashSet::new),
+            held: None,
             force_map_tile_tex: None,
         }
     }
@@ -549,6 +575,15 @@ impl MapUiState {
         self.next_id_seq = self.next_id_seq.wrapping_add(1);
         let tail = steam_id % 100_000;
         format!("{prefix}_{tail:05}_{}", self.next_id_seq)
+    }
+
+    /// The sheet of the map that is open, or was last, as it is drawn flat.
+    pub fn sheet_rect(&self, clip: [f32; 2], cfg: &MapSettings) -> [f32; 4] {
+        if if self.full_open { self.glance_mode } else { self.last_was_glance } {
+            draw::glance_sheet(clip)
+        } else {
+            page::layout(clip[0], clip[1], cfg.fullmap.screen_fraction).sheet
+        }
     }
 
     pub fn is_cursor_active(&self) -> bool {
@@ -2243,8 +2278,12 @@ impl MapUiState {
             self.draw_minimap(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
         }
 
+        let (on_sheet, off_sheet_hits) = (list.cmds.len(), self.hit_boxes.len());
         if self.full_open {
-            if self.glance_mode {
+            self.last_was_glance = self.glance_mode;
+        }
+        if self.full_open || extras.held.is_some() {
+            if self.last_was_glance {
                 self.draw_glance_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
             } else {
                 self.draw_full_map(list, snap, cfg, atlas, pings, waypoints, strokes, tames, extras, is_friend);
@@ -2298,6 +2337,17 @@ impl MapUiState {
             }
         }
 
+        if let Some(held) = extras.held {
+            held.lay(list, on_sheet);
+        }
+        if !self.full_open {
+            // A map going down is only looked at.
+            self.hit_boxes.truncate(off_sheet_hits);
+            self.slips.clear();
+            self.hovered_tames = None;
+            self.last_spawns_rect = [0.0; 4];
+        }
+
         if let Some(qid) = self.quick_wp_id.as_deref() {
             if let Some(wp) = waypoints.iter().find(|w| w.id == qid) {
                 let box_w = 320.0f32.min((list.clip_x - 32.0).max(220.0));
@@ -2327,7 +2377,11 @@ impl MapUiState {
         }
 
         if self.is_cursor_active() {
-            draw_custom_cursor(list, self.cursor[0], self.cursor[1]);
+            let [x, y] = match extras.held {
+                Some(held) if self.full_open => held.to_screen(self.cursor[0], self.cursor[1]),
+                _ => self.cursor,
+            };
+            draw_custom_cursor(list, x, y);
         }
     }
 
