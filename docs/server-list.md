@@ -43,3 +43,11 @@ cmp /var/tmp/tree-names.tsv stock-answers/answers/tree-names.tsv
 ```
 
 The questioner uses the list's Blueprint classes and native parents. It constructs them in the same world as the script questions and calls the server binary's GetNodeName on each. A missing subject or failed call stops generation before the sheet is written. The coverage line describes the code the questions reached. For example, a class that sets a name does not exercise the empty-name branch.
+
+## Blackboard decisions
+
+Run `bash tools/stock-answers.sh Blackboard` to compare the six key types that the cooked creature boards use. To regenerate the questions, use the same environment and executable as for node names, replacing `ark-server-list/content.tsv` with `--keys`. Compare the resulting sheet to `stock-answers/answers/tree-keys.tsv`.
+
+The questioner constructs each key, a data asset with an array of entries, a component and a decorator in the emulator. ARK's InitializeBlackboard allocates and initializes the board. Each input goes to both the key's own operation and the decorator looking up the key by ID. Object inputs distinguish an empty reference from a registered object. The vector cases change one more coordinate at a time to the value returned by ARK's initializer. The numeric cases include values below, at and above thresholds and the operation outside the six arithmetic comparisons.
+
+The sheet keeps the key's words as hexadecimal bits, its operation and comparison operands, and each boolean result. The coverage lines show the blocks reached. These comparisons exercise the decision on a selected key. They leave changes to observed keys, execution requests and the order of tree steps open.
