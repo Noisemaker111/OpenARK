@@ -1261,6 +1261,20 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerState.is_dino_class_in_order_group(this, arg0, arg1, every_u_class, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterSpectatorPawn::TurnInput" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), input_yaw_scale: f.f32(["this.Controller.InputYawScale"]) }
+            AShooterSpectatorPawn.turn_input(mut this, arg0, every_u_class, this_controller, mut f.heard)
+            f.put(["this.OrbitCamRot.Yaw"], f.heard.f32(this.orbit_cam_rot_yaw))
+            f.give("-")
+        }
         "FArchive::AtEnd" => {
             let this = FArchive {  }
             let given = FArchive.at_end(this, mut f.heard)
@@ -1724,11 +1738,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FConsoleVariableRef_int.get_float(this)
             f.give(f.heard.f32(given))
         }
-        "FConstraintInstance::IsTerminated" => {
-            let this = FConstraintInstance { constraint_data: f.thing(["this.ConstraintData"]) }
-            let given = FConstraintInstance.is_terminated(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -1736,6 +1745,16 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
 
 priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
     match function {
+        "FConstraintInstance::IsTerminated" => {
+            let this = FConstraintInstance { constraint_data: f.thing(["this.ConstraintData"]) }
+            let given = FConstraintInstance.is_terminated(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCoreStyle::Get" => {
+            let program = ArkProgram {}
+            let given = FCoreStyle.get(program)
+            f.give(f.heard.thing(given))
+        }
         "FDamageEvent::IsOfType" => {
             let this = FDamageEvent {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2185,6 +2204,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.FXSystem"], f.heard.thing(this.fx_system))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FNoopCounter::Add" => {
             let this = FNoopCounter {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2201,13 +2227,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FOnlineKeyValuePairs_FName_FOnlineSessionSetting.find_1(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FOnlineKeyValuePairs<FName,FOnlineSessionSetting>::Find#2" => {
             let row1: Vec<FOnlineKeyValuePairs_FName_FOnlineSessionSetting_FKeyValuePairInternal> = []
             for i in 0..f.count("this.KeyValuePairs") {
@@ -2320,6 +2339,51 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let this = FPingData { ping_id: f.number(["this.PingID"]).to_u8(), created_by_player_id: f.number(["this.CreatedByPlayerID"]).to_u32() }
             let given = FPingData.is_valid_ping_data(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FPointDamageEvent::GetBestHitInfo" => {
+            let this = FPointDamageEvent { shot_direction_x: f.f32(["this.ShotDirection.X"]), shot_direction_y: f.f32(["this.ShotDirection.Y"]), shot_direction_z: f.f32(["this.ShotDirection.Z"]), hit_info_b_blocking_hit: f.bool(["this.HitInfo.bBlockingHit"]), hit_info_b_start_penetrating: f.bool(["this.HitInfo.bStartPenetrating"]), hit_info_b_volatile_collision: f.bool(["this.HitInfo.bVolatileCollision"]), hit_info_time: f.f32(["this.HitInfo.Time"]), hit_info_location_x: f.f32(["this.HitInfo.Location.X"]), hit_info_location_y: f.f32(["this.HitInfo.Location.Y"]), hit_info_location_z: f.f32(["this.HitInfo.Location.Z"]), hit_info_normal_x: f.f32(["this.HitInfo.Normal.X"]), hit_info_normal_y: f.f32(["this.HitInfo.Normal.Y"]), hit_info_normal_z: f.f32(["this.HitInfo.Normal.Z"]), hit_info_impact_point_x: f.f32(["this.HitInfo.ImpactPoint.X"]), hit_info_impact_point_y: f.f32(["this.HitInfo.ImpactPoint.Y"]), hit_info_impact_point_z: f.f32(["this.HitInfo.ImpactPoint.Z"]), hit_info_impact_normal_x: f.f32(["this.HitInfo.ImpactNormal.X"]), hit_info_impact_normal_y: f.f32(["this.HitInfo.ImpactNormal.Y"]), hit_info_impact_normal_z: f.f32(["this.HitInfo.ImpactNormal.Z"]), hit_info_trace_start_x: f.f32(["this.HitInfo.TraceStart.X"]), hit_info_trace_start_y: f.f32(["this.HitInfo.TraceStart.Y"]), hit_info_trace_start_z: f.f32(["this.HitInfo.TraceStart.Z"]), hit_info_trace_end_x: f.f32(["this.HitInfo.TraceEnd.X"]), hit_info_trace_end_y: f.f32(["this.HitInfo.TraceEnd.Y"]), hit_info_trace_end_z: f.f32(["this.HitInfo.TraceEnd.Z"]), hit_info_penetration_depth: f.f32(["this.HitInfo.PenetrationDepth"]), hit_info_item: f.number(["this.HitInfo.Item"]).to_i32(), hit_info_phys_material_object_index: f.number(["this.HitInfo.PhysMaterial.ObjectIndex"]).to_i32(), hit_info_phys_material_object_serial_number: f.number(["this.HitInfo.PhysMaterial.ObjectSerialNumber"]).to_i32(), hit_info_actor_object_index: f.number(["this.HitInfo.Actor.ObjectIndex"]).to_i32(), hit_info_actor_object_serial_number: f.number(["this.HitInfo.Actor.ObjectSerialNumber"]).to_i32(), hit_info_component_object_index: f.number(["this.HitInfo.Component.ObjectIndex"]).to_i32(), hit_info_component_object_serial_number: f.number(["this.HitInfo.Component.ObjectSerialNumber"]).to_i32(), hit_info_body_instance: f.thing(["this.HitInfo.BodyInstance"]), hit_info_bone_name: f.name(["this.HitInfo.BoneName"]), hit_info_face_index: f.number(["this.HitInfo.FaceIndex"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = FHitResult { b_blocking_hit: f.bool(["arg2.bBlockingHit"]), b_start_penetrating: f.bool(["arg2.bStartPenetrating"]), b_volatile_collision: f.bool(["arg2.bVolatileCollision"]), time: f.f32(["arg2.Time"]), location_x: f.f32(["arg2.Location.X"]), location_y: f.f32(["arg2.Location.Y"]), location_z: f.f32(["arg2.Location.Z"]), normal_x: f.f32(["arg2.Normal.X"]), normal_y: f.f32(["arg2.Normal.Y"]), normal_z: f.f32(["arg2.Normal.Z"]), impact_point_x: f.f32(["arg2.ImpactPoint.X"]), impact_point_y: f.f32(["arg2.ImpactPoint.Y"]), impact_point_z: f.f32(["arg2.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg2.ImpactNormal.X"]), impact_normal_y: f.f32(["arg2.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg2.ImpactNormal.Z"]), trace_start_x: f.f32(["arg2.TraceStart.X"]), trace_start_y: f.f32(["arg2.TraceStart.Y"]), trace_start_z: f.f32(["arg2.TraceStart.Z"]), trace_end_x: f.f32(["arg2.TraceEnd.X"]), trace_end_y: f.f32(["arg2.TraceEnd.Y"]), trace_end_z: f.f32(["arg2.TraceEnd.Z"]), penetration_depth: f.f32(["arg2.PenetrationDepth"]), item: f.number(["arg2.Item"]).to_i32(), phys_material_object_index: f.number(["arg2.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg2.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg2.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg2.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg2.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg2.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg2.BodyInstance"]), bone_name: f.name(["arg2.BoneName"]), face_index: f.number(["arg2.FaceIndex"]).to_i32() }
+            let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
+            FPointDamageEvent.get_best_hit_info(this, arg0, arg1, mut arg2, mut arg3, mut f.heard)
+            f.put(["arg2.bBlockingHit"], if arg2.b_blocking_hit { "T" } else { "F" })
+            f.put(["arg2.bStartPenetrating"], if arg2.b_start_penetrating { "T" } else { "F" })
+            f.put(["arg2.bVolatileCollision"], if arg2.b_volatile_collision { "T" } else { "F" })
+            f.put(["arg2.Time"], f.heard.f32(arg2.time))
+            f.put(["arg2.Location.X"], f.heard.f32(arg2.location_x))
+            f.put(["arg2.Location.Y"], f.heard.f32(arg2.location_y))
+            f.put(["arg2.Location.Z"], f.heard.f32(arg2.location_z))
+            f.put(["arg2.Normal.X"], f.heard.f32(arg2.normal_x))
+            f.put(["arg2.Normal.Y"], f.heard.f32(arg2.normal_y))
+            f.put(["arg2.Normal.Z"], f.heard.f32(arg2.normal_z))
+            f.put(["arg2.ImpactPoint.X"], f.heard.f32(arg2.impact_point_x))
+            f.put(["arg2.ImpactPoint.Y"], f.heard.f32(arg2.impact_point_y))
+            f.put(["arg2.ImpactPoint.Z"], f.heard.f32(arg2.impact_point_z))
+            f.put(["arg2.ImpactNormal.X"], f.heard.f32(arg2.impact_normal_x))
+            f.put(["arg2.ImpactNormal.Y"], f.heard.f32(arg2.impact_normal_y))
+            f.put(["arg2.ImpactNormal.Z"], f.heard.f32(arg2.impact_normal_z))
+            f.put(["arg2.TraceStart.X"], f.heard.f32(arg2.trace_start_x))
+            f.put(["arg2.TraceStart.Y"], f.heard.f32(arg2.trace_start_y))
+            f.put(["arg2.TraceStart.Z"], f.heard.f32(arg2.trace_start_z))
+            f.put(["arg2.TraceEnd.X"], f.heard.f32(arg2.trace_end_x))
+            f.put(["arg2.TraceEnd.Y"], f.heard.f32(arg2.trace_end_y))
+            f.put(["arg2.TraceEnd.Z"], f.heard.f32(arg2.trace_end_z))
+            f.put(["arg2.PenetrationDepth"], f.heard.f32(arg2.penetration_depth))
+            f.put(["arg2.Item"], "${arg2.item}")
+            f.put(["arg2.PhysMaterial.ObjectIndex"], "${arg2.phys_material_object_index}")
+            f.put(["arg2.PhysMaterial.ObjectSerialNumber"], "${arg2.phys_material_object_serial_number}")
+            f.put(["arg2.Actor.ObjectIndex"], "${arg2.actor_object_index}")
+            f.put(["arg2.Actor.ObjectSerialNumber"], "${arg2.actor_object_serial_number}")
+            f.put(["arg2.Component.ObjectIndex"], "${arg2.component_object_index}")
+            f.put(["arg2.Component.ObjectSerialNumber"], "${arg2.component_object_serial_number}")
+            f.put(["arg2.BodyInstance"], f.heard.thing(arg2.body_instance))
+            f.put(["arg2.BoneName"], f.heard.name(arg2.bone_name))
+            f.put(["arg2.FaceIndex"], "${arg2.face_index}")
+            f.put(["arg3.X"], f.heard.f32(arg3.x))
+            f.put(["arg3.Y"], f.heard.f32(arg3.y))
+            f.put(["arg3.Z"], f.heard.f32(arg3.z))
+            f.give("-")
         }
         "FPointDamageEvent::IsOfType" => {
             let this = FPointDamageEvent {  }
@@ -2624,6 +2688,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTickFunction.is_tick_function_registered(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "FTimerManager::FindTimer#2" => {
             let row1: Vec<FTimerData> = []
             for i in 0..f.count("this.PausedTimerList") {
@@ -2664,13 +2735,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = FTransform2D.concatenate(this, arg0)
             f.give("(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.m_m_0)},${f.heard.f32(given.m_m_1)},${f.heard.f32(given.m_m_2)},${f.heard.f32(given.m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.trans_x)},Y=${f.heard.f32(given.trans_y)}))")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "FTransform2D::GetTranslation" => {
             let this = FTransform2D {  }
             let given = FTransform2D.get_translation(this)
@@ -2895,6 +2959,16 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = FWeakObjectPtr.is_valid_2(this, every_fu_object_item, every_u_object_base, program)
             f.give(if given { "T" } else { "F" })
         }
+        "SButton::IsPressed" => {
+            let this = SButton { b_is_pressed: f.bool(["this.bIsPressed"]) }
+            let given = SButton.is_pressed(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SButton::SupportsKeyboardFocus" => {
+            let this = SButton { b_is_focusable: f.bool(["this.bIsFocusable"]) }
+            let given = SButton.supports_keyboard_focus(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "SColorThemesViewer::OnCurrentThemeChanged" => {
             let this = SColorThemesViewer {  }
             let given = SColorThemesViewer.on_current_theme_changed(this)
@@ -2982,6 +3056,16 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             f.put(["this._DecoratorStyleSet"], f.heard.thing(this.decorator_style_set))
             f.give(f.heard.thing(given))
         }
+        "SScrollBar::GetThumbOpacity" => {
+            let this = SScrollBar { b_is_hovered: f.bool(["this.bIsHovered"]), b_dragging_thumb: f.bool(["this.bDraggingThumb"]) }
+            let given = SScrollBar.get_thumb_opacity(this, mut f.heard)
+            f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "SScrollBar::GetTrackOpacity" => {
+            let this = SScrollBar { b_is_hovered: f.bool(["this.bIsHovered"]), b_dragging_thumb: f.bool(["this.bDraggingThumb"]) }
+            let given = SScrollBar.get_track_opacity(this, mut f.heard)
+            f.give("(SlateColor SpecifiedColor=(LinearColor R=${f.heard.f32(given.specified_color_r)},G=${f.heard.f32(given.specified_color_g)},B=${f.heard.f32(given.specified_color_b)},A=${f.heard.f32(given.specified_color_a)}),ColorUseRule=${given.color_use_rule},LinkedSpecifiedColor=${f.heard.thing(given.linked_specified_color_object)})")
+        }
         "SScrollBarTrack::IsNeeded" => {
             let this = SScrollBarTrack { thumb_size_fraction: f.f32(["this.ThumbSizeFraction"]) }
             let given = SScrollBarTrack.is_needed(this)
@@ -3060,6 +3144,40 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = SWidget.on_controller_analog_value_changed(this, arg0, arg1)
             f.give("(Reply RequestedMousePos=(TOptional<FIntPoint> bIsSet=${if given.requested_mouse_pos_b_is_set { "T" } else { "F" }},Value=(TTypeCompatibleBytes<FIntPoint> Padding=(TAlignedBytes<8,4>::TPadding Pad=[${given.requested_mouse_pos_value_padding_pad_0},${given.requested_mouse_pos_value_padding_pad_1},${given.requested_mouse_pos_value_padding_pad_2},${given.requested_mouse_pos_value_padding_pad_3},${given.requested_mouse_pos_value_padding_pad_4},${given.requested_mouse_pos_value_padding_pad_5},${given.requested_mouse_pos_value_padding_pad_6},${given.requested_mouse_pos_value_padding_pad_7}]))),EventHandler=${f.heard.thing(given.event_handler_object)},MouseCaptor=${f.heard.thing(given.mouse_captor_object)},JoystickCaptor=${f.heard.thing(given.joystick_captor_object)},FocusRecipient=${f.heard.thing(given.focus_recipient_object)},MouseLockWidget=${f.heard.thing(given.mouse_lock_widget_object)},DetectDragForWidget=${f.heard.thing(given.detect_drag_for_widget_object)},DetectDragForMouseButton=(Key KeyName=${f.heard.name(given.detect_drag_for_mouse_button_key_name)},KeyDetails=${f.heard.thing(given.detect_drag_for_mouse_button_key_details_object)}),DragDropContent=${f.heard.thing(given.drag_drop_content_object)},FocusChangeReason=${given.focus_change_reason},bIsHandled=${if given.b_is_handled { "T" } else { "F" }},bReleaseMouseCapture=${if given.b_release_mouse_capture { "T" } else { "F" }},bReleaseJoystickCapture=${if given.b_release_joystick_capture { "T" } else { "F" }},bAllJoysticks=${if given.b_all_joysticks { "T" } else { "F" }},bShouldReleaseMouseLock=${if given.b_should_release_mouse_lock { "T" } else { "F" }},bUseHighPrecisionMouse=${if given.b_use_high_precision_mouse { "T" } else { "F" }},bPreventThrottling=${if given.b_prevent_throttling { "T" } else { "F" }},bEndDragDrop=${if given.b_end_drag_drop { "T" } else { "F" }})")
         }
+        "SWindow::GetClientRectInScreen" => {
+            let this = SWindow { b_has_os_window_border: f.bool(["this.bHasOSWindowBorder"]), screen_position_x: f.f32(["this.ScreenPosition.X"]), screen_position_y: f.f32(["this.ScreenPosition.Y"]), size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]), title_bar_size: f.f32(["this.TitleBarSize"]), native_window_object: f.thing(["this.NativeWindow.Object"]) }
+            let program = ArkProgram {}
+            let given = SWindow.get_client_rect_in_screen(this, program, mut f.heard)
+            f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
+        }
+        "SWindow::MoveWindowTo" => {
+            let this = SWindow { initial_desired_screen_position_x: f.f32(["this.InitialDesiredScreenPosition.X"]), initial_desired_screen_position_y: f.f32(["this.InitialDesiredScreenPosition.Y"]), native_window_object: f.thing(["this.NativeWindow.Object"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            SWindow.move_window_to(mut this, arg0, mut f.heard)
+            f.put(["this.InitialDesiredScreenPosition.X"], f.heard.f32(this.initial_desired_screen_position_x))
+            f.put(["this.InitialDesiredScreenPosition.Y"], f.heard.f32(this.initial_desired_screen_position_y))
+            f.give("-")
+        }
+        "SWindow::ReshapeWindow#1" => {
+            let this = SWindow { initial_desired_screen_position_x: f.f32(["this.InitialDesiredScreenPosition.X"]), initial_desired_screen_position_y: f.f32(["this.InitialDesiredScreenPosition.Y"]), initial_desired_size_x: f.f32(["this.InitialDesiredSize.X"]), initial_desired_size_y: f.f32(["this.InitialDesiredSize.Y"]), size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]), native_window_object: f.thing(["this.NativeWindow.Object"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FVector2D { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            SWindow.reshape_window_1(mut this, arg0, arg1, mut f.heard)
+            f.put(["this.InitialDesiredScreenPosition.X"], f.heard.f32(this.initial_desired_screen_position_x))
+            f.put(["this.InitialDesiredScreenPosition.Y"], f.heard.f32(this.initial_desired_screen_position_y))
+            f.put(["this.InitialDesiredSize.X"], f.heard.f32(this.initial_desired_size_x))
+            f.put(["this.InitialDesiredSize.Y"], f.heard.f32(this.initial_desired_size_y))
+            f.put(["this.Size.X"], f.heard.f32(this.size_x))
+            f.put(["this.Size.Y"], f.heard.f32(this.size_y))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UActorComponent::ComponentHasTag" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ComponentTags") {
@@ -3143,13 +3261,6 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UBTCompositeNode.get_child_index(this, arg0, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
-    match function {
         "UBTDecorator_KeepInCone::GetInstanceMemorySize" => {
             let this = UBTDecorator_KeepInCone {  }
             let given = UBTDecorator_KeepInCone.get_instance_memory_size(this)
@@ -3173,6 +3284,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let this = UContentWidget { slots: row1, slots_count: f.number(["this.Slots#num"]).to_i32() }
             let given = UContentWidget.get_content_slot(this)
             f.give(f.heard.thing(given))
+        }
+        "UCustomButtonWidget::SetParentScrollBox" => {
+            let this = UCustomButtonWidget { parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
+            let arg0 = f.thing(["arg0"])
+            UCustomButtonWidget.set_parent_scroll_box(mut this, arg0)
+            f.put(["this.ParentScrollBox"], f.heard.thing(this.parent_scroll_box))
+            f.give("-")
         }
         "UE4Function_Private::FFunctionStorage::GetBoundObject" => {
             let this = UE4Function_Private_FFunctionStorage { allocator_secondary_data_data: f.thing(["this.Allocator.SecondaryData.Data"]), allocated_size: f.number(["this.AllocatedSize"]).to_i32() }
@@ -3613,6 +3731,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.get_num_ark_tribute_items(this, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalLocalProfile::HasReachedTributeDinosLimit" => {
             let row1: Vec<FARKTributeDino> = []
             for i in 0..f.count("this.MyArkData.ArkTamedDinosData") {
@@ -3710,13 +3835,6 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UProperty.should_serialize_value(this, arg0, every_u_class, this_outer, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FAudioComponentParam>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FAudioComponentParam {  }
             let arg0 = f.thing(["arg0"])
@@ -3874,6 +3992,12 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.UseTextColor.AlignmentDummy"], "${(arg0_at.use_text_color_b.to_u32() | (arg0_at.use_text_color_g.to_u32() << 8u32) | (arg0_at.use_text_color_r.to_u32() << 16u32) | (arg0_at.use_text_color_a.to_u32() << 24u32))}")
             f.give("-")
         }
+        "UShooterCharacterMovement::GetDefaultMaxSpeed" => {
+            let this = UShooterCharacterMovement { pawn_owner: f.thing(["this.PawnOwner"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), max_walk_speed: f.f32(["this.MaxWalkSpeed"]), max_walk_speed_crouched: f.f32(["this.MaxWalkSpeedCrouched"]), max_walk_speed_prone: f.f32(["this.MaxWalkSpeedProne"]), max_custom_movement_speed: f.f32(["this.MaxCustomMovementSpeed"]), max_swim_speed: f.f32(["this.MaxSwimSpeed"]), max_fly_speed: f.f32(["this.MaxFlySpeed"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]), b_is_prone: f.bool(["this.CharacterOwner.bIsProne"]) }
+            let given = UShooterCharacterMovement.get_default_max_speed(this, this_character_owner, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
         "UShooterGameInstance::GetInitialState" => {
             let this = UShooterGameInstance {  }
             let given = UShooterGameInstance.get_initial_state(this)
@@ -4025,6 +4149,11 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = UTexture2D.get_material_type(this)
             f.give("${given}")
         }
+        "UTexture::CleanupCachedRunningPlatformData" => {
+            let this = UTexture {  }
+            UTexture.cleanup_cached_running_platform_data(this, mut f.heard)
+            f.give("-")
+        }
         "UVictoryCore::CountCharactersResolvingGroundLocationInSphere" => {
             let arg0 = f.thing(["arg0"])
             let arg1 = FVector {  }
@@ -4140,6 +4269,18 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
         "UWorld::GetAuthGameMode" => {
             let this = UWorld { authority_game_mode: f.thing(["this.AuthorityGameMode"]) }
             let given = UWorld.get_auth_game_mode(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetAuthGameMode<AGameMode>" => {
+            let this = UWorld { authority_game_mode: f.thing(["this.AuthorityGameMode"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_authority_game_mode = AGameMode { class: f.thing(["this.AuthorityGameMode.Class"]) }
+            let given = UWorld.get_auth_game_mode_a_game_mode(this, every_u_class, this_authority_game_mode, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UWorld::GetDeltaSeconds" => {
