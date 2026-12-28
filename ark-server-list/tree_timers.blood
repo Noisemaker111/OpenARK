@@ -1,0 +1,55 @@
+/// Resolve timed placements in the independent tree input table. Native and Blueprint
+/// defaults are applied later by ARK's constructors in the offline questioner.
+namespace ark_server_list
+
+priv fn override_bits(n: blood_ark_bpvm.PlacedExport, field: str) -> str fails { ReadFault } {
+    for k in 0..n.values.len() {
+        if n.values[k].name != field { continue }
+        let .Float(value) = n.values[k].val else { fail ReadFault { what: "invalid $field on ${n.name}" } }
+        return "${std.f32.to_bits(value)}"
+    }
+    "-"
+}
+
+fn tree_timers(table: str, root: str, output: str) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
+    let lines = text_of(table)?.lines()
+    let trees = Set.new<str>()
+    let found = Set.new<str>()
+    let waits = Set.new<str>()
+    let out = std.bytes.Bytes.new()
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() != 6u64 || c[0] != "node" { continue }
+        let path = c[2]
+        if !path.starts_with("/Game/") { fail ReadFault { what: "unknown tree path $path" } }
+        if trees.insert(path.clone()) {
+            let file = std.path.join(root, "${path[6u64..path.len()]}.uasset")
+            let bytes = std.sys.Fs.read(file) catch { _ => fail ReadFault { what: "cannot read $file" } }
+            let nodes = blood_ark_bpvm.placed_exports(bytes.view_of()) catch { _ => fail ReadFault { what: "cannot parse $file" } }
+            for j in 0..nodes.len() {
+                if nodes[j].class == "BTTask_Wait" {
+                    let _ = waits.insert(path.clone())
+                    let _ = found.insert("$path.${nodes[j].number}")
+                    let time = override_bits(nodes[j], "WaitTime")?
+                    out.push_str("wait\t$path\t${nodes[j].number}\t$time\n")
+                }
+                for k in 0..nodes[j].values.len() {
+                    if nodes[j].values[k].name != "Services" { continue }
+                    let .Array(services) = nodes[j].values[k].val else { fail ReadFault { what: "invalid service array in $path" } }
+                    for p in 0..services.len() {
+                        let .Object(.Some(id)) = services[p] else { fail ReadFault { what: "no service object in $path" } }
+                        let index = for n in 0..nodes.len() { if nodes[n].number == id.id { break n } } else { fail ReadFault { what: "missing service export in $path" } }
+                        let n = nodes[index]
+                        let interval = override_bits(n, "Interval")?
+                        let spread = override_bits(n, "RandomDeviation")?
+                        out.push_str("service\t$path\t${n.number}\t${n.class_package}\t${n.class}\t$interval\t$spread\n")
+                    }
+                }
+            }
+        }
+        if c[4] == "/Script/AIModule.BTTask_Wait" && !found.contains("$path.${c[3]}") { fail ReadFault { what: "missing Wait in $path export ${c[3]}" } }
+    }
+    if found.is_empty() { fail ReadFault { what: "no task inputs" } }
+    say("${found.len()} Wait tasks across ${waits.len()} of ${trees.len()} assets")
+    save(output, move out)?
+}

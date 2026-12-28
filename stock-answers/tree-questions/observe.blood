@@ -1,0 +1,27 @@
+/// Observe real calls and their return values through Ark.hear. Nothing replaces the observed function.
+namespace tree_questions
+
+fn Emulator.observe(mut e: Emulator, ark: u64, log: u64, name: str, label: str, argument: u64) needs { Runtime } fails { Unanswered } {
+    let op = e.module("operator")?
+    let which = e.number(argument)?
+    let arg = e.text("arg")?
+    let read = e.method(op, c"methodcaller", [arg, which])?
+    let library = e.module("functools")?
+    let builtins = e.module("builtins")?
+    let print = e.attr(builtins, c"print")?
+    let prefix = e.text(label)?
+    let emit = e.method(library, c"partial", [print, prefix])?
+    let options = e.attr(emit, c"keywords")?
+    let file = e.text("file")?
+    let _ = e.method(options, c"__setitem__", [file, log])?
+    let target = e.text(name)?
+    let _ = e.method(ark, c"hear", [target, read, emit])?
+}
+
+fn Emulator.take_calls(mut e: Emulator, log: u64) -> str needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let recorded = e.method(log, c"getvalue", [])?
+    let zero = e.number(0u64)?
+    let _ = e.method(log, c"seek", [zero])?
+    let _ = e.method(log, c"truncate", [zero])?
+    e.read_string(recorded)?
+}

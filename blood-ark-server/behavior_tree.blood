@@ -38,6 +38,8 @@ pub enum BtKind {
 pub struct BtChild {
     pub node: u64
     pub decorators: Vec<u64>
+    /// Prefix operations from the cooked edge. An empty list means an implicit AND.
+    pub operations: Vec<BtOperation> = []
 }
 
 pub struct BtNode {
@@ -455,14 +457,8 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
         }
         let child = tree.nodes[step.composite].children[step.child].node
         if !step.entered {
-            let open = true
-            for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
-                let d = tree.nodes[step.composite].children[step.child].decorators[k]
-                if tree.nodes[d].unsupported { run.blocked = .Some(d); return }
-                let answer = run.allows(tree, mut host, d)
-                run.remember(tree, mut host, d, answer)
-                if !answer { open = false; break }
-            }
+            let open = run.permits(tree, mut host, step.composite, step.child)
+            if run.blocked.is_some() { return }
             // One going round a `Loop` again has been let in already.
             if !open {
                 let refused = step
@@ -556,14 +552,12 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: 
                 for k in 0..tree.nodes[composite].children[c].decorators.len() {
                     let d = tree.nodes[composite].children[c].decorators[k]
                     if (tree.nodes[d].abort & BT_ABORT_LOWER) == 0u8 { continue }
-                    if run.changed(tree, mut host, d) == .Some(true) { takes = true }
+                    if run.changed(tree, mut host, d) is .Some(now) && (now || !tree.nodes[composite].children[c].operations.is_empty()) { takes = true }
                 }
                 if !takes { continue }
-                let all = true
-                for k in 0..tree.nodes[composite].children[c].decorators.len() {
-                    if !run.allows(tree, mut host, tree.nodes[composite].children[c].decorators[k]) { all = false; break }
-                }
-                if !all { continue }
+                let permitted = run.permits(tree, mut host, composite, c)
+                if run.blocked.is_some() { return }
+                if !permitted { continue }
                 run.unwind(tree, mut host, depth)
                 let _ = run.close_child(tree, mut host, BT_ABORTED)
                 run.path[depth] = BtStep { composite, child: c, entered: false, loops: 0u32, again: false, main: MAIN_NONE }
@@ -587,9 +581,14 @@ fn BtRun.aborts<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: 
             let d = tree.nodes[composite].children[step.child].decorators[k]
             let stops = if tree.nodes[d].kind == .TimeLimit {
                 run.advance_timer(d, dt).is_some()
+            } else if (tree.nodes[d].abort & BT_ABORT_SELF) == 0u8 {
+                false
+            } else if tree.nodes[composite].children[step.child].operations.is_empty() {
+                run.changed(tree, mut host, d) == .Some(false)
             } else {
-                (tree.nodes[d].abort & BT_ABORT_SELF) != 0u8 && run.changed(tree, mut host, d) == .Some(false)
+                run.changed(tree, mut host, d).is_some() && !run.permits(tree, mut host, composite, step.child)
             }
+            if run.blocked.is_some() { return }
             if !stops { continue }
             run.unwind(tree, mut host, depth)
             let gone = run.path[depth]
@@ -653,6 +652,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
         }
     }
     run.aborts(tree, mut host, dt)
+    if run.blocked.is_some() { return }
     run.tick_parallel(tree, mut host, dt)
     if run.task(tree) is .Some(task) {
         let result = if tree.nodes[task].kind == .Wait {

@@ -10,6 +10,38 @@ cache=$HOME/.cache/openark
 bun -e 'const { wholeCode } = await import("./tools/whole-code.ts"); process.exit(wholeCode("client") ? 0 : 1)'
 engine=$HOME/.openark/ase-dev/ARK/ShooterGame/Binaries/Win64
 [ -e "$engine/ShooterGame.pdb" ] || bun -e 'const { fetchBoxEngine } = await import("./tools/pdb-fast.ts"); process.exit(fetchBoxEngine() ? 0 : 1)'
+tables=$cache/client-tables.txt
+[ -s "$tables" ] || { binary-decompile symbols "$engine/ShooterGame.exe" --pdb "$engine/ShooterGame.pdb" --filter vftable --limit 10000000 >"$tables.part" && mv "$tables.part" "$tables"; }
+# Reuse the server's package inventory, including the maps with level scripts and the Workshop mods.
+# Only names and flags from the client's real startup registrations go to the list maker.
+client_scripts() {
+  local types=$cache/client-types.txt regs=$cache/client-events.tsv
+  local work=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
+  local venv=$work/venv game=$work/script-classes
+  [ "$types" -nt "$engine/ShooterGame.pdb" ] || { binary-decompile struct "$engine/ShooterGame.pdb" >"$types.part" && mv "$types.part" "$types"; }
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import unicorn, capstone' 2>/dev/null || "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7
+  PYTHONPATH=client-answers:stock-answers "$venv/bin/python" - >"$regs" <<'PYTHON'
+import ask  # selects ShooterGame.exe
+import ark_image, native_registry
+for owner, functions in ark_image.cached("native-registered-properties", native_registry.registrations).items():
+    for name, values, _ in functions:
+        if values["FunctionFlags"] & 0x800:
+            print(owner, name, values["FunctionFlags"], sep="\t")
+PYTHON
+  if [ "$#" = 0 ]; then
+    if [ -e "$cache/server-content/.whole" ]; then
+      set -- "$cache/server-content/ShooterGame/Content"
+    else
+      awk -F '\t' '$4 == "ARK" && $2 ~ /^\/Game\// { sub("^/Game/", "ShooterGame/Content/", $2); print $2 ".uasset"; print $2 ".umap" }' ark-server-list/content.tsv | LC_ALL=C sort -u >"$work/script-packages"
+      ARK_DOWNLOADER=${ARK_DOWNLOADER:-$work/steam} ARK_SERVER_DIR=$game ARK_FILES=$work/script-packages bash tools/runner-content.sh
+      set -- "$game/ShooterGame/Content"
+    fi
+  fi
+  blood run ark-client-list -- scripts "$cache/decompiled/client" "$engine/ShooterGame.exe" "$types" "$tables" "$regs" "$@"
+}
+if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
+
 sky=$cache/sky
 if [ ! -e "$sky/.whole" ]; then
   mkdir -p "$sky"
@@ -20,8 +52,6 @@ if [ ! -e "$sky/.whole" ]; then
   done
   touch "$sky/.whole"
 fi
-tables=$cache/client-tables.txt
-[ -s "$tables" ] || { binary-decompile symbols "$engine/ShooterGame.exe" --pdb "$engine/ShooterGame.pdb" --filter vftable --limit 10000000 >"$tables.part" && mv "$tables.part" "$tables"; }
 # The content: 16 GB, of which only what each package is made of and refers to is kept. A folder at a time, so that it never
 # holds more than one on disk.
 notes=$cache/content-notes
@@ -42,3 +72,4 @@ part maps-other '^ShooterGame/Content/(?!Mods/)(?!Maps/(Genesis2|Genesis|Abyss|T
 for mod in CrystalIsles LostIsland Ragnarok FjordurOfficial TheCenter Valguero; do part "maps-$mod" "^ShooterGame/Content/Mods/$mod/.*\.umap$"; done
 part maps-mods '^ShooterGame/Content/Mods/(?!(CrystalIsles|LostIsland|Ragnarok|FjordurOfficial|TheCenter|Valguero)/).*\.umap$'
 blood run ark-client-list -- build "$cache/decompiled/client" "$engine/ShooterGame.exe" "$tables" "$sky" "$notes"
+client_scripts

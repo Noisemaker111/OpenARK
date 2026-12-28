@@ -175,7 +175,7 @@ fn ArkNativeHost.join_mission(mut host: ArkNativeHost, mission: ObjectId, who: O
         for t in 0..kept_off.len() { for i in 0..on.len() { if eq_ignore_ascii_case(host.held(on[i], "CustomTag").as_str_value(), kept_off[t].as_str_value()) { return false } } }
     }
     if !forced && (host.held(mission, "MaxPlayerCount").as_i32() <= host.pairs_on_mission(mission).len().to_i32() || host.may_go_on(mission, who).is_some()) { return false }
-    if host.mission_book(who, true) is .Some(book) { host.keep(book, "ActiveMission", .Object(.Some(mission))) }
+    if host.mission_book(who, true) is .Some(book) { host.enter_mission(book, mission) }
     let pairs = host.pairs_on_mission(mission)
     pairs.push(Value.Struct { type_name: "CharacterAndControllerPair", fields: [] }.with_struct_field("Character", .Object(.Some(who))).with_struct_field("Controller", .Object(.Some(mind))))
     host.keep(mission, "PlayersOnMission", .Array(move pairs))
@@ -193,7 +193,7 @@ pub fn ArkNativeHost.leave_mission(mut host: ArkNativeHost, mission: ObjectId, w
     let _ = host.raise_if(mission, "bUsePlayerEvents", "BPOnPlayerRemovedFromMission", [.Object(.Some(who)), .Object(mind), .Bool(over), .Bool(won)])
     host.mission_changed(mission)
     if host.mission_book(who, true) is .Some(book) {
-        if host.held(book, "ActiveMission").as_object() == .Some(mission) { host.keep(book, "ActiveMission", .Object(.None)) }
+        host.exit_mission(book, mission)
         if host.held_flag(mission, "bAutoSaveMissionCompleteStatusPerPlayer") {
             let tag = host.mission_tag(mission)
             if won || host.mission_note(book, tag, "Complete") is .None { host.note_mission(book, tag, "Complete", .Bool(won)) }
@@ -577,13 +577,16 @@ fn ArkNativeHost.mission_requirements(mut host: ArkNativeHost, mission: ObjectId
     let name = phase_name(phases, .Some(i))
     let asked = host.list_from(mission, "GeneratePhaseRequirements", "OutRequirements", [.Name(name.clone()), .Array([])])
     host.keep(mission, "ServerCachedPhaseRequirements", asked)
-    if !host.held_flag(mission, "bUsePerPlayerPhaseRequirements") { return }
     let pairs = host.pairs_on_mission(mission)
     for k in 0..pairs.len() {
         let .Some(who) = pairs[k].get_struct_field("Character").as_object() else { continue }
         if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") { continue }
+        if pairs[k].get_struct_field("Controller").as_object().is_none() { continue }
+        let .Some(book) = host.mission_book(who, true) else { continue }
+        host.update_mission_row(book, mission, "LocalRequirements", host.held(mission, "ServerCachedPhaseRequirements"))
+        if !host.held_flag(mission, "bUsePerPlayerPhaseRequirements") { continue }
         let mine = host.list_from(mission, "GeneratePerPlayerPhaseRequirements", "OutRequirements", [pairs[k].get_struct_field("Controller"), .Object(.Some(who)), .Name(name.clone()), .Array([])])
-        if host.mission_book(who, true) is .Some(book) { host.keep(book, "PerPlayerRequirements", mine) }
+        host.update_mission_row(book, mission, "Requirements", mine)
     }
 }
 
@@ -592,13 +595,16 @@ fn ArkNativeHost.mission_requirements(mut host: ArkNativeHost, mission: ObjectId
 fn ArkNativeHost.mission_places(mut host: ArkNativeHost, mission: ObjectId) {
     let all = host.list_from(mission, "GetCurrentWorldIndicators", "OutIndicators", [.Array([])])
     host.keep(mission, "ServerCachedWorldIndicators", all)
-    if !host.held_flag(mission, "bUsePerPlayerWorldIndicators") { return }
     let pairs = host.pairs_on_mission(mission)
     for k in 0..pairs.len() {
         let .Some(who) = pairs[k].get_struct_field("Character").as_object() else { continue }
         if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") { continue }
+        if pairs[k].get_struct_field("Controller").as_object().is_none() { continue }
+        let .Some(book) = host.mission_book(who, true) else { continue }
+        host.update_mission_row(book, mission, "MissionWorldIndicators", host.held(mission, "ServerCachedWorldIndicators"))
+        if !host.held_flag(mission, "bUsePerPlayerWorldIndicators") { continue }
         let mine = host.list_from(mission, "GetPerPlayerWorldIndicators", "OutIndicators", [pairs[k].get_struct_field("Controller"), .Object(.Some(who)), .Array([])])
-        if host.mission_book(who, true) is .Some(book) { host.keep(book, "PerPlayerWorldIndicators", mine) }
+        host.update_mission_row(book, mission, "LocalWorldIndicators", mine)
     }
 }
 
@@ -700,5 +706,21 @@ pub fn ArkNativeHost.mission_hears_death(mut host: ArkNativeHost, who: ObjectId,
         if !host.is_valid_object(all[i]) || host.place_on_mission(all[i], who).is_none() { continue }
         let _ = host.raise_if(all[i], "bUsePlayerEvents", "BPOnMissionPlayerDied", [.Object(.Some(who)), .Object(host.get_controller_of(who)), .Float(amount), blow.event_value(amount), blow.controller(host), .Object(blow.causer)])
         if host.held_flag(all[i], "bRemovePlayerFromMissionOnDeath") { host.leave_mission(all[i], who, false) }
+    }
+}
+
+/// The buff calls each subscribed mission's class default object, even if no mission is active.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::PostBeginPlay (0x00497460)
+/// @runs AMissionType::StaticOnMissionDataInitialized
+fn ArkNativeHost.mission_data_ready(mut host: ArkNativeHost, book: ObjectId) {
+    if !host.is_a(book, "PrimalBuff_MissionData") || host.held(book, "Role").as_u8() != 3u8 { return }
+    let .Array(entries) = host.held(book, "ReplicatedMissionDataSubscriptions") else { return }
+    for i in 0..entries.len() {
+        let path = entries[i].get_struct_field("MissionType").as_str_value()
+        let dot = path.find(".") catch { std.NotFound { .. } => continue }
+        let class = host.memory.class_of_package(path[0u64..dot])
+        if !host.class_is_child_of(class, "MissionType") { continue }
+        let defaults = host.default_object(class)
+        let _ = host.raise(defaults, "StaticOnMissionDataInitialized", [.Object(.Some(book))])
     }
 }

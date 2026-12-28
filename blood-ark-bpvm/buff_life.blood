@@ -136,7 +136,7 @@ pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str
 
 /// As `raise`, with what the script gave back in the parameters it may change.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent CPF_OutParm
-fn ArkNativeHost.raise_whole(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<CallResult> {
+pub fn ArkNativeHost.raise_whole(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<CallResult> {
     let .Some(.Blueprint(_)) = host.memory.resolve_function(.Some(object), .None, event) else { return .None }
     let class = host.memory.get_class_name(object) ?? "?"
     if host.nested_scripts >= NESTED_SCRIPTS {
@@ -471,6 +471,8 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
     let name = host.memory.get_object_name(buff) ?? ""
     if ascii_lower(name).contains("buff_mission_shmup") { host.keep(buff, "bIsHighRiskMissionBuff", .Bool(true)) }
+    // @derived ShooterGameServer.pdb APrimalBuff_MissionData::BeginPlay (0x00497030)
+    if host.is_a(buff, "PrimalBuff_MissionData") { let _ = host.set_named_timer(buff, "PostBeginPlay", 10.0f32, false) }
 }
 
 /// A number that is the same for every buff of a class, as ARK's name index is; what each of its changes is told apart by.

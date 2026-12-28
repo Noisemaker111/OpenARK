@@ -15,6 +15,8 @@ pub struct CreatureMood {
     target: i32
     flees: bool
     runs: bool
+    /// It has no stamina left.
+    spent: bool
     team: i32
     baby: bool
     /// How grown it is, as last told.
@@ -24,7 +26,7 @@ pub struct CreatureMood {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter Rider, bIsSleeping, bIsDead, TamingTeamID; AActor bInStasis; UCharacterMovementComponent MovementMode
 fn ArkServer.mood_of(srv: ArkServer, i: u64) -> CreatureMood {
     CreatureMood { mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, rests: srv.gameplay.stasis[i] != 0u8, tamed: srv.gameplay.is_tamed[i] != 0u8, rider: srv.gameplay.rider_actor_idx[i],
-        target: srv.gameplay.target_actor_idx[i], flees: srv.gameplay.ai_state[i] == AI_STATE_FLEE, runs: srv.actors.flags[i] & FLAG_SPRINT != 0u8, team: srv.gameplay.targeting_team[i], baby: srv.gameplay.is_baby[i] != 0u8, age: srv.gameplay.baby_age[i] }
+        target: srv.gameplay.target_actor_idx[i], flees: srv.gameplay.ai_state[i] == AI_STATE_FLEE, runs: wants_to_run(srv.actors, srv.gameplay, i), spent: srv.actors.stamina[i] <= 0.0f32, team: srv.gameplay.targeting_team[i], baby: srv.gameplay.is_baby[i] != 0u8, age: srv.gameplay.baby_age[i] }
 }
 
 /// Whether it has passed another whole hundredth of growing up.
@@ -37,7 +39,7 @@ fn ArkServer.tell_creature_moments(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     let (ai, object, was) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].mood)
     let now = srv.mood_of(ai)
     if now.mode == was.mode && now.asleep == was.asleep && now.dead == was.dead && now.rests == was.rests && now.tamed == was.tamed && now.rider == was.rider
-        && now.target == was.target && now.flees == was.flees && now.runs == was.runs && now.team == was.team && now.baby == was.baby && !grown(was, now) { return }
+        && now.target == was.target && now.flees == was.flees && now.runs == was.runs && now.spent == was.spent && now.team == was.team && now.baby == was.baby && !grown(was, now) { return }
     let past = was
     if !grown(was, now) && now.baby == was.baby { now.age = was.age }
     srv.creature_scripts.bodies[at].mood = now
@@ -66,15 +68,22 @@ fn ArkServer.tell_creature_moments(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     }
     if grown(past, now) { rt.host.creature_grows(object, past.age, now.age) }
     if now.baby != was.baby { rt.host.creature_comes_of_age(object, now.baby) }
-    if now.asleep != was.asleep { rt.host.creature_sleeps(object, now.asleep) }
+    if now.asleep != was.asleep {
+        rt.host.creature_sleeps(object, now.asleep)
+        if !now.tamed && (now.asleep || !was.tamed) { srv.class_hears_tameable(mut rt, ai, now.asleep) }
+    }
     if now.mode != was.mode {
         rt.host.creature_moves_anew(object, was.mode, now.mode)
         if (now.mode == MODE_FLYING) != (was.mode == MODE_FLYING) { rt.host.creature_sets_flight(object, now.mode == MODE_FLYING) }
         if was.mode == MODE_FALLING && now.mode == MODE_WALKING { rt.host.creature_lands(object) }
     }
     if now.runs != was.runs { rt.host.creature_runs(object, now.runs) }
+    if now.spent && !was.spent { rt.host.creature_spent(object) }
     if now.flees && !was.flees { rt.host.controller_flees(mind) }
-    if now.target != was.target { rt.host.controller_targets_anew(mind) }
+    if now.target != was.target {
+        if now.target < 0i32 && srv.gameplay.attack_cooldown[ai] <= 0.0f32 { rt.host.controller_loses_target(mind) }
+        rt.host.controller_targets_anew(mind)
+    }
     if now.rests && !was.rests { rt.host.creature_rests(object, true) }
 }
 
