@@ -455,7 +455,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
 fn ArkServer.actors_as_saved(srv: ArkServer) -> WorldActor.SoA {
     let actors = clone_world_actor_soa(srv.actors)
     for i in 0..actors.len() {
-        if i >= srv.gameplay.len() || actors.kind[i] == KIND_PLAYER { continue }
+        if i >= srv.gameplay.is_dead.len() || actors.kind[i] == KIND_PLAYER { continue }
         if actors.mode[i] != MODE_WALKING && actors.mode[i] != MODE_FALLING { continue }
         actors.pz[i] += character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
         if actors.mode[i] == MODE_WALKING { actors.pz[i] += CHARACTER_FLOOR_DIST }
@@ -646,7 +646,7 @@ pub fn run_async_save_worker_loop(
                     // Pre-fill any save_object_index values assigned during an earlier async save
                     // so rapid back-to-back saves never duplicate SaveObjects!
                     let gp = move snap.gameplay
-                    let n_act = if snap.actors.len() < gp.len() { snap.actors.len() } else { gp.len() }
+                    let n_act = if snap.actors.len() < gp.is_dead.len() { snap.actors.len() } else { gp.is_dead.len() }
                     let actor_had_idx = Vec.with_capacity<bool>(n_act)
                     for i in 0..n_act {
                         let had = gp.save_object_index[i] >= 0i64
@@ -864,7 +864,7 @@ priv fn apply_obj_idx_patches(mut srv: ArkServer, patches: AsyncSaveObjIdxPatch)
             let (aid, oi) = patches.actor_indices[i]
             map_a.insert(aid, oi)
         }
-        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
         for i in 0..n {
             if srv.gameplay.save_object_index[i] < 0i64 {
                 if map_a.lookup(srv.actors.actor_id[i]) is .Some(oi) {

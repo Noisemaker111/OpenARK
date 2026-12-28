@@ -368,7 +368,7 @@ priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
         if srv.peers[pi].handshake.state != .Joined { continue }
         if srv.player_id(pi).to_u64() != id && srv.peers[pi].handshake.steam_id != id { continue }
         let .Some(ai) = srv.peers[pi].player_actor_idx else { break }
-        if ai >= srv.gameplay.len() { break }
+        if ai >= srv.gameplay.is_dead.len() { break }
         let shared = for k in 2u64..std.num.min(tokens.len(), 4u64) { let w = ascii_lower_str(tokens[k]); if w == "1" || w == "true" { break false } } else { true }
         let _ = srv.add_experience(ai, amount.to_f32(), shared, .Generic)
         srv.not_1to1("giveexp-no-direct-message", "stock also tells the player 'Server admin gave you N exp'")
@@ -725,7 +725,7 @@ pub fn execute_rcon_command(
 
     if verb == "destroywilddinos" {
         let destroyed = 0u64
-        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
         for i in 0..n {
             if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.is_tamed[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 {
                 srv.actors.health[i] = 0.0f32

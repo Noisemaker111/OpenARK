@@ -253,7 +253,7 @@ priv fn ArkServer.load_wild_teams_from(mut srv: ArkServer, roots: ArkMapRoots) n
         if read_cooked_class_bool(roots, pkg, "bIsWaterDino") ?? false { srv.species_stats.swimmers.push(id) }
     }
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 { continue }
         srv.gameplay.targeting_team[i] = srv.species_stats.get_stats(srv.gameplay.species_id[i]).team_in_the_wild()
     }
 }

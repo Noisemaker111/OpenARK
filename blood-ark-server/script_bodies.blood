@@ -178,7 +178,7 @@ fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let _ = rt.host.memory.try_set_property(clock, "DayTimeStart", .Float(srv.day_clock.day_start))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.gameplay.stasis[i] != 0u8 { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 { continue }
         if srv.known_body(i) is .Some(object) {
             let here = srv.dino_replicated_pos(i)
             rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
@@ -206,7 +206,7 @@ fn ArkServer.ask_script(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blo
 /// @derived ShooterGameServer.pdb UWorld::DestroyActor
 fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let here = Map.new<u64, u64>()
-    for i in 0..srv.actors.len() { if i < srv.gameplay.len() { here.insert(srv.script_key(i), i) } }
+    for i in 0..srv.actors.len() { if i < srv.gameplay.is_dead.len() { here.insert(srv.script_key(i), i) } }
     let kept = Vec.new<ScriptBody>()
     let by_key = Map.new<u64, u64>()
     let old = std.mem.replace(mut srv.creature_scripts.bodies, Vec.new<ScriptBody>())

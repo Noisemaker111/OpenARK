@@ -54,7 +54,7 @@ fn ArkServer.launch(mut srv: ArkServer, shot: LiveProjectile) {
     let told: Option<blood_ark_bpvm.ObjectId> = if by_hand && srv.weapon_script(shot.owner) is .Some(n) && srv.weapon_scripts.known.lookup(srv.ranged.profiles[shot.profile].weapon_package) is .Some(mind) && mind.minds_shots { .Some(srv.weapon_scripts.live[n].object) } else { .None }
     if srv.shot_scripts.known.lookup(package) != .Some(true) && told is .None { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    let by: Option<blood_ark_bpvm.ObjectId> = if shot.owner < srv.gameplay.len() { let k = srv.script_body(mut rt, shot.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let by: Option<blood_ark_bpvm.ObjectId> = if shot.owner < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, shot.owner); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
     let object = rt.host.throw_shot(class_name_of(package), script_vec(shot.pos), script_vec(shot.vel), by, shot.left, flight.shown())
     if told is .Some(weapon) { rt.host.weapon_sees_shot(weapon, object) }
     let speed = rt.host.shot_speed(object, script_vec(shot.vel))

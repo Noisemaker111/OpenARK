@@ -62,7 +62,7 @@ pub fn ArkServer.step_day_clock(mut srv: ArkServer, dt: f32) {
     let now_day = srv.day_clock.is_day(srv.day_time_secs)
     if now_day != was_day {
         srv.turn_night_eyes()
-        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
         for i in 0..n {
             let a = srv.gameplay.ai[i]
             if (a.day_sight_range > 0.0f32 || a.night_sight_range > 0.0f32) && (a.hunts_players || a.hunts != 0u64) {

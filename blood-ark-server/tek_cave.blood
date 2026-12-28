@@ -123,7 +123,7 @@ pub fn ArkServer.step_tek_cave(mut srv: ArkServer) {
     if (now - srv.bosses.cave.held_since).to_f32() <= srv.bosses.cave.reset_secs { return }
     srv.bosses.cave.active = false
     for i in 0..srv.actors.len() {
-        if i >= srv.gameplay.len() || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[i] != 0u8 || srv.actors.mode[i] == MODE_NONE { continue }
         if !any_holds(srv.bosses.cave.kill, Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])) { continue }
         srv.actors.health[i] = 0.0f32
         srv.gameplay.is_dead[i] = 1u8

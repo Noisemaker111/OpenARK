@@ -301,7 +301,7 @@ fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
 pub fn ArkServer.step_worn_armor(mut srv: ArkServer) needs { std.sys.Fs } {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { continue }
+        if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { continue }
         let absorbed = srv.gameplay.armor_absorbed[ai]
         if absorbed > 0.0f32 {
             srv.gameplay.armor_absorbed[ai] = 0.0f32
@@ -325,7 +325,7 @@ fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
 /// Puts armor on, or takes it off when it is already worn. False when `id` is not armor.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem: one item per EPrimalEquipmentType
 pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
-    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return false }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return false }
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
     let item = srv.inventories[ai].items[at]
     let .Some(slot) = worn_slot(item.kind) else { return false }

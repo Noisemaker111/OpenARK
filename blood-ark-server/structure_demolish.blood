@@ -57,7 +57,7 @@ pub fn ArkServer.take_down_structure(mut srv: ArkServer, pi: u64, actor_idx: u64
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse, APrimalStructure::Demolish (0x00950720)
 pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid, by_menu: bool) needs { std.sys.Fs } {
     let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
-    if actor_idx >= srv.gameplay.len() || srv.structures.structures[idx].destroyed { return }
+    if actor_idx >= srv.gameplay.is_dead.len() || srv.structures.structures[idx].destroyed { return }
     // Another tribe may only clear what has decayed.
     let owned = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[actor_idx]
     let class = srv.structure_settings(srv.structures.structures[idx].kind)

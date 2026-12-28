@@ -43,7 +43,7 @@ fn ArkServer.send_ps_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
 /// @derived ShooterGameServer.pdb AShooterGameState::NumTamedDinos
 fn ArkServer.tamed_dino_count(srv: ArkServer) -> i32 {
     let tamed = 0i32
-    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n_actors = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for ai in 0..n_actors {
         if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || srv.gameplay.is_dead[ai] != 0u8 { continue }
         if srv.gameplay.is_tamed[ai] != 0u8 { tamed += 1i32 }
@@ -57,7 +57,7 @@ fn ArkServer.tamed_dino_count(srv: ArkServer) -> i32 {
 fn ArkServer.npc_counts(srv: ArkServer) -> (i32, i32) {
     let total = 0i32
     let awake = 0i32
-    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n_actors = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for ai in 0..n_actors {
         if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { continue }
         total += 1i32

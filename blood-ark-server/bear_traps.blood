@@ -75,7 +75,7 @@ fn ArkServer.set_trap(mut srv: ArkServer, si: u64, fresh: bool) needs { std.sys.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bIsImmobilized
 fn ArkServer.is_held_fast(srv: ArkServer, ai: u64) -> bool {
     if srv.bear_traps.held.contains(ai) { return true }
-    if ai >= srv.gameplay.len() || srv.gameplay.buff_speed[ai] != 0.0f32 { return false }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.buff_speed[ai] != 0.0f32 { return false }
     let .Some(body) = srv.buffed_body(ai) else { return false }
     let .Some(rt) = srv.creature_scripts.rt else { return false }
     body_value(rt, body, "bIsImmobilized").as_bool()
@@ -194,7 +194,7 @@ fn ArkServer.step_bear_traps(mut srv: ArkServer) needs { std.sys.Fs } {
     let now = srv.world_time_secs()
     let movers = Vec.new<u64>()
     for i in 0..srv.actors.len() {
-        if i < srv.gameplay.len() && srv.gameplay.stasis[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 && !srv.departed.contains(i) { movers.push(i) }
+        if i < srv.gameplay.is_dead.len() && srv.gameplay.stasis[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 && !srv.departed.contains(i) { movers.push(i) }
     }
     let t = 0u64
     while t < srv.bear_traps.traps.len() {
