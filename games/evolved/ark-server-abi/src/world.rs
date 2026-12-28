@@ -308,13 +308,18 @@ pub fn call_by_name(obj: usize, cmd: &str) -> bool {
 }
 
 pub fn find_object(path: &str) -> usize {
+    find_object_in(0, path)
+}
+
+/// `StaticFindObject`: `name` inside `outer`, or in any package when `outer` is `usize::MAX`.
+pub fn find_object_in(outer: usize, name: &str) -> usize {
     let base = root_uobject_class();
     if base == 0 {
         return 0;
     }
     let find: extern "C" fn(usize, usize, *const u32, bool) -> usize = unsafe { std::mem::transmute(STATIC_FIND_OBJECT) };
-    let wide = to_wide(path);
-    find(base, 0, wide.as_ptr(), false)
+    let wide = to_wide(name);
+    find(base, outer, wide.as_ptr(), false)
 }
 
 pub fn find_shooter_class(name: &str) -> usize {

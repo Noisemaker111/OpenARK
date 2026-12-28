@@ -25,8 +25,8 @@ pub const CH_IDX_JOIN_DINOS: u32 = 4u32
 pub const NO_ACTOR: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
 
 /// New actors one client is sent per tick, nearest first, while its send queue keeps up: stock
-/// stops opening channels on a saturated connection. The byte budget itself is not read yet, so
-/// these two counts stand in for it.
+/// stops opening channels on a saturated connection. Only unreliable calls follow the byte budget
+/// (`NetConnection.is_net_ready`) so far; for new actors these two counts still stand in for it.
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) UNetConnection::IsNetReady
 pub const ACTOR_OPENS_PER_TICK: u64 = 8u64
 pub const NET_BACKLOG_BUNCHES: u64 = 64u64
@@ -401,8 +401,9 @@ priv fn is_base_surface(path: str) -> bool {
 /// so tick-time replication never resets `Controller`, `Instigator`, or `PaintingComponent`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (0x0062e910)
 pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: NetworkGuid, mut d_vals: Vec<RepPropValue>) {
-    // @derived ShooterGameServer.pdb APawn::DetachFromControllerPendingDestroy: dead dinos clear Controller to null
-    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] == 0u8 {
+    // @derived ShooterGameServer.pdb APawn::DetachFromControllerPendingDestroy: dead dinos clear Controller to null,
+    // and so do knocked-out ones until they wake (APrimalCharacter::OnStartFallingAsleep).
+    if ai >= srv.gameplay.len() || (srv.gameplay.is_dead[ai] == 0u8 && srv.gameplay.unconscious[ai] == 0u8) {
         let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
         let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
     }

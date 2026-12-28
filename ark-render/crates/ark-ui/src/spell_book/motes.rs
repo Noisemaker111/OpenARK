@@ -8,13 +8,52 @@
 use crate::color::Color;
 use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextureRef, TriVert};
 
+/// The dino's own symbol, which is what learning it is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Symbol {
+    /// The species' picture; it draws nothing until ARK has it loaded.
+    pub icon: TextureRef,
+    /// The species' seed: how its symbol moves.
+    pub species: u64,
+    /// 1 to 5 by level: how much of it there is.
+    pub rank: u8,
+}
+
+/// The ways a symbol moves round its dino. A species always moves the same way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Gait {
+    /// Three tilted rings turning through each other.
+    Armillary,
+    /// Winding up the body from its feet.
+    Coil,
+    /// Circling wide and darting in at the skin.
+    Pounce,
+    /// One ring rolling up and down like a swimmer's back.
+    Swim,
+    /// Two upright wheels beating at its sides.
+    Wings,
+    /// Stamped down onto the ground, one after another.
+    Tread,
+}
+
+impl Symbol {
+    pub fn gait(self) -> Gait {
+        [Gait::Armillary, Gait::Coil, Gait::Pounce, Gait::Swim, Gait::Wings, Gait::Tread][(hash(self.species, 0, 208) * 6.0) as usize % 6]
+    }
+}
+
 /// What is happening at the seal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MoteStage {
     /// Waiting for the click: a slow drift off the seal and a path of motes from the book to it.
     Aim { from: [f32; 3] },
-    /// Reading a dino: embers off the seal and wisps winding into the creature, more as it goes.
-    Learn { progress: f32 },
+    /// Reading a dino: its own symbol moving round its body (`pos` its middle, `height_uu` half its
+    /// height), more of it, faster and brighter the further it is.
+    Learn { progress: f32, height_uu: f32, symbol: Symbol },
+    /// Read: the symbols draw together into one, which flashes and lifts away.
+    Learned { height_uu: f32, symbol: Symbol },
+    /// Pinged with the book in hand: one small band of the symbol runs up the body from feet to head.
+    Scan { progress: f32, height_uu: f32, symbol: Symbol },
     /// A dino on its way: wisps wind up over the seal, then it lands (at [`LANDING_S`]).
     Arrive,
     /// A dino taken back: it comes apart into sparks that stream into the book.
@@ -69,6 +108,10 @@ fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt()
+}
+
 fn lerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
@@ -77,6 +120,11 @@ struct Painter<'a> {
     list: &'a mut DrawList,
     vp: ViewProjection,
     light: Vec<[([f32; 2], Color); 3]>,
+    /// The scraps of old paper the symbols are inked on, over the light.
+    paper: Vec<[([f32; 2], Color); 3]>,
+    /// Symbols, drawn in ink over their paper.
+    inks: Vec<[TriVert; 3]>,
+    icon: TextureRef,
     seen: &'a dyn Fn([f32; 3]) -> bool,
     /// What `seen` answered for each block of the world this frame, since each answer is a trace.
     known: std::collections::HashMap<[i32; 3], bool>,
@@ -121,9 +169,13 @@ impl Painter<'_> {
 
     /// Broad coloured light with no core, brightest in the middle.
     fn haze(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
-        if !self.sees(p) {
-            return;
+        if self.sees(p) {
+            self.wash(p, size_uu, color, strength);
         }
+    }
+
+    /// [`Self::haze`] with no trace: for light that shines out of a body, which hides its own middle.
+    fn wash(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
         let Some((s, px)) = self.project(p) else { return };
         let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
         Self::disc(&mut self.light, s, r, Self::lit(color, strength), Color::rgba(0.0, 0.0, 0.0, 1.0));
@@ -225,6 +277,187 @@ impl Painter<'_> {
             let tris = self.light.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
             self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Additive, tris });
         }
+        if !self.paper.is_empty() {
+            let tris = self.paper.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
+            self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend: BlendMode::Translucent, tris });
+        }
+        if !self.inks.is_empty() {
+            self.list.cmds.push(DrawCmd::Triangle { tex: self.icon, blend: BlendMode::Translucent, tris: self.inks });
+        }
+    }
+}
+
+/// One symbol in the world: a warm light, a scrap of old paper and the symbol inked on it. `turn`
+/// is how far it faces away, which narrows it.
+fn stamp(p: &mut Painter<'_>, at: [f32; 3], size_uu: f32, turn: f32, color: [f32; 3], alpha: f32) {
+    if alpha <= 0.02 || !p.sees(at) {
+        return;
+    }
+    let Some((s, px)) = p.project(at) else { return };
+    let r = (size_uu * px).min(p.list.clip_y * MAX_SPRITE * 2.0).max(4.0);
+    Painter::disc(&mut p.light, s, r * 1.9, Painter::lit(color, 0.5 * alpha), Color::rgba(0.0, 0.0, 0.0, 1.0));
+    let squash = 0.4 + 0.6 * turn.cos().abs();
+    // A ragged round: each corner its own distance out, browned towards the rim.
+    const SIDES: usize = 14;
+    let rim = |i: usize| {
+        let a = (i % SIDES) as f32 / SIDES as f32 * TAU;
+        let out = r * (1.08 + 0.16 * hash(17, (i % SIDES) as u64, 5));
+        [s[0] + a.cos() * out * squash, s[1] + a.sin() * out]
+    };
+    let (middle, edge) = (Color::rgba(0.93, 0.83, 0.62, alpha), Color::rgba(0.62, 0.47, 0.28, alpha));
+    for i in 0..SIDES {
+        p.paper.push([(s, middle), (rim(i), edge), (rim(i + 1), edge)]);
+    }
+    let v = |x: f32, y: f32| TriVert::new(s[0] + (x * 2.0 - 1.0) * r * squash, s[1] + (y * 2.0 - 1.0) * r, x, y, Color::rgba(0.17, 0.1, 0.05, alpha));
+    p.inks.push([v(0.0, 0.0), v(1.0, 0.0), v(1.0, 1.0)]);
+    p.inks.push([v(0.0, 0.0), v(1.0, 1.0), v(0.0, 1.0)]);
+}
+
+/// Where symbol `i` of `n` is, from the dino's middle, after `spin` radians of the reading and `t`
+/// seconds; with how far it faces away and how much of it shows.
+fn seat(symbol: Symbol, i: u64, n: u64, spin: f32, t: f32, r: f32, h: f32) -> ([f32; 3], f32, f32) {
+    let way = if symbol.species & 0x100 == 0 { 1.0 } else { -1.0 };
+    let pace = 0.75 + 0.6 * hash(symbol.species, 0, 90);
+    let (share, spin) = (i as f32 / n.max(1) as f32, spin * way * pace);
+    let round = |a: f32, r: f32, z: f32| [a.cos() * r, a.sin() * r, z];
+    match symbol.gait() {
+        Gait::Armillary => {
+            let ring = i % 3;
+            let a = share * TAU * 3.0 + ring as f32 * 0.7 + spin;
+            let tilt = [0.0f32, 0.95, -0.95][ring as usize];
+            let (x, y, z) = (a.cos() * r, a.sin() * r * tilt.cos(), a.sin() * h * 0.9 * tilt.sin());
+            let yaw = ring as f32 * TAU / 3.0;
+            ([x * yaw.cos() - y * yaw.sin(), x * yaw.sin() + y * yaw.cos(), z], a, 1.0)
+        }
+        Gait::Coil => {
+            let u = (share + t * 0.14 * pace).fract();
+            let a = u * TAU * 2.0 + spin + (i % 2) as f32 * core::f32::consts::PI;
+            (round(a, r * (1.05 - 0.3 * u), h * (2.2 * u - 1.0)), a, ease(0.0, 0.12, u) * (1.0 - ease(0.85, 1.0, u)))
+        }
+        Gait::Pounce => {
+            let a = share * TAU + spin * 0.25;
+            let phase = (t * 0.9 * pace + hash(symbol.species, i, 91)).fract();
+            let dart = if phase < 0.3 { (phase / 0.3 * core::f32::consts::PI).sin() } else { 0.0 };
+            (round(a, r * (1.3 - 0.65 * dart), (hash(symbol.species, i, 92) - 0.5) * h * 1.5), a * 0.3, 1.0)
+        }
+        Gait::Swim => {
+            let a = share * TAU + spin * 0.6;
+            (round(a, r, h * 0.65 * (a * 3.0 + t * 3.0 * pace * way).sin()), a, 1.0)
+        }
+        Gait::Wings => {
+            let side = (i % 2) as f32 * core::f32::consts::PI + t * 0.5 * way;
+            let a = (i / 2) as f32 / n.div_ceil(2) as f32 * TAU + spin;
+            let along = a.cos() * h * 0.75;
+            let mut at = round(side, r, a.sin() * h * 0.75);
+            at[0] -= side.sin() * along;
+            at[1] += side.cos() * along;
+            (at, side, 1.0)
+        }
+        Gait::Tread => {
+            let a = share * TAU + spin * 0.2;
+            let phase = (t * 0.7 * pace + share * 3.0).fract();
+            let up = 1.0 - ease(0.0, 0.3, phase);
+            let out = 1.0 + 0.18 * (i % 2) as f32;
+            (round(a, r * out, -h * 0.9 + h * 1.5 * up * up), 0.0, ease(0.0, 0.1, phase) * (1.0 - 0.6 * ease(0.7, 1.0, phase)))
+        }
+    }
+}
+
+/// How many symbols a finished reading of this rank has.
+fn most(rank: u8) -> u64 {
+    4 + 2 * u64::from(rank.clamp(1, 5))
+}
+
+/// Where the reading has spun to; progress rises with the clock, so its square spins ever faster.
+fn spun(m: &Motes, k: f32) -> f32 {
+    m.time_s * 0.7 + k * k * 8.0
+}
+
+fn circling(p: &mut Painter<'_>, m: &Motes, symbol: Symbol, k: f32, height: f32) {
+    let n = most(symbol.rank);
+    let live = 2 + ((n - 2) as f32 * k).round() as u64;
+    let (spin, size) = (spun(m, k), m.radius_uu * (0.15 + 0.04 * k));
+    // Each leaves the line it came by, so the species' way of moving is drawn in the air; the higher
+    // the level, the longer the line.
+    let past = 0.45 + 0.12 * f32::from(symbol.rank);
+    for i in 0..live {
+        let at = |back: f32| seat(symbol, i, n, spin - back * 1.1, m.time_s - back, m.radius_uu, height);
+        let (here, turn, show) = at(0.0);
+        let line: [[f32; 3]; 16] = core::array::from_fn(|j| add(m.pos, at(past * (1.0 - j as f32 / 15.0)).0));
+        // A symbol that has just come round again has no line from where it was.
+        if line.windows(2).all(|w| distance(w[0], w[1]) < m.radius_uu * 0.8) {
+            for (from, part) in [(0, 0.25), (5, 0.5), (10, 0.85)] {
+                p.thread(&line[from..from + 6], size * 0.035, m.color, part * show * (0.5 + 0.5 * k));
+            }
+        }
+        stamp(p, add(m.pos, here), size, turn, m.color, show * (0.7 + 0.3 * k));
+    }
+    // And a small ring over the head, turning against the rest.
+    if symbol.rank >= 4 {
+        for i in 0..10u64 {
+            let a = i as f32 / 10.0 * TAU - spin * 0.8;
+            let at = [a.cos() * m.radius_uu * 0.6, a.sin() * m.radius_uu * 0.6, height * 1.15];
+            stamp(p, add(m.pos, at), size * 0.5, a, m.color, ease(0.3, 0.8, k));
+        }
+    }
+    // What is being learned stands over it, inking in.
+    let crown = add(m.pos, [0.0, 0.0, height * 1.55]);
+    stamp(p, crown, m.radius_uu * (0.24 + 0.04 * f32::from(symbol.rank)), 0.0, m.color, ease(0.1, 1.0, k));
+    if p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 0.9, m.color, 0.2 * k * k);
+    }
+}
+
+fn learned(p: &mut Painter<'_>, m: &Motes, symbol: Symbol, height: f32) {
+    /// When the symbols have drawn together.
+    const IN: f32 = 0.45;
+    let t = m.time_s;
+    let drawn = ease(0.0, IN, t);
+    let n = most(symbol.rank);
+    for i in 0..n {
+        let (at, turn, show) = seat(symbol, i, n, spun(m, 1.0) + t * 5.0, m.time_s, m.radius_uu, height);
+        let at = lerp(at, [0.0, 0.0, height * 1.35], drawn);
+        stamp(p, add(m.pos, at), m.radius_uu * 0.19, turn, m.color, show.max(drawn) * (1.0 - ease(IN - 0.1, IN, t)));
+    }
+    let rise = ease(IN, 1.3, t);
+    let one = add(m.pos, [0.0, 0.0, height * (1.35 + 0.8 * rise)]);
+    stamp(p, one, m.radius_uu * (0.4 + 0.3 * ease(IN - 0.1, IN + 0.3, t)), 0.0, lerp(m.color, WHITE, 0.3), ease(IN - 0.1, IN, t) * (1.0 - ease(0.9, 1.35, t)));
+    let flash = ease(IN - 0.12, IN, t) * (1.0 - ease(IN, IN + 0.5, t));
+    if flash > 0.01 && p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 1.2, lerp(m.color, WHITE, 0.5), 0.9 * flash);
+    }
+    for i in 0..60u64 {
+        let age = (t - IN) / (0.5 + 0.5 * hash(m.seed, i, 63));
+        if !(0.0..1.0).contains(&age) {
+            continue;
+        }
+        let (a, rise) = (hash(m.seed, i, 64) * TAU, hash(m.seed, i, 65) * 2.0 - 0.6);
+        let at = |age: f32| {
+            let d = m.radius_uu * (0.3 + 1.6 * (1.0 - (1.0 - age) * (1.0 - age)));
+            add(m.pos, [a.cos() * d, a.sin() * d, rise * d * 0.7])
+        };
+        p.streak(at((age - 0.1).max(0.0)), at(age), 1.6, if i % 3 == 0 { WHITE } else { m.color }, 1.0 - age);
+    }
+}
+
+/// A ping's quick reading: a few of the symbol sweeping up once and a blink of light.
+fn scan(p: &mut Painter<'_>, m: &Motes, k: f32, height: f32) {
+    let z = height * (2.0 * ease(0.0, 0.85, k) - 1.0);
+    let gone = ease(0.85, 1.0, k);
+    for i in 0..5u64 {
+        let a = i as f32 / 5.0 * TAU + m.time_s * 4.0;
+        let out = m.radius_uu * (1.0 + 0.3 * gone);
+        stamp(p, add(m.pos, [a.cos() * out, a.sin() * out, z]), m.radius_uu * 0.13, a, m.color, 1.0 - gone);
+    }
+    // The line the band reads at, closed right round.
+    let ring: [[f32; 3]; 25] = core::array::from_fn(|n| {
+        let a = n as f32 / 24.0 * TAU;
+        add(m.pos, [a.cos() * m.radius_uu, a.sin() * m.radius_uu, z - m.radius_uu * 0.1])
+    });
+    p.thread(&ring, m.radius_uu * 0.006, m.color, 0.9 * (1.0 - gone));
+    let flash = ease(0.82, 0.9, k) * (1.0 - ease(0.9, 1.0, k));
+    if flash > 0.01 && p.sees(add(m.pos, [0.0, 0.0, height * 1.3])) {
+        p.wash(m.pos, m.radius_uu * 0.9, lerp(m.color, WHITE, 0.5), 0.6 * flash);
     }
 }
 
@@ -380,7 +613,11 @@ fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm
 
 /// Draws one seal's motes into `list`.
 pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn Fn([f32; 3]) -> bool) {
-    let mut p = Painter { list, vp, light: Vec::new(), seen, known: Default::default() };
+    let icon = match m.stage {
+        MoteStage::Learn { symbol, .. } | MoteStage::Learned { symbol, .. } | MoteStage::Scan { symbol, .. } => symbol.icon,
+        _ => TextureRef::White,
+    };
+    let mut p = Painter { list, vp, light: Vec::new(), paper: Vec::new(), inks: Vec::new(), icon, seen, known: Default::default() };
     let t = m.time_s;
     match m.stage {
         MoteStage::Aim { from } => {
@@ -407,16 +644,9 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn
                 p.streak(at((u - 0.04).max(0.0)), at(u), 1.4 + 2.4 * u * hash(m.seed, i, 10), m.color, fade);
             }
         }
-        MoteStage::Learn { progress } => {
-            let k = progress.clamp(0.0, 1.0);
-            embers(&mut p, m, 14 + (26.0 * k) as u64, 140.0, 0.4 + 0.5 * k);
-            let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.45]);
-            for i in 0..(7 + (15.0 * k) as u64) {
-                let head = (t * (0.38 + 0.25 * k) + hash(m.seed, i, 21)).fract();
-                let fade = ease(0.0, 0.15, head) * (1.0 - ease(0.82, 1.0, head));
-                wisp(&mut p, |u| spiral(m, i, u, heart, 1.1, 120.0), head, 2.4, m.color, fade * (0.5 + 0.5 * k));
-            }
-        }
+        MoteStage::Learn { progress, height_uu, symbol } => circling(&mut p, m, symbol, progress.clamp(0.0, 1.0), height_uu),
+        MoteStage::Learned { height_uu, symbol } => learned(&mut p, m, symbol, height_uu),
+        MoteStage::Scan { progress, height_uu, .. } => scan(&mut p, m, progress.clamp(0.0, 1.0), height_uu),
         MoteStage::Arrive => {
             if t < LANDING_S {
                 // Gathering: ribbons wind in and up, faster and brighter until the instant of arrival.
@@ -519,11 +749,44 @@ mod tests {
         list
     }
 
+    const REX: Symbol = Symbol { icon: TextureRef::White, species: 7, rank: 3 };
+
+    #[test]
+    fn a_dinos_own_symbol_moves_its_species_way_and_grows_with_its_level() {
+        let inked = |symbol: Symbol| {
+            motes(MoteStage::Learn { progress: 1.0, height_uu: 90.0, symbol }, 1.0).cmds.iter().filter_map(|c| match c {
+                DrawCmd::Triangle { tex: TextureRef::ItemIcon { native_res, .. }, tris, .. } => {
+                    assert_eq!(*native_res, 5, "the species' own picture");
+                    Some(tris.iter().map(|t| [t[0].x, t[0].y]).collect::<Vec<_>>())
+                }
+                _ => None,
+            }).flatten().collect::<Vec<_>>()
+        };
+        let symbol = |species, rank| Symbol { icon: TextureRef::ItemIcon { key: "dino_species", native_res: 5 }, species, rank };
+        assert!(inked(symbol(0, 1)).len() < inked(symbol(0, 3)).len() && inked(symbol(0, 3)).len() < inked(symbol(0, 5)).len());
+        for a in 0..6 {
+            for b in a + 1..6 {
+                assert_ne!(inked(symbol(a, 2)), inked(symbol(b, 2)), "{a} {b}");
+            }
+        }
+    }
+
     const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, channel: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
 
     #[test]
+    fn learning_gathers_more_brighter_symbols_and_ends_in_nothing() {
+        let light = |stage, time_s| {
+            let list = motes(stage, time_s);
+            list.cmds.iter().map(|c| if let DrawCmd::Triangle { tris, .. } = c { tris.iter().flatten().map(|v| v.color.r + v.color.g + v.color.b).sum::<f32>() } else { 0.0 }).sum::<f32>()
+        };
+        let learn = |progress| light(MoteStage::Learn { progress, height_uu: 90.0, symbol: REX }, 1.0);
+        assert!(learn(0.1) * 2.0 < learn(0.5) && learn(0.5) * 1.5 < learn(1.0), "{} {} {}", learn(0.1), learn(0.5), learn(1.0));
+        assert!(light(MoteStage::Learned { height_uu: 90.0, symbol: REX }, 1.5) < 1.0);
+    }
+
+    #[test]
     fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
-        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
+        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5, height_uu: 90.0, symbol: REX }, MoteStage::Learned { height_uu: 90.0, symbol: REX }, MoteStage::Scan { progress: 0.5, height_uu: 90.0, symbol: REX }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }, HANDS] {
             assert!(!motes(stage, 0.5).cmds.is_empty(), "{stage:?}");
         }
         let mut list = DrawList::new(1920.0, 1080.0);

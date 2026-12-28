@@ -511,7 +511,9 @@ priv fn ref_skeleton(pkg: UassetPackage, b: [u8], at: u64) -> Option<Vec<DumpBon
     .Some(move bones)
 }
 
-priv fn bones_of(pkg: UassetPackage, class_name: str, b: [u8]) -> Option<Vec<DumpBone>> {
+/// The bones of a cooked `Skeleton` or `SkeletalMesh`, each placed on its parent in the reference pose.
+/// @derived USkeleton::Serialize, USkeletalMesh::Serialize FReferenceSkeleton
+pub fn bones_of(pkg: UassetPackage, class_name: str, b: [u8]) -> Option<Vec<DumpBone>> {
     if class_name == "Skeleton" {
         return ref_skeleton(pkg, b, 0u64)
     }

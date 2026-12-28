@@ -99,6 +99,8 @@ pub fn on_show(ev: &CastShowEvent) {
             return;
         }
         match ev.action {
+            // A ping's reading moves neither the survivor nor the camera.
+            CastAction::Scan => (false, 0.0, false, None, None, None, None),
             CastAction::Cancel => {
                 st.shows.remove(&ev.show_id);
                 ACTIVE_COUNT.store(st.shows.len(), Ordering::Release);
@@ -254,7 +256,7 @@ pub fn apply_to_survivor_atoms(
         CastAction::DiscoverStart | CastAction::DiscoverComplete => {
             now.saturating_duration_since(s.started).as_secs() < 90
         }
-        CastAction::Cancel => false,
+        CastAction::Cancel | CastAction::Scan => false,
     });
     ACTIVE_COUNT.store(st.shows.len(), Ordering::Release);
 
@@ -285,7 +287,7 @@ pub fn apply_to_survivor_atoms(
             apply_survivor_discover_pose(skel, rig, ref_cs, local_atoms, &df, &s.profile, rig_kind, elapsed_s);
             true
         }
-        CastAction::Cancel => false,
+        CastAction::Cancel | CastAction::Scan => false,
     }
 }
 

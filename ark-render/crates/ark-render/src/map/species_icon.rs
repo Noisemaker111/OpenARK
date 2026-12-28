@@ -71,6 +71,16 @@ pub fn texture(species_path: &str) -> TextureRef {
     TextureRef::ItemIcon { key: "dino_species", native_res: resolve(species_path) }
 }
 
+/// The default object of a dino class, loaded by its path when nothing has loaded it.
+pub fn default_object(species_path: &str) -> Option<*mut c_void> {
+    let f = fns()?;
+    if species_path.is_empty() || !may_resolve(species_path, Instant::now()) {
+        return None;
+    }
+    let base = unsafe { (f.dino_class.as_fn())() };
+    crate::hud::ark_ui::class_default(species_path, base)
+}
+
 fn resolve(species_path: &str) -> usize {
     let Some(f) = fns() else { return 0 };
     if species_path.is_empty() || !may_resolve(species_path, Instant::now()) {

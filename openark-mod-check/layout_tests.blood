@@ -2,9 +2,12 @@
 namespace openark_mod_check
 
 priv fn real_fields() -> Vec<GameClass> needs { std.sys.Fs } {
-    // from this folder, or from the whole workspace
-    let at = if std.sys.Fs.exists("openark-mod-check/game_fields.txt") { "openark-mod-check/game_fields.txt" } else { "game_fields.txt" }
-    read_fields(std.sys.Fs.read_text(at) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" })
+    // from the whole workspace, or from this folder
+    let text = std.sys.Fs.read_text("openark-mod-check/game_fields.txt") catch {
+        std.sys.IoError { .. } => std.sys.Fs.read_text("game_fields.txt") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+        std.Malformed { .. } => ""
+    }
+    read_fields(text)
 }
 
 test "every field lies where the Linux server has it" {

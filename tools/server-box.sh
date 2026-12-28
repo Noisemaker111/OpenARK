@@ -4,7 +4,9 @@
 # The first run fetches both (the recordings from our private store, 2.8 GB of server files from Steam); later ones only score.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.blood/bin:$PATH"
+export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
+# The scorer is built from its source, and a new box has no Rust. The first build takes the compiler the repo names.
+command -v rustc >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
 ref=$(bun tools/pack-store.ts ref)
 server=$HOME/ark-server
 ready=$HOME/.cache/openark-server-box
