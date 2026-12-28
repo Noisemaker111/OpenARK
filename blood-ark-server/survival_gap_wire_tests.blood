@@ -126,7 +126,12 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.actors.pz[0] = hot_at.z
         srv.actors.max_health[0] = 5000.0f32
         srv.actors.health[0] = 5000.0f32
-        srv.step_power_grid(0.1f32)
+        // It sees them, warns, turns and then shoots.
+        for _ in 0..200 {
+            srv.tick_count += 3u64
+            srv.step_power_grid(0.1f32)
+            if srv.actors.health[0] < 5000.0f32 { break }
+        }
         let left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
         assert left == spec.bullets
         assert std.f32.abs(5000.0f32 - srv.actors.health[0] - spec.damage) < 0.5f32
