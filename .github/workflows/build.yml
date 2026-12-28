@@ -1,20 +1,18 @@
 name: build
-# Every merge becomes one signed build, under one version, of what the server and its players run, OpenARK.exe included.
+# What is on main becomes one signed build, under one version, of what the server and its players run, OpenARK.exe included.
 # Making it shows it to nobody: it stays hidden until `openark ship` releases it (release.yml), on Jon's word.
 # A branch named build/** builds the same and keeps nothing.
 on:
-  workflow_run: # what the queue merges starts no push run
-    workflows: [queue]
-    types: [completed]
-    branches: [main]
+  schedule: # once a day, so a build that no longer works is known before a release needs it
+    - cron: "20 9 * * *"
   push:
-    branches: [main, "build/**"]
-  workflow_dispatch:
+    branches: ["build/**"]
+  workflow_dispatch: # a release starts it when main has work no build holds (tools/release.ts)
 permissions:
   contents: write
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: false # a newer merge's build waits, and holds this one's work too
+  cancel-in-progress: false
 jobs:
   plan: # seconds when nothing that ships has changed. Never skipped: a skipped run would take the place of one that waits
     runs-on: ubuntu-24.04
@@ -30,7 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
