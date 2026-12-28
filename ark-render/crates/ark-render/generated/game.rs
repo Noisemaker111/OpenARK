@@ -35,6 +35,7 @@ pub mod size {
     pub const AShooterHUD: usize = 2904;
     pub const UCanvas: usize = 256;
     pub const UPreviewImage: usize = 224;
+    pub const USceneCaptureComponent2D: usize = 1392;
     pub const UUI_Inventory: usize = 2224;
     pub const UUI_Hub: usize = 1840;
     pub const UUI_TribeManager: usize = 2520;
@@ -477,6 +478,7 @@ pub mod field {
     pub const UCanvas_SceneView: usize = 160;
     pub const UCanvas_ViewProjectionMatrix: usize = 176;
     pub const UTexture_Resource: usize = 88;
+    pub const USceneCaptureComponent2D_FOVAngle: usize = 496;
     pub const UPreviewImage_PreviewScene: usize = 40;
     pub const UPreviewImage_FOV: usize = 48;
     pub const UPreviewImage_RenderTarget: usize = 56;

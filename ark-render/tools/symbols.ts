@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { fetchBoxEngine } from "../../tools/pdb-fast.ts";
 import { arkDir, PAYLOAD_SRC } from "./prologues.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -79,7 +80,7 @@ export function neededFromGame(root = REPO): string {
 export function requireSymbolsFresh(root = REPO): void {
   const had = readFileSync(join(root, FROM_GAME, NEEDS), "utf8").trim();
   if (had !== neededFromGame(root)) {
-    throw new Error("the payload names engine symbols or bindings its committed files lack: run `bun ark-render/tools/symbols.ts --write` where ShooterGame.pdb is (`openark pdb client` fetches it) and commit ark-render/crates/ark-render/generated");
+    throw new Error("the payload names engine symbols or bindings its committed files lack: run `bun ark-render/tools/symbols.ts --write` (a T3 box fetches the game's debug file by itself) and commit ark-render/crates/ark-render/generated");
   }
 }
 
@@ -95,15 +96,16 @@ if (import.meta.main) {
   const templates = templateNames(payloadFiles());
   for (const t of templates) console.log(`BAD  ${t} (a format! template: ark_symbols.bin holds only literal names, write each one out)`);
   if (templates.length) process.exit(1);
-  const game = arkDir();
+  const write = process.argv.includes("--write");
+  const game = arkDir() ?? (write && fetchBoxEngine() ? arkDir() : undefined);
   const cargo = Bun.which("cargo");
-  if ((!game || !cargo) && process.argv.includes("--write")) throw new Error("--write needs cargo and ShooterGame.pdb (set ARK_DIR to the game folder)");
+  if ((!game || !cargo) && write) throw new Error("--write needs cargo and ShooterGame.pdb (set ARK_DIR to the game folder)");
   if (!game || !cargo) {
     console.log(`[symbols] PDB check skipped: ${game ? "cargo not on PATH" : "no ShooterGame.pdb (set ARK_DIR to the game folder)"}`);
     process.exit(0);
   }
   const bin = join(game, "ShooterGame", "Binaries", "Win64");
-  if (process.argv.includes("--write")) {
+  if (write) {
     await writeFromGame(bin);
     process.exit(0);
   }
