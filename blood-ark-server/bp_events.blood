@@ -124,9 +124,11 @@ const TEK_GENERATOR_BLUEPRINT: str = "/Game/PrimalEarth/Structures/StorageBox_Te
 
 /// Walks a species' Blueprint parents and, when any of them overrides `BPAdjustDamage`, loads the
 /// whole chain so its hits run through it.
-/// @derived ShooterGame/Content Dinos/*_Character_BP parent chain: a BPAdjustDamage function export
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage bUseBPAdjustDamage; ShooterGame/Content Dinos/*_Character_BP parent chain: a BPAdjustDamage function export
 pub fn ArkServer.load_damage_event(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     if !srv.bp_runtime.events.checked.insert(species.to_u64()) { return }
+    // A class says whether it is asked at all: a queen that comes in a mission turns her parent's script off.
+    if !(read_cooked_class_bool(roots, package.clone(), "bUseBPAdjustDamage") ?? false) { return }
     let chain = Vec.new<(str, Vec<u8>)>()
     let overrides = false
     let cur = package.clone()
