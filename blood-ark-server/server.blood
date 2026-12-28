@@ -1067,6 +1067,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_shelter(dt)
     srv.step_body_temperature()
     srv.step_survivor_status(dt)
+    srv.step_creature_breath(dt)
     srv.step_weapon_scripts(dt)
     srv.step_ranged(dt)
     srv.step_cryo()

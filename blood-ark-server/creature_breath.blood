@@ -1,0 +1,31 @@
+/// Creatures that need air: one that sleeps with its head under water runs out of breath and drowns.
+namespace blood_ark_server
+
+/// Whether a creature's class has it need air at all.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bCanSuffocate, bForceGainOxygen, bCanSuffocateIfTamed with TargetingTeam > 49999
+pub fn TameParams.needs_air(p: TameParams, team: i32) -> bool { p.breathes || p.always_air || p.tame_breathes && team >= FIRST_OWNED_TEAM }
+
+/// Whether a sleeping creature's head is under water: more of its body than its class says counts as submerged.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870) WaterSubmergedDepthThreshold
+priv fn ArkServer.sleeps_under_water(srv: ArkServer, i: u64) -> bool { srv.immersion(i) > srv.gameplay.ai[i].water_submerged_depth }
+
+/// Breath and drowning of every creature whose status runs, over `dt` seconds. A wild one awake has none that runs, and
+/// one that swims awake is left alone until it is known when ARK counts it as submerged.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) SubmergedOxygenDecreaseSpeed, UnsubmergedOxygenIncreaseSpeed * max, SuffocationHealthPercentDecreaseSpeed of max health
+pub fn ArkServer.step_creature_breath(mut srv: ArkServer, dt: f32) {
+    if !(dt > 0.0f32) { return }
+    for i in 0..srv.gameplay.len() {
+        if i >= srv.actors.len() || srv.actors.kind[i] == KIND_PLAYER || srv.actors.mode[i] == MODE_NONE { continue }
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || !runs_status(srv.actors, srv.gameplay, i) { continue }
+        let p = srv.gameplay.tame[i]
+        if !p.cooked || !p.needs_air(srv.gameplay.targeting_team[i]) { continue }
+        let most = srv.gameplay.max_oxygen[i]
+        let under = srv.gameplay.unconscious[i] != 0u8 && srv.sleeps_under_water(i)
+        if !under && !(srv.gameplay.oxygen[i] < most) { continue }
+        let change = if under && !p.always_air { p.air_spent } else { p.air_back * most }
+        srv.gameplay.oxygen[i] = std.f32.max(0.0f32, std.f32.min(srv.gameplay.oxygen[i] + change * dt, most))
+        if under && !(srv.gameplay.oxygen[i] > 0.0f32) {
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, i, -1i32, -p.drowning * srv.actors.max_health[i] * dt, 0.0f32)
+        }
+    }
+}
