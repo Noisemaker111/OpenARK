@@ -6,14 +6,15 @@ from pathlib import Path
 import re
 
 import ark_image as image
-from engine_calls import construct
+from engine_calls import class_of, construct
 from native_questions import FAULTS
 from registry import Registry
 from script_questions import Teller, World
 from setting_readers import inputs
 
 # ShooterGameServer.exe UObject::LoadConfig, while walking PropertyLink.
-CONFIG, GLOBAL_CONFIG, DEPRECATED = 1 << 14, 1 << 18, 1 << 35
+CONFIG, GLOBAL_CONFIG, SKIP_CONFIG = 1 << 14, 1 << 18, 1 << 35
+DEPRECATED = 1 << 29
 CLASS_CONFIG, PER_OBJECT = 1 << 2, 1 << 10
 
 
@@ -45,7 +46,7 @@ def registered():
 def ini(p):
     """The declaring class's default section. Derived classes can have another."""
     bits = p["PropertyFlags"]
-    if not (p["flags"] & CLASS_CONFIG and bits & CONFIG) or bits & DEPRECATED:
+    if not (p["flags"] & CLASS_CONFIG and bits & CONFIG) or bits & SKIP_CONFIG:
         return "", "", ""
     scope = "global" if bits & GLOBAL_CONFIG else "class"
     if p["flags"] & PER_OBJECT:
@@ -56,13 +57,15 @@ def ini(p):
 def checked_field(layouts, owner, prop):
     """Reconcile a reflected FName and byte mask with a unique field from the PDB."""
     name = prop["name"].partition("::")[2].lower()
+    if prop["PropertyFlags"] & DEPRECATED:
+        name += "_deprecated"
     matches = [(n, f) for n, f in layouts.of(owner)[1].items() if n.lower() == name]
     if len(matches) != 1:
         raise image.Unanswered("no unique field in symbols")
     field, layout = matches[0]
     offset, size, bit, count, decl = layout
     if count:
-        if (count != 1 or offset + bit//8 != prop["Offset_Internal"] + prop["ByteOffset"]
+        if (prop["kind"] != "BoolProperty" or count != 1 or offset + bit//8 != prop["Offset_Internal"] + prop["ByteOffset"]
                 or 1 << (bit % 8) != prop["FieldMask"]):
             raise image.Unanswered("flag position differs from registration")
     else:
@@ -77,13 +80,18 @@ def table(pairs, props):
     names = defaultdict(dict)
     for key in pairs:
         owner, _, field = key.partition("::")
+        if field.lower() in names[owner]:
+            raise ValueError("ambiguous setting " + key)
         names[owner][field.lower()] = key
     for p in props.values():
-        if ini(p)[0]:
+        if ini(p)[2]:
             owner, _, field = p["name"].partition("::")
             names[owner].setdefault(field.lower(), p["name"])
     world = World()
     a, tell = world.ark, Teller(world)
+    a.make_new, a.is_actor = world.new, world.is_actor
+    physics = class_of(a, "UPhysicsSettings")
+    construct(a, "UPhysicsSettings", before=lambda obj: a.set(physics, "UClass", "ClassDefaultObject", obj))
     for owner, group in sorted(names.items()):
         mark = a.mark()
         try:
@@ -102,7 +110,13 @@ def table(pairs, props):
                     symbol, field = checked_field(a.layouts, owner, prop)
                     if obj is None:
                         raise image.Unanswered("constructor: " + reason)
-                    default = tell.field(obj, field)
+                    if typed == "ByteProperty" and prop["ArrayDim"] == 1:
+                        # CodeView may use the enum's own name instead of TEnumAsByte.
+                        default = tell.typed("unsigned char", obj + field[0], field[1])
+                    elif typed == "MulticastDelegateProperty" and prop["ArrayDim"] == 1:
+                        default = tell.typed("TArray<FScriptDelegate,TSizedDefaultAllocator<32> >", obj + field[0], field[1])
+                    else:
+                        default = tell.field(obj, field)
                     if "?" in default:
                         raise image.Unanswered("incomplete constructor value")
                 except FAULTS as e:
@@ -127,7 +141,7 @@ def main():
         for row in table(pairs, props):
             rows.writerow(row)
             counts["cooked" if row[1] else "config only"] += 1
-            counts["both"] += bool(row[1] and row[6])
+            counts["both"] += bool(row[1] and row[8])
             counts["registered"] += bool(row[2])
             counts["defaults"] += bool(row[5])
     print(dict(counts))
