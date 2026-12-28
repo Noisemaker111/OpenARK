@@ -177,7 +177,8 @@ pub fn call_actor_thunk(
             if target is .Some(id) {
                 host.set_actor_location(id, loc)
                 host.set_actor_rotation(id, rot)
-                if host.movement.remove(id.id) is .Some(mv) {
+                if host.movement.remove(id.id) is .Some(was) {
+                    let mv = was
                     mv.location = loc
                     mv.just_teleported = true
                     host.movement.insert(id.id, mv)

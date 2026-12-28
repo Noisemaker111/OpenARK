@@ -207,7 +207,8 @@ pub fn call_ark_ext3_thunk(
         "setactorrelativescale3d" => {
             if target is .Some(id) {
                 let sc = arg_at(args, 0).as_vector()
-                if host.transforms.remove(id.id) is .Some(tf) {
+                if host.transforms.remove(id.id) is .Some(was) {
+                    let tf = was
                     tf.scale3d = sc
                     host.transforms.insert(id.id, tf)
                 }

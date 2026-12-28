@@ -1134,7 +1134,8 @@ pub fn ArkNativeHost.set_actor_location(mut host: ArkNativeHost, id: ObjectId, l
         .None => Transform { rotation: Quat.identity(), translation: loc, scale3d: Vec3.one() }
     }
     host.transforms.insert(id.id, tf)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.location = loc
         host.movement.insert(id.id, mv)
     }
@@ -1155,7 +1156,8 @@ pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, r
         .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
     }
     host.transforms.insert(id.id, tf)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.rotation = rot
         host.movement.insert(id.id, mv)
     }
@@ -1169,7 +1171,8 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
 pub fn ArkNativeHost.set_actor_transform(mut host: ArkNativeHost, id: ObjectId, tf: Transform) {
     host.transforms.insert(id.id, tf)
     let rot = quat_to_rotator_exact(tf.rotation)
-    if host.movement.remove(id.id) is .Some(mv) {
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
         mv.location = tf.translation
         mv.rotation = rot
         host.movement.insert(id.id, mv)
