@@ -188,7 +188,7 @@ jobs:
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
           ./openark-blood-ui/player-check.ps1 -Exe app\OpenARK.exe -Out seen
-      - if: failure()
+      - if: always() # what it looked like
         uses: actions/upload-artifact@v4
         with:
           name: player-check
