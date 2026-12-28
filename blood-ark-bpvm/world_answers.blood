@@ -279,17 +279,17 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             }
             .None
         }
-        // It is there when the time is up, and what comes after goes on then.
-        // @derived ShooterGameServer.pdb UKismetSystemLibrary::MoveComponentTo, FInterpolateComponentToAction EMoveComponentAction
+        // The script goes on when the part is there.
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::MoveComponentTo, FInterpolateComponentToAction EMoveComponentAction Move, Stop, Return
         "movecomponentto" => {
             let .Some(part) = first.as_object() else { return .Some(.None) }
-            let (linkage, uuid, then, whose) = parse_latent_action_info(arg_at(args, 7), target ?? part)
-            let kind = arg_at(args, 6).as_u8()
-            if kind == 0u8 {
-                host.keep(part, "RelativeLocation", .Vector(arg_at(args, 1).as_vector()))
-                host.keep(part, "RelativeRotation", .Rotator(arg_at(args, 2).as_rotator()))
+            let (linkage, uuid, function, back) = parse_latent_action_info(arg_at(args, 7), target ?? part)
+            let glide = Glide {
+                part, from: host.held(part, "RelativeLocation").as_vector(), to: arg_at(args, 1).as_vector(),
+                turned: host.held(part, "RelativeRotation").as_rotator(), turns_to: arg_at(args, 2).as_rotator(),
+                eases_out: arg_at(args, 3).as_bool(), eases_in: arg_at(args, 4).as_bool(),
             }
-            let _ = host.latent_manager.add_delay(whose, uuid, then, linkage, if kind == 0u8 { arg_at(args, 5).as_f32() } else { 0.0f32 })
+            host.latent_manager.glide(back, uuid, function, linkage, arg_at(args, 5).as_f32(), arg_at(args, 6).as_u8(), glide)
             .None
         }
         _ => return .None

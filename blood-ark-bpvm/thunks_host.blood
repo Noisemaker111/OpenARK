@@ -539,7 +539,7 @@ pub struct ArkNativeHost {
     /// Shots creatures' scripts fire themselves.
     pub shots_asked: Vec<AskedShot> = []
     /// What each body was told to move by since it last moved.
-    pub pushes: Map<u64, Vec3> = Map.new<u64, Vec3>()
+    pub pushed: Vec<ObjectId> = []
     pub blasts: Vec<AskedBlast> = []
     nested_scripts: u32 = 0u32
     /// What every call named so far leads to, and copies of the functions called, both kept by `call_cache.blood`.
@@ -1101,8 +1101,7 @@ pub fn ArkNativeHost.tick_world_collect(
 
         let on_their_way = host.latent_manager.gliding(dt)
         for i in 0..on_their_way.len() { host.glide_on(on_their_way[i].0, on_their_way[i].1) }
-        // Bodies have taken up what they were told to move by.
-        host.pushes = Map.new<u64, Vec3>()
+        host.take_up_pushes()
         completed_latents = host.latent_manager.tick(dt)
     }
     (move fired_timers, move completed_latents)

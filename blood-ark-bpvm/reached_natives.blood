@@ -31,7 +31,7 @@ pub struct Glide {
 /// @derived ShooterGameServer.pdb EPrimalEquipmentType::DinoSaddle
 priv const EQUIPMENT_DINO_SADDLE: u8 = 5u8
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ResetCurrentAttackIndex
-priv const NO_ATTACK: u8 = 255u8
+const NO_ATTACK: u8 = 255u8
 
 /// The most one push adds to a body's speed.
 priv const MAX_PUSH: f32 = 2048.0f32
@@ -57,15 +57,12 @@ fn stat_of_item(stat: Value, rolled: i32) -> f32 {
 
 fn has_reached_native(lower: str) -> bool {
     match lower {
-        "setactorparameter" | "gettruebasedpawns" | "settimelinelength" | "getplayrate" | "islooping" | "getbeamendlocation" | "stopfiringbeams"
-        | "getnumvalidtethers" | "givesaddle" | "dinofireprojectileex" | "firemultipleprojectiles" | "showweapon" | "hideweapon"
-        | "drawdebugconeindegrees" | "drawdebugcone" | "drawdebuglinetracehitresult" | "drawdebugcapsule" | "drawdebugcylinder" | "cancelcurrentattack"
-        | "rease" | "getsocketlocationtemp" | "clientorderedattacktarget" | "k2_linetracecomponent" | "setavoidanceareaarraytransform" | "endcharging"
-        | "isteamidinvincible" | "addinputvector" | "setfogtexturesdirectly" | "bpgetitemstatmodifier" | "netforceupdateaimedcharacters"
-        | "consumemovementinputvector" | "elevatedinobp" | "lowerdinobp" | "endsurfacecamera" | "movecomponentto" | "removedinoreferencefromlatchingstructure"
-        | "resetmousepositiontocenter" | "serverrequesttoggleflight" | "staticgetdinocolorsetindexforitemcolorid" | "zoomin" | "bprefreshbonetransforms"
-        | "enablebodiesgravity" | "copydinocolorsetindicies" | "copyprimalstatuscomponentvalues" | "hasresources" | "applycolorsfromstructure"
-        | "forcemeshrelevant" | "getfooditemeffectivenessmultipliersindex" | "getattachedexplosive" | "updateimprintingquality" => true
+        "settimelinelength" | "getplayrate" | "islooping" | "getbeamendlocation" | "stopfiringbeams" | "getnumvalidtethers"
+        | "givesaddle" | "dinofireprojectileex" | "firemultipleprojectiles" | "showweapon" | "hideweapon" | "drawdebugcone"
+        | "drawdebugcylinder" | "rease" | "getsocketlocationtemp" | "clientorderedattacktarget" | "k2_linetracecomponent" | "setavoidanceareaarraytransform"
+        | "isteamidinvincible" | "setfogtexturesdirectly" | "bpgetitemstatmodifier" | "elevatedinobp" | "lowerdinobp" | "removedinoreferencefromlatchingstructure"
+        | "resetmousepositiontocenter" | "staticgetdinocolorsetindexforitemcolorid" | "zoomin" | "bprefreshbonetransforms" | "enablebodiesgravity" | "copydinocolorsetindicies"
+        | "copyprimalstatuscomponentvalues" | "hasresources" | "applycolorsfromstructure" | "forcemeshrelevant" | "getfooditemeffectivenessmultipliersindex" | "updateimprintingquality" => true
         _ => false
     }
 }
@@ -101,8 +98,30 @@ priv fn ArkNativeHost.lift(mut host: ArkNativeHost, who: ObjectId, by: f32) {
 /// What a body was told to move by, which its movement takes up when it next moves.
 /// @derived ShooterGameServer.pdb APawn::Internal_AddMovementInput ControlInputVector
 fn ArkNativeHost.push_along(mut host: ArkNativeHost, who: ObjectId, by: Vec3) {
-    host.pushes.insert(who.id, plus(host.pushes.lookup(who.id) ?? Vec3.zero(), by, 1.0f32))
+    host.keep(who, "ControlInputVector", .Vector(plus(host.held(who, "ControlInputVector").as_vector(), by, 1.0f32)))
+    host.pushed.push(who)
     host.speed_up(who, by)
+}
+
+/// What it was told to move by, taken from it before it moved.
+/// @derived ShooterGameServer.pdb APawn::Internal_ConsumeMovementInputVector ControlInputVector, LastControlInputVector
+fn ArkNativeHost.take_push(mut host: ArkNativeHost, who: ObjectId) -> Vec3 {
+    let by = host.held(who, "ControlInputVector").as_vector()
+    host.keep(who, "LastControlInputVector", .Vector(by))
+    host.keep(who, "ControlInputVector", .Vector(Vec3.zero()))
+    if by.x != 0.0f32 || by.y != 0.0f32 || by.z != 0.0f32 { host.speed_up(who, Vec3.new(-by.x, -by.y, -by.z)) }
+    by
+}
+
+/// Bodies have moved by what they were told to.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::TickComponent ConsumeInputVector
+fn ArkNativeHost.take_up_pushes(mut host: ArkNativeHost) {
+    for i in 0..host.pushed.len() {
+        let who = host.pushed[i]
+        host.keep(who, "LastControlInputVector", host.held(who, "ControlInputVector"))
+        host.keep(who, "ControlInputVector", .Vector(Vec3.zero()))
+    }
+    host.pushed.clear()
 }
 
 /// Its movement has a push at once; one a script takes back before the body moves is taken off again.
@@ -156,14 +175,11 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
     let first = arg_at(args, 0)
     let everyones: Option<Option<Value>> = match lower {
         // Drawn lines are not in a shipped server.
-        // @derived ShooterGameServer.exe UKismetSystemLibrary::DrawDebugConeInDegrees, DrawDebugCapsule, DrawDebugCylinder: empty bodies
-        "drawdebugconeindegrees" | "drawdebugcone" | "drawdebuglinetracehitresult" | "drawdebugcapsule" | "drawdebugcylinder" => .Some(.None)
+        // @derived ShooterGameServer.exe UKismetSystemLibrary::DrawDebugCone, DrawDebugCylinder: empty bodies
+        "drawdebugcone" | "drawdebugcylinder" => .Some(.None)
         // The mouse is of a player's own window.
         // @derived ShooterGameServer.pdb UVictoryCore::ResetMousePositionToCenter ULocalPlayer
         "resetmousepositiontocenter" => .Some(.None)
-        // Every client is sent a body's place each time it moves here.
-        // @derived ShooterGameServer.pdb APrimalCharacter::ForceUpdateAimedCharacters AActor::ForceNetUpdate
-        "netforceupdateaimedcharacters" => .Some(.None)
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execREase
         "rease" => {
             let (a, b) = (first.as_rotator(), arg_at(args, 1).as_rotator())
@@ -177,19 +193,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
                 let out = Vec.new<Value>()
                 for i in 0..areas.len() { out.push(with_field(areas[i], "Transform", arg_at(args, 1))) }
                 args[0] = .Array(move out)
-            }
-            .Some(.None)
-        }
-        // @derived ShooterGameServer.pdb UKismetSystemLibrary::MoveComponentTo EMoveComponentAction Move, Stop, Return
-        "movecomponentto" => {
-            if first.as_object() is .Some(part) {
-                let (linkage, uuid, function, back) = parse_latent_action_info(arg_at(args, 7), part)
-                let glide = Glide {
-                    part, from: host.held(part, "RelativeLocation").as_vector(), to: arg_at(args, 1).as_vector(),
-                    turned: host.held(part, "RelativeRotation").as_rotator(), turns_to: arg_at(args, 2).as_rotator(),
-                    eases_out: arg_at(args, 3).as_bool(), eases_in: arg_at(args, 4).as_bool(),
-                }
-                host.latent_manager.glide(back, uuid, function, linkage, arg_at(args, 5).as_f32(), arg_at(args, 6).as_u8(), glide)
             }
             .Some(.None)
         }
@@ -227,25 +230,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             }
             host.keep(id, "TheTimeline", move line)
             .Some(.None)
-        }
-        // @derived ShooterGameServer.pdb UParticleSystemComponent::SetActorParameter InstanceParameters PSPT_Actor
-        "setactorparameter" => {
-            let name = first.as_str_value()
-            if name.is_empty() || eq_ignore_ascii_case(name, "None") { return .Some(.None) }
-            let one: Value = .Struct { type_name: "ParticleSysParam", fields: [StructFieldEntry { name: "Name", val: first.clone() }, StructFieldEntry { name: "ParamType", val: .Byte(6u8) }, StructFieldEntry { name: "Actor", val: arg_at(args, 1) }] }
-            let all = if host.held(id, "InstanceParameters") is .Array(l) { l.clone() } else { Vec.new<Value>() }
-            let at = for i in 0..all.len() { if all[i].get_struct_field("ParamType").as_u8() == 6u8 && eq_ignore_ascii_case(all[i].get_struct_field("Name").as_str_value(), name) { break i } } else { all.len() }
-            if at < all.len() { all[at] = move one } else { all.push(move one) }
-            host.keep(id, "InstanceParameters", .Array(move all))
-            .Some(.None)
-        }
-        // Whoever stands on this body.
-        // @derived ShooterGameServer.pdb USkeletalMeshComponent::GetTrueBasedPawns TrueBasedPawns, ACharacter MovementBase
-        "gettruebasedpawns" => {
-            let (all, out) = (host.find_actors_by_class("Pawn"), Vec.new<Value>())
-            let body = host.get_owner(id) ?? id
-            for i in 0..all.len() { if host.object_prop(all[i], "MovementBase") is .Some(under) { if under == id || (host.get_owner(under) ?? under) == body { out.push(.Object(.Some(all[i]))) } } }
-            .Some(.Some(.Array(move out)))
         }
         // @derived ShooterGameServer.pdb UBeamWeaponComponent::GetBeamEndLocation BeamEndLocation
         "getbeamendlocation" => .Some(.Some(.Vector(host.held(id, "BeamEndLocation").as_vector())))
@@ -318,15 +302,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             }
             .Some(.None)
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CancelCurrentAttack ActiveState, CurrentAttackIndex, StopActiveState
-        "cancelcurrentattack" => {
-            let at = host.held(id, "CurrentAttackIndex").as_u8()
-            if !host.held_flag(id, "bIsAttacking") || at == NO_ATTACK { return .Some(.Some(.Bool(false))) }
-            host.keep(id, "bIsAttacking", .Bool(false))
-            host.keep(id, "CurrentAttackIndex", .Byte(NO_ATTACK))
-            host.asked.push(AskedOfServer { what: "StopAttack", who: id })
-            .Some(.Some(.Bool(true)))
-        }
         // The mesh stands where its body does.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetSocketLocationTemp Mesh GetWorldLocation
         "getsocketlocationtemp" => .Some(.Some(.Vector(match host.object_prop(id, "Mesh") { .Some(mesh) => host.get_actor_location(mesh), .None => host.get_actor_location(id) })))
@@ -347,15 +322,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             args[6] = .Name("None")
             .Some(.Some(.Bool(hit)))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging (0x006bab20) bIsCharging, bUseBPOnEndCharging, LastChargeEndTime
-        "endcharging" => {
-            if !first.as_bool() && !host.held_flag(id, "bIsCharging") { return .Some(.None) }
-            host.keep(id, "bIsCharging", .Bool(false))
-            host.creature_ends_charge(id)
-            host.keep(id, "LastChargeEndTime", .Double(host.world_time_seconds()))
-            host.asked.push(AskedOfServer { what: "EndCharge", who: id })
-            .Some(.None)
-        }
         // @derived ShooterGameServer.pdb AShooterGameState::IsTeamIDInvincible bPreventOfflinePvP
         "isteamidinvincible" => {
             let team = first.as_i32()
@@ -363,15 +329,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             let live = host.held(id, "PreventOfflinePvPLiveTeams")
             let here = if live is .Array(l) { for i in 0..l.len() { if l[i].as_i32() == team { break true } } else { false } } else { false }
             .Some(.Some(.Bool(!here)))
-        }
-        // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector PawnOwner
-        "addinputvector" => { let v = first.as_vector(); host.push_along(host.get_owner(id) ?? id, v); .Some(.None) }
-        // @derived ShooterGameServer.pdb APawn::ConsumeMovementInputVector ControlInputVector, LastControlInputVector
-        "consumemovementinputvector" => {
-            let by = host.pushes.remove(id.id) ?? Vec3.zero()
-            host.speed_up(id, Vec3.new(-by.x, -by.y, -by.z))
-            host.keep(id, "LastControlInputVector", .Vector(by))
-            .Some(.Some(.Vector(by)))
         }
         // @derived ShooterGameServer.pdb UAtmosphericFogComponent::SetFogTexturesDirectly OvertimeIndex0, OvertimeIndex1, OvertimeInterpolation, LossTextures, ScatterTextures
         "setfogtexturesdirectly" => {
@@ -390,8 +347,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
         }
         "elevatedinobp" => { host.lift(id, first.as_f32()); .Some(.None) }
         "lowerdinobp" => { host.lift(id, -first.as_f32()); .Some(.None) }
-        // @derived ShooterGameServer.pdb AShooterPlayerCameraManager::EndSurfaceCamera UseOnSurfaceCamera
-        "endsurfacecamera" => { if host.object_prop(id, "PlayerCameraManager") is .Some(eye) { host.keep(eye, "UseOnSurfaceCamera", .Bool(false)) }; .Some(.None) }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::RemoveDinoReferenceFromLatchingStructure LatchedOnStructures, APrimalStructure LatchedDinos
         "removedinoreferencefromlatchingstructure" => {
             let on = host.held_objects(id, "LatchedOnStructures")
@@ -403,8 +358,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             host.keep(id, "LatchedOnStructures", .Array([]))
             .Some(.None)
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestToggleFlight_Implementation (0x00663890)
-        "serverrequesttoggleflight" => { if host.held_flag(id, "bRiderJumpTogglesFlight") { host.asked.push(AskedOfServer { what: "ToggleFlight", who: id }) }; .Some(.None) }
         // Its scripts hear of the button; the rest is the camera of the player's own game.
         // @derived ShooterGameServer.pdb APrimalCharacter::ZoomIn InterceptInputEvent "ZoomInPressed", IsLocallyControlled
         "zoomin" => { host.hear_button(id, "ZoomInPressed"); .Some(.None) }
@@ -454,16 +407,6 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
                 if !class.is_empty() && host.is_a(food, class) { return .Some(.Some(.Int(i.to_i32()))) }
             }
             none
-        }
-        // @derived ShooterGameServer.pdb APrimalCharacter::GetAttachedExplosive, APrimalDinoCharacter::GetAttachedExplosive: what is stuck to its mesh, then to its rider
-        "getattachedexplosive" => {
-            let bodies = [id].to_vec()
-            if host.held_flag(id, "bIsFlyerDino") && !host.held_flag(id, "bFlyerAllowFlyingWithExplosive") { if host.object_prop(id, "Rider") is .Some(rider) { bodies.push(rider) } }
-            for b in 0..bodies.len() {
-                let hangs = host.children_of(bodies[b])
-                for i in 0..hangs.len() { if host.is_a(hangs[i], "PrimalStructureExplosive") { return .Some(.Some(.Object(.Some(hangs[i])))) } }
-            }
-            .Some(.Some(.Object(.None)))
         }
         _ => .None
     }
