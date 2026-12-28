@@ -37,6 +37,8 @@ pub struct CreatureScripts {
     placed: u64
     /// What the save holds for creatures that have not started yet.
     saved: Map<u64, Vec<(str, blood_ark_bpvm.Value)>>
+    /// What scripts asked of the world this tick.
+    asked: Vec<blood_ark_bpvm.AskedOfServer> = []
 }
 
 /// @derived ShooterGameServer.pdb UWorld::UWorld: no actor has begun play
