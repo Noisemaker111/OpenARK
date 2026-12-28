@@ -345,6 +345,11 @@ impl Config {
             }
         }
         let mut c: Config = serde_json::from_value(v).map_err(|e| e.to_string())?;
+        // ARK's own dynamic config fetches Wildcard's official weekend rates over ours; no saved value may bring it back.
+        let ours = |k: &str| !k.to_ascii_lowercase().ends_with("customdynamicconfigurl");
+        c.settings.retain(|k, _| ours(k));
+        c.map_settings.values_mut().for_each(|m| m.retain(|k, _| ours(k)));
+        c.game.extra_args = c.game.extra_args.split_whitespace().filter(|a| !a.eq_ignore_ascii_case("-UseDynamicConfig")).collect::<Vec<_>>().join(" ");
         // A list from before people had roles: two lists of Google addresses.
         if c.people.is_empty() {
             c.people = crate::people::from_email_lists(&c.owner_emails, &c.friend_emails);
@@ -773,40 +778,6 @@ pub fn live_settings_kv(c: &Config, map: &str) -> String {
     out
 }
 
-/// ARK's native `-UseDynamicConfig` format served to loopback on `/internal/dynamic-config`.
-pub fn dynamic_config_ini(c: &Config) -> String {
-    const DYNAMIC_KEYS: &[(&str, &str)] = &[
-        ("TamingSpeedMultiplier", "1.0"),
-        ("HarvestAmountMultiplier", "1.0"),
-        ("XPMultiplier", "1.0"),
-        ("MatingIntervalMultiplier", "1.0"),
-        ("MatingSpeedMultiplier", "1.0"),
-        ("BabyMatureSpeedMultiplier", "1.0"),
-        ("EggHatchSpeedMultiplier", "1.0"),
-        ("BabyCuddleIntervalMultiplier", "1.0"),
-        ("BabyImprintAmountMultiplier", "1.0"),
-        ("BabyFoodConsumptionSpeedMultiplier", "1.0"),
-        ("CropGrowthSpeedMultiplier", "1.0"),
-        ("DinoCharacterFoodDrainMultiplier", "1.0"),
-        ("StructureDamageMultiplier", "1.0"),
-        ("GlobalSpoilingTimeMultiplier", "1.0"),
-        ("PvEStructureDecayPeriodMultiplier", "1.0"),
-        ("PvEDinoDecayPeriodMultiplier", "1.0"),
-        ("CustomRecipeEffectivenessMultiplier", "1.0"),
-        ("HexagonRewardMultiplier", "1.0"),
-    ];
-    let mut out = String::new();
-    for &(name, def) in DYNAMIC_KEYS {
-        let val = c
-            .settings
-            .iter()
-            .find_map(|(k, v)| k.rsplit('|').next().filter(|n| n.eq_ignore_ascii_case(name)).map(|_| v.as_str()))
-            .unwrap_or(def);
-        out.push_str(&format!("{name}={val}\n"));
-    }
-    out
-}
-
 /// Whether a setting key genuinely cannot be hot-reloaded and requires a map restart.
 /// Derived directly from the PDB-verified `settings.json` catalog (`apply_mode == "restart"`).
 pub fn setting_needs_restart(key: &str) -> bool {
@@ -823,19 +794,12 @@ fn server_settings_url(c: &Config, map: &str) -> String {
     let eff = c.effective_settings(map);
     let mods = c.mods.clone();
     let mut url = String::new();
-    let mut has_dyn_url = false;
     for (k, v) in &eff {
         let mut p = k.splitn(3, '|');
         if p.next() == Some(GUS) && p.next() == Some(SERVER_SETTINGS) {
             let name = p.next().unwrap_or("");
-            if name.eq_ignore_ascii_case("CustomDynamicConfigUrl") {
-                has_dyn_url = true;
-            }
             url += &format!("?{name}={v}");
         }
-    }
-    if !has_dyn_url {
-        url += &format!("?CustomDynamicConfigUrl=http://{}/internal/dynamic-config", c.listen);
     }
     if !mods.is_empty() {
         url += &format!("?ActiveMods={}?GameModIds={}", mods.join(","), mods.join(","));
@@ -887,7 +851,7 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
     }
     url += &server_settings_url(c, &m.map);
     let cluster = format!("-clusterid={} -ClusterDirOverride={} -NoTransferFromFiltering", c.cluster_id, c.cluster_dir().display());
-    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-FORCELOGFLUSH".into(), "-NoBattlEye".into(), "-UseDynamicConfig".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
+    let mut args = vec!["-server".to_string(), format!("-log={}.log", m.map), "-FORCELOGFLUSH".into(), "-NoBattlEye".into(), format!("-AltSaveDirectoryName={}", m.map), "-ConfigsUseAltDir".into(), cluster];
     if !c.all_mod_ids().is_empty() && !mods_all_installed(c) {
         // Fallback only when a mod's `<id>.mod` has not yet been unpacked by `modinstall::ensure_installed`.
         args.push("-automanagedmods".into());
@@ -944,6 +908,21 @@ pub fn run_server_script(c: &Config, m: &MapInfo) -> String {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    /// Dec 28: the settings page said eggs hatch at 40x while the game ran ARK's official weekend 2x.
+    #[test]
+    fn no_map_is_started_with_arks_own_dynamic_config() {
+        let mut v = serde_json::to_value(sample_config()).unwrap();
+        v["settings"]["GameUserSettings.ini|ServerSettings|CustomDynamicConfigUrl"] = "http://x/y.ini".into();
+        v["map_settings"] = serde_json::json!({ "TheIsland": { "GameUserSettings.ini|ServerSettings|customdynamicconfigurl": "http://x/y.ini" } });
+        v["game"]["extra_args"] = "-servergamelog -UseDynamicConfig -nohitchdetection".into();
+        let c = Config::from_json(&v.to_string()).unwrap();
+        for m in c.cluster_maps() {
+            let script = run_server_script(&c, &m).to_ascii_lowercase();
+            assert!(!script.contains("dynamicconfig"), "{}: {script}", m.map);
+            assert!(script.contains("-servergamelog -nohitchdetection"));
+        }
+    }
 
     /// Jon 2026-12-07: "when i add a mod i want it for all". A per-map mod list (`map_mods`)
     /// once left five maps running older mod lists than The Island; it must not come back.

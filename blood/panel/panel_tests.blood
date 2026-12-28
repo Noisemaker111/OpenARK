@@ -17,9 +17,6 @@ priv layer RconExecMock: RconExec {
         if cmd == "SaveWorld" {
             return "World Saved ($host:$port)"
         }
-        if cmd == "ForceUpdateDynamicConfig" {
-            return "DynamicConfig Updated ($host:$port)"
-        }
         if cmd == "ListPlayers" {
             return "0. Alice, 76561198000000101\n1. Bob, 76561198000000202\n"
         }
@@ -1049,7 +1046,7 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
     }
 }
 
-test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections, ForceUpdateDynamicConfig, mods, and backups" {
+test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections, mods, and backups" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_766_000_000_000_000_000i64 })
         provide { sql.sqlite.Memory } {
@@ -1107,11 +1104,6 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                     assert !kv.contains("serverPVE=")
                     assert kv.contains("OpenARKHiddenEngrams=") && kv.contains("EngramEntry_Bola_C")
                     assert std.sys.Fs.read_text("$ini_dir/GameUserSettings.ini")?.contains("UnrelatedKey=KeepMe")
-
-                    let dyn_ini = c.internal_dynamic_config(.None)?
-                    assert dyn_ini.status == 200u16
-                    assert dyn_ini.body.contains("TamingSpeedMultiplier=15.0")
-                    assert (try c.internal_dynamic_config(.Some("203.0.113.10"))) is .Err(http.ClientError.Response { status: 403u16, .. })
 
                     // 3. Named get/set, history and undo
                     let set = send(server, .Post, "/api/v1/settings/set", "friend-tok", "{\"name\":\"XPMultiplier\",\"value\":\"4\"}")
