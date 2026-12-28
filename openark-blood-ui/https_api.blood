@@ -420,7 +420,7 @@ pub fn format_bytes_compact(bytes: u64) -> str {
     if kb > 0u64 { "${kb} KB" } else { "${bytes} B" }
 }
 
-priv fn parse_u64_json_field(cur: std.json.Cursor, key: str) -> u64 {
+pub fn parse_u64_json_field(cur: std.json.Cursor, key: str) -> u64 {
     let f_opt = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => return 0u64 }
     let .Some(fc) = f_opt else { return 0u64 }
     let num_opt: Option<u64> = try { .Some(fc.as_u64()?) } catch { std.json.Bad { .. } => .None }

@@ -1602,7 +1602,9 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     let show_audit_card = s.mod_audit_running || s.mod_audit_report.is_some()
 
     let matching = s.ordered_matching_mod_indices()
-    let total_m = matching.len()
+    let browser = s.shows_mod_browser()
+    let browsed: Vec<WorkshopMod> = if browser { s.browser_rows() } else { [] }
+    let total_m = if browser { browsed.len() } else { matching.len() }
     let max_page = if total_m == 0u64 { 0u64 } else { (total_m - 1u64) / MODS_PER_PAGE }
     let cur_page = if s.mod_page > max_page { max_page } else { s.mod_page }
     let p_start = cur_page * MODS_PER_PAGE
@@ -1702,20 +1704,30 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
         // Bottom Steam Workshop Mods Grid + Sync Filter Tabs + Inline Audit Pack Conflict Card
         v.col("workshop", ui.Box { w: .Fill, h: .Fill, gap: if wide { 13.0 } else { 9.0 } }) { mut v =>
             v.row("wh", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
-                v.text("t", "WORKSHOP MODS", st_display(mut v, if wide { 20.0 } else { 17.0 }, c_ink()))
+                v.text("t", "MODS", st_display(mut v, if wide { 20.0 } else { 17.0 }, c_ink()))
+                draw_filter_pill(mut v, "mt_ws", "Workshop", s.mod_tab == .Workshop, .SetModTab(.Workshop))
                 draw_filter_pill(mut v, "mt_sel", "This server (${sync.required})", s.mod_tab == .SelectedServer, .SetModTab(.SelectedServer))
                 draw_filter_pill(mut v, "mt_miss", "Missing (${sync.missing})", s.mod_tab == .Missing, .SetModTab(.Missing))
                 draw_filter_pill(mut v, "mt_pc", "Installed on PC (${inst_count})", s.mod_tab == .Installed, .SetModTab(.Installed))
                 draw_filter_pill(mut v, "mt_all", "All Discovered (${s.mods.len()})", s.mod_tab == .AllDiscovered, .SetModTab(.AllDiscovered))
                 v.space()
-                if max_page > 0u64 {
+                if max_page > 0u64 && s.workshop.detail.is_none() {
                     draw_filter_pill(mut v, "mp_prev", "‹ Prev", false, .ModPagePrev)
                     v.text("mp_n", "${cur_page + 1u64}/${max_page + 1u64}", st_mono(mut v, 12.0, c_ink2()))
                     draw_filter_pill(mut v, "mp_next", "Next ›", false, .ModPageNext)
                 }
             }
 
-            if total_m == 0u64 {
+            let row_h: f32 = if wide {
+                if show_audit_card { 202.0 } else { 226.0 }
+            } else {
+                if show_audit_card { 148.0 } else { 158.0 }
+            }
+            if s.workshop.detail is .Some(open_id) {
+                draw_mod_detail(s, mut v, open_id)
+            } else if browser {
+                draw_mod_browser(s, mut v, browsed, row_h, wide)
+            } else if total_m == 0u64 {
                 let empty_box = v.style(ui.Style {
                     bg: .Some(c_panel())
                     border: .Some(c_line())
@@ -1729,12 +1741,14 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         .Missing => if sync.required > 0u64 { "All ${sync.required} required server mods are installed!" } else { "No missing mods for the selected server" }
                         .Installed => "No locally installed ARK Workshop mods found"
                         .AllDiscovered => "No Workshop mods discovered yet"
+                        .Workshop => ""
                     }
                     let em_body = match s.mod_tab {
                         .SelectedServer => "This server runs vanilla ARK or does not list its mods. Pick a modded server in Servers or switch to Installed on PC."
                         .Missing => "Every mod this server needs is already on this PC."
                         .Installed => "Subscribe to mods on Steam Workshop or join a modded server and they will appear here automatically."
                         .AllDiscovered => "Refresh live servers or check your ARK folder in Settings."
+                        .Workshop => ""
                     }
                     v.text("et", em_title, st_display_semi(mut v, 16.0, if s.mod_tab == .Missing && sync.required > 0u64 { c_good() } else { c_ink() }))
                     v.text("eb", em_body, st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
@@ -1742,17 +1756,12 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
             } else {
                 let page_count = p_end - p_start
                 let r1_n = if page_count < 4u64 { page_count } else { 4u64 }
-                let row_h = if wide {
-                    if show_audit_card { 202.0 } else { 226.0 }
-                } else {
-                    if show_audit_card { 148.0 } else { 158.0 }
-                }
                 let row_gap = if wide { 16.0 } else { 12.0 }
                 v.row("mod_row_1", ui.Box { w: .Fill, h: .Fixed(row_h), gap: row_gap }) { mut v =>
                     for k in 0..r1_n {
                         let mi = matching[p_start + k]
                         let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
-                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found, wide)
+                        draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found, mod_status(s.steam.installed_mods, s.mods[mi].id) == .UpdateAvailable, wide)
                     }
                     for pad_i in r1_n..4u64 {
                         v.spacer("mr1_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1764,7 +1773,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         for k in 0..r2_n {
                             let mi = matching[p_start + 4u64 + k]
                             let copied_one = s.copied_single_mod is .Some(cid) && cid == s.mods[mi].id
-                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found, wide)
+                            draw_mod_card(mut v, s.mods[mi], mi, s.selected_server_has_mod(s.mods[mi].id), copied_one, s.studio_tool.found, mod_status(s.steam.installed_mods, s.mods[mi].id) == .UpdateAvailable, wide)
                         }
                         for pad_i in r2_n..4u64 {
                             v.spacer("mr2_sp_${pad_i}", .Fill, .Fixed(1.0))
@@ -1773,9 +1782,9 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                 }
             }
 
-            if show_audit_card {
+            if show_audit_card && s.workshop.detail.is_none() {
                 draw_mod_pack_audit_card(s, mut v, wide)
-            } else if wide && s.studio_tool.found {
+            } else if wide && s.studio_tool.found && !browser && s.workshop.detail.is_none() {
                 let foot_st = v.style(ui.Style {
                     bg: .Some(ui.Color.from_rgb(0x0C1318u32, 0.94))
                     border: .Some(if s.studio_tool.found { c_cyan() } else { c_line() })
@@ -1807,7 +1816,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool, copied_id: bool, studio_found: bool, wide: bool) {
+priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: bool, copied_id: bool, studio_found: bool, outdated: bool, wide: bool) {
     let is_missing_req = on_selected && !m.installed
     let bdr_col = if is_missing_req {
         c_amber()
@@ -1839,7 +1848,9 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                 v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.text("nm", trunc_label(m.name, if wide { 30u64 } else { 18u64 }), st_display_semi(mut v, if wide { 18.5 } else { 15.5 }, c_ink()))
                     v.space()
-                    if is_missing_req {
+                    if outdated {
+                        draw_mod_status_pill(mut v, "st_p", "UPDATE AVAILABLE", c_amber())
+                    } else if is_missing_req {
                         draw_mod_status_pill(mut v, "st_p", "MISSING", c_amber())
                     } else if m.installed {
                         draw_mod_status_pill(mut v, "st_p", "INSTALLED", c_good())
@@ -1887,6 +1898,7 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                     radius: 2.0
                     pad: btn_pad
                 })
+                draw_small_btn(mut v, "det", "Details", false, false, .OpenModDetail(m.id))
                 v.row("cp_id", ui.Box { w: .Hug, h: .Hug, style: cp_btn }) { mut v =>
                     v.on_click(.CopySingleModId(m.id))
                     v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, btn_fs, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))

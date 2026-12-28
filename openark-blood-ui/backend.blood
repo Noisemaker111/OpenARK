@@ -56,6 +56,11 @@ pub enum BackendEvent {
     UpdateStaged { tag: str, message: str }
     ModPackAuditReady(ModPackAuditSummary)
     Tiny(TinyEvent)
+    WorkshopPageReady { generation: u64, page: u64, result: Result<WorkshopPage, str> }
+    /// Steam's facts for items on this PC.
+    WorkshopKnown(Vec<WorkshopMod>)
+    /// A decoded preview, ready to upload.
+    WorkshopThumb { id: u64, rgba: Vec<u8>, w: u64, h: u64 }
 }
 
 /// One live-verified server entry in `LiveSnapshot` (used by `--status --json` and `--screenshot-all`).
