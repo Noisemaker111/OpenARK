@@ -240,9 +240,10 @@ book's angle. Others see a holder's book because the server says once a second w
 ## Learning
 
 A dino is learned from its own symbol, ARK's species icon (`GetDinoEntryIcon`, so modded species have one), each
-on a scrap of old paper in lamp light (`motes.rs` `circling`). The species' seed picks one of six ways of moving
-(tilted rings, a coil up the body, pouncing in at the skin, swimming, two wing-like wheels, stamping down) and its
-pace and direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
+on a scrap of old paper in lamp light (`motes.rs` `circling`). How the species lives, from ARK's own
+class flags, picks how it moves: flyers (`bIsFlyerDino`) beat at its sides like wings, water creatures
+(`bIsWaterDino`) roll like a swimmer's back, meat eaters (`bIsCarnivore`) pounce in at the skin or coil up the body,
+and the rest stamp down or turn as tilted rings. Its seed sets which of the two, its pace and its direction; each symbol leaves the line it came by. The level (stages 1 to 5) adds symbols and longer
 lines, a small ring over the head from stage 4, and a larger symbol inking in above it. Progress brings more,
 faster and brighter. At the end they draw together into one above the dino, which flashes and lifts away
 (`learned`); a ping's quick reading is one band of five sweeping up. A pause dims it and says "Discovery paused".
