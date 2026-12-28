@@ -103,6 +103,7 @@ pub fn LiveUdpSession.learn_class(mut sess: LiveUdpSession, content_root: str) n
         if class.is_empty() { continue }
         let r = ClientBitReader.new(w.bits)
         let news = sess.guid_cache.said.hear(w.guid, class, mut r, w.raw.view_of(), mut sess.rpc_events.items_known) catch { ClientNetError { .. } => continue }
+        if !news.is_empty() && !made.contains(":") { sess.guid_cache.script_events.push(.Changed(w.guid, news.clone())) }
         if sess.structures.remove(w.guid) is .Some(st) {
             let told = st.clone()
             told.hear(news)
