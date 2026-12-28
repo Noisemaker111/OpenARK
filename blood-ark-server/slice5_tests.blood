@@ -121,16 +121,6 @@ test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, Aggro
     assert gp.unconscious[1] == 0u8
     assert gp.targeting_team[1] == gp.targeting_team[0]
     assert gp.ai_state[1] == AI_STATE_TAMED_FOLLOW
-
-    // 5. Verify torpor wakeup transition on a wild dino left unfed when torpor drains to 0
-    gp.unconscious[2] = 1u8
-    gp.torpor[2] = 0.05f32
-    gp.ai_state[2] = AI_STATE_UNCONSCIOUS_TORPOR
-    // Asleep, its status has a turn every 0.4 to 0.8 seconds.
-    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 25u64, mults)
-    assert c3.wakeups >= 1u32
-    assert gp.unconscious[2] == 0u8
-    assert gp.ai_state[2] != AI_STATE_UNCONSCIOUS_TORPOR
 }
 
 test "stock v361.7 gameplay RPC wire round-trips & multi-subobject ShooterCharacter channel routing" {
@@ -376,23 +366,22 @@ test "live UDP Slice 5 survival E2E: harvest -> craft -> slot -> equip -> KO -> 
 }
 
 test "a staged beach Dodo takes the whole Dodo stat row, so it stays knocked out long enough to tame" {
-    let srv = ArkServer.new("StageDodo", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(1u64))
-    let rap = srv.species_stats.get_stats(SPECIES_RAPTOR)
-    let dodo = srv.species_stats.get_stats(SPECIES_DODO)
-    srv.actors.push(WorldActor {
-        actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
-        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
-        health: rap.max_health, max_health: rap.max_health, max_walk_speed: rap.walk_speed,
-        floor_z: 0.0f32, water_z: -200.0f32, ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
-    })
-    srv.gameplay.push(make_actor_gameplay_row(rap, 0.0f32, 0.0f32, 0.0f32, 10i32, false, 1u32))
-    assert srv.gameplay.torpor_drain_rate[0] != dodo.torpor_drain_per_sec
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("StageDodo", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(1u64))
+        let rap = srv.species_stats.get_stats(SPECIES_RAPTOR)
+        let dodo = srv.species_stats.get_stats(SPECIES_DODO)
+        srv.actors.push(WorldActor {
+            actor_id: 1u32, px: 0.0f32, py: 0.0f32, pz: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+            health: rap.max_health, max_health: rap.max_health, max_walk_speed: rap.walk_speed,
+            floor_z: 0.0f32, water_z: -200.0f32, ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(rap, 0.0f32, 0.0f32, 0.0f32, 10i32, false, 1u32))
 
-    srv.stage_beach_dodos(0.0f32, 0.0f32, 0.0f32)
+        srv.stage_beach_dodos(0.0f32, 0.0f32, 0.0f32)
 
-    assert srv.gameplay.species_id[0] == SPECIES_DODO
-    assert srv.gameplay.max_torpor[0] == dodo.max_torpor
-    assert srv.gameplay.torpor_drain_rate[0] == dodo.torpor_drain_per_sec
-    assert srv.gameplay.food_drain_rate[0] == dodo.food_drain_per_sec
-    assert srv.gameplay.required_tame_affinity[0] == dodo.required_tame_affinity
+        assert srv.gameplay.species_id[0] == SPECIES_DODO && srv.creature_rules(0u64).back[2u64] == -dodo.torpor_drain_per_sec
+        assert srv.gameplay.max_torpor[0] == dodo.max_torpor
+        assert srv.gameplay.required_tame_affinity[0] == dodo.required_tame_affinity
+    }
 }

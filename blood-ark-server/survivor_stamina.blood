@@ -53,18 +53,6 @@ pub fn weight_speed_modifier(weight: f32, max_weight: f32, power: f32) -> f32 {
     1.0f32 - std.f32.pow(share, power)
 }
 
-/// Every multiplier on a walking survivor's speed, with the Movement Speed stat.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMovementSpeedModifier (0x0057ac90)
-pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
-    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return 1.0f32 }
-    let speed = srv.gameplay.speed_mult[ai]
-    let modifier = if speed > 0.0f32 { speed } else { 1.0f32 }
-    if !(srv.actors.stamina[ai] > 0.0f32) { modifier *= srv.environment.body.winded_pace }
-    if srv.actors.health[ai] <= srv.environment.body.injured_at { modifier *= srv.environment.body.injured_pace }
-    modifier *= weight_speed_modifier(srv.gameplay.weight[ai], srv.gameplay.max_weight[ai], srv.environment.stamina.weight_power)
-    if modifier < IMMOBILE_BELOW { 0.0f32 } else { modifier }
-}
-
 /// Where a slowed survivor can actually have walked to since their last move. An unhindered
 /// survivor's move is returned as asked.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation, UShooterCharacterMovement::GetMaxSpeed (0x00bb84e0), APrimalCharacter::GetMaxSpeedModifier (0x004faa10)
@@ -74,10 +62,9 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
     let rules = srv.environment.stamina
     if !(rules.walk_speed > 0.0f32) { return to }
     let modifier = srv.survivor_speed_modifier(ai)
-    let winded = !(srv.actors.stamina[ai] > 0.0f32)
-    let encumbered = srv.loaded_down(ai)
-    let injured = srv.actors.health[ai] <= srv.environment.body.injured_at
-    let can_sprint = sprinting && !winded && !encumbered && !injured
+    let b = srv.survivor_body(ai)
+    let winded = b.is(.Winded)
+    let can_sprint = sprinting && b.can_run()
     let slowed = modifier < 0.85f32 || (sprinting && winded)
     if !slowed { return to }
     let base = if crouching { rules.crouch_speed } else if can_sprint { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }

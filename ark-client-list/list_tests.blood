@@ -96,6 +96,7 @@ test "a file is exact only when every part of it was compared, and a part that d
     assert(compared(content_parts(rules, "/Game/C (SoundCue)"), proofs.lookup("/Game/C") ?? []) == [true])
     assert(compared(content_parts(rules, "/Game/M (MaterialInstanceConstant)"), proofs.lookup("/Game/M") ?? []) == [true])
     assert(compared(content_parts(rules, "/Game/C (SoundWave)"), proofs.lookup("/Game/C") ?? []) == [true, false])
+    assert(compared(content_parts(rules, "/Game/S (StaticMesh StaticMeshSocket)"), ["UStaticMesh::Serialize"]) == [true, false])
     // A body's scripts are the same when its own and its parents' are; ground is a part only of one that meets it.
     script_proofs_in("/Game/M\t\tcarries\t0\t\t\t/Game/P\ttouches nothing\n/Game/P\t\tcarries\t1\t\t\t\tGroundBones\n/Game/P\tRun\texact\t1\t1\t1\t\t\n/Game/Q\t\tcarries\t0\t\t\t/Game/R\ttouches nothing\n/Game/R\t\tcarries\t1\t\t\t\ttouches nothing\n/Game/R\tRun\tpartly\t1\t2\t1\t\t\n", mut proofs)
     assert(compared(parts_of(rules, "/Game/M (AnimBlueprintGeneratedClass)", proofs.lookup("/Game/M") ?? []), proofs.lookup("/Game/M") ?? []) == [false, false, true])

@@ -66,6 +66,7 @@ class KeepPart(Exception):
 
 class Cooked:
     def __init__(self):
+        self.status_parts = {}
         self.packages = {}
 
     def read(self, packages):
@@ -190,6 +191,28 @@ class Cooked:
                 break
         return found, own
 
+    def status_built(self, package):
+        """Every status component a creature's classes build, a parent's first: its class's package and its own values."""
+        for p in reversed(self.chain(package)):
+            for e in self.packages[p]["exports"]:
+                if not e["default"] and "CharacterStatusComponent" in e["class"] and e["class"] != "SCS_Node":
+                    yield next((class_package(r) for r in self.packages[p]["refs"] if r.rstrip("'").endswith("." + e["class"])), ""), e["props"]
+
+    def status_part(self, package):
+        """The one of them a creature uses, as `APrimalCharacter::PreInitializeComponents` picks it: the highest priority, and
+        of those the first built."""
+        if package not in self.status_parts:
+            best, highest = ("", {}), None
+            for found, own in self.status_built(package):
+                self.read([found])
+                out = self.defaults(found)
+                self._lay(out, own)
+                priority = out.get(("CharacterStatusComponentPriority", 0), {"value": 0})["value"]
+                if highest is None or priority > highest:
+                    best, highest = (found, out), priority
+            self.status_parts[package] = best
+        return self.status_parts[package]
+
     def part_defaults(self, package, word):
         found, own = self.part(package, word)
         self.read([found])
@@ -206,7 +229,7 @@ def element_type(decl):
 
 def _enum(a, decl, value):
     kind = re.search(r"enum ([\w:]+)", decl)
-    names = a.layouts.enum(kind[1]) if kind else {}
+    names = a.layouts.enum(kind[1]) or a.layouts.enum(kind[1] + "::Type") if kind else {}
     short = value.split("::")[-1]
     if short not in names:
         raise Unanswered(f"enum value {value} of {decl}")
@@ -273,7 +296,7 @@ def _struct(a, kind, value):
 def _array(a, kind, items):
     if not items:
         return bytes(16)
-    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
+    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
     data = b"".join(_bytes(a, kind, v, size) for v in items)
     at = a.alloc(len(data), note=f"array of {kind}")
     a.write(at, data)

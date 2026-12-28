@@ -15,12 +15,12 @@ fn asks_of_speed(function: str) -> bool {
 }
 
 /// @derived stock-answers/speed_questions.py MODES
-priv fn mode_asked(word: str) -> u8 {
+fn mode_asked(word: str) -> u8 {
     if word == "falls" { MODE_FALLING } else if word == "swims" { MODE_SWIMMING } else if word == "flies" { MODE_FLYING } else if word == "custom" { MODE_CLIMBING } else { MODE_WALKING }
 }
 
 /// Whether a yes-or-no input is yes.
-priv fn asked(q: StockAnswer, k: u64) -> bool { q.inputs[k] != "0" }
+fn asked(q: StockAnswer, k: u64) -> bool { q.inputs[k] != "0" }
 
 fn AskedSpeeds.answer(mut a: AskedSpeeds, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     if a.subject != q.subject {

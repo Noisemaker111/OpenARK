@@ -35,19 +35,9 @@ pub struct TameParams {
     pub waking_stack: u32
     /// Takes whistled orders, follows whoever tamed it, and can be let go for another to claim.
     pub orderable: bool
-    /// Experience by the second while tamed and awake.
-    pub xp_by_second: f32 = 0.01f32
     /// What its own class makes of its hits, wild and tamed.
     pub wild_hits: f32 = 1.0f32
     pub tame_hits: f32 = 1.0f32
-    /// Whether it needs air, how its breath comes back and runs out by the second, and the part of its health it then
-    /// loses. The last three are read as ARK holds them: what runs out is below 0.
-    pub breathes: bool = false
-    pub tame_breathes: bool = false
-    pub always_air: bool = false
-    pub air_back: f32 = 0.3f32
-    pub air_spent: f32 = -3.0f32
-    pub drowning: f32 = -0.08f32
     /// Water means nothing to it, or it rests on top of it.
     pub ignores_water: bool = false
     pub lands_on_water: bool = false
@@ -497,7 +487,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         health_multiplier: chain_f32(status, "TamedBaseHealthMultiplier", 0i32, 1.0f32) * chain_f32(body, "ExtraTamedBaseHealthMultiplier", 0i32, 1.0f32),
         torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         torpor_scale: 1.0f32,
-        body: load_creature_body(body, status),
+        body: load_creature_body(body),
         waking: chain_mark(body, "bSupportWakingTame", false) && !chain_mark(body, "bPreventWakingTameFeeding", false),
         waking_reach: chain_f32(body, "WakingTameMaxDistance", 0i32, native.waking_reach),
         waking_level: chain_count(body, "MinPlayerLevelForWakingTame", native.waking_level),
@@ -506,17 +496,10 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         waking_hungry_below: chain_f32(body, "WakingTameAffinityDecreaseFoodPercentage", 0i32, native.waking_hungry_below),
         waking_keeps_when_hurt: chain_mark(body, "bKeepAffinityOnDamageRecievedWakingTame", false),
         orderable: chain_mark(body, "bCanBeOrdered", true),
-        xp_by_second: load_growth_rules(body, status).tame_trickle(),
         wild_hits: chain_f32(status, "ExtraWildDinoDamageMultiplier", 0i32, 1.0f32),
         tame_hits: chain_f32(status, "ExtraTamedDinoDamageMultiplier", 0i32, 1.0f32),
-        breathes: chain_mark(status, "bCanSuffocate", true) && !chain_mark(body, "bCanIgnoreWater", false),
-        tame_breathes: chain_mark(status, "bCanSuffocateIfTamed", false) && !chain_mark(body, "bCanIgnoreWater", false),
-        always_air: chain_mark(status, "bForceGainOxygen", false),
         ignores_water: chain_mark(body, "bCanIgnoreWater", false),
         lands_on_water: chain_mark(body, "bCanLandOnWater", false),
-        air_back: chain_f32(status, "UnsubmergedOxygenIncreaseSpeed", 0i32, native.air_back),
-        air_spent: chain_f32(status, "SubmergedOxygenDecreaseSpeed", 0i32, native.air_spent),
-        drowning: chain_f32(status, "SuffocationHealthPercentDecreaseSpeed", 0i32, native.drowning),
         follows_when_tamed: !chain_mark(body, "bDontFollowOnTamed", false),
         unclaimable: chain_mark(body, "bCanUnclaimTame", true),
         waking_stack: if chain_mark(body, "bWakingTameConsumeEntireStack", false) { std.num.max(chain_count(body, "WakingTameConsumeEntireStackMaxQuantity", 1i32), 1i32).to_u32() } else { 1u32 },
@@ -572,8 +555,6 @@ pub fn DinoRules.apply(r: DinoRules, mut gp: ActorGameplay.SoA, i: u64) {
     p.torpor_scale = 1.0f32 + (lvl - 1.0f32) * r.torpor_increase_per_level
     gp.tame[i] = p
     gp.facts_read[i] = if p.cooked { gp.facts_read[i] | READ_TAME } else { gp.facts_read[i] & ~READ_TAME }
-    gp.food_drain_rate[i] = r.food_drain_per_sec
-    gp.torpor_drain_rate[i] = r.torpor_recovery
     gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
     if gp.save_object_index[i] < 0i64 || gp.required_tame_affinity[i] <= 0.0f32 {
         gp.required_tame_affinity[i] = if r.tameable { r.required_affinity + r.required_affinity_per_level * lvl } else { 0.0f32 }
