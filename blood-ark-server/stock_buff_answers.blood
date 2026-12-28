@@ -1,0 +1,16 @@
+/// What the server's script host answers about a buff (`stock-answers/buff_questions.py`), loaded from its cooked file.
+namespace blood_ark_server
+
+struct AskedBuffs {
+    rt: ServerBpRuntime
+}
+
+fn AskedBuffs.new() -> AskedBuffs { AskedBuffs { rt: ServerBpRuntime.new(false) } }
+
+/// The answer, or not-a-number where its file cannot be read.
+fn AskedBuffs.answer(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let read = try { a.rt.load_class_chain(roots, q.subject)?; true } catch { BpRuntimeError { .. } => false }
+    if !read { return [std.f32.NAN] }
+    let buff = a.rt.host.default_object(class_name_of(q.subject))
+    [a.rt.host.buff_type(buff).to_f32()]
+}

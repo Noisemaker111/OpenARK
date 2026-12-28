@@ -96,7 +96,9 @@ pub fn ArkServer.has_uploaded_survivor(srv: ArkServer, steam: u64) -> bool needs
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientShowCharacterCreationUI
 pub fn ArkServer.show_character_creation(mut srv: ArkServer, pi: u64) {
-    let _ = srv.send_pc_rpc(pi, "ClientShowCharacterCreationUI", [RepPropValue.Bool { v: true }])
+    // @derived ShooterGameServer.pdb AShooterGameMode::HandleNewPlayer_Implementation (0x00d2da60)
+    let fresh = srv.peers[pi].player_actor_idx is .Some(ai) && srv.creating.contains(ai)
+    let _ = srv.send_pc_rpc(pi, "ClientShowCharacterCreationUI", [RepPropValue.Bool { v: !fresh }])
 }
 
 /// The character goes up, what it carries goes to the ARK's items, and what the ARK will not hold

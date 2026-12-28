@@ -50,6 +50,9 @@ priv fn ArkServer.prepare_peer_profile_write(
     player_name: str,
     xp: f32,
 ) -> Option<PendingProfileWrite> {
+    for i in 0..srv.peers.len() {
+        if srv.peers[i].handshake.steam_id == steam_id && srv.peers[i].player_actor_idx is .Some(ai) && srv.creating.contains(ai) { return .None }
+    }
     let had_existing = srv.profiles.get_view(steam_id).is_some()
     let prof = if srv.profiles.get_view(steam_id) is .Some(existing) {
         existing.dup()

@@ -100,3 +100,20 @@ test "a buff's time moves both ways and it feeds its wearer each second" {
     assert host.reduce_buff_time(buff, 20.0f32)
     assert host.active_buff_actors(who).is_empty()
 }
+
+priv fn told_of(name: str, move val: Value) -> Value {
+    .Struct { type_name: "StatusValueModifierDescription", fields: [StructFieldEntry { name: name.clone(), val: move val }] }
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::GetBuffType_Implementation (0x0043e340); UE4.5 UStructProperty::SerializeItem
+test "a buff that changes only its text keeps its parent's word on whether it is bad" {
+    let host = ArkNativeHost.new()
+    let who = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    buff_class(mut host, "Buff_Disease_C", [("BuffDescription", told_of("BuffType", .Int(2i32)))])
+    let child = ClassDef.new("Buff_Bleed_C", .Some("Buff_Disease_C"))
+    child.defaults.push(PropertyEntry { name: "BuffDescription", val: told_of("ModifierName", .Str("Bleeding!")) })
+    host.memory.register_class(move child)
+    let .Some(buff) = host.add_buff("Buff_Bleed_C", who, .None, .None) else { assert false; return }
+    assert host.buff_type(buff) == 2i32
+    assert host.held(buff, "BuffDescription").get_struct_field("ModifierName") == .Str("Bleeding!")
+}

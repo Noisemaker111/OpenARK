@@ -1,0 +1,135 @@
+/// What a skin makes of the item it is on: the weapon in the hand, the name, the colours and what it builds. A map may put
+/// a look of its own on an item, or on its skin, and that look counts by the same rule.
+namespace blood_ark_server
+
+/// What one item wears.
+pub struct WornSkins {
+    pub skin: Option<ClassSettings>
+    /// The map's own look of the item, and of its skin.
+    pub look: Option<ClassSettings>
+    pub skin_look: Option<ClassSettings>
+}
+
+/// The class the map of `roots` puts on things of class `package`: the first of the game's table that names both.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetPerMapItemOverrideForItem (0x0073bb10) PerMapItemOverrides, bExactMatchOnly, bIsMapOverrideItemSkin
+fn ClassBook.look_on_map(mut b: ClassBook, roots: ArkMapRoots, package: str) -> Option<ClassSettings> needs { std.sys.Fs } {
+    let game = b.find(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP")
+    let table = b.classes[game].list("PerMapItemOverrides")
+    for i in 0..table.len() {
+        if table[i].field("MapName").as_text() != roots.map_name { continue }
+        let named = table[i].field("Item").as_text()
+        let class = b.find(roots, package)
+        let same = ascii_lower_str(package_of_class_path(named)) == ascii_lower_str(package)
+        if !same && (table[i].field("bExactMatchOnly").as_flag() || !b.classes[class].is_a(named)) { continue }
+        let put_on = table[i].field("BaseSkinToUse").as_text()
+        if put_on.is_empty() { continue }
+        let look = b.find(roots, package_of_class_path(put_on))
+        if b.classes[look].on("bIsMapOverrideItemSkin") { return .Some(b.classes[look].clone()) }
+    }
+    .None
+}
+
+/// Everything an item of class `package` wears on the map of `roots`, with the skin of class `skin` on it (empty for none).
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00) MyItemSkin, MyMapOverrideItemSkin
+fn ClassBook.worn_on(mut b: ClassBook, roots: ArkMapRoots, package: str, skin: str) -> WornSkins needs { std.sys.Fs } {
+    let worn = WornSkins { skin: .None, look: b.look_on_map(roots, package), skin_look: .None }
+    if skin.is_empty() { return worn }
+    let at = b.find(roots, skin)
+    // A map's own look is no skin to put on by hand.
+    if b.classes[at].on("bIsMapOverrideItemSkin") || !b.classes[at].on("bIsItemSkin") { return worn }
+    worn.skin = .Some(b.classes[at].clone())
+    worn.skin_look = b.look_on_map(roots, skin)
+    worn
+}
+
+/// The one of these whose `keep` flag lets it show: the look on the skin, the skin, or the look on the item.
+priv fn WornSkins.showing(w: WornSkins, keep: str) -> Option<ClassSettings> {
+    if w.skin is .Some(skin) && !skin.on(keep) {
+        if w.skin_look is .Some(look) && !look.on(keep) { return .Some(look.clone()) }
+        return .Some(skin.clone())
+    }
+    if w.look is .Some(look) && !look.on(keep) { return .Some(look.clone()) }
+    .None
+}
+
+/// The skin that gives text, which never is the look on another skin.
+priv fn WornSkins.telling(w: WornSkins, keep: str) -> Option<ClassSettings> {
+    if w.skin is .Some(skin) && !skin.on(keep) { return .Some(skin.clone()) }
+    if w.look is .Some(look) && !look.on(keep) { return .Some(look.clone()) }
+    .None
+}
+
+priv fn names_ammo(s: Option<ClassSettings>) -> bool { if s is .Some(c) { !c.list("SupportAmmoItemForWeaponSkin").is_empty() } else { false } }
+
+/// The weapon a skin has for this ammunition.
+priv fn weapon_for_ammo(s: Option<ClassSettings>, ammo: str) -> str {
+    let .Some(c) = s else { return "" }
+    let named = c.list("SupportAmmoItemForWeaponSkin")
+    let weapons = c.list("SkinWeaponTemplatesForAmmo")
+    for i in 0..named.len() {
+        if i < weapons.len() && ascii_lower_str(package_of_class_path(named[i].as_text())) == ascii_lower_str(ammo) && !weapons[i].as_text().is_empty() { return weapons[i].as_text() }
+    }
+    ""
+}
+
+/// The class whose ingredients an item of class `c` costs: its own, or that of the map's look when the look has a price.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00) bMapOverrideItemSkinKeepOriginalCraftingRequirements
+fn WornSkins.priced_by(w: WornSkins, c: ClassSettings) -> ClassSettings {
+    if w.look is .Some(look) && !look.on("bMapOverrideItemSkinKeepOriginalCraftingRequirements") { look.clone() } else { c.clone() }
+}
+
+/// Item `it` of class `c` as what it wears leaves it. `ammo` is the class of the special ammunition in it, or empty.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00) SkinWeaponTemplates, SkinWeaponTemplatesForAmmo, bItemSkinKeepOriginalWeaponTemplate, bItemSkinKeepOriginalIcon, bItemSkinKeepOriginalItemName, bItemSkinKeepOriginalDescription; UPrimalItem::GetStructureToBuild (0x00833010)
+fn WornSkins.dress(w: WornSkins, mut it: ItemSetup, c: ClassSettings, ammo: str) {
+    if w.showing("bItemSkinKeepOriginalWeaponTemplate") is .Some(from) {
+        it.weapon = ""
+        let weapons = from.list("SkinWeaponTemplates")
+        if !weapons.is_empty() && !c.is_listed(from.list("ItemSkinPreventOnItemClasses")) {
+            let on = from.list("ItemSkinUseOnItemClasses")
+            for i in 0..on.len() {
+                if !c.is_a(on[i].as_text()) { continue }
+                if i < weapons.len() { it.weapon = weapons[i].as_text() }
+                break
+            }
+        }
+        if it.weapon.is_empty() { it.weapon = from.text("WeaponTemplate") }
+    }
+    if !ammo.is_empty() {
+        let loaded = weapon_for_ammo(w.skin, ammo)
+        if loaded.is_empty() { loaded = weapon_for_ammo(w.look, ammo) }
+        if !loaded.is_empty() { it.weapon = loaded }
+    } else if !it.weapon.is_empty() && (names_ammo(w.skin) || names_ammo(w.look)) {
+        // A skin that has a weapon for each ammunition leaves the plain one to the item, or to its map.
+        it.weapon = c.text("WeaponTemplate")
+        if w.look is .Some(look) && !look.on("bItemSkinKeepOriginalWeaponTemplate") && !look.text("WeaponTemplate").is_empty() { it.weapon = look.text("WeaponTemplate") }
+    }
+    if w.showing("bItemSkinKeepOriginalIcon") is .Some(from) {
+        it.takes_colours = from.on("bAllowCustomColors")
+        for part in 0..6u64 { it.coloured[part] = from.whole(setting_key("bUseItemColor", part.to_i32())) != 0i32 }
+    }
+    if w.telling("bItemSkinKeepOriginalItemName") is .Some(from) { it.name = from.text("DescriptiveNameBase") }
+    if w.telling("bItemSkinKeepOriginalDescription") is .Some(from) { it.description = from.text("ItemDescription") }
+    if w.look is .Some(look) && !look.on("bMapOverrideItemSkinKeepOriginalStructureToBuild") && !look.text("StructureToBuild").is_empty() { it.structure = look.text("StructureToBuild") }
+}
+
+/// An item of this kind on this map, as its class and the skin on it set it up.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitializeItem (0x007eba00)
+fn ArkServer.item_as_worn(mut srv: ArkServer, kind: u16, skin: u16, ammo: u16) -> ItemSetup needs { std.sys.Fs } {
+    let c = srv.item_settings(kind)
+    let it = set_up_item(c, false)
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() || c.package.is_empty() { return it }
+    let put_on = if skin == ITEM_NONE { "" } else { package_of_class_path(srv.item_guids.class_path_of(skin)) }
+    let loaded = if ammo == ITEM_NONE { "" } else { package_of_class_path(srv.item_guids.class_path_of(ammo)) }
+    srv.class_book.worn_on(roots, c.package.clone(), put_on).dress(mut it, c, loaded)
+    it
+}
+
+/// The weapon class (its package) that what the item wears puts in the hand, when that is another than its own.
+/// @derived ShooterGameServer.pdb AShooterCharacter::EquipWeapon spawns UPrimalItem::WeaponTemplate
+fn ArkServer.weapon_of_skin(mut srv: ArkServer, kind: u16, skin: u16, ammo: u16) -> Option<str> needs { std.sys.Fs } {
+    if kind == ITEM_NONE { return .None }
+    let worn = srv.item_as_worn(kind, skin, ammo).weapon
+    if worn.is_empty() || worn == srv.item_settings(kind).text("WeaponTemplate") { return .None }
+    .Some(package_of_class_path(worn))
+}
