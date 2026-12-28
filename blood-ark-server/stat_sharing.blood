@@ -218,7 +218,7 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     if srv.gameplay.max_food[ai] > 0.0f32 && srv.gameplay.food[ai] <= 0.0f32 {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[4]", .Int8 { v: -1i8 })
     }
-    if srv.environment.creature_strain.lookup(srv.gameplay.species_id[ai]) is .Some(b) && srv.gameplay.max_weight[ai] > 0.0f32 && load_share(srv.gameplay, ai) >= b.loaded_at {
+    if srv.environment.creature_rules.lookup(srv.gameplay.species_id[ai]) is .Some(r) && srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] / srv.gameplay.max_weight[ai] >= r.first_high(7u64) {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
     }
     let s = srv.gameplay.shared[ai]
@@ -237,20 +237,25 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
 }
 
 test "a tame with a great deal of experience still gains it by the second" {
-    let srv = ArkServer.new("Status", "TheIsland", 7777u16, spawn_dino_herd(1u64))
-    let ai = 0u64
-    srv.gameplay.is_tamed[ai] = 1u8
-    srv.gameplay.targeting_team[ai] = 1_103_873_111i32
-    // This far up one server tick of it is too small to add at all.
-    srv.gameplay.xp[ai] = 104_569.0f32
-    let turns = 0u64
-    for t in 0..900u64 {
-        let before = srv.gameplay.xp[ai]
-        let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, t, srv.multipliers, [ai + 1u64])
-        if srv.gameplay.xp[ai] != before { turns += 1u64 }
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Status", "TheIsland", 7777u16, spawn_dino_herd(2u64))
+        // A server nobody plays on teaches nobody anything.
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51301u16 })
+        srv.peers[pi].player_actor_idx = .Some(1u64)
+        let ai = 0u64
+        srv.gameplay.is_tamed[ai] = 1u8
+        srv.gameplay.targeting_team[ai] = 1_103_873_111i32
+        // This far up one server tick of it is too small to add at all.
+        srv.gameplay.xp[ai] = 104_569.0f32
+        let turns = 0u64
+        for _ in 0..900u64 {
+            let before = srv.gameplay.xp[ai]
+            let _ = srv.step_bodies(1.0f32 / 30.0f32)
+            if srv.gameplay.xp[ai] != before { turns += 1u64 }
+        }
+        // Thirty seconds at 0.04 a second, in turns of 0.4 to 0.8 seconds.
+        let gained = srv.gameplay.xp[ai] - 104_569.0f32
+        assert gained > 1.05f32 && gained < 1.35f32
+        assert turns >= 36u64 && turns <= 76u64
     }
-    // Thirty seconds at 0.04 a second, in turns of 0.4 to 0.8 seconds.
-    let gained = srv.gameplay.xp[ai] - 104_569.0f32
-    assert gained > 1.05f32 && gained < 1.35f32
-    assert turns >= 36u64 && turns <= 76u64
 }

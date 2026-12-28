@@ -169,9 +169,9 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
     }
     if args.contains("--starts") {
-        let f = kept.starts(ours)
-        say("brings\tclasses\tevent")
-        for i in 0..f.len() { say("${f[i].brings}\t${f[i].classes}\t${f[i].event}") }
+        let f = kept.starts(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)))
+        say("proven\tbrings\tclasses\tevent")
+        for i in 0..f.len() { say("${f[i].exact}\t${f[i].brings}\t${f[i].classes}\t${f[i].event}") }
         return
     }
     for i in 0..args.len() {

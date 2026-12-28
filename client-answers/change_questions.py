@@ -279,6 +279,8 @@ def write(changes, says_file):
             if subject.split("|")[0] not in moved | set(still):
                 continue
             out += ["\t".join((name, subject, " ".join(map(q.number_text, [*numbers, k])), row)) for k, row in enumerate(rows)]
+    # Only ARK's editor changes these: they are asked with the functions that only read a field (`native-leaves.tsv`).
+    said.pop("UWidget::IsDesignTime", None)
     for name, asks in sorted(said.items()):
         if len({str(v) for _, v in asks}) < 2:
             print("says one thing:", name, asks[0][1])

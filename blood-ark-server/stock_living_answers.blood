@@ -1,0 +1,107 @@
+/// What a second of living does to a body, and what it leaves of its pace (`stock-answers/body_questions.py`), read from its
+/// cooked status class.
+namespace blood_ark_server
+
+struct AskedLives {
+    subject: str
+    rules: BodyRules
+    /// The creature's own class, for one asked about as a whole.
+    kind: CreatureBody
+}
+
+fn AskedLives.new() -> AskedLives { AskedLives { subject: "", rules: BodyRules.of(ClassSettings.known_by([])), kind: CreatureBody.native() } }
+
+fn asks_of_living(function: str) -> bool { function == "APrimalDinoCharacter::UpdateStatusComponent" || function == "UPrimalCharacterStatusComponent::ModifyCurrentStatusValue" || function == "UPrimalCharacterStatusComponent::TickStatus" || function == "UPrimalCharacterStatusComponent::GetMovementSpeedModifier" }
+
+/// The seconds the questions count from, and where every roll of theirs falls.
+/// @derived stock-answers/body_questions.py a.rolls
+priv const ASKED_AT: f64 = 100000.0f64
+priv const ASKED_ROLL: f32 = 0.50001526f32
+
+/// The body and its owner as one row has them.
+/// @derived stock-answers/body_questions.py SCENE, START, AIRS, SPEED_STAT, FORTITUDE_STAT, AIR
+priv fn AskedLives.scene(a: AskedLives, q: StockAnswer) -> (Body, BodyRules, BodyOwner) {
+    let survivor = q.subject.contains("PlayerCharacterStatus")
+    let (tamed, waking, stance, age) = (asked(q, 1u64), asked(q, 9u64), q.inputs[7].clone(), answer_f32(q.inputs[8]))
+    let mode = mode_asked(q.inputs[0])
+    let r = if !survivor && (tamed || waking) { a.rules.tamed() } else { a.rules }
+    let w = BodyOwner {
+        mode, owned: tamed || survivor, ridden: asked(q, 2u64) && !survivor, runs: asked(q, 3u64), moves: asked(q, 4u64), under: asked(q, 5u64), watered: asked(q, 5u64), awake: asked(q, 6u64),
+        posture: if stance == "crouches" { POSTURE_CROUCHED } else if stance == "lies" { POSTURE_PRONE } else { POSTURE_STANDING }, age: if survivor { 1.0f32 } else { age }, baby: age < 1.0f32 && !survivor,
+        waking: waking && !survivor, carrying: asked(q, 10u64) && !survivor, water_dino: asked(q, 11u64), robot: asked(q, 12u64) && !survivor, food_in_bag: asked(q, 13u64), since_swam: if mode == MODE_SWIMMING { 0.0f64 } else { 100.0f64 },
+        ..BodyOwner.plain(!survivor)
+    }
+    let b = Body.new(r)
+    b.most[2u64] = b.most[2u64] * 1.5f32
+    b.most[3u64] = b.most[3u64] * 1.5f32
+    b.now = [0.0f32; 12]
+    let held: [u64; 7] = [0u64, 1u64, 2u64, 3u64, 4u64, 5u64, 7u64]
+    for i in 0..7u64 { b.now[held[i]] = b.most[held[i]] * answer_f32(q.inputs[15u64 + i]) }
+    let air = q.inputs[22]
+    b.now[6u64] = if air == "cold" { -20.0f32 } else if air == "hot" { 60.0f32 } else { 25.0f32 }
+    b.now[9u64] = 0.5f32
+    b.now[10u64] = 20.0f32
+    for i in 0..8u64 { b.state[i] = b.state_of(r, w, i) }
+    b.state[2u64] = if w.awake { 0i8 } else { 1i8 }
+    let last = ASKED_AT - answer_f32(q.inputs[14]).to_f64()
+    b.fell = [last; 12]
+    b.rose = [last; 12]
+    b.ran_out = [last; 12]
+    (b, r, w)
+}
+
+/// A second of a whole creature's life: at half of everything, or at all of it.
+/// @derived stock-answers/status_questions.py SCENES
+priv fn AskedLives.second(mut a: AskedLives, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if a.subject != q.subject {
+        a.subject = q.subject.clone()
+        a.rules = if read_status_settings(roots, q.subject) is .Some(s) { BodyRules.of(s) } else { BodyRules.of(ClassSettings.known_by([])) }
+        let line = Vec.new<ChainLink>()
+        push_class_chain(roots, q.subject, mut line)
+        a.kind = load_creature_body(line)
+    }
+    if a.kind.untouched_by_time { return [0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+    let (how, tamed, starving, hurt) = (q.inputs[0].clone(), asked(q, 1u64), asked(q, 2u64), asked(q, 3u64))
+    // What `BeginPlay` turns on in one that can be somebody's is on in all of them.
+    let r = BodyRules { gets_hungry: true, running_tires: true, moving_tires: true, always_slowed: true, moving: 4u8, ..a.rules }
+    let age = answer_f32(q.inputs[4])
+    let w = BodyOwner {
+        owned: tamed, awake: how != "asleep", waking: how == "waking", age, baby: age < 1.0f32, lives_as_tame: a.kind.lives_as_tame, water_dino: a.kind.water_dino, amphibious: a.kind.amphibious,
+        hunts_both: a.kind.hunts_both, robot: a.kind.robot, can_be_torpid: a.kind.can_be_torpid, ..BodyOwner.plain(true)
+    }
+    let b = Body.new(r)
+    b.most[2u64] = answer_f32(q.inputs[8])
+    for i in 0..12u64 { b.now[i] = if hurt || i == 4u64 { b.most[i] / 2.0f32 } else if i == 2u64 { 0.0f32 } else { b.most[i] } }
+    if starving { b.now[4u64] = 0.0f32 }
+    b.state[2u64] = if how == "asleep" { 1i8 } else { 0i8 }
+    b.state[4u64] = if starving { -1i8 } else { 0i8 }
+    let had = b.now
+    if tamed || !w.awake || w.waking || w.lives_as_tame { b.live(r, w, 1.0f32, ASKED_AT, ASKED_ROLL) } else { b.live_wild(r, w, 1.0f32, ASKED_AT, ASKED_ROLL) }
+    [b.now[0u64] - had[0u64], b.now[1u64] - had[1u64], b.now[2u64] - had[2u64], b.now[4u64] - had[4u64]]
+}
+
+fn AskedLives.answer(mut a: AskedLives, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function == "APrimalDinoCharacter::UpdateStatusComponent" { return a.second(roots, q) }
+    if a.subject != q.subject {
+        a.subject = q.subject.clone()
+        a.rules = BodyRules.of(read_class_settings(roots, q.subject))
+    }
+    let (b, r, w) = a.scene(q)
+    if function == "UPrimalCharacterStatusComponent::GetMovementSpeedModifier" { return [b.pace(r, w)] }
+    let had = b.now
+    let out: Vec<f32> = []
+    if function == "UPrimalCharacterStatusComponent::ModifyCurrentStatusValue" {
+        let which: [str; 6] = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water"]
+        for i in 0..6u64 { if q.inputs[23] == which[i] { b.change(r, w, i, answer_f32(q.inputs[24]), false, ASKED_AT, ASKED_ROLL) } }
+        for i in 0..6u64 { out.push(b.now[i] - had[i]) }
+        out.push(b.relieved.to_f32())
+        return out
+    }
+    b.live(r, w, 1.0f32, ASKED_AT, ASKED_ROLL)
+    for i in 0..6u64 { out.push(b.now[i] - had[i]) }
+    out.push(b.learned)
+    out.push(b.relieved.to_f32())
+    out.push(b.until_relief)
+    out.push(if b.dies { 1.0f32 } else { 0.0f32 })
+    out
+}

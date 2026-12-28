@@ -59,7 +59,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     let seed = answer_int(q.inputs[0])
     if answer_attacks(function, q, n) is .Some(x) { return .Some(x) }
     if answer_behavior_tree(function, n) is .Some(x) { return .Some(x) }
-    if function == "APrimalDinoCharacter::UpdateStatusComponent" || function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
+    if function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
     if answer_damage(function, q, n, facts) is .Some(x) { return .Some(x) }
     if answer_items(function, q, n, seed, kinds) is .Some(x) { return .Some(x) }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }

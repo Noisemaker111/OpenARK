@@ -1,6 +1,7 @@
 """The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 import re
 import shutil
 import subprocess
@@ -46,6 +47,9 @@ class Signature:
 
 
 def signature(text):
+    # A constructor or destructor has no return type. Do not parse its access
+    # specifier as a type, or put a hidden result pointer before its arguments.
+    text = re.sub(r"^((?:public|private|protected): (?:virtual )?)__cdecl ", r"\1void __cdecl ", text)
     m = re.fullmatch(r"(?:(?:public|private|protected): )?(static |virtual )?(.+?) __cdecl [^(]+\((.*)\)(?: const)?", text)
     if not m or "[thunk]" in text or "..." in text or "(" in m[3]:
         raise Unanswered("no plain x64 signature")
@@ -82,19 +86,70 @@ class Program:
         self.a = ark
         self.funcs = defaultdict(list)
         self.names = {}
-        self.folded = set()
+        self.folded = defaultdict(set)
         for name, places in ark.by_name.items():
             for r, size, kind, symbol in places:
                 if kind == "func" and size:
                     self.funcs[name.replace(" ", "_")].append((r, size, symbol))
                     if self.names.setdefault(r, (name, symbol)) != (name, symbol):
-                        self.folded.add(r)
+                        self.folded[r].update((self.names[r], (name, symbol)))
+        # The private and public symbol streams spell pointer types differently.
+        # Pair only identical addresses and names, never unrelated folded callees.
+        self.typed = defaultdict(set)
+        for name, places in self.funcs.items():
+            if len(places) == 1 and places[0][2]:
+                r, _, symbol = places[0]
+                if r in self.folded:
+                    self.typed[r, name.replace("___ptr64", "")].add(symbol)
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
+
+    @lru_cache(maxsize=8192)
+    def receivers(self, kind, offset):
+        """All subobjects that start at offset, including embedded containers and base classes."""
+        found, todo = set(), [(kind, offset)]
+        while todo:
+            name, delta = todo.pop()
+            if delta == 0:
+                if name in found:
+                    continue
+                found.add(name)
+            if not self.a.layouts.known(name):
+                continue
+            _, fields, bases = self.a.layouts.of(name)
+            found.update(base for at, base in bases if at == delta)
+            for field, (at, n, _, bits, decl) in fields.items():
+                if at <= delta < at+n and not bits and decl.endswith(" " + field):
+                    child = decl[:-len(field)-1].removeprefix("const ")
+                    if not child.endswith(("*", "&")) and child != name:
+                        todo.append((child, delta-at))
+        return found
+
+    def callee(self, r, frame):
+        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
+        if r not in self.folded:
+            return self.names[r]
+        spelled = {(name.replace(" __ptr64", ""), m) for name, m in self.folded[r] if m}
+        if len(spelled) == 1:
+            one, m = next(iter(spelled))
+            if all(name.replace(" __ptr64", "") == one for name, _ in self.folded[r]):
+                return one, m
+        kinds, this = set(), self.a.arg(0)
+        if frame.obj and frame.obj <= this < frame.obj + self.a.layouts.size(frame.kind):
+            kinds = self.receivers(frame.kind, this-frame.obj)
+        if frame.ret and frame.ret <= this < frame.ret + frame.size(frame.sig.result):
+            kinds = self.receivers(frame.sig.result, this-frame.ret)
+        for obj, kind, size in frame.buffers.values():
+            if obj <= this < obj + size:
+                kinds = self.receivers(kind, this-obj)
+        choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
+        if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
+            return choices[0]
+        raise Unanswered("shared call address for " + self.names[r][0])
 
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))
@@ -108,6 +163,10 @@ class Program:
         r, size, m = places[0]
         if r in self.diverted:
             raise Unanswered("entry handled by emulator")
+        if not m:
+            typed = self.typed.get((r, name.replace("___ptr64", "")), ())
+            if len(typed) == 1:
+                m, = typed
         return r, size, signature(self.signatures.get(m, ""))
 
     def explore(self, r, size):
