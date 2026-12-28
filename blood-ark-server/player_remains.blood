@@ -158,7 +158,7 @@ pub fn StructureWorld.step_decay(mut sw: StructureWorld, dt: f32) {
 /// `.None` when this death already left one.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying (0x004c5600) the pawn keeps its UPrimalInventoryComponent
 pub fn ArkServer.leave_body(mut srv: ArkServer, ai: u64) -> Option<(NetworkGuid, NetworkGuid, u64)> {
-    if ai >= srv.actors.len() || ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.departed.contains(ai) { return .None }
+    if ai >= srv.actors.len() || ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() || srv.has_no_body(ai) { return .None }
     if srv.structures.find_death_bag_by_inv_guid(srv.inventories[ai].inv_guid).is_some() { return .None }
     let pawn = for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(ai) { break srv.peers[pi].char_guid }
@@ -223,7 +223,7 @@ pub fn ArkServer.step_remains(mut srv: ArkServer, dt: f32) {
 /// station takes), not from decompiled code. Not built: stock's creature bites the body again, which
 /// turns it into a death cache at once.
 priv fn ArkServer.step_fallen_sleepers(mut srv: ArkServer) {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     for ai in 0..n {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE || srv.departed.contains(ai) { continue }
         if srv.has_fallen(ai) { continue }
@@ -536,9 +536,10 @@ priv fn ArkServer.hand_over_pawn(mut srv: ArkServer, pi: u64) {
 /// @derived ShooterGameServer.pdb AShooterGameMode::StartNewShooterPlayer (0x00ce8ce0)
 pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] == 0u8 { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] == 0u8 { return }
     // A survivor who left has no pawn to hand over and no corpse to leave.
-    if !srv.departed.remove(ai) {
+    let had_none = srv.bodiless.remove(ai)
+    if !srv.departed.remove(ai) && !had_none {
         // Deaths that did not come through `kill_player_actor` leave their corpse now.
         let _ = srv.kill_player_actor(ai)
         srv.close_weapon(pi)
@@ -583,6 +584,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.actors.mode[ai] = MODE_WALKING
     srv.weigh(ai)
 
+    srv.end_spectating_state(pi)
     srv.rise(ai, false)
     srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
     srv.name_possessed_pawn(pi)
@@ -624,7 +626,7 @@ pub fn ArkServer.handle_travel_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     let from = match rpc.args[0] { .Int32 { v } => v, _ => return true }
     let to = match rpc.args[1] { .Int32 { v } => v, _ => return true }
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || ai >= srv.metadata.len() || from == to { return true }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() || ai >= srv.metadata.len() || from == to { return true }
     if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
     let team = srv.gameplay.targeting_team[ai]
     let steam_id = srv.metadata[ai].steam_id

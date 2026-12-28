@@ -8,6 +8,8 @@ const WEIGHT_MULTIPLIERS: str = "ItemClassWeightMultipliers"
 /// `UPrimalItem::BlueprintWeight` of a class that sets none.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0)
 const BLUEPRINT_WEIGHT: f32 = 0.05f32
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetDragWeight (0x00535930)
+const DRAGGED_LOAD_IN_AIR: f32 = 0.75f32
 
 /// What the classes say about weight, read once.
 pub struct LoadBook {
@@ -56,7 +58,7 @@ fn SpoilBook.lightens(book: SpoilBook, list: Vec<SpoilMultiplier>, kind: u16) ->
 fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f32 {
     let list = match at {
         .Actor { i } => {
-            let species = if i < srv.gameplay.len() { srv.gameplay.species_id[i].to_u64() } else { srv.loads.carriers.len() }
+            let species = if i < srv.gameplay.is_dead.len() { srv.gameplay.species_id[i].to_u64() } else { srv.loads.carriers.len() }
             if species < srv.loads.carriers.len() { srv.loads.carriers[species].clone() } else { Vec.new<SpoilMultiplier>() }
         }
         .Structure { i } => {
@@ -76,9 +78,25 @@ fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f
     total
 }
 
+/// What a body bears besides what is in its bag: a creature its rider, as much of them as its class counts, and
+/// anyone the body they drag.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60) DinoRiderWeightMultiplier, DraggedCharacter; APrimalCharacter::GetDragWeight (0x00535930) CurrentStatusValues[7] * 0.75 more for a flyer
+priv fn ArkServer.others_on(srv: ArkServer, ai: u64) -> f32 {
+    let total = 0.0f32
+    let rider = srv.gameplay.rider_actor_idx[ai]
+    if rider >= 0i32 && rider.to_u64() < srv.gameplay.is_dead.len() && srv.environment.creature_strain.lookup(srv.gameplay.species_id[ai]) is .Some(b) {
+        total += b.rider_weight * srv.gameplay.weight[rider.to_u64()]
+    }
+    let held = srv.gameplay.dragging[ai]
+    if held >= 0i32 && held.to_u64() < srv.gameplay.is_dead.len() {
+        total += srv.drag_weight_of(held.to_u64()) + (if srv.actors.kind[ai] == KIND_FLYER { DRAGGED_LOAD_IN_AIR * srv.gameplay.weight[held.to_u64()] } else { 0.0f32 })
+    }
+    total
+}
+
 /// Weighs what `ai` carries again, after it changed.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateWeightStat (0x00564d60)
 fn ArkServer.weigh(mut srv: ArkServer, ai: u64) {
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
-    srv.gameplay.weight[ai] = srv.load_of(.Actor { i: ai }, srv.inventories[ai])
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
+    srv.gameplay.weight[ai] = srv.load_of(.Actor { i: ai }, srv.inventories[ai]) + srv.others_on(ai)
 }

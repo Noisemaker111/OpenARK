@@ -1,0 +1,85 @@
+/// What becomes of an item as its own class's scripts are told it: used, put on, taken off, made; and what they are asked first,
+/// whether it may be used and what stands in the way of making it.
+namespace blood_ark_bpvm
+
+/// What a script itself puts in a lent bag is numbered from here, above any number the world gives.
+pub const FIRST_NEW_ITEM: u64 = 0x8000_0000_0000_0000u64
+
+/// An item of `class` as its scripts see it, in the inventory of `owner`. `id` is its number there.
+/// @derived ShooterGameServer.pdb UPrimalItem::OwnerInventory, LastOwnerPlayer, ItemID; UActorComponent::GetOwner
+pub fn ArkNativeHost.hand_item(mut host: ArkNativeHost, class: str, id: (u32, u32), owner: ObjectId, facts: Vec<PropertyEntry>) -> ObjectId {
+    let bag = host.spawn_actor_at("PrimalInventoryComponent", host.get_actor_location(owner), .Some(owner))
+    let item = host.spawn_actor_at(class, host.get_actor_location(owner), .Some(owner))
+    host.keep(item, "OwnerInventory", .Object(.Some(bag)))
+    host.keep(item, "ItemID", .Struct { type_name: "ItemNetID", fields: [StructFieldEntry { name: "ItemID1", val: .Int(id.0.to_i32()) }, StructFieldEntry { name: "ItemID2", val: .Int(id.1.to_i32()) }] })
+    if host.is_player(owner) { host.keep(item, "LastOwnerPlayer", .Object(.Some(owner))) }
+    host.item_object_links.insert(item.id, (bag, combine_item_id(id.0, id.1)))
+    host.item_id_to_vm.insert(item_link_key(bag, combine_item_id(id.0, id.1)), item)
+    host.show_weapon(item, facts)
+    item
+}
+
+/// Lets the item's scripts see what its owner carries: `items` loose, `worn` put on.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems; APrimalCharacter::MyInventoryComponent
+pub fn ArkNativeHost.lend_bag(mut host: ArkNativeHost, item: ObjectId, owner: ObjectId, move items: Vec<PrimalItemEntry>, move worn: Vec<PrimalItemEntry>) {
+    let .Some(bag) = host.held(item, "OwnerInventory").as_object() else { return }
+    let inv = InventoryState.new(300, 1_000.0f32)
+    inv.next_item_id = FIRST_NEW_ITEM
+    inv.items = move items
+    inv.equipped = move worn
+    host.inventories.insert(bag.id, move inv)
+    host.keep(owner, "MyInventoryComponent", .Object(.Some(bag)))
+}
+
+/// What is in the lent bag once the scripts are done, loose and worn together. The bag is empty again.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems, EquippedItems
+pub fn ArkNativeHost.take_bag_back(mut host: ArkNativeHost, item: ObjectId, owner: ObjectId) -> Vec<PrimalItemEntry> {
+    let .Some(bag) = host.held(item, "OwnerInventory").as_object() else { return [] }
+    let .Some(inv) = host.inventories.remove(bag.id) else { return [] }
+    host.keep(owner, "MyInventoryComponent", .Object(.None))
+    let left = move inv.items
+    for i in 0..inv.equipped.len() { left.push(inv.equipped[i].clone()) }
+    // The others were only ever looked at.
+    let linked = host.item_object_links.keys()
+    for i in 0..linked.len() {
+        let .Some(link) = host.item_object_links.lookup(linked[i]) else { continue }
+        if link.0 != bag || linked[i] == item.id { continue }
+        let _ = host.item_id_to_vm.remove(item_link_key(bag, link.1))
+        let _ = host.item_object_links.remove(linked[i])
+        host.destroy_actor(ObjectId { id: linked[i] })
+    }
+    left
+}
+
+/// @derived ShooterGameServer.pdb UObject::ConditionalBeginDestroy
+pub fn ArkNativeHost.put_item_away(mut host: ArkNativeHost, item: ObjectId) {
+    if host.item_object_links.remove(item.id) is .Some(link) { let _ = host.item_id_to_vm.remove(item_link_key(link.0, link.1)) }
+    if host.held(item, "OwnerInventory").as_object() is .Some(bag) { host.destroy_actor(bag) }
+    host.destroy_actor(item)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) bBPCanUse
+/// @runs UPrimalItem::BPCanUse
+pub fn ArkNativeHost.item_may_be_used(mut host: ArkNativeHost, item: ObjectId, ignores_wait: bool) -> bool { match host.raise_if(item, "bBPCanUse", "BPCanUse", [.Bool(ignores_wait)]) { .Some(v) => v.as_bool(), .None => true } }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40)
+/// @runs UPrimalItem::BPPreUseItem
+pub fn ArkNativeHost.item_about_to_be_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BPPreUseItem", []) }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812be0)
+/// @runs UPrimalItem::BlueprintUsed
+pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) { let _ = host.raise(item, "BlueprintUsed", []) }
+
+/// `again` when the world only puts back what was worn before.
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame
+/// @runs UPrimalItem::BlueprintEquipped
+pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) { host.keep(item, "bEquippedItem", .Bool(true)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintEquipped", [.Bool(again)]) }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::UnequippedItem, UnequippedWeapon bUseBlueprintEquippedNotifications
+/// @runs UPrimalItem::BlueprintUnequipped
+pub fn ArkNativeHost.item_comes_off(mut host: ArkNativeHost, item: ObjectId) { host.keep(item, "bEquippedItem", .Bool(false)); let _ = host.raise_if(item, "bUseBlueprintEquippedNotifications", "BlueprintUnequipped", []) }
+
+/// Why the class does not let `player` make it; empty when it does.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) bCheckBPAllowCrafting
+/// @runs UPrimalItem::BPAllowCrafting
+pub fn ArkNativeHost.item_not_made_because(mut host: ArkNativeHost, item: ObjectId, player: ObjectId) -> str { match host.raise_if(item, "bCheckBPAllowCrafting", "BPAllowCrafting", [.Object(.Some(player))]) { .Some(v) => v.as_str_value(), .None => "" } }

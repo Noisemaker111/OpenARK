@@ -27,6 +27,18 @@ pub fn SoundHead.turned(at: math.Vec3, q: SoundTurn) -> SoundHead {
     SoundHead { at: at, ahead: sound_turned(q, still.ahead), right: sound_turned(q, still.right), up: sound_turned(q, still.up) }
 }
 
+/// The head of whoever looks through this camera, which is at `at` in the game's own measure (its height comes third).
+/// @derived ShooterGame.pdb UGameViewportClient::Draw
+pub fn Camera.head(cam: Camera, at: math.Vec3) -> SoundHead {
+    let (x, y, z) = (cam.target.x - cam.position.x, cam.target.z - cam.position.z, cam.target.y - cam.position.y)
+    let far = std.f32.sqrt(x * x + y * y + z * z)
+    let flat = std.f32.sqrt(x * x + y * y)
+    if far <= 0.0f32 || flat <= 0.0f32 { return SoundHead { at: at } }
+    let (fx, fy, fz) = (x / far, y / far, z / far)
+    let (rx, ry) = (-y / flat, x / flat)
+    SoundHead { at: at, ahead: math.Vec3 { x: fx, y: fy, z: fz }, right: math.Vec3 { x: rx, y: ry, z: 0.0f32 }, up: math.Vec3 { x: -(fz * ry), y: fz * rx, z: fx * ry - fy * rx } }
+}
+
 /// A voice of the mixer: what is done to one wave on its way to the speakers.
 @derive(Copy)
 pub struct SoundVoice {

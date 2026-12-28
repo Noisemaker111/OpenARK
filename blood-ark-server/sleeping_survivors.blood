@@ -175,8 +175,8 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
 /// Whether actor `ai` is a living survivor nobody is playing.
 /// @derived ShooterGameServer.pdb AShooterCharacter::SetSleeping (0x00b2c0c0) on AShooterGameMode::Logout
 fn ArkServer.is_sleeper(srv: ArkServer, ai: u64) -> bool {
-    if srv.actors.kind[ai] != KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || ai >= srv.gameplay.len() || ai >= srv.metadata.len() { return false }
-    if srv.gameplay.is_dead[ai] != 0u8 || srv.departed.contains(ai) { return false }
+    if srv.actors.kind[ai] != KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || ai >= srv.gameplay.is_dead.len() || ai >= srv.metadata.len() { return false }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.has_no_body(ai) { return false }
     for q in 0..srv.peers.len() { if srv.peers[q].player_actor_idx == .Some(ai) { return false } }
     true
 }

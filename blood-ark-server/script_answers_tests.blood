@@ -112,7 +112,10 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             let known: Option<AskedAttack> = for k in 0..asked_here.len() { if asked_here[k].slot == slot { break .Some(asked_here[k].clone()) } } else { .None }
             let .Some(attack) = known else { continue }
             let kinds = Map.new<str, u16>()
-            let question = StockAnswer { function: cells[0].clone(), subject: hunter.clone(), inputs: q.clone(), outputs: cells[3].split(" ") }
+            // What the scripts said to ARK is left out: they are what is asked here.
+            let unsaid = q.clone()
+            for c in 37u64..unsaid.len() { unsaid[c] = "bf800000" }
+            let question = StockAnswer { function: cells[0].clone(), subject: hunter.clone(), inputs: move unsaid, outputs: cells[3].split(" ") }
             let .Some(native) = answer_like_ark(cells[0], question, kinds, Map.new<str, str>()) else { continue }
             if native[0] == 0.0f32 { continue }
             let who = q[1].clone()

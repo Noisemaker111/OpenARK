@@ -4,7 +4,7 @@ namespace blood_ark_bpvm
 
 fn has_weapon_native(lower_name: str) -> bool {
     match lower_name {
-        "isfiring" | "getcurrentammoinclip" | "getcurrentammo" | "getmuzzlelocation" | "dohandlefiring" | "isbroken" | "forceupdateclientammo" | "bprequestreload"
+        "getowneractor" | "isfiring" | "getcurrentammoinclip" | "getcurrentammo" | "getmuzzlelocation" | "dohandlefiring" | "isbroken" | "forceupdateclientammo" | "bprequestreload"
         | "domeleeattack" | "allowedtofire" | "canfire" | "bpsetweaponclipammo" | "playweaponsound" | "startunequip" | "playweaponanimationex" => true
         _ => false
     }
@@ -40,6 +40,8 @@ fn call_weapon_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_n
         // @derived ShooterGameServer.pdb AShooterWeapon::DoHandleFiring (0x00f6abc0), HandleFiring (0x00f4bf20) bClientTriggersHandleFiring
         "dohandlefiring" => { if !host.held_flag(id, "bClientTriggersHandleFiring") && host.weapon_can_fire(id) { host.weapon_fired(id) }; .None }
         "isbroken" => .Some(.Bool(host.item_is_broken(id)))
+        // @derived ShooterGameServer.pdb UPrimalItem::GetOwnerActor OwnerInventory UActorComponent::GetOwner
+        "getowneractor" => .Some(.Object(match host.held(id, "OwnerInventory").as_object() { .Some(bag) => host.get_owner(bag), .None => host.get_owner(id) }))
         // @derived ShooterGameServer.pdb AShooterWeapon::ForceUpdateClientAmmo (0x00f6abf0)
         "forceupdateclientammo" => { host.asked.push(AskedOfServer { what: "Clip", who: id }); .None }
         // @derived ShooterGameServer.pdb AShooterWeapon::BPRequestReload (0x00f4b330) StopFire, StartReload

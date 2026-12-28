@@ -4,6 +4,23 @@ namespace blood_ark_client
 /// Where `tools/effect-files.sh` puts the game's own files.
 const EFFECT_FILES: str = ".cache/openark/effects"
 
+/// Where `truth-pack/score.ts` keeps what `tools/client-score-files.txt` lists, in a folder for each list it ever had.
+const EFFECT_SCORED: str = ".cache/openark-client-score/ark"
+
+/// One of the game's own effect files, from wherever this machine has it.
+priv fn effect_file(file: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let own = "$home/$EFFECT_FILES$file.uasset"
+    if !std.sys.Fs.exists(own)? && std.sys.Fs.exists("$home/$EFFECT_SCORED")? {
+        let lists = std.sys.Fs.list("$home/$EFFECT_SCORED")?
+        for i in 0..lists.len() {
+            let scored = "$home/$EFFECT_SCORED/${lists[i].name}$file.uasset"
+            if std.sys.Fs.exists(scored)? { return std.sys.Fs.read(scored)? }
+        }
+    }
+    std.sys.Fs.read(own)?
+}
+
 /// The ticks after which ARK's numbers were taken down.
 /// @derived client-answers/particle_questions.py TAKEN
 const EFFECT_TAKEN: [u64; 6] = [1u64, 3u64, 8u64, 15u64, 22u64, 30u64]
@@ -16,9 +33,8 @@ priv fn effect_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ 
 /// Of an emitter of the graphics card, all that the card is given.
 /// Nothing for an effect with parts that are not built yet.
 priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    let home = std.sys.Env.var("HOME") ?? ""
     let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
-    let bytes = std.sys.Fs.read("$home/$EFFECT_FILES$file.uasset")?
+    let bytes = effect_file(file)?
     let load = n[0u64].to_u32()
     let e = try { ParticleEffect.read(k, bytes, mut load)? } catch { Ue4Error { .. } => { return [] } }
     let stand = ParticleStand {

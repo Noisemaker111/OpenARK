@@ -309,7 +309,7 @@ pub fn ArkServer.unlock_explorer_note_for_peer(mut srv: ArkServer, pi: u64, note
         srv.peers[pi].handshake.steam_id
     }
     if srv.explorer_notes.has_unlocked(steam_id, note_id) { return .None }
-    let mount = if ai < srv.gameplay.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
+    let mount = if ai < srv.gameplay.is_dead.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
     let body = if mount >= 0i32 { mount.to_u32().to_u64() } else { ai }
     let special = false
     if !srv.explorer_notes.anywhere[note] {

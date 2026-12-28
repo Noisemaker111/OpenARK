@@ -256,7 +256,7 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
     let (stew_warm, stew_cool) = srv.buff_insulation(ai)
     cold += warm + stew_warm
     heat += cool + stew_cool
-    let hardy = if ai < srv.gameplay.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
+    let hardy = if ai < srv.gameplay.is_dead.len() { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) * FORTITUDE_INSULATION } else { 0.0f32 }
     ((cold + hardy) * INSULATION_MULTIPLIER, (heat + hardy) * INSULATION_MULTIPLIER)
 }
 
@@ -284,7 +284,7 @@ pub fn ArkServer.structure_insulation(srv: ArkServer, at: Vec3) -> (f32, f32) {
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerCheckDrinkingWater_Implementation (0x00b95a80) water share <= 0.97, ImmersionDepth > 0.04, ModifyCurrentStatusValue(Water, 1.0, percent of max, set), PlayDrinkingAnimation (PlayAnimEx, replicated to owner); cooked PlayerPawnTest DrinkingAnimation
 fn ArkServer.drink_from_water(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.water[ai] > srv.gameplay.max_water[ai] * 0.97f32 { return }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.water[ai] > srv.gameplay.max_water[ai] * 0.97f32 { return }
     let feet = srv.actors.pz[ai] - SURVIVOR_CAPSULE_HALF_HEIGHT
     let .Some(surface) = srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) else { return }
     if surface - feet <= 0.04f32 * 2.0f32 * SURVIVOR_CAPSULE_HALF_HEIGHT { return }
@@ -332,7 +332,7 @@ pub fn ArkServer.step_body_temperature(mut srv: ArkServer) {
     if srv.climate.curve.is_empty() { return }
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
         let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         srv.gameplay.temperature[ai] = srv.climate.temperature_at(at, srv.day_time_secs)
     }

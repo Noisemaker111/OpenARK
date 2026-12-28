@@ -70,25 +70,28 @@ priv fn read_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<DamageAdju
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
         let rule = DamageAdjuster { type_package: "", multiplier: 1.0f32 }
+        // A row that names no class is for no damage at all.
+        let named = false
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
             if name == "DamageTypeClass" {
                 if p.value is .Object { index } {
                     let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    named = !package.is_empty()
                     rule.type_package = if package.starts_with("/script/") { "" } else { package }
                 }
             } else if name == "DamageMultiplier" {
                 rule.multiplier = cooked_f32(p.value) ?? 1.0f32
             }
         }
-        out.push(move rule)
+        if named { out.push(move rule) }
     }
 }
 
 /// The C++ classes under the last Blueprint of a chain, lowercased, most derived first.
 /// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA over the native parents
-priv fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
+fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
     if chain.is_empty() { return }
     let pkg = chain[chain.len() - 1u64].pkg
     for i in 0..pkg.exports.len() {
@@ -243,7 +246,7 @@ pub fn StructureWorld.struck_by_swing(sw: StructureWorld, x: f32, y: f32, z: f32
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::Die
 pub fn ArkServer.swing_at_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, weapon_kind: u16) -> bool needs { std.sys.Fs } {
     let k = weapon_kind.to_u64()
-    if k >= srv.weapon_damage.len() || actor_idx >= srv.gameplay.len() || pi >= srv.peers.len() { return false }
+    if k >= srv.weapon_damage.len() || actor_idx >= srv.gameplay.is_dead.len() || pi >= srv.peers.len() { return false }
     let reach = srv.melee_traces[k].range + srv.melee_traces[k].radius
     let .Some(idx) = srv.structures.struck_by_swing(srv.actors.px[actor_idx], srv.actors.py[actor_idx], srv.actors.pz[actor_idx], srv.actors.yaw[actor_idx], reach) else { return false }
     let .Some(weapon) = srv.weapon_damage[k].clone() else { return false }
@@ -269,7 +272,7 @@ pub fn ArkServer.damage_structure(mut srv: ArkServer, idx: u64, damage: f32) nee
 /// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790), APrimalStructure::StartRepair (0x009561c0)
 pub fn ArkServer.repair_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, guid: NetworkGuid) {
     let .Some(idx) = srv.structures.find_by_guid(guid) else { return }
-    if actor_idx >= srv.gameplay.len() || actor_idx >= srv.inventories.len() { return }
+    if actor_idx >= srv.gameplay.is_dead.len() || actor_idx >= srv.inventories.len() { return }
     let s_destroyed = srv.structures.structures[idx].destroyed
     let tribe = srv.structures.structures[idx].owner_tribe_id
     let health = srv.structures.structures[idx].health
@@ -352,7 +355,7 @@ pub fn ArkServer.step_structure_ally_range(mut srv: ArkServer) {
     let survivors = Vec.new<u64>()
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx is .Some(a) {
-            if a < srv.actors.len() && a < srv.gameplay.len() && srv.actors.mode[a] != MODE_NONE {
+            if a < srv.actors.len() && a < srv.gameplay.is_dead.len() && srv.actors.mode[a] != MODE_NONE {
                 survivors.push(a)
             }
         }

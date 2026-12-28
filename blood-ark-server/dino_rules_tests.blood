@@ -39,7 +39,7 @@ test "cooked affinity, torpor and food numbers match the dumped Blueprints" {
         // -0.1 recovery x the native 3.0 knocked-out multiplier.
         assert f32_abs(dodo.torpor_recovery - 0.3f32) < 0.0001f32
         // 0.000868 x 2880.1843 while knocked out.
-        assert f32_abs(dodo.params.asleep_food_drain - 2.5f32) < 0.001f32
+        assert f32_abs(dodo.params.body.hunger * dodo.params.body.asleep_hunger - 2.5f32) < 0.001f32
         assert dodo.stats.tame_add[8] == 1.0f32 && dodo.stats.tame_share[8] == 0.4f32
         assert dodo.params.damage_ineffectiveness == 8.0f32
         let .Some(rex) = load_dino_rules(roots, species_asset(SPECIES_REX).bp_package, items) else { assert false; return }

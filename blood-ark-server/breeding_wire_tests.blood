@@ -183,11 +183,14 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         // Hungry and unfed it starves; meat in its inventory is eaten.
         srv.gameplay.food[chick] = 0.0f32
         let weak = srv.actors.health[chick]
-        brood_run(mut srv, 15u64)
+        // A creature's body lives on a second at a time.
+        brood_run(mut srv, 45u64)
         assert srv.actors.health[chick] < weak
         let .Some(rules) = srv.dino_rules[argent.to_u64()] else { assert false; return }
         let meat = rules.foods[0].kind
         let _ = srv.inventories[chick].add_item(meat, 5u32, -1i32)
+        // It looked for food just now; its class's wait before the next look is over.
+        srv.gameplay.eat_cooldown[chick] = 0.0f32
         brood_run(mut srv, 31u64)
         assert srv.inventories[chick].count_kind(meat) < 5u32 && srv.gameplay.food[chick] > 0.0f32
         let age = srv.gameplay.baby_age[chick]
