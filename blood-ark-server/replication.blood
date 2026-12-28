@@ -1062,6 +1062,7 @@ pub fn write_prop_value(
                             s.is_engram = (stock_flags & 2u32) != 0u32
                             s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
                             s.hide_from_inventory_display = (stock_flags & 64u32) != 0u32
+                            s.never_ground = (stock_flags & 1024u32) != 0u32
                             s.use_item_stats = (stock_flags & 65536u32) != 0u32
                             s.durability = durability
                             s.default_durability = default_durability
@@ -1090,6 +1091,7 @@ pub fn write_prop_value(
                             s.is_engram = (stock_flags & 2u32) != 0u32
                             s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
                             s.hide_from_inventory_display = (stock_flags & 64u32) != 0u32
+                            s.never_ground = (stock_flags & 1024u32) != 0u32
                             s.use_item_stats = (stock_flags & 65536u32) != 0u32
                             s.durability = durability
                             s.default_durability = default_durability

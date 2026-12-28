@@ -65,7 +65,7 @@ priv struct GrindPlan {
 /// `IsValidGrindingItem` then `GrindItem`; `.None` when stock would leave the stack alone.
 /// @derived cooked PrimalEarth/Structures/StorageBox_IndustrialGrinder.uasset IsValidGrindingItem, HasCraftingRequirementsGreaterThanOne, GrindItem
 priv fn ArkServer.grind_plan(mut srv: ArkServer, settings: GrinderSettings, item: InventoryItem, stack: bool) -> Option<GrindPlan> needs { std.sys.Fs } {
-    if item.is_engram || item.is_blueprint || !item.allow_removal { return .None }
+    if item.is_engram || item.is_blueprint || item.never_ground || !item.allow_removal { return .None }
     let .Some(ri) = srv.recipes.index_of(item.kind) else { return .None }
     let roots = srv.dino_registry.roots.clone()
     let class = srv.item_class(item.kind)

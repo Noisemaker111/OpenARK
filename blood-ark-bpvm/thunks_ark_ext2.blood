@@ -529,8 +529,15 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .Some(.Byte(1u8))
         }
-        "getbehaviortree" | "findservice" => .Some(.Object(.None))
-        "resetinterval" | "finishabort" | "pausebraincomponent" | "resumebraincomponent"
+        // The controller stands for the component that runs its tree.
+        "getbehaviortree" => .Some(.Object(target))
+        "findservice" => .Some(.Object(host.tree_node_named(target, args)))
+        // @derived ShooterGameServer.pdb UBTService::ResetInterval
+        "resetinterval" => {
+            if target is .Some(node) { let _ = host.bt_resets.insert(node.id) }
+            .None
+        }
+        "finishabort" | "pausebraincomponent" | "resumebraincomponent"
         | "montage_jumptosection" | "stopanimmontage" | "montage_setplayrate" => .None
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesCount (0x5cb240)
         "getaggroentriescount" => {
@@ -628,4 +635,20 @@ priv fn call_ark_ext2_game_ai_ui(
         _ => return .None
     }
     .Some(move v)
+}
+
+/// The node of a controller's tree with this `NodeName`; the component is asked, or given first.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::FindService by UBTNode NodeName
+fn ArkNativeHost.tree_node_named(host: ArkNativeHost, target: Option<ObjectId>, args: Vec<Value>) -> Option<ObjectId> {
+    if args.is_empty() { return .None }
+    let wanted = args[args.len() - 1u64].as_str_value()
+    let owner = if args.len() > 1u64 { args[0].as_object() ?? target? } else { target? }
+    let nodes = host.bt_nodes.keys_view()
+    for i in 0..nodes.len() {
+        if host.bt_nodes.lookup(nodes[i]) != .Some(owner) { continue }
+        let node = ObjectId { id: nodes[i] }
+        let name = host.memory.get_property(node, "NodeName") catch { _ => continue }
+        if name.as_str_value() == wanted { return .Some(node) }
+    }
+    .None
 }

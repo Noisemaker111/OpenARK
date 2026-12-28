@@ -407,6 +407,19 @@ def names():
     return [m[1] for m in re.finditer(rf"^moving picture\t(/\S+) \([^)]*\b{GRAPH}\b[^)]*\)", LIST.read_text(), re.M)]
 
 
+def dumps_for(some):
+    """What the files of these blueprints say, and those they need: parents, then what the nodes name, then what the blend spaces
+    name, each in one go."""
+    out = {}
+    while some:
+        out.update(dumps_of(some))
+        text = {n: str(out[n]["exports"]) for n in some if n in out}
+        more = {n for t in text.values() for n in re.findall(rf"(?:AnimSequence|Skeleton|{'|'.join(SPACES)})'([^'.]*)", t)}
+        more |= {n for t in text.values() for n in re.findall(r"'super': '(/Game/[^'.]*)", t)}
+        some = [n for n in sorted(more - set(out)) if n.startswith("/") and (FILES / re.sub("^/Game/", "ShooterGame/Content/", n)).with_suffix(".uasset").exists()]
+    return out
+
+
 def share(_):
     from ark_image import Ark
     a = Ark()
@@ -417,16 +430,7 @@ def share(_):
             at, NEXT.value = NEXT.value, NEXT.value + 4
         if at >= len(every):
             break
-        graphs.dumps = {}
-        some = every[at:at + 4]
-        # Parents, then what their nodes name, then what the blend spaces name: each in one go.
-        while some:
-            graphs.dumps.update(dumps_of(some))
-            text = {n: str(graphs.dumps[n]["exports"]) for n in some if n in graphs.dumps}
-            more = {n for t in text.values() for n in re.findall(rf"(?:AnimSequence|Skeleton|{'|'.join(SPACES)})'([^'.]*)", t)}
-            more |= {n for t in text.values() for n in re.findall(r"'super': '(/Game/[^'.]*)", t)}
-            some = sorted(more - set(graphs.dumps) - {n for n in more if not n.startswith("/")})
-            some = [n for n in some if (FILES / re.sub("^/Game/", "ShooterGame/Content/", n)).with_suffix(".uasset").exists()]
+        graphs.dumps = dumps_for(every[at:at + 4])
         for name in every[at:at + 4]:
             mark = a.mark()
             try:

@@ -430,7 +430,7 @@ fn ArkServer.next_food(mut srv: ArkServer, bags: Vec<InventoryRef>, eats: Vec<Ea
         let own = at is .Actor { .. }
         for f in 0..eats.len() {
             let food = eats[f]
-            if own && food.left_alone { continue }
+            if !food.by_itself || own && food.left_alone { continue }
             if best is .Some((_, first)) && food.order >= first.order { continue }
             let held = match at {
                 .Actor { i } => i < srv.inventories.len() && srv.inventories[i].count_kind(food.kind) > 0u32

@@ -34,7 +34,7 @@ if [ "${1:-}" = ask ]; then
   fi
   [[ ! " ${*:-effects} " =~ " "(effects|drawn)" " ]] || bash tools/effect-files.sh
   [[ " ${*:-materials} " != *" materials "* ]] || bash tools/material-files.sh
-  [[ ! " ${*:-poses} " =~ " "(poses|slots|spaces|graphs)" " ]] || bash tools/pose-files.sh
+  [[ ! " ${*:-poses} " =~ " "(poses|slots|spaces|graphs|graph_nodes)" " ]] || bash tools/pose-files.sh
   # The libraries the game reads its recordings with, from the free server's package, and a maker of recordings to ask with.
   voices=$HOME/.cache/openark/vorbis
   if [[ " ${*:-recordings} " == *" recordings "* ]]; then
@@ -60,7 +60,7 @@ if [[ "UParticleSystemComponent::TickComponent FFXSystem::SimulateGPUParticles F
   CARD_CODE=$(cd blood-ark-client && ls particle_*.blood gpu_particles.blood dxbc*.blood wgpu*.blood stock_answers_effects.blood | grep -v _tests | xargs cat ../client-answers/answers/effects.tsv | sha256sum | cut -c1-16)
   export CARD_CODE
 fi
-if [[ "UAnimSequence::GetAnimationPose UAnimInstance::SlotEvaluatePose FAnimationRuntime::GetPoseFromBlendSpace UAnimInstance::UpdateAnimation UAnimInstance::EvaluateAnimation" == *"${1:-}"* || "${1:-}" == UBlendSpaceBase* ]]; then bash tools/pose-files.sh; fi
+if [[ "UAnimSequence::GetAnimationPose UAnimInstance::SlotEvaluatePose FAnimationRuntime::GetPoseFromBlendSpace UAnimInstance::UpdateAnimation UAnimInstance::EvaluateAnimation" == *"${1:-}"* || "${1:-}" =~ ^(UBlendSpaceBase|UAnimInstance|FAnim|FA2CSPose|FPoseLink|FComponentSpacePoseLink) ]]; then bash tools/pose-files.sh; fi
 if [[ "UMaterialInstance::GetScalarParameterValue" == *"${1:-}"* ]]; then how=--release && bash tools/material-files.sh; fi
 cd blood-ark-client
 blood pkg fetch >/dev/null 2>&1 || true
