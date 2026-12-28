@@ -41,6 +41,8 @@ pub const ATTACK_NOT_MALE: u32 = 8192
 /// A high quality attack ARK keeps for players and tamed creatures.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 pub const ATTACK_SPARES_WILD: u32 = 16384
+/// `bAttackStopsRotation`.
+pub const ATTACK_HOLDS_FACING: u32 = 65536
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -78,10 +80,77 @@ pub fn AggroList.of(list: AggroList, who: i32) -> f32 {
     0.0f32
 }
 
+/// A class's place in the family: its own Blueprint first, then what it is made from, each by its path's number.
+pub const KIN_SLOTS: u64 = 8
+/// Classes a controller names in `AggroNotifyNeighborsClasses`; ARK's own list at most four.
+pub const NAMED_KIN_SLOTS: u64 = 4
+
+/// What a creature's controller says of its anger, and whom it calls on.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) bUseAggro, MinAggroValue, AggroNotifyNeighborsClasses, bNotifyNeighborsWithoutDamage; APrimalDinoAIController::SetTarget (0x005afe70) AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget
+@derive(Copy, Eq, Show)
+pub struct AngerRules {
+    /// `bUseAggro` off: it keeps no list and calls nobody.
+    pub keeps_none: bool
+    pub least: f32
+    pub on_drop: f32
+    pub on_take: f32
+    /// It calls its neighbours even when the hit took nothing off.
+    pub calls_unhurt: bool
+    /// The creature's own class and what it is made from; 0 past the end.
+    pub line: [u32; 8]
+    /// The classes it calls on in place of its own; 0 past the end.
+    pub named: [u32; 4]
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310)
+pub fn AngerRules.native() -> AngerRules {
+    AngerRules { keeps_none: false, least: MIN_AGGRO, on_drop: AGGRO_ON_DROPPING_TARGET, on_take: AGGRO_ON_TAKING_TARGET, calls_unhurt: false,
+        line: [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32], named: [0u32, 0u32, 0u32, 0u32] }
+}
+
+/// The number a class goes by in `AngerRules`, never 0: FNV-1a of its path, without regard to case.
+/// @derived ShooterGameServer.pdb FName comparison
+pub fn kin_number(path: str) -> u32 {
+    let h = 2166136261u32
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        h = (h ^ (if c >= 'A' && c <= 'Z' { c + 32u8 } else { c }).to_u32()).wrapping_mul(16777619u32)
+    }
+    if h == 0u32 { 1u32 } else { h }
+}
+
+@budget(max_heap_allocs: 0)
+fn AngerRules.is_a(a: AngerRules, class: u32) -> bool {
+    for k in 0..KIN_SLOTS { if class != 0u32 && a.line[k] == class { return true } }
+    false
+}
+
+/// Whether one that is hit calls on `other`. With no classes named that is its own class or one made from it, of its own
+/// team. With classes named it is those, as long as both eat meat or neither does and both are tame or neither is.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) IsA, bIsCarnivore, TargetingTeam against 50000
+@budget(max_heap_allocs: 0)
+pub fn AngerRules.calls_on(mine: AngerRules, my_team: i32, my_meat: bool, other: AngerRules, team: i32, meat: bool) -> bool {
+    if mine.named[0u64] == 0u32 { return team == my_team && other.is_a(mine.line[0u64]) }
+    for k in 0..NAMED_KIN_SLOTS {
+        if other.is_a(mine.named[k]) { return meat == my_meat && (team >= 50000i32) == (my_team >= 50000i32) }
+    }
+    false
+}
+
 /// A new attacker starts at what it did; a known one adds up, never below `MinAggroValue`; fresh
-/// damage replaces a negative factor.
+/// damage replaces a negative factor. One that keeps no list adds nothing.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)
-pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) {
+@budget(max_heap_allocs: 0)
+pub fn AggroList.feed(mut list: AggroList, rules: AngerRules, who: i32, amount: f32) {
+    if !rules.keeps_none { list.add_down_to(who, amount, rules.least) }
+}
+
+/// The same for one with the native `MinAggroValue`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)
+pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) { list.add_down_to(who, amount, MIN_AGGRO) }
+
+@budget(max_heap_allocs: 0)
+fn AggroList.add_down_to(mut list: AggroList, who: i32, amount: f32, least: f32) {
     if who < 0i32 || amount == 0.0f32 { return }
     let free: u64 = AGGRO_SLOTS
     let weakest: u64 = 0
@@ -89,7 +158,7 @@ pub fn AggroList.add(mut list: AggroList, who: i32, amount: f32) {
         if list.entries[k].who == who {
             let held = list.entries[k].factor
             let next: f32 = if amount <= 0.0f32 || held >= 0.0f32 {
-                if held + amount >= MIN_AGGRO { held + amount } else { MIN_AGGRO }
+                if held + amount >= least { held + amount } else { least }
             } else { amount }
             list.entries[k] = AggroEntry { who, factor: next, age: 0.0f32 }
             return
@@ -158,11 +227,17 @@ pub struct AttackSpec {
     pub weighted: bool
     /// `bUseSecondaryAnimationInAir`.
     pub air_second: bool
+    /// Before it begins, the creature comes round to within `turn_within` degrees of its target, at `turn_rate` degrees
+    /// a second (0 keeps its own) and `turn_speed` of its ground speed.
+    /// @derived ShooterGameServer.pdb FDinoAttackInfo AttackRotationRangeDegrees, AttackRotationRate, AttackRotationGroundSpeedMultiplier
+    pub turn_within: f32
+    pub turn_rate: f32
+    pub turn_speed: f32
 }
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u32, facing_min: 0.0f32, facing_max: 0.0f32, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u32, facing_min: 0.0f32, facing_max: 0.0f32, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false, turn_within: 0.0f32, turn_rate: 0.0f32, turn_speed: 0.0f32 }
 }
 
 /// Which of an attack's animations plays: the second one in the air when the attack says so, a
@@ -258,6 +333,10 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
                 weights_listed = listed.len()
             }
             else if name == "bUseSecondaryAnimationInAir" { a.air_second = on }
+            else if name == "AttackRotationRangeDegrees" { a.turn_within = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "AttackRotationRate" { a.turn_rate = cooked_yaw(p.value) ?? 0.0f32 }
+            else if name == "AttackRotationGroundSpeedMultiplier" { a.turn_speed = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "bAttackStopsRotation" && on { a.flags = a.flags | ATTACK_HOLDS_FACING }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackStateTypeClass" && p.value is .Object { index } {
@@ -406,8 +485,9 @@ pub fn switch_target(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) 
     let old = gp.target_actor_idx[i]
     if old != target {
         let list = gp.aggro[i]
-        if old >= 0i32 { list.add(old, AGGRO_ON_DROPPING_TARGET) }
-        list.add(target, AGGRO_ON_TAKING_TARGET)
+        let rules = gp.ai[i].anger
+        if old >= 0i32 { list.feed(rules, old, rules.on_drop) }
+        list.feed(rules, target, rules.on_take)
         gp.aggro[i] = list
     }
     engage(mut gp, i, target, secs)
@@ -518,6 +598,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         return false
     }
     let k = gp.picked[i].to_u64() - 1u64
+    if !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
     gp.picked[i] = 0u8
     if gp.ai[i].attacks[k].special != SPECIAL_NONE {
         start_special(mut gp, i, k, actors.mode[i], tick_num)

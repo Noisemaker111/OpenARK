@@ -53,7 +53,8 @@ fn text_of(path: str) -> str needs { std.sys.Fs } fails { ReadFault } {
     }
 }
 
-pub fn write_content(dir: str, move entries: Vec<ContentEntry>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
+/// `gone` are the scripts left out before, of which only the count is kept.
+pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     entries.sort_by { a, b =>
         let x = "${a.from} ${a.native} ${a.key}"
         let y = "${b.from} ${b.native} ${b.key}"
@@ -73,6 +74,7 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, bases: Map<str, 
     let scripts = std.bytes.Bytes.new()
     scripts.push_str("# package\tnative class\tfrom, then a line a function: name\twhat it calls\te when ARK's own code starts it. A line starting with - is a reason with how many it left out\n")
     let dropped: Map<str, u64> = Map.new()
+    for i in 0..gone.len() { dropped.insert("${gone[i].from}\t${gone[i].reason}", gone[i].count) }
     let used: Set<str> = Set.new()
     let open = ""
     for i in 0..entries.len() {

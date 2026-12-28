@@ -34,10 +34,13 @@ pub struct Fear {
     pub looked_y: f32
     /// It runs because of this and goes back to its enemy after.
     pub runs: bool
+    /// Since it last began to run from being hurt, and whether it is on that run now.
+    pub since_fled: f32
+    pub fleeing_hurt: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) LastForcedFleeTime, LastExecutedAttackTime, LastFleeLocCheckTime -1000
-pub fn Fear.none() -> Fear { Fear { since_run: 1000.0f32, since_attack: 0.0f32, since_look: 1000.0f32, looked_x: 0.0f32, looked_y: 0.0f32, runs: false } }
+pub fn Fear.none() -> Fear { Fear { since_run: 1000.0f32, since_attack: 0.0f32, since_look: 1000.0f32, looked_x: 0.0f32, looked_y: 0.0f32, runs: false, since_fled: 1000.0f32, fleeing_hurt: false } }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) defaults
 pub fn FearRules.native() -> FearRules {
@@ -119,6 +122,7 @@ fn take_fright(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, shapes: Vec<Ch
     f.since_run += dt
     f.since_attack += dt
     f.since_look += dt
+    f.since_fled += dt
     let fights = st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK
     let foe = gp.target_actor_idx[i]
     let n = std.num.min(actors.len(), gp.is_dead.len())

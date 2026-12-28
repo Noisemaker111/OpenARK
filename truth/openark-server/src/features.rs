@@ -1433,8 +1433,8 @@ fn far(a: &[f64; 3], b: &[f64; 3]) -> f64 {
 }
 
 /// Where the player's own game said they were, by the move's time.
-fn said(s: &Session) -> BTreeMap<u64, [f64; 3]> {
-    s.stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "rpc" && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
+fn said(events: &[WireEvent]) -> BTreeMap<u64, [f64; 3]> {
+    events.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "rpc" && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
         .filter_map(|e| Some((number(&e.args, "TimeStamp")?.to_bits(), place(&e.args, "ClientLoc")?))).collect()
 }
 
@@ -1445,6 +1445,9 @@ const SETTLES_S: f64 = 2.0;
 
 /// How far from where it has a player stock lets them be, cm (`AGameNetworkManager`, `MAXPOSITIONERRORSQUARED` 9).
 const LETS_BE: f64 = 3.0;
+
+/// A move is told to the hundredth of a centimetre: a replayed one further than this from its recording was sent elsewhere.
+const ELSEWHERE: f64 = 0.1;
 
 /// How near `p` is to the straight way from `a` to `b`.
 fn from_way(p: &[f64; 3], a: &[f64; 3], b: &[f64; 3]) -> f64 {
@@ -1471,9 +1474,12 @@ fn toss_ups(takes: &[(BTreeMap<u64, [f64; 3]>, &View)]) -> Vec<([f64; 3], f64)> 
 /// Walking: where the server had the player at every move, next to where stock had them.
 fn walked(sessions: &[&Session], views: &[Pair], sheet: &mut Sheet) {
     // The ground is the same in all of them.
-    let chance = toss_ups(&sessions.iter().zip(views).map(|(s, (stock, _))| (said(s), &**stock)).collect::<Vec<_>>());
+    let chance = toss_ups(&sessions.iter().zip(views).map(|(s, (stock, _))| (said(&s.stock), &**stock)).collect::<Vec<_>>());
     for (s, (stock, ours)) in sessions.iter().zip(views) {
-        let said = said(s);
+        // A player who had to walk elsewhere to reach a creature that roamed elsewhere is on ground stock never said a word about:
+        // those moves have no right answer here.
+        let sent = said(&s.ours);
+        let said = said(&s.stock);
         let mut allowed = (f64::NEG_INFINITY, 0.0);
         let at = |v: &View| -> BTreeMap<u64, [f64; 3]> {
             v.path.iter().filter_map(|(t, moved)| Some((t.to_bits(), (*moved).or_else(|| said.get(&t.to_bits()).copied())?))).collect()
@@ -1485,6 +1491,7 @@ fn walked(sessions: &[&Session], views: &[Pair], sheet: &mut Sheet) {
         let mut bad = Vec::new();
         for (t, p) in &got {
             let Some(truth) = want.get(t).or_else(|| said.get(t)) else { continue };
+            if let (Some(a), Some(b)) = (sent.get(t), said.get(t)) && far(a, b) > ELSEWHERE { continue }
             let off = far(p, truth);
             let now = f64::from_bits(*t);
             let here = chance.iter().filter(|(at, _)| far(at, truth) < SAME_PLACE).map(|(_, by)| *by).fold(0.0, f64::max);
