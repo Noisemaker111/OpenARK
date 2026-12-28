@@ -541,7 +541,12 @@ pub fn call_world_ops_thunk(
             let start = arg_at(args, 2).as_vector()
             let ignore: Vec<ObjectId> = []
             if arg_at(args, 3).as_object() is .Some(ig) { ignore.push(ig) }
-            let hit = perform_line_trace(host, start, end, ignore).is_some()
+            // It asks about the world alone: a creature in the way, or the one it starts from, does not stop it.
+            // @derived ShooterGameServer.pdb UVictoryCore::BPFastTrace (0x012812f0) ECC_GameTraceChannel11
+            let hit = match host.physics {
+                .Some(scene) => scene.line_trace_single(start, end, ignore_ids_to_u32(ignore)).is_some()
+                .None => perform_line_trace(host, start, end, ignore).is_some()
+            }
             .Some(.Bool(!hit))
         }
         "vtracesinglebp" => {
