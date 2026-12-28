@@ -1161,6 +1161,7 @@ pub fn upload_ark_post_process_and_clouds(
     ms: MapSkySettings,
     content_root: str,
     max_tex: u64,
+    reach: ReflReach,
 ) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
 
@@ -1197,7 +1198,7 @@ pub fn upload_ark_post_process_and_clouds(
         }
     }
 
-    let gpu_passes = gpu_passes_init(pp.view_of())
+    let gpu_passes = gpu_passes_init(pp.view_of(), reach)
     // Load real cooked Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
     let cl_path = std.path.join(ark_root, "Engine/Content/EngineSky/T_Sky_Clouds_M.uasset")
     let cl_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cl_path)?) } catch { std.sys.IoError { .. } => .None }

@@ -51,6 +51,15 @@ blood-ark-client.exe island --connect 127.0.0.1:17787 --window
 # 1:1 ~350ms real-world slice capture at an exact UE pose (shared by parity & Mod Studio)
 blood-ark-client.exe slice out.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,0 --eye-offset 64 --fov 90 --time-of-day 12.0 --width 1920 --height 1080 --bench 30
 
+# Mod Studio's local world: our server and client on that patch with a mod loaded, driven by steps. `bash tools/world.sh`
+# starts it; this is the client half, which answers one step per line on the control port
+blood-ark-client.exe world --connect 127.0.0.1:17787 --control 17789 --admin-password <word> --ue-pos -113927,234913,0 --no-far --radius 12000 --prop-radius 12000 --horizon-radius 40000
+
+# One patch of the map instead of the whole view: 8.5 s and 850 MB on the processor alone. The server loads the same patch
+# with --around (7 s and 210 MB, against 10 s and 1 GB for its usual whole-map start)
+blood-ark-client.exe slice out.png --ue-pos -113927,234913,-14341.5137 --max-tex 512 --no-far --radius 12000 --prop-radius 12000 --horizon-radius 40000
+blood-ark-server serve --map-dir <ARK> --around -113927,234913,30000
+
 # Mod Studio single-renderer 1:1 test area (drops any cooked dino/structure onto the real beach)
 openark-blood-studio.exe slice out-raptor.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,0 --drop-asset <mesh.uasset> --drop-diff <diff.uasset> --drop-norm <norm.uasset>
 

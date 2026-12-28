@@ -1790,7 +1790,7 @@ pub fn load_umap_file(
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
     let empty_roots = ArkMapRoots.empty()
     let mesh_cache = MeshCollisionCache.new()
-    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, mut mesh_cache, mut guid_cache)?
+    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, MapPatch.whole(), mut mesh_cache, mut guid_cache)?
 }
 
 /// Full cooked `.umap` loader with external `UStaticMesh` `.uasset` `UBodySetup` resolution via
@@ -1800,6 +1800,7 @@ pub fn load_umap_file_with_assets(
     package_path: str,
     max_hf_tiles: u64,
     roots: ArkMapRoots,
+    patch: MapPatch,
     mut mesh_cache: MeshCollisionCache,
     mut guid_cache: NetGuidCache,
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
@@ -1936,6 +1937,7 @@ pub fn load_umap_file_with_assets(
             continue
         }
         let comp_xf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
+        if is_sm && !patch.holds(comp_xf.translation) { continue }
 
         // Extract ALL real harvestable foliage/HISM instances (trees, rocks, bushes, driftwood)
         // regardless of BVH triangle cap or bush NoCollision flags!
@@ -1972,7 +1974,7 @@ pub fn load_umap_file_with_assets(
                     let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
                     let world_xf = inst_xf.compose(comp_xf)
                     let avg_sc = (f32_abs(world_xf.scale.x) + f32_abs(world_xf.scale.y) + f32_abs(world_xf.scale.z)) / 3.0f32
-                    if std.f32.is_finite(world_xf.translation.x) && std.f32.is_finite(world_xf.translation.y) && std.f32.is_finite(world_xf.translation.z) {
+                    if patch.holds(world_xf.translation) && std.f32.is_finite(world_xf.translation.x) && std.f32.is_finite(world_xf.translation.y) && std.f32.is_finite(world_xf.translation.z) {
                         foliage_instances.push(RawFoliageInstance {
                             component_guid: comp_guid,
                             instance_index: ii.to_u32(),
@@ -2032,7 +2034,7 @@ pub fn load_umap_file_with_assets(
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
                         let mesh = number_mesh(mut solid_meshes, "$package_path#$sm_idx", cached.tris)
-                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, read_floor_limits(span.props, edata.view_of()), mut solids, mut foliage_instances, own_from)
+                        hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, read_floor_limits(span.props, edata.view_of()), patch, mut solids, mut foliage_instances, own_from)
                     }
                 }
             }
@@ -2050,7 +2052,7 @@ pub fn load_umap_file_with_assets(
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
                             let mesh = number_mesh(mut solid_meshes, key, cached.tris)
-                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, read_floor_limits(span.props, edata.view_of()), mut solids, mut foliage_instances, own_from)
+                            hism_inst += place_instances(mesh, edata.view_of(), arr_off, cnt, ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some(), comp_xf, read_floor_limits(span.props, edata.view_of()), patch, mut solids, mut foliage_instances, own_from)
                         }
                     }
                 }
@@ -2074,6 +2076,7 @@ pub fn load_umap_file_with_assets(
                     std.sys.IoError { .. } => continue
                 }
                 if decode_heightfield_export(hdr, exp, edata.view_of(), landscape_scale, landscape_origin) is .Some(tile) {
+                    if !patch.touches(tile.world_bounds) { continue }
                     hf_loaded += 1u64
                     hf_samples += tile.hf.samples.len()
                     if tile.hf.rows >= 2u32 && tile.hf.columns >= 2u32 {
@@ -2167,6 +2170,32 @@ pub fn load_umap_file_with_assets(
 // ============================================================================
 // 5. Generic Multi-Map Real Cooked `--map-dir` + `--map` Server Boot Loader
 // ============================================================================
+
+/// The part of a map to load: everything within `radius` of a point, or the whole map at `radius` 0. Mod Studio's
+/// local world stands on one patch of an island, so it neither reads nor keeps the rest.
+@derive(Copy, Eq, Show)
+pub struct MapPatch {
+    pub x: f32
+    pub y: f32
+    pub radius: f32
+}
+
+pub fn MapPatch.whole() -> MapPatch { MapPatch { x: 0.0f32, y: 0.0f32, radius: 0.0f32 } }
+
+/// @derived UE4.5 UWorldComposition::GetDistanceVisibleLevels (a level streams by its distance from the view)
+@budget(max_heap_allocs: 0)
+pub fn MapPatch.holds(p: MapPatch, at: Vec3) -> bool {
+    if p.radius <= 0.0f32 { return true }
+    let dx = at.x - p.x; let dy = at.y - p.y
+    dx * dx + dy * dy <= p.radius * p.radius
+}
+
+/// @derived UE4.5 UWorldComposition::GetDistanceVisibleLevels
+@budget(max_heap_allocs: 0)
+pub fn MapPatch.touches(p: MapPatch, b: Aabb) -> bool {
+    if p.radius <= 0.0f32 || !b.is_valid() { return true }
+    b.min.x <= p.x + p.radius && b.max.x >= p.x - p.radius && b.min.y <= p.y + p.radius && b.max.y >= p.y - p.radius
+}
 
 /// Telemetry and world metadata produced by booting from a real cooked `--map-dir`.
 @derive(Eq, Show)
@@ -2343,7 +2372,7 @@ pub fn load_map_dir(
     max_hf_tiles: u64,
     mut guid_cache: NetGuidCache,
 ) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, mut guid_cache)?
+    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, MapPatch.whole(), mut guid_cache)?
 }
 
 /// Multi-map boot loader: auto-discovers the main persistent `.umap`, primary landscape sublevel,
@@ -2354,6 +2383,7 @@ pub fn load_map_dir_for_map(
     map_name: str,
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
+    patch: MapPatch,
     mut guid_cache: NetGuidCache,
 ) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     let t0 = std.sys.Clock.now()
@@ -2387,6 +2417,7 @@ pub fn load_map_dir_for_map(
                 pkg_path,
                 max_hf_tiles,
                 roots,
+                patch,
                 mut mesh_cache,
                 mut guid_cache,
             )?)

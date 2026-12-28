@@ -89,10 +89,10 @@ priv fn re_shader(ark_root: str) -> Option<str> needs { std.sys.Env, std.sys.Fs 
 
 /// Builds the pass, loads the island's captures and hands all of it to the renderer.
 /// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
-pub fn gpu_refl_env_init(brdf_view: u64) -> GpuReflCubes needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+pub fn gpu_refl_env_init(brdf_view: u64, reach: ReflReach) -> GpuReflCubes needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let out = gpu_refl_cubes_empty()
     let .Some(root) = dxbc_find_ark_root() else { return out }
-    let scene = load_reflection_scene(root)
+    let scene = refl_within(kept_reflection_scene(root), reach)
     let count = scene.cubes.len() / REFL_SNAPSHOTS
     if scene.captures.is_empty() || count == 0u64 || brdf_view == 0u64 { return out }
     let .Some(wgsl) = re_shader(root) else { return out }

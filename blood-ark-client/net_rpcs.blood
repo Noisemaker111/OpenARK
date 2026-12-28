@@ -4,6 +4,12 @@ namespace blood_ark_client
 
 pub const RPC_PC_CLIENT_NOTIFY_UNLOCKED_ENGRAM: u32 = 169u32
 pub const RPC_PC_SERVER_REQUEST_LEVEL_UP: u32 = 312u32
+/// @derived ShooterGame.pdb APlayerController::ClientMessage
+pub const RPC_PC_CLIENT_MESSAGE: u32 = 45u32
+/// @derived ShooterGame.pdb APlayerController::ServerCheat
+pub const RPC_PC_SERVER_CHEAT: u32 = 116u32
+/// @derived ShooterGame.pdb AShooterPlayerController::CheckCheatsPassword
+pub const RPC_PC_CHECK_CHEATS_PASSWORD: u32 = 117u32
 pub const RPC_PS_SERVER_APPLY_ENGRAM_POINTS: u32 = 81u32
 pub const PS_CLASS_NET_CACHE_MAX_INDEX: u32 = 106u32
 
@@ -128,6 +134,15 @@ pub fn build_server_request_level_up_rpc_bunch(stat: u8) -> ClientBitWriter {
     params.write_bit(stat != 0u8)
     if stat != 0u8 { params.write_u64_bits(stat.to_u64(), 4u64) }
     wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_LEVEL_UP, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// The console's `enablecheats <password>` (`CheckCheatsPassword`) and `cheat <command>` (`ServerCheat`).
+/// @derived ShooterGame.pdb AShooterPlayerController::CheckCheatsPassword, APlayerController::ServerCheat
+pub fn build_console_rpc_bunch(rpc: u32, text: str) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(!text.is_empty())
+    if !text.is_empty() { params.write_fstring(text.clone()) }
+    wrap_actor_rpc_block(rpc, PC_CLASS_NET_CACHE_MAX_INDEX, params)
 }
 
 /// `ShooterPlayerState::ServerRequestApplyEngramPoints` (RPC 81): `forItemEntry` is the item class,
@@ -452,6 +467,7 @@ pub fn decode_server_client_rpc_block_with_cache(
             0u32
         }
         let b_eq = if ar.bits_left() >= 1u64 { ar.read_bit(abuf)? } else { false }
+        events.items_from_guid = inv_guid
         if !b_eq && inv_guid != 0u32 && inv_guid == events.remote_inventory_guid {
             events.remote_inventory_items.clear()
         }
@@ -550,6 +566,10 @@ pub fn decode_server_client_rpc_block_with_cache(
         events.view_target_updates += 1u64
         return 1u64
     }
+    if field_idx == RPC_PC_CLIENT_MESSAGE {
+        if ar.read_bit(abuf)? { events.console_lines.push(ar.read_fstring(abuf)?) }
+        return 1u64
+    }
     if field_idx == RPC_PC_CLIENT_CHAT_MESSAGE {
         let has_chat = ar.read_bit(abuf)?
         if has_chat {
@@ -598,9 +618,15 @@ pub struct LiveRpcEvents {
     pub view_target_guid: u32
     pub inventory_items: Vec<ReplicatedInventoryItem>
     pub remote_inventory_guid: u32
+    /// The inventory the server last began sending the items of.
+    pub items_from_guid: u32
     pub remote_inventory_items: Vec<ReplicatedInventoryItem>
     pub remote_sync_count: u64
     pub chat_messages: Vec<ReceivedChatMessage>
+    /// `ClientMessage` lines: what the server answers to a console command.
+    pub console_lines: Vec<str>
+    /// Classes of actors the server opened that this client keeps no state of.
+    pub unread_classes: Vec<str>
     /// `ClientNotifyUnlockedEngram` notices.
     pub engrams_unlocked: u64
     pub held_weapon_ch: u32
@@ -634,9 +660,12 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         view_target_guid: 0u32,
         inventory_items: Vec.new<ReplicatedInventoryItem>(),
         remote_inventory_guid: 0u32,
+        items_from_guid: 0u32,
         remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
         remote_sync_count: 0u64,
         chat_messages: Vec.new<ReceivedChatMessage>(),
+        console_lines: Vec.new<str>(),
+        unread_classes: Vec.new<str>(),
         engrams_unlocked: 0u64,
         held_weapon_ch: 0u32,
         held_weapon_guid: 0u32,

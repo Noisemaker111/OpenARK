@@ -48,6 +48,7 @@ pub struct ReflCapture {
 
 /// Where one cubemap lies on disk. `packed` is its zlib length, or 0 when it is stored plain.
 /// @derived UReflectionCaptureData::Serialize, FReflectionCaptureFullHDRDerivedData::Serialize (ShooterGame.pdb)
+@derive(std.Json)
 pub struct ReflCubeAt {
     pub path: str
     pub at: u64
@@ -320,6 +321,135 @@ pub fn refl_sky_cube(ark_root: str, snap: u64) -> ReflCubeAt needs { std.sys.Fs 
     ReflCubeAt { path: path, at: size - 152u64 - REFL_CUBE_BYTES, packed: 0u64 }
 }
 
+/// A capture as it is kept: its five names, and every number by its bits so none is rounded.
+/// @derived FReflectionCaptureProxy::FReflectionCaptureProxy (ShooterGame.pdb)
+@derive(std.Json)
+priv struct ReflKeptCapture {
+    names: Vec<str>
+    cooked_at: u64
+    cooked_len: u64
+    bits: Vec<u32>
+    is_box: bool
+    parent_brightness: bool
+    cube: i32
+}
+
+@derive(std.Json)
+priv struct ReflKept {
+    captures: Vec<ReflKeptCapture>
+    cubes: Vec<ReflCubeAt>
+}
+
+/// @derived FReflectionCaptureProxy::FReflectionCaptureProxy (ShooterGame.pdb)
+priv fn refl_keep(s: ReflScene) -> ReflKept {
+    let captures = Vec.new<ReflKeptCapture>()
+    for i in 0u64..s.captures.len() {
+        let c = s.captures[i]
+        let bits = Vec.new<u32>()
+        for v in [c.at.pos, c.at.ax, c.at.ay, c.at.az, c.at.scale] {
+            let (x, y, z) = v
+            bits.push(x.to_bits()); bits.push(y.to_bits()); bits.push(z.to_bits())
+        }
+        for v in [c.radius, c.transition, c.falloff, c.brightness, c.fade_start, c.fade_end] { bits.push(v.to_bits()) }
+        captures.push(ReflKeptCapture {
+            names: [c.level.clone(), c.actor.clone(), c.parent.clone(), c.owner.clone(), c.cooked_path.clone()].to_vec(),
+            cooked_at: c.cooked_at, cooked_len: c.cooked_len, bits, is_box: c.is_box, parent_brightness: c.use_parent_brightness, cube: c.cube,
+        })
+    }
+    ReflKept { captures, cubes: s.cubes.clone() }
+}
+
+/// `.None` for a file of another shape.
+/// @derived FReflectionCaptureProxy::FReflectionCaptureProxy (ShooterGame.pdb)
+priv fn refl_unkeep(k: ReflKept) -> Option<ReflScene> {
+    let captures = Vec.new<ReflCapture>()
+    for i in 0u64..k.captures.len() {
+        let c = k.captures[i]
+        if c.names.len() != 5u64 || c.bits.len() != 21u64 { return .None }
+        let f = Vec.new<f32>()
+        for b in 0u64..21u64 { f.push(std.f32.from_bits(c.bits[b])) }
+        captures.push(ReflCapture {
+            level: c.names[0].clone(), actor: c.names[1].clone(), parent: c.names[2].clone(), owner: c.names[3].clone(),
+            cooked_path: c.names[4].clone(), cooked_at: c.cooked_at, cooked_len: c.cooked_len, is_box: c.is_box,
+            at: ReflTransform { pos: (f[0], f[1], f[2]), ax: (f[3], f[4], f[5]), ay: (f[6], f[7], f[8]), az: (f[9], f[10], f[11]), scale: (f[12], f[13], f[14]) },
+            radius: f[15], transition: f[16], falloff: f[17], brightness: f[18], use_parent_brightness: c.parent_brightness,
+            fade_start: f[19], fade_end: f[20], visible: true, cube: c.cube,
+        })
+    }
+    .Some(ReflScene { captures, cubes: k.cubes.clone() })
+}
+
+/// What a scene can show: everything within `radius` of a point, in game units. Radius 0 is the whole map.
+/// @derived FReflectionCaptureProxy::InfluenceRadius (ShooterGame.pdb)
+@derive(Copy)
+pub struct ReflReach {
+    pub x: f32
+    pub y: f32
+    pub radius: f32
+}
+
+/// Only the captures whose light falls inside `reach`, with their cubemaps numbered afresh. The picture is the same:
+/// the others touch nothing the scene holds, and each cubemap costs 2.7 MB twice over.
+/// @derived TReflectionEnvironmentTiledDeferredCS (ShooterGame.pdb), which weighs a capture by its influence radius
+pub fn refl_within(s: ReflScene, reach: ReflReach) -> ReflScene {
+    if reach.radius <= 0.0f32 { return ReflScene { captures: s.captures.slice(0u64, s.captures.len()), cubes: s.cubes.slice(0u64, s.cubes.len()) } }
+    let captures = Vec.new<ReflCapture>()
+    let cubes = Vec.new<ReflCubeAt>()
+    let number = Map.new<i32, i32>()
+    for i in 0u64..s.captures.len() {
+        let c = s.captures[i].clone()
+        let (x, y, _) = c.at.pos
+        let far = c.radius + reach.radius
+        if (x - reach.x) * (x - reach.x) + (y - reach.y) * (y - reach.y) > far * far { continue }
+        let n = number.lookup(c.cube) ?? -1i32
+        if n < 0i32 {
+            n = number.len().to_i32()
+            number.insert(c.cube, n)
+            let from = c.cube.to_u64() * REFL_SNAPSHOTS
+            for k in 0u64..REFL_SNAPSHOTS { cubes.push(s.cubes[from + k].clone()) }
+        }
+        c.cube = n
+        captures.push(c)
+    }
+    ReflScene { captures, cubes }
+}
+
+/// Where a scan of this install's maps is kept, named by the size of every file it reads.
+/// @derived FDerivedDataCacheInterface (ShooterGame.pdb)
+priv fn refl_kept_path(ark_root: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let h = 14695981039346656037u64
+    let maps = std.path.join(ark_root, "ShooterGame/SeekFreeContent/Maps/theislandsubmaps")
+    let entries = list_dir_entries_safe(maps)
+    for i in 0u64..entries.len() {
+        let size = try { std.sys.Fs.lstat(std.path.join(maps, entries[i].name))?.len } catch { std.sys.IoError { .. } => 0u64 }
+        let name = umg_ascii_lower(entries[i].name)
+        for b in 0u64..name.len() { h = (h ^ name.byte(b).to_u64()).wrapping_mul(1099511628211u64) }
+        h = (h ^ size).wrapping_mul(1099511628211u64)
+    }
+    std.path.join(default_slice_cache_dir(""), "reflections_v1_$h.json")
+}
+
+/// `load_reflection_scene`, reading every map only the first time: the scan opens all of the island's maps, and what it
+/// finds is a list of places that stays true for as long as those files do.
+/// @derived FDerivedDataCacheInterface (ShooterGame.pdb)
+pub fn kept_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Env, std.sys.Fs } {
+    let path = refl_kept_path(ark_root)
+    let kept: Option<ReflScene> = try { refl_unkeep(std.json.decode<ReflKept>(std.sys.Fs.read_text(path)?)?) } catch { _ => .None }
+    if kept is .Some(k) {
+        // The list holds paths, so it is only good for the folder it was made from.
+        if k.cubes.is_empty() || k.cubes[0].path.is_empty() || k.cubes[0].path.starts_with(ark_root) { return k.clone() }
+    }
+    let scene = load_reflection_scene(ark_root)
+    if !scene.captures.is_empty() {
+        let _ = try {
+            std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+            std.sys.Fs.write_atomic(path, std.bytes.of_str(std.json.encode(refl_keep(scene))).view_of())?
+            true
+        } catch { std.sys.IoError { .. } => false }
+    }
+    scene
+}
+
 /// Loads every capture placed in the island's cooked maps and the cubemaps ARK baked for them.
 /// @derived FScene::AllocateReflectionCaptures (ShooterGame.pdb)
 pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
@@ -403,4 +533,23 @@ pub fn load_reflection_scene(ark_root: str) -> ReflScene needs { std.sys.Fs } {
         if best != a { captures.swap(a, best) }
     }
     ReflScene { captures: captures, cubes: cubes }
+}
+
+test "a kept reflection scan gives back the same captures" {
+    let at = ReflTransform { pos: (1.5f32, -2.25f32, 0.1f32), ax: (1.0f32, 0.0f32, 0.0f32), ay: (0.0f32, 1.0f32, 0.0f32), az: (0.0f32, 0.0f32, 1.0f32), scale: (3.0f32, 4.0f32, 5.0f32) }
+    let c = ReflCapture {
+        level: "e2_near", actor: "Cave_3", parent: "", owner: "Cave_1", cooked_path: "/maps/e2.umap", cooked_at: 9000000000u64, cooked_len: 77u64,
+        is_box: true, at, radius: 0.3f32, transition: 100.0f32, falloff: 0.5f32, brightness: 1.1f32, use_parent_brightness: true,
+        fade_start: 8000.0f32, fade_end: 25000.0f32, visible: true, cube: 0i32,
+    }
+    let s = ReflScene { captures: [c].to_vec(), cubes: Vec.filled(REFL_SNAPSHOTS, ReflCubeAt { path: "/a", at: 5u64, packed: 6u64 }) }
+    let text = std.json.encode(refl_keep(s))
+    let back: Option<ReflScene> = try { refl_unkeep(std.json.decode<ReflKept>(text)?) } catch { _ => .None }
+    let .Some(b) = back else { assert false; return }
+    assert std.json.encode(refl_keep(b)) == text
+    let (_, _, z) = b.captures[0].at.pos
+    let reached = refl_within(b, ReflReach { x: 50.0f32, y: 0.0f32, radius: 100.0f32 })
+    assert reached.captures.len() == 1u64
+    assert refl_within(b, ReflReach { x: 5000.0f32, y: 0.0f32, radius: 100.0f32 }).captures.is_empty()
+    assert z == 0.1f32 && b.captures[0].owner == "Cave_1" && b.captures[0].cooked_at == 9000000000u64 && b.cubes[0].packed == 6u64
 }

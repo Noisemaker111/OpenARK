@@ -42,24 +42,9 @@ pub fn gpu_shadow_empty() -> GpuShadowState {
     }
 }
 
-/// @derived FArchiveFileReaderGeneric::Seek (ShooterGame.pdb)
-priv fn sh_read_at(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
-    try {
-        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
-        let res = try std.sys.Fs.read_exact_at(fd, off, len)
-        std.sys.Fs.close_quiet(move fd)
-        match res {
-            .Ok(data) => .Some(move data)
-            .Err(_) => .None
-        }
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-}
-
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
 priv fn sh_compile_dxbc(path: str, off: u64, len: u64, bm: DxbcBindMap) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
-    let .Some(dx) = sh_read_at(path, off, len) else { return 0u64 }
+    let .Some(dx) = kept_range(path, off, len) else { return 0u64 }
     let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     wgpu_create_shader_str(wgsl)
 }

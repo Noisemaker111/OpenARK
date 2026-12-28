@@ -181,3 +181,13 @@ test "zero-alloc multi-tile CollisionWorld queries work across scaled LandscapeT
     assert rh_ok
     assert ch_ok
 }
+
+test "a map patch holds what stands near it, and no radius is the whole map" {
+    let p = MapPatch { x: 1000.0f32, y: -2000.0f32, radius: 500.0f32 }
+    assert p.holds(Vec3 { x: 1400.0f32, y: -2000.0f32, z: 90000.0f32 })
+    assert !p.holds(Vec3 { x: 1400.0f32, y: -2400.0f32, z: 0.0f32 })
+    let near = Aabb { min: Vec3 { x: 1400.0f32, y: -9000.0f32, z: 0.0f32 }, max: Vec3 { x: 9000.0f32, y: 9000.0f32, z: 1.0f32 } }
+    let far = Aabb { min: Vec3 { x: 1600.0f32, y: -9000.0f32, z: 0.0f32 }, max: Vec3 { x: 9000.0f32, y: 9000.0f32, z: 1.0f32 } }
+    assert p.touches(near) && !p.touches(far)
+    assert MapPatch.whole().holds(Vec3 { x: 9.0e6f32, y: 0.0f32, z: 0.0f32 }) && MapPatch.whole().touches(far)
+}

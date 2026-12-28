@@ -69,7 +69,7 @@ priv fn drive_stat(name: str) -> Option<u8> {
 
 /// Sends one reliable RPC block on an actor channel.
 /// @derived ShooterGame.exe UActorChannel (one reliable actor-channel bunch)
-priv fn LiveUdpSession.send_drive_rpc(mut sess: LiveUdpSession, channel: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
+fn LiveUdpSession.send_drive_rpc(mut sess: LiveUdpSession, channel: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
     let pkt = sess.conn.frame_actor_rpc_packet(channel, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
@@ -91,7 +91,7 @@ priv fn LiveUdpSession.held_of(sess: LiveUdpSession, asset: str) -> u32 {
 }
 
 /// @derived ShooterGame.exe UNetDriver::TickDispatch
-priv fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.Net, std.sys.Clock } {
+fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.Net, std.sys.Clock } {
     let end = std.sys.Clock.now() + ns
     while std.sys.Clock.now() < end {
         let _ = sess.poll(64u64)
@@ -99,14 +99,15 @@ priv fn LiveUdpSession.pump(mut sess: LiveUdpSession, ns: u64) needs { std.sys.N
     }
 }
 
-/// The class name after the last `.`, without `PrimalItem..._` prefixes or `_C`.
+/// The class name after the last `.`, also when a class default object is named.
 /// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemTemplateQuantity (items are matched by class)
 priv fn drive_item_label(class_name: str) -> str {
     let start = 0u64
     for i in 0u64..class_name.len() {
         if class_name.byte(i) == 46u8 { start = i + 1u64 }
     }
-    class_name[start..class_name.len()].clone()
+    let label = class_name[start..class_name.len()].clone()
+    if label.starts_with("Default__") { label[9u64..label.len()].clone() } else { label }
 }
 
 /// @derived ShooterGame.exe UPrimalInventoryComponent::GetItemAtSlot
@@ -133,7 +134,7 @@ priv fn drive_wait_pawn(mut sess: LiveUdpSession) -> Result<(), str> needs { std
         }
         sess.pump(10_000_000u64)
     }
-    .Err("the survivor never replicated")
+    .Err("the survivor never replicated (handshake step ${sess.stage}, ${sess.rep_packets} updates read, ${sess.actor_spawns_decoded} actors opened, status=${sess.player_status.received_subobject}, inventory=${sess.player_status.inventory_comp_guid})")
 }
 
 /// Swings until every `Resource=qty` is held.

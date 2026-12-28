@@ -347,6 +347,13 @@ pub fn PostJoinRpcState.set_level_visible(mut st: PostJoinRpcState, package: str
     st.visible_levels = move kept
 }
 
+/// Where a survivor without a bed starts: the middle of a loaded patch, else a spawn region.
+/// @derived ShooterGameServer.pdb AShooterGameMode::FindPlayerStart
+pub fn ArkServer.start_point(srv: ArkServer, spawn_point_id: i32, spawn_region_index: i32) -> Vec3 {
+    if srv.patch.radius <= 0.0f32 { return resolve_island_spawn_point(spawn_point_id, spawn_region_index, srv.collision) }
+    Vec3 { x: srv.patch.x, y: srv.patch.y, z: srv.collision.ground_z_at(srv.patch.x, srv.patch.y, 50_000.0f32, -14_150.0f32) }
+}
+
 /// Resolves an Island beach spawn coordinate for `(spawn_point_id, spawn_region_index)`
 /// snapped to `CollisionWorld.ground_z_at`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
