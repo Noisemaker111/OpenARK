@@ -70,7 +70,6 @@ exact	HUD	URadialSelectorHUD::GetCurrentSelectionIndex
 exact	HUD	URadialSelectorHUD::GetNumDivisionScalar
 exact	animation	AEFConstantKeyLerp<1>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<1>::GetBoneAtomTranslation
-exact	animation	AEFConstantKeyLerp<1>::GetPoseRotations
 exact	animation	AEFConstantKeyLerp<2>::GetBoneAtomRotation
 exact	animation	AEFConstantKeyLerp<2>::GetBoneAtomTranslation
 exact	animation	AEFConstantKeyLerp<3>::GetBoneAtomRotation
@@ -82,11 +81,8 @@ exact	animation	AEFConstantKeyLerp<6>::GetBoneAtomTranslation
 exact	animation	AEFPerTrackCompressionCodec::GetBoneAtom
 exact	animation	AEFPerTrackCompressionCodec::GetBoneAtomRotation
 exact	animation	AEFPerTrackCompressionCodec::GetBoneAtomTranslation
-exact	animation	AEFPerTrackCompressionCodec::GetPoseRotations
-exact	animation	AEFPerTrackCompressionCodec::GetPoseTranslations
 exact	animation	AEFVariableKeyLerp<1>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<1>::GetBoneAtomTranslation
-exact	animation	AEFVariableKeyLerp<1>::GetPoseRotations
 exact	animation	AEFVariableKeyLerp<2>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<2>::GetBoneAtomTranslation
 exact	animation	AEFVariableKeyLerp<3>::GetBoneAtomRotation
@@ -2144,7 +2140,7 @@ exact	particles	FParticleEmitterInstance::GetTypeDataModuleInstanceData
 there	particles	FParticleEmitterInstance::HasCompleted
 exact	particles	FParticleEmitterInstance::Init
 exact	particles	FParticleEmitterInstance::InitParameters
-exact	particles	FParticleEmitterInstance::IsDynamicDataRequired
+there	particles	FParticleEmitterInstance::IsDynamicDataRequired
 there	particles	FParticleEmitterInstance::KillParticle
 exact	particles	FParticleEmitterInstance::KillParticles
 exact	particles	FParticleEmitterInstance::PostSpawn
@@ -2179,7 +2175,6 @@ exact	particles	FParticleMeshEmitterInstance::Resize
 exact	particles	FParticleMeshEmitterInstance::Tick
 exact	particles	FParticleMeshEmitterInstance::UpdateBoundingBox
 exact	particles	FParticleRibbonEmitterInstance::GetAllocatedSize
-exact	particles	FParticleRibbonEmitterInstance::IsDynamicDataRequired
 exact	particles	FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
 exact	particles	FParticleSpriteEmitterInstance::GetAllocatedSize
 exact	particles	FParticleSpriteVertexFactory::GetType
@@ -2569,7 +2564,6 @@ exact	player	UPrimalItem::StaticGetColorForItemColorID
 exact	player	UPrimalLocalProfile::GetMapMarkers
 exact	player	UVictoryCore::BPFLerpFast
 exact	player	UVictoryCore::ComponentBoundsEncompassesPoint
-exact	player	UVictoryCore::GetClassDefaultObject
 exact	player	UVictoryCore::HasCraftingRequirementsGreaterThanOne
 exact	reading	FArchive::HasExtraDataArchives
 there	reading	FArchiveFileReaderGeneric::Serialize
@@ -3788,7 +3782,6 @@ there	shared	UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
 exact	shared	UArrayProperty::AddCppProperty
 exact	shared	UArrayProperty::Identical
 exact	shared	UBorder::SetBrushColor
-exact	shared	UBorder::SetBrushFromMaterial
 exact	shared	UBorderSlot::BuildSlot
 exact	shared	UBoxComponent::SetBoxExtent
 exact	shared	UButton::SlateHandleClicked
@@ -3810,14 +3803,12 @@ exact	shared	UCustomButtonWidget::SetToggledState
 exact	shared	UCustomCanvasWidget::OnPaint
 exact	shared	UDestructibleComponent::ApplyDamage
 exact	shared	UE4Function_Private::FFunctionStorage::GetBoundObject
-exact	shared	UGameplayStatics::FinishSpawningActor
 exact	shared	UGameplayStatics::GetPlayerController
 exact	shared	UGameplayStatics::PlaySoundAtLocation
 exact	shared	UGameplayStatics::PlaySoundAttached
 exact	shared	UGameplayStatics::SpawnDecalAttached
 exact	shared	UGameplayStatics::SpawnEmitterAttached
 exact	shared	UHUDPointOfInterestWidget::GetPointOfInterestData
-exact	shared	UImage::SetBrushFromMaterial
 exact	shared	UImage::SetColorAndOpacity
 exact	shared	UMovieScene::GetPossessableCount
 there	shared	UObject::GetArchetypeFromRequiredInfo
@@ -3856,7 +3847,6 @@ exact	shared	UTexture2D::GetMaterialType
 exact	shared	UVerticalBoxSlot::BuildSlot
 exact	shared	UVictoryCore::CountCharactersResolvingGroundLocationInSphere
 there	shared	UVictoryCore::FormatAsTime
-exact	shared	UVictoryCore::GetShooterCharacterFromPawn
 exact	shared	UVictoryCore::IsBrainControllingDinoAttached
 exact	shared	UVictoryCore::IsChildOfClasses
 exact	shared	UVictoryCore::IsDistanceLessThan
