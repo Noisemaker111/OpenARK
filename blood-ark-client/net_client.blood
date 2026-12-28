@@ -996,6 +996,8 @@ priv fn remove_replicated_inventory_item(
 /// real UE 4.5 `UActorChannel` spawns, `PlayerCharacterStatus`/`PrimalInventory1` subobjects,
 /// and `PrimalDinoCharacter` `FRepMovement` transforms for real-time 3D Island rendering & HUD.
 pub struct LiveUdpSession {
+    priv hud_scripts: ScreenTree = ScreenTree {}
+    priv menu_scripts: ScreenTree = ScreenTree {}
     priv controls: ScriptControls = ScriptControls {}
     pub fd: std.os.Fd
     pub game_addr: std.sys.SocketAddr

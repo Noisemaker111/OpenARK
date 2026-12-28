@@ -1993,6 +1993,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     }
                     let updated = sess.poll(32u64)
                     sess.learn_class(dirs.content_root)
+                    sess.screen_frame(umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst)
                     sess.step_scripts(dirs.content_root, dt)
                     sess.send_script_input(pst, inv_ui_on || live_chat.open || pause_menu.open)
                     if updated > 0u64 {
@@ -2369,6 +2370,7 @@ pub fn main() -> u8 {
             return cmd_audio_check(ark_dir, wav_out)
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "script-widgets" { return cmd_script_widgets(args) }
         if cmd == "script-inputs" { return cmd_script_inputs(args) }
         if cmd == "script-fields" { return cmd_script_fields(args) }
         if cmd == "script-meshes" { return cmd_script_meshes(args) }
