@@ -1,0 +1,32 @@
+name: app-player
+on:
+  push:
+    branches: ["app/built-to-last"]
+permissions:
+  contents: read
+jobs:
+  player:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: built
+          key: player-exe-${{ hashFiles('openark-blood-ui/*.blood', 'openark-blood-ui/package*.ps1', 'blood-ark-client/**') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: ./.github/actions/app-blood
+      - if: steps.built.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./openark-blood-ui/package-release.ps1 -SkipTests -BuildDir "$env:RUNNER_TEMP\b" -ReleaseDir "$PWD\built"
+      - shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
+          ./openark-blood-ui/player-check.ps1 -Exe built\OpenARK.exe -Client built -Out seen
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: seen, path: seen }
