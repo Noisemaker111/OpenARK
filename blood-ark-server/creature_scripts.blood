@@ -4,8 +4,10 @@
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay
+/// @runs APrimalDinoCharacter::BPDinoPostBeginPlay APrimalDinoCharacter::UserConstructionScript
 priv const STARTS: str = "BPDinoPostBeginPlay"
 /// @derived ShooterGameServer.pdb AActor::Tick calls ReceiveTick
+/// @runs APrimalDinoCharacter::ReceiveTick
 priv const TICKS: str = "ReceiveTick"
 
 /// Server ticks between two runs of one creature's `ReceiveTick`, which gets the whole time since the last.

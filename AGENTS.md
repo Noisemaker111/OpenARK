@@ -5,6 +5,7 @@
 Jon's pure-Blood ARK: Survival Evolved stack: 1:1 native client (`blood-ark-client/`), public desktop app (`openark-blood-ui/` → `OpenARK.exe`), dedicated server and Blueprint AOT (`blood-ark-server/`, `blood-ark-bpvm/`), Mod Studio (`openark-blood-studio/`), and live production web panel (`blood/panel/`). `README.md` maps the rest.
 
 - Start with `openark have <words>` (native Blood CLI) so you reuse existing tools and packages before building new ones.
+- All of ARK's own code is at hand with its real names, 222,228 server functions and 127,693 client ones: `bun tools/pdb-fast.ts <server|client> code <regex>` searches it whole. Search it before you replay, log or guess.
 - Decompile stock first with `openark pdb <client|server> src <Class::Method>` (<1s Ghidra output from `ShooterGame.exe` / `ShooterGameServer.exe`) and port the exact UE4 Slate, wire, and gameplay logic directly.
 - Build and test where your chat runs, with nothing to route and no other machine to look for: a cloud box of your own (4 cores, 8 GB). The edit loop is one `blood test` in the package; `blood check --all-errors`, `blood lint` and `BLOOD_RT_SCRUB=1 blood test --release` are only for memory, FFI, or unsafe changes and releases. Put big files in `/var/tmp` (`/tmp` is memory). A command ends after five minutes, and nothing it started outlives it.
 - Never type a number you could read: `openark asset dump <file|/Game/path|Name> [--filter x] [--inherit]` prints every cooked value, socket and bone; unlisted values are the parent's (`--inherit`) or C++ defaults (`openark pdb`).
