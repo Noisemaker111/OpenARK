@@ -56,6 +56,17 @@ pub fn FEngineShowFlags.set_screen_space_reflections(mut this: FEngineShowFlags,
     this.screen_space_reflections = arg0
 }
 
+/// @derived ShooterGame.exe FGeometry::LocalToAbsolute
+pub fn FGeometry.local_to_absolute(this: FGeometry, arg0: FVector2D) -> FVector2D {
+    FVector2D { x: (((arg0.y * this.accumulated_render_transform_m_m_2) + (arg0.x * this.accumulated_render_transform_m_m_0)) + this.accumulated_render_transform_trans_x), y: (((arg0.x * this.accumulated_render_transform_m_m_1) + (arg0.y * this.accumulated_render_transform_m_m_3)) + this.accumulated_render_transform_trans_y) }
+}
+
+/// @derived ShooterGame.exe FGeometry::MakeRoot
+pub fn FGeometry.make_root(arg0: FVector2D, arg1: FSlateLayoutTransform) -> FGeometry {
+    let v1 = (arg1.scale * 0.0f32)
+    FGeometry { size_x: arg0.x, size_y: arg0.y, scale: arg1.scale, absolute_position_x: (0.0f32 + arg1.translation_x), absolute_position_y: (0.0f32 + arg1.translation_y), position_x: arg1.translation_x, position_y: arg1.translation_y, accumulated_render_transform_m_m_0: arg1.scale, accumulated_render_transform_m_m_1: v1, accumulated_render_transform_m_m_2: v1, accumulated_render_transform_m_m_3: arg1.scale, accumulated_render_transform_trans_x: (0.0f32 + ((arg1.translation_y * 0.0f32) + arg1.translation_x)), accumulated_render_transform_trans_y: (0.0f32 + ((arg1.translation_x * 0.0f32) + arg1.translation_y)) }
+}
+
 /// @derived ShooterGame.exe FGuid::IsValid
 pub fn FGuid.is_valid(this: FGuid) -> bool {
     ((((this.d | this.c) | this.b) | this.a) != 0u32)
@@ -595,6 +606,11 @@ pub fn FSceneViewProjectionData.set_view_rectangle(mut this: FSceneViewProjectio
     this.constrained_view_rect_max_y = arg0.max_y
 }
 
+/// @derived ShooterGame.exe SConstraintCanvas::GetCachedGeometry
+pub fn SConstraintCanvas.get_cached_geometry(this: SConstraintCanvas) -> FGeometry {
+    FGeometry { size_x: this.cached_geometry_size_x, size_y: this.cached_geometry_size_y, scale: this.cached_geometry_scale, absolute_position_x: this.cached_geometry_absolute_position_x, absolute_position_y: this.cached_geometry_absolute_position_y, position_x: this.cached_geometry_position_x, position_y: this.cached_geometry_position_y, accumulated_render_transform_m_m_0: this.cached_geometry_accumulated_render_transform_m_m_0, accumulated_render_transform_m_m_1: this.cached_geometry_accumulated_render_transform_m_m_1, accumulated_render_transform_m_m_2: this.cached_geometry_accumulated_render_transform_m_m_2, accumulated_render_transform_m_m_3: this.cached_geometry_accumulated_render_transform_m_m_3, accumulated_render_transform_trans_x: this.cached_geometry_accumulated_render_transform_trans_x, accumulated_render_transform_trans_y: this.cached_geometry_accumulated_render_transform_trans_y }
+}
+
 /// @derived ShooterGame.exe UCharacterViewPanelWidget::GetPreviewWidget
 pub fn UCharacterViewPanelWidget.get_preview_widget(this: UCharacterViewPanelWidget) -> u64 {
     this.preview_widget
@@ -939,6 +955,11 @@ pub fn UUI_Hub.get_active_sub_menu(this: UUI_Hub) -> u64 {
     this.active_sub_menu
 }
 
+/// @derived ShooterGame.exe UUI_Hub::GetButtonForSubMenu
+pub fn UUI_Hub.get_button_for_sub_menu(this: UUI_Hub, arg0: i32) -> u64 {
+    (if (6u32 < arg0.to_u32()) { 0u64 } else { (if (arg0 == 0i32) { this.inventory_menu_button } else { (if (arg0 == 1i32) { this.engrams_menu_button } else { (if (arg0 == 2i32) { this.tribe_manager_menu_button } else { (if (arg0 == 3i32) { this.tame_groups_menu_button } else { (if (arg0 == 4i32) { this.taming_list_button } else { (if (arg0 == 5i32) { this.survival_profile_menu_button } else { this.mission_list_menu_button }) }) }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe UUI_Inventory::GetPlayerInventoryPanel
 pub fn UUI_Inventory.get_player_inventory_panel(this: UUI_Inventory) -> u64 {
     this.player_inventory_panel
@@ -988,6 +1009,11 @@ pub fn UUI_MissionList.get_list_only_info(this: UUI_MissionList, arg0: u64, arg1
 /// @derived ShooterGame.exe UUI_ProceduralSettings::SetHostSessionUI
 pub fn UUI_ProceduralSettings.set_host_session_ui(mut this: UUI_ProceduralSettings, arg0: u64) {
     this.host_session_ui = arg0
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::CategoryMatchesExplorerNote
+pub fn UUI_SurvivorProfile.category_matches_explorer_note(arg0: u8, arg1: FExplorerNoteEntry) -> bool {
+    !((8u32 < arg0.to_u32()) || (((arg0 == 0u8) || (arg0 == 8u8)) || !(if (arg0 == 1u8) { arg1.b_is_island } else { (if (arg0 == 2u8) { arg1.b_is_scorched_earth } else { (if (arg0 == 3u8) { arg1.b_is_aberration } else { (if (arg0 == 4u8) { arg1.b_is_extinction } else { (if (arg0 == 5u8) { arg1.b_is_genesis1 } else { (if (arg0 == 6u8) { arg1.b_is_genesis2 } else { arg1.b_is_aquatica }) }) }) }) }) })))
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#1

@@ -50,6 +50,18 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ScreenSpaceReflections"], if this.screen_space_reflections { "T" } else { "F" })
             f.give("-")
         }
+        "FGeometry::LocalToAbsolute" => {
+            let this = FGeometry { accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = FGeometry.local_to_absolute(this, arg0)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FGeometry::MakeRoot" => {
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FSlateLayoutTransform { scale: f.f32(["arg1.Scale"]), translation_x: f.f32(["arg1.Translation.X"]), translation_y: f.f32(["arg1.Translation.Y"]) }
+            let given = FGeometry.make_root(arg0, arg1)
+            f.give("(Geometry Size=(Vector2D X=${f.heard.f32(given.size_x)},Y=${f.heard.f32(given.size_y)}),Scale=${f.heard.f32(given.scale)},AbsolutePosition=(Vector2D X=${f.heard.f32(given.absolute_position_x)},Y=${f.heard.f32(given.absolute_position_y)}),Position=(Vector2D X=${f.heard.f32(given.position_x)},Y=${f.heard.f32(given.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.accumulated_render_transform_m_m_0)},${f.heard.f32(given.accumulated_render_transform_m_m_1)},${f.heard.f32(given.accumulated_render_transform_m_m_2)},${f.heard.f32(given.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.accumulated_render_transform_trans_x)},Y=${f.heard.f32(given.accumulated_render_transform_trans_y)})))")
+        }
         "FGuid::IsValid" => {
             let this = FGuid { a: f.number(["this.A"]).to_u32(), b: f.number(["this.B"]).to_u32(), c: f.number(["this.C"]).to_u32(), d: f.number(["this.D"]).to_u32() }
             let given = FGuid.is_valid(this)
@@ -178,6 +190,11 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.ConstrainedViewRect.Max.X"], "${this.constrained_view_rect_max_x}")
             f.put(["this.ConstrainedViewRect.Max.Y"], "${this.constrained_view_rect_max_y}")
             f.give("-")
+        }
+        "SConstraintCanvas::GetCachedGeometry" => {
+            let this = SConstraintCanvas { cached_geometry_size_x: f.f32(["this.CachedGeometry.Size.X"]), cached_geometry_size_y: f.f32(["this.CachedGeometry.Size.Y"]), cached_geometry_scale: f.f32(["this.CachedGeometry.Scale"]), cached_geometry_absolute_position_x: f.f32(["this.CachedGeometry.AbsolutePosition.X"]), cached_geometry_absolute_position_y: f.f32(["this.CachedGeometry.AbsolutePosition.Y"]), cached_geometry_position_x: f.f32(["this.CachedGeometry.Position.X"]), cached_geometry_position_y: f.f32(["this.CachedGeometry.Position.Y"]), cached_geometry_accumulated_render_transform_m_m_0: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.0"]), cached_geometry_accumulated_render_transform_m_m_1: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.1"]), cached_geometry_accumulated_render_transform_m_m_2: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.2"]), cached_geometry_accumulated_render_transform_m_m_3: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.M.M.3"]), cached_geometry_accumulated_render_transform_trans_x: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.Trans.X"]), cached_geometry_accumulated_render_transform_trans_y: f.f32(["this.CachedGeometry.AccumulatedRenderTransform.Trans.Y"]) }
+            let given = SConstraintCanvas.get_cached_geometry(this)
+            f.give("(Geometry Size=(Vector2D X=${f.heard.f32(given.size_x)},Y=${f.heard.f32(given.size_y)}),Scale=${f.heard.f32(given.scale)},AbsolutePosition=(Vector2D X=${f.heard.f32(given.absolute_position_x)},Y=${f.heard.f32(given.absolute_position_y)}),Position=(Vector2D X=${f.heard.f32(given.position_x)},Y=${f.heard.f32(given.position_y)}),AccumulatedRenderTransform=(Transform2D M=(Matrix2x2 M=[${f.heard.f32(given.accumulated_render_transform_m_m_0)},${f.heard.f32(given.accumulated_render_transform_m_m_1)},${f.heard.f32(given.accumulated_render_transform_m_m_2)},${f.heard.f32(given.accumulated_render_transform_m_m_3)}]),Trans=(Vector2D X=${f.heard.f32(given.accumulated_render_transform_trans_x)},Y=${f.heard.f32(given.accumulated_render_transform_trans_y)})))")
         }
         "UCharacterViewPanelWidget::GetPreviewWidget" => {
             let this = UCharacterViewPanelWidget { preview_widget: f.thing(["this.PreviewWidget"]) }
@@ -345,6 +362,13 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             let given = UMissionListEntryWidget.get_button(this)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UMissionListEntryWidget::GetDistanceToDispatcher" => {
             let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
             let given = UMissionListEntryWidget.get_distance_to_dispatcher(this)
@@ -364,13 +388,6 @@ priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "UPaintingTexture::MarkForSaving" => {
             let this = UPaintingTexture { b_needs_saving: f.bool(["this.bNeedsSaving"]) }
             UPaintingTexture.mark_for_saving(mut this)
@@ -534,6 +551,12 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             let given = UUI_Hub.get_active_sub_menu(this)
             f.give(f.heard.thing(given))
         }
+        "UUI_Hub::GetButtonForSubMenu" => {
+            let this = UUI_Hub { inventory_menu_button: f.thing(["this.InventoryMenuButton"]), tribe_manager_menu_button: f.thing(["this.TribeManagerMenuButton"]), engrams_menu_button: f.thing(["this.EngramsMenuButton"]), tame_groups_menu_button: f.thing(["this.TameGroupsMenuButton"]), survival_profile_menu_button: f.thing(["this.SurvivalProfileMenuButton"]), mission_list_menu_button: f.thing(["this.MissionListMenuButton"]), taming_list_button: f.thing(["this.TamingListButton"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UUI_Hub.get_button_for_sub_menu(this, arg0)
+            f.give(f.heard.thing(given))
+        }
         "UUI_Inventory::GetPlayerInventoryPanel" => {
             let this = UUI_Inventory { player_inventory_panel: f.thing(["this.PlayerInventoryPanel"]) }
             let given = UUI_Inventory.get_player_inventory_panel(this)
@@ -595,6 +618,12 @@ priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
             UUI_ProceduralSettings.set_host_session_ui(mut this, arg0)
             f.put(["this.HostSessionUI"], f.heard.thing(this.host_session_ui))
             f.give("-")
+        }
+        "UUI_SurvivorProfile::CategoryMatchesExplorerNote" => {
+            let arg0 = f.number(["arg0"]).to_u8()
+            let arg1 = FExplorerNoteEntry { b_is_island: f.bool(["arg1.bIsIsland"]), b_is_scorched_earth: f.bool(["arg1.bIsScorchedEarth"]), b_is_aberration: f.bool(["arg1.bIsAberration"]), b_is_extinction: f.bool(["arg1.bIsExtinction"]), b_is_genesis1: f.bool(["arg1.bIsGenesis1"]), b_is_genesis2: f.bool(["arg1.bIsGenesis2"]), b_is_aquatica: f.bool(["arg1.bIsAquatica"]) }
+            let given = UUI_SurvivorProfile.category_matches_explorer_note(arg0, arg1)
+            f.give(if given { "T" } else { "F" })
         }
         "UUI_SurvivorProfile::GetProfileSettingsIndex#1" => {
             let arg0 = f.number(["arg0"]).to_u32()

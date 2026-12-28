@@ -135,6 +135,11 @@ pub fn FCanvasTextItem.enable_shadow(mut this: FCanvasTextItem, arg0: FLinearCol
     this.shadow_offset_y = arg1.y
 }
 
+/// @derived ShooterGame.exe FColor::WithAlpha
+pub fn FColor.with_alpha(this: FColor, arg0: u8) -> FColor {
+    FColor { b: this.b, g: this.g, r: this.r, a: arg0 }
+}
+
 /// @derived ShooterGame.exe FHUDRichTextOverlayData::SetHUDRichTextOverlayDefaultTextColor
 pub fn FHUDRichTextOverlayData.set_hud_rich_text_overlay_default_text_color(mut this: FHUDRichTextOverlayData, arg0: FLinearColor) {
     this.default_text_color_r = arg0.r

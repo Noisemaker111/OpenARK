@@ -71,10 +71,45 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.TabPadding.Bottom"], f.heard.f32(this.tab_padding_bottom))
             f.give(f.heard.thing(given))
         }
+        "FGeometry::AppendTransform" => {
+            let this = FGeometry { scale: f.f32(["this.Scale"]), absolute_position_x: f.f32(["this.AbsolutePosition.X"]), absolute_position_y: f.f32(["this.AbsolutePosition.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FSlateLayoutTransform { scale: f.f32(["arg0.Scale"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]) }
+            FGeometry.append_transform(mut this, arg0)
+            f.put(["this.Scale"], f.heard.f32(this.scale))
+            f.put(["this.AbsolutePosition.X"], f.heard.f32(this.absolute_position_x))
+            f.put(["this.AbsolutePosition.Y"], f.heard.f32(this.absolute_position_y))
+            f.put(["this.AccumulatedRenderTransform.M.M.0"], f.heard.f32(this.accumulated_render_transform_m_m_0))
+            f.put(["this.AccumulatedRenderTransform.M.M.1"], f.heard.f32(this.accumulated_render_transform_m_m_1))
+            f.put(["this.AccumulatedRenderTransform.M.M.2"], f.heard.f32(this.accumulated_render_transform_m_m_2))
+            f.put(["this.AccumulatedRenderTransform.M.M.3"], f.heard.f32(this.accumulated_render_transform_m_m_3))
+            f.put(["this.AccumulatedRenderTransform.Trans.X"], f.heard.f32(this.accumulated_render_transform_trans_x))
+            f.put(["this.AccumulatedRenderTransform.Trans.Y"], f.heard.f32(this.accumulated_render_transform_trans_y))
+            f.give("-")
+        }
+        "FGeometry::GetClippingRectWithRenderTransform" => {
+            let this = FGeometry { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let given = FGeometry.get_clipping_rect_with_render_transform(this)
+            f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
+        }
         "FKey::GetFName" => {
             let this = FKey { key_name: f.name(["this.KeyName"]) }
             let given = FKey.get_f_name(this)
             f.give("${f.heard.name(given)}")
+        }
+        "FPaintGeometry::AppendTransform" => {
+            let this = FPaintGeometry { draw_position_x: f.f32(["this.DrawPosition.X"]), draw_position_y: f.f32(["this.DrawPosition.Y"]), draw_scale: f.f32(["this.DrawScale"]), accumulated_render_transform_m_m_0: f.f32(["this.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["this.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["this.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["this.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["this.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["this.AccumulatedRenderTransform.Trans.Y"]) }
+            let arg0 = FSlateLayoutTransform { scale: f.f32(["arg0.Scale"]), translation_x: f.f32(["arg0.Translation.X"]), translation_y: f.f32(["arg0.Translation.Y"]) }
+            FPaintGeometry.append_transform(mut this, arg0)
+            f.put(["this.DrawPosition.X"], f.heard.f32(this.draw_position_x))
+            f.put(["this.DrawPosition.Y"], f.heard.f32(this.draw_position_y))
+            f.put(["this.DrawScale"], f.heard.f32(this.draw_scale))
+            f.put(["this.AccumulatedRenderTransform.M.M.0"], f.heard.f32(this.accumulated_render_transform_m_m_0))
+            f.put(["this.AccumulatedRenderTransform.M.M.1"], f.heard.f32(this.accumulated_render_transform_m_m_1))
+            f.put(["this.AccumulatedRenderTransform.M.M.2"], f.heard.f32(this.accumulated_render_transform_m_m_2))
+            f.put(["this.AccumulatedRenderTransform.M.M.3"], f.heard.f32(this.accumulated_render_transform_m_m_3))
+            f.put(["this.AccumulatedRenderTransform.Trans.X"], f.heard.f32(this.accumulated_render_transform_trans_x))
+            f.put(["this.AccumulatedRenderTransform.Trans.Y"], f.heard.f32(this.accumulated_render_transform_trans_y))
+            f.give("-")
         }
         "FPointerEvent::GetCursorDelta" => {
             let this = FPointerEvent { cursor_delta_x: f.f32(["this.CursorDelta.X"]), cursor_delta_y: f.f32(["this.CursorDelta.Y"]) }
@@ -373,6 +408,11 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.SubduedForeground.A"], f.heard.f32(this.subdued_foreground_a))
             f.give(f.heard.thing(given))
         }
+        "FWindowsApplication::IsInputMessage" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FWindowsApplication.is_input_message(arg0)
+            f.give(if given { "T" } else { "F" })
+        }
         "FWindowsWindow::IsVisible" => {
             let this = FWindowsWindow { b_is_visible: f.bool(["this.bIsVisible"]) }
             let given = FWindowsWindow.is_visible(this)
@@ -403,6 +443,13 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = SCircularThrobber.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "SConstraintCanvas::GetChildren" => {
             let this = SConstraintCanvas {  }
             let given = SConstraintCanvas.get_children(this)
@@ -423,13 +470,6 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let given = SGridPanel.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "SListView<UObject_*___ptr64>::GetNumItemsBeingObserved" => {
             let this = SListView_UObject { items_source: f.thing(["this.ItemsSource"]) }
             let this_items_source = TArray_UObject_TSizedDefaultAllocator_32 { count: f.number(["this.ItemsSource#num"]).to_i32() }
