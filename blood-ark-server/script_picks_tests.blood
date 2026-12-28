@@ -1,0 +1,52 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a buff's own pick is offered to its wearer and does what its script says" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Picks")
+        let path = "/Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey"
+        let .Some(buff) = srv.buff_of_class(path) else { assert false; return }
+        srv.give_buff(0u64, buff, .None)
+        let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Survivor_0")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].char_guid = guid
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(path, class_name_of(path), Guid.zero())
+        let lamprey = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff")
+        srv.peers[pi].view.observed.push(SeenActor { guid: lamprey, ch: ActorChannel.new(300u32, lamprey, build_projectile_layout()), vel: Vec3.zero(), buff: archetype, on: guid, active: true, start_time: 0.0 })
+        assert srv.script_buff_packages(0u64).contains(path)
+        // "Hold To Remove Lamprey" is 30001; a pick no script offers is left to the game's own.
+        assert !srv.script_multi_use(pi, 0u64, lamprey, 30002i32)
+        assert srv.script_multi_use(pi, 0u64, lamprey, 30001i32)
+        srv.tick_count += 1u64
+        srv.step_script_buffs(0.1f32)
+        assert !srv.script_buff_packages(0u64).contains(path)
+        // A command for an actor no script runs is not taken.
+        let nobody = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Nobody")
+        assert !srv.script_command(pi, encode_tek_net_exec_args(.Toggle { struct_guid: nobody, enable: true }))
+    }
+}
+
+@tag("game-files")
+test "buffs change how hard their wearer is pulled down, how fast it falls and how it may move" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Falls")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        // Lunar air pulls at 0.14 and lets nobody fall faster than 1800, its own "Gravity Scale" and TerminalVelocity; the gravity grenade draws whoever falls to its middle, and lets nobody start to fly.
+        for (path, gravity, drawn, barred) in [("Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Lunar", 0.14f32, false, false), ("Extinction/CoreBlueprints/Buffs/Buff_TekGravityGrenadeForce", 1.0f32, true, true)] {
+            let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+            let .Some(buff) = srv.buff_of_class("/Game/$path") else { assert false; return }
+            srv.actors.mode[dodo] = MODE_FALLING
+            srv.give_buff(dodo, buff, .None)
+            srv.actors.vz[dodo] = -2000.0f32
+            srv.tick_count += 1u64
+            srv.step_script_buffs(1.0f32 / 30.0f32)
+            assert srv.gameplay.gravity[dodo] == gravity
+            if drawn { assert srv.actors.vz[dodo] < -2000.0f32 } else { assert srv.actors.vz[dodo] == -1800.0f32 }
+            srv.actors.mode[dodo] = MODE_FLYING
+            srv.tick_count += 1u64
+            srv.step_script_buffs(1.0f32 / 30.0f32)
+            assert (srv.actors.mode[dodo] != MODE_FLYING) == barred
+        }
+    }
+}
