@@ -3,7 +3,7 @@
 #   bash tools/stock-answers.sh                                       every function
 #   bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot      one, by its name or a part of it
 # It prints the inputs where ours differs, with both answers. Needs no game files and starts no game.
-#   bash tools/stock-answers.sh ask [family ...]                      asks ARK again (stock-answers/README.md)
+#   bash tools/stock-answers.sh ask [family ...]                      asks ARK again (docs/stock-answers.md)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
