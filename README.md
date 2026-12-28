@@ -1,8 +1,8 @@
 # OpenARK server: 737 of 811 recorded features match
 
-# OpenARK client: 1600 of 7104 recorded features match
+# OpenARK client: 1689 of 7279 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`66f6e8ede`](https://github.com/Noisemaker111/OpenARK/commit/66f6e8ede183c5a1b89b8758e7eb95daf3d97bac), 2026-12-28 17:42 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`66f6e8ede`](https://github.com/Noisemaker111/OpenARK/commit/66f6e8ede183c5a1b89b8758e7eb95daf3d97bac), 2026-12-28 17:56 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -24,3 +24,4 @@ Trunk is missing, and still expected to have:
 - shows no other thing stock never shows (save), since #651
 - shows BionicRaptor_Character_BP_C, shows no other thing stock never shows (station), state BionicRaptor_Character_BP_C/DinoCharacterStatus_BP_Raptor_C1, state Oviraptor_Character_BP_C, since #678
 - state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1, since a merge that is being looked for
+- truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge that is being looked for
