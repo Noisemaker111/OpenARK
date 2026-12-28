@@ -28,7 +28,9 @@ the work inside `answer_like_ark`: it may only ask the code the client itself ru
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
 The client and server use the same asker, emulator, PDB layouts and constructors. The first pass builds a local call graph
-and decodes the signatures. Later passes reuse both. Run from the repository root.
+and decodes the signatures. For a function without a usable decorated name, the asker reads the private
+procedure and type records in the PDB. Both the name and the address have to agree. Missing and ambiguous
+types are reported against the function that needs them. Later passes reuse both indexes. Run from the repository root.
 
 ```
 mkdir -p /var/tmp/native/answers /var/tmp/native/diffs
