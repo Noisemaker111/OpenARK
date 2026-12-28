@@ -13,6 +13,6 @@ else
   library=${CARGO_TARGET_DIR:-target}/debug/liblivemods.so
 fi
 mkdir -p target
-(cd openark-mod-check && blood build --release -o ../target/openark-mod-check) >target/openark-mod-check.log 2>&1 ||
+(blood pkg fetch && cd openark-mod-check && blood build --release -o ../target/openark-mod-check) >target/openark-mod-check.log 2>&1 ||
   { cat target/openark-mod-check.log; exit 1; }
 target/openark-mod-check mod "$library" . ark-render/crates/livemods/actions.json openark-mod-check
