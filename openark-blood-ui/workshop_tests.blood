@@ -171,34 +171,34 @@ test "Mods tab: browse, sort, search, page, open an item and filter updates" {
         scene.prefer(.Instant)
         draw_headless(mut state, mut scene, mut sh)
 
-        assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Mods").is_ok()
         assert state.mod_tab == .Workshop && state.workshop.loading && state.workshop.rescan
         let cmds = workshop_commands(mut state)
         assert cmds.len() == 2
         assert cmds[1] is .Page { query, page, generation } && query == "" && page == 1
         apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_popular_1")) })
         draw_headless(mut state, mut scene, mut sh)
-        assert state.visible_mod_ids().len() == 8
-        assert state.wanted_thumbs().len() == 8
+        assert state.visible_mod_ids().len() == state.mods_per_page()
+        assert state.wanted_thumbs().len() == state.mods_per_page()
 
         assert drive_step(mut state, mut scene, mut sh, "click:Updated").is_ok()
         assert state.browser_rows()[0].id == 3864385445
         assert drive_step(mut state, mut scene, mut sh, "click:Popular").is_ok()
 
-        assert drive_step(mut state, mut scene, mut sh, "click:Details").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "key:enter").is_ok()
         assert state.workshop.detail is .Some(open) && open == 3862392101
-        assert drive_step(mut state, mut scene, mut sh, "click:Back").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "key:escape").is_ok()
         assert state.workshop.detail.is_none()
 
-        // Page two of the cards, then on toward the end of the batch: the next one is asked for.
-        assert drive_step(mut state, mut scene, mut sh, "click:Next").is_ok()
-        assert state.mod_page == 1 && state.workshop.pending.is_none()
-        assert drive_step(mut state, mut scene, mut sh, "click:Next").is_ok()
+        // Scrolling on toward the end of the batch asks for the next one.
+        assert drive_step(mut state, mut scene, mut sh, "key:pagedown").is_ok()
+        assert state.mod_top == state.mods_per_page() && state.workshop.pending.is_none()
+        assert drive_step(mut state, mut scene, mut sh, "key:end").is_ok()
         assert state.workshop.pending is .Some(req) && req.page == 2
         state.workshop.pending = .None
         state.workshop.loading = false
 
-        assert drive_step(mut state, mut scene, mut sh, "click:Search Workshop").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Search the Steam Workshop").is_ok()
         assert state.workshop.focused
         assert drive_step(mut state, mut scene, mut sh, "type:s+ 2").is_ok()
         assert state.workshop.query == "s+ 2" && state.workshop.typed && state.page == .Mods
@@ -207,14 +207,13 @@ test "Mods tab: browse, sort, search, page, open an item and filter updates" {
         apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_search_structures_plus")) })
         draw_headless(mut state, mut scene, mut sh)
 
-        // Only the outdated mod is left under Updates.
-        assert drive_step(mut state, mut scene, mut sh, "click:Updates").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Has an update").is_ok()
         let updates = state.browser_rows()
         assert updates.len() == 1 && updates[0].id == 731604991
 
         // The same bar on the player's own mods.
-        assert drive_step(mut state, mut scene, mut sh, "click:All").is_ok()
-        assert drive_step(mut state, mut scene, mut sh, "click:Installed on PC").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Has an update").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Installed").is_ok()
         assert state.mod_tab == .Installed
         state.workshop.query = ""
         assert state.browser_rows().len() == 3

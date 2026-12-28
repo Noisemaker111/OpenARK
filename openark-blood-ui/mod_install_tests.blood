@@ -303,15 +303,18 @@ test "Mods tab: Install asks for the mod and shows it installing" {
         assert sh.is_open()
         defer sh.close()
         let state = modded_state()
+        state.user_selected_server = true
         let scene = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
         scene.prefer(.Instant)
         draw_headless(mut state, mut scene, mut sh)
-        assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Mods").is_ok()
         apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_popular_1")) })
         draw_headless(mut state, mut scene, mut sh)
 
-        assert drive_step(mut state, mut scene, mut sh, "click:Install Missing (1)").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:On Modded").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Install missing").is_ok()
         assert state.mods_install.jobs == 1 && state.mods_install.active.contains(MOD)
+        assert drive_step(mut state, mut scene, mut sh, "click:Workshop").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Install").is_ok()
         assert state.mods_install.jobs == 2 && state.mods_install.active.contains(3862392101)
         assert state.mods_install.queued.len() == 2 && state.mods_install.queued[1].ids[0] == 3862392101

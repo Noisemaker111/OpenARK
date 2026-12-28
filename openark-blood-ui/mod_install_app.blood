@@ -73,11 +73,11 @@ priv fn mod_present(s: AppState, id: u64) -> bool {
     status == .Installed || status == .LocalCopy || status == .UpdateAvailable
 }
 
-/// The selected server's mods that are not in the ARK folder.
+/// The mods the Play button's server needs that are not in the ARK folder.
 pub fn missing_server_mods(s: AppState) -> Vec<u64> {
     let out: Vec<u64> = []
-    if s.selected_server >= s.servers.len() { return out }
-    for id in s.servers[s.selected_server].mod_ids {
+    let .Some(i) = s.play_server() else { return out }
+    for id in s.servers[i].mod_ids {
         if !is_builtin_mod(id) && !mod_present(s, id) && !s.mods_install.done.contains(id) { out.push(id) }
     }
     out
@@ -109,8 +109,9 @@ pub fn apply_mod_install_msg(mut s: AppState, msg: ModInstallMsg) {
                 say(mut s, "Set up Tiny Install or choose your ARK folder first.", true)
                 return
             }
-            let host = s.servers[s.selected_server].host.clone()
-            let query_port = s.servers[s.selected_server].query_port
+            let .Some(i) = s.play_server() else { return }
+            let host = s.servers[i].host.clone()
+            let query_port = s.servers[i].query_port
             queue_job(mut s, ModJob { ids, host, query_port })
         }
         .Cancel => {
@@ -342,29 +343,31 @@ pub fn has_mod_install_button(s: AppState, id: u64) -> bool {
 /// The install button or its progress, on a Workshop card and the item view.
 pub fn draw_mod_install_button(s: AppState, mut v: ui.View<Msg>, id: u64) {
     if s.mods_install.active.contains(id) {
-        v.text("inst_busy", "Installing…", st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_amber()))
+        v.text("inst_busy", "Installing…", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
     } else if install_label(s, id) is .Some(label) {
         draw_small_btn(mut v, "inst", label, true, false, .ModInstall(.One(id)))
     }
 }
 
-/// The Mods page's line for a running or failed install, and the selected server's missing mods.
+/// The Mods page's line for a running or failed install, and what the server's tab still lacks.
 pub fn draw_mod_install_strip(s: AppState, mut v: ui.View<Msg>) {
-    let missing = missing_server_mods(s)
+    let missing = if s.mod_tab == .SelectedServer { missing_server_mods(s) } else { [] }
     let busy = s.mods_install.jobs > 0
     if !busy && missing.is_empty() && s.mods_install.failed.is_empty() { return }
-    v.row("mod_inst", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } })
+    v.row("mod_inst", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 10.0, align: .Center, style: st }) { mut v =>
         if busy {
-            let line = if s.mods_install.note.is_empty() { "Installing mods…" } else { s.mods_install.note.clone() }
-            v.text("mi_note", line, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_cyan()))
-            draw_small_btn(mut v, "mi_cancel", "Cancel download", false, false, .ModInstall(.Cancel))
-        } else {
-            if !missing.is_empty() {
-                draw_small_btn(mut v, "mi_missing", "Install Missing (${missing.len()})", true, false, .ModInstall(.Missing))
-            }
-            if !s.mods_install.failed.is_empty() {
-                v.text("mi_failed", trunc_label(s.mods_install.failed[0].why, 110), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_bad()))
-            }
+            v.text("mi_note", if s.mods_install.note.is_empty() { "Installing mods…" } else { trunc_label(s.mods_install.note, 90) }, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink()))
+            v.space()
+            draw_btn(mut v, "mi_cancel", "Cancel", .Neutral, .None, .ModInstall(.Cancel))
+            return
         }
+        if !s.mods_install.failed.is_empty() {
+            v.text("mi_failed", trunc_label(s.mods_install.failed[0].why, 90), st_body(mut v, 13.0, ui.FACE_REGULAR, c_bad()))
+        } else {
+            v.text("mi_left", "${missing.len()} ${if missing.len() == 1 { "mod" } else { "mods" }} not on this PC yet. Playing downloads them too.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+        }
+        v.space()
+        if !missing.is_empty() { draw_btn(mut v, "mi_missing", "Install missing", .Primary, .None, .ModInstall(.Missing)) }
     }
 }

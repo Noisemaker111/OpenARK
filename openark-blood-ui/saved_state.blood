@@ -1,0 +1,218 @@
+namespace openark_ui
+
+// The player's saved servers, favorites and settings read into the app, and the server list they share.
+
+priv fn push_unique_saved_config(mut dst: Vec<SavedServerConfig>, move entry: SavedServerConfig) {
+    let k = entry.key()
+    let dup = for ex in dst {
+        if ex.key() == k { break true }
+    } else { false }
+    if !dup { dst.push(move entry) }
+}
+
+/// Collects all unique personal server configs (favorites + saved + recently joined) for startup A2S probing.
+pub fn AppState.collect_personal_saved_configs(s: AppState) -> Vec<SavedServerConfig> {
+    let out: Vec<SavedServerConfig> = []
+    for sv in s.user_servers.favorites { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for sv in s.user_servers.saved_servers { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for sv in s.config.saved_servers { push_unique_saved_config(mut out, sv.clone_entry()) }
+    for r in s.user_servers.recent_servers {
+        push_unique_saved_config(mut out, SavedServerConfig {
+            host: r.host.clone()
+            game_port: r.game_port
+            query_port: r.query_port
+            name: r.name.clone()
+            map: r.map.clone()
+        })
+    }
+    out
+}
+
+/// Applies loaded persistent `AppConfig` into `AppState` (seeds user's saved servers, toggles, last selection).
+pub fn apply_loaded_config(mut s: AppState, move cfg: AppConfig) {
+    for i in 0..9u64 {
+        s.toggles[i] = cfg.toggles[i]
+    }
+    for saved in cfg.saved_servers {
+        let k = saved.key()
+        if s.find_server_by_key(k).is_none() {
+            s.servers.push(server_from_saved_config(saved))
+        }
+        s.user_servers.upsert_saved(saved.clone_entry())
+        if cfg.is_favorite_key(k) {
+            s.user_servers.upsert_favorite(saved.clone_entry())
+        }
+    }
+    if cfg.last_selected_server is .Some(last_k) {
+        if s.find_server_by_key(last_k) is .Some(idx) {
+            s.selected_server = idx
+            s.user_selected_server = true
+        }
+    }
+    s.config = move cfg
+    s.config_dirty = false
+}
+
+/// Applies loaded persistent `%APPDATA%\OpenARK\user_servers.json` into `AppState`.
+/// Seeds all persisted Favorites, Saved, and Recently Joined servers so they appear immediately on restart.
+pub fn apply_loaded_user_servers(mut s: AppState, move store: UserServersStore) {
+    for fav in store.favorites {
+        let k = fav.key()
+        if !s.config.is_favorite_key(k) {
+            s.config.favorites.push(k.clone())
+        }
+        if s.find_server_by_key(k).is_none() {
+            let entry = server_from_saved_config(fav)
+            entry.is_saved = store.is_saved_key(k) || s.config.is_saved_key(k)
+            s.servers.push(move entry)
+        }
+    }
+    for saved in store.saved_servers {
+        let k = saved.key()
+        s.config.upsert_saved_server(saved.clone_entry())
+        if s.find_server_by_key(k) is .Some(idx) {
+            s.servers[idx].is_saved = true
+        } else {
+            s.servers.push(server_from_saved_config(saved))
+        }
+    }
+    for rec in store.recent_servers {
+        let k = rec.key()
+        // Older builds stored a counter here; only a real time is a date.
+        if rec.joined_unix_ms > 1_000_000_000_000u64 { s.played.insert(k.clone(), rec.joined_unix_ms / 1000u64) }
+        if !s.config.is_recent_key(k) && s.config.recent_servers.len() < 16u64 {
+            s.config.recent_servers.push(k.clone())
+        }
+        if s.find_server_by_key(k).is_none() {
+            let entry = server_from_saved_config(SavedServerConfig {
+                host: rec.host.clone()
+                game_port: rec.game_port
+                query_port: rec.query_port
+                name: rec.name.clone()
+                map: rec.map.clone()
+            })
+            entry.is_saved = store.is_saved_key(k) || s.config.is_saved_key(k)
+            s.servers.push(move entry)
+        }
+    }
+    if s.config.last_selected_server is .Some(last_k) {
+        if s.find_server_by_key(last_k) is .Some(idx) {
+            s.selected_server = idx
+            s.user_selected_server = true
+        }
+    } else if !s.user_selected_server && s.servers.len() > 0u64 {
+        let rail = s.play_rail_indices()
+        if rail.len() > 0u64 {
+            s.selected_server = rail[0]
+        }
+    }
+    s.user_servers = move store
+    s.user_servers_dirty = false
+}
+
+/// Builds a shareable `ClusterShareBundle` from the player's Favorites & Saved servers
+/// (or the currently selected server when no personal servers are saved yet).
+pub fn AppState.build_export_cluster_bundle(s: AppState) -> ClusterShareBundle {
+    let entries: Vec<SavedServerConfig> = []
+    let personal = s.personal_server_indices()
+    for idx in personal {
+        if entries.len() >= MAX_CLUSTER_SHARE_SERVERS { break }
+        let sv = s.servers[idx]
+        entries.push(SavedServerConfig {
+            host: sv.host.clone()
+            game_port: sv.game_port
+            query_port: sv.query_port
+            name: sv.name.clone()
+            map: sv.map.clone()
+        })
+    }
+    let cname = if entries.len() > 1u64 {
+        "My OpenARK Cluster"
+    } else if entries.len() == 1u64 {
+        entries[0].name.clone()
+    } else if s.selected_server < s.servers.len() {
+        let sv = s.servers[s.selected_server]
+        entries.push(SavedServerConfig {
+            host: sv.host.clone()
+            game_port: sv.game_port
+            query_port: sv.query_port
+            name: sv.name.clone()
+            map: sv.map.clone()
+        })
+        sv.name.clone()
+    } else {
+        "Shared ARK Cluster"
+    }
+    ClusterShareBundle {
+        schema_version: 1u64
+        cluster_name: cname
+        servers: entries
+    }
+}
+
+/// Imports every server in `bundle` into `AppState`, persists to `user_servers.json` & `config.json`,
+/// selects the first imported server, and queues live parallel A2S probes. Returns `(added, updated)`.
+pub fn import_cluster_bundle(mut s: AppState, bundle: ClusterShareBundle) -> (u64, u64) {
+    let added: u64 = 0u64
+    let updated: u64 = 0u64
+    let first_idx: Option<u64> = .None
+
+    for entry in bundle.servers {
+        let k = entry.key()
+        let idx = match s.find_server_by_key(k) {
+            .Some(existing) => {
+                s.servers[existing].is_saved = true
+                if !entry.name.is_empty() && s.servers[existing].name == "${entry.host}:${entry.game_port}" {
+                    s.servers[existing].name = entry.name.clone()
+                    s.servers[existing].subtitle = entry.name.clone()
+                }
+                if !entry.map.is_empty() && s.servers[existing].map == "ARK Server" {
+                    let mp = pretty_ark_map(entry.map)
+                    s.servers[existing].map = mp.clone()
+                    s.servers[existing].map_upper = ascii_upper(mp)
+                    s.servers[existing].accent_rgb = map_accent_rgb(mp)
+                }
+                updated += 1u64
+                existing
+            }
+            .None => {
+                let ni = s.servers.len()
+                s.servers.push(server_from_saved_config(entry.clone_entry()))
+                added += 1u64
+                ni
+            }
+        }
+        if first_idx.is_none() {
+            first_idx = .Some(idx)
+        }
+        let sv_now = s.servers[idx]
+        let saved_entry = SavedServerConfig {
+            host: sv_now.host.clone()
+            game_port: sv_now.game_port
+            query_port: sv_now.query_port
+            name: sv_now.name.clone()
+            map: sv_now.map.clone()
+        }
+        s.config.upsert_saved_server(saved_entry.clone_entry())
+        s.user_servers.upsert_saved(move saved_entry)
+        s.pending_probe_batch.push(ServerTarget {
+            host: sv_now.host.clone()
+            game_port: sv_now.game_port
+            query_port: sv_now.query_port
+        })
+    }
+
+    if first_idx is .Some(fi) {
+        s.selected_server = fi
+        s.user_selected_server = true
+        s.config.last_selected_server = .Some(s.server_key_at(fi))
+        s.config_dirty = true
+        s.user_servers_dirty = true
+    }
+
+    let total = added + updated
+    s.banner_text = "Imported \"${bundle.cluster_name}\" (${total} servers: ${added} new, ${updated} saved) — probing live A2S..."
+    s.banner_is_error = false
+    s.status_kind = 10u64
+    (added, updated)
+}

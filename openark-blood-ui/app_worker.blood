@@ -158,7 +158,9 @@ pub fn run_app_worker(
                     }
                     .Ok(checked) => {
                         let asked_id = join_id.clone()
-                        if !dry_run {
+                        let running = if dry_run { [] } else { api_pids_named("ShooterGame.exe") }
+                        // A running ARK writes its own join state; only a launch is put on record here.
+                        if !dry_run && running.is_empty() {
                             if ark_dir is .Some(adir) {
                                 // The launch is on record before the game takes the file over.
                                 let tiny = try { std.sys.Fs.exists("${adir}\\.ark-patcher-stream.json")? } catch { std.sys.IoError { .. } => false }
@@ -166,6 +168,7 @@ pub fn run_app_worker(
                                 let _ = write_join_snapshot("${adir}\\ShooterGame\\Binaries\\Win64\\${JOIN_STATE_FILENAME}", snap)
                             }
                         }
+                        let sent: Option<Result<str, str>> = if running.is_empty() { .None } else { Option<Result<str, str>>.Some(join_running_ark(running, server, password ?? "", join_id)) }
                         let plan = build_launch_plan(
                             server,
                             LaunchConfig { skip_intro, patch_installed: patch_installed || !dry_run, offline: checked.offline },
@@ -173,7 +176,7 @@ pub fn run_app_worker(
                             started_unix_ms,
                             join_id,
                         )
-                        match execute_launch_plan(plan, ark_dir, dry_run) {
+                        match sent ?? execute_launch_plan(plan, ark_dir, dry_run) {
                             .Ok(msg) => {
                                 // Only a join that started saves the password.
                                 let saved = match save {
