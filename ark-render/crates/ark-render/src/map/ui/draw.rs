@@ -695,7 +695,7 @@ impl MapUiState {
             ctx,
             map_x + side * 0.5,
             map_y + 12.0,
-            &format!("{}  •  {:.1}, {:.1}", pretty_map.to_ascii_uppercase(), snap.lat, snap.lon),
+            &format!("{}  |  {:.1}, {:.1}", pretty_map.to_ascii_uppercase(), snap.lat, snap.lon),
             TextStyle::HeaderGoBold,
             FontKind::Small,
             0.76,
@@ -839,9 +839,9 @@ impl MapUiState {
             (snap.lat, snap.lon)
         };
         let cursor_label = if title_avail >= 210.0 {
-            format!("{}  •  {la:04.1}, {lo:04.1}  •  {:.1}x", pretty_map.to_ascii_uppercase(), self.zoom)
+            format!("{}  |  {la:04.1}, {lo:04.1}  |  {:.1}x", pretty_map.to_ascii_uppercase(), self.zoom)
         } else if title_avail >= 110.0 {
-            format!("{la:04.1}, {lo:04.1}  •  {:.1}x", self.zoom)
+            format!("{la:04.1}, {lo:04.1}  |  {:.1}x", self.zoom)
         } else if title_avail >= 52.0 {
             format!("{la:.0},{lo:.0}")
         } else {
@@ -1559,7 +1559,8 @@ impl MapUiState {
     fn draw_heat_key(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, vp: FullMapViewport) {
         let Some(selected) = self.heat.selection.as_deref() else { return };
         let now = Instant::now();
-        let (x, y) = (vp.x + 8.0, vp.y + vp.h - heat::LEGEND_H - 8.0);
+        // Clear of the latitude and longitude axis labels.
+        let (x, y) = (vp.x + 36.0, vp.y + vp.h - heat::LEGEND_H - 26.0);
         let Some((name, total, field)) = self.heat.shown(now) else {
             let text = match self.heat.status(now) {
                 HeatStatus::NoCounts => "This server sends no dino counts",
