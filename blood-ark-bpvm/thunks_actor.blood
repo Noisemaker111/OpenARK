@@ -759,7 +759,8 @@ pub fn call_actor_thunk(
         "getowningcomponent" | "getparent" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }
-        "getcurvevalue" | "getanimassetplayertimefromend" | "montage_play" => .Some(.Float(0.0f32))
+        "getanimassetplayertimefromend" => return match host.time_from_end(arg_at(args, 0).as_object(), arg_at(args, 1).as_f32(), false) { .Some(t) => .Some(.Some(.Float(t))), .None => .None }
+        "getcurvevalue" | "montage_play" => .Some(.Float(0.0f32))
         "montage_isplaying" | "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---

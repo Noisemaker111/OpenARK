@@ -53,6 +53,12 @@ def leave_generated(folder, names):
             path.write_text("\n".join(kept) + "\n")
 
 
+def names_functions(proof):
+    """Whether a `%=` line names functions of ARK's, not files, calls or values."""
+    named = proof.split("\t")[2]
+    return "::" in named and not named.startswith("/")
+
+
 class Sheet:
     """The answers of one family."""
 
@@ -85,6 +91,10 @@ class Sheet:
             out.append(f"# {name}\t{inputs}\t{outputs}")
             if reached:
                 out.append(f"% {name}\t{len(reached[0])}\t{len(reached[1])}")
+        # The functions `reached.py` found these answers to hang on stay, for what is still asked.
+        still = {tuple(line.split("\t")[:2]) for line in self.lines}
+        hung = [line for line in path.read_text().splitlines() if line.startswith("%= ") and names_functions(line)] if path.exists() else []
+        self.proofs += [line for line in hung if tuple(line[3:].split("\t")[:2]) in still and line not in self.proofs]
         path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines + self.proofs) + "\n")
         leave_generated(path.parent, set(self.heads))
 

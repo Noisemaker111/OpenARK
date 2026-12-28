@@ -1111,7 +1111,9 @@ pub fn call_primal_thunk(
             .Some(.Bool(match seen { .Some(at) => host.world_time_seconds() - at.as_f64() < 6.0, .None => true }))
         }
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
-        | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedFollowTarget TamedFollowTarget
+        "gettamedfollowtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedFollowTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget
         "gettamedlandtarget" => .Some(.Object(match target { .Some(id) => host.held(id, "TamedLandTarget").as_object(), .None => .None }))
         // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon

@@ -4,6 +4,7 @@ namespace blood_ark_bpvm
 
 /// The next roll: one of those the host was given, or its own.
 fn ArkNativeHost.roll(mut host: ArkNativeHost) -> f32 {
+    if host.watched.native { host.watch_call(0u64, "MSVCR120!rand", []) }
     let r = host.dice.pop() catch { std.NotFound { .. } => host.rng.next_u32() >> 17u32 }
     r.to_f32()
 }
