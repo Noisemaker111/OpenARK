@@ -28,6 +28,14 @@ are under the ground/cave, also dont hsow them the scale for temp of the placeme
 - **Under ground** is decided once for everything by `helpers/ark-contracts/src/map_ground.rs`: inside one of ARK's indoor zones (`BiomeZoneVolume` with `bIsOutside` off), or more than 8 m below the lowest of the four nearest ground points. The server traces the ground on a 256 by 256 grid when it scans the map, and sends it in `atlas.json` (version 3). Until a server has done that, nothing is greyed.
 - **Notes you have** come from the game: `UPrimalGameData::LocalIsPerMapExplorerNoteUnlocked`, for the note numbers the server lists.
 
+## How it is held
+
+- **In first person** the survivor's own arms raise the sheet and lower it again. In third person, riding, or with a Dino Book in hand there are no arms to use, so the sheet comes up alone. Only the player sees it: other players see no map in their hands.
+- **The motion** (`ark-render/crates/dino-motion/src/held_map.rs`, no game in it): the sheet is a real rectangle in front of the eye, raised by a damped spring, and it bows with its speed. The arms are solved onto its two edges each frame, thumbs in front. Every bone that is not an arm is shrunk away, so the weapon in hand is not seen. `dino_motion/hook.rs` writes the pose where the book's is written; the book wins.
+- **The drawing** (`ark-ui/src/paper_map/held.rs`): the page is drawn flat, then laid onto the held sheet. A HUD draws over the world, so the paper is left out over each thumb. Clicks go back through the same mapping, so they work from the first frame of the raise.
+- **The cost** is the cuts that make the sheet bend: only long sides and the outline of a thumb are cut, and what is off screen is dropped. A test holds the number of pieces.
+- **Sounds** are ARK's own for its map: `Map_Equip_Cue` and `Map_Unequip_Cue`.
+
 ## Dino heatmap
 
 It shows the wild dinos alive on the server, counted by the server, never guessed spawn zones.
@@ -39,7 +47,7 @@ It shows the wild dinos alive on the server, counted by the server, never guesse
 
 ## Checking it
 
-The payload builds only on Windows. `cargo test -p ark-render map::` there runs the map tests, and `render_map_screens` writes the screens as PNGs to `OPENARK_MAP_PREVIEW_OUT` (ARK's UI textures from `OPENARK_UI_TEXTURES`, the map picture from `OPENARK_PREVIEW_MAP`, the server's list from `OPENARK_PREVIEW_ATLAS`). The counts, pins and known notes in those screens are test data.
+The payload builds only on Windows. `cargo test -p ark-render map::` there runs the map tests, and `render_map_screens` writes the screens as PNGs to `OPENARK_MAP_PREVIEW_OUT` (ARK's UI textures from `OPENARK_UI_TEXTURES`, the map picture from `OPENARK_PREVIEW_MAP`, the server's list from `OPENARK_PREVIEW_ATLAS`). The counts, pins and known notes in those screens are test data. With `ARK_DIR` set the same screens show the hands: ARK's own arm mesh and skin, posed by the code that ships.
 
 ## The map picture
 

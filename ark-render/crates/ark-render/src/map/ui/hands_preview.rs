@@ -58,7 +58,7 @@ impl Arms {
             let [x, y] = project([t[i].y, -t[i].x, t[i].z]);
             [x, y, THUMB_CM[i] / t[i].y * cx]
         })).to_vec());
-        let held = Held::new(flat, front, (sheet.bow != 0.0).then_some(back), thumbs).expect("the sheet is in view");
+        let held = Held::new([w as f32, h as f32], flat, front, (sheet.bow != 0.0).then_some(back), thumbs).expect("the sheet is in view");
         (self.draw(&cs, [w, h]), held)
     }
 

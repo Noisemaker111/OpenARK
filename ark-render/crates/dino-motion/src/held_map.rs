@@ -23,7 +23,7 @@ const DAMPING: f32 = 0.80;
 const DRAG_CM: f32 = 0.34;
 const MOST_BOW_CM: f32 = 3.6;
 /// Where up its side each hand holds the sheet: -1 its foot, 1 its head.
-const GRIP: f32 = -0.60;
+const GRIP: f32 = -0.76;
 
 /// How far up the map is: 0 put away, 1 held up to be read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -154,7 +154,7 @@
         let (snap, cfg, atlas) = (WorldHudSnapshot::default(), MapSettings::default(), crate::map::atlas::builtin_fallback_atlas("TheIsland"));
         let beds = [MapBedPin { bed_id: 1, name: "Base".into(), world: [220_000.0, -260_000.0, 100.0], cooldown_s: 0.0, is_sleeping_bag: false, allowed: true }];
         let flat = ui.sheet_rect([1920.0, 1080.0], &cfg);
-        let held = Held::new(flat, [[290.0, 120.0], [1630.0, 120.0], [1750.0, 1030.0], [170.0, 1030.0]], None, vec![]).unwrap();
+        let held = Held::new([1920.0, 1080.0], flat, [[290.0, 120.0], [1630.0, 120.0], [1750.0, 1030.0], [170.0, 1030.0]], None, vec![]).unwrap();
         let mut list = DrawList::new(1920.0, 1080.0);
         ui.cursor = held.to_paper(700.0, 300.0);
         let extras = MapDrawExtras { beds: &beds, held: Some(&held), ..Default::default() };

@@ -220,7 +220,7 @@ impl HeldMap {
         let Some((held, placed)) = posed else {
             let [front, back] = sheet.corners();
             let world = |p| camera.world_of(p);
-            return Held::new(flat, all(front, &world)?, (sheet.bow != 0.0).then(|| all(back, &world)).flatten(), Vec::new());
+            return Held::new(clip, flat, all(front, &world)?, (sheet.bow != 0.0).then(|| all(back, &world)).flatten(), Vec::new());
         };
         let [front, back] = held.sheet.corners();
         let world = |p| placed.world_of(held.eye.to_arms(p));
@@ -235,7 +235,7 @@ impl HeldMap {
             }
             Some(out)
         });
-        Held::new(flat, all(front, &world)?, (held.sheet.bow != 0.0).then(|| all(back, &world)).flatten(), thumbs.collect())
+        Held::new(clip, flat, all(front, &world)?, (held.sheet.bow != 0.0).then(|| all(back, &world)).flatten(), thumbs.collect())
     }
 
     /// A point on screen as the open map sees it.
