@@ -20,7 +20,7 @@ pub fn has_ark_ext3_thunk(lower_name: str) -> bool {
         | "staticapplycharactersnapshotequipment" | "staticremovecharactersnapshot"
         // PrimalStructure / Container / CropPlot / Inventory / PrimalItem
         | "getstructurecolorvalue" | "setpoweredoverridecounter"
-        | "islinkedtowaterorpowersource" | "isplayercontrollerinpincodevalidationlist"
+        | "islinkedtowaterorpowersource" 
         | "addwater" | "canopen" | "demolish" | "explodeatlocation"
         | "isatmaxinventoryitems" | "staticdropnewitem"
         | "getitemcustomcolor" | "getitemstatinfo" | "getunreplicatedeggdata"
@@ -110,7 +110,7 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Bool(shield is .Some(_)))
         }
-        "getusersettings" => .Some(.Object(.Some(host.singleton_game_instance)))
+        "getusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
         "getcameraaimviewpoint" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.new(0.0f32, 0.0f32, 0.0f32) }
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
@@ -173,7 +173,7 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Bool(linked))
         }
-        "isplayercontrollerinpincodevalidationlist" | "canopen" => .Some(.Bool(true))
+        "canopen" => .Some(.Bool(true))
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::AddWater (0x9d0d00)
         "addwater" => {
             let amt = arg_at(args, 0).as_f32()

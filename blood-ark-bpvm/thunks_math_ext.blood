@@ -260,6 +260,12 @@ pub fn utf16_code_unit_at(s: str, idx: i32) -> i32 {
     0i32
 }
 
+priv fn choices_of(host: ArkNativeHost, list: Value) -> Option<Choices> {
+    let id = list.as_object()?
+    let name = host.memory.get_object_name(id)?
+    host.memory.choices.lookup(ascii_lower(short_object_name(name)))
+}
+
 pub fn call_math_ext_thunk(
     mut host: ArkNativeHost,
     target: Option<ObjectId>,
@@ -999,8 +1005,19 @@ pub fn call_math_ext_thunk(
             .Some(.Bool(!k.is_empty() && !eq_ignore_ascii_case(k, "None")))
         }
         "getvalidindex" | "getenumeratorvaluefromindex" => .Some(.Byte(arg_at(args, 1).as_u8()))
-        "getenumeratorname" => .Some(.Name("Enum_${arg_at(args, 1).as_u8()}"))
-        "getenumeratoruserfriendlyname" => .Some(.Str("Enum_${arg_at(args, 1).as_u8()}"))
+        // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorName, UEnum::GetEnum
+        "getenumeratorname" => {
+            let of = choices_of(host, arg_at(args, 0)) ?? return .None
+            let at = arg_at(args, 1).as_u8().to_u64()
+            .Some(.Name(if at < of.names.len() { of.names[at].clone() } else { "None" }))
+        }
+        // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName, UUserDefinedEnum::GetEnumText
+        "getenumeratoruserfriendlyname" => {
+            let of = choices_of(host, arg_at(args, 0)) ?? return .None
+            let at = arg_at(args, 1).as_u8().to_u64()
+            if at >= of.shown.len() { return .None }
+            .Some(.Str(of.shown[at].clone()))
+        }
 
         // --- Additional trig / date-time / misc ---
         "not_preint" => .Some(.Int(arg_at(args, 0).as_i32() ^ -1i32))
