@@ -62,7 +62,7 @@ def let_run(ark, code, pattern):
 
 def drawn(ark, placed, screen, classes, rubbish, change=None):
     """What ARK draws of one screen, one after the other. `change` is told of the screen once it stands, and what is drawn after it
-    is the answer."""
+    is the answer; of several changes, one after the other, there are as many."""
     ark.rubbish, ark.texts_read = rubbish, 0
     s = placed.Screen(ark, screen["objects"], classes)
     root = s.make(screen["root"])
@@ -89,12 +89,24 @@ def drawn(ark, placed, screen, classes, rubbish, change=None):
     ark.write(args, struct.pack("<8xQQii2f4iQ", parent, grid, -1, 0, 0, 0, 0, 0, 1920, 1080, glass))
     out = ark.alloc(ark.layouts.size("FSlateWindowElementList"), "FSlateWindowElementList")
     # A text that wraps knows how wide it is only once it was drawn: ARK's second frame is the one that stays.
-    for frame in range(4 if change else 2):
-        if frame == 2:
-            change(s)
-        ark.call("SWidget::SlatePrepass", top)
-        ark.write(out, bytes(0x60))
-        ark.call(PAINT, top, args, geometry, glass, glass, out, 0, style, 1)
+    s.top, s.paint_args = top, args
+    answers = []
+    for step in [None, *(change if isinstance(change, list) else [change] if change else [])]:
+        if step:
+            step(s)
+        for _ in range(2):
+            for ready in getattr(s, "before_a_frame", ()):
+                ready()
+            ark.call("SWidget::SlatePrepass", top)
+            ark.write(out, bytes(0x60))
+            ark.call(PAINT, top, args, geometry, glass, glass, out, 0, style, 1)
+        if step or not change:
+            answers.append(told_drawn(ark, placed, out, resources))
+    return (answers if isinstance(change, list) else answers[0]), sorted(set(s.unknown))
+
+
+def told_drawn(ark, placed, out, resources):
+    """Everything on ARK's list of what a frame draws."""
     if ark.i32(out + 0x58):
         raise placed.Unanswered("what is drawn after everything else")
     kinds = {v: k for k, v in ark.layouts.enum("FSlateDrawElement::EElementType").items()}
@@ -123,7 +135,7 @@ def drawn(ark, placed, screen, classes, rubbish, change=None):
             one["corner"] = struct.unpack("<2i", ark.read(canvas + ark.layouts.field("FCanvas", "ViewRect")[0], 8))
             one["canvas"] = on_canvas(ark, placed, canvas, resources)
         found.append(one)
-    return found, sorted(set(s.unknown))
+    return found
 
 
 WHITE = "/Engine/WhiteTexture"
@@ -190,8 +202,9 @@ def font_files(placed, ark, reader):
     ark.answer("FFreeTypeInterface::GetFontFace", face)
 
 
-def prepare(placed, screens):
-    """ARK's program as every screen finds it: started, with ARK's fonts, and with nothing answered for them."""
+def prepare(placed, screens, mouse=False):
+    """ARK's program as every screen finds it: started, with ARK's fonts, and with nothing answered for them. With a `mouse` ARK
+    writes down what it could hit."""
     sys.path.insert(0, str(HERE))
     import text_questions as texts
     import wrap_questions as wraps
@@ -333,7 +346,8 @@ def prepare(placed, screens):
         """What the mouse could hit is not asked here: the arguments go on as they are."""
         a.write(a.arg(1), a.read(a.arg(0), 0x40))
         return a.arg(1)
-    ark.answer("FPaintArgs::RecordHittestGeometry", record)
+    if not mouse:
+        ark.answer("FPaintArgs::RecordHittestGeometry", record)
     return ark
 
 
