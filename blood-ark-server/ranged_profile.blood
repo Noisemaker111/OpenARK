@@ -28,8 +28,6 @@ pub struct RangedStats {
     pub gravity_scale: f32
     pub life_secs: f32
     pub origin_error: f32
-    /// Whoever deals this damage to a character is shown a hit marker.
-    pub hit_marker: bool
     /// How the damage type treats armor and weak points.
     pub armor: ArmorFacts
     /// One ammunition item fills the whole clip.
@@ -84,7 +82,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
             torpor_now: 0.0f32, torpor_later: 0.0f32, torpor_secs: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
-            life_secs: 0.0f32, origin_error: 0.0f32, hit_marker: false, armor: ArmorFacts.native(),
+            life_secs: 0.0f32, origin_error: 0.0f32, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
             bounciness: 0.0f32, harvest: 1.0f32, sweep: 0.0f32,
         },
@@ -210,7 +208,6 @@ fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
 priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats) needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut chain)
-    out.hit_marker = chain_bool(chain, "bDisplayHitMarker", false)
     out.torpor_now = chain_f32(chain, "DamageTorpidityIncreaseMultiplier", 0i32, 0.0f32)
     let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return }
     let rows = Vec.new<blood_ark_core.PropertyValue>()
