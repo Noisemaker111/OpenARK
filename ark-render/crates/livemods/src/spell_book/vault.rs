@@ -185,7 +185,8 @@ impl<D: Disk> Vault<'_, D> {
     }
 
     /// Takes a live dino into one of the `slots` of `owner`'s book. The record is on disk before
-    /// `destroy` removes the actor; a `destroy` that fails puts the book back as it was.
+    /// `destroy` removes the actor; a `destroy` that fails puts the book back as it was, and leaves
+    /// the record it was writing, items and all, as `refused/<dino id>.json`.
     pub fn store(
         &self,
         owner: u64,
@@ -193,7 +194,7 @@ impl<D: Disk> Vault<'_, D> {
         data: &[u8],
         now: u64,
         slots: usize,
-        destroy: impl FnOnce() -> bool,
+        destroy: impl FnOnce() -> Result<(), String>,
     ) -> Result<u64, Refusal> {
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let id = dino.dino_key();
@@ -210,10 +211,15 @@ impl<D: Disk> Vault<'_, D> {
         self.disk.write(&data_path, data).map_err(Refusal::Disk)?;
         self.disk.write(&marker_path(owner, id), &[]).map_err(Refusal::Disk)?;
         self.put(&StoredSpell { spell_id: id, owner, state: self.mine(now, true), data_file, dino })?;
-        if !destroy() {
+        if let Err(why) = destroy() {
+            if let Some(attempt) = self.disk.read(&record_path(id))
+                && let Err(e) = self.disk.write(&format!("refused/{id}.json"), &attempt)
+            {
+                eprintln!("spellbook: {e}");
+            }
             self.restore(id, before);
             self.disk.remove(&data_path);
-            return Err(Refusal::World("could not take the dino out of the world".into()));
+            return Err(Refusal::World(why));
         }
         Ok(id)
     }

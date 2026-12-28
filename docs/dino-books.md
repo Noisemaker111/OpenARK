@@ -42,6 +42,28 @@ against the world it loaded.
   `TamedName`, `TargetingTeam`, and `ColorSetIndices` intact, reclaiming in 1094 ms without
   re-discovery, and redeploying again.
 
+### The saddle and the inventory
+
+`FARKDinoData` (`APrimalDinoCharacter::GetDinoData`) is the dino actor and its own subobjects. It does
+not hold inventory items, so destroying a dino after it destroys the saddle and everything carried.
+The book did exactly that until this was fixed: **a dino stored before then came out of the world
+without its saddle and items, and its record names what it wore but cannot recreate it.** Anything
+else that takes a dino out of a world and puts it back needs the same calls
+(`ark_server_abi::dino_items`, order in `spell_book/pack.rs`):
+
+| Step | ARK's function | Notes |
+|---|---|---|
+| Read what it wears | `EquippedItems`, then `UPrimalItem::GetItemBytes` | The whole `FItemNetInfo`: quality, stats, durability, skin, colours. Stock's cryopod does this for the saddle. |
+| Take it off | `UPrimalInventoryComponent::RemoveItem` | Must come before the bag. |
+| Bag the rest | `UPrimalInventoryComponent::BPDropInventoryDeposit(DestroyAtTime, -1)` | With worn items still on, it removes them too. It returns nothing: check what left. `UPrimalItem::CanDrop` false items stay, so keep their bytes. |
+| Bag lifetime | `DestroyAtTime` = world time + 1800 s × the game mode's `UseCorpseLifeSpanMultiplier` | What `ServerUploadDino` passes. |
+| Give it back | `UPrimalItem::CreateFromBytes`, `UPrimalInventoryComponent::AddItemObjectEx(item, bEquipItem)` | A fresh spawn has the species' default items: remove those of a saved class first. |
+| Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
+
+The book takes no dino with a rider, a passenger, a carried creature, or while it is carried. If the
+bag cannot be made, or a saved saddle will not go back on, the dino stays where it was (world or book)
+and the player is told. A store that fails leaves its record as `refused/<dino id>.json`.
+
 ## New files go live in place
 
 New art, recipes, levels, weights or names in `dist/` reach a running map and the players on it with
@@ -61,6 +83,7 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 |---|---|
 | Rules, discovery clock | `ark-render/crates/livemods/src/spell_book/mod.rs` |
 | Files and crash rules | `.../spell_book/vault.rs`, `sim.rs` |
+| Saddle and inventory in and out | `.../spell_book/pack.rs`, `games/evolved/ark-server-abi/src/dino_items.rs` |
 | Game calls, timed shows, aim relay | `.../spell_book/live.rs`, `games/evolved/ark-server-abi/src/dino_data.rs` |
 | Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
 | Runes, Layout B (`Slots`/`Discovered`), slot wheel | `ark-render/crates/ark-ui/src/spell_book/` (`rune.rs`, `pages.rs`, `wheel.rs`) |
