@@ -14,6 +14,8 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 | A place never drawn before still takes long once (11 s for one patch, about a minute for the full view); after that a start shows it in 8.5 s and 850 MB on the processor alone, against targets of under 10 s and 1 GB for client and server together | `blood-ark-client` |
 | `blood-ark-client` locks Blood 0.0.19, which has no Windows build; packaging rewrites the pins in a scratch copy | `blood-ark-client` lock moved to 0.0.21 |
 
-## Built but never tried as a player would
+## Never tried in the real game
 
-No real ARK join with the game status screen, no join into a running ARK, no live swap into a running game, no upgrade from an installed v0.1.20, no client download from a release, and the folder picker was never opened.
+What only a real ARK can show: a join with the game status screen, a join into a running ARK, and a live swap into a running game.
+
+The rest was driven in the real window on Windows: updating from v0.1.20 and to a next version, the client download, the folder picker, downloads that are cut, damaged or missing, no internet, a full disk, folders it may not write, closing and reopening at a bad moment, two copies. What had been broken stays in the build's gate (`openark-blood-ui/player-check.ps1`).

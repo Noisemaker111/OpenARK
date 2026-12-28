@@ -439,7 +439,7 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
     }
 }
 
-priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
+priv fn cmd_serve(args: Vec<str>) -> u8 needs { SessionProcess, blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
     let game_port = 17777u16
     let query_port = 27015u16
     let actors_n = 0u64 // the synthetic herd is for load tests; a world starts empty and fills from its map
@@ -1813,7 +1813,7 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge } {
+    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge, SessionProcess } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()

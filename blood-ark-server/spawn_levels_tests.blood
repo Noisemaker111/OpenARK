@@ -36,3 +36,29 @@ test "the ice cave's cooked ranges and the Tek cave's forced zones reach their c
     assert other.forced && other.offset == 124i32
     }
 }
+
+@tag("game-files")
+test "the owner's per-stat multipliers and flyer speed setting reach a dino's levels" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("StatRules", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let speedless = srv.roll_wild_points(SPECIES_PTERO, 200i32)
+        assert speedless[6] == 0u16
+        let one: [u16; 7] = [1u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16]
+        srv.apply_stat_points(0u64, one)
+        let plain = srv.actors.max_health[0]
+        srv.apply_stat_points(0u64, [0u16; 7])
+        let base = srv.actors.max_health[0]
+        let ran = try {
+        let tmp = std.r#test.TempDir.with_prefix("openark_stats")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.write_text("${tmp.path()}/Game.ini", "PerLevelStatsMultiplier_DinoWild[0]=2.0\nbAllowFlyerSpeedLeveling=True\n")?
+        assert srv.use_dynamic_config("${tmp.path()}/Game.ini") == 2u64
+        srv.apply_stat_points(0u64, one)
+        assert f32_abs(srv.actors.max_health[0] - base - 2.0f32 * (plain - base)) < 0.01f32
+        assert srv.roll_wild_points(SPECIES_PTERO, 200i32)[6] > 0u16
+        true
+        } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}

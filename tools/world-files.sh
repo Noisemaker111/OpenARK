@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Scores the Blood client in a T3 box, which has no graphics card and no ARK install:
-#   bash tools/client-box.sh [score.ts arguments]    such as --json or --why hud
-#   bash tools/client-box.sh -- <command>            anything else that needs an ARK client's files, at $ARK_DIR
-# Nothing starts ARK. score.ts draws the recorded scenes with our own client, here on the processor (Mesa's llvmpipe),
-# and compares them with the recording. The ARK files the client opens may never go on GitHub, so they stay in T3's
-# private folder on Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
-#   client.tar.zst     the files a scored run reads, the scenes already decoded (OSLC cache) and the held-out recording
+# Runs a command that needs an ARK client's files on a machine without ARK, with $ARK_DIR on them:
+#   bash tools/world-files.sh <command>
+# Nothing starts ARK. The ARK files the client opens may never go on GitHub, so they stay in T3's private folder on
+# Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
+#   client.tar.zst     the files a drawn scene reads, and the scenes already decoded (OSLC cache)
 #   ark-client-maps/   the big maps, read in place a piece at a time: with the decoded scenes only slivers are needed
 # A client that decodes scenes differently (a new `slice_v` number) reads the maps whole, which takes minutes once.
 # The decoded scenes check the size of every map around them, so those maps must all be there, opened or not.
@@ -53,7 +51,7 @@ pieces() { # <file> <its size>: the whole file on standard output
 }
 
 size=$(length client.tar.zst)
-mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
+mkdir -p "$HOME/.cache/openark"
 if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
   rm -rf "$home/bundle.part" "$home/bundle"
   mkdir -p "$home/bundle.part"
@@ -63,7 +61,6 @@ if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
   echo "$size" >"$home/bundle.part/size"
   mv "$home/bundle.part" "$home/bundle"
 fi
-cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock-v1-heldout/"
 # The client looks through all of this one for the landscape's shaders, so it is here whole.
 land=shootergame/content/maps/theislandsubmaps/landscapesublevel.umap
 if [ ! -e "$home/bundle/files/$land" ]; then
@@ -142,24 +139,5 @@ rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
 [ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
-# Asking the far server about each takes minutes, so the answer is kept until the list or the bundle changes.
-asked=$(cat "$home/bundle/size" tools/client-files-wanted.txt | sha256sum)
-if [ "$(head -1 "$home/lacking" 2>/dev/null)" != "$asked" ]; then
-  { echo "$asked"; grep -v '^#' tools/client-files-wanted.txt | grep . | while read -r file; do [ -s "$ark/$file" ] || echo "  $file"; done; } >"$home/lacking.part"
-  mv "$home/lacking.part" "$home/lacking"
-fi
-lacking=$(tail -n +2 "$home/lacking")
-[ -z "$lacking" ] || printf 'The store lacks these files of an ARK client, so what they draw is missing here (tools/client-files-wanted.txt):\n%s\n' "$lacking" >&2
-# score.ts builds from its own copy of the tree, which needs its packages beside it.
-build=$HOME/.cache/openark-client-truth/source/blood-ark-client
-mkdir -p "$build"
-cp blood-ark-client/package.blood blood-ark-client/package.lock "$build/"
-(cd "$build" && blood pkg fetch >/dev/null)
 export ARK_DIR=$ark VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-# `bash tools/client-box.sh -- <command>` runs that instead, with ARK_DIR on the same files.
-if [ "${1:-}" = -- ]; then
-  shift
-  "$@"
-else
-  bun truth-pack/score.ts "$@"
-fi
+"$@"

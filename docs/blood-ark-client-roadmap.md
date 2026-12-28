@@ -24,7 +24,7 @@ Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` 
 | `join <ip:port>` / `live-rpc-check <ip:port>` / `live-gameplay-audit <ip:port>` | UDP join and end-to-end checks against a running server |
 | `inspect <file.uasset>` / `list-maps` / `audio-check` / `self-check` | Asset and install checks |
 
-Run tests with `blood test` in `blood-ark-client/`, and the score with `bash tools/client-box.sh`.
+Run tests with `blood test` in `blood-ark-client/`, and the score with `bun truth-pack/score.ts`.
 
 ## What Is Still Missing
 

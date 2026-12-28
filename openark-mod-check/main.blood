@@ -1,0 +1,183 @@
+namespace openark_mod_check
+
+fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$s\n") catch { std.sys.IoError { .. } => {} } }
+
+/// `mod` checks a mod; the rest make the check's own files. `docs/mod-check.md` has each.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 4 && args[0] == "fields" {
+            let classes = try {
+                let symbols = std.sys.Fs.read_text(args[2])?
+                with_places(kept_fields(read_game_fields(std.sys.Fs.read(args[1])?, symbols)), symbols, std.sys.Fs.read_text(args[3])?)
+            } catch {
+                std.sys.IoError { .. } => { say("cannot read the program"); return 1 }
+                std.Malformed { .. } => { say("the symbols are not text"); return 1 }
+            }
+            say(show_game_fields(classes))
+            return 0
+        }
+        if args.len() == 5 && args[0] == "defaults" {
+            let text = try { native_defaults(std.sys.Fs.read(args[1])?, std.sys.Fs.read_text(args[2])?, std.sys.Fs.read_text(args[3])?, read_fields(std.sys.Fs.read_text(args[4])?)) } catch {
+                std.sys.IoError { .. } => { say("cannot read the program"); return 1 }
+                std.Malformed { .. } => { say("the symbols are not text"); return 1 }
+            }
+            say(text)
+            return 0
+        }
+        if args.len() >= 2 && args[0] == "look" {
+            let save = try { blood_ark_server.parse_ark_save(std.sys.Fs.read(args[1])?)? } catch {
+                std.sys.IoError { .. } => { say("cannot read the save"); return 1 }
+                blood_ark_server.SaveError { .. } => { say("not a save this reads"); return 1 }
+            }
+            say(list_save(save, if args.len() > 2 { args[2] } else { "" }))
+            return 0
+        }
+        if args.len() >= 4 && args[0] == "cut" {
+            let roots: Vec<u64> = [std.num.parse_u64(args[i]) ?? 0 for i in 3..args.len() if !args[i].ends_with("_C")]
+            let more: Vec<str> = [args[i].clone() for i in 3..args.len() if args[i].ends_with("_C")]
+            let text = try {
+                let save = blood_ark_server.parse_ark_save(std.sys.Fs.read(args[1])?)?
+                let cutter = Cutter.new(args[2])?
+                cutter.cut(save, roots, more)
+            } catch {
+                std.sys.IoError { .. } => { say("cannot read the save or the game's files"); return 1 }
+                blood_ark_server.SaveError { .. } => { say("not a save this reads"); return 1 }
+            }
+            say(text)
+            return 0
+        }
+        if args.len() == 5 && args[0] == "mod" { return check_mod(args[1], args[2], args[3], args[4]) }
+        if args.len() == 7 && args[0] == "case" {
+            let actions = std.json.decode<ModActions>(file(args[3])) catch { std.json.Bad { .. } => { say("not a list of actions"); return 1 } }
+            provide { Machine } { provide { Answers } { provide { std.Unsafe } { provide { Jump } { provide { std.mem.Arena } {
+                return play_one(args[1], args[2], actions, args[4], std.num.parse_u64(args[5]) ?? 0, args[6])
+            } } } } }
+        }
+        say("usage: openark-mod-check mod <library> <its sources> <actions.json> <this check's folder>")
+        2
+    }
+}
+
+fn file(path: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+}
+
+/// Every address a library knows, from the sources it is built from.
+fn addresses_in(repo: str) -> Vec<ProgramFunction> needs { std.sys.Fs } {
+    let out: Vec<ProgramFunction> = []
+    let todo: Vec<str> = ["$repo/games/evolved/ark-server-abi/src", "$repo/ark-render/crates/livemods/src"]
+    while !todo.is_empty() {
+        let dir = todo.pop() catch { NotFound => break }
+        let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => continue }
+        for e in entries {
+            let path = "$dir/${e.name}"
+            if e.name.ends_with(".rs") { read_addresses(file(path), mut out) } else if !e.name.contains(".") { todo.push(path) }
+        }
+    }
+    out
+}
+
+/// The check's own files: the game's fields, what they start as, the small world and the game's habits.
+fn file_in(folder: str, name: str) -> str needs { std.sys.Fs, std.sys.Stdio } { file(std.path.join(folder, name)) }
+
+/// Plays one case of a mod in this process: a library is loaded once and keeps what it knows.
+fn play_one(library: str, sources: str, actions: ModActions, data: str, case_: u64, folder: str) -> u8 needs { std.sys.Host, Machine, Answers, Jump, std.Unsafe, std.mem.Arena } {
+    for f in actions.settings { std.sys.write_text(std.path.join(folder, f.name), f.text) catch { std.sys.IoError { .. } => { say("cannot write ${f.name}"); return 1 } } }
+    let habits = std.json.decode<GameHabits>(file_in(data, "game_habits.json")) catch { std.json.Bad { .. } => { say("the game's habits cannot be read"); return 1 } }
+    let s = open_stage(library, folder, file_in(data, "game_fields.txt"), read_scene(file_in(data, "game_defaults.txt")), addresses_in(sources), read_scene(file_in(data, "scene.txt")), PLAYER) catch { StageError { why } => { say(why); return 1 } }
+    for r in s.play_case(actions.cases[case_], habits) { say("$RESULT${std.json.encode(r)}") }
+    if std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { for line in (s.with { g => g.sent.clone() }) { std.sys.Stdio.eprintln("sent: $line") }
+        for name in (s.with { g => [n.clone() for n in g.called.items_view()] }) { std.sys.Stdio.eprintln("called: $name") } }
+    0
+}
+
+/// The survivor of `scene.txt` who does the asking.
+const PLAYER: u64 = 2821
+/// What stands before a result among the lines a case's own process writes.
+const RESULT: str = "result "
+
+/// Every case of a mod, each in a process of its own, several at once.
+fn check_mod(library: str, sources: str, actions_file: str, data: str) -> u8 needs { std.sys.Host } {
+    let actions = std.json.decode<ModActions>(file(actions_file)) catch { std.json.Bad { .. } => { say("$actions_file is not a list of actions"); return 1 } }
+    let said: Vec<blood_ark_core.SaidAction> = []
+    for c in actions.cases { for a in c.actions { said.push(blood_ark_core.SaidAction { name: a.name.clone(), says: a.says.clone() }) } }
+    let faults = blood_ark_core.faults_in(said)
+    for f in faults { say(f) }
+    let me = "/proc/self/exe".clone()
+    let runs: Vec<std.sys.Command> = []
+    let folders: Vec<str> = []
+    for i in 0..actions.cases.len() {
+        let folder = std.path.join(std.sys.temp_dir(), "openark-mod-check-${std.sys.Clock.now()}-$i")
+        std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { .. } => { say("no room for a case"); return 1 } }
+        let run = std.sys.command(me)
+        run.args = ["case", library.clone(), sources.clone(), actions_file.clone(), data.clone(), "$i", folder.clone()]
+        // half a minute of play takes a fraction of a second: a minute is a mod that never comes back
+        run.timeout_ns = 60_000_000_000
+        runs.push(move run)
+        folders.push(folder)
+    }
+    let done = std.sys.run_batch(runs, 4) catch { std.sys.IoError { .. } => { say("a case could not be started"); return 1 } }
+    let bad = faults.len()
+    for i in 0..done.len() {
+        let results: Vec<ActionResult> = []
+        for line in done[i].stdout.lines() {
+            if !line.starts_with(RESULT) { continue }
+            results.push(std.json.decode<ActionResult>(line[RESULT.len()..line.len()]) catch { std.json.Bad { .. } => continue })
+        }
+        for k in 0..actions.cases[i].actions.len() {
+            // a case that broke off says nothing about the actions it never reached
+            let r = if k < results.len() { results[k].clone() } else { ActionResult { name: actions.cases[i].actions[k].name.clone(), surprises: [], doubts: ["The mod stopped before this was done.${last_words(done[i].stderr)}"] } }
+            if !r.is_fine() { bad += 1 }
+            std.sys.Stdio.write_out("${actions.cases[i].name}. ${r.report()}") catch { std.sys.IoError { .. } => {} }
+        }
+    }
+    if bad == 0 { say("Everything ${actions.mod_} does is accounted for.") } else { say("${actions.mod_} cannot be packed or released until this is put right.") }
+    if bad == 0 { 0 } else { 1 }
+}
+
+/// Where a run broke off, in the program's own words.
+fn last_words(text: str) -> str needs { std.sys.Env, std.sys.Stdio } {
+    if std.sys.Env.var("OPENARK_MOD_CHECK_SENT").is_some() { std.sys.Stdio.eprintln(text) }
+    for line in text.lines() { if line.contains("panicked at") || line.contains("blood trap") || line.contains("blood crash") { return " ($line)" } }
+    ""
+}
+
+/// One class a paragraph: `Name<Parent` or `struct Name`, then `field kind[=of][xN] flags`.
+pub fn show_game_fields(classes: Vec<GameClass>) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in classes {
+        match c.what {
+            .Class => out.push_str("${c.name}<${c.parent} ${hex_short(c.size)}\n")
+            .Struct => out.push_str("struct ${c.name} ${hex_short(c.size)}\n")
+            .Function => out.push_str("fn ${c.name}\n")
+        }
+        for f in c.fields {
+            let array = if f.is_array { "*" } else { "" }
+            let of = if f.of.is_empty() { "" } else { "=${f.of}" }
+            let dim = if f.dim > 1 { "x${f.dim}" } else { "" }
+            let g = if (f.flags >> 24) & 1 == 1 { "g" } else { "" }
+            let d = if (f.flags >> 52) & 1 == 1 { "d" } else { "" }
+            let o = if (f.flags >> 8) & 1 == 1 { "o" } else { "" }
+            let r = if (f.flags >> 10) & 1 == 1 { "r" } else { "" }
+            let at = match f.place {
+                .Some(p) => if p.bit is .Some(b) { " @${hex_short(p.at)}.$b" } else { " @${hex_short(p.at)}" }
+                .None => ""
+            }
+            out.push_str(" ${f.name} $array${f.kind}$of$dim $g$d$o$r$at\n")
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+pub fn hex_short(v: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    let started = false
+    for i in 0..16u64 {
+        let d = (v >> ((15 - i) * 4)) & 15
+        if d != 0 || i == 15 { started = true }
+        if started { out.push(digits[d..d + 1]) }
+    }
+    out
+}

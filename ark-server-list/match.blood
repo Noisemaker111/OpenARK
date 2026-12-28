@@ -1,0 +1,121 @@
+/// Finds what the Blood server has, from its own source: the calls it answers, the calls it sends, the values it
+/// fills in, and the stock functions its code says it is made from.
+namespace ark_server_list
+
+pub struct OurCode {
+    /// A name our code compares an incoming call with, and where.
+    pub answers: Map<str, str>
+    /// A call our code sends, and where.
+    pub sends: Map<str, str>
+    /// A value our code fills in, and where. A handle constant's name is kept lower case without its underscores.
+    pub fills: Map<str, str>
+    /// `Class::Function` a `@derived` line of shipped code cites, and where.
+    pub cites: Map<str, str>
+}
+
+/// Test and trial files prove things; they are not the server.
+priv fn is_shipped(file: str) -> bool {
+    file.ends_with(".blood") && !file.ends_with("_tests.blood") && !file.starts_with("e2e_") && !file.starts_with("bench_") && file != "package.blood"
+}
+
+priv fn note(mut m: Map<str, str>, name: str, where_: str) {
+    if !m.contains(name) { m.insert(name.clone(), where_.clone()) }
+}
+
+/// The words of every string literal on a line.
+priv fn literal_words(line: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let parts = line.split("\"")
+    let i = 1u64
+    while i + 1u64 < parts.len() + 0u64 {
+        let words = parts[i].split(" ")
+        for k in 0..words.len() { if words[k].len() > 3u64 { out.push(words[k].clone()) } }
+        i += 2u64
+    }
+    out
+}
+
+priv fn read_ours(path: str, shown: str, mut ours: OurCode) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return
+        std.Malformed { .. } => return
+    }
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        let at = "$shown:${i + 1u64}"
+        if line.starts_with("//") {
+            if line.contains("@derived") { cite(line, at, mut ours) }
+            continue
+        }
+        if line.contains("HANDLE_") && !line.contains("const ") { note_handles(line, at, mut ours) }
+        if !line.contains("\"") { continue }
+        // A layout line says how a name is written on the wire, not that anything is done with it.
+        if line.contains("add_rpc(") || line.contains(".add(") { continue }
+        let words = literal_words(line)
+        // A comparison, a `match` arm, or a row of a list the handler looks the name up in.
+        let compared = line.contains("==") || line.contains("!=") || line.contains("=>") || line.contains("contains(") || line.ends_with("|") || line.ends_with(",") || line.contains("= [") || line.ends_with("]")
+        let fills = line.contains("set_by_name(") || line.contains("multicast_structure_value(") || line.contains("multicast_tame(")
+        for k in 0..words.len() {
+            if compared { note(mut ours.answers, words[k], at) }
+            if fills { note(mut ours.fills, leading_word(words[k]), at) } else if !line.contains("==") && !line.contains("!=") { note(mut ours.sends, words[k], at) }
+        }
+    }
+}
+
+/// `StructureColors` of `StructureColors[$i]`.
+priv fn leading_word(s: str) -> str {
+    for i in 0..s.len() { if !is_word(s.byte(i)) { return s[0u64..i].clone() } }
+    s.clone()
+}
+
+/// `daytime` for `DayTime` and for the `DAY_TIME` of `HANDLE_GS_DAY_TIME`.
+pub fn plain_name(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c != '_' { out.push_byte(if c >= 'A' && c <= 'Z' { c + 32u8 } else { c }) }
+    }
+    out.to_str() catch { std.Malformed { .. } => s.clone() }
+}
+
+priv fn note_handles(line: str, at: str, mut ours: OurCode) {
+    let from = 0u64
+    loop {
+        let start = line.find_from("HANDLE_", from) catch { NotFound => return }
+        let end = start
+        while end < line.len() && is_word(line.byte(end)) { end += 1u64 }
+        let parts = line[start..end].clone().split("_")
+        if parts.len() > 2u64 { note(mut ours.fills, plain_name(std.text.join(parts.slice(2u64, parts.len()), "_")), at) }
+        from = end
+    }
+}
+
+pub fn OurCode.filled(ours: OurCode, name: str) -> Option<str> {
+    if ours.fills.lookup(name) is .Some(at) { return .Some(at.clone()) }
+    ours.fills.lookup(plain_name(name))
+}
+
+priv fn cite(line: str, at: str, mut ours: OurCode) {
+    let words = line.split(" ")
+    for i in 0..words.len() {
+        let w = words[i]
+        if !w.contains("::") { continue }
+        let end = w.len()
+        while end > 0u64 && !is_word(w.byte(end - 1u64)) { end -= 1u64 }
+        note(mut ours.cites, w[0u64..end].clone(), at)
+    }
+}
+
+pub fn read_our_code(repo: str) -> OurCode needs { std.sys.Fs } fails { ReadFault } {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new() }
+    let folders = ["blood-ark-server", "blood-ark-bpvm", "blood-ark-core"]
+    for i in 0..folders.len() {
+        let dir = std.path.join(repo, folders[i])
+        let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $dir" } }
+        for k in 0..files.len() {
+            if is_shipped(files[k].name) { read_ours(std.path.join(dir, files[k].name), "${folders[i]}/${files[k].name}", mut ours) }
+        }
+    }
+    ours
+}

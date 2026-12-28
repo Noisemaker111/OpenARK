@@ -1,0 +1,341 @@
+/// Reads every reflected class and struct of the game out of its own program: the code that registers a
+/// class names each field, its type and its flags in one fixed order of instructions.
+/// @derived ShooterGameServer.exe Z_Construct_UClass_*, Z_Construct_UScriptStruct_*
+namespace openark_mod_check
+
+@derive(Copy)
+priv struct Section { priv rva: u64, priv size: u64, priv at: u64 }
+
+pub struct Program { pub bytes: Vec<u8>, priv sections: Vec<Section> }
+
+pub fn Program.open(move bytes: Vec<u8>) -> Program {
+    let v = bytes.view_of()
+    let pe = std.bytes.load_u32_le(v, 0x3c).to_u64()
+    let count = std.bytes.load_u16_le(v, pe + 6).to_u64()
+    let table = pe + 24 + std.bytes.load_u16_le(v, pe + 20).to_u64()
+    let sections: Vec<Section> = []
+    for i in 0..count {
+        let s = table + i * 40
+        sections.push(Section {
+            rva: std.bytes.load_u32_le(v, s + 12).to_u64(), size: std.bytes.load_u32_le(v, s + 16).to_u64(), at: std.bytes.load_u32_le(v, s + 20).to_u64(),
+        })
+    }
+    Program { bytes: move bytes, sections: move sections }
+}
+
+/// Where `rva` is in the file.
+pub fn Program.at(p: Program, rva: u64) -> Option<u64> {
+    for s in p.sections {
+        if rva >= s.rva && rva < s.rva + s.size { return .Some(rva - s.rva + s.at) }
+    }
+    .None
+}
+
+/// The UTF-16 text at `rva`, if all of it is ASCII.
+priv fn Program.wide_text(p: Program, rva: u64) -> Option<str> {
+    let .Some(at) = p.at(rva) else { return .None }
+    let out = ""
+    let i = at
+    while i + 1 < p.bytes.len() && i < at + 512 {
+        let c = p.bytes[i]
+        if p.bytes[i + 1] != 0 { return .None }
+        if c == 0 { return if out.is_empty() { .None } else { .Some(out) } }
+        if c < 32 || c > 126 { return .None }
+        let one = std.bytes.Bytes.new()
+        one.push_byte(c)
+        out.push(one.to_str() catch { std.Malformed { .. } => return .None })
+        i += 2
+    }
+    .None
+}
+
+/// One reflected field. `of` is the struct, class or enum it refers to; an array's `kind` is its element's.
+pub struct GameField {
+    pub name: str
+    pub kind: str
+    pub of: str
+    pub is_array: bool
+    pub dim: u32
+    pub flags: u64
+    /// Where it lies in the Linux server; a function's parameters and a mod's own fields are laid out as they come.
+    pub place: Option<FieldPlace>
+}
+
+/// A class, a struct, or a function (`Class_Function`, its parameters as fields).
+pub struct GameClass { pub name: str, pub parent: str, pub what: GameShape, pub fields: Vec<GameField>, pub size: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum GameShape { Class, Struct, Function }
+
+priv fn after(s: str, prefix: str) -> str { s[prefix.len()..s.len()].clone() }
+
+priv fn i32_at(v: [u8], i: u64) -> i64 { std.bytes.load_i32_le(v, i).to_i64() }
+
+/// Reads one registration function of `size` bytes at `rva`.
+priv fn read_registration(p: Program, calls: Map<u64, str>, name: str, what: GameShape, rva: u64, size: u64) -> GameClass {
+    let out = GameClass { name: name.clone(), parent: "", what, fields: [], size: 0 }
+    let .Some(start) = p.at(rva) else { return out }
+    let v = p.bytes.view_of()
+    let end = start + size
+    let i = start
+    let text: Option<str> = .None
+    let field = ""
+    // Whose field it is: the class's, or the array registered just before it.
+    let inner: Option<bool> = .None
+    let of = ""
+    let flags = 0u64
+    let wide_imm = 0u64
+    // A field registered with its construction written out in place: known by the class of property it makes.
+    let open: Option<GameField> = .None
+    let owned = false
+    while i + 12 < end {
+        // lea rdx, [rip+d]
+        if v[i] == 0x48 && v[i + 1] == 0x8d && v[i + 2] == 0x15 {
+            let target = (rva.to_i64() + (i - start).to_i64() + 7 + i32_at(v, i + 3)).to_u64()
+            if p.wide_text(target) is .Some(t) { text = .Some(t) }
+            i += 7
+            continue
+        }
+        // mov rdx, [rip+d] | mov rdx, [rsp+d]
+        if v[i] == 0x48 && v[i + 1] == 0x8b && !field.is_empty() && inner.is_none() {
+            if v[i + 2] == 0x15 { inner = .Some(false) }
+            if (v[i + 2] == 0x94 || v[i + 2] == 0x54) && v[i + 3] == 0x24 { inner = .Some(true) }
+        }
+        if open is .Some(f) {
+            // mov <not rcx>, [rip+d]: the class itself owns it, not the array before it
+            if (v[i] == 0x48 || v[i] == 0x4c) && v[i + 1] == 0x8b && v[i + 2] & 0xc7 == 0x05 && v[i + 2] != 0x0d && f.kind.is_empty() { owned = true }
+            // mov rcx, imm64 | mov [reg+38h], reg: its flags
+            if v[i] == 0x48 && v[i + 1] >= 0xb8 && v[i + 1] <= 0xbf {
+                wide_imm = std.bytes.load_u64_le(v, i + 2)
+                i += 10
+                continue
+            }
+            if (v[i] == 0x48 || v[i] == 0x49 || v[i] == 0x4c) && v[i + 1] == 0x89 && v[i + 2] & 0xc0 == 0x40 && v[i + 3] == 0x38 { flags = if v[i] == 0x4c { 0 } else { wide_imm } }
+            if v[i] == 0x48 && v[i + 1] == 0xc7 && v[i + 2] & 0xf8 == 0x40 && v[i + 3] == 0x38 { flags = std.bytes.load_u32_le(v, i + 4).to_u64() }
+            // mov dword [reg+30h], imm32: ArrayDim
+            if v[i] == 0xc7 && v[i + 1] & 0xf8 == 0x40 && v[i + 2] == 0x30 && std.bytes.load_u32_le(v, i + 3) < 4096 { open = .Some(GameField { dim: std.bytes.load_u32_le(v, i + 3), ..f.clone() }) }
+        }
+        // mov rax, imm64
+        if v[i] == 0x48 && v[i + 1] == 0xb8 {
+            wide_imm = std.bytes.load_u64_le(v, i + 2)
+            i += 10
+            continue
+        }
+        // mov qword [rsp+20h], imm32 | mov [rsp+20h], rax
+        if v[i] == 0x48 && v[i + 1] == 0xc7 && v[i + 2] == 0x44 && v[i + 3] == 0x24 && v[i + 4] == 0x20 {
+            flags = std.bytes.load_u32_le(v, i + 5).to_u64()
+            i += 9
+            continue
+        }
+        if v[i] == 0x48 && v[i + 1] == 0x89 && v[i + 2] == 0x44 && v[i + 3] == 0x24 && v[i + 4] == 0x20 {
+            flags = wide_imm
+            i += 5
+            continue
+        }
+        // mov dword [rax+30h], imm32: ArrayDim
+        if v[i] == 0xc7 && v[i + 1] == 0x40 && v[i + 2] == 0x30 && out.fields.len() > 0 && field.is_empty() {
+            let last = out.fields.len() - 1
+            out.fields[last].dim = std.bytes.load_u32_le(v, i + 3)
+            i += 7
+            continue
+        }
+        if v[i] == 0xe8 {
+            let target = (rva.to_i64() + (i - start).to_i64() + 5 + i32_at(v, i + 1)).to_u64()
+            if calls.lookup(target) is .Some(f) {
+                if f == "FName::Init" {
+                    out.close(open, of, flags, owned)
+                    open = .None
+                    if text is .Some(t) { open = .Some(GameField { name: t.clone(), kind: "", of: "", is_array: false, dim: 1, flags: 0, place: .None }) }
+                    owned = false
+                    of = ""
+                    flags = 0
+                    wide_imm = 0
+                    text = .None
+                    field = ""
+                } else if f.starts_with("made ") {
+                    if open is .Some(o) && o.kind.is_empty() { open = .Some(GameField { kind: f[5..f.len()].clone(), ..o.clone() }) }
+                } else if f == "FName::FName" {
+                    out.close(open, of, flags, owned)
+                    open = .None
+                    if text is .Some(t) {
+                        field = t.clone()
+                        inner = .None
+                        of = ""
+                        flags = 0
+                        text = .None
+                    }
+                } else if f.starts_with("Z_Construct_") {
+                    let made = f.replace("_NoRegister", "")
+                    let cut = made.find_from("_", 12) catch { std.NotFound { .. } => 12 }
+                    of = made[cut + 1..made.len()].clone()
+                    if out.parent.is_empty() && made.starts_with("Z_Construct_UClass_") && out.fields.len() == 0 && field.is_empty() { out.parent = of.clone() }
+                } else if !field.is_empty() {
+                    let kind = f.replace("Property", "")
+                    if inner == .Some(true) && out.fields.len() > 0 && out.fields[out.fields.len() - 1].is_array {
+                        let last = out.fields.len() - 1
+                        out.fields[last].kind = kind.clone()
+                        out.fields[last].of = of.clone()
+                    } else {
+                        out.fields.push(GameField { name: field.clone(), kind: kind.clone(), of: of.clone(), is_array: kind == "Array", dim: 1, flags, place: .None })
+                    }
+                    field = ""
+                }
+                i += 5
+                continue
+            }
+        }
+        i += 1
+    }
+    out.close(open, of, flags, owned)
+    // the engine's own classes register what a list holds beside the list, under the list's name
+    let fields: Vec<GameField> = []
+    for f in out.fields {
+        let n = fields.len()
+        if f.is_array && f.kind == "Array" && n > 0 && fields[n - 1].name == f.name && !fields[n - 1].is_array {
+            let held = fields[n - 1].clone()
+            fields[n - 1] = GameField { kind: held.kind.clone(), of: held.of.clone(), ..f.clone() }
+        } else if n > 0 && fields[n - 1].name == f.name && fields[n - 1].is_array && fields[n - 1].kind == "Array" && !f.is_array {
+            fields[n - 1].kind = f.kind.clone()
+            fields[n - 1].of = f.of.clone()
+        } else {
+            fields.push(f.clone())
+        }
+    }
+    out.fields = move fields
+    out
+}
+
+/// Adds a field whose construction was written out in place, now that all of it has been read.
+priv fn GameClass.close(mut c: GameClass, open: Option<GameField>, of: str, flags: u64, owned: bool) {
+    let .Some(f) = open else { return }
+    if f.kind.is_empty() { return }
+    let n = c.fields.len()
+    if !owned && n > 0 && c.fields[n - 1].is_array && c.fields[n - 1].kind == "Array" {
+        c.fields[n - 1].kind = f.kind.clone()
+        c.fields[n - 1].of = of.clone()
+    } else {
+        c.fields.push(GameField { of: of.clone(), is_array: f.kind == "Array", flags, ..f.clone() })
+    }
+}
+
+/// `APrimalDinoCharacter` as the engine names it: `PrimalDinoCharacter`; a struct inside a class by its own name.
+pub fn engine_name(cpp: str) -> str {
+    let start = 0u64
+    for i in 0..cpp.len() { if cpp.byte(i) == '_' && i + 1 < cpp.len() && cpp.byte(i + 1) == 'F' { start = i + 1 } }
+    cpp[start + 1..cpp.len()].clone()
+}
+
+/// What the check needs of the game: actors, components and items with all they are made of, and the functions
+/// that can be called on them, each in the order it was declared in.
+pub fn kept_fields(all: Vec<GameClass>) -> Vec<GameClass> {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..all.len() { if all[i].what != .Function { at.insert(all[i].name.clone(), i) } }
+    let keep: Set<str> = Set.new()
+    let todo: Vec<str> = []
+    for c in all { if c.what == .Class && is_kept(c.name) { todo.push(c.name.clone()) } }
+    let i = 0u64
+    while i < todo.len() {
+        let name = todo[i].clone()
+        i += 1
+        if keep.contains(name) { continue }
+        let .Some(k) = at.lookup(name) else { continue }
+        let _ = keep.insert(name.clone())
+        if !all[k].parent.is_empty() { todo.push(all[k].parent.clone()) }
+        for f in all[k].fields { if f.kind == "Struct" { todo.push(f.of.clone()) } }
+    }
+    let functions: Vec<u64> = []
+    for j in 0..all.len() {
+        if all[j].what != .Function { continue }
+        let owner = owner_of(all[j].name, keep)
+        if owner.is_empty() { continue }
+        functions.push(j)
+        for f in all[j].fields { if f.kind == "Struct" { todo.push(f.of.clone()) } }
+    }
+    while i < todo.len() {
+        let name = todo[i].clone()
+        i += 1
+        if keep.contains(name) { continue }
+        let .Some(k) = at.lookup(name) else { continue }
+        let _ = keep.insert(name.clone())
+        for f in all[k].fields { if f.kind == "Struct" { todo.push(f.of.clone()) } }
+    }
+    let out: Vec<GameClass> = []
+    for c in all { if c.what != .Function && keep.contains(c.name) { out.push(plain(c, engine_name(c.name))) } }
+    for j in functions {
+        let owner = owner_of(all[j].name, keep)
+        out.push(plain(all[j], "${engine_name(owner)}.${all[j].name[owner.len() + 1..all[j].name.len()]}"))
+    }
+    out
+}
+
+priv const KEPT: [str; 22] = [
+    "APrimal", "UPrimal", "AShooter", "ADropped", "ANPCZone", "UDino", "ADayCycle", "ATribute", "ASupply", "AGameMode", "AGameState", "APlayer",
+    "UWorld", "UNetDriver", "USceneComp", "UCapsule", "UCharacterMove", "AWorldSettings", "ULevel", "AProjectile", "UGameEngine", "UShooter",
+]
+
+priv fn is_kept(name: str) -> bool {
+    for k in KEPT { if name.starts_with(k) { return true } }
+    false
+}
+
+/// The class a function belongs to: the longest kept name its own begins with.
+priv fn owner_of(function: str, keep: Set<str>) -> str {
+    let best = ""
+    for i in 0..function.len() {
+        if function.byte(i) != '_' { continue }
+        let head = function[0..i].clone()
+        if keep.contains(head) { best = head }
+    }
+    best
+}
+
+priv fn plain(c: GameClass, move name: str) -> GameClass {
+    let fields: Vec<GameField> = []
+    for i in 0..c.fields.len() {
+        let f = c.fields[c.fields.len() - 1 - i]
+        fields.push(GameField { name: f.name.clone(), kind: f.kind.clone(), of: if f.of.is_empty() { "" } else { engine_name(f.of) }, is_array: f.is_array, dim: f.dim, flags: f.flags, place: .None })
+    }
+    GameClass { name: move name, parent: if c.parent.is_empty() { "" } else { engine_name(c.parent) }, what: c.what, fields: move fields, size: 0 }
+}
+
+/// Every class and struct registered in `program`; `symbols` is what `openark pdb server search` prints for
+/// `Z_Construct_U`, `Property::U` and `FName::FName`.
+pub fn read_game_fields(move program: Vec<u8>, symbols: str) -> Vec<GameClass> {
+    let p = Program.open(move program)
+    let calls: Map<u64, str> = Map.new()
+    let todo: Vec<(str, GameShape, u64, u64)> = []
+    for line in symbols.lines() {
+        let words: Vec<str> = line.split(" ").filter { w => !w.is_empty() }
+        if words.len() < 4 || words[2] != "func" { continue }
+        let rva = parse_hex(words[0])
+        let size = parse_hex(words[1])
+        let name = words[3]
+        if name == "FName::FName" || name == "FName::Init" { calls.insert(rva, name.clone()) }
+        if name.starts_with("GetPrivateStaticClassBody<U") && name.ends_with("Property>") { calls.insert(rva, "made ${name[27..name.len() - 9]}") }
+        if name.starts_with("Z_Construct_UClass_") || name.starts_with("Z_Construct_UScriptStruct_") || name.starts_with("Z_Construct_UEnum_") {
+            calls.insert(rva, name.clone())
+            if !name.ends_with("_NoRegister") {
+                if name.starts_with("Z_Construct_UClass_") { todo.push((after(name, "Z_Construct_UClass_"), .Class, rva, size)) }
+                if name.starts_with("Z_Construct_UScriptStruct_") { todo.push((after(name, "Z_Construct_UScriptStruct_"), .Struct, rva, size)) }
+            }
+        }
+        if name.starts_with("Z_Construct_UFunction_") { todo.push((after(name, "Z_Construct_UFunction_"), .Function, rva, size)) }
+        let parts = name.split("::")
+        if parts.len() == 2 && parts[0] == parts[1] && name.starts_with("U") && parts[0].ends_with("Property") && line.contains("ECppProperty") {
+            calls.insert(rva, after(parts[0], "U"))
+        }
+    }
+    let out: Vec<GameClass> = []
+    for (name, what, rva, size) in todo { out.push(read_registration(p, calls, name, what, rva, size)) }
+    out
+}
+
+pub fn parse_hex(s: str) -> u64 {
+    let v = 0u64
+    for i in 2..s.len() {
+        let c = s.byte(i)
+        let d = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { return v }
+        v = v * 16 + d.to_u64()
+    }
+    v
+}

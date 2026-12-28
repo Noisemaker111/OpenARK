@@ -2,16 +2,16 @@
 //! "how many are within about 250 m of here" and drawn as colour over the map, with its legend.
 //! Nothing here is guessed: no counts from the server, no heat.
 
-use crate::hud::ark_ui::{draw_ark_box, ArkUiTex, tex_ref};
-use crate::hud::canvas::{Color, FontKind, palette};
+use crate::hud::canvas::Color;
 use crate::hud::draw_cmd::{BlendMode, DrawCmd, DrawList, TextAlign, TextStyle, TextureRef, TriVert};
+use ::ark_ui::paper_map::{self, INK, INK_SOFT};
 use ark_contracts::map_heat::{ALL, Assembler, CELL_CM, HeatCell, HeatData, SpeciesCount, encode_request};
 use std::time::{Duration, Instant};
 
 /// A dino counts fully this close to a point, and fades out to nothing at `REACH_CM`.
 const NEAR_CM: f32 = 20_000.0;
 const REACH_CM: f32 = 30_000.0;
-/// What the legend and the hover card call that distance.
+/// What the count under the cursor calls that distance.
 const WITHIN_CM: f32 = 25_000.0;
 pub const WITHIN_LABEL: &str = "250 m";
 const SAMPLE_CM: f32 = 5_000.0;
@@ -174,44 +174,29 @@ pub fn draw(list: &mut DrawList, field: &Field, rect: [f32; 4], step: f32, to_wo
     submit(list, tris);
 }
 
-pub const LEGEND_W: f32 = 232.0;
-pub const LEGEND_H: f32 = 58.0;
-
-/// The card that says what the colours mean: what is counted, how many, and the scale.
-pub fn draw_legend(list: &mut DrawList, x: f32, y: f32, label: &str, total: u32, peak: f32) {
-    draw_ark_box(list, x, y, LEGEND_W, LEGEND_H, false);
-    let title = format!("{}  ({total})", label.to_ascii_uppercase());
-    list.draw_styled_text(x + 9.0, y + 12.0, &title, TextStyle::HeaderGoBold, FontKind::Small, 0.76, palette::ARK_HEADER_TEXT, TextAlign::Left, true);
-    let (bx, by, bw, bh) = (x + 10.0, y + 22.0, LEGEND_W - 20.0, 9.0);
+/// What the colours mean: which dinos, and from few to many. No numbers: they changed with every
+/// species and said less than the colours do. The count under the cursor is exact.
+pub fn draw_key(list: &mut DrawList, x: f32, y: f32, w: f32, label: &str, total: u32) {
+    let line = |list: &mut DrawList, x: f32, y: f32, text: &str, ink: Color, align: TextAlign| {
+        paper_map::letter(list, x, y, text, TextStyle::UiSemiBold, 0.84, ink, align);
+    };
+    line(list, x, y + 8.0, label, INK, TextAlign::Left);
     if total == 0 {
-        list.draw_styled_text(bx, by + 8.0, "None alive right now", TextStyle::UiSemiBold, FontKind::Small, 0.72, palette::ARK_MUTED_TEXT, TextAlign::Left, true);
+        line(list, x, y + 28.0, "None alive right now", INK_SOFT, TextAlign::Left);
         return;
     }
-    let top = peak.max(1.0);
-    // The bar covers exactly the counts on this map: 1 up to the busiest spot.
-    let steps = 32;
+    line(list, x, y + 28.0, "few", INK_SOFT, TextAlign::Left);
+    line(list, x + w, y + 28.0, "many", INK_SOFT, TextAlign::Right);
+    let (bx, by, bw, bh) = (x + 30.0, y + 23.0, w - 30.0 - 42.0, 10.0);
+    let steps = 24;
+    let at = |i: usize| (i as f32 / steps as f32, color(1.0 + 99.0 * i as f32 / steps as f32, 100.0).with_alpha(0.92));
     let mut tris = Vec::new();
     for i in 0..steps {
-        let (t0, t1) = (i as f32 / steps as f32, (i + 1) as f32 / steps as f32);
-        let (c0, c1) = (color(1.0 + t0 * (top - 1.0), peak).with_alpha(1.0), color(1.0 + t1 * (top - 1.0), peak).with_alpha(1.0));
-        let (x0, x1) = (bx + bw * t0, bx + bw * t1);
-        quad(&mut tris, [[x0, by], [x1, by], [x1, by + bh], [x0, by + bh]], [c0, c1, c1, c0]);
+        let ((t0, c0), (t1, c1)) = (at(i), at(i + 1));
+        quad(&mut tris, [[bx + bw * t0, by], [bx + bw * t1, by], [bx + bw * t1, by + bh], [bx + bw * t0, by + bh]], [c0, c1, c1, c0]);
     }
     submit(list, tris);
-    list.draw_nine_slice(bx - 1.0, by - 1.0, bw + 2.0, bh + 2.0, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.7), tex_ref(ArkUiTex::BaseBorderNormal));
-    let n = top as u32;
-    let mut tick = |at: f32, value: u32, align: TextAlign| {
-        list.draw_styled_text(bx + bw * at, y + 39.0, &value.to_string(), TextStyle::StatValue, FontKind::Small, 0.72, palette::ARK_UI_TEXT, align, true);
-    };
-    tick(0.0, 1, TextAlign::Left);
-    if n >= 4 {
-        tick(0.5, (1 + n) / 2, TextAlign::Center);
-    }
-    if n >= 2 {
-        tick(1.0, n, TextAlign::Right);
-    }
-    let caption = format!("Colour = wild dinos within {WITHIN_LABEL}");
-    list.draw_styled_text(x + LEGEND_W * 0.5, y + 51.0, &caption, TextStyle::UiSemiBold, FontKind::Small, 0.62, palette::ARK_MUTED_TEXT, TextAlign::Center, true);
+    list.stroke_rect(bx, by, bw, bh, 1.0, INK.with_alpha(0.75));
 }
 
 /// What the map knows about the live wild dinos and what it is showing.

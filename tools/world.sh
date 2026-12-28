@@ -14,4 +14,4 @@ case "${1:-}" in
   do | stop | "") exec "$studio" world "$@" ;;
 esac
 if [ -n "${ARK_DIR:-}" ] || [ "$(uname -s)" != Linux ]; then exec "$studio" world "$@"; fi
-exec bash tools/client-box.sh -- "$studio" world "$@"
+exec bash tools/world-files.sh "$studio" world "$@"
