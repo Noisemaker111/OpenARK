@@ -474,7 +474,7 @@ fn ArkServer.find_saved_player_actor(srv: ArkServer, steam_id: u64, player_name:
 /// Handles `AShooterCharacter::ServerSetViewingInventory`: stock only notes it, and its client asks
 /// for the items itself. The Blood client gets its items here.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerSetViewingInventory_Implementation
-fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) {
+fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
     srv.total_gameplay_rpcs += 1u64
     srv.peers[pi].gameplay_rpcs_handled += 1u64
     let viewing = if !rpc.args.is_empty() {

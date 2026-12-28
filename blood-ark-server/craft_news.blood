@@ -113,9 +113,9 @@ priv fn ArkServer.viewers_sound(mut srv: ArkServer, viewers: Vec<u64>, sound: Ne
 }
 
 /// @derived cooked PrimalInventoryComponent bUseCraftQueue
-fn ArkServer.uses_craft_queue(srv: ArkServer, at: InventoryRef) -> bool {
+fn ArkServer.uses_craft_queue(mut srv: ArkServer, at: InventoryRef) -> bool needs { std.sys.Fs } {
     match at {
-        .Actor { i } => i < srv.actors.len() && srv.actors.kind[i] == KIND_PLAYER
+        .Actor { i } => i < srv.actors.len() && (srv.actors.kind[i] == KIND_PLAYER || srv.creature_queues_crafts(i))
         .Structure { i } => {
             let kind = srv.structures.structures[i].kind.to_u64()
             kind < srv.container_queues.len() && srv.container_queues[kind]
@@ -124,9 +124,23 @@ fn ArkServer.uses_craft_queue(srv: ArkServer, at: InventoryRef) -> bool {
     }
 }
 
+/// Whether a creature's own inventory component crafts through a queue, read once per species.
+/// @derived cooked DinoTamedInventoryComponent bUseCraftQueue
+fn ArkServer.creature_queues_crafts(mut srv: ArkServer, i: u64) -> bool needs { std.sys.Fs } {
+    if i >= srv.gameplay.len() { return false }
+    let species = srv.gameplay.species_id[i]
+    if srv.creature_queues.lookup(species) is .Some(known) { return known }
+    let .Some(asset) = srv.dino_asset(species) else { return false }
+    if asset.inventory_class.is_empty() { return false }
+    let package = if srv.dino_registry.find(species) is .Some(at) { srv.dino_registry.species[at].inventory_package.clone() } else { "/Game/PrimalEarth/CoreBlueprints/Inventories/${asset.inventory_class}" }
+    let queues = read_cooked_container_bool(srv.dino_registry.roots, "$package.${asset.inventory_class}_C", "bUseCraftQueue") ?? false
+    srv.creature_queues.insert(species, queues)
+    queues
+}
+
 /// A request was just queued at `at`: its sound, the queue, and the head starting if it can.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0), UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
-fn ArkServer.begin_crafts(mut srv: ArkServer, at: InventoryRef) {
+fn ArkServer.begin_crafts(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
     let queues = srv.uses_craft_queue(at)
     if queues {
         srv.queue_sound(at)
@@ -148,7 +162,7 @@ fn ArkServer.queue_sound(mut srv: ArkServer, at: InventoryRef) {
 
 /// The queue at `at`, to everyone looking. The unit being made is no longer counted in it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UpdatedCraftQueue (0x007812e0), FItemCraftQueueEntry
-fn ArkServer.tell_craft_queue(mut srv: ArkServer, at: InventoryRef) {
+fn ArkServer.tell_craft_queue(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
     if !srv.uses_craft_queue(at) { return }
     let guid = srv.inventory_guid(at)
     let viewers = srv.inventory_viewers(guid)

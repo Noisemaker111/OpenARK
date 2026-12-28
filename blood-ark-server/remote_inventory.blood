@@ -69,7 +69,7 @@ fn read_cooked_container_f32(roots: ArkMapRoots, class_path: str, name: str) -> 
 
 /// The queue of a station whose panel is opening; an inventory without one is not mentioned.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) bUseCraftQueue, FItemCraftQueueEntry
-fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGuid) {
+fn ArkServer.send_craft_queue(mut srv: ArkServer, pi: u64, inventory: NetworkGuid) needs { std.sys.Fs } {
     let .Some(at) = srv.inventory_ref(inventory) else { return }
     if srv.peers[pi].blood_compat || !srv.uses_craft_queue(at) { return }
     let entries = Vec.new<RepPropValue>()
