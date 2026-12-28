@@ -481,8 +481,7 @@ fn ArkServer.respawn_at(mut srv: ArkServer, pi: u64, spawn_point_id: i32, spawn_
                 .Denied { .. } => .None
             }
         } else {
-            let pt = srv.start_point(spawn_point_id, spawn_region_index)
-            .Some((pt, 0.0f32))
+            srv.start_point(spawn_point_id, spawn_region_index)
         }
         if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
     }

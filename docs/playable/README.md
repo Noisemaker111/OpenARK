@@ -15,3 +15,9 @@ The evening counts a step only when a headless client sends the real protocol th
 Run `bash tools/playable.sh` from a checkout. The [published score](https://github.com/Noisemaker111/OpenARK/blob/playable/score.json) comes from `bash tools/playable.sh --publish` on clean main. Only step names, statuses, counts and the source revision go there.
 
 [The ordered list](../../playable/evening.py) names the observations needed for each action. Two fresh sessions must agree with stock. When either run stops, later steps cannot pass. The first step that has no live comparison is unasked. A step whose driver returns only some of the requested observations cannot pass. A result for spawning must cover all twelve regions. The driver must get its expected cases from ARK and its observed results from the headless client in the same session. Unit tests of the tally never feed the published result.
+
+## Spawn points
+
+The server reads each PlayerStart's region and root transform while loading the map. A bounded world only keeps starts inside its patch. Character creation, downloads and respawns without a bed use those points. A missing region cannot silently send a player to a different beach.
+
+The server test in [player_starts_tests.blood](../../blood-ark-server/player_starts_tests.blood) walks every draw on the empty Island. It does not prove the evening step. Occupied starts, the history of earlier starts, and the positions a client receives need separate checks.
