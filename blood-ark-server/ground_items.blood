@@ -133,7 +133,7 @@ pub fn StructureWorld.ground_index(sw: StructureWorld, guid: NetworkGuid) -> Opt
 
 /// The use key on a ground item; false when `target` is not one.
 /// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
-pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(i) = srv.structures.ground_index(target) else { return false }
     if use_idx != MULTI_USE_PICK_UP || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
     let g = srv.structures.ground[i].item
@@ -145,6 +145,8 @@ pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, targe
     if fresh && inv.find_by_id(id) is .Some(k) { inv.carry_over(k, g) }
     srv.commit_inventory(at, move inv, .Some(pi), true)
     if g.egg != 0u32 { srv.lift_egg(g.egg) }
+    let from = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
+    srv.alert_egg_parents(ai, g.kind, from, srv.structures.ground[i].dropped_by.is_empty())
     let gone = std.mem.take(mut srv.structures.ground)
     let kept = Vec.new<GroundItem>()
     for k in 0..gone.len() {
