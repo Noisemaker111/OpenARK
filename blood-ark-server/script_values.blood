@@ -5,6 +5,8 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb EPropertyFlags CPF_Net
 priv const CPF_NET: u64 = 0x20u64
+/// @derived UE4.5 ObjectBase.h CPF_SaveGame
+priv const CPF_SAVE_GAME: u64 = 0x0100_0000u64
 
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack.uasset GatherPack ReplicatedPackSize
 priv const PACK_COUNT: str = "ReplicatedPackSize"
@@ -72,11 +74,19 @@ struct ScriptProperty {
     inner: str
     /// Its own place in the package.
     export: i32
+    saved: bool
 }
 
 /// The replicated properties one Blueprint class declares, in the order it links them.
 /// @derived UE4.5 UProperty::Serialize (ArrayDim, PropertyFlags, RepNotifyFunc) in cooked class packages; UClass::SetUpRuntimeReplicationData
-fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
+fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> { declared_properties(pkg, raw, CPF_NET) }
+
+/// The properties one Blueprint class declares that the world save or clients are given.
+/// @derived UE4.5 UProperty::Serialize PropertyFlags
+fn declared_kept_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> { declared_properties(pkg, raw, CPF_NET | CPF_SAVE_GAME) }
+
+/// @derived UE4.5 UProperty::Serialize PropertyFlags
+priv fn declared_properties(pkg: blood_ark_core.UassetPackage, raw: [u8], wanted: u64) -> Vec<ScriptProperty> {
     let out = Vec.new<ScriptProperty>()
     let class: Option<u64> = for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) }
@@ -91,9 +101,10 @@ fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<
         let at = e.serial_offset.to_u64()
         let end = at + e.serial_size.to_u64()
         if end > raw.len() || at + 36u64 > end { continue }
-        if (std.bytes.load_u64_le(raw, at + 20u64) & CPF_NET) == 0u64 { continue }
+        let flags = std.bytes.load_u64_le(raw, at + 20u64)
+        if (flags & wanted) == 0u64 { continue }
         let inner = if at + 40u64 <= end { object_name_at(pkg, std.bytes.load_i32_le(raw, at + 36u64)) } else { "" }
-        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner, export: (pkg.exports.len() - back).to_i32() })
+        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner, export: (pkg.exports.len() - back).to_i32(), saved: (flags & CPF_SAVE_GAME) != 0u64 })
     }
     out
 }

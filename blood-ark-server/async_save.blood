@@ -234,6 +234,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         processor: s.processor,
         carries: s.carries,
         sprung: s.sprung,
+        scripted: copy_scripted(s.scripted),
     }
 }
 

@@ -249,6 +249,7 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
     srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }
     if srv.tick_count % DROPS_EVERY == 0u64 { srv.drop_script_bodies(mut rt) }
+    if srv.tick_count % TICKS_A_RUN == 0u64 && !srv.structure_scripts.bodies.is_empty() { srv.settle_structures(mut rt) }
     for at in 0..srv.creature_scripts.bodies.len() {
         if !srv.creature_scripts.bodies[at].started { continue }
         let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
