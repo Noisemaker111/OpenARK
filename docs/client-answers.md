@@ -54,9 +54,11 @@ reference arguments, then calls in execution order. Each >name(...) holds the ca
 including this and any hidden return buffer. Compiler stack checks run in the original image too. The stack probe
 takes its size in RAX. The cookie check must receive the image's own cookie, recorded by symbol only. These calls
 remain in the expected trace, so a matching return alone cannot pass. Pointer values name objects and offsets. Fields come from the PDB, and
-the constructor or the program's identity constant supplies initial values where available. Each input starts with the
-previous call's writes undone. Blood only
-receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
+the constructor or the program's identity constant supplies initial values where available. If a native object
+cannot answer as an ordinary instance, the asker also tries its class default. The class points to it before
+ARK's constructor runs, with the public and class-default flags set from the PDB. This tests what an unplaced
+default can do. It does not establish what a spawned actor does in a level. A failed attempt on each receiver
+keeps both reasons. Each input starts with the previous call's writes undone. Blood only receives the input. A PDB exec binding lets it ask the client's actual Blueprint native dispatcher by name and class.
 Other methods are missing until a Blood implementation can be called by name. The same answer on every row is a
 match on those questions. A missing row is never a match. Keep raw symbols, game files and code local. Publish the
 numeric sheets in a separate answers change. Keep diagnostics local. For a new batch, remove the %! lines with

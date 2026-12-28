@@ -40,7 +40,7 @@ In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the
 
 ## Everything the real server does
 
-Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts each would start.
+Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts already proven equal to ARK's each would start, then by how many in all.
 `bash tools/ark-server-list.sh` makes the list anew in under a minute from ARK's own program, decompiled code and cooked content (the first run fetches 17 GB).
 Behaviour tree node classes are `tree node` entries, with how many creatures run each in `ark-server-list/tree-nodes.tsv`; a `/// @node BTTask_Wait UBTTask_Wait::ExecuteTask ...` line says our server runs a native class and which of ARK's functions prove it (`@node Blueprint` for the Blueprint ones).
 A program makes it, never a hand: calls both ways by the flags they are registered with, values kept in step with clients (`GetLifetimeReplicatedProps`), timed updates (ticks and the function each timer fires), every creature, item, structure, buff, engram and so on with the values it sets that the server's code reads, each such value once (`setting`), and every Blueprint function the server runs; mods the same way, under `mods:`.

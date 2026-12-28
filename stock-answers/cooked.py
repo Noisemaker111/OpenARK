@@ -66,6 +66,7 @@ class KeepPart(Exception):
 
 class Cooked:
     def __init__(self):
+        self.status_parts = {}
         self.packages = {}
 
     def read(self, packages):
@@ -182,6 +183,28 @@ class Cooked:
             if found:
                 break
         return found, own
+
+    def status_built(self, package):
+        """Every status component a creature's classes build, a parent's first: its class's package and its own values."""
+        for p in reversed(self.chain(package)):
+            for e in self.packages[p]["exports"]:
+                if not e["default"] and "CharacterStatusComponent" in e["class"] and e["class"] != "SCS_Node":
+                    yield next((class_package(r) for r in self.packages[p]["refs"] if r.rstrip("'").endswith("." + e["class"])), ""), e["props"]
+
+    def status_part(self, package):
+        """The one of them a creature uses, as `APrimalCharacter::PreInitializeComponents` picks it: the highest priority, and
+        of those the first built."""
+        if package not in self.status_parts:
+            best, highest = ("", {}), None
+            for found, own in self.status_built(package):
+                self.read([found])
+                out = self.defaults(found)
+                self._lay(out, own)
+                priority = out.get(("CharacterStatusComponentPriority", 0), {"value": 0})["value"]
+                if highest is None or priority > highest:
+                    best, highest = (found, out), priority
+            self.status_parts[package] = best
+        return self.status_parts[package]
 
     def part_defaults(self, package, word):
         found, own = self.part(package, word)
