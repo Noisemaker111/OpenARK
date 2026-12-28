@@ -110,7 +110,17 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     let class = path[0][1u64..path[0].len()].clone()
     let host = ArkNativeHost.new()
     let cast = Cast { names: Map.new(), ids: Map.new() }
-    let id = host.memory.spawn_object("this", class)
+    let level = host.memory.spawn_object("level", "Level")
+    cast.known("world", host.singleton_world)
+    cast.known("level", level)
+    cast.known("settings", host.singleton_world_settings)
+    cast.known("state", host.singleton_game_state)
+    cast.known("instance", host.singleton_game_instance)
+    let id = match class {
+        "World" => host.singleton_world
+        "Level" => level
+        _ => host.memory.spawn_object("this", class)
+    }
     cast.known("this", id)
     let args = Vec.new<Value>()
     let rand = "MSVCR120%21rand()"
@@ -124,8 +134,14 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
         } else if parts[i].starts_with(".") {
             let at = parts[i].find("=") catch { NotFound => return .None }
             let field = parts[i][1u64..at].clone()
+            let owner = id
+            let dot = field.find(".") catch { NotFound => field.len() }
+            if dot < field.len() {
+                owner = cast.ids.lookup(field[0u64..dot].clone()) ?? return .None
+                field = field[dot + 1u64..field.len()].clone()
+            }
             let value = cast.value(mut host, told_in(parts[i][at + 1u64..parts[i].len()].clone()))
-            let _ = host.memory.try_set_property(id, field, move value)
+            if !host.memory.try_set_property(owner, field, move value) { return .None }
         } else {
             args.push(cast.value(mut host, told_in(parts[i])))
         }
@@ -134,18 +150,38 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     host.dice.push(0u32)
     host.dice.reverse()
     let count = host.dice.len()
-    let before = host.memory.objects.lookup(id.id) ?? return .None
+    // A class default has no level. A placed actor sees the same singletons as
+    // the native host, including the times the question actually supplied.
+    host.lists_nobody = (host.held(id, "ObjectFlags").as_i32().to_u32() & RF_CLASS_DEFAULT_OBJECT) != 0u32
+    if host.held(host.singleton_world, "TimeSeconds") is .Double(time) { host.world_time = time }
+    if host.held(host.singleton_world, "DeltaTimeSeconds") is .Float(dt) { host.last_delta_seconds = dt }
+    if host.held(host.singleton_game_state, "NetworkTime") is .Double(time) { host.network_time_offset = time - host.world_time }
+    let before = Vec.new<ObjectInstance>()
+    for name in ["this", "world", "level", "settings", "state", "instance"] {
+        let obj = cast.ids.lookup(name) ?? return .None
+        if obj.id == id.id && name != "this" { continue }
+        before.push(host.memory.objects.lookup(obj.id) ?? return .None)
+    }
     let was = args.clone()
     let target: Option<ObjectId> = if parts[0] == "exec" { .Some(id) } else { .None }
     host.watch_native_frame()
     let got = host.call_native(target, .Some(class), path[1], mut args) catch { _ => return .None }
     let out = frame_value(cast, got ?? Value.None) ?? return .None
-    let after = host.memory.objects.lookup(id.id) ?? return .None
     let writes = Vec.new<str>()
-    for i in 0..after.properties.len() {
-        let p = after.properties[i]
-        if i < before.properties.len() && before.properties[i].name == p.name && same_frame_value(cast, before.properties[i].val, p.val) { continue }
-        writes.push(".${p.name}=${frame_value(cast, p.val) ?? return .None}")
+    for j in 0..before.len() {
+        let old = before[j]
+        let after = host.memory.objects.lookup(old.id.id) ?? return .None
+        let name = cast.names.lookup(old.id.id) ?? return .None
+        let prefix = if name == "this" { "." } else { ".$name." }
+        if after.properties.len() < old.properties.len() { return .None }
+        for i in 0..after.properties.len() {
+            let p = after.properties[i]
+            if i < old.properties.len() {
+                if old.properties[i].name != p.name { return .None }
+                if same_frame_value(cast, old.properties[i].val, p.val) { continue }
+            }
+            writes.push("${prefix}${p.name}=${frame_value(cast, p.val) ?? return .None}")
+        }
     }
     for i in 0..args.len() {
         if !same_frame_value(cast, args[i], was[i]) { writes.push("arg$i=${frame_value(cast, args[i]) ?? return .None}") }

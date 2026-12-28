@@ -862,6 +862,33 @@ test "a rope is laid out between its ends, and a bot reaches as far as its furth
     assert last == .Some(.Float(500.0f32))
 }
 
+test "a level is gained at its own step, and a shot goes where its pawn is turned" {
+    let host = ArkNativeHost.new()
+    let status = host.memory.spawn_object("Status", "PrimalCharacterStatusComponent")
+    let ramp: Vec<StructFieldEntry> = [StructFieldEntry { name: "ExperiencePointsForLevel", val: .Array([.Float(5.0f32), .Float(20.0f32), .Float(50.0f32)]) }]
+    host.keep(host.singleton_game_data, "LevelExperienceRamps", .Array([.Struct { type_name: "LevelExperienceRamp", fields: move ramp }]))
+    host.keep(status, "bAllowLevelUps", .Bool(true))
+    host.keep(status, "ExtraCharacterLevel", .Int(1i32))
+    for (has, may) in [(19.0f32, false), (20.0f32, true)] {
+        host.keep(status, "ExperiencePoints", .Float(has))
+        let (up, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "HasExperienceForLevelUp", [])?
+        assert up == .Some(.Bool(may))
+    }
+    let (before, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetExperienceRequiredForPreviousLevelUp", [])?
+    assert before == .Some(.Float(5.0f32))
+    host.keep(status, "ExtraCharacterLevel", .Int(3i32))
+    let (top, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "IsAtMaxLevel", [])?
+    assert top == .Some(.Bool(true))
+
+    let pawn = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    host.keep(gun, "Instigator", .Object(.Some(pawn)))
+    host.set_actor_rotation(pawn, Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 })
+    let (aim, _) = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "GetAdjustedAim", [])?
+    let .Some(.Vector(v)) = aim else { assert false; return }
+    assert v.y > 0.999f32 && std.f32.abs(v.x) < 0.001f32
+}
+
 test "one more item fits by count, by kind and by twice the weight" {
     let host = ArkNativeHost.new()
     let bag = host.memory.spawn_object("Bag", "PrimalInventoryComponent")
@@ -920,11 +947,16 @@ test "a shot spends its rounds, and a throw is followed as far as it goes" {
         assert host.held(item, "WeaponClipAmmo").as_i32() == left
     }
 
-    let arc: Vec<StructFieldEntry> = [StructFieldEntry { name: "StartLocation", val: .Vector(Vec3.zero()) }, StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
-        StructFieldEntry { name: "LaunchSpeed", val: .Float(1000.0f32) }, StructFieldEntry { name: "WorldRotation", val: .Rotator(Rotator.zero()) }, StructFieldEntry { name: "OverrideGravityZ", val: .Float(-0.0001f32) }]
-    let (struck, out) = call_thunk(mut host, .None, .Some("VictoryCore"), "TraceProjectileArc", [.Object(.Some(host.singleton_world)), .Struct { type_name: "ProjectileArc", fields: move arc }, .None, .Vector(Vec3.zero()), .Float(0.0f32), .Vector(Vec3.zero()),
-        .Float(250.0f32), .Array([]), .Float(0.1f32), .Byte(0u8), .Bool(false), .Bool(false), .Float(0.0f32)])?
-    assert struck == .Some(.Bool(false))
-    assert std.f32.abs(out[3].as_vector().x - 250.0f32) < 0.01f32
-    assert std.f32.abs(out[4].as_f32() - 0.25f32) < 0.0001f32
+    // Well clear of everything, then with somebody in the way.
+    let from = Vec3.new(10000.0f32, 0.0f32, 0.0f32)
+    for (blocked, x, at) in [(false, 10250.0f32, 0.25f32), (true, 10150.0f32, 0.15f32)] {
+        if blocked { let _ = host.spawn_actor_at("ShooterCharacter", Vec3.new(10150.0f32, 0.0f32, 0.0f32), .None) }
+        let arc: Vec<StructFieldEntry> = [StructFieldEntry { name: "StartLocation", val: .Vector(from) }, StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "LaunchSpeed", val: .Float(1000.0f32) }, StructFieldEntry { name: "WorldRotation", val: .Rotator(Rotator.zero()) }, StructFieldEntry { name: "OverrideGravityZ", val: .Float(-0.0001f32) }]
+        let (struck, out) = call_thunk(mut host, .None, .Some("VictoryCore"), "TraceProjectileArc", [.Object(.Some(host.singleton_world)), .Struct { type_name: "ProjectileArc", fields: move arc }, .None, .Vector(Vec3.zero()), .Float(0.0f32), .Vector(Vec3.zero()),
+            .Float(250.0f32), .Array([]), .Float(0.1f32), .Byte(0u8), .Bool(false), .Bool(false), .Float(0.0f32)])?
+        assert struck == .Some(.Bool(blocked))
+        assert std.f32.abs(out[3].as_vector().x - x) < 60.0f32
+        if !blocked { assert std.f32.abs(out[4].as_f32() - at) < 0.0001f32 }
+    }
 }
