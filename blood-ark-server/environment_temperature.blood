@@ -327,7 +327,13 @@ priv fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: s
         srv.not_1to1("survivor-montage:$property", "the cooked montage was not read: no animation")
         return
     }
-    let guid = srv.montage_guid(montage)
+    srv.play_montage(pi, montage)
+}
+
+/// Plays the cooked montage `package` on survivor `pi`, for them and for everyone who sees them.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) ClientPlayAnimation
+fn ArkServer.play_montage(mut srv: ArkServer, pi: u64, package: str) {
+    let guid = srv.montage_guid(package)
     let args: Vec<RepPropValue> = [.Object { v: guid }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: true }, .Bool { v: false }]
     let own = Vec.with_capacity<RepPropValue>(args.len())
     for a in 0..args.len() { own.push(args[a].dup()) }

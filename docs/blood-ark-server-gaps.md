@@ -58,7 +58,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
    their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
    behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
-   grab, roll), attack animation timing (a swing takes a flat 1.1 s), per-target targeting desire
+   grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
    Idle walking still circles the spot a dino loaded at with made-up pauses; branch `wander-from-game-data` has the real

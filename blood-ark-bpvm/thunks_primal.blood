@@ -1322,12 +1322,12 @@ pub fn call_primal_thunk(
         "bpgetgamedata" => .Some(.Object(.Some(host.singleton_game_data)))
         "getlevelexperienceramp" => .Some(.Int(0i32))
         "getdaycyclemanager" => .Some(.Object(.Some(host.singleton_day_cycle)))
+        // @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x289d40), ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd
         "isdaytime" => {
-            let cur = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "CurrentTime") { .Some(pv) => pv.as_f32(), .None => 12.0f32 * 3600.0f32 }
-                .None => 12.0f32 * 3600.0f32
-            }
-            .Some(.Bool(cur >= 5.5f32 * 3600.0f32 && cur < 21.5f32 * 3600.0f32))
+            let read: [f32; 3] = [43200.0f32, 18900.0f32, 73440.0f32]
+            let names: [str; 3] = ["CurrentTime", "DayTimeStart", "DayTimeEnd"]
+            if target is .Some(id) { for i in 0u64..3u64 { if host_get_prop_opt(host, id, names[i]) is .Some(pv) { read[i] = pv.as_f32() } } }
+            .Some(.Bool(read[0] > read[1] && read[0] < read[2]))
         }
         "ispointunderwater" => .Some(.Bool(arg_at(args, 0).as_vector().z < host.water_level_z))
         "getallplayersonmission" | "getallmissionserversidepointswithkey" | "getallmissiontriggerswithkey" => .Some(.Array([]))

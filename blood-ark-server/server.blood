@@ -131,6 +131,7 @@ pub struct ArkServer {
     pub landing: Set<u64>
     pub turrets: GunnerSeats
     pub held: HeldItems
+    pub player_calls: PlayerCallState
     pub departed: Set<u64>
     pub bosses: BossWorld
     /// Survivors that keep creatures awake, each with the tick it was last played.
@@ -304,6 +305,8 @@ pub struct ArkServer {
     pub weapon_damage: Vec<Option<WeaponDamage>>
     /// Per species id, what its cooked damage adjusters do to a survivor's hit.
     pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
+    /// Per species id, what killing one is worth.
+    pub kill_worth: Vec<KillWorth>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -449,6 +452,7 @@ pub fn ArkServer.new(
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
+        player_calls: PlayerCallState.new(),
         bosses: BossWorld.empty(),
         last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
@@ -587,6 +591,7 @@ pub fn ArkServer.new(
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
+        kill_worth: Vec.new<KillWorth>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
@@ -995,7 +1000,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     srv.mark_watched_creatures()
+    srv.step_script_targets()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
+    cnt.attacks_landed += srv.step_bites(dt, srv.tick_count)
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()
@@ -1019,6 +1026,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_power_grid(dt)
     srv.step_farm_timer()
     srv.step_wild_spawner()
+    srv.seat_woken_creatures(dt)
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     if srv.explorer_notes.player_progress.len() > 0u64 {

@@ -1,6 +1,7 @@
 """What ARK's client functions are asked. Inputs come from what the game has: the angles and places a player can be in, the
 screens it can run on, its settings file and its own animations."""
 import math
+import random
 import re
 import struct
 
@@ -152,3 +153,125 @@ def interface_scale(a, s):
         scale = a.call(name, settings, w | h << 32, returns="float")
         s.add(name, "screen", [float(w), float(h)], [scale])
     s.each(SCREENS, ask)
+
+
+def packed_keys(rng, form, mask, count, frames, reach, header=True):
+    """A track of `count` keys as an animation keeps it: its header, the range of the axes, the keys, and with 8 in the mask
+    the frame of each. The keys are made up, as numbers of a turn (`reach` 1) or of a place; nothing of the game's is in it."""
+    out = struct.pack("<I", form << 28 | mask << 24 | count) if header else b""
+    axes = [k for k in range(3) if mask >> k & 1]
+    if form == 3:
+        ranges = [(low / 2, -low) for low in (rng.uniform(-0.5, 0.0) * reach for _ in axes)]
+        # With a header each axis has its low and its span; without one the three lows come first.
+        out += struct.pack(f"<{2 * len(axes)}f", *(v for r in (ranges if header else zip(*ranges)) for v in r))
+    for _ in range(count):
+        if form in (0, 1):
+            out += struct.pack(f"<{len(axes) or 3}f", *(rng.uniform(-0.55, 0.55) * reach for _ in axes or range(3)))
+        elif form == 2:
+            out += struct.pack(f"<{len(axes)}H", *(rng.randrange(32767 - 18000, 32767 + 18000) for _ in axes))
+        elif form in (3, 4, 5):
+            out += struct.pack("<I", rng.getrandbits(32))
+    if mask & 8:
+        out += bytes(-len(out) % 4)
+        steps = sorted([0, *rng.sample(range(1, frames - 1), max(count - 2, 0)), frames - 1][:count])
+        out += struct.pack(f"<{count}{'B' if frames < 256 else 'H'}", *steps)
+    return out + bytes(-len(out) % 4)
+
+
+def as_words(data):
+    return [f"{w:08x}" for w in struct.unpack(f"<{len(data) // 4}I", data)]
+
+
+def animation(a, stream, frames):
+    kind = "UAnimSequence"
+    at = a.alloc(a.layouts.size(kind), kind)
+    a.set(at, kind, "NumFrames", frames)
+    a.write(at + a.layouts.field(kind, "CompressedByteStream")[0], a.read(array(a, stream, len(stream)), 16))
+    return at
+
+
+MOMENTS = [0.0, 0.03, 0.31, 0.5, 0.77, 0.999, 1.0]
+PARTS = {"Rotation": ("x y z w", 1.0, 4), "Translation": ("x y z", 40.0, 3), "Scale": ("x y z", 2.0, 3)}
+
+
+@family("animation_tracks")
+def animation_tracks(a, s):
+    """Where one bone is at a moment of an animation, from its track: every way ARK packs one, with every mix of axes."""
+    rng = random.Random(1)
+    for part, (outputs, reach, count) in PARTS.items():
+        name = f"AEFPerTrackCompressionCodec::GetBoneAtom{part}"
+        s.function(name, "moment frames track...", outputs)
+
+        def ask(q):
+            subject, stream, frames = q
+            for moment in MOMENTS:
+                out = a.alloc(48, "FTransform")
+                a.call(name, out, animation(a, stream, frames), 0, 0.0, moment)
+                s.add(name, subject, [moment, float(frames), *as_words(stream)], read_floats(a, out + 16 * list(PARTS).index(part), count))
+        forms = (1, 2, 3, 4, 5, 6) if part == "Rotation" else (1, 2, 3, 6)
+        s.each([(f"format {form} axes {mask & 7}{' timed' if mask & 8 else ''} keys {keys} frames {frames}", packed_keys(rng, form, mask, keys, frames, reach), frames)
+                for form in forms for mask in (range(16) if form in (2, 3) or (form == 1 and part != "Rotation") else (7, 15)) for keys, frames in ((1, 30), (2, 30), (5, 30), (6, 300))
+                if mask & 7 or form not in (2, 3)], ask)
+
+
+@family("animation_keys")
+def animation_keys(a, s):
+    """The same from an animation whose tracks all share one way of packing, and have no headers."""
+    rng = random.Random(2)
+    for part, (outputs, reach, count) in list(PARTS.items())[:2]:
+        # ARK stops at a place in format 4 or 5: they are for turns only.
+        for form in (1, 2, 3, 4, 5, 6) if part == "Rotation" else (1, 2, 3, 6):
+            for lerp in ("Constant", "Variable"):
+                # Of places in format 3 ARK reads one alone past the track's end, and the frames from the wrong spot: nothing it
+                # packs has those.
+                if part == "Translation" and (form, lerp) == (3, "Variable"):
+                    continue
+                name = f"AEF{lerp}KeyLerp<{form}>::GetBoneAtom{part}"
+                s.function(name, "moment frames keys track...", outputs)
+
+                def ask(q):
+                    subject, stream, frames, keys = q
+                    for moment in MOMENTS:
+                        out = a.alloc(48, "FTransform")
+                        a.call(name, 0, out, animation(a, b"", frames), a.u64(array(a, stream, len(stream))), keys, 0.0, moment)
+                        s.add(name, subject, [moment, float(frames), float(keys), *as_words(stream)], read_floats(a, out + 16 * list(PARTS).index(part), count))
+                mask = 15 if lerp == "Variable" else 7
+                # A single turn is always three plain floats, and so are places in every format but 3.
+                plain = lambda keys: keys == 1 if part == "Rotation" else form != 3
+                s.each([(f"keys {keys} frames {frames}", packed_keys(rng, 1 if plain(keys) else form, mask if keys > 1 else 7, keys, frames, reach, header=False), frames, keys)
+                        for keys, frames in ((1, 30), (2, 30), (5, 30), (6, 300), (9, 40))
+                        if keys > 1 or part == "Rotation" or form != 3], ask)
+
+
+@family("curves")
+def curves(a, s):
+    """A number or a place at a moment of a curve: the day's light, a door that opens, the colour of the sky. Every way a
+    curve gets from a key to the next, the slopes ARK's editor makes by itself among them, and two keys at one moment."""
+    rng = random.Random(3)
+    scene, place, rich = "FInterpCurve<float>::Eval", "FInterpCurve<FVector>::Eval", "FRichCurve::Eval"
+    for name, outputs in ((scene, "value"), (place, "x y z"), (rich, "value")):
+        s.function(name, "at keys...", outputs)
+
+    def ask(q):
+        name, times, modes = q
+        parts = 3 if name == place else 1
+        value = lambda size: [rng.uniform(-size, size) for _ in range(parts)]
+        keys = [(t, value(20.0), value(4.0), value(4.0), mode) for t, mode in zip(times, modes)]
+        if name == rich:
+            data = b"".join(struct.pack("<3Bx6f", mode, 0, 0, t, *v, *arrive, 0.0, *leave, 0.0) for t, v, arrive, leave, mode in keys)
+        else:
+            data = b"".join(struct.pack(f"<f{3 * parts}fB3x", t, *v, *arrive, *leave, mode) for t, v, arrive, leave, mode in keys)
+        shown = [float(n) for t, v, arrive, leave, mode in keys for n in (t, *v, *arrive, *leave, mode)]
+        curve = a.alloc(a.layouts.size("FRichCurve"), "FRichCurve") if name == rich else a.alloc(32)
+        a.write(curve + (a.layouts.field("FRichCurve", "Keys")[0] if name == rich else 0), a.read(array(a, data, len(keys)), 16))
+        for at in sorted({times[0] - 1.0, *times, *(t + d for t in times for d in (0.13, 0.5, 2.9)), times[-1] + 1.0}):
+            if name == place:
+                out = a.alloc(16)
+                a.call(name, curve, out, at, floats(a, 0.0, 0.0, 0.0))
+                got = read_floats(a, out, 3)
+            else:
+                got = [a.call(name, curve, at, 0.0 if name == rich else floats(a, 0.0), returns="float")]
+            s.add(name, f"keys {len(keys)}", [at, *shown], got)
+    times = ([0.0], [0.0, 5.0], [-2.0, 0.5, 0.5, 4.0], [0.0, 3.0, 7.5, 12.0, 24.0])
+    s.each([(name, t, [mode] * len(t)) for name in (scene, place, rich) for t in times for mode in range(3 if name == rich else 6)]
+           + [(name, times[3], modes) for name in (scene, place, rich) for modes in ((0, 1, 2, 1, 0), (2, 1, 0, 2, 1))], ask)

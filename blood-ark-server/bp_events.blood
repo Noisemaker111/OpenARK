@@ -218,7 +218,7 @@ pub fn ArkServer.step_bp_damage(mut srv: ArkServer) {
         if hit.killed && attacker >= 0i32 && attacker.to_u64() < n {
             let by = attacker.to_u64()
             let rider = srv.gameplay.rider_actor_idx[by]
-            srv.credit_hit(if rider >= 0i32 { rider.to_u64() } else { by }, i, true)
+            srv.credit_kill(if rider >= 0i32 { rider.to_u64() } else { by }, i)
         }
     }
 }

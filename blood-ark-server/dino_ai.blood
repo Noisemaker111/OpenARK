@@ -37,6 +37,9 @@ pub struct DinoAi {
     pub run_modifier: f32
     /// Its behaviour tree for having an enemy is a flee tree.
     pub flees: bool
+    /// Its controller's own script has the last word on whom it hunts, so `ArkServer.step_script_targets` picks its target.
+    /// @derived ShooterGameServer.pdb APrimalDinoAIController bUseBPTargetingDesire
+    pub asks_script: bool
     pub hunts_players: bool
     /// It looks around for prey (`bUseOverlapTargetCheck`); without it only anger gives it a target.
     pub searches: bool
@@ -50,6 +53,11 @@ pub struct DinoAi {
     pub net_range: f32
     /// Radius of its `StasisComponent`, the sphere the view box has to touch.
     pub stasis_radius: f32
+    /// `bPreventStasis`: awake wherever it is, as bosses are.
+    pub never_sleeps: bool
+    /// `NetUpdateFrequency` and `ReplicationIntervalMultiplier`: how often clients hear of it.
+    pub net_updates: f32
+    pub word_spacing: f32
     /// `bUseNetworkSpatialization`: false (e.g. Titanosaur) uses `NetCullDistanceSquared` instead of the view box.
     pub spatialized: bool
     /// Cooked `NetCullDistanceSquared` used when `spatialized` is false.
@@ -108,6 +116,7 @@ pub fn DinoAi.unread() -> DinoAi {
         walk_speed: 0.0f32,
         run_modifier: SPRINT_SPEED_MULT,
         flees: false,
+        asks_script: false,
         hunts_players: false,
         searches: true,
         hunts: 0u64,
@@ -116,6 +125,9 @@ pub fn DinoAi.unread() -> DinoAi {
         wild_below: 1250.0f32,
         net_range: 0.0f32,
         stasis_radius: 0.0f32,
+        never_sleeps: false,
+        net_updates: 7.0f32,
+        word_spacing: 1.0f32,
         spatialized: true,
         net_cull_sq: NET_CULL_DIST_SQ,
         replicate_pitch_while_swimming: false,
@@ -296,6 +308,10 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
+        never_sleeps: read_cooked_class_bool(roots, dino.clone(), "bPreventStasis") ?? false,
+        // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7, AActor::AActor ReplicationIntervalMultiplier 1
+        net_updates: chain_f32(body, "NetUpdateFrequency", 0i32, 7.0f32),
+        word_spacing: chain_f32(body, "ReplicationIntervalMultiplier", 0i32, 1.0f32),
         net_range: chain_f32(body, "NetworkAndStasisRangeMultiplier", 0i32, 0.0f32),
         spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
         net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
@@ -304,6 +320,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         replicate_rotation_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateRotationHighQuality") ?? false,
         is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
+        asks_script: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false,
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
         searches: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseOverlapTargetCheck") ?? false,

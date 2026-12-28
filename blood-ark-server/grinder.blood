@@ -104,7 +104,7 @@ priv fn ArkServer.grind_plan(mut srv: ArkServer, settings: GrinderSettings, item
 }
 
 /// @derived cooked PrimalEarth/Structures/StorageBox_IndustrialGrinder.uasset GrindItem BPIncrementItemTemplateQuantity
-priv fn ArkServer.grind_stack(mut srv: ArkServer, settings: GrinderSettings, mut inv: ActorInventory, id: ItemNetId, stack: bool) needs { std.sys.Fs } {
+fn ArkServer.grind_stack(mut srv: ArkServer, settings: GrinderSettings, mut inv: ActorInventory, id: ItemNetId, stack: bool) needs { std.sys.Fs } {
     let .Some(at) = inv.find_by_id(id) else { return }
     let .Some(plan) = srv.grind_plan(settings, inv.items[at], stack) else { return }
     let _ = inv.remove_by_id(id, plan.take)
