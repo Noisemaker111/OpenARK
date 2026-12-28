@@ -1,0 +1,50 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: phase text follows the cooked modules and the mission string table" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(true)
+        let package = "/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport"
+        rt.load_with_needs(roots, package)?
+        let mission = rt.spawn_bp_actor(class_name_of(package), Vec3.zero(), .None)
+        let no_args = Vec.new<blood_ark_bpvm.Value>()
+        rt.host.keep(mission, "MissionPhaseIndex", .Int(-1i32))
+        assert rt.host.call_native(.Some(mission), .None, "GetPhaseDisplayText", mut no_args)? is .Some(.Str(before)) && before.is_empty()
+        let .Array(phases) = rt.host.held(mission, "Phases") else { assert false; return }
+        let .Array(modules) = rt.host.held(mission, "Modules") else { assert false; return }
+        let .Array(strings) = rt.host.held(mission, "MissionStrings") else { assert false; return }
+        let (titles, scripts) = (0u64, 0u64)
+        for p in 0..phases.len() {
+            rt.host.keep(mission, "MissionPhaseIndex", .Int(p.to_i32()))
+            if !phases[p].get_struct_field("bUseBPGetPhaseDisplayText").as_bool() {
+                assert rt.host.call_native(.Some(mission), .None, "GetPhaseDisplayText", mut no_args)? is .Some(.Str(plain)) && plain == phases[p].get_struct_field("DisplayText").as_str_value()
+                continue
+            }
+            for i in 0..modules.len() {
+                let .Class(.Some(class)) = modules[i] else { continue }
+                let piece = rt.host.memory.spawn_object("Module_$i", class)
+                rt.host.keep(piece, "MyOuter", .Object(.Some(mission)))
+                rt.host.keep(mission, "CurrentModule", .Object(.Some(piece)))
+                let .Some(.Str(title)) = rt.host.call_native(.Some(mission), .None, "GetPhaseDisplayText", mut no_args)? else { assert false; return }
+                if rt.host.class_has_script(class, "GetModuleRequirementsTitle") {
+                    assert rt.host.has_run(class, "GetModuleRequirementsTitle")
+                    scripts += 1u64
+                } else {
+                    let tag = rt.host.held(piece, "TravelStruct").get_struct_field("RequirementsTitle").as_str_value()
+                    if !tag.is_empty() { assert rt.host.held(mission, "CurrRequirementsTitle").as_str_value() == tag }
+                }
+                let tag = rt.host.held(mission, "CurrRequirementsTitle").as_str_value()
+                for k in 0..strings.len() {
+                    if strings[k].get_struct_field("Tag").as_str_value() != tag { continue }
+                    assert title == strings[k].get_struct_field("String").as_str_value()
+                    titles += 1u64
+                    break
+                }
+            }
+        }
+        for i in 0..rt.host.script_faults.len() { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        std.sys.Stdio.eprintln("$titles matching titles, $scripts script calls")
+        assert titles > 0u64 && scripts > 0u64 && rt.host.script_faults.is_empty()
+    }
+}

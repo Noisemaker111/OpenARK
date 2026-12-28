@@ -709,6 +709,44 @@ pub fn ArkNativeHost.mission_hears_death(mut host: ArkNativeHost, who: ObjectId,
     }
 }
 
+/// @derived ShooterGameServer.pdb AMissionType::GetPhaseDisplayText
+/// @runs AMissionType::BPGetPhaseDisplayText
+fn ArkNativeHost.phase_text(mut host: ArkNativeHost, mission: ObjectId) -> str {
+    let .Some(index) = host.mission_phase(mission) else { return "" }
+    let phases = host.mission_phases(mission)
+    let current = phases[index]
+    if !current.get_struct_field("bUseBPGetPhaseDisplayText").as_bool() { return current.get_struct_field("DisplayText").as_str_value() }
+    let name = current.get_struct_field("Name")
+    let answer = host.ask_mission(mission, "BPGetPhaseDisplayText", [name]) ?? Value.None
+    answer.as_str_value()
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::BPGetPhaseDisplayText_Implementation,
+/// AMissionType_ModularMissionBase::BPGetPhaseDisplayText_Implementation
+/// @runs UNewMissionModuleBase::GetModuleRequirementsTitle
+fn ArkNativeHost.phase_title(mut host: ArkNativeHost, mission: ObjectId, name: str) -> str {
+    if !host.is_a(mission, "MissionType_ModularMissionBase") {
+        let phases = host.mission_phases(mission)
+        let .Some(i) = phase_named(phases, name) else { return "" }
+        return phases[i].get_struct_field("DisplayText").as_str_value()
+    }
+    let title = host.held(mission, "CurrRequirementsTitle").as_str_value()
+    if host.held(mission, "Role").as_u8() == 3u8 && host.held(mission, "CurrentModule").as_object() is .Some(piece) {
+        // The first request checks length. ARK asks again for the name.
+        if host.ask_mission(piece, "GetModuleRequirementsTitle", []) is .Some(found) && !found.as_str_value().is_empty() {
+            let tag = (host.ask_mission(piece, "GetModuleRequirementsTitle", []) ?? Value.None).as_str_value()
+            if !eq_ignore_ascii_case(title, tag) {
+                title = tag
+                host.keep(mission, "CurrRequirementsTitle", .Name(title.clone()))
+            }
+        }
+    }
+    if title.is_empty() || eq_ignore_ascii_case(title, "None") { return "" }
+    let args: Vec<Value> = [.Name(title), .Str("")]
+    let _ = host.measure_answer(mission, "gettaggedstring", mut args)
+    args[1].as_str_value()
+}
+
 /// The buff calls each subscribed mission's class default object, even if no mission is active.
 /// @derived ShooterGameServer.pdb APrimalBuff_MissionData::PostBeginPlay (0x00497460)
 /// @runs AMissionType::StaticOnMissionDataInitialized
