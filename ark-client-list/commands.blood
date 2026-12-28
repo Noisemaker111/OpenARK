@@ -11,8 +11,9 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
     if args.len() == 3u64 && args[0u64] == "note" { ark_server_list.say("${note_content(args[1u64], args[2u64])?} packages noted"); return 0u8 }
     if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
+    if args.len() == 1u64 && args[0u64] == "reasons" { renew_reasons()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | wire | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
@@ -49,6 +50,19 @@ fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.Read
     let kept = read_list(LIST)?.filter { e => !e.on_wire() }
     ark_server_list.say("${fresh.len()} calls and values beside ${kept.len()} other entries")
     add_all(mut kept, fresh)
+    write_list(LIST, move kept)?
+}
+
+/// Says anew why nobody meets a function, for those the list has no reason of yet: `left_out_reason` learned more.
+fn renew_reasons() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
+    let kept = read_list(LIST)?
+    let more = 0u64
+    for e in mut kept {
+        if !e.left_out.is_empty() || e.key.starts_with("/") || e.family == "shader" || !e.key.contains("::") { continue }
+        e.left_out = left_out_reason(e.key, e.key.split("::")[0u64])
+        if !e.left_out.is_empty() { more += 1u64 }
+    }
+    ark_server_list.say("$more more are named with a reason")
     write_list(LIST, move kept)?
 }
 

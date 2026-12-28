@@ -59,7 +59,10 @@ is the table that swaps creatures on every map.
 A buff (`APrimalBuff::BeginPlay`, family `buff_starts`) is put on a survivor and on a creature and asked for all it starts: how
 long it lasts, its two clocks at their shortest and longest wait, who moves it on, every change of a value in ARK's order, what
 it multiplies, and what it stops or ends. Its scripts do not run: only whether they are called is compared. Not asked: too many
-of one kind near each other, sounds, and what waits for a hit on the wearer's capsule or a key.
+of one kind near each other, sounds, and what waits for a hit on the wearer's capsule or a key. Family `buff_gives`
+(`APrimalBuff::AddBuff`) asks who gets it, wild, tame, big, boss, robot, without a controller or of a class it names, and what a
+second one does; `buff_ends` (`APrimalBuff::Deactivate`) what it takes back, hands on and how long it still lies there. Not asked
+there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value.
 
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
 sets, puts in itself. What a new item then rolls for itself is another function's answer. A hexagon offer
@@ -102,6 +105,7 @@ the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Th
 
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.
+With `observe`, `Ark.call` hands the successful result to a reader and then undoes the attempt as well. Copy the values needed for comparison before it returns. A final ordinary call keeps the live state. Character creation also asks for a fresh stack on each attempt because the wire configuration omits the hair indices.
 
 Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
 answer must not depend on that.

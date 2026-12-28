@@ -263,6 +263,38 @@ test "putting the kept list under the rules keeps a tree node, which has no valu
         KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
         KeptEntry { kind: "buff", key: "/Game/B", native: "", from: "ARK", left_out: "", names: [], is_event: false },
     ] }
-    let out = k.under_rules(Map.new(), Map.new(), [], Map.new())
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new())
     assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
+}
+
+fn named(i: i32) -> blood_ark_bpvm.RawArg { blood_ark_bpvm.RawArg.Name(blood_ark_bpvm.NameRef { index: i, instance: 0i32 }) }
+
+test "a script calls what an instruction runs, a delegate binds and a timer names, not every name it holds" {
+    let text = blood_ark_bpvm.RawExpr { token: 0x1fu8, args: [blood_ark_bpvm.RawArg.CStr([0x4cu8, 0x61u8, 0x74u8, 0x65u8, 0x72u8, 0u8])] }
+    let word = blood_ark_bpvm.RawExpr { token: 0x21u8, args: [named(2i32)] }
+    let l = blood_ark_bpvm.ScriptListing { names: ["Help", "K2_SetTimer", "Escape", "Bound"], imports: [], exports: [], functions: [] }
+    let found: Set<str> = Set.new()
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(0i32), blood_ark_bpvm.RawArg.Exprs([word.clone(), text.clone()])] }, l, mut found)
+    assert(found.len() == 1u64 && found.contains("Help"))
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x1bu8, args: [named(1i32), blood_ark_bpvm.RawArg.Exprs([text])] }, l, mut found)
+    collect_calls(blood_ark_bpvm.RawExpr { token: 0x61u8, args: [named(3i32)] }, l, mut found)
+    assert(found.len() == 4u64 && found.contains("Later") && found.contains("Bound") && !found.contains("Escape"))
+}
+
+test "a volume's change of the picture starts nothing on a server, and a script nobody kept is no missing function" {
+    assert(!drawn_reason("BndEvt__Fog_K2Node_ActorBoundEvent_1_PostprocessVolumeEnteredSignature__DelegateSignature").is_empty())
+    assert(drawn_reason("BndEvt__Box_K2Node_ActorBoundEvent_1_ActorBeginOverlapSignature__DelegateSignature").is_empty())
+    let k = Kept { names: ["Native", "ClientOnly", "Unsaid"], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/A::Runs", native: "", from: "ARK", left_out: "", names: [0u64, 1u64, 2u64], is_event: true },
+    ] }
+    let natives: Set<str> = Set.new()
+    let _ = natives.insert("Native")
+    let _ = natives.insert("Unsaid")
+    let run: Set<str> = Set.new()
+    let _ = run.insert("Native")
+    let _ = run.insert("ClientOnly")
+    let calls: Map<str, Set<str>> = Map.new()
+    calls.insert("/Game/A::Runs", move run)
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls)
+    assert(out[0].names == ["Native"].to_vec())
 }
