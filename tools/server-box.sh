@@ -2,7 +2,7 @@
 # Scores the Blood server in a T3 box, which comes without the recordings and without the game's files:
 #   bash tools/server-box.sh [score.ts arguments]    such as --family storage, --why Sarco or --json
 # The first run fetches both (the recordings from our private store, 2.8 GB of server files from Steam); later ones only score.
-# A full score ends with what it gained and lost against the trunk commit this checkout started from.
+# Without arguments it plays what your change touches and says what that lost against trunk's kept score.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
@@ -36,7 +36,3 @@ done
 blood pkg fetch >/dev/null
 # The scorer counts the cores and the memory itself.
 bun truth/score.ts "$@"
-# What a full score won and lost is said at once, from trunk's published score: nobody plays trunk again to compare.
-case " $* " in *" --family "*) ;; *)
-  mine=$(mktemp); bun truth/score.ts --json >"$mine" 2>/dev/null && bun tools/server-against-trunk.ts "$mine"; rm -f "$mine" ;;
-esac

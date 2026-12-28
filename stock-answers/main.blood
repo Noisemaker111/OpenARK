@@ -1,0 +1,8 @@
+/// Compares the server with the answers ARK's own functions gave: `bash tools/stock-answers.sh`.
+namespace stock_answers
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        blood_ark_server.compare_stock_answers()
+    }
+}

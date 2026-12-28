@@ -1,0 +1,240 @@
+"""The game's cooked class defaults, and putting them on an object in the emulator.
+
+A class's value is the most derived one its Blueprint chain sets; what no Blueprint sets is what the C++ constructor
+left, which `engine_calls.construct` runs for real.
+"""
+import json
+import os
+import re
+import struct
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from ark_image import KEEP, Unanswered
+from engine_calls import class_of, name_bytes
+
+CONTENT = Path(os.environ.get("ARK_CONTENT", KEEP / "content/ShooterGame/Content"))
+
+
+def package_file(package):
+    return CONTENT / f"{package.removeprefix('/Game/')}.uasset"
+
+
+def class_package(reference):
+    """`BlueprintGeneratedClass'/Game/A/B.B_C'` is the class in package `/Game/A/B`."""
+    m = re.search(r"'(/Game/[^.']+)\.", reference or "")
+    return m[1] if m else ""
+
+
+class KeepPart(Exception):
+    """A component the constructor made: the Blueprint names the same one."""
+
+
+class Cooked:
+    def __init__(self):
+        self.packages = {}
+
+    def read(self, packages):
+        """Reads packages and every parent Blueprint they have."""
+        while packages := [p for p in dict.fromkeys(packages) if p and p not in self.packages]:
+            files = [(p, package_file(p)) for p in packages]
+            for p, f in files:
+                if not f.exists():
+                    self.packages[p] = None
+            files = [(p, f) for p, f in files if f.exists()]
+            groups = [files[i:i + 100] for i in range(0, len(files), 100)]
+            with ThreadPoolExecutor(4) as pool:
+                for done in pool.map(self._dump, groups):
+                    self.packages.update(done)
+            packages = [self.parent(p) for p, _ in files]
+
+    def _dump(self, files):
+        run = subprocess.run(["openark", "asset", "dump", *(str(f) for _, f in files), "--json"], capture_output=True, text=True)
+        rows = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+        by_file = {r["path"]: r for r in rows}
+        out = {}
+        for p, f in files:
+            r = by_file.get(str(f))
+            if r is None:
+                raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
+            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] == "SCS_Node"]
+            functions = {e["name"].lower() for e in r["exports"] if e["class"] == "Function"}
+            out[p] = {"functions": functions, "parent": r["parent_class"], "refs": [x["path"] for x in r["refs"]],
+                      "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "props": e["props"]} for e in keep]}
+        return out
+
+    def parent(self, package):
+        """The Blueprint a Blueprint extends, or nothing when that is a native class."""
+        at = self.packages.get(package)
+        return at["parent"].split(".")[0] if at and at["parent"].startswith("/Game/") else ""
+
+    def native(self, package):
+        """The C++ class at the end of the chain, without its prefix letter."""
+        while self.parent(package):
+            package = self.parent(package)
+        at = self.packages.get(package)
+        return at["parent"].split(".")[-1] if at else ""
+
+    def chain(self, package):
+        """Packages of a class and its parents, most derived first."""
+        out = []
+        while package and self.packages.get(package):
+            out.append(package)
+            package = self.parent(package)
+        return out
+
+    def defaults(self, package):
+        """Every property the class sets, as {(name, array index): property}; the most derived wins."""
+        out = {}
+        for p in reversed(self.chain(package)):
+            for e in self.packages[p]["exports"]:
+                if e["default"]:
+                    self._lay(out, e["props"])
+        return out
+
+    @staticmethod
+    def _lay(out, props):
+        """Puts a class's values over its parent's. A struct carries only the fields that differ from the parent's."""
+        for prop in props:
+            key = prop["name"], prop["index"]
+            under = out.get(key)
+            if under and isinstance(prop["value"], dict) and isinstance(under["value"], dict):
+                prop = {**prop, "value": {**under["value"], **prop["value"]}}
+            out[key] = prop
+
+    def implements(self, package, event):
+        """Whether the class or a parent of it has Blueprint code for an event."""
+        return any(event.lower() in self.packages[p]["functions"] for p in self.chain(package))
+
+    def part(self, package, word):
+        """The component whose class name holds `word`: its class's package and the values the Blueprint's own copy sets."""
+        own, found = [], ""
+        for p in self.chain(package):
+            for e in self.packages[p]["exports"]:
+                if not e["default"] and word in e["class"] and e["class"] != "SCS_Node":
+                    own.append(e["props"])
+                    if not found:
+                        found = next((class_package(r) for r in self.packages[p]["refs"] if r.rstrip("'").endswith("." + e["class"])), "")
+                    break
+            if found:
+                break
+        return found, own
+
+    def part_defaults(self, package, word):
+        found, own = self.part(package, word)
+        self.read([found])
+        out = self.defaults(found)
+        for props in reversed(own):
+            self._lay(out, props)
+        return found, out
+
+
+def element_type(decl):
+    m = re.match(r"TArray<(.+),TSizedDefaultAllocator<32> >", decl)
+    return m[1].strip() if m else None
+
+
+def _enum(a, decl, value):
+    kind = re.search(r"enum ([\w:]+)", decl)
+    names = a.layouts.enum(kind[1]) if kind else {}
+    short = value.split("::")[-1]
+    if short not in names:
+        raise Unanswered(f"enum value {value} of {decl}")
+    return names[short]
+
+
+def _bytes(a, decl, value, size):
+    """A cooked value as the bytes its C++ field holds."""
+    bare = decl.split(" ")[0] if not decl.startswith("TArray") else decl
+    if re.match(r"float\b", decl):
+        return struct.pack("<f", value)
+    if isinstance(value, bool):
+        return bytes([value]) + bytes(size - 1)
+    if isinstance(value, str) and (decl.startswith("TEnumAsByte") or decl.startswith("unsigned char")):
+        return bytes([_enum(a, decl, value)])
+    if isinstance(value, (int, float)):
+        return (int(value) & ((1 << 8 * size) - 1)).to_bytes(size, "little")
+    if bare == "FName" or decl.startswith("FName "):
+        return name_bytes(a, value)
+    if decl.startswith("FString"):
+        text = value.encode("utf-16-le") + b"\0\0"
+        chars = a.alloc(len(text), note="text")
+        a.write(chars, text)
+        return struct.pack("<Qii", chars, len(text) // 2, len(text) // 2) if value else bytes(16)
+    if element_type(decl):
+        return _array(a, element_type(decl), value)
+    if decl.startswith("TSubobjectPtr"):
+        raise KeepPart()
+    if "TSubclassOf<" in decl or "*" in decl:
+        if value in (None, "", "None"):
+            return bytes(8)
+        return struct.pack("<Q", a.blueprint_class(class_package(value) or value) if "Class'" in value or "TSubclassOf<" in decl else asset(a, value))
+    if isinstance(value, dict):
+        return _struct(a, bare, value)
+    raise Unanswered(f"cooked value {value!r} for a {decl}")
+
+
+def asset(a, reference):
+    """Something to point at. Its own fields are not loaded, so a read of one is an error."""
+    if reference not in a.assets:
+        a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
+    return a.assets[reference]
+
+
+def _struct(a, kind, value):
+    """A struct starts as its own C++ constructor leaves it, when it has one, and takes the values the tags name."""
+    size, fields, _ = a.layouts.of(kind)
+    at = a.alloc(size, kind)
+    ctor = f"??0{kind}@@QEAA@XZ"
+    if ctor in a.by_mangled:
+        a.call(ctor, at)
+    for name, v in value.items():
+        if name in fields:
+            put(a, at, kind, name, 0, v)
+    return a.read(at, size)
+
+
+def _array(a, kind, items):
+    if not items:
+        return bytes(16)
+    size = {"float": 4, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
+    data = b"".join(_bytes(a, kind, v, size) for v in items)
+    at = a.alloc(len(data), note=f"array of {kind}")
+    a.write(at, data)
+    return struct.pack("<Qii", at, len(items), len(items))
+
+
+def put(a, obj, kind, name, index, value):
+    """Puts one cooked value in its C++ field."""
+    at, size, bit, nbits, decl = a.layouts.field(kind, name)
+    if nbits:
+        a.set(obj, kind, name, bool(value))
+        return
+    count = re.search(r"\[(\d+)\]$", decl)
+    each = size // int(count[1]) if count else size
+    if isinstance(value, dict):
+        # What the tags leave out stays as the constructor left it.
+        inside, own = decl.split(" ")[0], a.layouts.of(decl.split(" ")[0])[1]
+        for field, v in value.items():
+            if field in own:
+                put(a, obj + at + each * index, inside, field, 0, v)
+        return
+    data = _bytes(a, decl, value, each)
+    a.write(obj + at + each * index, data[:each].ljust(each, b"\0"))
+
+
+def apply(a, obj, kind, props):
+    """Puts a class's cooked values on an object. A value of a type this cannot write is left unreadable."""
+    fields = a.layouts.of(kind)[1]
+    for (name, index), prop in props.items():
+        if name not in fields:
+            continue
+        try:
+            put(a, obj, kind, name, index, prop["value"])
+        except KeepPart:
+            pass
+        except (Unanswered, KeyError, TypeError, ValueError, AttributeError, struct.error) as e:
+            a.unreadable.setdefault(f"{kind}.{name}", str(e))
+            at, size, *_ = fields[name]
+            a.unfill(obj + at, size)

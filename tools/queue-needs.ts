@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // What the queue on GitHub has to set up before it judges: its machine comes with no game files, and fetching them takes
-// minutes, so only a waiting change that something here would read pays for them.
+// minutes, so only what something here would read pays for them.
 //
-//   bun tools/queue-needs.ts list <tools dir>   writes `any`, `blood`, `heavy`, `rust` and `packs` to $GITHUB_OUTPUT
-//   bun tools/queue-needs.ts build <dir>        compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
+//   bun tools/queue-needs.ts list          writes `blood`, `heavy`, `rust` and `packs` to $GITHUB_OUTPUT
+//   bun tools/queue-needs.ts build <dir>   compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isRustLint, linuxBuildSuites, staticSuites } from "./check.ts";
@@ -20,10 +20,7 @@ function run(...cmd: string[]): string {
 
 const globs = (patterns: string[] = []) => (file: string) => patterns.some((p) => new Bun.Glob(p.replace(/^\//, "")).match(file));
 
-async function list(tools: string): Promise<void> {
-  const { waiting } = (await import(resolve(tools, "merge-queue.mjs"))) as { waiting: (prs: unknown[], trunk: string, running?: boolean) => { number: number }[] };
-  const open = JSON.parse(run("gh", "pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,isCrossRepository,baseRefName,headRefOid,statusCheckRollup")) as unknown[];
-  const prs = [...waiting(open, "main"), ...waiting(open, "main", true)];
+function list(): void {
   const door = JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8"));
   const [rustCheck, ...others] = door.queue.check as { when: string[] }[];
   // A change of a scorer is judged by playing it, so what a score locks needs the same machine as what it reads.
@@ -32,25 +29,27 @@ async function list(tools: string): Promise<void> {
   const reads = of([...others, ...door.truthPack.filter((p: { score: string }) => !client(p))]);
   // The client's score fetches the few files it reads by itself.
   const scoresClient = of(door.truthPack.filter(client));
-  let blood = false;
-  let heavy = false;
-  let rust = false;
+  const locked = globs(door.truthPack.flatMap((p: { locked: string[] }) => p.locked));
   const packs = new Set([refOf(JSON.parse(readFileSync(join(ROOT, "truth", "pack.json"), "utf8")))]);
-  for (const { number } of prs) {
-    const files = run("gh", "api", `repos/{owner}/{repo}/pulls/${number}/files`, "--paginate", "--jq", ".[].filename").split("\n").filter(Boolean);
-    // Rust tests read no game file.
-    rust ||= files.some(globs(rustCheck!.when));
-    blood ||= files.some(scoresClient);
-    if (!files.some(reads)) continue;
-    blood = heavy = true;
-    if (files.includes("truth/pack.json")) {
-      run("git", "fetch", "-q", "origin", `refs/pull/${number}/head`);
-      packs.add(refOf(JSON.parse(run("git", "show", "FETCH_HEAD:truth/pack.json"))));
-    }
-    console.log(`#${number} needs the game's files`);
+  // What merged since main was last judged, and what is judged before it merges: a change of a scorer or its recordings.
+  run("git", "fetch", "-q", "origin", "refs/heads/score");
+  const { commit } = JSON.parse(run("git", "show", "FETCH_HEAD:score.json")) as { commit: string };
+  const files = run("git", "diff", "--name-only", commit, "HEAD").split("\n").filter(Boolean);
+  const open = JSON.parse(run("gh", "pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,isCrossRepository,files")) as { number: number; isDraft: boolean; isCrossRepository: boolean; files: { path: string }[] }[];
+  for (const pr of open) {
+    // The list holds a pull request's first hundred files.
+    const own = pr.files.length < 100 ? pr.files.map((f) => f.path) : run("gh", "api", `repos/{owner}/{repo}/pulls/${pr.number}/files`, "--paginate", "--jq", ".[].filename").split("\n").filter(Boolean);
+    if (pr.isDraft || pr.isCrossRepository || !own.some((f) => locked(f) || f === "door.json")) continue;
+    files.push(...own);
+    if (!own.includes("truth/pack.json")) continue;
+    run("git", "fetch", "-q", "origin", `refs/pull/${pr.number}/head`);
+    packs.add(refOf(JSON.parse(run("git", "show", "FETCH_HEAD:truth/pack.json"))));
   }
-  console.log(`${prs.length} waiting, game files ${heavy ? "needed" : "not needed"}`);
-  appendFileSync(process.env.GITHUB_OUTPUT!, `any=${prs.length > 0}\nblood=${blood}\nheavy=${heavy}\nrust=${rust}\npacks=${JSON.stringify(heavy ? [...packs] : [])}\n`);
+  const heavy = files.some(reads);
+  const blood = heavy || files.some(scoresClient);
+  const rust = files.some(globs(rustCheck!.when)); // Rust tests read no game file
+  console.log(`main since ${commit.slice(0, 9)}: ${files.length} files to judge, game files ${heavy ? "needed" : "not needed"}`);
+  appendFileSync(process.env.GITHUB_OUTPUT!, `blood=${blood}\nheavy=${heavy}\nrust=${rust}\npacks=${JSON.stringify(heavy ? [...packs] : [])}\n`);
 }
 
 /** Every live crate's tests, and the lints the check runs, as warm.yml keeps them. */
@@ -66,7 +65,7 @@ function build(dir: string): void {
 
 if (import.meta.main) {
   const [verb, arg] = process.argv.slice(2);
-  if (verb === "list" && arg) await list(arg);
+  if (verb === "list") list();
   else if (verb === "build" && arg) build(arg);
-  else throw new Error("usage: bun tools/queue-needs.ts list <tools dir> | build <dir>");
+  else throw new Error("usage: bun tools/queue-needs.ts list | build <dir>");
 }

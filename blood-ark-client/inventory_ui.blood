@@ -563,6 +563,7 @@ pub struct UmgInventoryUi {
     pub last_preview_rect: Option<UmgRect>
     pub preview_mesh: SurvivorPreviewMesh
     pub panel_bg_uploaded: bool
+    pub minimap: Option<MinimapPose>
 }
 
 /// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`).
@@ -650,6 +651,7 @@ pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.
         last_preview_rect: .None
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 }
         panel_bg_uploaded: false
+        minimap: .None
     }
 }
 
@@ -1333,6 +1335,10 @@ pub fn UmgInventoryUi.sync_gpu_ui(
 
     if hud_enabled {
         widget_count += hud.emit_quads_and_hits(width, height, 0i32, ui.content_root, mut ui.bank, mut quads, mut combined_hits)
+    }
+
+    if hud_enabled && ui.minimap is .Some(pose) {
+        minimap_emit_quads(mut quads, mut ui.bank, ui.content_root, pose, width)
     }
 
     if inv_enabled {
