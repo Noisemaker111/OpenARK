@@ -94,8 +94,11 @@ fn shot_step(speed: Vec3, pull: Vec3, top: f32, dt: f32) -> Vec3 {
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::CalculateVelocity (0x02658190)
 fn ShotFlight.speed_after(f: ShotFlight, speed: Vec3, pull: Vec3, dt: f32) -> Vec3 {
     let now = speed.add(pull.scale(dt))
-    let left = if f.fall_damping < 1.0f32 && now.z <= 0.0f32 { f.fall_damping } else { f.damping }
-    if left < 1.0f32 { now = now.scale(std.f32.pow(left, dt)) }
+    if f.fall_damping < 1.0f32 && now.z <= 0.0f32 {
+        // One that falls is slowed only across: it drops as fast as ever.
+        let left = std.f32.pow(f.fall_damping, dt)
+        now = Vec3.new(now.x * left, now.y * left, now.z)
+    } else if f.damping < 1.0f32 { now = now.scale(std.f32.pow(f.damping, dt)) }
     held_under(now, f.max_speed)
 }
 

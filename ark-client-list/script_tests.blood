@@ -1,0 +1,51 @@
+namespace ark_client_list
+
+test "script proof needs an actual client start and the exact verdict for that package and event" {
+    let starts = client_starts("/Game/B\tReceiveTick\n/Game/A\tReceiveBeginPlay\n/Game/C\tReceiveTick\texact\n")
+    let exact = ark_server_list.exact_scripts("/Game/A\tReceiveTick\texact\n/Game/B\tReceiveTick\texact\n/Game/A\tReceiveBeginPlay\tpartly\n/Game/C\tReceiveTick\texact\n")
+    assert(script_mark("/Game/A::ReceiveTick", starts, exact) == "missing")
+    assert(script_mark("/Game/B::ReceiveTick", starts, exact) == "exact")
+    assert(script_mark("/Game/A::ReceiveBeginPlay", starts, exact) == "there")
+    assert(script_mark("/Game/C::ReceiveTick", starts, exact) == "missing")
+}
+
+fn cooked_script(name: str, flags: u32, calls: Vec<str>) -> ark_server_list.ScriptFacts {
+    ark_server_list.ScriptFacts { name: name.clone(), flags, names: [], calls: calls.clone(), does_something: true }
+}
+
+test "client dispatch follows inherited events, cooked bindings and live calls, leaving unstarted cycles out" {
+    let scripts: Vec<ark_server_list.ScriptFacts> = [
+        cooked_script("ReceiveBeginPlay", 0u32, ["Helper"]), cooked_script("Helper", 0u32, ["Next"]),
+        cooked_script("Next", 0u32, []), cooked_script("Unused", 0u32, ["Unused"]),
+        cooked_script("OnRep_Fuel", 0u32, []), cooked_script("ShowFuel", 0u32, []),
+        cooked_script("Hear", 0x1000040u32, []), cooked_script("Tell", 0x200040u32, []),
+        cooked_script("InpActEvt_Use", 0u32, []), cooked_script("BndEvt__Volume_PostprocessVolumeEnteredSignature__DelegateSignature", 0u32, []),
+    ]
+    let cl = ark_server_list.ClassFacts { package: "/Game/X", name: "X", parent: "Pawn", sets: [], scripts: move scripts, bindings: ["ShowFuel"] }
+    let c = ark_server_list.Content { classes: [move cl], mods: ["ARK"], reached: [true], native: ["APawn"], bases: Map.new(), faults: [] }
+    c.bases.insert("APawn", "AActor")
+    let events: Set<str> = Set.new()
+    let _ = events.insert("AActor::ReceiveBeginPlay")
+    let list = client_scripts(c, events)
+    assert(list[0].is_event && !list[1].is_event && list[1].left_out.is_empty() && list[2].left_out.is_empty())
+    assert(list[3].left_out == NOT_CALLED)
+    assert(list[4].is_event && list[5].is_event && list[6].is_event && list[7].left_out == SERVER_RPC)
+    assert(list[8].is_event && list[9].is_event)
+}
+
+test "a server-only omission cannot fall off the server list even when the totals balance" {
+    let server = ark_server_list.Kept { names: [], bases: Map.new(), entries: [], left_out: [ark_server_list.LeftOut { from: "ARK", reason: "only a client runs it", count: 1u64 }] }
+    let client = ark_server_list.Kept { names: [], bases: Map.new(), entries: [], left_out: [ark_server_list.LeftOut { from: "ARK", reason: ONLY_SERVER, count: 1u64 }] }
+    let gap = check_scripts(server, client, "ARK\t/Game/X::Run\t$ONLY_SERVER\n") catch { ark_server_list.ReadFault { what } => what.clone() }
+    assert(gap.contains("neither list accounts for /Game/X::Run"))
+}
+
+test "every cooked script in the two shipped lists is accounted for" {
+    provide { std.sys.Host } {
+        let root = if optional_script_file("package.blood").is_empty() { "." } else { ".." }
+        let result = try {
+            check_scripts(ark_server_list.read_script_list("$root/ark-server-list")?, ark_server_list.read_script_list("$root/ark-client-list")?, script_text("$root/$OMITTED")?)?
+        } catch { ark_server_list.ReadFault { what } => what.clone() }
+        assert(result.contains("excluded on both with reasons"))
+    }
+}

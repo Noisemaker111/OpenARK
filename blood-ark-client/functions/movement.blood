@@ -7,6 +7,79 @@ pub fn FBodyInstance.is_instance_simulating_physics(this: FBodyInstance) -> bool
     (this.b_simulate_physics && !((this.rigid_actor_sync == 0u64) && (this.rigid_actor_async == 0u64)))
 }
 
+/// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
+pub fn FNetworkPredictionData_Client_Character.get_saved_move_index(this: FNetworkPredictionData_Client_Character, arg0: f32, this_last_acked_move_object: FSavedMove_Character, this_saved_moves_each_object_at: Vec<FSavedMove_Character>, mut heard: Heard) -> i32 {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let x2: u32 = 0
+    let way2: u8 = 0
+    let round3: u64 = 0
+    let x3: u32 = 0
+    let way3: u8 = 0
+    let v1 = 0i32 < this.saved_moves_count
+    let v2 = this.last_acked_move_object == 0u64
+    let v3 = this_last_acked_move_object.time_stamp < arg0
+    let v4 = std.f32.is_nan(arg0)
+    if v1 {
+        if v2 {
+            if v1 {
+                round1 = 0u64
+                x1 = 0u32
+                loop {
+                    let v5 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp)
+                    let v6 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round1) ?? FSavedMove_Character {}).time_stamp))
+                    let v7 = x1.wrapping_add(1u32)
+                    way1 = if v6 { 1u8 } else if !v6 && !(x1.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    let next_round1 = round1.wrapping_add(1u64)
+                    let next_x1 = v7
+                    round1 = next_round1
+                    x1 = next_x1
+                }
+            }
+        } else {
+            if this_last_acked_move_object.b_old_time_stamp_before_reset {
+                if v1 {
+                    round2 = 0u64
+                    x2 = 0u32
+                    loop {
+                        let v8 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp)
+                        let v9 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round2) ?? FSavedMove_Character {}).time_stamp))
+                        let v10 = x2.wrapping_add(1u32)
+                        way2 = if v9 { 1u8 } else if !v9 && !(x2.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        let next_round2 = round2.wrapping_add(1u64)
+                        let next_x2 = v10
+                        round2 = next_round2
+                        x2 = next_x2
+                    }
+                }
+            } else {
+                if v3 {
+                    if v1 {
+                        round3 = 0u64
+                        x3 = 0u32
+                        loop {
+                            let v11 = std.f32.to_bits((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp)
+                            let v12 = (arg0 == (this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp) || (v4 || std.f32.is_nan((this_saved_moves_each_object_at.get_cloned(round3) ?? FSavedMove_Character {}).time_stamp))
+                            let v13 = x3.wrapping_add(1u32)
+                            way3 = if v12 { 1u8 } else if !v12 && !(x3.to_i32().wrapping_add(1i32) < this.saved_moves_count) { 2u8 } else { 0u8 }
+                            if way3 != 0u8 { break }
+                            let next_round3 = round3.wrapping_add(1u64)
+                            let next_x3 = v13
+                            round3 = next_round3
+                            x3 = next_x3
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (if v1 { (if v2 { (if v1 { (if (way1 == 1u8) { x1.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if this_last_acked_move_object.b_old_time_stamp_before_reset { (if v1 { (if (way2 == 1u8) { x2.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (if v3 { (if v1 { (if (way3 == 1u8) { x3.to_i32() } else { (-1i32) }) } else { (-1i32) }) } else { (-1i32) }) }) }) } else { (-1i32) })
+}
+
 /// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
 pub fn FSavedMove_Character.get_compressed_flags(this: FSavedMove_Character) -> u8 {
     ((if this.b_pressed_jump { 1u8 } else { 0u8 }) | ((if this.b_wants_to_crouch { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_wants_to_prone { 1u8 } else { 0u8 }) << 5u8))

@@ -123,7 +123,7 @@ pub fn FPointerEvent.get_cursor_delta(this: FPointerEvent) -> FVector2D {
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000008u64
+    0x80000009u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -606,6 +606,12 @@ pub fn SCircularThrobber.compute_desired_size(this: SCircularThrobber) -> FVecto
     FVector2D { x: v1, y: v1 }
 }
 
+/// @derived ShooterGame.exe SColorSpectrum::OnMouseButtonDoubleClick
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SColorSpectrum.on_mouse_button_double_click(this: SColorSpectrum, arg0: FGeometry, arg1: FPointerEvent) -> FReply {
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: true, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SConstraintCanvas::GetChildren
 pub fn SConstraintCanvas.get_children(this: SConstraintCanvas) -> u64 {
     ark_place(1, 512)
@@ -626,6 +632,13 @@ pub fn SGridPanel.compute_desired_size(this: SGridPanel) -> FVector2D {
     FVector2D { x: this.total_desired_sizes_x, y: this.total_desired_sizes_y }
 }
 
+/// @derived ShooterGame.exe SKeyInputWidget::OnMouseButtonUp
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SKeyInputWidget.on_mouse_button_up(this: SKeyInputWidget, arg0: FGeometry, arg1: FPointerEvent, mut heard: Heard) -> FReply {
+    heard.call(">FReply::Handled(${heard.thing(ark_place(2, 0))})")
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: true, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SListView<UObject_*___ptr64>::GetNumItemsBeingObserved
 pub fn SListView_UObject.get_num_items_being_observed(this: SListView_UObject, this_items_source: TArray_UObject_TSizedDefaultAllocator_32) -> i32 {
     (if (this.items_source == 0u64) { this.items_source.to_u32().to_i32() } else { this_items_source.count })
@@ -642,7 +655,7 @@ pub fn SObjectWidget.on_cursor_query(this: SObjectWidget, arg0: FGeometry, arg1:
 pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent, arg1: u64, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 51))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 52))})")
     }
 }
 
@@ -652,7 +665,7 @@ pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent
 pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: FDragDropEvent, mut heard: Heard) {
     if arg1.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 51))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 52))})")
     }
 }
 
@@ -662,7 +675,7 @@ pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: F
 pub fn SObjectWidget.on_drag_leave(this: SObjectWidget, arg0: FDragDropEvent, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 51))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 52))})")
     }
 }
 
@@ -879,5 +892,5 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 39)
+    ark_place(5, 50)
 }
