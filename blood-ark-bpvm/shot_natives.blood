@@ -152,13 +152,28 @@ fn call_shot_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_nam
         // @derived ShooterGameServer.pdb UPrimalCableComponent::SpreadOutParticles (0x004ae060)
         "spreadoutparticles" => {
             let (from, to, parts) = (first.as_vector(), arg_at(args, 1).as_vector(), host.held(id, "NumSegments").as_i32())
-            let points: Vec<Value> = []
-            for i in 0i32..parts + 1i32 { points.push(.Vector(plus(from, minus(to, from), i.to_f32() / parts.to_f32()))) }
+            let points: Vec<Value> = match host.held(id, "Particles") { .Array(p) => p.clone(), _ => rope_points(parts) }
+            for i in 0u64..points.len() {
+                if i.to_i64() > parts.to_i64() { break }
+                let at: Value = .Vector(plus(from, minus(to, from), i.to_f32() / parts.to_f32()))
+                points[i] = points[i].with_struct_field("OldPosition", at.clone()).with_struct_field("Position", at)
+            }
             host.keep(id, "Particles", .Array(move points))
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalCableComponent::GetCableMidPoint (0x004b10a0)
-        "getcablemidpoint" => .Some(match host.held(id, "Particles") { .Array(p) => if p.is_empty() { .Vector(Vec3.zero()) } else { p[p.len() / 2u64].clone() }, _ => .Vector(Vec3.zero()) })
+        "getcablemidpoint" => .Some(match host.held(id, "Particles") { .Array(p) => if p.is_empty() { .Vector(Vec3.zero()) } else { p[p.len() / 2u64].get_struct_field("Position") }, _ => .Vector(Vec3.zero()) })
         _ => .None
     })
+}
+
+/// The points a rope is laid out with when it is put in the world.
+/// @derived ShooterGame.pdb UPrimalCableComponent::OnRegister NumSegments, FCableParticle
+priv fn rope_points(parts: i32) -> Vec<Value> {
+    let points: Vec<Value> = []
+    for _ in 0i32..parts + 1i32 {
+        let fields: Vec<StructFieldEntry> = [StructFieldEntry { name: "bFree", val: .Bool(true) }, StructFieldEntry { name: "Position", val: .Vector(Vec3.zero()) }, StructFieldEntry { name: "OldPosition", val: .Vector(Vec3.zero()) }]
+        points.push(.Struct { type_name: "CableParticle", fields: move fields })
+    }
+    points
 }

@@ -138,13 +138,13 @@ pub fn normalize_axis(angle: f32) -> f32 {
 }
 
 /// @derived ShooterGameServer.exe FColor::FColor(FLinearColor)
-priv fn part_of_255(x: f32) -> u8 {
+fn part_of_255(x: f32) -> u8 {
     let n = (x * 255.0f32).to_i32()
     (if n < 0i32 { 0i32 } else if n > 255i32 { 255i32 } else { n }).to_u8()
 }
 
 /// A light's strength as a screen shows it.
-priv fn screen_byte(x: f32) -> u8 { part_of_255(std.f64.pow(x.to_f64(), 0.45454543828964233).to_f32()) }
+fn screen_byte(x: f32) -> u8 { part_of_255(std.f64.pow(x.to_f64(), 0.45454543828964233).to_f32()) }
 
 priv fn quat_inverse(q: Quat) -> Quat {
     let n2 = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w
@@ -156,7 +156,7 @@ priv fn quat_inverse(q: Quat) -> Quat {
     }
 }
 
-priv fn light_of(c: Value, part: str) -> f32 { std.f64.pow(c.get_struct_field(part).as_u8().to_f64() / 255.0f64, 2.2f64).to_f32() }
+fn light_of(c: Value, part: str) -> f32 { std.f64.pow(c.get_struct_field(part).as_u8().to_f64() / 255.0f64, 2.2f64).to_f32() }
 
 priv fn finterp_to(current: f32, target: f32, dt: f32, speed: f32) -> f32 {
     if speed <= 0.0f32 { return target }

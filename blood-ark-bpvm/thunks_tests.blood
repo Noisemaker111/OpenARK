@@ -768,3 +768,50 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
         }
     }
 }
+
+test "a script gets back the settings it gave an effect" {
+    let host = ArkNativeHost.new()
+    let effect = host.memory.spawn_object("Glow", "ParticleSystemComponent")
+    let kinds: Vec<(str, Value, Value)> = [
+        ("Float", .Float(2.5f32), .Float(0.0f32)),
+        ("Vector", .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Vector(Vec3.zero())),
+        ("Color", make_linear_color(1.0f32, 0.0f32, 1.0f32, 1.0f32), make_linear_color(0.0f32, 0.0f32, 0.0f32, 0.0f32)),
+        ("Actor", .Object(.Some(effect)), .Object(.None)),
+        ("Material", .Object(.Some(effect)), .Object(.None)),
+    ]
+    for i in 0..kinds.len() {
+        let (kind, given, empty) = kinds[i].clone()
+        let (before, _) = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Get${kind}Parameter", [.Name("Glow"), empty.clone()])?
+        assert before == .Some(.Bool(false))
+        // One name can hold a setting of each kind, and the last of a kind is the one it has.
+        let _ = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Set${kind}Parameter", [.Name("Glow"), empty.clone()])?
+        let _ = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Set${kind}Parameter", [.Name("Glow"), given.clone()])?
+        let (after, out) = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Get${kind}Parameter", [.Name("Glow"), empty])?
+        assert after == .Some(.Bool(true))
+        assert out[1] == given
+    }
+    let .Array(all) = host.held(effect, "InstanceParameters") else { assert false; return }
+    assert all.len() == 5u64
+}
+
+test "a rope is laid out between its ends, and a bot reaches as far as its furthest attack" {
+    let host = ArkNativeHost.new()
+    let rope = host.memory.spawn_object("Rope", "PrimalCableComponent")
+    host.keep(rope, "NumSegments", .Int(4i32))
+    let _ = call_thunk(mut host, .Some(rope), .Some("PrimalCableComponent"), "SpreadOutParticles", [.Vector(Vec3.zero()), .Vector(Vec3.new(8.0f32, 0.0f32, 4.0f32))])?
+    let (mid, _) = call_thunk(mut host, .Some(rope), .Some("PrimalCableComponent"), "GetCableMidPoint", [])?
+    assert mid == .Some(.Vector(Vec3.new(4.0f32, 0.0f32, 2.0f32)))
+
+    let bot = host.memory.spawn_object("Bot", "PrimalBotCharacter")
+    let attacks: Vec<Value> = []
+    for reach in [300.0f32, 900.0f32, 500.0f32] {
+        let fields: Vec<StructFieldEntry> = [StructFieldEntry { name: "AttackRange", val: .Float(reach) }]
+        attacks.push(.Struct { type_name: "DinoAttackInfo", fields: move fields })
+    }
+    host.keep(bot, "AttackInfos", .Array(move attacks))
+    let (furthest, _) = call_thunk(mut host, .Some(bot), .Some("PrimalBotCharacter"), "GetMaxAttackRange", [])?
+    assert furthest == .Some(.Float(900.0f32))
+    host.keep(bot, "LastAttackIndex", .Byte(2u8))
+    let (last, _) = call_thunk(mut host, .Some(bot), .Some("PrimalBotCharacter"), "GetMaxAttackRange", [])?
+    assert last == .Some(.Float(500.0f32))
+}

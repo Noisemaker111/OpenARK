@@ -52,7 +52,7 @@ fn ArkNativeHost.attack_of(host: ArkNativeHost, who: ObjectId, at: i32) -> Optio
 }
 
 /// A named setting of an effect or a sound: the one it has is changed, or one is added.
-priv fn ArkNativeHost.set_instance_parameter(mut host: ArkNativeHost, part: ObjectId, name: Value, kind: str, key: str, field: str, value: Value, typed: i32) {
+fn ArkNativeHost.set_instance_parameter(mut host: ArkNativeHost, part: ObjectId, name: Value, kind: str, key: str, field: str, value: Value, typed: i32) {
     let of = name.as_str_value()
     if of.is_empty() || eq_ignore_ascii_case(of, "None") { return }
     let list = Vec.new<Value>()
@@ -127,6 +127,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb AActor::SetActorRelativeRotation RootComponent
         "setactorrelativerotation" => {
+            if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
             if host.held(id, "RootComponent").as_object().is_some() || !host.lists_nobody { host.set_actor_rotation(id, first.as_rotator()) }
             .None
         }
