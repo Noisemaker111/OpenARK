@@ -57,9 +57,12 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
         let _ = native_names.insert(facts.calls[i].name.clone())
         let _ = words.insert(facts.calls[i].name.clone())
     }
+    let _ = words.insert("IsPS4Build")
+    let _ = words.insert("IsXboxOneBuild")
     let by_server = read_mentions(from.server_code, functions, words)
     let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
-    let senders = Senders { server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
+    let console = take_console_values(from.server_code, functions, types.bases, mut by_server)?
+    let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
     let cooked = list_content(content, senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server))
     let entries = list_code(functions, facts, program, senders, types.bases, cooked)
     write_list(LIST, entries)?
@@ -70,6 +73,31 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     save("$FOLDER/functions.tsv", move lines)?
     write_content(FOLDER, move cooked, types.bases)?
     say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; ${program.unnamed.len()} timers fire a function the machine code does not name: each is listed by the function that sets it")
+}
+
+/// Takes out of `by` the values the server's code reads only for a console, and gives them back as `Class::Value`.
+fn take_console_values(dir: str, functions: Vec<StockFunction>, bases: Map<str, str>, mut by: Map<str, Vec<str>>) -> Vec<str> needs { std.sys.Fs } fails { ReadFault } {
+    let asking = by.remove("IsPS4Build") ?? Vec.new<str>()
+    let more = by.remove("IsXboxOneBuild") ?? Vec.new<str>()
+    for i in 0..more.len() { if !asking.contains(more[i]) { asking.push(more[i].clone()) } }
+    let out = Vec.new<str>()
+    for i in 0..asking.len() {
+        let owner = StockFunction { name: asking[i].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64 }.owner()
+        if !is_engine_object(owner) || !screen_reason(bases, owner).is_empty() { continue }
+        let found = console_values(body_named(dir, functions, asking[i])?)
+        for k in 0..found.len() {
+            let readers = by.lookup(found[k]) ?? continue
+            // Another reader that is no menu and asks no such thing would make it count.
+            let other = for r in 0..readers.len() {
+                let who = StockFunction { name: readers[r].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64 }.owner()
+                if is_engine_object(who) && screen_reason(bases, who).is_empty() && !asking.contains(readers[r]) { break true }
+            } else { false }
+            if other { continue }
+            let _ = by.remove(found[k])
+            out.push("$owner::${found[k]}")
+        }
+    }
+    out
 }
 
 fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {

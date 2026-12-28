@@ -219,6 +219,26 @@ pub fn body_named(dir: str, functions: Vec<StockFunction>, name: str) -> str nee
     fail ReadFault { what: "the server has no $name" }
 }
 
+/// Values a function reads only to ask at once whether this program is a console's: `this->Name != 0 && (x = ...IsPS4Build()`.
+pub fn console_values(body: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    for ask in ["IsPS4Build(", "IsXboxOneBuild("] {
+        let from = 0u64
+        loop {
+            let at = body.find_from(ask, from) catch { NotFound => break }
+            from = at + ask.len()
+            let asked = body[(if at > 120u64 { at - 120u64 } else { 0u64 })..at].clone()
+            let end = asked.rfind(" != 0 && (") catch { NotFound => continue }
+            if asked[end + 10u64..asked.len()].contains(")") { continue }
+            let start = end
+            while start > 0u64 && is_word(asked.byte(start - 1u64)) { start -= 1u64 }
+            let name = asked[start..end].clone()
+            if start >= 2u64 && asked.byte(start - 1u64) == '>' && !out.contains(name) { out.push(move name) }
+        }
+    }
+    out
+}
+
 /// The name behind one of the constants a module keeps for the calls it sends (`SHOOTERGAME_ServerX`).
 pub fn sent_name(word: str) -> str {
     let modules = ["SHOOTERGAME_", "ENGINE_", "ONLINESUBSYSTEMUTILS_"]
