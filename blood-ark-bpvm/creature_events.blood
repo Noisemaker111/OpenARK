@@ -8,10 +8,12 @@ const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "Receiv
 
 /// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
 /// `creature_life.blood`.
-const CREATURE_EVENTS: [str; 24] = [
+const CREATURE_EVENTS: [str; 35] = [
     "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
     "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
     "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
+    "BP_OnTamedOrderReceived", "BPPreventOrderAllowed", "BPOnTamedProcessOrder", "BPOverrideMoveToOrder", "BPOrderedMoveToLoc", "BPDisplayTamedMessage", "BPShouldForceFlee",
+    "BPShouldNotifyAnyNeighbor", "BPShouldNotifyNeighbor", "BPPreventStasis", "BPOnEndCharging",
 ]
 
 /// Which of them a class has, and no others: what is not in here needs no script object.
@@ -161,3 +163,56 @@ pub fn ArkNativeHost.creature_strolls_to(mut host: ArkNativeHost, who: ObjectId,
     let .Some(said) = host.raise_whole(who, "OverrideRandomWanderLocation", [.Vector(goal), .Vector(goal)]) else { return goal }
     match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => goal }
 }
+
+/// Someone gives a tame an order: `order` is an `EDinoTamedOrder`, `enemy` whom to attack. Whether its class lets the order be.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder bUseBP_OnTamedOrderReceived, bUseBPPreventOrderAllowed, bUseBPOnTamedProcessOrder
+/// @runs APrimalDinoCharacter::BP_OnTamedOrderReceived APrimalDinoCharacter::BPPreventOrderAllowed APrimalDinoCharacter::BPOnTamedProcessOrder
+pub fn ArkNativeHost.creature_takes_order(mut host: ArkNativeHost, who: ObjectId, by: ObjectId, order: u8, enemy: Option<ObjectId>) -> bool {
+    let args: Vec<Value> = [.Object(.Some(by)), .Byte(order), .Bool(false), .Object(enemy), .Bool(false)]
+    let _ = host.raise_if(who, "bUseBP_OnTamedOrderReceived", "BP_OnTamedOrderReceived", args.clone())
+    if host.raise_if(who, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", args.clone()) is .Some(no) && no.as_bool() { return false }
+    let _ = host.raise_if(who, "bUseBPOnTamedProcessOrder", "BPOnTamedProcessOrder", args)
+    true
+}
+
+/// Someone sends a tame to a spot. Whether it goes by itself: its class may do something of its own instead.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessOrderMoveTo
+/// @runs APrimalDinoCharacter::BPOverrideMoveToOrder
+pub fn ArkNativeHost.creature_goes_where_sent(mut host: ArkNativeHost, who: ObjectId, to: Vec3) -> bool {
+    match host.raise(who, "BPOverrideMoveToOrder", [.Vector(to), .Object(.None)]) { .Some(v) => !v.as_bool(), .None => true }
+}
+
+/// It has set out for the spot it was sent to.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessOrderMoveTo
+/// @runs APrimalDinoCharacter::BPOrderedMoveToLoc
+pub fn ArkNativeHost.creature_sets_out(mut host: ArkNativeHost, who: ObjectId, to: Vec3) { let _ = host.raise(who, "BPOrderedMoveToLoc", [.Vector(to)]) }
+
+/// Whether its tribe is told the usual way that it was tamed.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x0065ffd0) bUseBPDisplayTamedMessage
+/// @runs APrimalDinoCharacter::BPDisplayTamedMessage
+pub fn ArkNativeHost.creature_taming_is_told(mut host: ArkNativeHost, who: ObjectId) -> bool { match host.raise_if(who, "bUseBPDisplayTamedMessage", "BPDisplayTamedMessage", []) { .Some(v) => v.as_bool(), .None => true } }
+
+/// Whether its class makes it run from its enemy now.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::ShouldForceFlee (0x005c9d80) bUseBPShouldForceFlee
+/// @runs APrimalDinoCharacter::BPShouldForceFlee
+pub fn ArkNativeHost.creature_must_flee(mut host: ArkNativeHost, who: ObjectId) -> bool { match host.raise_if(who, "bUseBPShouldForceFlee", "BPShouldForceFlee", []) { .Some(v) => v.as_bool(), .None => false } }
+
+/// Whether a controller calls on `other`, which stands near, for help. `named` is whether it is of a class the controller names, `usual` what comes of
+/// the native rule.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0) bUseBPShouldNotifyAnyNeighbor, bUseBPShouldNotifyNeighbor
+/// @runs APrimalDinoAIController::BPShouldNotifyAnyNeighbor APrimalDinoAIController::BPShouldNotifyNeighbor
+pub fn ArkNativeHost.controller_calls_on(mut host: ArkNativeHost, mind: ObjectId, other: ObjectId, named: bool, usual: bool) -> bool {
+    if host.held_flag(mind, "bUseBPShouldNotifyAnyNeighbor") { return match host.raise(mind, "BPShouldNotifyAnyNeighbor", [.Object(.Some(other))]) { .Some(v) => v.as_bool(), .None => false } }
+    if usual || !named { return usual }
+    match host.raise_if(mind, "bUseBPShouldNotifyNeighbor", "BPShouldNotifyNeighbor", [.Object(.Some(other))]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Whether its class keeps it awake with nobody near.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Stasis bUseBPPreventStasis
+/// @runs APrimalCharacter::BPPreventStasis
+pub fn ArkNativeHost.creature_stays_awake(mut host: ArkNativeHost, who: ObjectId) -> bool { match host.raise_if(who, "bUseBPPreventStasis", "BPPreventStasis", []) { .Some(v) => v.as_bool(), .None => false } }
+
+/// Its charge is over.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging bUseBPOnEndCharging
+/// @runs APrimalDinoCharacter::BPOnEndCharging
+pub fn ArkNativeHost.creature_ends_charge(mut host: ArkNativeHost, who: ObjectId) { let _ = host.raise_if(who, "bUseBPOnEndCharging", "BPOnEndCharging", []) }
