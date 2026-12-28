@@ -80,7 +80,7 @@
       },
       {
         "when": ["blood-ark-core/**", "blood-ark-bpvm/**", "blood-ark-server/**", "openark-blood-studio/**", "blood/cli/**", "/workspace.blood", "/package.lock"],
-        "run": "test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
+        "run": "test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }"
       }
     ],
     "direct": [
@@ -110,6 +110,7 @@
         "blood-ark-bpvm/**"
       ],
       "score": "bun truth/score.ts --base {base}",
+      "json": "bun truth/score.ts --json",
       "locked": [
         "truth/**",
         "games/evolved/ark-server-net/**",
