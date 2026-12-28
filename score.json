@@ -2243,6 +2243,33 @@
   ],
   "missing": [
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
+      "broken": true,
+      "tracing": true,
+      "from": "5df56c49e0b12e7733f5d3636b4a04eca3d7c7b2",
+      "to": "ede31068e50c1a2c284045d6fad724244d13d03e",
+      "tip": "57b96dd74367eff4ea380f334e26a1aeafefd3cf",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: blood build ended with 1: [load] rejected duplicate_definition: `blood_ark_bpvm.place_of` is declared in blood-ark-bpvm/map_actors.blood and blood-ark-bpvm/script_answers.blood (blood-ark-bpvm/script_answers.blood) at blood-ark-bpvm/script_answers.blood:573:1",
+        "   --> blood-ark-bpvm/script_answers.blood:573:1",
+        "    |",
+        "573 | priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { .. } => 0.0 }).to_f32() }"
+      ],
+      "job": "client"
+    },
+    {
       "ids": [
         "state Carno_Character_BP_C/DinoCharacterStatus_BP_Carno_C1"
       ],
@@ -2314,26 +2341,16 @@
       "pr": 678
     },
     {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
-    },
-    {
       "broken": true,
       "tracing": true,
       "from": "5df56c49e0b12e7733f5d3636b4a04eca3d7c7b2",
-      "to": "ede31068e50c1a2c284045d6fad724244d13d03e",
+      "to": "57b96dd74367eff4ea380f334e26a1aeafefd3cf",
       "tip": "57b96dd74367eff4ea380f334e26a1aeafefd3cf",
       "lines": [
         "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with 1: [load] rejected duplicate_definition: `blood_ark_bpvm.place_of` is declared in blood-ark-bpvm/map_actors.blood and blood-ark-bpvm/script_answers.blood (blood-ark-bpvm/script_answers.blood) at blood-ark-bpvm/script_answers.blood:573:1",
+        "building the server (this source has not been scored before)",
+        "truth: compute --here -- blood failed:",
+        "[load] rejected duplicate_definition: `blood_ark_bpvm.place_of` is declared in blood-ark-bpvm/map_actors.blood and blood-ark-bpvm/script_answers.blood (blood-ark-bpvm/script_answers.blood) at blood-ark-bpvm/script_answers.blood:573:1",
         "   --> blood-ark-bpvm/script_answers.blood:573:1",
         "    |",
         "573 | priv fn place_of(s: str) -> f32 { (std.num.parse_f64(s) catch { std.Malformed { .. } => 0.0 }).to_f32() }"
@@ -2348,5 +2365,5 @@
     "game-files": "ede31068e50c1a2c284045d6fad724244d13d03e"
   },
   "commit": "5df56c49e0b12e7733f5d3636b4a04eca3d7c7b2",
-  "at": "2026-12-28T14:56:37.935Z"
+  "at": "2026-12-28T14:57:28.525Z"
 }
