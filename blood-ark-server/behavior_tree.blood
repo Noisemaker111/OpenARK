@@ -42,6 +42,9 @@ pub struct BtChild {
 
 pub struct BtNode {
     pub kind: BtKind
+    /// The cooked placement. Export numbers repeat between a tree and its subtrees.
+    pub source_tree: str = ""
+    pub export_number: u64 = 0u64
     /// Its export name in the cooked tree.
     pub name: str
     /// Its class, and for a Blueprint node the package it comes from.
