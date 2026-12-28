@@ -14,6 +14,8 @@ pub struct LiveProjectile {
     pub archetype: NetworkGuid
     /// The turret it left, which it cannot hit; 0 for a hand weapon.
     pub from_structure: u32
+    /// It never goes faster than this; 0 when nothing limits it.
+    pub top: f32 = 0.0f32
 }
 
 @derive(Copy, Eq, Show)
@@ -198,7 +200,7 @@ pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind:
     if usable {
         srv.not_1to1("ranged:${loaded.weapon_class}", "no head or weak-point multipliers, arrow speed damage factors, spread or arrow pickup")
     }
-    srv.ranged.profiles.push(move loaded)
+    srv.keep_ranged_profile(move loaded)
     if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }
 }
 
@@ -441,7 +443,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     srv.ranged.launched += 1u64
     srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=${std.f32.min(speed, top)}")
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.ranged.projectiles.push(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
         after.pulled_at = -1.0
         srv.ranged.shooters.insert(pi, after)
@@ -597,12 +599,12 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
-priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) needs { std.sys.Fs } {
+fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3, script: Option<blood_ark_bpvm.ObjectId>) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
     // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
     let power = if ai < srv.actors.len() && srv.actors.kind[ai] != KIND_PLAYER { dino_power(srv.gameplay, ai) } else { 1.0f32 }
-    srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure)
+    srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure, script)
 }
 
 /// Where the step of a projectile `girth` in radius first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
@@ -681,8 +683,9 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     while i < srv.ranged.projectiles.len() {
         let shot = srv.ranged.projectiles[i]
         let resting = shot.vel.len_sq() == 0.0f32 && srv.ranged.profiles[shot.profile].stats.bounciness > 0.0f32
-        let g = if resting { 0.0f32 } else { GRAVITY_Z * srv.ranged.profiles[shot.profile].stats.gravity_scale }
-        let delta = Vec3.new(shot.vel.x * dt, shot.vel.y * dt, shot.vel.z * dt + 0.5f32 * g * dt * dt)
+        let now = srv.flight_now(shot)
+        let pull = if resting || now.still { Vec3.zero() } else { now.pull }
+        let delta = if now.still { Vec3.zero() } else { shot_step(shot.vel, pull, now.flight.max_speed, dt) }
         let s = srv.ranged.profiles[shot.profile].stats
         let normal = Vec3.zero()
         let best_t = 2.0f32
@@ -691,7 +694,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
         let structure: Option<u64> = .None
         for j in 0..srv.actors.len() {
             // A grenade carries no impact damage and passes survivors and creatures.
-            if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
+            if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) || srv.shot_ignores(shot.guid, j) { continue }
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
             if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
             if srv.projectile_entry(j, shot.pos, delta, s.girth) is .Some(t) {
@@ -705,6 +708,13 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             }
         }
         if srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 { srv.pass_through(shot, delta, std.f32.min(best_t, 1.0f32)) }
+        let there = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32)))
+        if best_t <= 1.0f32 && srv.shot_flies_on(shot, there, normal, best_t, actor) { best_t = 2.0f32; actor = .None; structure = .None }
+        let bounces = s.bounciness > 0.0f32 && best_t <= 1.0f32 && shot.left > dt
+        let exploded = !bounces && (best_t <= 1.0f32 || (shot.left <= dt && s.explodes_on_expiry))
+        let (off_at, off_speed) = bounce_off(shot, now.flight, delta, best_t, normal, pull.scale(dt))
+        if bounces { srv.tell_shot_bounced(shot, there, normal, best_t, off_speed.len_sq() == 0.0f32) }
+        if exploded { srv.tell_shot_explodes(shot, there, normal, std.f32.min(best_t, 1.0f32), actor); srv.do_asked_blasts() }
         if actor is .Some(j) && srv.gameplay.is_dead[j] == 0u8 {
             let held = if shot.from_structure != 0u32 || shot.owner >= srv.inventories.len() { 1.0f32 }
                 else if srv.actors.kind[shot.owner] == KIND_PLAYER { srv.inventories[shot.owner].held_damage_factor() }
@@ -714,9 +724,11 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(best_t)), "")
         }
         if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
-        if s.bounciness > 0.0f32 && best_t <= 1.0f32 && shot.left > dt {
-            let (pos, vel) = bounce_off(shot, delta, best_t, normal, g * dt, s.bounciness)
-            srv.ranged.projectiles[i] = LiveProjectile { owner: shot.owner, profile: shot.profile, pos, vel, left: shot.left - dt, guid: shot.guid, archetype: shot.archetype, from_structure: shot.from_structure }
+        if bounces {
+            shot.pos = off_at
+            shot.vel = off_speed
+            shot.left -= dt
+            srv.ranged.projectiles[i] = shot
             i = i + 1u64
             continue
         }
@@ -725,20 +737,22 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             srv.log_net("[net-shot] ended on $ended after x=${shot.pos.x} y=${shot.pos.y} z=${shot.pos.z}")
             if s.blast_radius > 0.0f32 && (best_t <= 1.0f32 || s.explodes_on_expiry) {
                 let at = shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32))
-                srv.explode(shot.owner, shot.profile, at)
+                srv.explode(shot.owner, shot.profile, at, srv.shot_script(shot.guid))
             }
             if best_t <= 1.0f32 { srv.stick_arrow(srv.ranged.profiles[shot.profile].pickup, shot.pos.add(delta.scale(best_t)), actor, shot.left) }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
+            srv.finish_shot(shot.guid, exploded)
             srv.cryo_landed(shot.guid, shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32)))
             continue
         }
-        srv.ranged.projectiles[i] = LiveProjectile {
-            owner: shot.owner, profile: shot.profile, pos: shot.pos.add(delta),
-            vel: Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + g * dt), left: shot.left - dt,
-            guid: shot.guid, archetype: shot.archetype, from_structure: shot.from_structure,
-        }
+        shot.pos = shot.pos.add(delta)
+        if !now.still { shot.vel = now.flight.speed_after(shot.vel, pull, dt) }
+        shot.left -= dt
+        srv.ranged.projectiles[i] = shot
         i = i + 1u64
     }
+    srv.step_shot_scripts(dt)
+    srv.do_asked_blasts()
     if srv.ranged.projectiles.is_empty() { srv.ranged.struck.clear() }
     let k = 0u64
     while k < srv.ranged.torpor.len() {
@@ -766,20 +780,19 @@ priv fn ArkServer.holds_detonator(srv: ArkServer, ai: u64) -> bool {
 }
 
 /// Where a bouncing projectile is and how fast after meeting a surface; a slow one comes to rest.
-/// @derived UE4.5 UProjectileMovementComponent::ComputeBounceResult, BounceVelocityStopSimulatingThreshold
-priv fn bounce_off(shot: LiveProjectile, delta: Vec3, t: f32, normal: Vec3, fall: f32, bounciness: f32) -> (Vec3, Vec3) {
-    let v = Vec3.new(shot.vel.x, shot.vel.y, shot.vel.z + fall)
+/// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent (0x026575b0)
+priv fn bounce_off(shot: LiveProjectile, flight: ShotFlight, delta: Vec3, t: f32, normal: Vec3, gained: Vec3) -> (Vec3, Vec3) {
+    let v = shot.vel.add(gained)
+    let fall = gained.z
     let n = if normal.len_sq() > 0.0f32 { normal } else {
         let len = std.f32.sqrt(v.len_sq())
         if len > 0.0f32 { v.scale(-1.0f32 / len) } else { Vec3.new(0.0f32, 0.0f32, 1.0f32) }
     }
     // The surface's normal may be given from either side; push back the way it came.
     if v.dot(n) > 0.0f32 { n = n.scale(-1.0f32) }
-    let into = n.scale(v.dot(n))
-    // Native UProjectileMovementComponent Friction 0.2 slows the part along the surface.
-    let out = v.sub(into).scale(0.8f32).sub(into.scale(bounciness))
     let at = shot.pos.add(delta.scale(std.f32.max(t, 0.0f32))).add(n.scale(1.0f32))
-    if out.len_sq() < 2500.0f32 || (n.z > 0.7f32 && std.f32.abs(out.z) < std.f32.abs(fall) * 2.0f32 && out.len_sq() < 40000.0f32) {
+    let .Some(out) = flight.off_surface(v, n) else { return (at, Vec3.zero()) }
+    if (n.z > 0.7f32 && std.f32.abs(out.z) < std.f32.abs(fall) * 2.0f32 && out.len_sq() < 40000.0f32) {
         return (at, Vec3.zero())
     }
     (at, out)

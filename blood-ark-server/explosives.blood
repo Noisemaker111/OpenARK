@@ -17,7 +17,7 @@ pub fn placer_weapon_net_cache() -> ClassNetCache {
 
 /// Damage without falloff to everyone and every structure a blast at `at` reaches.
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
-fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage) needs { std.sys.Fs } {
+fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage, script: Option<blood_ark_bpvm.ObjectId>) needs { std.sys.Fs } {
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
@@ -28,7 +28,7 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         let (center, shape) = srv.body_of(j)
         let reach = radius + shape.radius
         let ray = center.sub(at)
-        if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() { continue }
+        if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() || srv.shot_spares(script, j) { continue }
         let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, amount * scale) } else { amount * scale }
         let hit = srv.take_blow(j, ai.to_i32(), dealt, 0.0f32, 0.0f32, structure.type_package.clone(), .Some(at))
         let kind = if structure.type_ancestry.is_empty() { "" } else { structure.type_ancestry[0].clone() }
@@ -75,6 +75,6 @@ pub fn ArkServer.detonate_charges(mut srv: ArkServer, pi: u64) needs { std.sys.F
         srv.damage_structure(i, left)
         let armor = load_armor_facts(roots, damage_type.clone())
         let structure = damage_of_type(roots, damage_type, amount ?? 0.0f32)
-        srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure)
+        srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure, .None)
     }
 }
