@@ -1138,6 +1138,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_touches()
     srv.step_bag_news()
     srv.run_creature_scripts(dt)
+    srv.step_animations(dt)
     srv.step_supply_drops(dt)
     srv.step_ground_items(dt)
     srv.step_dung(dt)

@@ -17,7 +17,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "ismoving" | "isplayergrounded" | "ishostileto"
         | "getowningprimalcharacter" | "istargeting"
         | "getmaxspeed" | "stopmovementimmediately"
-        | "playanimmontage" | "trygetpawnowner"
+        | "trygetpawnowner"
         | "getaimoffsetstransform" | "usealtaimoffsetanim" | "usealternatestandinganim" | "getoverridenmontage" | "getoverridenanimsequence" | "getdinoridinganimation" | "getdinoridingmoveanimation"
         | "settekignoremoveinput" | "settekignorelookinput"
         | "bpisbasedondynamicactor" | "forceupdatecharacter"
@@ -388,9 +388,6 @@ priv fn call_ark_ext_char_thunk(
             }
             .None
         }
-
-        // --- ACharacter::PlayAnimMontage(...) -> float (duration) ---
-        "playanimmontage" => .Some(.Float(0.0f32))
 
         // --- UAnimInstance::TryGetPawnOwner() -> APawn* ---
         // @derived ShooterGameServer.pdb UAnimInstance::TryGetPawnOwner (0x27c8fe0)

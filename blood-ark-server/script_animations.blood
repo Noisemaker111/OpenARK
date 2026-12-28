@@ -1,0 +1,153 @@
+/// What bodies play, for their scripts: the server tells the script machine of every animation it starts, moves the poses that are
+/// to move, and shows everyone what a script started or stopped.
+namespace blood_ark_server
+
+/// How a class's mesh is animated.
+pub struct BodyLooks {
+    /// The class of its animation blueprint.
+    animated_by: str
+    /// What its class says of the mesh.
+    mesh: Vec<(str, blood_ark_bpvm.Value)>
+}
+
+fn BodyLooks.none() -> BodyLooks { BodyLooks { animated_by: "", mesh: Vec.new<(str, blood_ark_bpvm.Value)>() } }
+
+fn BodyLooks.again(b: BodyLooks) -> BodyLooks { BodyLooks { animated_by: b.animated_by.clone(), mesh: b.mesh.clone() } }
+
+/// An animation the server started on somebody.
+struct NotedPlay {
+    row: u64
+    /// Its package; empty for one of a creature's attacks.
+    package: str
+    attack: u8
+    which: u64
+    moves_mesh: bool
+    moves_pose: bool
+}
+
+/// Reads how a class's mesh is animated, and loads the animation blueprint.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent AnimBlueprintGeneratedClass, bNeverTickOnDediServer, GlobalAnimRateScale of the cooked CharacterMesh0
+fn ServerBpRuntime.body_looks(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) -> BodyLooks needs { std.sys.Fs } {
+    let out = BodyLooks.none()
+    if mesh_property(roots, package, "CharacterMesh0", "AnimBlueprintGeneratedClass") is .Some((pkg, .Object { index })) {
+        let home = import_package_path(pkg, index)
+        if !home.is_empty() {
+            let loaded: bool = try { rt.load_class_chain(roots, home)?; true } catch { BpRuntimeError { .. } => false }
+            if loaded { out.animated_by = class_name_of(home); rt.know_native_base(out.animated_by) }
+        }
+    }
+    if read_cooked_subobject_property(roots, package, "CharacterMesh0", "bNeverTickOnDediServer") is .Some(p) && p.tag is .Bool { value } { out.mesh.push(("bNeverTickOnDediServer", .Bool(value != 0u8))) }
+    if read_cooked_subobject_f32(roots, package, "CharacterMesh0", "GlobalAnimRateScale") is .Some(rate) { out.mesh.push(("GlobalAnimRateScale", .Float(rate))) }
+    out
+}
+
+/// Reads the files of the montages and animations named since the last time. What went wrong, when something did.
+/// @derived UE4.5 UObject::StaticLoadObject of UAnimMontage, UAnimSequence
+fn ServerBpRuntime.read_animations(mut rt: ServerBpRuntime, roots: ArkMapRoots) -> Option<str> needs { std.sys.Fs } {
+    let failed: Option<str> = .None
+    // A montage's own file may name others.
+    while !rt.host.memory.unread_montages.is_empty() || !rt.host.unread_animations.is_empty() {
+        let due = std.mem.take(mut rt.host.memory.unread_montages)
+        let more = std.mem.take(mut rt.host.unread_animations)
+        for i in 0..more.len() { due.push(more[i].clone()) }
+        for i in 0..due.len() {
+            let package = package_of_class_path(due[i])
+            // A file that is not among the server's is one it does not have.
+            let .Some(file) = resolve_game_uasset_path(roots, package) else { continue }
+            let went: Result<Vec<str>, str> = try {
+                let raw = std.sys.Fs.read(file)?
+                .Ok(rt.host.memory.read_asset(raw.view_of(), package)?)
+            } catch { std.sys.IoError { .. } => .Err("cannot read $package"), blood_ark_bpvm.LoaderError { detail } => .Err("$package: $detail") }
+            match went {
+                // The classes of its marks.
+                .Ok(homes) => for h in 0..homes.len() {
+                    let stopped: Option<str> = try { rt.load_class_chain(roots, homes[h])?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+                    if stopped is .Some(_) { failed = stopped }
+                }
+                .Err(detail) => failed = .Some(detail)
+            }
+        }
+    }
+    failed
+}
+
+/// Whether anybody would notice what `i` plays: its class hears of it, or its scripts already run.
+priv fn ArkServer.play_is_noticed(srv: ArkServer, i: u64) -> bool {
+    if srv.creature_scripts.rt.is_none() || i >= srv.actors.len() { return false }
+    srv.known_body(i) is .Some(_) || srv.creature_hears(i, "BlueprintAnimNotifyCustomEvent") || srv.creature_hears(i, "BPAnimNotifyCustomState_Begin") || srv.creature_hears(i, "BPAnimNotifyCustomState_End")
+        || srv.creature_hears(i, "BPOnAnimPlayedNotify")
+}
+
+/// Keeps in mind that `i` starts to play a montage. `moves_mesh` and `moves_pose` are what ARK's own call says of the pose.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) bForceTickPoseAndServerUpdateMesh, bForceTickPoseOnServer
+fn ArkServer.note_play(mut srv: ArkServer, i: u64, package: str, moves_mesh: bool, moves_pose: bool) {
+    if package.is_empty() || !srv.play_is_noticed(i) { return }
+    srv.creature_scripts.plays.push(NotedPlay { row: i, package: package.clone(), attack: 0u8, which: 0u64, moves_mesh, moves_pose })
+}
+
+/// Keeps in mind that creature `i` swings: the animation `which` of its attack `slot`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerToClientsPlayAttackAnimation bForceTickPoseAndServerUpdateMesh, bForceTickPoseOnServer
+fn ArkServer.note_attack_play(mut srv: ArkServer, i: u64, slot: u8, which: u64) {
+    if !srv.play_is_noticed(i) { return }
+    srv.creature_scripts.plays.push(NotedPlay { row: i, package: "", attack: slot, which, moves_mesh: true, moves_pose: true })
+}
+
+/// The montage of an attack, as the creature's own class says.
+/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackAnimations
+priv fn attack_montage(rt: ServerBpRuntime, who: blood_ark_bpvm.ObjectId, slot: u8, which: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    let .Array(attacks) = rt.host.held(who, "AttackInfos") else { return .None }
+    if slot.to_u64() >= attacks.len() { return .None }
+    let .Array(anims) = attacks[slot.to_u64()].get_struct_field("AttackAnimations") else { return .None }
+    if which >= anims.len() { return .None }
+    anims[which].as_object()
+}
+
+/// Starts what the server began to play, moves every pose that moves, and shows what scripts play and stop.
+/// @derived ShooterGameServer.pdb USkeletalMeshComponent::TickComponent, APrimalCharacter::PlayAnimEx (0x004f2a80), APrimalCharacter::StopAnimEx
+fn ArkServer.step_animations(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    let plays = std.mem.take(mut srv.creature_scripts.plays)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    for k in 0..plays.len() {
+        let p = plays[k]
+        if p.row >= srv.actors.len() || p.row >= srv.gameplay.is_dead.len() { continue }
+        let who = srv.creature_scripts.bodies[srv.script_body(mut rt, p.row)].object
+        let montage = if p.package.is_empty() { attack_montage(rt, who, p.attack, p.which) } else { Option.Some(rt.host.memory.asset("${p.package}.${after_last_slash(p.package)}", "AnimMontage")) }
+        if rt.read_animations(roots) is .Some(detail) { srv.not_1to1("animations", detail) }
+        let wish = blood_ark_bpvm.PlayWish.plain()
+        wish.moves_mesh = p.moves_mesh
+        wish.moves_pose = p.moves_pose
+        let _ = rt.host.play_anim_ex(who, montage, wish)
+    }
+    if rt.read_animations(roots) is .Some(detail) { srv.not_1to1("animations", detail) }
+    rt.host.move_poses(dt)
+    let shown = std.mem.take(mut rt.host.plays_shown)
+    if !rt.host.written.is_empty() || !rt.host.script_faults.is_empty() { srv.take_all_changes(mut rt) }
+    srv.creature_scripts.rt = .Some(move rt)
+    for k in 0..shown.len() {
+        if srv.creature_scripts.by_object.lookup(shown[k].who.id) is .Some(at) { srv.show_play(srv.creature_scripts.bodies[at].row, shown[k]) }
+    }
+}
+
+/// Tells everyone who sees `row` that a script made it play or stop something.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ClientPlayAnimation, APrimalCharacter::ClientStopAnimation NetMulticast
+priv fn ArkServer.show_play(mut srv: ArkServer, row: u64, p: blood_ark_bpvm.ShownPlay) {
+    if row >= srv.actors.len() { return }
+    let guid = srv.montage_guid(package_of_class_path(p.montage))
+    let section: NetName = if p.section.is_empty() || p.section == "None" { .Hardcoded { index: 0u32 } } else { .Dynamic { text: p.section.clone(), number: 0i32 } }
+    let call = if p.stops { "ClientStopAnimation" } else { "ClientPlayAnimation" }
+    let args: Vec<RepPropValue> = if p.stops { [.Object { v: guid }, .Bool { v: p.to_owner }, .Float { v: p.blend_out }] } else { [.Object { v: guid }, .Float { v: p.rate }, .Name { v: section }, .Bool { v: p.to_owner }, .Bool { v: p.moves_pose }] }
+    if srv.actors.kind[row] == KIND_PLAYER {
+        let .Some(pi) = srv.peer_of(row) else { return }
+        let own = Vec.with_capacity<RepPropValue>(args.len())
+        for a in 0..args.len() { own.push(args[a].dup()) }
+        let _ = srv.send_char_rpc(pi, call, own)
+        srv.multicast_pawn_rpc(pi, call, args)
+        return
+    }
+    for q in 0..srv.peers.len() {
+        let each = Vec.with_capacity<RepPropValue>(args.len())
+        for a in 0..args.len() { each.push(args[a].dup()) }
+        let _ = srv.send_dino_rpc(q, row, call, each)
+    }
+}

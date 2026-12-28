@@ -36,8 +36,8 @@ QUIET = "?"
 # Nodes of a moving body that bend its bones to what is around it.
 MEETS_WORLD = {"GroundBones", "MultiFabrik", "ModifyBones", "WheelHandler"}
 # What keeps one script from being asked and says so, rather than ending the run: ARK's code stopping, or a value nobody here can lay out.
-# Whatever goes wrong with one script is that script's own: the thousands asked after it are asked all the same.
-FAULTS = (Unanswered, UcError, LookupError, ValueError, TypeError, AttributeError, ArithmeticError, RecursionError, struct.error)
+# Whatever goes wrong with one script is told of that script alone: a list of kinds lacked one, and it cost a tenth of them all.
+FAULTS = Exception
 DODO = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
 # What stands in a variable whose C++ class is only ever the parent of what the game has.
 STANDS_FOR = {"AActor": DODO, "APawn": DODO, "ACharacter": DODO, "APrimalCharacter": DODO, "APrimalDinoCharacter": DODO, "AController": "AShooterPlayerController", "APlayerController": "AShooterPlayerController"}

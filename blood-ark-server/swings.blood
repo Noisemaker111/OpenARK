@@ -137,6 +137,7 @@ fn ArkServer.swing_now(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs 
     state.lands_at = now + anim.lands.to_f64()
     srv.harvest.swinging.insert(pi, state)
     srv.pay_swing(ai, kind)
+    srv.note_play(ai, anim.montage, true, false)
     let guid = srv.montage_guid(anim.montage)
     let args: Vec<RepPropValue> = [.Object { v: guid }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: false }, .Bool { v: true }]
     let own = Vec.with_capacity<RepPropValue>(args.len())

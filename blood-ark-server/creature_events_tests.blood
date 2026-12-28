@@ -2,20 +2,20 @@ namespace blood_ark_server
 
 // The server's code names none of these classes: each is heard because its own cooked parents have the script.
 
-priv fn ArkServer.ran(srv: ArkServer, i: u64, event: str) -> bool {
+fn ArkServer.ran(srv: ArkServer, i: u64, event: str) -> bool {
     let .Some(rt) = srv.creature_scripts.rt else { return false }
     let .Some(kind) = srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) else { return false }
     rt.host.has_run(if rt.host.class_has_script(kind.class, event) { kind.class.clone() } else { kind.controller.clone() }, event)
 }
 
-priv fn ArkServer.stands_here(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
+fn ArkServer.stands_here(mut srv: ArkServer, class: str) -> u64 needs { std.sys.Fs } {
     let kind = srv.ensure_dino_species(class) ?? SPECIES_PLAYER
     let i = srv.spawn_wild_dino(kind, Vec3.new(500.0f32, 700.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
     srv.start_creature_script(i)
     i
 }
 
-priv fn ArkServer.script_ticks(mut srv: ArkServer, ticks: u64) { for _ in 0..ticks { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32) } }
+fn ArkServer.script_ticks(mut srv: ArkServer, ticks: u64) { for _ in 0..ticks { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32) } }
 
 @tag("game-files")
 test "creature events: a class with a script for its bite and its kill runs each when it does that" {
