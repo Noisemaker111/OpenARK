@@ -750,7 +750,7 @@ priv fn finish_ticket(
 
 /// Interactive desktop GUI with non-blocking `PoolTasks` + `ui.inbox` background worker.
 pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
-    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys, WinDpapiSys }
+    needs { ui.WindowHost, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys }
 {
     cleanup_stale_old_exe()
 
@@ -847,7 +847,19 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         std.sync.Sink.release<BackendEvent>(move tiny_events)
     }
 
+    let mods_ch = std.sync.Channel.new<WorkshopCmd>(32u64)
+    let mods_sink = mods_ch.sink()
+    let mods_events = ev_ch.sink()
+    defer {
+        std.sync.Sink.release<WorkshopCmd>(move mods_sink)
+        std.sync.Channel.release<WorkshopCmd>(move mods_ch)
+        std.sync.Sink.release<BackendEvent>(move mods_events)
+    }
+    let search_due_ns: Option<u64> = .None
+    if state.page == .Mods { state.enter_mod_tab() }
+
     scope {
+        let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()) }
         let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
         let worker = fork {
             loop {
@@ -1291,7 +1303,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             loop {
                 match ev_ch.try_recv() {
                     .Ok(ev) => {
-                        apply_backend_event(mut state, move ev)
+                        apply_app_event(mut state, mut sh, move ev)
                         got_backend = true
                     }
                     .Err(_) => break
@@ -1299,6 +1311,21 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
 
             if apply_pastes(mut state) { got_backend = true }
+
+            // Ask Steam once typing in the Workshop search pauses.
+            if state.workshop.typed {
+                state.workshop.typed = false
+                search_due_ns = if state.mod_tab == .Workshop { .Some(std.sys.Clock.now() + WORKSHOP_SEARCH_DEBOUNCE_NS) } else { .None }
+            }
+            if search_due_ns is .Some(due) && std.sys.Clock.now() >= due {
+                search_due_ns = .None
+                if state.mod_tab == .Workshop && state.workshop.query.trim() != state.workshop.loaded_query {
+                    state.workshop.search()
+                    got_backend = true
+                }
+            }
+            for cmd in move workshop_commands(mut state) { let _ = mods_sink.try_send(move cmd) }
+            trim_thumbnails(mut state, mut sh)
 
             if !state.returning_loaded && state.steam.steam_root.is_some() {
                 state.returning_loaded = true
@@ -1549,7 +1576,9 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         drop_unread_password_request(state)
         tiny_cancel.store(true, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<TinyCmd>(tiny_ch)
+        std.sync.Channel.close<WorkshopCmd>(mods_ch)
         let _ = std.tasks.Task.join_ok(move tiny_worker)
+        let _ = std.tasks.Task.join_ok(move mods_worker)
         let dropped: Vec<ui.inbox.Completed> = []
         let _ = std.sync.Shared.with_mutex<ui.inbox.TicketTable, u32>(inbox, |mut t: ui.inbox.TicketTable| {
             t.close_endpoint(ep, mut dropped)

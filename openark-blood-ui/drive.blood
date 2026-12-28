@@ -254,7 +254,7 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
     try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+pub fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
     scene.invalidate()
     let kind = scene.step_host_with(s, mut sh, draw_app)
     let _ = sh.present_offscreen(mut scene, kind, false)
@@ -469,6 +469,7 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         // 4. View Mods tab -> click Inspect Mod -> opens Mod Studio with mod selected
         assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
         assert state.page == .Mods
+        assert drive_step(mut state, mut scene, mut sh, "click:This server").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Inspect Mod").is_ok()
         assert state.page == .Studio
         assert state.studio.selected_mod is .Some(mid) && mid == 731604991u64
