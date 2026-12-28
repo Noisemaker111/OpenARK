@@ -347,6 +347,8 @@ pub struct ActorGameplay {
     pub flight: FlightState
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
+    /// What tiredness, wounds, its load and water leave of a creature's speed.
+    pub body_speed: f32
     /// What a buff keeps it from: `HOLDS_RUN`, `HOLDS_FLIGHT`.
     pub held_back: u8
     /// How hard gravity pulls it, against the usual.
@@ -491,6 +493,7 @@ pub fn make_actor_gameplay_row(
         fly_cap: 0.0f32,
         flight: FlightState.fresh(),
         buff_speed: 1.0f32,
+        body_speed: 1.0f32,
         held_back: 0u8,
         gravity: 1.0f32,
         ride_tag: "",
@@ -1387,8 +1390,8 @@ pub fn step_world_tick_grounded_ai(
 
         let mode = actors.mode[i]
         let flags = actors.flags[i]
-        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i]
-        if max_walk < 50.0f32 { max_walk = 50.0f32 }
+        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i]
+        if max_walk < 50.0f32 && gp.body_speed[i] > 0.0f32 { max_walk = 50.0f32 }
         let wants_sprint = (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
         let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
         let (walk, run) = gp.ai[i].speeds.walk_and_run(running, gp.is_tamed[i] != 0u8, gp.is_female[i] != 0u8, mode == MODE_SWIMMING)

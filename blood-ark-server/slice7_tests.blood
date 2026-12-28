@@ -85,7 +85,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
     assert f32_abs(hit_arm.damage_dealt - 20.0f32) < 0.2f32
     assert f32_abs((hp_before - actors.health[1]) - 20.0f32) < 0.2f32
 
-    // 2. Mount Raptor -> sprint drains stamina -> jump enters MODE_FALLING -> lands on ground!
+    // 2. Mount Raptor -> sprint (which tires it on the server tick, not here: `creature_strain_tests`) -> jump enters MODE_FALLING -> lands on ground!
     assert request_mount_dino(mut actors, mut gp, 0u64, 1u64) is .Mounted { .. }
     assert gp.mounted_dino_idx[0] == 1i32 && gp.rider_actor_idx[1] == 0i32
     let stam0 = actors.stamina[1]
@@ -100,7 +100,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
         client_movement_mode: MODE_WALKING,
     }
     let mr1 = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 1u64, mv_sprint, FIXED_DT_30HZ)
-    assert mr1.stamina < stam0
+    assert mr1.stamina == stam0 && mr1.dino_pos.x > 0.0f32
     assert mr1.rider_pos.z == mr1.dino_pos.z + gp.ride[1].rider_up
 
     // Raptor jump!

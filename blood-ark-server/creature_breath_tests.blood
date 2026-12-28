@@ -48,3 +48,26 @@ test "a creature knocked out in deep water runs out of breath and drowns, and on
     srv.step_creature_breath(5.0f32)
     assert srv.actors.health[0u64] == now
 }
+
+test "an awake swimmer is out of breath at any depth, wild or tame, unless its class rests on water" {
+    let srv = ArkServer.new("Breath", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    let p = srv.gameplay.tame[0u64]
+    p.cooked = true
+    p.breathes = true
+    srv.gameplay.tame[0u64] = p
+    srv.gameplay.stasis[0u64] = 0u8
+    srv.gameplay.unconscious[0u64] = 0u8
+    srv.gameplay.max_oxygen[0u64] = 30.0f32
+    srv.gameplay.oxygen[0u64] = 30.0f32
+    srv.actors.mode[0u64] = MODE_SWIMMING
+    srv.step_creature_breath(4.0f32)
+    assert srv.gameplay.oxygen[0u64] == 18.0f32
+    srv.actors.mode[0u64] = MODE_WALKING
+    srv.step_creature_breath(1.0f32)
+    assert srv.gameplay.oxygen[0u64] == 27.0f32
+    p.lands_on_water = true
+    srv.gameplay.tame[0u64] = p
+    srv.actors.mode[0u64] = MODE_SWIMMING
+    srv.step_creature_breath(1.0f32)
+    assert srv.gameplay.oxygen[0u64] == 30.0f32
+}

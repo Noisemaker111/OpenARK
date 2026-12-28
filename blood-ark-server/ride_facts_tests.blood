@@ -29,7 +29,7 @@ test "a cooked stegosaurus takes its cooked saddle, is ridden at its own speed, 
         assert srv.gameplay.ride_tag[di] == "Stego"
         let prof = ride_of(srv.gameplay, di)
         assert prof.rideable && prof.walk_speed == 170.0f32 && prof.sprint_speed == 170.0f32 * 2.75f32
-        assert prof.sprint_stamina_per_sec > 0.0f32
+        assert prof.jump_stamina_cost > 0.0f32
 
         let inv = ActorInventory.new(di, NetworkGuid.invalid(), 500.0f32)
         let (wrong, _, _) = inv.add_item(raptor, 1u32, -1i32)

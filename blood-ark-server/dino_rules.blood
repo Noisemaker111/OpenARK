@@ -48,6 +48,9 @@ pub struct TameParams {
     pub air_back: f32 = 0.3f32
     pub air_spent: f32 = -3.0f32
     pub drowning: f32 = -0.08f32
+    /// Water means nothing to it, or it rests on top of it.
+    pub ignores_water: bool = false
+    pub lands_on_water: bool = false
     pub follows_when_tamed: bool
     pub unclaimable: bool
 }
@@ -468,6 +471,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         breathes: chain_mark(status, "bCanSuffocate", true) && !chain_mark(body, "bCanIgnoreWater", false),
         tame_breathes: chain_mark(status, "bCanSuffocateIfTamed", false) && !chain_mark(body, "bCanIgnoreWater", false),
         always_air: chain_mark(status, "bForceGainOxygen", false),
+        ignores_water: chain_mark(body, "bCanIgnoreWater", false),
+        lands_on_water: chain_mark(body, "bCanLandOnWater", false),
         air_back: chain_f32(status, "UnsubmergedOxygenIncreaseSpeed", 0i32, native.air_back),
         air_spent: chain_f32(status, "SubmergedOxygenDecreaseSpeed", 0i32, native.air_spent),
         drowning: chain_f32(status, "SuffocationHealthPercentDecreaseSpeed", 0i32, native.drowning),
