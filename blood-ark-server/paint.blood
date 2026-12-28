@@ -119,14 +119,13 @@ priv fn ArkServer.colours_things(mut srv: ArkServer, kind: u16) -> bool needs { 
 fn ArkServer.coloured_with(mut srv: ArkServer, item: InventoryItem, source: InventoryItem, part: i32) -> Option<InventoryItem> needs { std.sys.Fs } {
     if source.is_blueprint || source.is_engram || item.is_blueprint || item.is_engram { return .None }
     let s = srv.item_settings(item.kind)
-    // A thing with no colours of its own may show those of its skin.
-    let takes = s.on("bUseItemColors") || (s.on("bForceAllowSkinColorization") && item.skin != ITEM_NONE && srv.item_settings(item.skin).on("bUseItemColors"))
+    let skin: Option<bool> = if item.skin == ITEM_NONE { .None } else { .Some(srv.item_settings(item.skin).on("bUseItemColors")) }
     let shown = srv.item_as_worn(item.kind, item.skin, item.clip.ammo_kind)
-    if !takes || !shown.takes_colours { return .None }
+    if !shows_colours(s, skin) || !shown.takes_colours { return .None }
     let after = item
     let dye = dye_number(source.kind)
     if dye == 0u32 {
-        if !item.colors.any() { return .None }
+        if !is_dyed(s, skin, item.colors.any(), shown.takes_colours) { return .None }
         after.colors = ItemColors.none()
         return .Some(after)
     }
