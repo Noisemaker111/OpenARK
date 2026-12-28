@@ -97,6 +97,10 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bNetLoopedSimulatingWeaponFire", .Bool { v: false })
     let w_spawn = ActorSpawnHeader.dynamic(wg, w_arch, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
     if tell_first { srv.tell_current_weapon(pi) }
+    // A weapon carries ARK's own item record to every client.
+    let inventory_form = srv.peers[pi].package_map.use_stock_item_net_info
+    srv.peers[pi].package_map.use_stock_item_net_info = true
+    defer { srv.peers[pi].package_map.use_stock_item_net_info = inventory_form }
     if (try {
         srv.peers[pi].weapon_channel.replicate_properties(
             w_spawn, Vec.new<NetworkGuid>(), srv.layout_weapon, w_vals, owner_flags,
@@ -128,8 +132,7 @@ priv fn ArkServer.tell_current_weapon(mut srv: ArkServer, pi: u64) {
 /// `AShooterWeapon::AssociatedItemNetInfo` for the weapon built from `inventories[ai].items[slot]`.
 fn ArkServer.weapon_item_prop(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) -> Option<RepPropValue> {
     if srv.peers[pi].blood_compat {
-        srv.not_1to1("shim:compact-item-net-info", "blood-ark-client reads the 6-field FItemNetInfo, so its weapon carries no AssociatedItemNetInfo")
-        return .None
+        srv.not_1to1("shim:compact-item-net-info", "blood-ark-client reads the 6-field FItemNetInfo in its inventory; its weapon carries ARK's own")
     }
     let prop = srv.inventories[ai].to_stock_item_net_info_prop(slot, srv.item_guids)
     .Some(srv.add_pod_data(prop, srv.inventories[ai].items[slot].pod))
