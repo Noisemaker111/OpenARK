@@ -65,6 +65,7 @@ class Mouse(Screens):
         super().__init__(mouse=True)
         import pointer_questions
         self.pointer = pointer_questions
+        self.q.ARK, self.q.PLACED = self.ark, self.placed
         self.pointer.SCREENS, self.pointer.APP = self.screens, self.pointer.application(self.ark)
         self.places = dict.fromkeys(line.split("\t")[1] for line in (HERE / "answers/mouse.tsv").read_text().splitlines() if line.startswith(next(iter(self.sheets)) + "\t"))
         # What a screen that stands hangs on already needs no mouse to be asked.
