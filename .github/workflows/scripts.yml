@@ -67,8 +67,10 @@ jobs:
           name: part-${{ matrix.part }}
           path: part-${{ matrix.part }}.tsv
           retention-days: 7
+  # One script that never ends stops its part at the time limit; the other parts are still worth all they found.
   keep:
     needs: ask
+    if: ${{ !cancelled() && needs.ask.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -82,7 +84,16 @@ jobs:
       - run: |
           chmod +x parts/bpvm
           cat parts/part-*.tsv | sort >"$RUNNER_TEMP/verdicts.tsv"
+          # Scripts of a part that did not end keep what the last run found, and the line below says how many those are.
+          git fetch -q origin script-verdicts && git show FETCH_HEAD:verdicts.tsv >"$RUNNER_TEMP/last.tsv" || : >"$RUNNER_TEMP/last.tsv"
+          kept=0
+          if [ "$(ls parts/part-*.tsv | wc -l)" -lt 20 ]; then
+            awk -F'\t' 'NR == FNR { has[$1 FS $2]; next } !(($1 FS $2) in has)' "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/last.tsv" >"$RUNNER_TEMP/kept.tsv"
+            kept=$(wc -l <"$RUNNER_TEMP/kept.tsv")
+            sort -o "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/verdicts.tsv" "$RUNNER_TEMP/kept.tsv"
+          fi
           parts/bpvm script-verdicts "$RUNNER_TEMP/verdicts.tsv" >"$RUNNER_TEMP/sum.txt"
+          [ $kept = 0 ] || sed -i "1s/\$/, $kept of them as the last run found them: their part did not end/" "$RUNNER_TEMP/sum.txt"
           { echo '```'; cat "$RUNNER_TEMP/sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           head -1 "$RUNNER_TEMP/sum.txt"
           [ "$GITHUB_REF" = refs/heads/main ] || exit 0
