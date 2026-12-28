@@ -228,7 +228,8 @@ try {
         throw "status --json verification failed (exit=$LASTEXITCODE): $apiStatus"
     }
     $mcpIn = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}', '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify","arguments":{}}}'
-    $mcpOut = @($mcpIn | & $builtExe mcp @apiDirs)
+    # A windowed exe is only waited for and captured when something is downstream of it.
+    $mcpOut = @($mcpIn | & $builtExe mcp @apiDirs | ForEach-Object { $_ })
     if ($LASTEXITCODE -ne 0 -or $mcpOut.Count -ne 3 -or (ConvertFrom-Json $mcpOut[1]).result.tools.Count -ne 48 -or (ConvertFrom-Json $mcpOut[2]).result.isError) {
         throw "mcp verification failed (exit=$LASTEXITCODE, $($mcpOut.Count) replies): $mcpOut"
     }
