@@ -29,7 +29,7 @@ pub fn ParticleShow.start(e: ParticleEffect, stand: ParticleStand, seed: u32, se
     let c = seed_c
     let delay = if e.delay_rolled { (e.delay - e.delay_low) * particle_roll_c(mut c) * 0.00003051851f32 + e.delay_low } else { e.delay }
     let show = ParticleShow {
-        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality }
+        stage: ParticleStage { seed, seed_c: c, params: [], stand, old: PARTICLE_ZERO, velocity: PARTICLE_ZERO, delay, just_started: true, warming: false, quality, tiles: ParticleTiles.all() }
         flows: [], level: 0u64, looked: 0.0f32, ending: false, over: false
     }
     for i in 0u64..e.emitters.len() {
@@ -110,7 +110,7 @@ pub fn ParticleShow.end(mut w: ParticleShow, e: ParticleEffect) {
 }
 
 /// Whether every emitter has run its loops and its last particle is gone. One that asks for it is let go of as soon as it has.
-/// @derived ShooterGame.pdb UParticleSystemComponent::HasCompleted, FParticleEmitterInstance::HasCompleted
+/// @derived ShooterGame.pdb UParticleSystemComponent::HasCompleted, FParticleEmitterInstance::HasCompleted, FGPUSpriteParticleEmitterInstance::HasCompleted
 priv fn ParticleShow.has_ended(mut w: ParticleShow, e: ParticleEffect) -> bool {
     let all = true
     for f in mut w.flows {
@@ -121,7 +121,10 @@ priv fn ParticleShow.has_ended(mut w: ParticleShow, e: ParticleEffect) -> bool {
             if f.active != 0u64 { all = false }
             continue
         }
-        let done = lod.required.loops > 0i32 && lod.required.loops.to_f32() * f.duration <= f.age && f.active == 0u64
+        // One the card plays goes by the loops it has run, not by the time that takes.
+        let loops = if e.emitters[f.emitter].card is .Some(card) { e.emitters[card.from].lods[0u64].required.loops } else { lod.required.loops }
+        let through = if f.kind == ParticleFlowKind.Card { f.loops >= loops } else { loops.to_f32() * f.duration <= f.age }
+        let done = loops > 0i32 && through && f.active == 0u64
         if !done { all = false } else if lod.required.kill_when_done { f.runs = false }
     }
     all

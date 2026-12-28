@@ -2703,35 +2703,25 @@ pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
     w
 }
 
-/// Wraps text into visual lines honoring explicit newlines and optional `AutoWrapText` width.
-/// @derived FSlateTextLayout::CreateLineViews (PrimalEarth/UI/CookingUI.uasset)
-pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32, auto_wrap: bool) -> Vec<str> {
-    let out = Vec.new<str>()
-    if text.is_empty() {
-        return out
+/// The lines of a text as they are drawn: its own, and with `auto_wrap` those that fit in `max_width` pixels. Without the game's
+/// `rules` a line breaks nowhere.
+/// @derived FTextLayout::FlowLayout (ShooterGame.pdb)
+pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32, auto_wrap: bool, rules: Option<LineRules>) -> Vec<str> {
+    if text.is_empty() { return [] }
+    let codes = Vec.new<u32>()
+    for code in text.replace("\r\n", "\n").chars() {
+        let n: u32 = code
+        codes.push(n)
     }
-    let raw_lines = text.split("\n")
-    for li in 0..raw_lines.len() {
-        let raw = raw_lines[li].replace("\r", "")
-        if !auto_wrap || max_width <= 8.0f32 || umg_measure_text_line_px(font, raw, scale) <= max_width {
-            out.push(move raw)
-            continue
-        }
-        let words = raw.split(" ")
-        let cur = ""
-        for wi in 0..words.len() {
-            let wd = words[wi]
-            let cand = if cur.is_empty() { wd.clone() } else { "$cur $wd" }
-            if !cur.is_empty() && umg_measure_text_line_px(font, cand, scale) > max_width {
-                out.push(move cur)
-                cur = wd.clone()
-            } else {
-                cur = move cand
-            }
-        }
-        if !cur.is_empty() {
-            out.push(move cur)
-        }
+    let breaks = if auto_wrap && rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
+    // ARK's box is never narrower than this once a text wraps.
+    let box_w = if auto_wrap { std.f32.max(max_width, 0.01f32) } else { 0.0f32 }
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, box_w, 0.0f32, 0.0f32)
+    let out = Vec.new<str>()
+    for (from, to) in flow.lines {
+        let line = ""
+        for i in from..to { line.push_char(std.text.Char(codes[i])) }
+        out.push(move line)
     }
     out
 }
@@ -2791,6 +2781,10 @@ pub struct UmgAssetBank {
     pub fonts: Vec<UmgFont>
     pub font_index: Map<str, u64>
     pub font_page_slots: Map<str, u32>
+    /// Where a long line may break: read with the first font.
+    pub line_rules: Option<LineRules>
+    /// The game has no rule file where it should be, so no long line breaks: said once by who draws.
+    pub no_line_rules: bool
     pub white_tex_slot: u32
     pub next_gpu_slot: u32
     /// The size every text has, and nothing is too small or too far out to be laid out: only while the score asks where elements go.
@@ -2819,6 +2813,8 @@ pub fn UmgAssetBank.new() -> UmgAssetBank {
         fonts: []
         font_index: Map.new<str, u64>()
         font_page_slots: Map.new<str, u32>()
+        line_rules: .None
+        no_line_rules: false
         white_tex_slot: 0u32
         next_gpu_slot: 1u32
         asked_text_size: .None
@@ -3010,6 +3006,13 @@ pub fn UmgAssetBank.get_or_load_font(
             let .Some(f2) = fb_font else { return .None }
             f2
         }
+    }
+
+    if bank.line_rules.is_none() && !bank.no_line_rules {
+        let file = std.path.join(content_root, LINE_RULES_FILE)
+        let raw: Vec<u8> = try { std.sys.Fs.read(file)? } catch { std.sys.IoError { .. } => [] }
+        bank.line_rules = LineRules.read(raw.view_of())
+        bank.no_line_rules = bank.line_rules.is_none()
     }
 
     let fi = bank.fonts.len()

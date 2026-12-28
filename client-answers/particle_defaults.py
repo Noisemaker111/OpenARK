@@ -68,7 +68,7 @@ def main():
         elif isinstance(v, list):
             for x in v:
                 choose(kind, name, x)
-        elif isinstance(v, str) and re.fullmatch(r"[A-Z]\w+_\w+", v):
+        elif isinstance(v, str) and re.fullmatch(r"[A-Z]\w+(_|::)\w+", v):
             choices.setdefault(v, set()).add((kind, name))
 
     for effect in P.read_effects(sorted(Path(effects).rglob("*.uasset"))):
@@ -81,7 +81,9 @@ def main():
     for name in a.layouts.names:
         if re.match(r"(E(Particle|Beam|Beam2|Trail|Trails|Cylinder|Location|Attractor|Mesh|Orbit|Emitter|Interp|Distribution|Module|Dynamic|Lock|Color|Optic|Burst|Sort|LODMethod|Track|Point|Axis|View)\w*|Beam\w*|ParticleSystem\w*|EDetailMode|DistributionParamMode|CylinderHeightAxis)(::Type)?$", name):
             try:
-                enums.update(a.layouts.enum(name))
+                numbers = a.layouts.enum(name)
+                enums.update(numbers)
+                enums.update({f"{name.removesuffix('::Type')}::{n}": v for n, v in numbers.items()})
             except Unanswered:
                 pass
     rows = []

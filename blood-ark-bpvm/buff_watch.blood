@@ -1,5 +1,6 @@
 /// What the buffs on a character say when something happens to it: a blow, sleep, death, a new controller, a creature
-/// looking for prey. Each runs the buff's own script, in the order its wearer got them.
+/// looking for prey. Each runs the buff's own script, in the order its wearer got them; of a blow the character's own
+/// script has the last word.
 namespace blood_ark_bpvm
 
 /// One blow: what kind, and who dealt it from where.
@@ -11,10 +12,14 @@ pub struct Blow {
     pub from: Vec3
     /// Whether it is a blast, which has a middle and no direction.
     pub blast: bool
+    /// Whether it met its victim somewhere, as a swing or a bullet does.
+    pub point: bool = true
+    /// What its damage type and the victim's class make of it once the type's script has spoken.
+    pub after: f32 = 1.0f32
 }
 
 /// @derived ShooterGameServer.pdb UGameplayStatics::ApplyDamage FDamageEvent
-pub fn Blow.plain(causer: Option<ObjectId>) -> Blow { Blow { kind: "", causer, from: Vec3.zero(), blast: false } }
+pub fn Blow.plain(causer: Option<ObjectId>) -> Blow { Blow { kind: "", causer, from: Vec3.zero(), blast: false, point: false } }
 
 fn Blow.type_value(blow: Blow) -> Value { .Class(if blow.kind.is_empty() { .None } else { .Some(blow.kind.clone()) }) }
 
@@ -22,10 +27,18 @@ fn Blow.controller(blow: Blow, host: ArkNativeHost) -> Value {
     .Object(if blow.causer is .Some(by) { host.get_controller_of(by) } else { .None })
 }
 
+fn Blow.is_point(blow: Blow) -> bool { blow.point && !blow.blast && blow.causer.is_some() }
+
+/// The damage event a script is given: of its fields a script reads the damage type.
+/// @derived ShooterGameServer.pdb FDamageEvent DamageTypeClass, OriginalDamage
+priv fn Blow.event_value(blow: Blow, damage: f32) -> Value {
+    .Struct { type_name: "DamageEvent", fields: [StructFieldEntry { name: "DamageTypeClass", val: blow.type_value() }, StructFieldEntry { name: "OriginalDamage", val: .Float(damage) }] }
+}
+
 /// Where the blow met its victim, as ARK fills it in for a script.
 /// @derived ShooterGameServer.pdb FDamageEvent::GetBestHitInfo, FPointDamageEvent::GetBestHitInfo
 priv fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value, Vec3) {
-    if blow.causer.is_none() || blow.blast { return (empty_hit_result_value(), Vec3.zero()) }
+    if !blow.is_point() { return (empty_hit_result_value(), Vec3.zero()) }
     let at = host.get_actor_location(victim)
     let along = Vec3.new(at.x - blow.from.x, at.y - blow.from.y, at.z - blow.from.z)
     let far = std.f32.sqrt(along.x * along.x + along.y * along.y + along.z * along.z)
@@ -34,8 +47,8 @@ priv fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value
     (make_hit_result_value(PhysicsHitResult { blocking_hit: true, start_penetrating: false, time: 1.0f32, distance: far, location: at, impact_point: at, normal: back, impact_normal: back, user_id: 0u32, face_index: -1i32 }, .Some(victim)), way)
 }
 
-/// What is left of a blow once every buff on its victim, and the damage type's own script, have had their say.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170), APrimalCharacter::AdjustDamage (0x004b9f40) ReceiveDamageMultiplier, ExtraReceiveDamageMultiplier
+/// What is left of a blow once every buff on its victim, the damage type's own script and then the victim's have had their say.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170), APrimalCharacter::AdjustDamage (0x004b9f40) ReceiveDamageMultiplier
 pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, damage: f32, blow: Blow) -> f32 {
     let left = damage
     let on = host.active_buff_actors(victim)
@@ -58,8 +71,16 @@ pub fn ArkNativeHost.buffs_meet_blow(mut host: ArkNativeHost, victim: ObjectId, 
         let own = host.default_object(blow.kind)
         if host.raise_if(own, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(host), .Object(blow.causer)]) is .Some(v) { left = v.as_f32() }
     }
+    left = left * blow.after
+    if left == 0.0f32 { return 0.0f32 }
     for i in 0..on.len() { left = left * host.held_num(on[i], "ReceiveDamageMultiplier") }
-    if host_get_prop_opt(host, victim, "ExtraReceiveDamageMultiplier") is .Some(v) { left = left * v.as_f32() }
+    let asked = left
+    let origin = if blow.blast { hit.with_struct_field("Location", .Vector(blow.from)) } else { hit }
+    if host.raise_if(victim, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(left), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), origin]) is .Some(v) {
+        left = v.as_f32()
+        // A Mek's script cannot take all of a blow away.
+        if left == 0.0f32 && host.held(victim, "CustomTag").as_str_value() == "Mek" { left = asked }
+    }
     left
 }
 

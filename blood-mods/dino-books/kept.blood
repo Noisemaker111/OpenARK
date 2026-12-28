@@ -73,8 +73,9 @@ priv const POINTS: [str; 2] = ["NumberOfLevelUpPointsApplied", "NumberOfLevelUpP
 /// A map's name and its clock.
 pub struct Here { pub map: str, pub now: f64 }
 
-/// One saved field as the game says it: in which part, what it holds, and what its class starts it as.
-priv struct SavedField { part: str, name: str, value: std.json.Value, start: Option<std.json.Value> }
+/// One saved field as the game says it: in which part, what it holds, and what its class starts it as. Both are still text:
+/// of a creature's two thousand most are as they began, and need no reading.
+priv struct SavedField { part: str, name: str, value: str, start: str }
 
 priv fn said_of(g: blood_mod.Game, creature: str) -> Vec<SavedField> needs { blood_mod.Door } fails { blood_mod.No } {
     let words = g.ask(["saved_fields", creature.clone()])?
@@ -82,9 +83,8 @@ priv fn said_of(g: blood_mod.Game, creature: str) -> Vec<SavedField> needs { blo
     let out = Vec.new<SavedField>()
     for row in 0..words.len() / 4 {
         let (part, name) = (words[row * 4].clone(), words[row * 4 + 1].clone())
-        if if part.is_empty() { among(NOT_THE_SAME, name) } else { among(NOT_THE_SAME_OF_PARTS, name) } { continue }
-        let value = parsed(words[row * 4 + 2]) ?? { fail blood_mod.No { why: "$name of $creature is not JSON" } }
-        out.push(SavedField { part: part.clone(), name: name.clone(), value, start: parsed(words[row * 4 + 3]) })
+        if if part.is_empty() { among(NOT_THE_SAME, name) } else { among(NOT_THE_SAME, part) || among(NOT_THE_SAME_OF_PARTS, name) } { continue }
+        out.push(SavedField { part: move part, name: move name, value: words[row * 4 + 2].clone(), start: words[row * 4 + 3].clone() })
     }
     out
 }
@@ -97,15 +97,18 @@ priv fn parsed(text: str) -> Option<std.json.Value> { if text.is_empty() { .None
 /// Reads all there is to keep.
 pub fn keep(g: blood_mod.Game, id: u64, here: Here) -> SavedDino needs { blood_mod.Door, std.sys.Stdio } fails { blood_mod.No } {
     let parts = Vec.new<SavedPart>()
-    for s in said_of(g, "creature:$id")? {
+    let said = said_of(g, "creature:$id")?
+    for i in 0..said.len() {
+        let s = said[i]
         if parts.is_empty() || parts[parts.len() - 1].field != s.part { parts.push(SavedPart { field: s.part.clone(), values: Vec.new<std.json.Value>() }) }
-        if s.start == .Some(s.value.clone()) { continue }
-        if s.value.get_view("Left") is .Some(why) { if (why.as_str() ?? "") != "its own part" { std.sys.Stdio.eprintln("dino books: ${s.name} goes with the dino's own bytes alone: ${why.as_str() ?? ""}") } }
+        if s.start == s.value { continue }
+        let .Some(value) = parsed(s.value) else { fail blood_mod.No { why: "${s.name} of dino $id is not JSON" } }
+        if value.get_view("Left") is .Some(why) { if (why.as_str() ?? "") != "its own part" { std.sys.Stdio.eprintln("dino books: ${s.name} goes with the dino's own bytes alone: ${why.as_str() ?? ""}") } }
         let last = parts.len() - 1
-        if parsed("[${std.json.encode(s.name)},${std.json.encode(s.value)}]") is .Some(row) { parts[last].values.push(row.clone()) }
+        if parsed("[${std.json.encode(s.name)},${s.value}]") is .Some(row) { parts[last].values.push(move row) }
     }
     let followers = Vec.new<u64>()
-    let all = g.each("creatures", ["@id", "$FOLLOWS.@id"])?
+    let all = g.each("tames", ["@id", "$FOLLOWS.@id"])?
     for i in 0..all.len() { if all[i].id("$FOLLOWS.@id") == id && all[i].id("@id") != id { followers.push(all[i].id("@id")) } }
     let painted = g.ask(["painting", "creature:$id"])?
     let paint = if painted.len() == 2 { Option<Paint>.Some(Paint { id: number(painted[0]).to_i32(), revision: number(painted[1]).to_i32() }) } else { Option<Paint>.None }
@@ -142,6 +145,15 @@ pub fn later_by(v: std.json.Value, later: f64) -> std.json.Value {
     v.clone()
 }
 
+/// The value on another map than its own: a thing in a list that stayed behind there is nothing here, though something of
+/// this map may go by the same name.
+pub fn elsewhere(v: std.json.Value) -> std.json.Value {
+    let .Some(all) = v.get_view("List") else { return v.clone() }
+    let items = Vec.new<str>()
+    for i in 0..all.len() { if all.at_view(i) is .Some(one) { items.push(if one.get_view("Placed").is_some() { "\"Nothing\"" } else { std.json.encode(one) }) } }
+    parsed("{\"List\":[${std.text.join(items, ",")}]}") ?? v.clone()
+}
+
 /// A spot as far from the dino as it was; all 0 is no spot at all.
 pub fn moved_by(spot: std.json.Value, by: [f64]) -> std.json.Value {
     let .Some(fields) = spot.get_view("Fields") else { return spot.clone() }
@@ -168,19 +180,21 @@ pub fn put_right(g: blood_mod.Game, id: u64, saved: SavedDino, here: Here, wall_
     let at = g.read(creature, ["@at"])?.numbers("@at")
     let moved: [f64; 3] = if at.len() == 3 && saved.at.len() == 3 { [at[0] - saved.at[0], at[1] - saved.at[1], at[2] - saved.at[2]] } else { [0.0, 0.0, 0.0] }
     let new_points = Vec.new<str>()
-    for now in said_of(g, creature)? {
-        let kept = for i in 0..saved.parts.len() { if saved.parts[i].field == now.part { break Option<SavedPart>.Some(saved.parts[i].clone()) } } else { Option<SavedPart>.None }
-        let .Some(kept) = kept else { continue }
+    let said = said_of(g, creature)?
+    for i in 0..said.len() {
+        let now = said[i]
+        let at = 0u64
+        while at < saved.parts.len() && saved.parts[at].field != now.part { at += 1 }
+        if at == saved.parts.len() { continue }
         let name = now.name.clone()
         if now.part.is_empty() && (name == FLYING || (among(OWNER, name) && !same_tribe) || (among(ARRIVED, name) && !same_map)) { continue }
-        let value = if kept.value_of(name) is .Some(v) {
+        let value = if saved.parts[at].value_of(name) is .Some(v) {
             let still = among(STANDS_STILL, name) || (!waits_go_on && !among(ALWAYS_COUNTED, name))
-            let then = later_by(v, if still { stood_still } else { ahead })
+            let then = later_by(if same_map { v.clone() } else { elsewhere(v) }, if still { stood_still } else { ahead })
             Option<std.json.Value>.Some(if name == WALK_START { moved_by(then, moved) } else { then })
-        } else { now.start.clone() }
+        } else if now.start == now.value { continue } else { parsed(now.start) }
         let .Some(value) = value else { continue }
-        // What stayed behind on another map is nothing here.
-        if value == now.value || value.get_view("Left").is_some() || (!same_map && value.get_view("Placed").is_some()) { continue }
+        if parsed(now.value) == .Some(value.clone()) || value.get_view("Left").is_some() || value.get_view("Placed").is_some() && !same_map { continue }
         if among(POINTS, name) && !new_points.contains(now.part) { new_points.push(now.part.clone()) }
         let _ = g.ask(["put", creature.clone(), now.part.clone(), name.clone(), std.json.encode(value)]) catch { blood_mod.No { why } => { if name != FOLLOWS { std.sys.Stdio.eprintln("dino books: $name could not be put back: $why") }; Vec.new<str>() } }
     }
@@ -189,7 +203,7 @@ pub fn put_right(g: blood_mod.Game, id: u64, saved: SavedDino, here: Here, wall_
     stand_as_a_turret(g, creature)?
     let f = g.read(creature, ["TargetingTeam", "$FOLLOWS.@id"])?
     if !saved.followers.is_empty() {
-        let all = g.each("creatures", ["@id", "TargetingTeam", FOLLOWS])?
+        let all = g.each("tames", ["@id", "TargetingTeam", FOLLOWS])?
         for i in 0..all.len() {
             if saved.followers.contains(all[i].id("@id")) && !all[i].refers(FOLLOWS) && all[i].whole("TargetingTeam") == f.whole("TargetingTeam") { g.tell(["put", "creature:${all[i].id("@id")}", "", FOLLOWS, "{\"Dino\":$id}"]) }
         }

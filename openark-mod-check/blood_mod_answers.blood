@@ -233,6 +233,8 @@ priv fn Game.answered(mut g: Game, folder: str, q: [str]) -> Vec<str> needs { st
         let all: Vec<Named> = []
         if q[1] == "creatures" {
             for dino in g.every("PrimalDinoCharacter") { all.push(Named { at: dino, name: "creature:${g.creature_key(dino)}", is_class: false }) }
+        } else if q[1] == "tames" {
+            for dino in g.every("PrimalDinoCharacter") { let team = get32(g.team_at(dino)); if team >= 50000 && team < 0x80000000 { all.push(Named { at: dino, name: "creature:${g.creature_key(dino)}", is_class: false }) } }
         } else if q[1] == "players" {
             for state in g.list(g.get_pointer(g.game_mode, "GameState"), "PlayerArray") {
                 let who = g.get_pointer(state, "Owner")

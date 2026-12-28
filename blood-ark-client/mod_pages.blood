@@ -101,7 +101,7 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
             let k = std.f32.max(std.f32.min(width.to_f32() / 1920.0f32, height.to_f32() / 1080.0f32), 0.5f32)
             let row = UmgRect.new(0.0f32, height.to_f32() * 0.72f32 - 20.0f32, width.to_f32(), 40.0f32)
             umg_emit_text_quads(mut quads, z, row, words_from(line, 1u64), bank.fonts[fi], fi, bank, 0.8f32 * k, UmgColor.rgba(0.91f32, 0.98f32, 1.0f32, 1.0f32), UmgTextStyleOpts {
-                justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32, has_shadow: true, shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32),
+                justify: .Center, center_vertically: true, wrapped_line_h: .None, line_height_pct: 1.0f32, has_shadow: true, shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32),
             })
             continue
         }
@@ -157,7 +157,7 @@ fn pages_submit(content_root: str, marks: [str], width: u32, height: u32, fov_de
             let left = if w[6] == "left" { x } else if w[6] == "right" { x - 2000.0f32 } else { x - 1000.0f32 }
             // ARK's lettering is 30 units tall.
             umg_emit_text_quads(mut quads, z, UmgRect.new(left, y - 100.0f32, 2000.0f32, 200.0f32), words_from(line, 8u64), bank.fonts[fi], fi, bank, sheet_number(w[3]) / 30.0f32, ink_of(w[4], w[5]), UmgTextStyleOpts {
-                justify: side, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32, has_shadow: false, shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32),
+                justify: side, center_vertically: true, wrapped_line_h: .None, line_height_pct: 1.0f32, has_shadow: false, shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32),
             })
         } else {
             if !lacks.contains(line) { lacks.push(line.clone()) }
