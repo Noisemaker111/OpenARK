@@ -95,9 +95,7 @@ pub struct GpuRenderer {
     pub def_mat_buf: u64
     pub def_mat_bg: u64
     pub ident_inst_buf: u64
-    pub skylight_cb0: u64
     pub skylight_cb1: u64
-    pub prev_skylight_cb0: u64
     pub prev_skylight_cb1: u64
     pub prev_light_cb0: u64
     pub prev_light_cb1: u64
@@ -213,6 +211,7 @@ pub struct GpuRenderer {
     pub light_shafts: GpuLightShaftsState
     pub uw_pp: GpuUnderwaterPpState
     pub light_fn: GpuLightFn
+    pub refl_env: GpuReflEnv
     pub tiled_light: GpuTiledLightState
     pub distortion: GpuDistortionState
     pub motion_blur: GpuMotionBlurState
@@ -271,8 +270,8 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         def_nrm_tex: 0u64, def_nrm_view: 0u64, foliage_ao_tex: 0u64, foliage_ao_view: 0u64, ssao_rand_tex: 0u64, ssao_rand_view: 0u64,
         lut_3d_tex: 0u64, lut_3d_view: 0u64, shadow_tex: 0u64, shadow_view: 0u64,
         shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
-        ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
-        prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, prev_light_cb0: 0u64, prev_light_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
+        ident_inst_buf: 0u64, skylight_cb1: 0u64,
+        prev_skylight_cb1: 0u64, prev_light_cb0: 0u64, prev_light_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
         ps_mods: Vec.filled(21u64, 0u64), pvs_h: Vec.filled(86u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
         eye_ping: 0u32, eye_reset: false, lut_done: false, lut_has_strip: false,
         sky_pipe: 0u64, sky_ps_bg: 0u64, sky_vs_bg: 0u64, sky_vbo: 0u64, sky_ibo: 0u64, sky_idx_cnt: 0u32,
@@ -287,7 +286,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
         sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
-        pp_cfg: Vec.filled(80u64, 0.0f32), pp_cfg_set: false, csm_far_depth: Vec.filled(4u64, 1.0f32), csm_reach_depth: Vec.filled(4u64, 1.0f32),
+        pp_cfg: Vec.filled(108u64, 0.0f32), pp_cfg_set: false, csm_far_depth: Vec.filled(4u64, 1.0f32), csm_reach_depth: Vec.filled(4u64, 1.0f32),
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
         env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(84u64, 0u32), trace_ready: false,
@@ -312,6 +311,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         light_shafts: gpu_ls_empty(),
         uw_pp: gpu_uw_pp_empty(),
         light_fn: gpu_light_fn_empty(),
+        refl_env: gpu_refl_env_empty(),
         tiled_light: gpu_tl_empty(),
         distortion: gpu_dist_empty(),
         motion_blur: gpu_mb_empty(),
@@ -323,6 +323,12 @@ pub fn gr_eye_vs_bg(r: GpuRenderer, one: bool) -> u64 {
     if one { return r.pvs_h[28u64] }
     let idx = if (r.eye_ping & 1u32) == 0u32 { 26u64 } else { 27u64 }
     if r.pvs_h[idx] != 0u64 { r.pvs_h[idx] } else { r.pvs_h[28u64] }
+}
+
+/// Points the reflection environment pass at the current G-buffer.
+/// @derived FTiledReflectionEnvironmentCS::SetParameters (ShooterGame.pdb)
+priv fn gr_rebind_refl_env(mut r: GpuRenderer) needs { WgpuFfi } {
+    gpu_refl_env_rebind(mut r.refl_env, r.skylight_cb1, r.targets.gbuf_nrm_view, r.targets.gbuf_msk_view, r.targets.gbuf_alb_view, r.targets.gbuf_depth_view)
 }
 
 /// Rebuilds all RT-dependent bind groups after `targets` alloc or `set_post_vs_pass`.
@@ -365,15 +371,15 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         r.targets.preview_light_bg = WgpuFfi.create_bg(dl_bgl, pg.view_of())
     }
     let sl_bgl = r.pvs_h[43u64]
-    if sl_bgl != 0u64 && r.skylight_cb0 != 0u64 && r.skylight_cb1 != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_nrm_view != 0u64 {
+    if sl_bgl != 0u64 && r.skylight_cb1 != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_nrm_view != 0u64 {
         let g = std.bytes.Bytes.with_capacity(256u64)
-        wgpu_bg_push_buf(mut g, 0u32, r.skylight_cb0, 0u64, 64u64); wgpu_bg_push_buf(mut g, 1u32, r.skylight_cb1, 0u64, 130u64 * 16u64)
+        wgpu_bg_push_buf(mut g, 0u32, r.skylight_cb1, 0u64, 130u64 * 16u64)
         for i in 0u32..3u32 { wgpu_bg_push_samp(mut g, 16u32 + i, r.clamp_samp) }
         wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut g, 33u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut g, 34u32, r.targets.gbuf_alb_view)
         r.targets.skylight_bg = WgpuFfi.create_bg(sl_bgl, g.view_of())
-        if r.prev_skylight_cb0 != 0u64 && r.prev_skylight_cb1 != 0u64 {
+        if r.prev_skylight_cb1 != 0u64 {
             let pg = std.bytes.Bytes.with_capacity(256u64)
-            wgpu_bg_push_buf(mut pg, 0u32, r.prev_skylight_cb0, 0u64, 64u64); wgpu_bg_push_buf(mut pg, 1u32, r.prev_skylight_cb1, 0u64, 130u64 * 16u64)
+            wgpu_bg_push_buf(mut pg, 0u32, r.prev_skylight_cb1, 0u64, 130u64 * 16u64)
             for i in 0u32..3u32 { wgpu_bg_push_samp(mut pg, 16u32 + i, r.clamp_samp) }
             wgpu_bg_push_view(mut pg, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut pg, 33u32, r.targets.gbuf_msk_view); wgpu_bg_push_view(mut pg, 34u32, r.targets.gbuf_alb_view)
             r.targets.preview_skylight_bg = WgpuFfi.create_bg(sl_bgl, pg.view_of())
@@ -432,6 +438,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
     gpu_uw_pp_rebuild_rts(mut r.uw_pp, r.targets, r.clamp_samp, r.near_samp)
     gpu_light_fn_rebind(mut r.light_fn, r.targets.gbuf_depth_view, r.near_samp)
+    gr_rebind_refl_env(mut r)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
     gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp, r.lin_samp, r.near_samp)
     gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
@@ -608,8 +615,8 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     let id_inst: Vec<f32> = [1.0f32,0.0f32,0.0f32,0.0f32, 0.0f32,1.0f32,0.0f32,0.0f32, 0.0f32,0.0f32,1.0f32,0.0f32, 1.0f32,1.0f32,1.0f32,1.0f32]
     let _ = wgpu_write_f32s(r.ident_inst_buf, id_inst.view_of())
 
-    r.skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
-    r.prev_skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.prev_skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
+    r.skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
+    r.prev_skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
     r.prev_light_cb0 = WgpuFfi.create_buffer(48u64 * 16u64, cu); r.prev_light_cb1 = WgpuFfi.create_buffer(6u64 * 16u64, cu)
     r.tonemap_cb0 = WgpuFfi.create_buffer(33u64 * 16u64, cu); r.tonemap_cb1 = WgpuFfi.create_buffer(16u64, cu)
 
@@ -834,6 +841,13 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             rc
         }
     }
+    fn set_reflection_env(handles: [u8]) -> i32 {
+        state.with { mut r =>
+            let rc = gpu_refl_env_set(mut r.refl_env, handles)
+            gr_rebind_refl_env(mut r)
+            rc
+        }
+    }
     fn set_world_origin(x: f32, y: f32, z: f32) -> i32 {
         state.with { mut r =>
             r.light_fn.origin_x = x; r.light_fn.origin_y = y; r.light_fn.origin_z = z
@@ -844,7 +858,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r =>
             if pp_params.len() >= 4u64 {
                 let nf = pp_params.len() / 4u64
-                let lim = if nf > 80u64 { 80u64 } else { nf }
+                let lim = if nf > 108u64 { 108u64 } else { nf }
                 for i in 0u64..lim { r.pp_cfg[i] = std.f32.from_bits(std.bytes.load_u32_le(pp_params, i * 4u64)) }
                 r.pp_cfg_set = true
                 r.lut_done = false
@@ -944,8 +958,6 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             let base = Vec.filled(48u64 * 4u64, 0.0f32)
             base[187u64] = 1.0f32; base[191u64] = 1.0f32
             let _ = wgpu_write_f32s(r.prev_light_cb0, base.view_of())
-            let sky0 = Vec.filled(16u64, 0.0f32); sky0[7u64] = 1.0f32
-            let _ = wgpu_write_f32s(r.prev_skylight_cb0, sky0.view_of())
             let sky1 = Vec.filled(130u64 * 4u64, 0.0f32)
             sky1[187u64] = 1.0f32
             for i in 0u64..3u64 { sky1[456u64 + i] = f[6u64 + i] }
@@ -1184,7 +1196,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             let b = std.bytes.Bytes.with_capacity(128u64)
             b.push_u64_le(r.pvs_h[36u64]); b.push_u64_le(r.pvs_h[39u64]); b.push_u64_le(r.pvs_h[40u64]); b.push_u64_le(r.pvs_h[41u64])
             b.push_u64_le(r.pvs_h[42u64]); b.push_u64_le(r.pvs_h[76u64]); b.push_u64_le(r.pvs_h[65u64]); b.push_u64_le(r.pvs_h[66u64])
-            b.push_u64_le(r.skylight_cb0); b.push_u64_le(r.skylight_cb1); b.push_u64_le(r.pvs_h[69u64]); b.push_u64_le(r.pvs_h[70u64])
+            b.push_u64_le(0u64); b.push_u64_le(r.skylight_cb1); b.push_u64_le(r.pvs_h[69u64]); b.push_u64_le(r.pvs_h[70u64])
             b.push_u64_le(r.tonemap_cb0); b.push_u64_le(r.tonemap_cb1); b.push_u64_le(fl); b.push_u64_le(0u64)
             std.bytes.Bytes.into_vec(move b)
         }

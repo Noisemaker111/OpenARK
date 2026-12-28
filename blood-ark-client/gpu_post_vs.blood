@@ -294,7 +294,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     }
     if skylight_ps != 0u64 && st.scr_vs_shader != 0u64 {
         let b = std.bytes.Bytes.with_capacity(192u64)
-        wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT); wgpu_bgl_push_buf(mut b, 1u32, WGPU_STAGE_FRAGMENT)
+        wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
         for i in 0u32..3u32 { wgpu_bgl_push_samp(mut b, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
         for i in 0u32..3u32 { wgpu_bgl_push_tex(mut b, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
         let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.vs_bgl)
