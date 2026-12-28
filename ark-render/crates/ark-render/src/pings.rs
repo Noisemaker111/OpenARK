@@ -1986,17 +1986,11 @@ pub(crate) fn dino_body(pc: *mut c_void, key: u64, found: &mut Option<[i32; 2]>,
     let get = f.weak_get?;
     GamePtr::<c_void>::from_ptr(pc)?;
     if found.is_none() {
-        let world = unsafe { (f.get_world)(pc) };
-        if (world as usize) < 0x10000 {
-            return None;
-        }
-        *found = unsafe { resolve_dino_weak_ptr(f, world, (key >> 32) as u32, key as u32, hint) };
+        let world = GamePtr::<c_void>::from_ptr(unsafe { (f.get_world)(pc) })?;
+        *found = unsafe { resolve_dino_weak_ptr(f, world.as_ptr().cast_mut(), (key >> 32) as u32, key as u32, hint) };
     }
     let mut weak = (*found)?;
-    let actor = unsafe { get(weak.as_mut_ptr().cast()) };
-    if (actor as usize) < 0x10000 {
-        return None;
-    }
+    let actor = GamePtr::<c_void>::from_ptr(unsafe { get(weak.as_mut_ptr().cast()) })?.as_ptr();
     let at = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite()))?;
     let bounds = unsafe { read_actor_bounds(actor) };
     Some((at, bounds.radius_uu, bounds.half_height_uu))
