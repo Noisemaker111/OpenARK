@@ -2,7 +2,7 @@
 // What the queue on GitHub has to set up before it judges: its machine comes with no game files, and fetching them takes
 // minutes, so only a waiting change that something here would read pays for them.
 //
-//   bun tools/queue-needs.ts list <tools dir>   writes `any`, `heavy`, `rust` and `packs` to $GITHUB_OUTPUT
+//   bun tools/queue-needs.ts list <tools dir>   writes `any`, `blood`, `heavy`, `rust` and `packs` to $GITHUB_OUTPUT
 //   bun tools/queue-needs.ts build <dir>        compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -27,19 +27,22 @@ async function list(tools: string): Promise<void> {
   const door = JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8"));
   const [rustCheck, ...others] = door.queue.check as { when: string[] }[];
   // A change of a scorer is judged by playing it, so what a score locks needs the same machine as what it reads.
-  const reads = globs([...others, ...door.truthPack].flatMap((s: { when?: string[]; locked?: string[] }) => [...(s.when ?? []), ...(s.locked ?? [])]));
-  const direct = door.queue.direct as string[];
+  const of = (steps: { when?: string[]; locked?: string[] }[]) => globs(steps.flatMap((s) => [...(s.when ?? []), ...(s.locked ?? [])]));
+  const client = (p: { score: string }) => p.score.startsWith("bun truth-pack/score.ts");
+  const reads = of([...others, ...door.truthPack.filter((p: { score: string }) => !client(p))]);
+  // The client's score fetches the few files it reads by itself.
+  const scoresClient = of(door.truthPack.filter(client));
+  let blood = false;
   let heavy = false;
   let rust = false;
   const packs = new Set([refOf(JSON.parse(readFileSync(join(ROOT, "truth", "pack.json"), "utf8")))]);
   for (const { number } of prs) {
     const files = run("gh", "api", `repos/{owner}/{repo}/pulls/${number}/files`, "--paginate", "--jq", ".[].filename").split("\n").filter(Boolean);
-    // One scored elsewhere is turned away before anything runs.
-    if (files.some((f) => direct.some((d) => f.startsWith(d)))) continue;
     // Rust tests read no game file.
     rust ||= files.some(globs(rustCheck!.when));
+    blood ||= files.some(scoresClient);
     if (!files.some(reads)) continue;
-    heavy = true;
+    blood = heavy = true;
     if (files.includes("truth/pack.json")) {
       run("git", "fetch", "-q", "origin", `refs/pull/${number}/head`);
       packs.add(refOf(JSON.parse(run("git", "show", "FETCH_HEAD:truth/pack.json"))));
@@ -47,7 +50,7 @@ async function list(tools: string): Promise<void> {
     console.log(`#${number} needs the game's files`);
   }
   console.log(`${prs.length} waiting, game files ${heavy ? "needed" : "not needed"}`);
-  appendFileSync(process.env.GITHUB_OUTPUT!, `any=${prs.length > 0}\nheavy=${heavy}\nrust=${rust}\npacks=${JSON.stringify([...packs])}\n`);
+  appendFileSync(process.env.GITHUB_OUTPUT!, `any=${prs.length > 0}\nblood=${blood}\nheavy=${heavy}\nrust=${rust}\npacks=${JSON.stringify(heavy ? [...packs] : [])}\n`);
 }
 
 /** Every live crate's tests, and the lints the check runs, as warm.yml keeps them. */
