@@ -1118,9 +1118,9 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 drain_consumed_tame_food_from_inv(mut srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
                 srv.sync_remote_inventory_quantities(i, before_ids)
             }
+            if srv.gameplay.newly_tamed[i] != 0u8 { srv.grow_by_taming(i) }
             srv.name_tamer(i)
             if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
-                srv.grow_by_taming(i)
                 srv.tell_tamed(i)
                 srv.tell_tame_maximums(i)
                 srv.gameplay.taming_team_id[i] = 0i32

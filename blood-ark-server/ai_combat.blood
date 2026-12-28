@@ -230,6 +230,8 @@ pub struct ActorGameplay {
     pub stasis: u8
     /// Seconds until a creature that has just woken takes its first step, and how it has stood since (`standing_on.blood`).
     pub still_for: f32
+    /// Set when a tame completes, until it has the levels taming adds (`tame_stats.blood`).
+    pub newly_tamed: u8
     pub seat: u8
     pub aggro_range: f32
     pub attack_range: f32
@@ -398,6 +400,7 @@ pub fn make_actor_gameplay_row(
         shared: SharedStats.none(),
         stasis: 0u8,
         still_for: 0.0f32,
+        newly_tamed: 0u8,
         seat: SEAT_WALKS,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
