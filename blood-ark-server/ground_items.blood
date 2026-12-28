@@ -24,6 +24,8 @@ pub struct GroundItem {
     pub package: str
     pub rules: LyingRules
     pub shown: ShownAs
+    pub mission_actor: Option<blood_ark_bpvm.ObjectId> = .None
+    pub rotation: Rotator = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
 }
 
 /// The mesh, its material and its size that everyone is told a dropped thing has; empty for one that keeps what its class
@@ -77,7 +79,14 @@ pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec
 pub fn ArkServer.step_ground_items(mut srv: ArkServer, dt: f32) {
     let i = 0u64
     while i < srv.structures.ground.len() {
-        if srv.structures.ground[i].seconds_left <= dt {
+        let expired = srv.structures.ground[i].seconds_left <= dt
+        if srv.structures.ground[i].mission_actor is .Some(actor) {
+            if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+                if !rt.host.is_valid_object(actor) { expired = true } else if expired { rt.host.leave_world(actor) }
+                srv.creature_scripts.rt = .Some(move rt)
+            }
+        }
+        if expired {
             let _ = srv.structures.ground.remove(i) catch { std.NotFound { .. } => return }
             continue
         }
@@ -159,7 +168,7 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
     let package = srv.structures.ground[i].package.clone()
     let archetype = srv.guid_cache.register_static_path("$package.Default__${class_name_of(package)}", Guid.zero())
     let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
-    let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, srv.structures.ground[i].rotation)
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
         ch.replicate_properties(spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache)?
@@ -212,11 +221,14 @@ pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, targe
 /// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse (0x00295e80) UPrimalInventoryComponent::AddItem, Destroy
 priv fn ArkServer.take_ground_item(mut srv: ArkServer, pi: u64, ai: u64, i: u64) needs { std.sys.Fs } {
     let g = srv.structures.ground[i].item
+    let drop = srv.structures.ground[i].mission_actor
+    if drop is .Some(actor) && !srv.may_pick_up_mission_drop(ai, actor) { return }
     let at: InventoryRef = .Actor { i: ai }
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let (id, _, fresh) = inv.add_item_modded(g.kind, g.quantity, -1i32, srv.workshop_mods)
     if fresh && inv.find_by_id(id) is .Some(k) { inv.carry_over(k, g) }
     srv.commit_inventory(at, move inv, .Some(pi), true)
+    if drop is .Some(actor) { srv.took_mission_drop(ai, actor, id) }
     if g.egg != 0u32 { srv.lift_egg(g.egg) }
     let from = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
     srv.alert_egg_parents(ai, g.kind, from, srv.structures.ground[i].dropped_by.is_empty())
