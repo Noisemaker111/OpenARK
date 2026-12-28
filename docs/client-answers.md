@@ -56,7 +56,20 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 ```
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud library. A direct answer header owns a name. Seeing it called from a different subject
+separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
+
+```
+bash tools/native-answers.sh clouds /var/tmp/clouds.tsv --listed
+bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
+```
+
+The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
+shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
+A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
+before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+
+A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
 functions with earlier answers. Successful questions run twice with different contents in unused registers
@@ -75,6 +88,9 @@ holds registration metadata. The asker builds the watched maps again with the pr
 A class receiver identifies its registered class. Name arguments include real methods alongside misses.
 Function lookup and event dispatch run in the image, including events without script bodies. Event calls
 carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
+Registration also supplies the property chain, including offsets, flags and links for output parameters.
+The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
+and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
 Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
@@ -167,6 +183,12 @@ During a question the import table is shared by every function on both lists. It
 `outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
 dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
 An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+The import jump and a direct call to its target use the same table. For the deterministic memory operations
+memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
+It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
+identities and lengths. Source and destination contents stay private, and a heap access must stay within
+allocated storage. Device and operating system calls still require their own observations.
 
 Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument

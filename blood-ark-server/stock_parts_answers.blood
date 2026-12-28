@@ -1,0 +1,36 @@
+/// Where the parts of an actor's class stand (`stock-answers/parts_questions.py`), read from its cooked files.
+namespace blood_ark_server
+
+struct AskedParts {
+    /// The class the last question was about.
+    subject: str
+    of: Option<blood_ark_bpvm.ClassParts>
+}
+
+fn AskedParts.new() -> AskedParts { AskedParts { subject: "", of: .None } }
+
+/// Where the actor is asked about, and how it is turned.
+/// @derived stock-answers/parts_questions.py ACTOR_AT, ACTOR_TURNED
+priv fn asked_actor() -> blood_ark_bpvm.Transform {
+    blood_ark_bpvm.Transform {
+        rotation: blood_ark_bpvm.rotator_to_quat(blood_ark_bpvm.Rotator { pitch: 15.0f32, yaw: 75.0f32, roll: -20.0f32 }),
+        translation: blood_ark_bpvm.Vec3.new(12.0f32, -34.0f32, 5.5f32), scale3d: blood_ark_bpvm.Vec3.new(1.0f32, 1.0f32, 1.0f32),
+    }
+}
+
+/// @derived stock-answers/parts_questions.py parts
+fn AskedContent.answer_parts(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.parts.subject != q.subject {
+        c.parts.subject = q.subject.clone()
+        let files = Vec.new<Vec<u8>>()
+        let line = blueprint_line(c.roots, q.subject)
+        for i in 0..line.len() { if open_cooked_package(c.roots, line[i]) is .Some((raw, _)) { files.push(raw.clone()) } }
+        c.parts.of = try { .Some(blood_ark_bpvm.ClassParts.of(files)?) } catch { blood_ark_bpvm.LoaderError { .. } => .None }
+    }
+    let unread = [std.f32.NAN; 11].to_vec()
+    let .Some(parts) = c.parts.of else { return unread }
+    let found: Option<(blood_ark_bpvm.Transform, str)> = try { parts.place(q.inputs[0].replace("%20", " "), asked_actor())? } catch { blood_ark_bpvm.LoaderError { .. } => .None }
+    let .Some((at, socket)) = found else { return unread }
+    let (p, r, s) = (at.translation, at.rotation, at.scale3d)
+    [p.x, p.y, p.z, r.x, r.y, r.z, r.w, s.x, s.y, s.z, text_number(ascii_lower_str(socket))].to_vec()
+}
