@@ -42,6 +42,7 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
           blood test --skip-tag game-files
+          (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") # checks.yml builds it as well
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
       - id: server
         uses: actions/cache/restore@v4

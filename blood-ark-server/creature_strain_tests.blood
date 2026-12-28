@@ -31,7 +31,7 @@ test "a mount tires and slows as its class says" {
         srv.gameplay.food[i] = 500.0f32
         srv.gameplay.max_food[i] = 1200.0f32
         let .Some(b) = srv.strain_of(i) else { assert false; return }
-        assert b.running == -6.0f32 && b.winded == 0.85f32 && b.rested_at == 2.0f32 && b.loaded_at == 0.9f32 && b.injured_at < 0.0f32
+        assert b.running == -6.0f32 && b.winded == 0.85f32 && b.spent_at == 0.0f32 && b.loaded_at == 0.9f32 && b.injured_at < 0.0f32
 
         // Running alone costs nothing; under a rider the 6 a second of a raptor.
         srv.live(i, 10.0f32, 500.0f32, FLAG_SPRINT)
@@ -39,27 +39,26 @@ test "a mount tires and slows as its class says" {
         srv.gameplay.rider_actor_idx[i] = ai.to_i32()
         srv.live(i, 10.0f32, 500.0f32, FLAG_SPRINT)
         assert srv.actors.stamina[i] < 96.0f32 && srv.actors.stamina[i] > 84.0f32
-        // Spent: slower, and unable to run until it has more than 2 again.
+        // Spent: slower, and unable to run until it has some again.
         srv.actors.stamina[i] = 1.0f32
         srv.live(i, 2.0f32, 500.0f32, FLAG_SPRINT)
         assert srv.actors.stamina[i] == 0.0f32 && srv.actors.exhausted[i] == 1u8
         assert std.f32.abs(srv.gameplay.body_speed[i] - 0.85f32) < 0.001f32
-        srv.actors.stamina[i] = 1.5f32
-        srv.live(i, 0.1f32, 0.0f32, 0u8)
-        assert srv.actors.exhausted[i] == 1u8
-        srv.actors.stamina[i] = 2.5f32
+        srv.actors.stamina[i] = 0.5f32
         srv.live(i, 0.1f32, 0.0f32, 0u8)
         assert srv.actors.exhausted[i] == 0u8
 
         // Half a load hardly slows it, a full one stops it.
         srv.gameplay.rider_actor_idx[i] = -1i32
-        srv.live(i, 1.0f32, 0.0f32, 0u8)
-        srv.gameplay.weight[i] = 70.0f32
+        let _ = srv.inventories[i].add_item(ITEM_STONE, 100u32, -1i32)
+        srv.weigh(i)
+        let load = srv.gameplay.weight[i]
+        assert load > 0.0f32
+        srv.gameplay.max_weight[i] = load * 2.0f32
         srv.live(i, 1.0f32, 0.0f32, 0u8)
         assert srv.gameplay.body_speed[i] > 0.95f32 && srv.gameplay.body_speed[i] < 0.96f32
-        srv.gameplay.weight[i] = 140.0f32
+        srv.gameplay.max_weight[i] = load
         srv.live(i, 1.0f32, 0.0f32, 0u8)
         assert srv.gameplay.body_speed[i] == 0.0f32
-        srv.gameplay.weight[i] = 0.0f32
     }
 }

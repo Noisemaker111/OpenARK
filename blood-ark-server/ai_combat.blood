@@ -1426,21 +1426,19 @@ pub fn step_world_tick_grounded_ai(
                 let start = Vec3.new(px, py, pz)
                 let delta = Vec3.new(dvx, dvy, 0.0f32)
                 if collision.sweep_grounded_obstacle(start, delta, shape, walkable_z) is .Some(hit) {
+                    // A low edge is stepped over: the same move from one step higher, onto a floor no further up or down than that.
+                    // @derived ShooterGameServer.pdb UCharacterMovementComponent::StepUp MaxStepHeight
                     let step_floor = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
-                    let can_step = step_floor > pz && step_floor - pz <= shape.step_height
-                        && collision.sweep_grounded_obstacle(Vec3.new(px, py, step_floor), delta, shape, walkable_z).is_none()
+                    let can_step = std.f32.abs(step_floor - pz) <= shape.step_height
+                        && collision.sweep_grounded_obstacle(Vec3.new(px, py, pz + shape.step_height), delta, shape, walkable_z).is_none()
                     if !can_step {
-                        let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
-                        let stop_x = px + dvx * safe_t
-                        let stop_y = py + dvy * safe_t
-                        // Slide residual velocity along obstacle tangent
-                        let vn = vx * hit.normal.x + vy * hit.normal.y
-                        if vn < 0.0f32 {
-                            vx = vx - hit.normal.x * vn
-                            vy = vy - hit.normal.y * vn
-                        }
-                        next_px = stop_x
-                        next_py = stop_y
+                        let went = collision.slide_past(start, delta, hit, shape, walkable_z)
+                        next_px = px + went.x
+                        next_py = py + went.y
+                        // What is told of its speed is what it did.
+                        // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking Velocity = (Location - OldLocation) / timeTick
+                        vx = went.x / dt
+                        vy = went.y / dt
                     }
                 }
             }
@@ -1632,11 +1630,6 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: if told { s.food } else { gp.food[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: if told { s.water } else { gp.water[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: if told { s.temperature } else { gp.temperature[idx] } })
-    let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(gp.temperature[idx], 0.0f32, 0.0f32) })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: if told { s.weight } else { gp.weight[idx] } })
-    // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
-    if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {
-        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
-    }
     vals
 }

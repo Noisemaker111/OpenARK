@@ -80,12 +80,13 @@ pub fn AnimChoice.restart(mut c: AnimChoice) { c = AnimChoice { first_s: c.first
 fn tick_blend_weight(dt: f32, desired: f32, weight: f32, left_s: f32) -> (f32, f32) {
     if weight == desired { return (weight, left_s) }
     if left_s == 0.0f32 { return (desired, 0.0f32) }
-    let gap = desired - weight
-    let w = weight + gap / left_s * dt
-    let clamped = if gap > 0.0f32 {
-        if w < 0.0f32 { 0.0f32 } else if w > desired { desired } else { w }
+    // Less than no time left turns it round: it is where it should be at once.
+    let speed = (desired - weight) / left_s
+    let w = speed * dt + weight
+    let clamped = if speed > 0.0f32 {
+        if w < 0.0f32 { 0.0f32 } else if w < desired { w } else { desired }
     } else {
-        if w < desired { desired } else if w > 1.0f32 { 1.0f32 } else { w }
+        if w < desired { desired } else if w < 1.0f32 { w } else { 1.0f32 }
     }
     (clamped, left_s - dt)
 }
