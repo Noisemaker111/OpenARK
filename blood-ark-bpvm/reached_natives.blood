@@ -58,7 +58,7 @@ fn stat_of_item(stat: Value, rolled: i32) -> f32 {
 fn has_reached_native(lower: str) -> bool {
     match lower {
         "settimelinelength" | "getplayrate" | "islooping" | "getbeamendlocation" | "stopfiringbeams" | "getnumvalidtethers"
-        | "givesaddle" | "dinofireprojectileex" | "firemultipleprojectiles" | "showweapon" | "hideweapon" | "drawdebugcone"
+        | "givesaddle" | "getitemshortname" | "dinofireprojectileex" | "firemultipleprojectiles" | "showweapon" | "hideweapon" | "drawdebugcone"
         | "drawdebugcylinder" | "rease" | "getsocketlocationtemp" | "clientorderedattacktarget" | "k2_linetracecomponent" | "setavoidanceareaarraytransform"
         | "isteamidinvincible" | "setfogtexturesdirectly" | "bpgetitemstatmodifier" | "elevatedinobp" | "lowerdinobp" | "removedinoreferencefromlatchingstructure"
         | "resetmousepositiontocenter" | "staticgetdinocolorsetindexforitemcolorid" | "zoomin" | "bprefreshbonetransforms" | "enablebodiesgravity" | "copydinocolorsetindicies"
@@ -263,6 +263,8 @@ fn call_reached_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower:
             if made.as_object() is .Some(_) { let _ = host.try_native(bag, "EquipItem", [made.clone()]) }
             .Some(.Some(made))
         }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemShortName (0x007c3740)
+        "getitemshortname" => .Some(.Some(.Str(host.short_name_of(id)?)))
         // It is no shot when something stands between the creature and where it is to start; the server looks.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoFireProjectileEx_Implementation (0x00653e40)
         "dinofireprojectileex" => {

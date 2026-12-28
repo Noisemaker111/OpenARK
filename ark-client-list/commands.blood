@@ -53,13 +53,14 @@ fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.Read
     write_list(LIST, move kept)?
 }
 
-/// Says anew why nobody meets a function, for those the list has no reason of yet: `left_out_reason` learned more.
+/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` learned more.
 fn renew_reasons() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let kept = read_list(LIST)?
     let more = 0u64
     for e in mut kept {
-        if !e.left_out.is_empty() || e.key.starts_with("/") || e.family == "shader" || !e.key.contains("::") { continue }
-        e.left_out = left_out_reason(e.key, e.key.split("::")[0u64])
+        if !e.left_out.is_empty() || e.key.starts_with("/") || e.family != "shader" && !e.key.contains("::") { continue }
+        let name = e.key.split(" (")[0u64].clone()
+        e.left_out = if e.family == "shader" { left_out_reason(name, name) } else { left_out_reason(e.key, e.key.split("::")[0u64]) }
         if !e.left_out.is_empty() { more += 1u64 }
     }
     ark_server_list.say("$more more are named with a reason")

@@ -57,9 +57,9 @@ pub fn call_ark_ext3_thunk(
         }
         // @derived ShooterGameServer.pdb UVictoryCore::BPRTransform (0x1289670)
         "bprtransform" => {
-            let r = arg_at(args, 0).as_rotator()
+            let (x, y, z) = rotator_axes(arg_at(args, 0).as_rotator())
             let basis = arg_at(args, 1).as_rotator()
-            .Some(.Rotator(Rotator.new(r.pitch + basis.pitch, r.yaw + basis.yaw, r.roll + basis.roll)))
+            .Some(.Rotator(axes_to_rotator(rotate_vector_by_rotator(x, basis), rotate_vector_by_rotator(y, basis), rotate_vector_by_rotator(z, basis))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::JoinStringArrayWithNewlines (0x12a1670)
         "joinstringarraywithnewlines" => {

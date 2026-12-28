@@ -10,6 +10,7 @@ struct AskedContent {
 
     buffs: AskedBuffs = AskedBuffs.new()
     colours: AskedColours = AskedColours {}
+    creature: AskedCreature = AskedCreature {}
     creature_class: AskedCreatureClass = AskedCreatureClass {}
     engrams: AskedEngrams = AskedEngrams {}
     entries: Map<str, str> = Map.new<str, str>()
@@ -18,6 +19,7 @@ struct AskedContent {
     inventories: AskedInventories = AskedInventories {}
     lives: AskedLives = AskedLives.new()
     node: AskedNode = AskedNode.new()
+    tree_classes: ServerBpRuntime = ServerBpRuntime.new(false)
     loot: AskedLoot = AskedLoot {}
     missions: AskedMissions = AskedMissions {}
     parts: AskedParts = AskedParts.new()

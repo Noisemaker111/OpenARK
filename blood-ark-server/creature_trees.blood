@@ -99,27 +99,39 @@ fn ServerBpRuntime.make_tree_node(mut rt: ServerBpRuntime, node: BtNode, values:
     object
 }
 
-/// Runs one of a node's events, when its class has a script for it, and gives what it finished with.
-priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, event: str, extra: Option<blood_ark_bpvm.Value>) -> Option<bool> {
-    let .Some(object) = srv.tree_object(tree, node) else { return .None }
-    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
-    let out: Option<bool> = .None
+/// @node Blueprint
+/// @runs UBTTask_BlueprintBase::ReceiveExecute UBTTask_BlueprintBase::ReceiveTick UBTTask_BlueprintBase::ReceiveAbort
+/// @runs UBTDecorator_BlueprintBase::ReceiveConditionCheck UBTDecorator_BlueprintBase::ReceiveExecutionStart UBTDecorator_BlueprintBase::ReceiveExecutionFinish UBTDecorator_BlueprintBase::ReceiveTick
+/// @runs UBTService_BlueprintBase::ReceiveActivation UBTService_BlueprintBase::ReceiveTick UBTService_BlueprintBase::ReceiveDeactivation UBTService_BlueprintBase::ReceiveSearchStart
+/// @derived ShooterGameServer.pdb UBTTask_BlueprintBase::ExecuteTask, UBTTask_BlueprintBase::AbortTask, UBTDecorator_BlueprintBase::CalculateRawConditionValue, UBTService_BlueprintBase::OnCeaseRelevant
+pub fn ServerBpRuntime.dispatch_tree_event(mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, event: str, extra: Option<blood_ark_bpvm.Value>) -> Option<bool> fails { BpRuntimeError } {
+    let controller = rt.host.bt_nodes.lookup(object.id) ?? fail bperr("tree event $event has no controller")
+    let class = rt.host.memory.get_class_name(object) ?? fail bperr("tree event $event has no node")
+    if event == "ReceiveAbort" || event == "ReceiveDeactivation" { rt.host.latent_manager.forget(object) }
     // A tick-only task also starts with a fresh result. A delayed completion belongs to this
     // invocation until the component consumes it, even when the node has a tick handler.
     if event == "ReceiveExecute" || event == "ReceiveConditionCheck" {
         let _ = rt.host.memory.try_set_property(object, "__BTReturn", .None)
     }
-    if rt.has_script(tree.nodes[node].class, event) {
-        let args = Vec.new<blood_ark_bpvm.Value>()
-        args.push(.Object(.Some(blood_ark_bpvm.ObjectId { id: srv.creature_trees.controller })))
-        if extra is .Some(value) { args.push(value.clone()) }
-        let ran = srv.ask_script(mut rt, object, event, args)
-        out = if ran.is_none() { .Some(false) } else { try {
-            match rt.host.memory.get_property(object, "__BTReturn")? { .Bool(b) => .Some(b), _ => .None }
-        } catch { _ => .None } }
-    } else if event == "ReceiveExecute" && !tree.nodes[node].ticks {
-        // @derived ShooterGameServer.pdb UBTTask_BlueprintBase::ExecuteTask returns Failed with neither event.
-        out = .Some(false)
+    if !rt.has_script(class, event) {
+        if event == "ReceiveConditionCheck" || event == "ReceiveExecute" && !rt.has_script(class, "ReceiveTick") { return .Some(false) }
+        return .None
+    }
+    let args = Vec.new<blood_ark_bpvm.Value>()
+    args.push(.Object(.Some(controller)))
+    if extra is .Some(value) { args.push(value.clone()) }
+    let _ = rt.call_function(object, event, args)?
+    if event != "ReceiveExecute" && event != "ReceiveConditionCheck" && event != "ReceiveTick" { return .None }
+    let result = rt.host.memory.get_property(object, "__BTReturn") catch { _ => blood_ark_bpvm.Value.None }
+    if result is .Bool(done) { return .Some(done) }
+    if event == "ReceiveConditionCheck" { .Some(false) } else { .None }
+}
+
+priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, event: str, extra: Option<blood_ark_bpvm.Value>) -> Option<bool> {
+    let .Some(object) = srv.tree_object(tree, node) else { srv.not_1to1("bt:$event", "no node instance"); return .Some(false) }
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { srv.not_1to1("bt:$event", "no script runtime"); return .Some(false) }
+    let out = rt.dispatch_tree_event(object, event, extra) catch {
+        BpRuntimeError { detail } => { srv.not_1to1("bp:${tree.nodes[node].class}:$event", detail); .Some(false) }
     }
     srv.creature_trees.rt = .Some(move rt)
     out
@@ -210,7 +222,47 @@ priv fn ArkServer.walk_after(mut srv: ArkServer, node: u64, key: str) -> u8 {
     BT_RUNNING
 }
 
+/// Visit the services of the composite before its children, in their cooked order.
+/// A RunBehavior child is a task here. Its services belong to a separate instance.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::FindService
+fn BehaviorTree.collect_services(tree: BehaviorTree, composite: u64, mut out: Vec<u64>) {
+    let here = tree.nodes[composite]
+    for i in 0..here.services.len() { out.push(here.services[i]) }
+    for i in 0..here.children.len() {
+        let child = here.children[i].node
+        if tree.nodes[child].kind != .Subtree && tree.composite(child) { tree.collect_services(child, mut out) }
+    }
+}
+
 impl BtHost for ArkServer {
+    fn push_instance(mut h: ArkServer, tree: BehaviorTree, root: u64) {
+        let order = Vec.new<u64>()
+        tree.collect_services(root, mut order)
+        let services = Vec.new<blood_ark_bpvm.ObjectId>()
+        for i in 0..order.len() {
+            if h.tree_object(tree, order[i]) is .Some(object) { services.push(object) }
+            else { h.not_1to1("bt:${tree.nodes[order[i]].name}", "service could not be instantiated") }
+        }
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
+        let id = h.creature_trees.controller
+        let stack = rt.host.bt_services.remove(id) ?? Vec.new<Vec<blood_ark_bpvm.ObjectId>>()
+        stack.push(move services)
+        rt.host.bt_services.insert(id, move stack)
+        h.creature_trees.rt = .Some(move rt)
+    }
+
+    fn pop_instance(mut h: ArkServer) {
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
+        let id = h.creature_trees.controller
+        if rt.host.bt_services.remove(id) is .Some(stack) {
+            if stack.len() > 1u64 {
+                let _ = stack.pop() catch { NotFound => [] }
+                rt.host.bt_services.insert(id, move stack)
+            }
+        }
+        h.creature_trees.rt = .Some(move rt)
+    }
+
     fn condition(mut h: ArkServer, tree: BehaviorTree, node: u64) -> bool {
         h.tree_event(tree, node, "ReceiveConditionCheck", .None) ?? false
     }
@@ -235,10 +287,6 @@ impl BtHost for ArkServer {
             if h.gameplay.tree_walk[i] == TREE_WALKS { h.gameplay.tree_walk[i] = TREE_STANDS }
             return
         }
-        let .Some(object) = h.tree_object(tree, node) else { return }
-        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
-        rt.host.latent_manager.forget(object)
-        h.creature_trees.rt = .Some(move rt)
         let _ = h.tree_event(tree, node, "ReceiveAbort", .None)
     }
 
@@ -246,6 +294,7 @@ impl BtHost for ArkServer {
     fn tell(mut h: ArkServer, tree: BehaviorTree, node: u64, notice: BtNotice) {
         let service = tree.nodes[node].kind == .Service
         let _ = match notice {
+            .Search => h.tree_event(tree, node, "ReceiveSearchStart", .None)
             .Begins => h.tree_event(tree, node, if service { "ReceiveActivation" } else { "ReceiveExecutionStart" }, .None)
             .Tick(dt) => h.tree_event(tree, node, "ReceiveTick", .Some(.Float(dt)))
             .Ends(result) => h.tree_event(tree, node, "ReceiveExecutionFinish", .Some(.Byte(result)))
@@ -365,8 +414,10 @@ pub fn ArkServer.step_creature_trees(mut srv: ArkServer, dt: f32) {
 /// @derived ShooterGameServer.pdb UBehaviorTreeComponent::StopTree
 priv fn ArkServer.drop_tree(mut srv: ArkServer, move mine: CreatureTree) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    for node in 0u64..512u64 {
-        if mine.objects.lookup(node) is .Some(object) {
+    let _ = rt.host.bt_services.remove(mine.controller.id)
+    let nodes = mine.objects.keys_view()
+    for k in 0..nodes.len() {
+        if mine.objects.lookup(nodes[k]) is .Some(object) {
             rt.host.latent_manager.forget(object)
             rt.host.destroy_actor(object)
         }

@@ -1,5 +1,6 @@
 """Asks ARK's own client what it reads from every mesh of the game: its levels, sections, size and links from the free server's
-copy (`tools/mesh-files.sh`), and its points and triangles from the player's copies there are, packed in the Island's maps.
+copy (`tools/mesh-files.sh`), and its points and triangles from the player's copies there are: packed in the Island's maps, and
+every one in the player's copy of the game that `tools/player-files.sh` brings.
 
 ARK's own `Serialize` runs as it is, on an archive that hands it the file's bytes."""
 import mmap
@@ -9,6 +10,7 @@ import struct
 import zlib
 from array import array
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from ask import family
@@ -17,6 +19,7 @@ from stock_archive import Archive, clear_allocations
 FILES = Path.home() / ".cache/openark/meshes"
 # The maps as players have them (`tools/world-files.sh --whole`): those of the Island hold a copy of each mesh they place.
 MAPS = Path("/var/tmp/openark-client-box/bundle/files")
+COPY = Path("/var/tmp/openark-player-copy/files")
 LIST = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # The machine is shared: two at a time.
 WORKERS = 2
@@ -87,8 +90,9 @@ class Package:
             name, link = (self.exports[link - 1][2], self.exports[link - 1][1]) if link > 0 else self.imports[-link - 1]
         return name.lower()
 
-    def native(self, export):
-        """Where what the class itself writes begins, behind the object's tagged values: `UObject::Serialize` ends there."""
+    def native(self, export, tags=None):
+        """Where what the class itself writes begins, behind the object's tagged values: `UObject::Serialize` ends there. `tags` gets
+        where each value lies; a yes or no is the byte before that place."""
         _, _, _, flags, at, _ = export
         while True:
             name = self.name(*struct.unpack_from("<ii", self.data, at))
@@ -96,7 +100,10 @@ class Package:
             if name == "None":
                 break
             kind = self.name(*struct.unpack_from("<ii", self.data, at))
-            at += 16 + struct.unpack_from("<i", self.data, at + 8)[0] + LONGER.get(kind, 0)
+            size = struct.unpack_from("<i", self.data, at + 8)[0]
+            if tags is not None:
+                tags[name] = at + 16 + LONGER.get(kind, 0)
+            at += 16 + size + LONGER.get(kind, 0)
         if not flags & 0x10:
             at += 20 if struct.unpack_from("<I", self.data, at)[0] else 4
         return at
@@ -108,7 +115,7 @@ def prepare(a):
     a.answer("UObject::Serialize", lambda a: a.archive.begin())
     # Half a million times the same call for one number each.
     a.answer_all(r"TArrayPrivateFriend::Serialize<FFloat16,TSizedDefaultAllocator<32>_?\s?>", lambda m: halves)
-    for name in ("GIsSuperDetailMode", "GPreferMemory", "GIsServer", "GInteriorLightingMode"):
+    for name in ("GIsSuperDetailMode", "GPreferMemory", "GIsServer", "GInteriorLightingMode", "GLowMemoryMode"):
         try:
             a.set_global(name, b"\0")
         except KeyError:
@@ -210,51 +217,92 @@ def static_shape(a, mesh):
     return flat([counts[0], crc(*positions), crc(*tangents), counts[1], crc(*uvs), counts[2], crc(*colours), counts[3], crc(*corners)])
 
 
-def read_static(a, archive, construct, package, export, shape):
+def read_shape(a, archive, construct, package, export):
+    return read_static(a, archive, construct, package, export, True)
+
+
+def read_static(a, archive, construct, package, export, shape=False):
     mesh = construct(a, "UStaticMesh")
     archive.open(package, package.native(export), export[4] + export[5])
     a.call(STATIC, mesh, archive.obj)
     return static_says(a, mesh) + (static_shape(a, mesh) if shape else [])
 
 
-def packed(packages):
-    """Of each mesh a player's copy of which is packed in a map: which map, and which of its objects."""
+def listed(kind="StaticMesh"):
+    """The meshes of the list, but not those it leaves out, which nothing in the game leads to."""
+    return sorted(m[1] for m in re.finditer(rf"^mesh\t(/\S+) \({kind}\b[^)]*\)\t\t", LIST.read_text(), re.M))
+
+
+def opened(place):
+    """The file of a place: `player:` and its path in the player's copy, or its path among the maps."""
+    file = COPY / place[7:] if place.startswith("player:") else MAPS / place
+    with open(file, "rb") as f:
+        return Package(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
+
+
+def players_files():
+    """Every file here that players have: the Island's maps, then the player's copy."""
+    maps = sorted(str(f.relative_to(MAPS)) for f in MAPS.rglob("*.umap"))
+    return maps + sorted(f"player:{f.relative_to(COPY)}" for f in COPY.rglob("*") if f.suffix.lower() in (".uasset", ".umap"))
+
+
+def packed(packages, places, kinds=("StaticMesh",)):
+    """Of each mesh a player's copy of which is in one of these files: which file, and which of its objects."""
     wanted, found = {p.lower(): p for p in packages}, {}
-    for file in sorted(MAPS.rglob("*.umap")):
-        with open(file, "rb") as f:
-            package = Package(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
+    for place in places:
+        try:
+            package = opened(place)
+        except ValueError:
+            continue
+        # What lies in no other package lies in the file's own.
+        own = re.sub("(?i)^player:shootergame/content/", "/game/", re.sub("(?i)^player:engine/content/", "/engine/", place)).rsplit(".", 1)[0].lower()
         for k, (kind, outer, *_) in enumerate(package.exports):
-            if kind == "StaticMesh":
-                top = package.top(outer)
-                if top in wanted:
-                    found.setdefault(wanted[top], (str(file.relative_to(MAPS)), k))
+            top = package.top(outer) or own
+            if kind in kinds and top in wanted:
+                found.setdefault(wanted[top], (place, k))
     return found
 
 
-def share(asked, part):
+def share(asked, read_copy, watched, part):
     """One processor's part of what is asked: a mesh from its own file, or as `(map, object)`."""
     from ark_image import Ark, Unanswered
     a = Ark()
     archive, construct = prepare(a)
-    reached = {f: a.watch(f) for f in (STATIC, SHAPE)}
+    reached = {f: a.watch(f) for f in watched}
     out, maps = [], {}
     for package, place in asked[part::WORKERS]:
         mark = a.mark()
         try:
             if place:
                 if place[0] not in maps:
-                    with open(MAPS / place[0], "rb") as f:
-                        maps[place[0]] = Package(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
+                    maps[place[0]] = opened(place[0])
                 read = maps[place[0]]
                 export = read.exports[place[1]]
             else:
                 read = Package(file_of(package).read_bytes())
                 export = next(e for e in read.exports if e[0] == "StaticMesh")
-            out.append((package, place, read_static(a, archive, construct, read, export, bool(place)), ""))
+            out.append((package, place, (read_copy if place else read_static)(a, archive, construct, read, export), ""))
         except Unanswered as e:
             out.append((package, place, [], str(e).split(" < ")[0]))
         a.release(mark)
     return out, {f: sorted(r[0]) for f, r in reached.items()}
+
+
+def ask_all(sheet, asked, shape=SHAPE, read_copy=read_shape, watched=(STATIC, SHAPE)):
+    with ProcessPoolExecutor(WORKERS, multiprocessing.get_context("fork")) as pool:
+        for out, reached in pool.map(partial(share, asked, read_copy, watched), range(WORKERS)):
+            for f, places in reached.items():
+                if f in sheet.heads:
+                    sheet.heads[f][2][0].update(places)
+            for package, place, numbers, why in out:
+                name, subject = (shape, f"{package}@{place[0]}#{place[1]}") if place else (STATIC, package)
+                if why:
+                    sheet.missed.append(f"%! {subject}\t{why}")
+                else:
+                    sheet.add(name, subject, (0,), numbers)
+                    sheet.proves(name, subject, [package])
+    sheet.lines.sort()
+    sheet.proofs.sort()
 
 
 @family("meshes")
@@ -263,21 +311,7 @@ def meshes(a, sheet):
         raise SystemExit("bash tools/mesh-files.sh fetches the meshes first")
     if not MAPS.exists():
         raise SystemExit("bash tools/world-files.sh --whole fetches the maps first")
-    # Not those the list leaves out, which nothing in the game leads to.
-    packages = sorted(m[1] for m in re.finditer(r"^mesh\t(/\S+) \(StaticMesh\b[^)]*\)\t\t", LIST.read_text(), re.M))
-    asked = [(p, None) for p in packages] + sorted(packed(packages).items())
+    packages = listed()
     sheet.function(STATIC, "copy", " ".join(STATIC_SAYS))
     sheet.function(SHAPE, "copy", " ".join(STATIC_SAYS + SHAPE_SAYS))
-    with ProcessPoolExecutor(WORKERS, multiprocessing.get_context("fork")) as pool:
-        for out, reached in pool.map(share, [asked] * WORKERS, range(WORKERS)):
-            for f, places in reached.items():
-                sheet.heads[f][2][0].update(places)
-            for package, place, numbers, why in out:
-                name, subject = (SHAPE, f"{package}@{place[0]}#{place[1]}") if place else (STATIC, package)
-                if why:
-                    sheet.missed.append(f"%! {subject}\t{why}")
-                else:
-                    sheet.add(name, subject, (0,), numbers)
-                    sheet.proves(name, subject, [package])
-    sheet.lines.sort()
-    sheet.proofs.sort()
+    ask_all(sheet, [(p, None) for p in packages] + sorted(packed(packages, players_files()).items()))

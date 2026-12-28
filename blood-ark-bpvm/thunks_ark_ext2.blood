@@ -603,18 +603,30 @@ priv fn call_ark_ext2_game_ai_ui(
     .Some(move v)
 }
 
-/// The node of a controller's tree with this `NodeName`; the component is asked, or given first.
-/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::FindService by UBTNode NodeName
+/// @derived ShooterGameServer.pdb UBTNode::GetNodeName
+pub fn MemoryHost.tree_node_name(host: MemoryHost, node: ObjectId) -> Option<str> {
+    let name = host.get_property(node, "NodeName") catch { _ => Value.None }
+    if name is .Str(text) && !text.is_empty() { return .Some(text.clone()) }
+    let class = host.get_class_name(node) ?? return .None
+    // A second Blueprint with the same class name has a private package suffix in the VM.
+    if class.ends_with("_C") {
+        let at = class.find("@") catch { NotFound => return .Some(class) }
+        return .Some("${class[0u64..at]}_C")
+    }
+    .Some(class)
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::FindService (both overloads)
 fn ArkNativeHost.tree_node_named(host: ArkNativeHost, target: Option<ObjectId>, args: Vec<Value>) -> Option<ObjectId> {
     if args.is_empty() { return .None }
     let wanted = args[args.len() - 1u64].as_str_value()
     let owner = if args.len() > 1u64 { args[0].as_object() ?? target? } else { target? }
-    let nodes = host.bt_nodes.keys_view()
+    let .Some(stack) = host.bt_services.get_view(owner.id) else { return .None }
+    if stack.is_empty() { return .None }
+    let nodes = stack[stack.len() - 1u64]
     for i in 0..nodes.len() {
-        if host.bt_nodes.lookup(nodes[i]) != .Some(owner) { continue }
-        let node = ObjectId { id: nodes[i] }
-        let name = host.memory.get_property(node, "NodeName") catch { _ => continue }
-        if name.as_str_value() == wanted { return .Some(node) }
+        let name = host.memory.tree_node_name(nodes[i]) ?? continue
+        if eq_ignore_ascii_case(name, wanted) { return .Some(nodes[i]) }
     }
     .None
 }

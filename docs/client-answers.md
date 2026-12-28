@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
@@ -82,8 +82,9 @@ before the first question. A class needing constructor arguments that the asker 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
-functions with earlier answers. Successful questions run twice with different contents in unused registers
-and the stack area around the call. The inputs, effects and path through the function must be identical.
+functions with earlier answers. Successful questions run twice with different contents in unused registers, arithmetic flags
+and the stack area around the call. Each emulator caches its two initial CPU contexts. Heap and global
+writes are still tracked and rolled back separately on every call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
@@ -114,7 +115,9 @@ can identify the next method. This includes the allocator inside an array on the
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
-the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded.
+References to different types can share a slot because the trace records that storage identity.
+By-value types, pointer types and the return convention must still agree. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
@@ -140,13 +143,26 @@ The client and server also share a standalone world with one persistent level an
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
 remain unplaced. The frame names these objects, records the fields touched on each (for example
-.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+.level.OwningWorld), and compares any writes. Blood binds those names to its own world, game state, settings, game instance and level, assigns
+each object's starting fields and clocks, and checks each for writes after dispatch. It uses the class-default
+flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
+
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
+
+When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
+host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.
+The source index and destination slot start at zero and exclude the receiver. The offset comes from the
+field's PDB layout. The watcher carries the source through nested calls and checks the value at dispatch.
+Equal copies alone never establish an alias. A changed value or a missing source invalidates the trace.
 
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,

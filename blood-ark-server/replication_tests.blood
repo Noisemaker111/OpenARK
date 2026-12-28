@@ -301,6 +301,11 @@ test "all 8 stock UCharacterMovementComponent ServerMove* RPCs and FItemNetInfo:
             return
         }
         assert f32_abs(mv_dual.client_loc.x - 320.5f32) < 0.05f32 && mv_dual.compressed_move_flags == FLAG_SPRINT
+        let .Some(first) = pending_walk(dec_dual.function_name, dec_dual.args, mv_dual) else { assert false; return }
+        assert first.timestamp == 10.0f32 && f32_abs(first.in_accel.x - 500.0f32) < 0.001f32
+        assert first.compressed_move_flags == 1u8 && first.view == 0x0010_0000u32
+        assert mv_dual.timestamp == 10.033f32 && f32_abs(mv_dual.in_accel.x - 600.0f32) < 0.001f32
+        assert pending_walk("ServerMove", dec_dual.args, mv_dual).is_none()
 
         // 2. ServerMoveOnlyRotation (idx=14, 3 params)
         let rot_args = Vec.new<RepPropValue>()

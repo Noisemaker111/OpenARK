@@ -15,7 +15,7 @@ test "a creature that tames awake is fed from the last hot bar slot until it is 
         while srv.dino_rules.len() <= SPECIES_DODO.to_u64() { srv.dino_rules.push(.None) }
         let params = TameParams.native()
         params.waking = true
-        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { first_melee: 0.0f32, first_speed: 0.0f32, tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32, worth: 30.0f32, left_alone: false }].to_vec(), eats: Vec.new<EatenFood>(), status_component: "", waking_eats: "", strikes_back: 0.0f32, wears_striker: 0.0f32, strikes_with: "", female_chance: 2.0f32, colours: CreatureColours.none() })
+        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, by_trap: false, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { first_melee: 0.0f32, first_speed: 0.0f32, tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32, worth: 30.0f32, left_alone: false }].to_vec(), eats: Vec.new<EatenFood>(), status_component: "", waking_eats: "", strikes_back: 0.0f32, wears_striker: 0.0f32, strikes_with: "", female_chance: 2.0f32, colours: CreatureColours.none() })
         srv.gameplay.tame[0] = params
         srv.gameplay.required_tame_affinity[0] = 500.0f32
         srv.gameplay.max_food[0] = 100.0f32
@@ -35,6 +35,25 @@ test "a creature that tames awake is fed from the last hot bar slot until it is 
         srv.gameplay.target_actor_idx[0] = -1i32
         for _ in 0..3 { assert srv.dino_menu_pick(peer, 0u64, MULTI_USE_WAKING_FEED) }
         assert srv.gameplay.is_tamed[0] == 1u8 && srv.gameplay.targeting_team[0] == 50001i32
+    }
+}
+
+test "a creature ARK never tames knocked out neither eats nor turns yours while it lies there" {
+    for barred in [false, true].to_vec() {
+        let srv = ArkServer.new("NeverAsleep", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.gameplay.tame[0] = TameParams.native()
+        srv.gameplay.tame[0].never_asleep = barred
+        srv.gameplay.required_tame_affinity[0] = 100.0f32
+        srv.gameplay.eat_cooldown[0] = 0.0f32
+        srv.gameplay.max_food[0] = 100.0f32
+        srv.gameplay.food[0] = 0.0f32
+        srv.gameplay.tame_food_count[0] = 5u32
+        srv.gameplay.tame_food_affinity[0] = 100.0f32
+        srv.gameplay.tame_food_value[0] = 10.0f32
+        let counters = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+        step_sleeping_tame(mut srv.actors, mut srv.gameplay, 0u64, srv.multipliers, mut counters)
+        assert (srv.gameplay.is_tamed[0] == 1u8) == !barred
+        assert srv.gameplay.tame_food_count[0] == if barred { 5u32 } else { 4u32 }
     }
 }
 

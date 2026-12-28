@@ -43,6 +43,8 @@ pub fn fits(name: str, pattern: str) -> bool {
 /// Why a player never meets a function, by what it belongs to; empty when they can.
 pub fn left_out_reason(name: str, owner: str) -> str {
     for w in ["ES2", "Mobile"] { if owner.contains(w) { return "only phones draw it" } }
+    // FSceneRenderer::CreateSceneRenderer takes this renderer only below shader model 4, and ShouldCache of its shaders only says yes to phones' platforms.
+    if name.contains("ForwardShading") { return "only phones draw it" }
     for w in ["Visualize", "Debug", "LogVisualizer", "TestImage", "Profiler", "GPUTask", "CheatManager", "Benchmark", "VisLog", "GameplayDebugging"] {
         if name.contains(w) { return "only a developer's view shows it" }
     }
@@ -50,6 +52,21 @@ pub fn left_out_reason(name: str, owner: str) -> str {
     for w in ["Editor", "Thumbnail", "LightMapDensit", "StationaryLightOverlap"] { if name.contains(w) { return "only the editor uses it" } }
     for w in ["FOpenGL", "FVulkan", "FMetal", "FNullDynamicRHI", "FEmptyDynamicRHI"] { if owner.starts_with(w) { return "another graphics card language than the one ARK uses" } }
     for w in ["HMD", "Stereo", "Oculus", "SteamVR"] { if name.contains(w) { return "only a headset shows it" } }
+    let short = name[std.num.min(owner.len() + 2u64, name.len())..name.len()].clone()
+    let node = owner.starts_with("UMaterialExpression")
+    // The game brings its materials as finished shaders: it holds nothing that makes a `FMaterialCompiler`, and says so itself ("Can't compile %s with cooked content").
+    if (node || owner.starts_with("UMaterial") || owner == "FMaterialResource" || owner == "FExpressionInput") && short.starts_with("Compile") || short == "CompileWithDefault" || owner == "FMaterialCompiler" {
+        return "only the editor turns a material into a shader"
+    }
+    // No code of the game calls these, neither by name nor through a class's table, but themselves and the compiling above.
+    if node {
+        for w in ["GetCaption", "GetInputName", "MatchesSearchQuery", "IsResultMaterialAttributes", "IsInputConnectionRequired"] { if short == w { return "only the editor uses it" } }
+    }
+    if owner.starts_with("UInterpTrack") && !owner.starts_with("UInterpTrackInst") {
+        for w in ["AddKeyframe", "AddChildKeyframe", "UpdateKeyframe", "UpdateChildKeyframe", "SetKeyframeTime", "RemoveKeyframe", "DuplicateKeyframe", "GetClosestSnapPosition", "GetEdHelperClassName", "GetSlateHelperClassName", "GetTrackIcon", "GetTrackEndTime", "DrawTrack", "Render3DTrack", "ReduceKeys"] {
+            if short == w { return "only the editor uses it" }
+        }
+    }
     if owner.starts_with("UParticle") || owner.starts_with("FParticle") || owner.starts_with("UDistribution") { return effect_left_out(name[std.num.min(owner.len() + 2u64, name.len())..name.len()].clone(), owner) }
     ""
 }

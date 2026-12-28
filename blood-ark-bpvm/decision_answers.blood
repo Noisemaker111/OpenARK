@@ -27,7 +27,8 @@ fn call_decision_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower
     // @derived ShooterGame.pdb APrimalBotAIController::TimeSinceGivenAttackPriority LastTimeGivenAttackPriority
     if lower == "timesincegivenattackpriority" && host.is_a(id, "PrimalBotAIController") {
         let world = host.engine_ask(id, "Actor", "GetWorld", [])
-        return .Some(.Some(host.engine_ask(id, "VictoryCore", "TimeSince_Network", [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))])))
+        let since: Vec<Value> = [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))]
+        return .Some(host.call_native(.None, .Some("VictoryCore"), "TimeSince_Network", mut since) catch { _ => return .None })
     }
     .None
 }
@@ -51,7 +52,7 @@ priv fn ArkNativeHost.weapon_decision(mut host: ArkNativeHost, id: ObjectId, low
             .Some(.Bool(true))
         }
         "playweaponanimation" => {
-            let given: Vec<Value> = [arg_at(args, 0), .Float(1.0f32)]
+            let given: Vec<Value> = [host.native_arg_ref(args, 0u64, 0u64), .Float(1.0f32)]
             for i in 1u64..7u64 { given.push(.Bool(arg_at(args, i).as_bool())) }
             .Some(.Float(host.engine_ask(id, "ShooterWeapon", "PlayWeaponAnimationEx", move given).as_f32()))
         }
@@ -78,10 +79,9 @@ priv fn ArkNativeHost.weapon_decision(mut host: ArkNativeHost, id: ObjectId, low
             if !host.is_a(id, "PrimalWeaponBow") { return .None }
             let pulling = host.held_flag(id, "bIsPullingString")
             if host.held_flag(id, "bIsPlayingPullStringAnim") == pulling { return .Some(.None) }
-            let anim = host.held(id, "PullStringAnim")
             let off = Value.Bool(false)
-            let _ = if pulling { host.engine_ask(id, "ShooterWeapon", "PlayWeaponAnimation", [anim, off.clone(), off.clone(), off.clone(), off.clone(), off.clone(), off.clone()]) }
-                else { host.engine_ask(id, "ShooterWeapon", "StopWeaponAnimation", [anim, off.clone(), off.clone()]) }
+            let _ = if pulling { host.engine_ask(id, "ShooterWeapon", "PlayWeaponAnimation", [host.native_field_ref(id, "PullStringAnim", 3696u64, 0u64), off.clone(), off.clone(), off.clone(), off.clone(), off.clone(), off.clone()]) }
+                else { host.engine_ask(id, "ShooterWeapon", "StopWeaponAnimation", [host.native_field_ref(id, "PullStringAnim", 3696u64, 0u64), off.clone(), off.clone()]) }
             host.keep(id, "bIsPlayingPullStringAnim", .Bool(pulling))
             .None
         }
@@ -123,9 +123,12 @@ priv fn ArkNativeHost.bag_decision(mut host: ArkNativeHost, id: ObjectId, lower:
         }
         "allowaddinventoryitem_maxquantity" => {
             if host.held(id, "AbsoluteMaxInventoryItems") is .None { return .None }
-            let given: Vec<Value> = [first, .Int(arg_at(args, 1).as_i32()), .Bool(false)]
+            // ARK hands on the caller's own answer, set to what was asked for.
+            while args.len() < 3u64 { args.push(.None) }
+            args[2] = .Int(arg_at(args, 1).as_i32())
+            let given: Vec<Value> = [first, host.native_arg_ref(args, 2u64, 1u64), .Bool(false)]
             let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(id), .Some("PrimalInventoryComponent"), "AllowAddInventoryItem", mut given)?) } catch { e => .Err(e) }
-            if args.len() > 2u64 { args[2] = given[1].clone() }
+            args[2] = given[1].clone()
             if said is .Ok(.Some(v)) { v } else { return .None }
         }
         "allowaddinventoryitem" => return host.allow_add(id, mut args)

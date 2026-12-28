@@ -102,6 +102,7 @@ class Ask:
         self.active = False
         self.defaults = {}
         self.places = {}
+        self.scratch_states = {}
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
@@ -125,8 +126,9 @@ class Ask:
         self.level = None
         if self.registry:
             from native_level import Level
+            self.budget = 500000
             self.level = Level(self.a)
-            self.defaults.update(UWorld=self.level.world, ULevel=self.level.level)
+            self.defaults.update({kind: p for p, (_, kind) in self.level.objects.items()})
 
     def block(self, uc, address, length, _):
         self.budget -= 1
@@ -287,6 +289,8 @@ class Ask:
         if HEAP <= v < HEAP + HEAP_SIZE:
             for start, n, kind, note in reversed(self.a.objects):
                 if start <= v < start+n:
+                    if self.level and start in self.level.objects and start not in self.labels:
+                        return f"@{self.level.objects[start][0]}+{v-start};"
                     return "@" + self.labels.setdefault(start, "object" + str(len(self.labels))) + (f"+{v-start}" if v != start else "") + ";"
         raise Unanswered(f"pointer outside arguments ({t})")
 
@@ -380,10 +384,13 @@ class Ask:
             slot = i + int(self.sig.member) + int(bool(self.ret))
             # Memory without a type, such as a tree node's own: as much as the function touches.
             extent = byte_range(self.p, self.start, self.end, slot) if kind in ("void", "unsigned char") else None
+            if not extent and kind in ("void", "unsigned char"):
+                extent = self.reach(given, i)
             if kind == "void" or extent and extent[1] > 1:
                 if extent:
                     offset, n = extent
-                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    before = max(-offset, 0)
+                    base = a.alloc(before+max(offset+n, 1), note="pointer argument", zero=False) + before
                     a.write(base+offset, bytes(n))
                     self.offsets[i] = offset
                     self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
@@ -393,7 +400,14 @@ class Ask:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
-            elif kind not in a.class_flags and kind not in a.class_pointers and not kind.endswith(("*", "&")):
+            elif kind in a.class_flags or kind in a.class_pointers:
+                # Another object it works with, as that class's own constructor leaves one.
+                at = self.default(engine_calls.class_of(a, kind))
+                self.roots[at] = f"arg{i}"
+                if a.layouts.known(kind) and self.size(kind) > 256:
+                    self.buffers[i] = (at, kind, self.size(kind))
+                given[i] = at
+            elif not kind.endswith(("*", "&")):
                 try:
                     n = self.size(kind)
                     if not 0 < n <= 256:
@@ -408,6 +422,30 @@ class Ask:
                 self.roots[at] = f"arg{i}"
                 given[i] = at
         return given
+
+    def reach(self, args, i):
+        """Where in memory without a type the function reads or writes, found by letting it: each read of a byte nobody set says
+        where the next one is. A tree node that is due at a time keeps that time in front of its own memory."""
+        a = self.a
+        first = a.alloc(320, note="pointer argument", zero=False)
+        base, end = first+64, first+320
+        given, seen = [*args[:i], base, *args[i+1:]], set()
+        for _ in range(64):
+            try:
+                self.observe(given)
+            except (image.UnmadeDefault, image.UnsetGlobal):
+                raise
+            except image.Unfilled as e:
+                if not first <= e.address <= end-e.size:
+                    break
+                seen.update(range(e.address-base, e.address-base+e.size))
+                a.write(e.address, bytes(e.size))
+                continue
+            except FAULTS:
+                pass
+            seen.update(k-base for at, n in self.wrote for k in range(at, at+n) if first <= k < end)
+            break
+        return (min(seen), max(seen)-min(seen)+1) if seen else None
 
     def buffer(self, i):
         at, kind, n = self.buffers[i]
@@ -433,6 +471,15 @@ class Ask:
         return first
 
     def scratch(self, byte):
+        # A CPU context holds registers only. Never restore the heap, image,
+        # hooks or arguments from a different question or a different emulator.
+        if byte not in self.scratch_states:
+            self.scratch_states[byte] = self.scratch_image(byte)
+        registers, stack = self.scratch_states[byte]
+        self.a.uc.context_restore(registers)
+        self.a.uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, stack)
+
+    def scratch_image(self, byte):
         # Set only before entering from the top level. The x64 call path then
         # writes all live arguments, the return address and the stack pointer.
         uc, x = self.a.uc, image.X
@@ -443,7 +490,11 @@ class Ask:
             uc.reg_write(reg, byte * 0x0101010101010101)
         for reg in XMM:
             uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
-        uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
+        # Vary the arithmetic flags as well, keeping the ABI direction flag clear.
+        arithmetic = 0x8d5  # OF, SF, ZF, AF, PF, CF
+        flags = uc.reg_read(x.UC_X86_REG_EFLAGS) & ~arithmetic
+        uc.reg_write(x.UC_X86_REG_EFLAGS, flags | (arithmetic if byte else 0))
+        return uc.context_save(), bytes([byte]) * 0x10400
 
     def container_fields(self, targets, accesses):
         """Read named array payloads before rollback releases their storage."""
@@ -452,11 +503,15 @@ class Ask:
             for address, size in accesses:
                 if p <= address < p+extent:
                     for _, offset, n, _, _, t in self.fields(kind, address-p, size):
-                        if (n == 16 and (t == "FString" or t.startswith("TArray<"))) or t.startswith("TTransArray<"):
+                        if (n == 16 and (t == "FString" or t.startswith("TArray<"))) or t.startswith(("TTransArray<", "TIndirectArray<")):
                             fields.add((p+offset, t))
         return fields
 
     def container_value(self, address, kind):
+        if kind.startswith("TIndirectArray<"):
+            offset, _, _, _, decl = self.a.layouts.field(kind, "Array")
+            value = self.container_value(address+offset, decl.removesuffix(" Array"))
+            return f"(IndirectArray Array={value})"
         if kind.startswith("TTransArray<"):
             bases = [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0 and t.startswith("TArray<")]
             if len(bases) != 1:
@@ -532,13 +587,15 @@ class Ask:
                 targets.extend((p, t, n) for p, n, _, t in self.level.regions if p != self.obj)
             fields = self.container_fields(targets, written) if written else set()
             if self.level:
-                # A level's Actors array can be traversed without writing its header.
-                fields.update(self.container_fields([(self.level.level, "ULevel", self.size("ULevel"))], self.reads))
+                # The context and actor lists can be traversed without writing their headers.
+                lists = [(p, t, n) for p, n, _, t in self.level.regions if t in ("ULevel", "UShooterEngine")]
+                fields.update(self.container_fields(lists, self.reads))
             containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
         finally:
             self.active = False
+            self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
         writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
