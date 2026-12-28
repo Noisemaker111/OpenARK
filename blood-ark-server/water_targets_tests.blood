@@ -1,0 +1,20 @@
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+test "a controller's water and height limits leave a stranger alone and not one it is angry at" {
+    let w = WaterTargets.native()
+    let dry = PreyPlace { z: 500.0f32, depth: .None, swims_or_flies: false, above: 0.0f32 }
+    assert !w.leaves(true, false, dry)
+    w.highest = 100.0f32
+    assert w.leaves(true, false, dry) && !w.leaves(false, false, dry) && !w.leaves(true, true, dry)
+    w.highest = 0.0f32
+    w.free_depth = 300.0f32
+    let shallow = PreyPlace { z: 0.0f32, depth: .Some(200.0f32), swims_or_flies: true, above: 900.0f32 }
+    let deep = PreyPlace { z: 0.0f32, depth: .Some(400.0f32), swims_or_flies: true, above: 900.0f32 }
+    assert w.leaves(true, false, shallow) && !w.leaves(true, false, deep) && !w.leaves(true, false, dry)
+    w.ignores_swimmers = true
+    assert w.leaves(true, false, deep) && !w.leaves(true, true, deep)
+    // The height limit holds whatever it feels.
+    w.fly_delta = 800.0f32
+    assert w.leaves(true, true, deep)
+}
