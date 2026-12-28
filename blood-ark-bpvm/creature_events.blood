@@ -8,12 +8,13 @@ const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "Receiv
 
 /// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
 /// `creature_life.blood`.
-const CREATURE_EVENTS: [str; 35] = [
+const CREATURE_EVENTS: [str; 40] = [
     "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
     "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
     "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
     "BP_OnTamedOrderReceived", "BPPreventOrderAllowed", "BPOnTamedProcessOrder", "BPOverrideMoveToOrder", "BPOrderedMoveToLoc", "BPDisplayTamedMessage", "BPShouldForceFlee",
     "BPShouldNotifyAnyNeighbor", "BPShouldNotifyNeighbor", "BPPreventStasis", "BPOnEndCharging",
+    "BlueprintAnimNotifyCustomEvent", "BPAnimNotifyCustomState_Begin", "BPAnimNotifyCustomState_End", "BPOnAnimPlayedNotify", "AllowPlayMontage",
 ]
 
 /// Which of them a class has, and no others: what is not in here needs no script object.

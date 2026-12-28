@@ -24,6 +24,22 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 `nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
+## Functions made from ARK's machine code
+
+`blood-ark-client/functions/` holds functions nobody writes by hand: getters, setters, constructors and small rules, each on a
+struct with the fields it touches. `stock-answers/native_meaning.py` reads one function's machine code whole, every branch and
+every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
+
+```
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation --why
+```
+
+The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
+the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
+it cannot read whole (a loop, a global that changes, a call through a table) is left out, never guessed. A check that ends ARK
+when it fails is taken as held. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+a line there.
+
 ## Asking functions by name in bulk
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.
@@ -59,6 +75,9 @@ holds registration metadata. The asker builds the watched maps again with the pr
 A class receiver identifies its registered class. Name arguments include real methods alongside misses.
 Function lookup and event dispatch run in the image, including events without script bodies. Event calls
 carry the named parameters from the PDB when the program hands the dispatcher a parameter block.
+Registration also supplies the property chain, including offsets, flags and links for output parameters.
+The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
+and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
 Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
@@ -151,6 +170,12 @@ During a question the import table is shared by every function on both lists. It
 `outside.json` in the stock answers cache. The first run saves the game's emulated thread ID and a sequence of
 dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
 An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
+
+The import jump and a direct call to its target use the same table. For the deterministic memory operations
+memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
+It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
+identities and lengths. Source and destination contents stay private, and a heap access must stay within
+allocated storage. Device and operating system calls still require their own observations.
 
 Each JSON row has a `name` (DLL!symbol), its argument `types`, `args` in frame notation and an ordered `replies`
 array. Each reply has an integer `value` (raw bits for an `xmm` result) and optionally `writes`, triples of argument
