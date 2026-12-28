@@ -415,10 +415,11 @@ priv fn draw_password_modal(s: AppState, mut v: ui.View<Msg>) {
                         v.text("ck", "✓", st_body(mut v, 12.0, ui.FACE_BOLD, c_amber_ink()))
                     }
                 }
-                v.text("rl", "Remember password for this session", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+                v.text("rl", "Remember password", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
             }
 
             v.row("pw_actions", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                if s.has_remembered_password(idx) { draw_outline_btn(mut v, "pw_forget", "Forget", .ForgetPassword) }
                 draw_outline_btn(mut v, "pw_cancel", "Cancel", .PasswordCancel)
                 draw_primary_btn(mut v, "pw_join", "JOIN SERVER", .PasswordSubmit)
             }
@@ -862,6 +863,8 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                                 v.text("star", if fav { "★" } else { "☆" }, st_body(mut v, 17.0, ui.FACE_BOLD, if fav { c_amber() } else { c_ink2() }))
                             }
                             draw_outline_btn(mut v, "btn_browse_all", "Browse Public Servers", .OpenPage(.Servers))
+                            draw_outline_btn(mut v, "btn_launch_ark", "Launch ARK", .LaunchArk)
+                            if s.has_remembered_password(sel_i) { draw_outline_btn(mut v, "btn_forget_pw", "Forget password", .ForgetPassword) }
                         }
 
                     } else {
@@ -874,6 +877,7 @@ priv fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
                             draw_primary_btn(mut v, "btn_add_first", "ADD SERVER BY IP", .OpenAddServerModal)
                             draw_outline_btn(mut v, "btn_browse_first", "Browse Public Servers", .OpenPage(.Servers))
                             draw_outline_btn(mut v, "btn_retry", "Refresh Live List", .RefreshLive)
+                            draw_outline_btn(mut v, "btn_launch_ark", "Launch ARK", .LaunchArk)
                         }
                     }
                 }

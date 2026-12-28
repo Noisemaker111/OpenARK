@@ -54,16 +54,52 @@ fn ArkServer.tamed_dino_count(srv: ArkServer) -> i32 {
     tamed
 }
 
-/// Tells every joined game a new tame count: a tame, a birth or a death changes it mid-session.
-/// @derived ShooterGameServer.pdb AShooterGameState::NumTamedDinos (replicated property)
-fn ArkServer.replicate_tamed_count(mut srv: ArkServer) {
-    let tamed = srv.tamed_dino_count()
+/// The NPCs in the world and how many of them are awake. An NPC is any creature until it is destroyed,
+/// so a body still waiting to decompose counts; stasis takes it out of the awake ones alone.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PostInitializeComponents, Destroyed (NPCCount), Stasis, Unstasis (NPCActiveCount)
+fn ArkServer.npc_counts(srv: ArkServer) -> (i32, i32) {
+    let total = 0i32
+    let awake = 0i32
+    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for ai in 0..n_actors {
+        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { continue }
+        total += 1i32
+        if srv.gameplay.stasis[ai] == 0u8 { awake += 1i32 }
+    }
+    (total, awake)
+}
+
+/// The game state values that move while a game is joined, the same for a join and for each update after it.
+/// @derived ShooterGameServer.pdb AShooterGameState::Tick (0x00d8a05b) NumNPC, NumActiveNPC, NumPlayerConnected, ServerFramerate = 1 / DeltaSeconds, NetworkTime
+fn ArkServer.tell_live_game_state(srv: ArkServer, mut vals: Vec<RepPropValue>, players: u64) {
+    let (npcs, awake) = srv.npc_counts()
+    let _ = srv.layout_gs.set_by_name(mut vals, "NumNPC", .Int32 { v: npcs })
+    let _ = srv.layout_gs.set_by_name(mut vals, "NumActiveNPC", .Int32 { v: awake })
+    let _ = srv.layout_gs.set_by_name(mut vals, "NumTamedDinos", .Int32 { v: srv.tamed_dino_count() })
+    let _ = srv.layout_gs.set_by_name(mut vals, "NumPlayerConnected", .Int32 { v: players.to_i32() })
+    let _ = srv.layout_gs.set_by_name(mut vals, "ServerFramerate", .Float { v: 1.0f32 / srv.frame_secs })
+    let _ = srv.layout_gs.set_by_name(mut vals, "DayNumber", .Int32 { v: srv.day_number })
+    let _ = srv.layout_gs.set_by_name(mut vals, "DayTime", .Float { v: srv.day_time_secs })
+    let _ = srv.layout_gs.set_by_name(mut vals, "NetworkTime", .Double { v: srv.world_time_secs() })
+}
+
+/// `AShooterGameState` updates twice a second: the first 30 Hz tick past half a second.
+/// @derived ShooterGameServer.pdb AShooterGameState::AShooterGameState NetUpdateFrequency 2
+const GAME_STATE_UPDATE_TICKS: u64 = 16u64
+
+/// Tells every joined game what has changed in the game state since it last heard.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025fa400)
+fn ArkServer.replicate_game_state(mut srv: ArkServer) {
+    let players = 0u64
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state == .Joined { players += 1u64 }
+    }
     let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].gs_channel.opened { continue }
-        // Start from what the client already has so only the count can differ.
+        // Start from what the client already has so only what moved can differ.
         let gs_vals = srv.peers[pi].gs_channel.rep_state.values.clone()
-        let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumTamedDinos", .Int32 { v: tamed })
+        srv.tell_live_game_state(mut gs_vals, players)
         let spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.stock_guids.shooter_game_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
         if (try {
             srv.peers[pi].gs_channel.replicate_properties(
@@ -112,17 +148,7 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "MatchState", .Name { v: .Dynamic { text: "InProgress", number: 0i32 } })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
-    let npc_total = 0i32
-    let npc_active = 0i32
-    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
-    for ai in 0..n_actors {
-        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || srv.gameplay.is_dead[ai] != 0u8 { continue }
-        npc_total += 1i32
-        if srv.peers[pi].player_actor_idx is .Some(vi) && srv.dino_relevant(vi, ai) { npc_active += 1i32 }
-    }
-    if npc_total > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumNPC", .Int32 { v: npc_total }) }
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumTamedDinos", .Int32 { v: srv.tamed_dino_count() })
+    srv.tell_live_game_state(mut gs_vals, joined_now)
     let mode_class = srv.guid_cache.register_static_path(srv.handshake_cfg.game_mode.clone(), Guid.zero())
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "GameModeClass", .Object { v: mode_class })
     // No cooked game mode names another.
@@ -131,13 +157,7 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "SpectatorClass", .Object { v: watcher })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "ElapsedTime", .Int32 { v: (srv.world_time_secs() - srv.world_time_offset).to_i32() })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "LastServerSaveTime", .Double { v: srv.last_save_time })
-    if npc_active > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumActiveNPC", .Int32 { v: npc_active }) }
-    // @derived ShooterGameServer.pdb AShooterGameState::Tick (0x00d8a05b) ServerFramerate = 1 / DeltaSeconds
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 1.0f32 / srv.frame_secs })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: srv.day_number })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: srv.day_time_secs })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NetworkTime", .Double { v: srv.world_time_secs() })
-    if srv.utc_secs > 0u32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "TimeUTC", .UInt32 { v: srv.utc_secs }) }
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "TimeUTC", .UInt32 { v: srv.utc_secs })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDediServer", .Bool { v: true })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: srv.a2s_state.is_pve })
     tell_game_rules(srv.game_rules, srv.layout_gs, mut gs_vals)

@@ -887,9 +887,9 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         if vw > 4.0f32 && vh > 4.0f32 {
             ge_encode_world_kind(enc, mut r, SLOT_KIND_PREVIEW, true, true, r.targets.depth_view, vx, vy, vw, vh, mut fs)
             fs.main_draw_calls += ge_resolve_depth(enc, mut r, false)
-            let psl_bg = if r.targets.preview_skylight_bg != 0u64 { r.targets.preview_skylight_bg } else { r.targets.skylight_bg }
             let eye_pv = gr_eye_vs_bg(r, false)
-            let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], psl_bg, eye_pv, vbo)
+            let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.preview_skylight_bg, eye_pv, vbo)
+            let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.preview_light_bg, r.pvs_h[29u64], vbo)
             r.scratch_rp.clear()
             r.scratch_rp.push_u32_le(1u32); r.scratch_rp.push_u32_le(2u32)
             ge_push_ca(mut r.scratch_rp, target_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)

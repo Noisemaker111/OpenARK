@@ -99,6 +99,8 @@ pub struct GpuRenderer {
     pub skylight_cb1: u64
     pub prev_skylight_cb0: u64
     pub prev_skylight_cb1: u64
+    pub prev_light_cb0: u64
+    pub prev_light_cb1: u64
     pub tonemap_cb0: u64
     pub tonemap_cb1: u64
     // 11 compiled post-process PS modules
@@ -267,7 +269,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         lut_3d_tex: 0u64, lut_3d_view: 0u64, shadow_tex: 0u64, shadow_view: 0u64,
         shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
         ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
-        prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
+        prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, prev_light_cb0: 0u64, prev_light_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
         ps_mods: Vec.filled(21u64, 0u64), pvs_h: Vec.filled(86u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
         eye_ping: 0u32, eye_reset: false, lut_done: false, lut_has_strip: false,
         sky_pipe: 0u64, sky_ps_bg: 0u64, sky_vs_bg: 0u64, sky_vbo: 0u64, sky_ibo: 0u64, sky_idx_cnt: 0u32,
@@ -349,6 +351,14 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         wgpu_bg_push_view(mut g, 36u32, r.def_wht_view); wgpu_bg_push_view(mut g, 37u32, r.targets.light_atten_view)
         wgpu_bg_push_view(mut g, 38u32, r.def_wht_view); wgpu_bg_push_view(mut g, 39u32, r.def_wht_view)
         r.targets.def_light_bg = WgpuFfi.create_bg(dl_bgl, g.view_of())
+        let pg = std.bytes.Bytes.with_capacity(576u64)
+        wgpu_bg_push_buf(mut pg, 0u32, r.prev_light_cb0, 0u64, 48u64 * 16u64); wgpu_bg_push_buf(mut pg, 1u32, r.prev_light_cb1, 0u64, 6u64 * 16u64)
+        for i in 0u32..8u32 { wgpu_bg_push_samp(mut pg, 16u32 + i, r.clamp_samp) }
+        wgpu_bg_push_view(mut pg, 32u32, r.targets.gbuf_nrm_view); wgpu_bg_push_view(mut pg, 33u32, r.targets.gbuf_msk_view)
+        wgpu_bg_push_view(mut pg, 34u32, r.targets.gbuf_alb_view); wgpu_bg_push_view(mut pg, 35u32, if r.targets.rough_view != 0u64 { r.targets.rough_view } else { r.def_wht_view })
+        wgpu_bg_push_view(mut pg, 36u32, r.def_wht_view); wgpu_bg_push_view(mut pg, 37u32, r.def_wht_view)
+        wgpu_bg_push_view(mut pg, 38u32, r.def_wht_view); wgpu_bg_push_view(mut pg, 39u32, r.def_wht_view)
+        r.targets.preview_light_bg = WgpuFfi.create_bg(dl_bgl, pg.view_of())
     }
     let sl_bgl = r.pvs_h[43u64]
     if sl_bgl != 0u64 && r.skylight_cb0 != 0u64 && r.skylight_cb1 != 0u64 && r.clamp_samp != 0u64 && r.targets.gbuf_nrm_view != 0u64 {
@@ -595,14 +605,7 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
 
     r.skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
     r.prev_skylight_cb0 = WgpuFfi.create_buffer(64u64, cu); r.prev_skylight_cb1 = WgpuFfi.create_buffer(130u64 * 16u64, cu)
-    let pc0 = Vec.filled(16u64, 0.0f32); pc0[7u64] = 0.62f32
-    let pc1 = Vec.filled(130u64 * 4u64, 0.0f32)
-    pc1[187u64] = 1.0f32; pc1[456u64] = 1.0f32; pc1[457u64] = 1.0f32; pc1[458u64] = 1.0f32; pc1[459u64] = 1.0f32
-    pc1[460u64] = 0.42f32; pc1[461u64] = 0.35f32; pc1[462u64] = 0.62f32; pc1[463u64] = 0.88f32
-    pc1[464u64] = 0.38f32; pc1[465u64] = 0.36f32; pc1[466u64] = 0.56f32; pc1[467u64] = 0.84f32
-    pc1[468u64] = 0.32f32; pc1[469u64] = 0.40f32; pc1[470u64] = 0.52f32; pc1[471u64] = 0.86f32
-    let _ = wgpu_write_f32s(r.prev_skylight_cb0, pc0.view_of())
-    let _ = wgpu_write_f32s(r.prev_skylight_cb1, pc1.view_of())
+    r.prev_light_cb0 = WgpuFfi.create_buffer(48u64 * 16u64, cu); r.prev_light_cb1 = WgpuFfi.create_buffer(6u64 * 16u64, cu)
     r.tonemap_cb0 = WgpuFfi.create_buffer(33u64 * 16u64, cu); r.tonemap_cb1 = WgpuFfi.create_buffer(16u64, cu)
 
     // Identity 16x16x16 3D LUT
@@ -912,12 +915,42 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     fn umg_set_enabled(enabled: u32) -> i32 {
         state.with { mut r => r.umg.enabled = enabled != 0u32; if !r.umg.enabled { r.preview_enabled = false }; 0i32 }
     }
+    fn set_preview_lighting(lights: [u8]) -> i32 {
+        state.with { mut r =>
+            if !r.initialized || lights.len() < 148u64 { return -1i32 }
+            let f = Vec.filled(37u64, 0.0f32)
+            for i in 0u64..37u64 { f[i] = std.f32.from_bits(std.bytes.load_u32_le(lights, i * 4u64)) }
+            let light = Vec.filled(24u64, 0.0f32)
+            for i in 0u64..3u64 { light[4u64 + i] = f[i]; light[8u64 + i] = f[3u64 + i] }
+            let _ = wgpu_write_f32s(r.prev_light_cb1, light.view_of())
+            let base = Vec.filled(48u64 * 4u64, 0.0f32)
+            base[187u64] = 1.0f32; base[191u64] = 1.0f32
+            let _ = wgpu_write_f32s(r.prev_light_cb0, base.view_of())
+            let sky0 = Vec.filled(16u64, 0.0f32); sky0[7u64] = 1.0f32
+            let _ = wgpu_write_f32s(r.prev_skylight_cb0, sky0.view_of())
+            let sky1 = Vec.filled(130u64 * 4u64, 0.0f32)
+            sky1[187u64] = 1.0f32
+            for i in 0u64..3u64 { sky1[456u64 + i] = f[6u64 + i] }
+            sky1[459u64] = 1.0f32
+            for i in 0u64..28u64 { sky1[460u64 + i] = f[9u64 + i] }
+            let _ = wgpu_write_f32s(r.prev_skylight_cb1, sky1.view_of())
+            0i32
+        }
+    }
     fn set_preview_viewport(enabled: u32, x: f32, y: f32, w: f32, h: f32, uniforms: [u8]) -> i32 {
         state.with { mut r =>
             r.preview_enabled = enabled != 0u32 && w > 2.0f32 && h > 2.0f32
             r.preview_vp[0u64] = x; r.preview_vp[1u64] = y; r.preview_vp[2u64] = w; r.preview_vp[3u64] = h
             if r.preview_enabled && uniforms.len() >= 64u64 {
                 for i in 0u64..16u64 { r.preview_vp_mat[i] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, i * 4u64)) }
+                // TDeferredLightPS rebuilds positions from the preview camera, not the world's.
+                if uniforms.len() >= 140u64 {
+                    let inv = gp_mat4_inv(r.preview_vp_mat.view_of())
+                    let cam = Vec.filled(20u64, 1.0f32)
+                    for i in 0u64..16u64 { cam[i] = inv[i] }
+                    for i in 0u64..3u64 { cam[16u64 + i] = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 128u64 + i * 4u64)) }
+                    let _ = wgpu_write_f32s(r.prev_light_cb0, cam.view_of())
+                }
             }
             0i32
         }
