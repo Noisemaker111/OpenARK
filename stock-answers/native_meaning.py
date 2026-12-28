@@ -1120,7 +1120,8 @@ class Reader:
         writes = {}
         for (base, leaf), v in s.mem.items():
             if leaf is TABLE:
-                continue
+                # No field says so, and whoever asks sees it.
+                raise NotPlain("leaves a thing of a class it has made it one of")
             if v is not self.initial(base, leaf):
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.

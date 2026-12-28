@@ -1238,6 +1238,8 @@ def main():
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
+    # Those that would answer otherwise than ARK, each with the reason. A line goes when its reason does.
+    left_out = {line.split("\t")[0] for line in (ROOT / "stock-answers" / "left_out.tsv").read_text().splitlines()}
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
@@ -1245,7 +1247,7 @@ def main():
     families, count, all_names, unread = {}, 0, {}, Unread()
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and c[1] not in left_out and args.only in c[1]]
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])
